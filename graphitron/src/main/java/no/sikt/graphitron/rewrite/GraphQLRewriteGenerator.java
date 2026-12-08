@@ -935,10 +935,6 @@ public class GraphQLRewriteGenerator {
         // being passed down a call chain; and injectedNames has nothing to exclude, the federation
         // injector's definitions never being in the corpus this reads.
         all.addAll(LintFindings.of(store));
-        // Codegen-config advisories about the owned-connection runtime's identity posture, derived
-        // from whether the graph's configuration supplies a session. Folded in here so they ride the
-        // same suppression, LSP replay, and MCP projection as every other warning.
-        all.addAll(no.sikt.graphitron.rewrite.session.SessionStateWarnings.forSupplied(GraphConfiguration.sessionSupplied(store)));
         // The dependency-currency nudge, derived from the resolved graphql-java / jOOQ versions the
         // mojo decoded off both dependency graphs. Same channel and same reason: a whole-build fact
         // with no SDL coordinate, suppressible by rule id like every other finding.

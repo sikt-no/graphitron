@@ -50,10 +50,8 @@ public enum LintRule {
     // Codegen advisories: facts the generator's own producers state, folded in at report assembly,
     // not derived from the AST and not from a per-field classifier verdict, so neither an engine
     // visitor nor a classifier-tagged advisory. Emitted from GraphQLRewriteGenerator via
-    // SessionStateWarnings (the <sessionState> identity posture), DependencyVersionWarnings (the
-    // resolved dependency graph) and the emitted registry's federation-directive fold (a generated
-    // type whose carriers disagree on their tags).
-    NO_SESSION_STATE("no-session-state", Source.CODEGEN),
+    // DependencyVersionWarnings (the resolved dependency graph) and the emitted registry's
+    // federation-directive fold (a generated type whose carriers disagree on their tags).
     GRAPHQL_JAVA_VERSION_LAG("graphql-java-version-lag", Source.CODEGEN),
     JOOQ_VERSION_LAG("jooq-version-lag", Source.CODEGEN),
     SHARED_TYPE_TAGS_NARROWED("shared-type-tags-narrowed", Source.CODEGEN),

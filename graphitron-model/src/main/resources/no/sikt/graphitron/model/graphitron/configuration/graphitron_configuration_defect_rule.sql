@@ -1,9 +1,10 @@
--- What is wrong with the lint block of the graph: disabled ids naming neither a lint rule nor a
--- defect code, and disabled ids naming the code of an error. Each is one defect at the parameter, a
--- row per part of its detail: each id it is about, numbered by how many of the disabled ids of the
--- graph sort before it, so the parts read in name order. The ids that may be disabled are no part of
--- the defect; a reader names them where it renders one. The comment holds no apostrophe, as the rule
--- plan gate counts bind markers outside quotes over the whole text.
+-- What is wrong with the lint block and the session of the graph: disabled ids naming neither a
+-- lint rule nor a defect code, disabled ids naming the code of an error, and no <sessionState> at
+-- all. Each is one defect at its parameter, a row per part of its detail: each id it is about,
+-- numbered by how many of the disabled ids of the graph sort before it, so the parts read in name
+-- order, and for the session the remedy, the build having nothing else to say. The ids that may be
+-- disabled are no part of the defect; a reader names them where it renders one. The comment holds
+-- no apostrophe, as the rule plan gate counts bind markers outside quotes over the whole text.
 SELECT r.graph_name,
        'disabledRules' AS parameter,
        'DISABLED_RULE_UNKNOWN' AS code,
@@ -31,3 +32,13 @@ SELECT r.graph_name,
  WHERE r.graph_name = ?1
    AND t.severity = 'error'
  GROUP BY r.graph_name, r.rule_id
+UNION ALL
+SELECT g.graph_name,
+       'sessionState',
+       'SESSION_STATE_MISSING',
+       'configuration',
+       0,
+       'add <sessionState/> once the connection source sets identity on each connection it leases, or disable SESSION_STATE_MISSING where the API is meant to run without one'
+  FROM store_graph g
+ WHERE g.graph_name = ?1
+   AND NOT EXISTS (SELECT 1 FROM store_graph_session_supplied s WHERE s.graph_name = g.graph_name)

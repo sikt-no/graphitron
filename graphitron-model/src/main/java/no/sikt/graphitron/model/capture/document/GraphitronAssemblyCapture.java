@@ -218,7 +218,7 @@ public final class GraphitronAssemblyCapture {
         // The outbox targets the configuration resolves to, and each @outbox as the message its
         // field's call writes, judged against the occurrences' producers above; then their defects.
         new AnchorStage("outbox", Outboxes.class, Outboxes::derive),
-        // The lint block's defects, and the warning codes it silences,
+        // The lint block's and the session's defects, and the warning codes the lint block silences,
         // off the configuration and the declared vocabularies alone.
         new AnchorStage("configuration", ConfigurationDefects.class, ConfigurationDefects::derive));
 

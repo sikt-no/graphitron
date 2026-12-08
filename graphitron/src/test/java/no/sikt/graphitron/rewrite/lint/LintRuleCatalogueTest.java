@@ -47,8 +47,8 @@ class LintRuleCatalogueTest {
     @Test
     void everyCodegenAdvisoryRuleExists() {
         // The codegen advisories are emitted at report assembly from the generator's own producers:
-        // the <sessionState> config (SessionStateWarnings), the resolved dependency versions
-        // (DependencyVersionWarnings) and the emitted registry's federation-directive fold (a
+        // the resolved dependency versions (DependencyVersionWarnings) and the emitted registry's
+        // federation-directive fold (a
         // generated type whose carriers disagree on their tags). Neither a visitor nor a classifier site; this pins the CODEGEN
         // set so a new one is a deliberate registry edit, mirroring the classifier assertion above.
         var codegen = Arrays.stream(LintRule.values())
@@ -56,7 +56,6 @@ class LintRuleCatalogueTest {
             .map(LintRule::id)
             .toList();
         assertThat(codegen).containsExactlyInAnyOrder(
-            "no-session-state",
             "graphql-java-version-lag",
             "jooq-version-lag",
             "shared-type-tags-narrowed");

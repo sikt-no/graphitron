@@ -111,10 +111,9 @@ class FixtureWarningsGateTest {
         List<BuildWarning> warnings = allWarnings.stream()
             .filter(w -> !(w instanceof BuildWarning.LintFinding lf
                 && lf.rule().source() == no.sikt.graphitron.model.lint.LintRule.Source.ENGINE))
-            // Codegen advisories (whole-build facts folded in at report assembly): this gate's
-            // RunContext has no <sessionState>, so the no-session-state advisory fires. The
-            // category is owned by SessionStateWarningsTest and DependencyVersionWarningsTest, so
-            // segregate it like the ENGINE lint findings above.
+            // Codegen advisories (whole-build facts folded in at report assembly): the dependency
+            // currency nudge, owned by DependencyVersionWarningsTest, so segregate it like the
+            // ENGINE lint findings above.
             .filter(w -> !(w instanceof BuildWarning.LintFinding lf
                 && lf.rule().source() == no.sikt.graphitron.model.lint.LintRule.Source.CODEGEN))
             // The list-order-not-unique advisory fires once per ordered list over a keyless table, and

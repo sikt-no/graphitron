@@ -25,8 +25,7 @@ import no.sikt.graphitron.model.config.WatchedDependency;
  *
  * <p>Every advisory is a {@link BuildWarning.LintFinding} (rule-tagged, hence suppressible by id via
  * {@code <lint><disabledRules>}) with a {@code null} location: a resolved dependency version is a
- * {@code pom.xml} / whole-build fact with no SDL coordinate, the same shape
- * {@link no.sikt.graphitron.rewrite.session.SessionStateWarnings} already emits.
+ * {@code pom.xml} / whole-build fact with no SDL coordinate.
  *
  * <p><b>The predicate is the minor line, not the patch.</b> Because the reference is "current", an
  * advisory keyed on any lag at all would fire for nearly everyone on nearly every build, and a line

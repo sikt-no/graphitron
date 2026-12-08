@@ -350,6 +350,24 @@ class GraphitronMcpServerTest {
     }
 
     /**
+     * What is wrong with the graph's configuration is in the status, at the parameter it is about:
+     * the class's shared schema is captured with no {@code <sessionState>}, so it lists the session
+     * warning there.
+     */
+    @Test
+    void statusToolListsTheConfigurationDefects() {
+        var result = GraphitronMcpServer.statusResult(SCHEMA.handle());
+        var defects = (List<?>) structured(result).get("configurationDefects");
+        assertThat(defects).anySatisfy(defect -> {
+            var listed = (Map<?, ?>) defect;
+            assertThat(listed.get("parameter")).isEqualTo("<sessionState>");
+            assertThat(listed.get("code")).isEqualTo("SESSION_STATE_MISSING");
+            assertThat(listed.get("severity")).isEqualTo("warning");
+        });
+        assertThat(firstLine(result)).contains("see configurationDefects");
+    }
+
+    /**
      * The relations a capture spent longest on, written or read, are in the status, slowest first by
      * the time running and preparing their statements took together.
      */

@@ -1,9 +1,10 @@
 # A warning's code named among the disabled rules is suppressed wherever it stands: the site keeps
 # the defect and marks it suppressed, and the diagnostic view, which the editor and the MCP server
 # read, and the build log leave it out. An error is never suppressed, so the shadowed id beside it is
-# reported as before. node-metadata-unreadable is this document unconfigured; the defects themselves
-# are pinned there.
-extend schema @withConfiguration(lintDisabledRules: ["NODE_METADATA_UNREADABLE"])
+# reported as before. A configuration defect's warning is silenced the same way, the session's here.
+# node-metadata-unreadable and session-state-missing are this document unconfigured; the defects
+# themselves are pinned there.
+extend schema @withConfiguration(lintDisabledRules: ["NODE_METADATA_UNREADABLE", "SESSION_STATE_MISSING"])
 
 interface Node { id: ID! }
 
@@ -16,11 +17,23 @@ type Query {
 extend schema @expectEquals(relation: "store_graph_lint_disabled_rule", rows: """
   rule_id
   NODE_METADATA_UNREADABLE
+  SESSION_STATE_MISSING
   """)
 
 extend schema @expectEquals(relation: "graphitron_suppressed_defect_code", rows: """
   code
   NODE_METADATA_UNREADABLE
+  SESSION_STATE_MISSING
+  """)
+
+extend schema @expectEquals(relation: "graphitron_configuration_defect", rows: """
+  code
+  SESSION_STATE_MISSING
+  """)
+
+extend schema @assertAbsent(relation: "diagnostic", rows: """
+  lsp_code
+  GRAPHITRON_SESSION_STATE_MISSING
   """)
 
 extend schema @assertAbsent(relation: "diagnostic", rows: """

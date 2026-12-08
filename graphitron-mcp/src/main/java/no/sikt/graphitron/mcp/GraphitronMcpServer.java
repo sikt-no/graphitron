@@ -15,6 +15,7 @@ import no.sikt.graphitron.mcp.rag.docs.DocsIndex;
 import no.sikt.graphitron.model.boot.StoreAnswer;
 import no.sikt.graphitron.model.boot.StoreConsole;
 import no.sikt.graphitron.model.boot.StoreReader;
+import no.sikt.graphitron.model.derive.EntryDefectVerdict;
 import no.sikt.graphitron.model.read.StoreHandle;
 import no.sikt.graphitron.model.sink.WriteTimes;
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
@@ -39,9 +40,11 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONFIGURATION_DEFECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_DETAIL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_MODULE_DEFECT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_SUPPRESSED_DEFECT_CODE;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.inline;
 
@@ -414,7 +417,10 @@ public final class GraphitronMcpServer implements AutoCloseable {
                 + "than shown on lines the edit moved. Also lists, as staleModules, the workspace "
                 + "modules the run read stale: a module whose sources changed since it compiled, or "
                 + "one read from its installed copy for want of output, whose names then read as not "
-                + "found. And, as slowestStatements, the relations the last finished capture spent "
+                + "found. Also lists, as configurationDefects, what is wrong with the graph's "
+                + "configuration, each at the parameter it is about, such as <tenantColumn>, with its "
+                + "code, severity and message; a warning the <lint> block silences is left out. "
+                + "And, as slowestStatements, the relations the last finished capture spent "
                 + "longest on, each a WRITE of a table or a READ of a table or view, with the gatherer, "
                 + "its statements, rows, milliseconds running them and prepareMilliseconds H2 spent "
                 + "parsing and planning them first: a stage's rule is evaluated inside the write "
@@ -548,12 +554,16 @@ public final class GraphitronMcpServer implements AutoCloseable {
         }
         var stale = staleModules(storeHandle);
         fields.put("staleModules", stale);
+        var configuration = configurationDefects(storeHandle);
+        fields.put("configurationDefects", configuration);
         fields.put("slowestStatements", acrossGraphs != null ? acrossGraphs
             : slowestStatements(storeHandle.dsl(), storeHandle.graphName()));
         String summary = "graphitron:dev MCP server live; schema " + lifecycle.availability()
             + lifecycle.freshness().map(freshness -> "/" + freshness).orElse("") + gloss
             + (stale.isEmpty() ? "" : " " + stale.size() + " workspace module"
-                + (stale.size() == 1 ? " was" : "s were") + " read stale, see staleModules.");
+                + (stale.size() == 1 ? " was" : "s were") + " read stale, see staleModules.")
+            + (configuration.isEmpty() ? "" : " The configuration has " + configuration.size() + " defect"
+                + (configuration.size() == 1 ? "" : "s") + ", see configurationDefects.");
         return McpSchema.CallToolResult.builder()
             .addTextContent(summary)
             .structuredContent(Map.copyOf(fields))
@@ -596,6 +606,34 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .orderBy(m.COORDINATE, m.SOURCE_NAME)
             .fetch(row -> Map.<String, Object>of("coordinate", row.value1(), "code", row.value2(),
                 "message", row.value3()));
+    }
+
+    /**
+     * What is wrong with the graph's configuration, each defect at the parameter it is about with its
+     * code, severity and the sentence every reader says for it, the parameter, the code's statement
+     * and the defect's detail, as the diagnostic view words it; a warning the {@code <lint>} block
+     * silences is left out, as the view leaves it out. See {@code graphitron_configuration_defect}.
+     */
+    private static List<Map<String, Object>> configurationDefects(StoreHandle storeHandle) {
+        var c = GRAPHITRON_CONFIGURATION_DEFECT;
+        var t = GRAPHITRON_DEFECT_TYPE;
+        var sc = GRAPHITRON_SUPPRESSED_DEFECT_CODE;
+        var dsl = storeHandle.dsl();
+        var parts = EntryDefectVerdict.parts(dsl, storeHandle.graphName());
+        return dsl
+            .selectDistinct(c.PLACE, c.CODE, t.SEVERITY, t.STATEMENT)
+            .from(c).join(t).on(t.CODE.eq(c.CODE))
+            .where(c.GRAPH_NAME.eq(storeHandle.graphName()))
+            .andNotExists(org.jooq.impl.DSL.selectOne().from(sc)
+                .where(sc.GRAPH_NAME.eq(c.GRAPH_NAME), sc.CODE.eq(c.CODE)))
+            .orderBy(c.PLACE, c.CODE)
+            .fetch(row -> {
+                var detail = EntryDefectVerdict.detail(dsl, row.value2(),
+                    parts.get(List.of(row.value1(), row.value2())));
+                return Map.<String, Object>of("parameter", row.value1(), "code", row.value2(),
+                    "severity", row.value3(), "message", row.value1() + ": " + row.value4()
+                        + (detail == null ? "" : " (" + detail + ")"));
+            });
     }
 
     /** Default {@code catalog.tables} page size: well under MCP response limits, paged by cursor. */

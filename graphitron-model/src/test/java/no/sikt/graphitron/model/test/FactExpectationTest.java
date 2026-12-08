@@ -201,8 +201,9 @@ class FactExpectationTest {
      * A scenario has no defect and a defect document has one, counted from what the store
      * records for the graph rather than from what the document states, so a document cannot pass
      * by forgetting to state what it holds. A scenario holding some names each one, so the report
-     * says what to fix rather than how many things there are to find. A defect in the configuration
-     * counts as one at a written position does.
+     * says what to fix rather than how many things there are to find. A configuration defect counts
+     * where it is an error: a document configuring no session is a run that declared none, and the
+     * warning that draws would make every such document a defect document.
      */
     private static List<String> misplaced(DSLContext dsl, String graph, FactDocuments.Claim claim) {
         if (claim != FactDocuments.Claim.SCENARIO && claim != FactDocuments.Claim.DEFECT) {

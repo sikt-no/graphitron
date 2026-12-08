@@ -9,11 +9,10 @@ import java.util.Set;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_LINT_DISABLED_RULE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTPUT;
-import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SESSION_SUPPLIED;
 
 /**
  * The parts of a graph's build configuration the generator reads off the store: where it writes,
- * the largest page a connection serves, the lint rules it disables and whether it supplies a session.
+ * the largest page a connection serves, and the lint rules it disables.
  *
  * <p>The jOOQ queries live here rather than in {@link GraphQLRewriteGenerator}, so that the plugin can
  * load and link the generator in a realm whose jOOQ is not the one graphitron was compiled against,
@@ -52,11 +51,5 @@ final class GraphConfiguration {
         var d = STORE_GRAPH_LINT_DISABLED_RULE;
         return Set.copyOf(store.dsl().select(d.RULE_ID).from(d).where(d.GRAPH_NAME.eq(store.graphName()))
             .fetch(d.RULE_ID));
-    }
-
-    /** Whether the graph's configuration supplies a session. */
-    static boolean sessionSupplied(StoreHandle store) {
-        return store.dsl().fetchExists(STORE_GRAPH_SESSION_SUPPLIED,
-            STORE_GRAPH_SESSION_SUPPLIED.GRAPH_NAME.eq(store.graphName()));
     }
 }

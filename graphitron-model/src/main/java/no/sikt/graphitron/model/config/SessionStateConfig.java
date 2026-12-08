@@ -9,8 +9,8 @@ import java.util.Optional;
  * <p>This carrier is <em>strings only</em>, deliberately: fact capture transcribes the config
  * object verbatim into the authored-facts provenance family ({@code StoreEntries}), so nothing
  * resolved or reflected may live here. What the configured handle class offers is derived from
- * the classpath corpus in the store, not read off this value. The authored config has exactly
- * two readers, {@code SessionStateWarnings#forConfig} and fact capture's transcription.
+ * the classpath corpus in the store, not read off this value. The authored config has one reader,
+ * fact capture's transcription.
  *
  * <p>Config-shape defects (a blank {@code <handle>}, a leftover {@code <mount>} or
  * {@code <unmount>}) are validated in {@link #from}, which throws {@link IllegalArgumentException}

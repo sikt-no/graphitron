@@ -34,9 +34,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DiagnosticsAggregateTest {
 
     /**
-     * Produces, through the real pipeline: the store's three unresolved-column defects, and a
-     * stack of lint findings including the whole-build {@code no-session-state} finding that
-     * carries no location at all.
+     * Produces, through the real pipeline: the store's three unresolved-column defects, a stack of
+     * lint findings, and the configuration's {@code SESSION_STATE_MISSING} defect, which carries no
+     * location at all.
      */
     private static final String SDL = """
         type Film @table(name: "film") {
@@ -166,7 +166,7 @@ class DiagnosticsAggregateTest {
             assertThat(shownSum(groups(byCoordinate)) + longOf(byCoordinate.get("elidedCount")))
                 .isEqualTo(longOf(byCoordinate.get("totalDiagnostics")));
 
-            // The whole-build no-session-state finding carries no location either, so file gets
+            // The configuration's SESSION_STATE_MISSING defect carries no location either, so file gets
             // the same stated bucket, and the null-safe where reads it back as a drill-down.
             var byFile = structured(aggregate(build.handle(), Map.of("groupBy", List.of("file"))));
             var absent = groups(byFile).stream()

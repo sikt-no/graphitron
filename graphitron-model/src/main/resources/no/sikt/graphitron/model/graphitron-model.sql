@@ -7731,8 +7731,8 @@ COMMENT ON COLUMN graphitron_module_defect.place IS 'the place graphitron_defect
 COMMENT ON COLUMN graphitron_module_defect.kind IS 'always MODULE, the subtype of graphitron_defect this relation is, pinned so the foreign key holds the row to a defect of that kind. Generated, so nothing writes it';
 
 -- A defect in a graph's configuration: no document wrote it, so its place is the configuration
--- parameter that states it, named under its graph. Every run has that place, where a build file is
--- one only a Maven run reads from.
+-- parameter that states it, or that states nothing where the defect is an absence, named under its
+-- graph. Every run has that place, where a build file is one only a Maven run reads from.
 CREATE TABLE graphitron_configuration_defect (
   graph_name VARCHAR NOT NULL,
   parameter  VARCHAR NOT NULL,
@@ -7747,14 +7747,14 @@ CREATE TABLE graphitron_configuration_defect (
   FOREIGN KEY (graph_name, place, code, stage, kind)
     REFERENCES graphitron_defect (graph_name, place, code, stage, kind) ON DELETE CASCADE,
   FOREIGN KEY (code) REFERENCES graphitron_defect_type (code),
-  CHECK (parameter IN ('tenantColumn', 'disabledRules'))
+  CHECK (parameter IN ('tenantColumn', 'disabledRules', 'sessionState'))
 );
-COMMENT ON TABLE graphitron_configuration_defect IS 'One defect in a graph''s configuration, at the configuration parameter it is about, under the rule and the stage that raised it. For example <tenantColumn>film_idd</tenantColumn> matching no column of the graph''s catalogs is a TENANT_COLUMN_UNMATCHED row at tenantColumn; a configuration with nothing wrong has no row.';
+COMMENT ON TABLE graphitron_configuration_defect IS 'One defect in a graph''s configuration, at the configuration parameter it is about, under the rule and the stage that raised it. For example <tenantColumn>film_idd</tenantColumn> matching no column of the graph''s catalogs is a TENANT_COLUMN_UNMATCHED row at tenantColumn, and a build with no <sessionState> block a SESSION_STATE_MISSING row at sessionState; a configuration with nothing wrong has no row.';
 COMMENT ON COLUMN graphitron_configuration_defect.graph_name IS 'the graph whose configuration it is';
-COMMENT ON COLUMN graphitron_configuration_defect.parameter IS 'the configuration parameter the defect is about, as the plugin''s reference names it: tenantColumn or disabledRules (the <lint> block''s); with the graph, the code and the stage, the key';
+COMMENT ON COLUMN graphitron_configuration_defect.parameter IS 'the configuration parameter the defect is about, as the plugin''s reference names it: tenantColumn, disabledRules (the <lint> block''s) or sessionState; with the graph, the code and the stage, the key';
 COMMENT ON COLUMN graphitron_configuration_defect.code IS 'which defect, a graphitron_defect_type key';
-COMMENT ON COLUMN graphitron_configuration_defect.stage IS 'the stage that raised it, tenant-columns for the tenant column''s and configuration for the lint block''s, held to meta_stage through the foreign key into graphitron_defect';
-COMMENT ON COLUMN graphitron_configuration_defect.place IS 'the place graphitron_defect states, the parameter as an author finds it in a build file: <tenantColumn> or <lint><disabledRules>. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_configuration_defect.stage IS 'the stage that raised it, tenant-columns for the tenant column''s and configuration for the lint block''s and the session''s, held to meta_stage through the foreign key into graphitron_defect';
+COMMENT ON COLUMN graphitron_configuration_defect.place IS 'the place graphitron_defect states, the parameter as an author finds it in a build file: <tenantColumn>, <lint><disabledRules> or <sessionState>. Generated, so nothing writes it';
 COMMENT ON COLUMN graphitron_configuration_defect.kind IS 'always CONFIGURATION, the subtype of graphitron_defect this relation is, pinned so the foreign key holds the row to a defect of that kind. Generated, so nothing writes it';
 
 -- The warnings a graph's <lint> block silences by their code, decided once: the entry defects'
@@ -14145,7 +14145,6 @@ INSERT INTO lint_rule VALUES
   ('dml-write-length-unrouted', 'CLASSIFIER', 'WARNING'),
   ('connection-order-not-unique', 'CLASSIFIER', 'WARNING'),
   ('list-order-not-unique', 'CLASSIFIER', 'WARNING'),
-  ('no-session-state', 'CODEGEN', 'WARNING'),
   ('graphql-java-version-lag', 'CODEGEN', 'WARNING'),
   ('jooq-version-lag', 'CODEGEN', 'WARNING'),
   ('shared-type-tags-narrowed', 'CODEGEN', 'WARNING'),
@@ -16881,6 +16880,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'The <lint><disabledRules> block names an id that is neither a lint rule nor a defect code, so it silences nothing: correct the id or remove it.'),
   ('DISABLED_RULE_NAMES_ERROR', 'error', 'GRAPHITRON', 'GRAPHITRON_DISABLED_RULE_NAMES_ERROR',
    'The <lint><disabledRules> block names an error''s code, and an error stops the build whatever the configuration says: remove the id and fix what the error reports.'),
+  ('SESSION_STATE_MISSING', 'warning', 'GRAPHITRON', 'GRAPHITRON_SESSION_STATE_MISSING',
+   'The build declares no <sessionState>, so the generated API sets no per-request database identity and the database cannot enforce per-caller row access unless the connection source sets one.'),
   ('ASSERT_TYPE_ELEMENT_NOT_GENERATED', 'error', 'GRAPHITRON', 'GRAPHITRON_ASSERT_TYPE_ELEMENT_NOT_GENERATED',
    'An @assertType sits on an argument or input field whose type is no scalar Graphitron generates, so no value is decoded into components for it to judge: put it on an element of a @generatedScalar type, or remove it.'),
   ('ASSERT_TYPE_COMPONENT_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_ASSERT_TYPE_COMPONENT_UNKNOWN',
@@ -18290,8 +18291,8 @@ INSERT INTO meta_relation VALUES
    'The schema is checked against the classes a run reads, so a module read stale makes every name added to it since read as an author error, and one defect naming the module is what turns many errors into one cause. Stored at the classpath gatherer''s last stage rather than evaluated on read, since it is read on every round and the facts it compares are each written by a reading: the configuration says which module each entry is, the classpath reading the output''s class times, and the source walk the sources'' newest, which a dev session''s source refresh moves without a capture, so the stage runs again there. Keyed by the entry, the thing read stale, which goes with the configuration''s entry row. Advisory, so the comparison may be approximate: times rather than content, the walk''s newest file against the output''s newest class.'),
   ('graphitron_configuration_defect', 'configuration-defect', 'graphitron',
    'One defect in a graph''s configuration, at the configuration parameter it is about, under the rule and the stage that raised it.',
-   'For example <tenantColumn>film_idd</tenantColumn> matching no column of the graph''s catalogs is a TENANT_COLUMN_UNMATCHED row at tenantColumn; a configuration with nothing wrong has no row.',
-   'A configuration that is wrong is a defect like any other, stored so the build, the editor and the MCP server read one verdict rather than the build alone failing on it. No document wrote it, so its place is the parameter, named under its graph: every run has that place, where a build file is one only a Maven run reads from. Keyed by the parameter and the code rather than by what the defect is about, since several of those (the ids a <disabledRules> cannot disable, the tables a tenant pattern names two columns on) are one thing for the author to fix; what each is about is read off the relations its rule reads, and the detail names it. Written by the stage holding the facts each judges, tenant-columns for the pattern and configuration for the lint block, in the same staged merge as the supertype.'),
+   'For example <tenantColumn>film_idd</tenantColumn> matching no column of the graph''s catalogs is a TENANT_COLUMN_UNMATCHED row at tenantColumn, and a build with no <sessionState> block a SESSION_STATE_MISSING row at sessionState; a configuration with nothing wrong has no row.',
+   'A configuration that is wrong is a defect like any other, stored so the build, the editor and the MCP server read one verdict rather than the build alone failing on it. No document wrote it, so its place is the parameter, named under its graph: every run has that place, where a build file is one only a Maven run reads from. Keyed by the parameter and the code rather than by what the defect is about, since several of those (the ids a <disabledRules> cannot disable, the tables a tenant pattern names two columns on) are one thing for the author to fix, and some defects are an absence with nothing to point at; what each is about is read off the relations its rule reads, and the detail names it. Written by the stage holding the facts each judges, tenant-columns for the pattern and configuration for the lint block and the session, in the same staged merge as the supertype.'),
   ('graphitron_entry_defect', 'graphitron-entry-defect', 'graphitron',
    'A defect a schema has at the written position an author edits to fix it, under the code naming the rule and the stage raising it: the subtype of graphitron_defect at a written position, which a gatherer extends with detail relations where a defect has more to say than its code and detail.',
    'For example an @orderBy on a @routine mutation field draws one row at the @orderBy''s line, reading READ_SURFACE_ON_WRITE; a detail relation such as graphitron_entry_defect_claim is keyed by this key, with a foreign key to it ON DELETE CASCADE, so a pruned defect takes its details with it.',

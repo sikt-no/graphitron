@@ -9,7 +9,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * A defect in a graph's configuration is part of the store's verdict as an entry defect is: an error
  * one stops {@code validate} and {@code generate} through {@link EntryDefectVerdict#rows}, attached to
- * the parameter it is at. The rows themselves are pinned by the configuration-defect fact documents.
+ * the parameter it is at, and a warning one is logged beside it unless the {@code <lint>} block
+ * silences its code. The rows themselves are pinned by the configuration-defect fact documents.
  */
 class ConfigurationDefectVerdictTest {
 
@@ -54,6 +55,22 @@ class ConfigurationDefectVerdictTest {
                 .extracting(EntryDefectVerdict.Row::detail).asString()
                 .startsWith("no-such-rule; the lint rules are ")
                 .contains("field-names-camel-case", ", and the warning codes ", "NODE_METADATA_UNREADABLE");
+            return null;
+        });
+    }
+
+    @Test
+    void aWarningInTheConfigurationIsLoggedUnlessItsCodeIsSilenced() {
+        FACTS.read("scenarios/session-state-missing", graph -> {
+            assertThat(EntryDefectVerdict.rows(graph.handle().dsl(), graph.handle().graphName(), "warning"))
+                .extracting(EntryDefectVerdict.Row::code).contains("SESSION_STATE_MISSING");
+            assertThat(EntryDefectVerdict.rows(graph.handle().dsl(), graph.handle().graphName()))
+                .extracting(EntryDefectVerdict.Row::code).doesNotContain("SESSION_STATE_MISSING");
+            return null;
+        });
+        FACTS.read("defects/warning-disabled", graph -> {
+            assertThat(EntryDefectVerdict.rows(graph.handle().dsl(), graph.handle().graphName(), "warning"))
+                .extracting(EntryDefectVerdict.Row::code).doesNotContain("SESSION_STATE_MISSING");
             return null;
         });
     }

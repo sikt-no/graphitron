@@ -16,11 +16,12 @@ import static org.jooq.impl.DSL.noCondition;
 /**
  * The writer of {@code graphitron_configuration_defect}, the defects a graph's configuration has at
  * the parameter each is about, and the {@code graphitron_defect} rows above them; and the
- * {@code configuration} stage of the graphitron anchor phase, which judges the {@code <lint>} block.
+ * {@code configuration} stage of the graphitron anchor phase, which judges the {@code <lint>} block
+ * and the session.
  *
  * <p>The stage writes the warning codes the lint block silences, {@code graphitron_suppressed_defect_code},
  * which every reader of a stored warning reads to drop a silenced one, then the defects of the lint
- * block as its last statement. It reads the configuration and the declared
+ * block and the session as its last statement. It reads the configuration and the declared
  * vocabularies alone, so its place in the order is free; it runs last. The {@code tenant-columns}
  * stage raises the tenant column's defects through {@link #write} from a rule of its own.
  */
@@ -49,7 +50,7 @@ public final class ConfigurationDefects {
         GRAPHITRON_CONFIGURATION_DEFECT.PARAMETER, GRAPHITRON_CONFIGURATION_DEFECT.CODE,
         GRAPHITRON_CONFIGURATION_DEFECT.STAGE, DefectSupertype.DETAIL);
 
-    /** The configuration stage: the silenced codes, then the lint block's defects. */
+    /** The configuration stage: the silenced codes, then the lint block's and the session's defects. */
     public static void derive(DSLContext dsl, String graph, LocalDateTime readAt) {
         var s = GRAPHITRON_SUPPRESSED_DEFECT_CODE;
         RuleText.stage(dsl, s, List.of(s.GRAPH_NAME, s.CODE), List.of(s.GRAPH_NAME, s.CODE),

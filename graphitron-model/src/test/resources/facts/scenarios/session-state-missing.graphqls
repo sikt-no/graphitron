@@ -1,0 +1,22 @@
+# A build declaring no <sessionState> sets no per-request database identity, which the store says as
+# a warning at the parameter, the detail naming the two remedies. A warning stops nothing, so this
+# is a scenario: every document configuring no session carries the row. configuration is the near
+# miss, supplying a session and drawing nothing; warning-disabled silences the code.
+
+type Query { languages: [Language!]! }
+type Language @table(name: "language") { name: String! }
+
+extend schema @expectEquals(relation: "graphitron_configuration_defect", rows: """
+  place,          code,                  stage
+  <sessionState>, SESSION_STATE_MISSING, configuration
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect", rows: """
+  place,          code,                  stage
+  <sessionState>, SESSION_STATE_MISSING, configuration
+  """)
+
+extend schema @assertContains(relation: "diagnostic", rows: """
+  source,        severity, lsp_code,                         defect_code
+  configuration, warning,  GRAPHITRON_SESSION_STATE_MISSING, SESSION_STATE_MISSING
+  """)
