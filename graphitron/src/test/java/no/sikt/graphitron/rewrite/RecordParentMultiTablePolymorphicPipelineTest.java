@@ -53,8 +53,7 @@ class RecordParentMultiTablePolymorphicPipelineTest {
 
     /**
      * Two single-PK participants that both FK to {@code film}. Uniform single-column PK arity
-     * keeps {@code validateMultiTableParticipants} clean (composite-PK participants would fail
-     * its arity-uniformity rule).
+     * keeps the store's PARTICIPANT_KEYS_DIFFER_IN_ARITY clear.
      */
     private static final String UNION_PARTICIPANTS = """
         type Inventory @table(name: "inventory") { inventoryId: Int! @field(name: "inventory_id") }

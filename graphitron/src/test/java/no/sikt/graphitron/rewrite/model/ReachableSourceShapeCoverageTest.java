@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Coverage meta-test partitioning every realizable {@link ReachableSourceShape} combination into
  * supported-by-dispatch ({@link ReachableSourceShape#SINGLE_ARM} ∪ {@link ReachableSourceShape#DISPATCHED})
- * or rejected-by-validator ({@link ReachableSourceShape#REJECTED}), and failing on any realizable
+ * or refused-by-the-store ({@link ReachableSourceShape#REJECTED}), and failing on any realizable
  * combination in neither. No new {@code GraphitronField} leaf is introduced by the mixed-source seam, so
  * {@code GeneratorCoverageTest.everyGraphitronFieldLeafHasAKnownDispatchStatus} does not cover it; this
  * test guards the orthogonal shape-set dimension so a future third source shape cannot silently fall

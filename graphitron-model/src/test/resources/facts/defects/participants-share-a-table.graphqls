@@ -1,7 +1,8 @@
 # Participants told apart by their tables must be on tables of their own. FilmPoster and FilmStill
 # are both rows of film, so Query.filmImages, returning their union, is PARTICIPANTS_SHARE_A_TABLE,
 # named at the participant after the first; the interface FilmPicture over the same two types is
-# refused alike. Query.cast, a union of Film and Actor, is the near miss: one table each. So is
+# refused alike, and so is Actor.images, the union below the root. Query.cast, a union of Film and
+# Actor, is the near miss: one table each. So is
 # Query.node, whose fetcher tells FilmPoster and FilmStill apart by the id's type id, not the table.
 
 interface Node { id: ID! }
@@ -22,6 +23,7 @@ type Film @table(name: "film") {
 
 type Actor @table(name: "actor") {
     firstName: String @field(name: "first_name")
+    images: [FilmImage!]!
 }
 
 interface FilmPicture {
@@ -42,6 +44,7 @@ type Query {
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'PARTICIPANTS_SHARE_A_TABLE'", rows: """
   code,                       coordinate,         detail
+  PARTICIPANTS_SHARE_A_TABLE, Actor.images,       FilmStill
   PARTICIPANTS_SHARE_A_TABLE, Query.filmImages,   FilmStill
   PARTICIPANTS_SHARE_A_TABLE, Query.filmPictures, FilmStill
   """)

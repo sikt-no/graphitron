@@ -1,23 +1,19 @@
 package no.sikt.graphitron.rewrite;
 
 import no.sikt.graphitron.rewrite.model.GraphitronType;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The two build-time guards that make the discriminator's typed comparison bind total, plus the
- * resolved {@link no.sikt.graphitron.model.jooq.ColumnRef} the verdict carries.
+ * The resolved {@link no.sikt.graphitron.model.jooq.ColumnRef} a discriminated interface's verdict
+ * carries, which the typed comparison bind reads its data type off.
  *
- * <p>The comparison sites emit {@code DSL.val("<value>", <table>.<COL>.getDataType())}, which needs
- * two things classification must supply. It needs the column to exist as a generated field, so an
- * unresolvable {@code @discriminate(on:)} can no longer fall back to the raw directive string.
- * And on a column whose value domain is closed (a jOOQ-generated enum) it needs every
- * {@code @discriminator(value:)} to be in that domain: {@code DSL.val} converts an unknown literal
- * to {@code null} silently, so an unguarded typo would trade a loud database error for a query that
- * returns nothing.
+ * <p>An unresolvable {@code @discriminate(on:)} is the store's DISCRIMINATE_UNKNOWN_COLUMN and a
+ * {@code @discriminator(value:)} outside an enum column's literals its DISCRIMINATOR_NOT_IN_DOMAIN,
+ * both pinned by {@code defects/discriminator.graphqls}; these cases pin that valid literals, a
+ * dashed database literal and an open varchar domain, classify.
  */
 @PipelineTier
 class DiscriminatorColumnGuardPipelineTest {
@@ -66,65 +62,6 @@ class DiscriminatorColumnGuardPipelineTest {
             """);
 
         assertThat(schema.type("FilmKind")).isInstanceOf(GraphitronType.TableInterfaceType.class);
-    }
-
-    // ===== Guard 1: the on: column must resolve =====
-
-    @Test
-    void unresolvableDiscriminatorColumn_rejectsWithCandidates() {
-        var schema = build("""
-            interface MediaItem @table(name: "film") @discriminate(on: "kind") {
-                title: String
-            }
-            type Film implements MediaItem @table(name: "film") @discriminator(value: "film") {
-                title: String
-            }
-            type Query { media: [MediaItem!]! }
-            """);
-
-        var verdict = schema.type("MediaItem");
-        assertThat(verdict)
-            .as("no raw-string fallback: the comparison cannot be emitted without a generated field, "
-                + "and the fallback only ever produced code that failed at query time")
-            .isInstanceOf(GraphitronType.UnclassifiedType.class);
-        var rejection = ((GraphitronType.UnclassifiedType) verdict).rejection();
-        assertThat(rejection).isInstanceOf(Rejection.AuthorError.UnknownName.class);
-        var unknown = (Rejection.AuthorError.UnknownName) rejection;
-        assertThat(unknown.attemptKind()).isEqualTo(Rejection.AttemptKind.COLUMN);
-        assertThat(unknown.attempt()).isEqualTo("kind");
-        assertThat(unknown.candidates())
-            .as("the candidate space is the interface's own table columns")
-            .contains("RATING", "TEXT_RATING", "TITLE");
-        assertThat(rejection.message()).contains("@discriminate(on: \"kind\")").contains("film");
-    }
-
-    // ===== Guard 2: closed value domain =====
-
-    @Test
-    void unknownLiteralOnAnEnumColumn_rejectsNamingColumnTypeValueAndLiteralSet() {
-        var schema = build("""
-            interface FilmKind @table(name: "film") @discriminate(on: "rating") {
-                filmId: Int! @field(name: "film_id")
-            }
-            type GFilm implements FilmKind @table(name: "film") @discriminator(value: "G") {
-                filmId: Int! @field(name: "film_id")
-            }
-            type BogusFilm implements FilmKind @table(name: "film") @discriminator(value: "PG13") {
-                filmId: Int! @field(name: "film_id")
-            }
-            type Query { filmKinds: [FilmKind!]! }
-            """);
-
-        var verdict = schema.type("FilmKind");
-        assertThat(verdict).isInstanceOf(GraphitronType.UnclassifiedType.class);
-        assertThat(((GraphitronType.UnclassifiedType) verdict).rejection().message())
-            .as("the message has to name the column, the Postgres enum type, the offending value "
-                + "and the valid literal set: a silent NULL bind is what it exists to prevent")
-            .contains("rating")
-            .contains("MpaaRating")
-            .contains("'PG13'")
-            .contains("PG-13")
-            .contains("NC-17");
     }
 
     @Test

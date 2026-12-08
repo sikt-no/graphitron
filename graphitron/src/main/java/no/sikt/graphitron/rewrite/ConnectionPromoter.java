@@ -171,6 +171,15 @@ final class ConnectionPromoter {
             promotion.elementTypeName(), promotion.itemNullable(), promotion.edgeName()));
         if (conflict != null) {
             var other = conflict.existingRow();
+            if (row instanceof ConnectionSynthesis.DirectiveDriven
+                    && other instanceof ConnectionSynthesis.DirectiveDriven) {
+                throw new IllegalStateException("@asConnection carriers '" + other.parentTypeName() + "."
+                    + other.fieldName() + "' and '" + parent.getName() + "." + fieldDef.getName()
+                    + "' mint connection type '" + promotion.connectionName() + "' over different shapes, "
+                    + "which the store refuses as MINTED_NAME_CONTESTED before the walk reads it");
+            }
+            // Live where one carrier returns an authored connection type: the store judges only
+            // the names two @asConnection applications mint.
             ctx.addDiagnostic(ValidationError.forField(
                 parent.getName() + "." + fieldDef.getName(),
                 Rejection.invalidSchema("connection carriers '"

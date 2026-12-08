@@ -359,26 +359,33 @@ class ConnectionPromoterTest {
     }
 
     @Test
-    void twoCarriersSameConnectionNameDifferentShape_registersNameAxisDiagnostic() {
-        // The minted-name axis enforcer: an explicit connectionName: lets two carriers mint one
-        // name, and the registry merge would silently keep the first shape; disagreeing carriers
-        // are an author error, surfaced as a typed build diagnostic naming both coordinates.
+    void authoredAndMintedCarriersSameConnectionNameDifferentShape_registersNameAxisDiagnostic() {
+        // The minted-name axis enforcer where one carrier returns an authored connection type: the
+        // registry merge would silently keep the first shape, so the disagreement is a typed build
+        // diagnostic naming both coordinates. Two @asConnection carriers disagreeing on one name are
+        // the store's MINTED_NAME_CONTESTED instead (defects/connection-mint-collision.graphqls).
         String sdl = """
             type Customer { id: ID! }
             type Film { id: ID! }
+            type CustomerConnection {
+                edges: [CustomerConnectionEdge!]!
+                nodes: [Customer!]!
+                totalCount: Int
+            }
+            type CustomerConnectionEdge { node: Customer! cursor: String! }
             type Query {
-                first: [Customer!]! @asConnection(connectionName: "SharedConnection")
-                second: [Film!]! @asConnection(connectionName: "SharedConnection")
+                first: CustomerConnection!
+                second: [Film!]! @asConnection(connectionName: "CustomerConnection")
             }
             """;
         var bctx = buildBuildContext(sdl);
 
         promoteAll(bctx);
 
-        assertThat(bctx.diagnostics()).singleElement().satisfies(e -> {
+        assertThat(bctx.diagnostics()).anySatisfy(e -> {
             assertThat(e.message()).contains("Query.first");
             assertThat(e.message()).contains("Query.second");
-            assertThat(e.message()).contains("SharedConnection");
+            assertThat(e.message()).contains("CustomerConnection");
             assertThat(e.message()).contains("disagree");
         });
     }

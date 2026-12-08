@@ -63,7 +63,6 @@ public class GraphitronSchemaValidator {
         types.values().forEach(type -> validateType(type, types, errors));
         schema.fields().values().forEach(field -> validateField(field, schema, types, errors));
         validateNestingParentCompat(schema, errors);
-        validateReachableSourceShapes(schema, errors);
         validateOutcomeTypeShape(schema, errors);
         validateOutcomeChildArmSwitch(schema, errors);
         validateWrapperArmSiblingPosture(schema, errors);
@@ -628,67 +627,6 @@ public class GraphitronSchemaValidator {
     }
 
     /**
-     * Validates a {@link no.sikt.graphitron.rewrite.model.QueryField.QueryInterfaceField}
-     * or {@link no.sikt.graphitron.rewrite.model.QueryField.QueryUnionField}'s participant set
-     * against the constraints of the two-stage native fetcher emission. That every participant has a
-     * primary key, and every participant's as many columns, is the store's
-     * {@code PARTICIPANT_WITHOUT_PRIMARY_KEY} and {@code PARTICIPANT_KEYS_DIFFER_IN_ARITY}, which stop
-     * generation before the walk.
-     *
-     * <p>{@link no.sikt.graphitron.rewrite.model.ParticipantRef.Unbound} participants are
-     * skipped: they are handled by the {@code @error} carrier path or never reach the SQL
-     * emitter. Only {@link no.sikt.graphitron.rewrite.model.GraphitronType.TableInterfaceType}
-     * has its own dedicated single-table emitter and bypasses this check.
-     *
-     * <p>Scoped to fields, not types, so an interface like {@code Node} (dispatched via
-     * {@code QueryNodeFetcher}, not the multi-table polymorphic emitter) is not judged here.
-     *
-     * @param qualifiedName field qualified name used in the error message header (e.g.
-     *                      {@code "Query.search"}). Pass {@code field.qualifiedName()}.
-     */
-    private void validateMultiTableParticipants(String qualifiedName, SourceLocation location,
-            java.util.List<no.sikt.graphitron.rewrite.model.ParticipantRef> participants,
-            List<ValidationError> errors) {
-        var tableBound = participants.stream()
-            .filter(p -> p instanceof no.sikt.graphitron.rewrite.model.ParticipantRef.TableBound)
-            .map(p -> (no.sikt.graphitron.rewrite.model.ParticipantRef.TableBound) p)
-            .toList();
-        if (tableBound.isEmpty()) return;
-
-        // Same-table discriminability floor: same-table polymorphism must be modeled as a
-        // single-table discriminated interface (TableInterfaceType: @table @discriminate). Two
-        // participants of a *plain* multitable interface/union backed by the same table share a
-        // recordClass, so record-class dispatch (route (a)) and the stage-1 __typename UNION-ALL
-        // (query path) cannot tell them apart — with or without a @discriminator. Reject at
-        // build time rather than misdispatch (validator mirrors classifier invariants).
-        var byRecordClass = new java.util.LinkedHashMap<com.palantir.javapoet.ClassName,
-            List<no.sikt.graphitron.rewrite.model.ParticipantRef.TableBound>>();
-        for (var tb : tableBound) {
-            byRecordClass.computeIfAbsent(CatalogRefs.recordClass(tb.table()), k -> new java.util.ArrayList<>()).add(tb);
-        }
-        for (var group : byRecordClass.values()) {
-            if (group.size() < 2) continue;
-            errors.add(new ValidationError(
-                qualifiedName,
-        Rejection.structural("Field '" + qualifiedName + "': interface/union maps types '"
-                    + group.get(0).typeName() + "' and '" + group.get(1).typeName()
-                    + "' to the same table '" + group.get(0).table().tableName()
-                    + "'; model same-table polymorphism as a single-table discriminated interface"
-                    + " (@table @discriminate), or split the types"),
-                location
-            ));
-            return; // one collision is enough; subsequent ones are noise
-        }
-
-        // Not enforced here: on a child connection, MultiTablePolymorphicEmitter's batched
-        // connection-rows method projects, orders, seeks and dispatches on the first key column
-        // only, so a composite-key participant under a child connection pages and dispatches on a
-        // truncated key. Root connections order and seek on every key column and are unaffected.
-        // Full-key dispatch on the batched arm, or a validate-time rejection of composite keys on
-        // child connections, is open work; until then the validator stays silent on it.
-    }
-
-    /**
      * Multi-table polymorphic child guard (both list and connection arms): rejects parent-key
      * arity above jOOQ's typed Row22 cap. The cap is uniform across both arms because the
      * shared {@code parentInput VALUES} emitter widens the parent key by an {@code idx} column
@@ -785,11 +723,9 @@ public class GraphitronSchemaValidator {
     }
     private void validateQueryInterfaceField(no.sikt.graphitron.rewrite.model.QueryField.QueryInterfaceField field, List<ValidationError> errors) {
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-        validateMultiTableParticipants(field.qualifiedName(), field.location(), field.participants(), errors);
     }
     private void validateQueryUnionField(no.sikt.graphitron.rewrite.model.QueryField.QueryUnionField field, List<ValidationError> errors) {
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-        validateMultiTableParticipants(field.qualifiedName(), field.location(), field.participants(), errors);
     }
     private void validateDmlTableField(no.sikt.graphitron.rewrite.model.MutationField.DmlTableField field, List<ValidationError> errors) {
         validateDmlReentryKeyArity(field, errors);
@@ -922,25 +858,21 @@ public class GraphitronSchemaValidator {
     }
     private void validateInterfaceField(no.sikt.graphitron.rewrite.model.ChildField.InterfaceField field, Map<String, GraphitronType> types, List<ValidationError> errors) {
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-        validateMultiTableParticipants(field.qualifiedName(), field.location(), field.participants(), errors);
         validateChildMultiTableParentPk(field.qualifiedName(), field.location(),
             field.parentTypeName(), field.sourceKey(), errors);
     }
     private void validateUnionField(no.sikt.graphitron.rewrite.model.ChildField.UnionField field, Map<String, GraphitronType> types, List<ValidationError> errors) {
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-        validateMultiTableParticipants(field.qualifiedName(), field.location(), field.participants(), errors);
         validateChildMultiTableParentPk(field.qualifiedName(), field.location(),
             field.parentTypeName(), field.sourceKey(), errors);
     }
     private void validateBatchedInterfaceField(no.sikt.graphitron.rewrite.model.ChildField.BatchedInterfaceField field, List<ValidationError> errors) {
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-        validateMultiTableParticipants(field.qualifiedName(), field.location(), field.participants(), errors);
         validateChildMultiTableParentPk(field.qualifiedName(), field.location(),
             field.parentTypeName(), field.sourceKey(), errors);
     }
     private void validateBatchedUnionField(no.sikt.graphitron.rewrite.model.ChildField.BatchedUnionField field, List<ValidationError> errors) {
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-        validateMultiTableParticipants(field.qualifiedName(), field.location(), field.participants(), errors);
         validateChildMultiTableParentPk(field.qualifiedName(), field.location(),
             field.parentTypeName(), field.sourceKey(), errors);
     }
@@ -1141,34 +1073,6 @@ public class GraphitronSchemaValidator {
                 compareNestedFieldsShape(rep, group.get(i), schema.presenceLookup(), errors);
             }
         }
-    }
-
-    /**
-     * Rejects any mixed-source coordinate whose reified shape-set union
-     * ({@link GraphitronSchema#reachableSourceShapes}) is a combination no emitter arm serves. Reads the
-     * same reified fact the dispatch emitter dispatches on, so emitter and validator cannot drift on which
-     * combinations are supported. The {@code JooqRecordCarrier} + nesting mix
-     * ({@link no.sikt.graphitron.rewrite.model.ReachableSourceShape#REJECTED}) rejects a
-     * {@code @table} parent embedding a jOOQ-record-carrier result.
-     */
-    private void validateReachableSourceShapes(GraphitronSchema schema, List<ValidationError> errors) {
-        schema.mixedSourceCoordinates().forEach((coord, shapes) -> {
-            if (no.sikt.graphitron.rewrite.model.ReachableSourceShape.isEmittable(shapes)) {
-                return;
-            }
-            var field = schema.fields().get(coord);
-            SourceLocation location = field == null ? null : field.location();
-            errors.add(new ValidationError(
-                coord.getTypeName() + "." + coord.getFieldName(),
-                Rejection.structural("Field '" + coord.getTypeName() + "." + coord.getFieldName()
-                    + "' is reached through source shapes " + shapes + ", a combination no fetcher serves. "
-                    + "A directiveless type reached as both a nesting projection of a @table parent and a "
-                    + "jOOQ-record-carrier result cannot be served by one datafetcher: both arms would read "
-                    + "a jOOQ Record with independently derived read names. Split '" + coord.getTypeName()
-                    + "' into two type names, or back it with @table so the nesting projection and the "
-                    + "carrier agree on the row shape."),
-                location));
-        });
     }
 
     /**

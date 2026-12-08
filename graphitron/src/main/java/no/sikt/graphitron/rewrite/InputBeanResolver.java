@@ -401,7 +401,8 @@ final class InputBeanResolver {
 
     /**
      * The rejections a grouping input can hit before its fields are hoisted: an authored binding
-     * claim that resolves to no member (binding rule 3), a list-shaped group, and a cyclic one.
+     * claim that resolves to no member (binding rule 3) and a list-shaped group. A cyclic one is the
+     * store's INPUT_CYCLE_EXPANDED.
      * Returns {@code null} when the group may be descended into.
      */
     private Rejection groupingGate(GraphQLInputObjectField f, List<String> path,
@@ -429,10 +430,9 @@ final class InputBeanResolver {
         // Set<Class<?>> visited guards: a flattened group contributes no Java class, so without this
         // an input type reaching itself through directiveless nesting recurses until the stack dies.
         if (classifyCtx.isExpanding(nestedIot.getName())) {
-            return Rejection.structural(where + ": nested input field '" + dottedPath(path)
-                + "' reaches input type '" + nestedIot.getName() + "' which is already expanding — a"
-                + " cyclic grouping input cannot flatten onto bean class '" + beanClass.getName()
-                + "' (there is no member to bind the recursion to)");
+            throw new IllegalStateException(where + ": nested input field '" + dottedPath(path)
+                + "' reaches input type '" + nestedIot.getName() + "' again, which the store refuses as "
+                + "INPUT_CYCLE_EXPANDED before the walk reads it");
         }
         return null;
     }

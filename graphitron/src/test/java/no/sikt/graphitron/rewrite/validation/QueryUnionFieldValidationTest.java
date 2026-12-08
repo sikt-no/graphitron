@@ -1,7 +1,6 @@
 package no.sikt.graphitron.rewrite.validation;
 
 import no.sikt.graphitron.rewrite.GraphitronSchema;
-import no.sikt.graphitron.model.diagnostics.RejectionKind;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
@@ -14,7 +13,6 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static no.sikt.graphitron.rewrite.validation.FieldValidationTestHelper.assertHasKind;
 import static no.sikt.graphitron.rewrite.validation.FieldValidationTestHelper.validate;
 import static org.assertj.core.api.Assertions.assertThat;
 import no.sikt.graphitron.rewrite.TestFixtures;
@@ -48,26 +46,5 @@ class QueryUnionFieldValidationTest {
                 "Query", new GraphitronType.RootType("Query", null)),
             java.util.Map.of(graphql.schema.FieldCoordinates.coordinates("Query", "search"), field));
         assertThat(validate(sch)).isEmpty();
-    }
-
-    @Test
-    void rejects_sameTableParticipantsWithoutDiscriminator() {
-        // Discriminability floor, union arm: two members backed by the same table share a
-        // recordClass and cannot be told apart from a returned record's Java type without a
-        // @discriminator. The shared validateMultiTableParticipants helper rejects it here too.
-        var participants = List.<ParticipantRef>of(
-            new ParticipantRef.TableBound("Film", FILM, null),
-            new ParticipantRef.TableBound("FilmVariant", FILM, null));
-        var union = new GraphitronType.UnionType("Document", null, participants);
-        var field = new QueryUnionField("Query", "search", null,
-            new ReturnTypeRef.PolymorphicReturnType("Document", new FieldWrapper.List(false, false)),
-            participants, List.of(), List.of(), java.util.Optional.empty());
-        var sch = new GraphitronSchema(
-            java.util.Map.of(
-                "Document", union,
-                "Query", new GraphitronType.RootType("Query", null)),
-            java.util.Map.of(graphql.schema.FieldCoordinates.coordinates("Query", "search"), field));
-        assertHasKind(validate(sch), RejectionKind.AUTHOR_ERROR,
-            "maps types 'Film' and 'FilmVariant' to the same table");
     }
 }

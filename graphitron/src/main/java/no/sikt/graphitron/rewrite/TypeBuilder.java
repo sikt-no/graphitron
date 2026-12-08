@@ -1459,17 +1459,26 @@ class TypeBuilder {
         };
     }
 
+    /**
+     * The table a type's {@code @table} names. A name no table carries, one several schemas declare,
+     * or one naming a table-valued function is the store's TABLE_UNRESOLVED, TABLE_AMBIGUOUS or
+     * TABLE_NAMES_ROUTINE, refused before the walk reads the type.
+     */
+    private Optional<TableRef> requireBoundTable(String typeName, String tableName) {
+        Optional<TableRef> tableOpt = svc.resolveTable(tableName);
+        if (tableOpt.isEmpty() || ctx.catalog.isTableValuedFunction(tableName)) {
+            throw new IllegalStateException("@table(name: \"" + tableName + "\") on '" + typeName
+                + "' binds no one table, which the store refuses as TABLE_UNRESOLVED, TABLE_AMBIGUOUS "
+                + "or TABLE_NAMES_ROUTINE before the walk reads it");
+        }
+        return tableOpt;
+    }
+
     private GraphitronType buildTableType(GraphQLObjectType objType) {
         String name = objType.getName();
         SourceLocation location = locationOf(objType);
         String tableName = NodeDeclaration.boundTableName(objType);
-        Optional<TableRef> tableOpt = svc.resolveTable(tableName);
-        if (tableOpt.isEmpty()) {
-            return new UnclassifiedType(name, location, ctx.unknownTableRejection(tableName));
-        }
-        if (ctx.catalog.isTableValuedFunction(tableName)) {
-            return new UnclassifiedType(name, location, ctx.tableNamesRoutineRejection(tableName));
-        }
+        Optional<TableRef> tableOpt = requireBoundTable(name, tableName);
         TableRef tableRef = tableOpt.get();
 
         // Platform-id synthesis. The malformed-metadata diagnostic runs unconditionally so SDL
@@ -1671,13 +1680,7 @@ class TypeBuilder {
         String name = iface.getName();
         SourceLocation location = locationOf(iface);
         String tableName = argString(iface, DIR_TABLE, ARG_NAME).orElse(name.toLowerCase());
-        Optional<TableRef> tableOpt = svc.resolveTable(tableName);
-        if (tableOpt.isEmpty()) {
-            return new UnclassifiedType(name, location, ctx.unknownTableRejection(tableName));
-        }
-        if (ctx.catalog.isTableValuedFunction(tableName)) {
-            return new UnclassifiedType(name, location, ctx.tableNamesRoutineRejection(tableName));
-        }
+        Optional<TableRef> tableOpt = requireBoundTable(name, tableName);
         // @discriminate(on:) is String! in the directive schema, so the argument is present
         // whenever the directive is; the empty fallback keeps the lookup total either way.
         String discriminatorRaw = argString(iface, DIR_DISCRIMINATE, ARG_ON).orElse("");
@@ -1688,13 +1691,10 @@ class TypeBuilder {
             ctx.catalog.findColumn(tableOpt.get().tableName(), discriminatorRaw).orElse(null);
         if (col == null) {
             // No raw-string fallback: emitting the comparison needs a generated field to read
-            // getDataType() off, and the fallback only ever produced code that failed at query
-            // time with a column-does-not-exist error. This is the sole enforcer of the invariant
-            // the manual states ("the on column must exist on that table").
-            return new UnclassifiedType(name, location, Rejection.unknownColumn(
-                "interface '" + name + "': @discriminate(on: \"" + discriminatorRaw
-                + "\") does not resolve to a column of table '" + tableOpt.get().tableName() + "'",
-                discriminatorRaw, ctx.catalog.columnJavaNamesOf(tableOpt.get().tableName())));
+            // getDataType() off.
+            throw new IllegalStateException("interface '" + name + "': @discriminate(on: \""
+                + discriminatorRaw + "\") names no column of table '" + tableOpt.get().tableName()
+                + "', which the store refuses as DISCRIMINATE_UNKNOWN_COLUMN before the walk reads it");
         }
         var discriminatorColumn =
             new ColumnRef(col.sqlName(), col.javaName(), col.columnClass(), col.databaseType());
@@ -1704,68 +1704,7 @@ class TypeBuilder {
         if (participants.error() != null) {
             return new UnclassifiedType(name, location, Rejection.structural(participants.error()));
         }
-        var closedDomain = discriminatorLiteralRejection(name, discriminatorColumn, participants.list());
-        if (closedDomain != null) {
-            return new UnclassifiedType(name, location, closedDomain);
-        }
         return new TableInterfaceType(name, location, discriminatorColumn, tableOpt.get(), participants.list());
-    }
-
-    /**
-     * The closed-domain check on {@code @discriminator(value:)}: when the discriminator column's
-     * value domain is closed, every participant's literal must be in it. A jOOQ-generated enum
-     * closes it; a varchar column's domain is open and owes no check.
-     *
-     * <p>This guards the typed bind the renderer emits rather than adding a second feature.
-     * {@code DSL.val(literal, <enum data type>)} converts an unknown literal to {@code null} with
-     * no warning, so the bind would match no row and the query would silently return nothing,
-     * trading the loud failure the typed bind fixes for a silent wrong answer. Rejecting at
-     * classify time keeps the mechanism total.
-     *
-     * <p>The comparison runs against the <em>database literal</em>
-     * ({@link EnumMappingResolver.ConstantSpelling#DATABASE_LITERAL}), not the Java constant name:
-     * {@code @discriminator(value:)} names what the column stores, which is also what the
-     * generated {@code TypeResolver} switches on when it reads the routing alias back, so both
-     * ends of the comparison live in one namespace.
-     *
-     * @return the rejection, or {@code null} when the domain is open or every literal is in it
-     */
-    private Rejection discriminatorLiteralRejection(String interfaceName, ColumnRef discriminator,
-            List<ParticipantRef> participants) {
-        Class<?> columnClass;
-        try {
-            // nameability: exempt (discriminator column class from the jOOQ catalog)
-            columnClass = Class.forName(discriminator.columnClass(), false, ctx.codegenLoader());
-        } catch (ClassNotFoundException notLoadable) {
-            return null;
-        }
-        if (!columnClass.isEnum()) {
-            return null;
-        }
-        // Every participant of a discriminated interface is table-backed (buildParticipantList's
-        // discriminated arm rejects anything else), and a participant that omits @discriminator
-        // carries a null value; that omission is its own unrejected shape, not this check's.
-        var targets = participants.stream()
-            .filter(p -> p instanceof ParticipantRef.TableBacked)
-            .map(p -> ((ParticipantRef.TableBacked) p).discriminatorValue())
-            .filter(java.util.Objects::nonNull)
-            .map(v -> new EnumMappingResolver.EnumConstantParity.Target(v, v))
-            .toList();
-        var mismatches = EnumMappingResolver.constantMismatches(columnClass,
-            EnumMappingResolver.ConstantSpelling.DATABASE_LITERAL, targets);
-        if (mismatches.isEmpty()) {
-            return null;
-        }
-        var rendered = mismatches.stream()
-            .map(m -> "'" + m.sdlValueName() + "'"
-                + BuildContext.candidateHint(m.runtimeValue(), m.candidates()))
-            .collect(java.util.stream.Collectors.joining("; "));
-        var literals = EnumMappingResolver.constantNames(columnClass,
-            EnumMappingResolver.ConstantSpelling.DATABASE_LITERAL);
-        return Rejection.structural("interface '" + interfaceName + "': discriminator column '"
-            + discriminator.sqlName() + "' is the enum type " + columnClass.getSimpleName()
-            + ", whose literals are " + String.join(", ", literals)
-            + "; these @discriminator(value:) values are not among them: " + rendered);
     }
 
     private GraphitronType buildErrorType(GraphQLObjectType objType) {

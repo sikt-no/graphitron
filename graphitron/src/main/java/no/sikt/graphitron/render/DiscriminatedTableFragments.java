@@ -218,10 +218,9 @@ public final class DiscriminatedTableFragments {
      * column's own data type routes the literal through the column's registered converter, so a
      * Postgres-enum discriminator binds enum-typed (jOOQ renders the bind as
      * {@code cast(? as "<schema>"."<enum_type>")}, the operand the database accepts) while a
-     * varchar column's conversion is the identity and its bind is unchanged. The build rejects a
-     * literal outside a closed value domain, so the converter cannot silently yield {@code null}
-     * here (see
-     * {@link no.sikt.graphitron.rewrite.TypeBuilder#discriminatorLiteralRejection}).
+     * varchar column's conversion is the identity and its bind is unchanged. The store refuses a
+     * literal outside a closed value domain (DISCRIMINATOR_NOT_IN_DOMAIN), so the converter cannot
+     * silently yield {@code null} here.
      */
     static CodeBlock discriminatorValue(String tableLocal, ColumnRef discriminator, String value) {
         return CodeBlock.of("$T.val($S, $L.$L.getDataType())",

@@ -132,19 +132,11 @@ class GraphitronSchemaBuilderTest {
             type Film @table(name: "film") { doesNotExist: String }
             type Query { film: Film }
             """,
-            schema -> assertThat(schema.field("Film", "doesNotExist")).isInstanceOf(UnclassifiedField.class)),
+            schema -> assertThat(schema.field("Film", "doesNotExist")).isInstanceOf(UnclassifiedField.class));
 
         // The bare `enum return type -> ColumnBackedField` verdict lives in the spec-by-example
         // corpus (`enum-column` corpus document); enum-ness is a GraphQL-to-Java
         // conversion concern, not a classification one. This enum keeps the slot-asserting rows.
-
-        UNRESOLVED_TABLE(
-            "when the parent table does not exist in the DB, the type becomes UnclassifiedType",
-            """
-            type NoSuchTable @table(name: "no_such_table") { title: String }
-            type Query { x: NoSuchTable }
-            """,
-            schema -> assertThat(schema.type("NoSuchTable")).isInstanceOf(UnclassifiedType.class));
 
         final String sdl;
         final Consumer<GraphitronSchema> assertions;

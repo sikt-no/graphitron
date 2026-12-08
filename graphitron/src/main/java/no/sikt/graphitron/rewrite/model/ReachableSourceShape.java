@@ -8,11 +8,11 @@ import java.util.Set;
  * same {@code (type, field)} coordinate, because graphql-java wires one datafetcher per coordinate:
  * the union of shapes proven to reach a coordinate is a genuine cross-edge model fact, reified once
  * (post-walk in {@code GraphitronSchemaBuilder}) and read by every consumer that must agree on it,
- * so the dispatch emitter, the validator, and the pipeline tests never re-derive it independently.
+ * so the dispatch emitter and the pipeline tests never re-derive it independently.
  *
  * <p>See {@link no.sikt.graphitron.rewrite.GraphitronSchema#reachableSourceShapes} for the keyed
  * lookup and {@link #SINGLE_ARM} / {@link #DISPATCHED} / {@link #REJECTED} for the partition of
- * shape-set combinations the emitter and validator share.
+ * shape-set combinations the emitter serves and the store refuses.
  */
 public enum ReachableSourceShape {
 
@@ -36,7 +36,7 @@ public enum ReachableSourceShape {
      * {@code JooqTableRecordType}): the source is the carrier's generic {@link org.jooq.Record}, read
      * by column. Coexistence with {@link #NESTING_RECORD} is unsupported in v1 (both arms would be
      * {@code Record} reads with independently derived read names); the combination is
-     * {@linkplain #REJECTED validate-time rejected}.
+     * {@linkplain #REJECTED refused by the store}.
      */
     JOOQ_RECORD_CARRIER;
 
@@ -58,9 +58,9 @@ public enum ReachableSourceShape {
         Set.of(NESTING_RECORD, CLASS_BACKED_ACCESSOR));
 
     /**
-     * Shape-set combinations the validator rejects: no emitter arm handles them. The
-     * {@code JooqRecordCarrier} + nesting mix is the first, re-landing the narrowed remainder of the
-     * former fused type-level rejection over the same reified fact the emitter reads.
+     * Shape-set combinations no emitter arm handles, which the store refuses as
+     * RESULT_SHAPES_CONFLICT before the walk reads the schema: the {@code JooqRecordCarrier} +
+     * nesting mix.
      */
     public static final Set<Set<ReachableSourceShape>> REJECTED = Set.of(
         Set.of(NESTING_RECORD, JOOQ_RECORD_CARRIER));
@@ -68,10 +68,5 @@ public enum ReachableSourceShape {
     /** True when the emitter serves {@code shapes} with the run-time source-shape dispatch. */
     public static boolean requiresDispatch(Set<ReachableSourceShape> shapes) {
         return DISPATCHED.contains(shapes);
-    }
-
-    /** True when {@code shapes} is a combination the emitter can serve (single-arm or dispatched). */
-    public static boolean isEmittable(Set<ReachableSourceShape> shapes) {
-        return SINGLE_ARM.contains(shapes) || DISPATCHED.contains(shapes);
     }
 }

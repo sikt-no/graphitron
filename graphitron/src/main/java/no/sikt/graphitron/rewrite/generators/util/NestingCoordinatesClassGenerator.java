@@ -31,7 +31,7 @@ import java.util.List;
  * <p>The walk's preconditions are validator facts: a nesting field is never list-wrapped (the
  * list-wrapper rejection on nesting fields in
  * {@link no.sikt.graphitron.rewrite.GraphitronSchemaValidator}), so no list-element step sits
- * mid-chain; nesting under a record-carrier source is rejected
+ * mid-chain; nesting under a record-carrier source is refused by the store
  * ({@link no.sikt.graphitron.rewrite.model.ReachableSourceShape#REJECTED}), and in the
  * {@link no.sikt.graphitron.rewrite.model.ReachableSourceShape#DISPATCHED} mix the class-backed
  * arm never takes the {@code Record} read. Federation {@code _entities},

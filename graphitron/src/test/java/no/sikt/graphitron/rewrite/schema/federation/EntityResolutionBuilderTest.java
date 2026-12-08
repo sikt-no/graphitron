@@ -275,24 +275,6 @@ class EntityResolutionBuilderTest {
     }
 
     @Test
-    void keyOnTypeWithUnresolvableTable_preservesUnknownTableRejection() {
-        // When a type is already UnclassifiedType from upstream (here: TypeBuilder's
-        // unknownTableRejection), EntityResolutionBuilder must pass it through unchanged
-        // rather than overwriting it with a misleading "no @table directive" message.
-        var schema = TestSchemaHelper.buildSchema(FEDERATION_DIRECTIVES + """
-            type Query { x: T }
-            type T implements Node @key(fields: "id") @node @table(name: "no_such_table") {
-                id: ID! @nodeId
-            }
-            """);
-        assertThat(schema.type("T")).isInstanceOf(UnclassifiedType.class);
-        var unclassified = (UnclassifiedType) schema.type("T");
-        assertThat(unclassified.reason())
-            .contains("could not be resolved in the jOOQ catalog")
-            .doesNotContain("has no @table directive");
-    }
-
-    @Test
     void resolvableFalseKeyOnRecordType_isAcceptedAsReferenceOnlyStub() {
         // A @key(resolvable: false) declares a reference-only entity stub — this subgraph
         // does not own its resolution and emits no _entities handler, so it needs no backing

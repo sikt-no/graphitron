@@ -213,7 +213,7 @@ public final class FetcherEmitter {
      * env-dependent registration form when the accessor arm injects the environment
      * ({@link #isEnvDependentAccessorRead}). The result type is always a class-backed
      * {@code JavaRecordType} / {@code PojoResultType.Backed}: the {@code JooqRecordCarrier} + nesting mix is
-     * a validate-time rejection ({@link no.sikt.graphitron.rewrite.model.ReachableSourceShape#REJECTED}),
+     * refused by the store ({@link no.sikt.graphitron.rewrite.model.ReachableSourceShape#REJECTED}),
      * so it never reaches this emitter.
      */
     public static FetcherBinding bindDualShape(

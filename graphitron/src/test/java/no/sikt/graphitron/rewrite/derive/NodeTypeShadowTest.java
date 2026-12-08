@@ -114,24 +114,37 @@ class NodeTypeShadowTest {
     }
 
     /**
-     * A {@code @node} whose {@code @table} binds no table is a node on neither spelling: one with no
-     * {@code @table}, and one over a bare name two schemas declare.
+     * A {@code @node} with no {@code @table} is a node on neither spelling.
      */
     @Test
-    void aNodeOverNoBoundTableIsANodeOnNeitherSpelling() {
+    void aNodeOverNoTableIsANodeOnNeitherSpelling() {
         String sdl = DIRECTIVES + """
-            type Query { film: Film, floating: Floating, ev: Ev }
+            type Query { film: Film, floating: Floating }
 
             type Film implements Node @table(name: "film") @node { id: ID! }
 
             type Floating implements Node @node { id: ID! }
-
-            type Ev implements Node @table(name: "event") @node { id: ID! }
             """;
         withBothSpellings(sdl, (derived, predicate) -> {
             assertThat(derived).containsExactlyInAnyOrderElementsOf(predicate);
             assertThat(derived).containsExactly("Film");
         });
+    }
+
+    /**
+     * A {@code @node} over a bare name two schemas declare binds no table, so the store holds no node
+     * for it. The walk never reads such a schema: the store refuses the {@code @table} first.
+     */
+    @Test
+    void aNodeOverAnAmbiguousTableIsNoNode() {
+        String sdl = DIRECTIVES + """
+            type Query { film: Film, ev: Ev }
+
+            type Film implements Node @table(name: "film") @node { id: ID! }
+
+            type Ev implements Node @table(name: "event") @node { id: ID! }
+            """;
+        assertThat(derivedNodeTypes(sdl, CatalogInput.of(testContext()))).containsExactly("Film");
     }
 
     /**

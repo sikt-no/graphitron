@@ -14,13 +14,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Mixed-source nesting reach negatives. A directiveless type reached both as a nesting projection of a
  * {@code @table} parent and as a producer-backed result now classifies and validates when every field is
- * readable in both shapes; this test pins the two ways coexistence still fails.
+ * readable in both shapes; this test pins a child readable in only one shape. The
+ * jOOQ-record-carrier mix is the store's RESULT_SHAPES_CONFLICT, pinned by
+ * {@code defects/fetcher-readers.graphqls}.
  *
  * <p>The former table-and-service clash this test's predecessor asserted (the dissolved
  * {@code ConstructorField}: a {@code @table} parent embedding a record-backed child) is now the
  * <em>positive</em> mixed-source case (a plain value type freely reused across source shapes, served by a
- * run-time {@code source instanceof Record} dispatch). The rejection re-lands, narrowed, on two genuine
- * per-arm failures: a child readable in only one shape, and the jOOQ-record-carrier shape-set combination.
+ * run-time {@code source instanceof Record} dispatch).
  */
 @PipelineTier
 class MixedSourceNestingReachValidationTest {
@@ -37,22 +38,6 @@ class MixedSourceNestingReachValidationTest {
         }
         """;
 
-    // FilmThing is reached both as a nesting projection of @table Film and as an @externalField result
-    // whose Field carries a jOOQ TableRecord, so it binds to a JooqTableRecordType (a JooqRecordCarrier).
-    // Both arms would be Record reads with independently derived read names: unsupported in v1, rejected by
-    // the reified shape-set rule rather than a fused type-level check.
-    private static final String JOOQ_RECORD_CARRIER_NESTING_MIX = """
-        type FilmThing { title: String }
-        type Film @table(name: "film") { thing: FilmThing }
-        type Inventory @table(name: "inventory") {
-            filmRef: FilmThing @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
-        }
-        type Query {
-            film: Film
-            inventory: Inventory
-        }
-        """;
-
     @Test
     void childReadableOnlyAsColumn_rejectsViaAccessorPath() {
         GraphitronSchema schema = TestSchemaHelper.buildSchema(CHILD_READABLE_ONLY_AS_COLUMN);
@@ -62,14 +47,5 @@ class MixedSourceNestingReachValidationTest {
         assertThat(validate(schema))
             .extracting(ValidationError::message)
             .anyMatch(m -> m.contains("FilmDetails.description"));
-    }
-
-    @Test
-    void jooqRecordCarrierNestingMix_rejectsViaShapeSetRule() {
-        GraphitronSchema schema = TestSchemaHelper.buildSchema(JOOQ_RECORD_CARRIER_NESTING_MIX);
-
-        assertThat(validate(schema))
-            .extracting(ValidationError::message)
-            .anyMatch(m -> m.contains("FilmThing.title") && m.contains("combination no fetcher serves"));
     }
 }
