@@ -31,6 +31,7 @@ public final class SchemaCatalog {
     private final Map<String, Set<String>> primaryKeys = new TreeMap<>();
     private final Map<String, List<ForeignKey>> foreignKeys = new TreeMap<>();
     private final Map<String, Set<String>> indexColumns = new TreeMap<>();
+    private final Map<String, String> indexTypes = new TreeMap<>();
     private final Map<String, List<String>> checks = new TreeMap<>();
     private final Map<String, String> viewDefinitions = new TreeMap<>();
 
@@ -86,9 +87,14 @@ public final class SchemaCatalog {
                 default -> { }
             }
         });
-        dsl.fetch("SELECT table_name, index_name FROM information_schema.indexes WHERE index_schema = 'PUBLIC'")
-            .forEach(row -> catalog.indexColumns.put(row.get(0, String.class) + "." + row.get(1, String.class),
-                new TreeSet<>()));
+        dsl.fetch("""
+                SELECT table_name, index_name, index_type_name FROM information_schema.indexes
+                 WHERE index_schema = 'PUBLIC'""")
+            .forEach(row -> {
+                String index = row.get(0, String.class) + "." + row.get(1, String.class);
+                catalog.indexColumns.put(index, new TreeSet<>());
+                catalog.indexTypes.put(index, row.get(2, String.class));
+            });
         dsl.fetch("""
                 SELECT table_name, index_name, column_name FROM information_schema.index_columns
                  WHERE index_schema = 'PUBLIC'""")
@@ -139,6 +145,11 @@ public final class SchemaCatalog {
     /** Each index as {@code TABLE.INDEX}, with its columns. */
     public Map<String, Set<String>> indexColumns() {
         return indexColumns;
+    }
+
+    /** Each index as {@code TABLE.INDEX}, with its type: {@code PRIMARY KEY}, {@code UNIQUE INDEX} and so on. */
+    public Map<String, String> indexTypes() {
+        return indexTypes;
     }
 
     /** {@code view}'s stored definition, null for a name that is no view. */
