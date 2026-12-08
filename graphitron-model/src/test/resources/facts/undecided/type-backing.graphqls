@@ -134,3 +134,25 @@ extend schema @assertAbsent(relation: "intent_type_backing_conflict", rows: """
   Film
   Holder
   """)
+
+# What FilmShelf offers an author: byKey and title, read off their no-argument getters. Its getters
+# taking a key read nothing, so lookup is no slot.
+extend schema @assertContains(relation: "code_read_slot", rows: """
+  class_name,                                         slot_name, method_name, origin,        slot_type
+  no.sikt.graphitron.rewrite.test.services.FilmShelf, byKey,     getByKey,    BEAN_ACCESSOR, no.sikt.graphitron.rewrite.test.services.FilmBlurb
+  no.sikt.graphitron.rewrite.test.services.FilmShelf, title,     getTitle,    BEAN_ACCESSOR, java.lang.String
+  """)
+extend schema @assertAbsent(relation: "code_read_slot", rows: """
+  class_name,                                         slot_name
+  no.sikt.graphitron.rewrite.test.services.FilmShelf, lookup
+  """)
+
+# Shelf is reached by its producer alone: nothing the author wrote claims it or binds it a table.
+extend schema @assertAbsent(relation: "graphitron_claim", rows: """
+  coordinate
+  Shelf
+  """)
+extend schema @assertAbsent(relation: "graphitron_tabletype", rows: """
+  type_name
+  Shelf
+  """)

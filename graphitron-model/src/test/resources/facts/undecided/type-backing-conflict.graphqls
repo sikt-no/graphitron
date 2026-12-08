@@ -19,3 +19,15 @@ extend schema @expectEquals(relation: "intent_type_backing_conflict", rows: """
   type_name, candidates
   Film,      2
   """)
+
+# Query.heldFilm claims one producer, by its @service, which settles on byId taking the film id and a
+# DSLContext.
+extend schema @expectEquals(relation: "graphitron_claim", where: "coordinate = 'Query.heldFilm'", rows: """
+  kind
+  SERVICE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_code_reference_resolution", rows: """
+  coordinate,     directive_name, class_name,                                                      method_name, descriptor
+  Query.heldFilm, service,        no.sikt.graphitron.rewrite.test.services.FilmBlurbHolderService, byId,        (Ljava/lang/Integer;Lorg/jooq/DSLContext;)Lno/sikt/graphitron/rewrite/test/services/FilmBlurbHolder;
+  """)

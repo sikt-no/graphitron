@@ -43,8 +43,8 @@ extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: ""
   """)
 
 # A need its walk stops on has no join path, so what it reaches is where it lands: Film.spokenIn
-# reaches language, with no node over it.
+# starts from film and reaches language, with no node over it.
 extend schema @expectEquals(relation: "graphitron_path_need_table", where: "coordinate = 'Film.spokenIn'", rows: """
-  coordinate,    target_type, landing_table, reached_table, reached_node_type_name
-  Film.spokenIn, Language,    language,      language,
+  coordinate,    target_type, start_schema, start_table, landing_table, reached_table, reached_node_type_name
+  Film.spokenIn, Language,    public,       film,        language,      language,
   """)

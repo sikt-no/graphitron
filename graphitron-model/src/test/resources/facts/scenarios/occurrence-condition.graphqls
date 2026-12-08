@@ -197,3 +197,11 @@ extend schema @assertAbsent(relation: "graphitron_occurrence_built_class", rows:
   coordinate
   Query.filmsByRentalRateBounds(filter.bounds:)
   """)
+
+# The @condition on the input field rentalRateRange settles on the method taking the table and the
+# two bounds.
+extend schema @expectEquals(relation: "graphitron_code_reference_resolution",
+    where: "coordinate = 'FilmRentalRangeFilter.rentalRateRange'", rows: """
+  directive_name, class_name,                                                          method_name,     descriptor
+  condition,      no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures, rentalRateRange, (Lorg/jooq/Table;Ljava/math/BigDecimal;Ljava/math/BigDecimal;)Lorg/jooq/Condition;
+  """)

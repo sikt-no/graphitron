@@ -131,3 +131,66 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_result",
   coordinate,  shape,       table_name
   Query.films, RECORD_LIST, film
   """)
+
+# What the author claimed: Film is a table type by its @table, and its title, which carries no
+# directive, claims nothing.
+extend schema @expectEquals(relation: "graphitron_claim", where: "coordinate IN ('Film', 'Film.title')", rows: """
+  coordinate, kind
+  Film,       TABLE_TYPE
+  """)
+
+# Each @table binds the one table it names.
+extend schema @expectEquals(relation: "graphitron_tabletype", rows: """
+  type_name, table_schema, table_name
+  Actor,     public,       actor
+  Film,      public,       film
+  Inventory, public,       inventory
+  Language,  public,       language
+  """)
+
+# Film is backed by its table's record class and by nothing else, and the record class offers its
+# title through the generated getter.
+extend schema @expectEquals(relation: "graphitron_type_backing", where: "type_name = 'Film'", rows: """
+  class_name,                                                             declared_via
+  no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, BOUND_TABLE
+  """)
+
+extend schema @assertContains(relation: "code_read_slot", rows: """
+  class_name,                                                             slot_name, method_name, origin,        slot_type
+  no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, title,     getTitle,    BEAN_ACCESSOR, java.lang.String
+  """)
+
+# The key each step rides: the written ones by the name the author wrote, the inferred one by the
+# key inventory has to film.
+extend schema @expectEquals(relation: "graphitron_join_path_step_key",
+    where: "coordinate NOT IN ('Query.anchor', 'FactAnchor.paymentId')", rows: """
+  coordinate,     target_type, position, kind,     constraint_table, constraint_name
+  Film.actors,    Actor,       0,        WRITTEN,  film_actor,       film_actor_film_id_fkey
+  Film.actors,    Actor,       1,        WRITTEN,  film_actor,       film_actor_actor_id_fkey
+  Film.inventory, Inventory,   0,        INFERRED, inventory,        inventory_film_id_fkey
+  Film.language,  Language,    0,        WRITTEN,  film,             film_language_id_fkey
+  """)
+
+# Each key written is matched by its SQL name.
+extend schema @expectEquals(relation: "graphitron_path_element_key", rows: """
+  source_line, constraint_name,          matched_by
+  13,          film_language_id_fkey,    SQL_NAME
+  15,          film_actor_film_id_fkey,  SQL_NAME
+  15,          film_actor_actor_id_fkey, SQL_NAME
+  """)
+
+# Every path takes every element it was written with.
+extend schema @assertEmpty(relation: "graphitron_join_path_stop")
+
+# The seven types this file declares, each once.
+extend schema @expectEquals(relation: "graphql_type_declaration",
+    where: "source_name LIKE '%occurrence-model.graphqls'", rows: """
+  type_name,   kind,         is_extension
+  Actor,       OBJECT,       FALSE
+  Film,        OBJECT,       FALSE
+  FilmDetails, OBJECT,       FALSE
+  FilmFilter,  INPUT_OBJECT, FALSE
+  Inventory,   OBJECT,       FALSE
+  Language,    OBJECT,       FALSE
+  Query,       OBJECT,       FALSE
+  """)

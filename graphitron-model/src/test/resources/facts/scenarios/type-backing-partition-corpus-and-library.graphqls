@@ -29,3 +29,16 @@ extend schema @expectEquals(relation: "code_classpath_class",
   class_name
   no.sikt.graphitron.rewrite.test.services.FilmBlurbHolder
   """)
+
+# Both copies of FilmBlurbHolder offer a blurb, each read from its own entry: the corpus's yields a
+# FilmBlurb and the library's a lib.Blurb, so which copy a reader resolved is visible in what it yields.
+extend schema @assertContains(relation: "code_read_slot",
+    where: "class_name = 'no.sikt.graphitron.rewrite.test.services.FilmBlurbHolder' AND source_name NOT LIKE '%library-named'", rows: """
+  slot_name, method_name, origin,           slot_type
+  blurb,     blurb,       RECORD_COMPONENT, no.sikt.graphitron.rewrite.test.services.FilmBlurb
+  """)
+extend schema @assertContains(relation: "code_read_slot",
+    where: "class_name = 'no.sikt.graphitron.rewrite.test.services.FilmBlurbHolder' AND source_name LIKE '%library-named'", rows: """
+  slot_name, method_name, origin,           slot_type
+  blurb,     blurb,       RECORD_COMPONENT, lib.Blurb
+  """)

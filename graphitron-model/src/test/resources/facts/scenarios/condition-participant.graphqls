@@ -87,3 +87,19 @@ extend schema @expectEquals(relation: "graphitron_ast_node_id_entry", rows: """
   30,
   32,          Address
   """)
+
+# The participants of the abstract types, as the schema declares them: each node type implements
+# Node, and the union lists Customer then Staff.
+extend schema @expectEquals(relation: "graphql_implements_interface", rows: """
+  type_name,    interface_name
+  Customer,     Node
+  Staff,        Node
+  Address,      Node
+  LanguageNode, Node
+  """)
+
+extend schema @expectEquals(relation: "graphql_union_member", where: "union_name = 'AddressOccupant'", rows: """
+  member_type_name, position
+  Customer,         0
+  Staff,            1
+  """)

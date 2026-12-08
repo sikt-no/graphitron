@@ -74,3 +74,22 @@ extend schema @expectEquals(relation: "graphitron_node_keycolumn", rows: """
   Reordered,       1,        k1,          SDL_PINNED
   Shorter,         0,        k2,          SDL_PINNED
   """)
+
+# The id each node answers to and where it came from: the pinned typeId over everything, what the
+# table's class publishes on a node by inference, and otherwise the type's own name, whether or not
+# its key columns resolve. A type that is no node, here because it implements nothing or binds no
+# table, has no row.
+extend schema @expectEquals(relation: "graphitron_node", rows: """
+  type_name,       type_id,            type_id_origin
+  Folded,          Folded,             TYPE_NAME
+  GeneratedName,   GeneratedName,      TYPE_NAME
+  HalfMissing,     HalfMissing,        TYPE_NAME
+  Lang,            Lang,               TYPE_NAME
+  Missing,         Missing,            TYPE_NAME
+  PagedPk,         PagedPk,            TYPE_NAME
+  Published,       PublishedElsewhere, JOOQ_METADATA
+  PublishedPinned, pinned,             SDL_DECLARED
+  Reordered,       Reordered,          TYPE_NAME
+  Shorter,         Shorter,            TYPE_NAME
+  Unkeyed,         Unkeyed,            TYPE_NAME
+  """)

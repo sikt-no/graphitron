@@ -95,3 +95,10 @@ extend schema @expectEquals(relation: "store_graph_schema_input", rows: """
 
 # The tagged composition assembles: its link declares every @tag it applies, the author's included.
 extend schema @assertEmpty(relation: "graphql_schema_problem")
+
+# Film is declared once and extended once, in that order.
+extend schema @expectEquals(relation: "graphql_type_declaration", where: "type_name = 'Film'", rows: """
+  merge_ordinal, kind,   is_extension
+  0,             OBJECT, FALSE
+  1,             OBJECT, TRUE
+  """)

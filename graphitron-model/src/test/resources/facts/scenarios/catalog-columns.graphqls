@@ -65,3 +65,82 @@ extend schema @assertAbsent(relation: "sql_enum_binding", rows: """
   class_fqn
   java.lang.String
   """)
+
+# The database's own comments, at both grains, where the DDL declares them: film is the one table
+# the fixture comments, and three of its columns. A table or column it leaves uncommented carries
+# none, rather than a blank.
+extend schema @assertContains(relation: "sql_table", rows: """
+  table_schema, table_name, description
+  public,       film,       One film in the rental catalogue.
+  public,       actor,
+  """)
+
+extend schema @assertContains(relation: "sql_column", rows: """
+  table_schema, table_name, ordinal, column_name,  jooq_name,    nullable, description
+  public,       film,       0,       film_id,      FILM_ID,      FALSE,    "Surrogate key, stable across catalogue imports."
+  public,       film,       1,       title,        TITLE,        FALSE,    "Display title, as printed on the distributor's case."
+  public,       film,       2,       description,  DESCRIPTION,  TRUE,     Free-text synopsis shown to renters.
+  public,       film,       3,       release_year, RELEASE_YEAR, TRUE,
+  public,       film,       4,       language_id,  LANGUAGE_ID,  FALSE,
+  """)
+
+# Every unique constraint the database declares is a row, one whose columns the primary key already
+# covers included: redundant_unique_key's entry_id is both.
+extend schema @assertContains(relation: "sql_constraint_column", rows: """
+  table_schema, table_name,           constraint_name,                  position, column_name
+  public,       redundant_unique_key, redundant_unique_key_pkey,        0,        entry_id
+  public,       redundant_unique_key, redundant_unique_key_entry_id_uk, 0,        entry_id
+  """)
+extend schema @assertContains(relation: "sql_constraint", rows: """
+  table_schema, table_name,           constraint_name,                  constraint_type
+  public,       redundant_unique_key, redundant_unique_key_entry_id_uk, UNIQUE
+  """)
+
+# A multi-column foreign key pairs each of its columns with the referenced key's column at the same
+# position: project_note and describe_hub both reference project's (org_id, project_id).
+extend schema @assertContains(relation: "sql_referential_constraint_column", rows: """
+  table_schema, table_name,   constraint_name,           position, referenced_table, referenced_constraint_name, referenced_position
+  public,       project_note, project_note_project_fkey, 0,        project,          project_pkey,               0
+  public,       project_note, project_note_project_fkey, 1,        project,          project_pkey,               1
+  public,       describe_hub, describe_hub_project_fkey, 0,        project,          project_pkey,               0
+  public,       describe_hub, describe_hub_project_fkey, 1,        project,          project_pkey,               1
+  """)
+
+# describe_hub carries every list a table description holds: columns in definition order, a primary
+# key and a unique key over different columns, two indexes over different column lists and neither
+# constraint's backing index, a key out to project and one in from describe_hub_leaf.
+extend schema @assertContains(relation: "sql_column", rows: """
+  table_schema, table_name,   ordinal, column_name
+  public,       describe_hub, 0,       hub_id
+  public,       describe_hub, 1,       hub_code
+  public,       describe_hub, 2,       org_id
+  public,       describe_hub, 3,       project_id
+  public,       describe_hub, 4,       label
+  """)
+extend schema @assertAbsent(relation: "sql_column", rows: """
+  table_schema, table_name,   ordinal
+  public,       describe_hub, 5
+  """)
+extend schema @assertContains(relation: "sql_constraint_column", rows: """
+  table_schema, table_name,        constraint_name,            position, column_name
+  public,       describe_hub,      describe_hub_pkey,          0,        hub_id
+  public,       describe_hub,      describe_hub_hub_code_uk,   0,        hub_code
+  public,       describe_hub,      describe_hub_project_fkey,  0,        org_id
+  public,       describe_hub,      describe_hub_project_fkey,  1,        project_id
+  public,       describe_hub_leaf, describe_hub_leaf_hub_fkey, 0,        hub_id
+  """)
+extend schema @assertContains(relation: "sql_index_column", rows: """
+  table_schema, table_name,   index_name,                 position, column_name
+  public,       describe_hub, describe_hub_label_idx,     0,        label
+  public,       describe_hub, describe_hub_org_label_idx, 0,        org_id
+  public,       describe_hub, describe_hub_org_label_idx, 1,        label
+  """)
+extend schema @assertAbsent(relation: "sql_index", rows: """
+  table_schema, table_name,   index_name
+  public,       describe_hub, describe_hub_pkey
+  public,       describe_hub, describe_hub_hub_code_uk
+  """)
+extend schema @assertContains(relation: "sql_referential_constraint", rows: """
+  table_schema, table_name,        constraint_name,            referenced_schema, referenced_table, referenced_constraint_name
+  public,       describe_hub_leaf, describe_hub_leaf_hub_fkey, public,            describe_hub,     describe_hub_pkey
+  """)
