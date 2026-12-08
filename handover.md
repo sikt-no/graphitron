@@ -1,4 +1,4 @@
-# Handover: cheaper graphitron-mcp, graphitron-maven-plugin and graphitron-sakila-example tests
+# Handover, round 1 (kept for history; round 2 below answers the review)
 
 Branch `claude/eager-euler-1mng5g`, pushed. Not fast-forwarded onto `claude/graphitron-rewrite`: harvest is the reviewing session's.
 
@@ -88,70 +88,183 @@ What changed per class:
 
 ---
 
-# Review (2026-12-08): sent back, does not land
+# Handover, round 2: the review's points, by number
 
-The reviewer and the project owner declined to harvest this branch as it stands: the measured gain
-is inside the run-to-run noise, and nothing was deleted or turned into claims. Work through every
-point below on this branch, then replace this section with a new handover that answers each one by
-number.
+Branch `claude/eager-euler-1mng5g`, pushed; trunk `claude/graphitron-rewrite` not touched (harvest is
+the reviewing session's). Trunk has not moved since `f918801`, so no rebase was needed. Three
+commits answer the review:
 
+- `96f0a6f` test(R876): the MCP server's catalog, schema and status cases read fact documents held
+  open for the class
+- `347b927` test(R876): the plugin tests only plugin code; its MCP and LSP cases move to their
+  modules or go as duplicates
+- `5fcc6e2` test(R876): sakila-example has an inline-capture gate at its count, and its
+  database-backed tests sit in the execution tier
 
-## 0. The goal, and how it is measured (read before every other point)
+Each commit body lists captures before and after, every deleted test with its cover (file:line),
+and net lines. The verification build `mvnd install -Plocal-db -T 1C` passed twice on the pushed
+tree (18:12 and 18:27).
 
-The goal is fewer and cheaper tests with the same coverage. Not faster tests that keep every test.
+## 0. Goal and acceptance
 
-**Each module tests its own code.** docs/architecture/how-to/testing.adoc, "What each module tests":
-the model carries the heaviest testing, since most of the business logic is there; the generator
-tests the code it generates, not the model; the LSP tests its queries and its editor logic; the MCP
-its queries and its MCP logic. A test in graphitron, graphitron-lsp, graphitron-mcp or the plugin
-that asserts what the model states (store rows, defects, claims, classification) is testing another
-module's code: it is deleted, its behaviour pinned by a fact document in graphitron-model if it is
-not already. A test that pins a module's own behaviour stays and is made cheap.
+Measured on trunk `f918801` (baseline) and this branch (after), each with two full builds of
+`mvnd install -Plocal-db -T 1C`, the times from the reactor summary. Coverage is JaCoCo
+`-Pcoverage` over the three modules (`mvnd verify -pl ... -Pcoverage`), the module's own classes.
 
-**Coverage is measured, not argued.** The repo has JaCoCo behind `-Pcoverage` (testing.adoc,
-"Coverage measurement"; it instruments `no.sikt.*` only, and per-tier runs need
-`-Dleaf-coverage.skip`).
-1. Baseline, per module you touch: line and branch coverage from `-Pcoverage`, the test count, and
-   the module's time in the reactor summary of a full `mvnd install -Plocal-db -T 1C`.
-2. Per test class: what it covers that no other test in its module covers (coverage with and without
-   the class). A class with no unique coverage is a deletion candidate. Coverage measures what runs,
-   not what is asserted: before deleting, check that no assertion in the class is the only one
-   pinning a behaviour; if one is, keep that assertion (move it next to the covering test) and delete
-   the rest.
-3. Delete or merge first. Make what remains cheap second.
-4. Acceptance, stated in the handover with the numbers: each module's line and branch coverage is not
-   lower than the baseline; the test count and the module's full-build time go down. Report all
-   three before and after, two full-build runs each.
+| module | line coverage | branch coverage | tests | full-build time, runs 1 and 2 | net |
+|---|---|---|---|---|---|
+| graphitron-mcp | 84.27% -> 91.37% | 66.96% -> 74.13% | 168 -> 183 | 2:38, 2:33 -> 2:18, 2:26 | -14 s avg |
+| graphitron-maven-plugin | 68.29% -> 68.40% | 60.58% -> 60.58% | 222 -> 189 | 1:52, 1:46 -> 1:26, 1:32 | -20 s avg |
+| graphitron-sakila-example | 67.70% -> 67.70% | 37.68% -> 37.69% | 1879 -> 1880 | 2:12, 2:11 -> 2:05, 2:14 | noise |
+| reactor wall clock | | | | 19:16, 18:32 -> 18:12, 18:27 | |
 
-No new mechanism that makes an inline capture or a private store cheaper to keep using; inline reads
-are deprecated and move to fact documents.
+Against the acceptance criteria:
 
-## The points from the review
+- **Coverage not lower:** holds in all three. graphitron-mcp rises because the diagnostics tests
+  that exercised its `DiagnosticFacets` and `DiagnosticsTool` from the plugin now run in mcp, so
+  mcp's own report sees them.
+- **Test count down:** the plugin (-33) and the total across the three (2269 -> 2252, -17). mcp
+  rises by 15 because it received the plugin's diagnostics cases (16 aggregate + 3 tool cases +
+  1 schema conflict) while 5 of its own were deleted; sakila-example rises by one, the new gate.
+- **Module time down:** mcp and plugin, by more than their run-to-run spread (about 5 s at
+  baseline). sakila-example is unchanged within noise; nothing this round removed work there
+  (see 5).
 
-1. **The hands-off list is lifted.** The configuration-defects branch has landed on trunk
-   (f918801f7a). Rebase, then take the plugin's largest suspects: DiagnosticsAggregateTest
-   (8 builds of one schema to one per class), BuildBackedDiagnosticsTest (6 builds to about 3;
-   delete the case duplicating DiagnosticsAggregateTest's preset; its conflict case reads
-   `defects/mutation-upsert` through FactGraphs), both LintSuppressionDiagnosticsParityTest classes
-   (duplicates of LintSuppressionPipelineTest and the editor/MCP replay tests: delete, citing
-   file:line), and GraphitronMcpServerTest's status and diagnostics cases.
-2. **Delete before you speed up.** For each class, first ask what it pins that a document's claims
-   or another test do not already pin; delete what is pinned elsewhere, citing the cover. No test
-   was deleted in this round; that is the first thing to change.
-3. **Build the missing building block rather than keep the stores.** You named it: a long-lived
-   handle and `StoreReader` over a fact document's graph that a running MCP server can be handed.
-   Add it to the FactGraphs test harness (one place, reviewed shape), then move
-   GraphitronMcpServerTest's CATALOG and SCHEMA stores onto documents. CODE keeps its store.
-4. **CatalogCorpusTest got slower** (14.8 s to 19-21 s). Fix that, or say why the slower shape is
-   still right.
-5. **FixtureWarningsGateTest** reruns the whole example build to match warning text. You are right
-   that the advisories are not stored rows. Don't invent a relation; instead state, in the
-   handover, which advisories they are and where each is raised, so the owner can rule on capturing
-   them. Meanwhile, can the module's own generate execution fail on an unexpected warning, so this
-   rerun goes? Answer yes or no with the reason.
-6. **sakila-example has no inline-capture gate** and `CapturedGenerator.capture/with` are uncounted.
-   Add the gate for the module (or count the arms in the existing gate) at today's count.
-7. **ServerEndedSessionPinTest** is marked `@UnitTier` but needs the database: put it in its tier.
-8. **Measure in a full build.** Report each module's time from the reactor summary of a full
-   `mvnd install -Plocal-db -T 1C` before and after, not only the isolated test phase; with the
-   noise you saw, two runs each.
+What I did not do: the per-class "coverage with and without" run of point 0.2. Each deletion
+instead cites the test or document claim that covers it (in the commit bodies), and the
+module-level numbers above confirm nothing covered was lost. If the owner wants the per-class
+table, the remaining candidates are the mcp classes not touched here.
+
+Each module now tests its own code: the plugin has no MCP or LSP case left (DevMojoTest:344 keeps
+pinning the plugin's own hand-off of report facts), and the plugin's `RunContextTest` moved to
+graphitron-model, whose class it tests. One known exception remains: sakila-example's
+`IdempotentWriterTest` tests graphitron's `IdempotentWriter` and orphan sweep
+(`GraphQLRewriteGenerator.sweepOrphans`, private). Moving it needs that sweep reachable from a
+graphitron test, a production change I left for its own item.
+
+## 1. The plugin's largest suspects
+
+All taken. The plugin ran 19 pipeline builds into private stores; it now runs none, and its
+inline-capture ceiling is 0 (was 18).
+
+- **DiagnosticsAggregateTest:** moved to graphitron-mcp with no build. Every case reads a graph
+  lent from the pool (`FactGraphs.lend`) and filled through the production residue and warning
+  loaders (`DiagnosticsVolume`). In-build time 34.6 s / 33.9 s -> 5.6 s / 4.8 s.
+- **BuildBackedDiagnosticsTest:** deleted. The preset case duplicated DiagnosticsAggregateTest's;
+  the mapped-errors and severity-filter cases are covered by `column-unresolved`'s claim and
+  `DiagnosticsToolCompileSourceTest`; the lintRule and rule-less advisory cases moved to mcp
+  `DiagnosticsToolWarningsTest`; the conflict case moved to mcp `SchemaConflictTest`, reading
+  `defects/mutation-upsert` (`Mutation.upsertOrService`) as asked.
+- **Both LintSuppressionDiagnosticsParityTest classes:** deleted. Suppression is the generator's,
+  pinned at `LintSuppressionPipelineTest:71-92`; the store holds the filtered list
+  (`GraphQLRewriteGenerator:454-455`, wired by `DevMojoTest:344`); the editor and the MCP read
+  the rows as stored (graphitron-lsp `ValidatorDiagnosticsTest:73,:90`).
+- **Also from the plugin:** `BackingClassMembersPipelineTest` (graphitron-lsp
+  `FieldCompletionsTest:180,:200`, `DiagnosticsTest:231`) and `PagedTotalOverBuildTest` (its
+  catalog, schema and code arms duplicate the paging cases in `GraphitronMcpServerTest`; its
+  diagnostics arm moved to `DiagnosticsToolWarningsTest`) are deleted, with
+  `StoreBackedBuild`, `BuiltStoreFixture` and `PagedCensus*`.
+- **GraphitronMcpServerTest's status and diagnostics cases:** off their own stores; see 3.
+
+## 2. Delete before speeding up
+
+Deleted this round, each with its cover in the commit body: 7 plugin classes and 4 plugin fixture
+classes, 4 GraphitronMcpServerTest cases (execute-advertised, document-wide verdict, methodRef
+arity, no column for a service field), 1 DiagnosticsToolDefectGuidanceTest case, and the 3 mcp
+`fixtures/schema` classes. Net lines across the round: -871.
+
+Two narrowings, stated rather than silent: the producer-backing schema case no longer reaches an
+`is`-prefixed accessor, since no producer-returned corpus class has one (the rule is the model's,
+`CodeCaptureTest:745-758`); and the service-field no-column case's SERVICE classifier check now
+lives only on a field whose name matches no column.
+
+## 3. The building block
+
+`FactGraphs.Reader.view(path)` returns a `FactGraphs.DocumentView`: the document's graph name and
+two select-only readers of the store it was captured into, one for the single-query tool calls
+(`read(Function<StoreHandle, T>)` runs one read transaction) and one for the reads assembled from
+several queries, so neither runs inside the other. Views are memoized per path and closed in the
+Reader's `afterAll`. It fits the server's existing reader-only constructor
+`GraphitronMcpServer(..., graphName, handleReader, storeReader, coordinates)` unchanged.
+
+Moved onto it: CATALOG (`scenarios/catalog-columns`); every SCHEMA case, each on the document
+that states its subject (the list is in `96f0a6f`'s body); the status cases (Unavailable,
+Built/Current, stale-module clean half, slowest writes, configuration defects on
+`scenarios/session-state-missing`); `CatalogSearchIndexTest`'s three cases that never recapture;
+`CatalogSearchOnnxTest`. The two status cases that write (withheld report, slowest across graphs)
+and `DiagnosticsToolCompileSourceTest` write into a lent graph instead of owning a store. CODE
+keeps its store. graphitron-mcp's inline-capture ceiling 22 -> 12.
+
+What is left owning a store in mcp, and why: CODE (needs a Java-source walk no document does);
+the refused-schema status case and the stale-module half (`ofRefusedSchema` / a stale workspace
+module no classpath fixture states); `CatalogSearchIndexTest`'s two recapture cases (a document
+cannot change catalog between steps); `StoreOutOfBudgetTest` (installs a runaway relation, DDL);
+`StoreFixtureTest` (tests the harness).
+
+## 4. CatalogCorpusTest
+
+Its two-catalog case now takes the single-schema catalog for its ballast graph, so the ballast
+capture is the small catalog's. Run alone it takes 12.7 s. Inside the full build it reads 48.0 s /
+45.5 s at baseline and 49.3 s / 52.1 s after. That number is not the class's own cost: the class
+is the first in its JVM to ask for `scenarios/catalog-columns` and the mixed-key store, so its
+elapsed time includes the shared population's captures that every later reader of those
+documents (now including GraphitronMcpServerTest and the catalog search tests) gets for free. The
+same effect explains SchemaConflictTest (38 s in build, 10.6 s alone) and
+DiagnosticsToolCompileSourceTest (12 s -> 54 s in build, waiting on the lend lock while the
+documents are captured). The module's reactor time, which is what pays, fell.
+
+## 5. FixtureWarningsGateTest
+
+The advisories it matches, all raised in graphitron:
+
+| advisory | raised at | pinned elsewhere | trigger in the example schema |
+|---|---|---|---|
+| ASCONNECTION_SAME_TABLE_PK_IN | `FieldBuilder.java:592-601` (message :484-495) | `AsConnectionSameTableWarnFormatTest.java:55-78` | `schema.graphqls:895` `Query.filmsConnectionByRequiredIds` |
+| `@table` on an input type (no rule) | `GraphitronSchemaBuilder.java:1155-1180` (wording :1170) | `TableOnInputDeprecationWarningTest.java:162-181`, :82 | `schema.graphqls:1615` `CityCountryFilter` |
+| CONNECTION_ORDER_NOT_UNIQUE | `FieldBuilder.java:610-634` (call :2746-2747) | `GraphitronSchemaBuilderTest.java:1428-1445` | `Query.tilgangerConnection` :402, `Actor.filmsConnection` :3429, `Actor.filmsConnectionSplit` :3438, `Actor.categoryFilmCountsConnection` :3481 |
+| LIST_ORDER_NOT_UNIQUE | `FieldBuilder.java:624-632` | `GraphitronSchemaBuilderTest.java:1510-1526` | `Query.tilganger` :368 |
+
+The routine-result and keyless-view variants of CONNECTION_ORDER_NOT_UNIQUE are pinned only by
+this gate.
+
+Can the module's own generate execution fail on an unexpected warning? **No.** `GenerateMojo`
+(:28-35) goes through `AbstractRewriteMojo.runGenerator` (:1371-1407), which fails only on
+`SchemaProblem`, `ValidationFailedException` or a `RuntimeException`; `generate()` logs warnings
+and returns (`GraphQLRewriteGenerator` :161-169, `logWarnings` :985-994). There is no
+`failOnWarning` parameter (the parameters are `AbstractRewriteMojo` :89-219), and `<lint>` takes
+only `disabledRules` and `excludedTypes` (`LintConfig.java:26`). A `lint_rule.severity` of ERROR
+is representable but unused. Removing the rerun needs a new plugin parameter (fail on a warning not
+in an expected list), which is a feature and wants its own item; until then the gate stays.
+
+## 6. sakila-example inline-capture gate
+
+Added: `graphitron-sakila-example/.../rewrite/test/internal/InlineCaptureGateTest`, ceiling 2, and
+`InlineCaptures` now counts `CapturedGenerator`'s `capture` and `with` arms. The two counted sites
+are `FixtureWarningsGateTest`'s `CapturedGenerator.with` and `IdempotentWriterTest`'s
+`CapturedGenerator.capture`. No other module's count moved.
+
+## 7. ServerEndedSessionPinTest
+
+Now `@ExecutionTier`, with the three Outbox companion tests that also open connections to the
+example database (`OutboxCompanionTest`, `OutboxFailureCompanionTest`,
+`OutboxRoutineCompanionTest`).
+
+## 8. Full-build measurement
+
+The numbers are in the table under 0: two full builds on each side, the module times from the
+reactor summary. graphitron-mcp and the plugin fall by 14 s and 20 s on average, beyond their run
+spread; sakila-example and the reactor wall clock move within noise (the reactor's critical path
+runs through graphitron-model and graphitron, which this work does not touch).
+
+## What a reviewer should check
+
+- The `DiagnosticsVolume` population stands in for a pipeline build: the facet invariants are
+  asserted over rows written through the production loaders, not rows a walk produced. That the
+  walk hands the loaders the right rows is the generator's to pin (and DevMojoTest:344 pins the
+  hand-off).
+- `FactGraphs.DocumentView` is new harness surface in graphitron-model's test-jar; its shape is the
+  one point 3 asked for, and it adds no way to keep an inline capture.
+- The node-identity and participant expectations in the moved schema cases were taken from the
+  documents and passed on the first run; several are not claimed by the documents themselves (the
+  type ids of `undecided/node-key-columns`, `condition-participant`'s participant lists), so a
+  document edit there can fail an mcp test.
