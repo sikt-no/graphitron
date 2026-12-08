@@ -231,6 +231,12 @@ supertype `ON DELETE CASCADE`. The owner of a source writes its subtype's rows a
 rows in its own stage. A reader wanting every row reads the supertype; one needing a source's own
 columns joins its subtype.
 
+A row is written once the facts it states are there. Where a subtype's row needs a fact a later
+stage writes, as a resolved directive application needs its definition's repeatability and local
+name and a federation definition exists only once the link's imports are chosen, the row is written
+by the first stage that has that fact rather than by its source's owner, and nothing upstream of
+that stage reads the row: the imports are chosen from the minted sources themselves.
+
 A view that unions the sources of one relation states a missing supertype. The union gives no row
 an owner, holds no key or foreign key across its arms, and whatever is filled from it needs a merge
 that works out again from the arms what each owner knew when it wrote them. With a subtype per

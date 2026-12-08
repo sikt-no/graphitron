@@ -1337,6 +1337,16 @@ first reader, and an owner reads upstream only. Alf approved the plan as
   graphql-java's refusal. An application of a directive defined nowhere gets no resolved row, its
   defect at the written position. `CapturedGraphInvariantsTest`'s last check, that applications
   resolve, is then structural and the class goes.
+  The take-up review (2026-12-08) found the imports chosen from the minted applications, so a
+  minted `@key` cannot reference a definition written after the imports: resolution moves to after
+  the data is there (Alf). Applications of the AUTHORED vocabulary, graphitron's own directives,
+  resolve first, at the front, so the early readers drop their `ordinal = 0` too; applications of
+  FEDERATION definitions resolve in a stage after `federation-vocabulary`, reading
+  `graphitron_directive.repeatable` (`@key` and `@tag` repeat) and the definition's local name (an
+  aliased import), and `federation-imports` reads the minted sources rather than the applications.
+  `@nodeType` gets a bundled definition, its `EmittedRegistry` literal going; `origin` is generated
+  from the source; the arguments hang off the application supertype; an undefined directive needs no
+  new code, `DirectiveUndeclaredError` being stored at its site.
 * **The fields are a supertype with a subtype per source** `open`. Today `macro-expansion` (2,
   `MacroExpansion.stageFields`, merged in `schema`) unions `graphitron_field_authored`, over
   `graphql_field` (graphql-source capture) less the carriers a mint rewrites, and
