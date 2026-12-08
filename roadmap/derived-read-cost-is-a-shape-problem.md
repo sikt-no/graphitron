@@ -1396,6 +1396,29 @@ before `generate` does.
   becomes a fact document or goes with its rule. When the walk's produced-type nesting refusal
   goes, pin a plain type reached both as a routine's row and as a nested row (the hover's case 4
   in `OccurrenceSourceReadersTest`).
+  The walk's restatements of refusals the store already states are gone, each cluster deleted
+  where a fact document pins the store's code at the walk test's shape: lookup keys, ordering
+  arity, node ids, paths and references, tables and type shape, root routines and writes, list
+  filters and condition methods, tenant markers, and the refusals no schema could reach. Where the
+  walk still reaches a refused shape it throws an invariant naming the store's code. What remains
+  is of three kinds. Rules the store does not state yet: the table-write walkers and
+  `@mutation` inputs, `@tenantFanOut` rungs, child routine steps, `@pivot` shape, error-channel
+  members, shared nested types, facets, and `@mutation(table:)` naming no table. Refusals the
+  store states only in part, kept because a shape reaching them is one the store admits: a
+  same-table child under a service or write parent, the child seats of a routine chain's terminus
+  and of a routine with `@lookupKey`, an ambiguous `@nodeId` target that is itself a node, `@nodeId`
+  shadowing on nesting types, order positions compared by SQL type, the unshaped `@orderBy` input
+  over a list, `@condition` parameters on input types no call builds, roots named but not bound as
+  roots, and the walk's own column miss, which a minted voucher field reaches. And refusals dead
+  by the rule but pinned by no fact document yet: `@lookupKey` on a non-table root return, the
+  write result holding only keys, a `@condition` bean's grouping list, a child routine
+  `argMapping` path, and a field-level `@condition`'s unresolved `argMapping`. A store gap the
+  walk still covers: `NODE_ID_CONTAINER_NOT_AT_A_SLOT` is silent on a `@routine` or
+  `@externalField` field's arguments, so `@nodeId(typeName:)` naming an interface or union there
+  is refused only by the walk. Two shapes the store admits and the walk refuses, left to go with
+  the flips rather than patched in the walk: an argument-level `@condition` `argMapping` whose head
+  names a field of the argument's input type, and a single-cardinality child `@lookupKey` that
+  identifies its row.
   * **A DELETE payload's `ID` carrier binds against the written table** `open`. The carrier's
     `ID` element under a write takes the written table's one node as a write's bare `ID` return
     does, so `NODE_ID_TARGET_UNRESOLVED` and `NODE_ID_TARGET_AMBIGUOUS` state its refusals and the
