@@ -50,6 +50,8 @@ type Sak @table(name: "sak") @key(fields: "id")
 * A field marker is on a field returning a table-bound object type, read in a query of its own. A scalar read off the entity's own row is refused (`VOUCHER_GUARD_NOT_SPLITTABLE`); mark the type to guard its row instead.
 * A field marker on a field returning a union or an interface, or on one a `@service` answers, is not supported yet (`VOUCHER_GUARD_TARGET_UNSUPPORTED`); mark the type instead.
 * A type marked `@requiresVoucher` takes no field markers (`VOUCHER_GUARD_BOTH_MODES`).
+* A type marker is on a type with a field outside its keys; one on a type whose every field is a key field guards nothing (`VOUCHER_GUARD_ONLY_KEY_FIELDS`).
+* A guarded field takes the `@requires` graphitron mints; a `@requires` written on it is refused (`VOUCHER_GUARD_REQUIRES_WRITTEN`).
 * An `@accept` type with no marker, on itself or a field of its own, is refused (`VOUCHER_ACCEPT_UNGUARDED`).
 
 A field marker on a type the accepting type reaches through its fields, rather than on the accepting type itself, is not supported yet.

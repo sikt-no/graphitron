@@ -1,5 +1,5 @@
 extend schema @withConfiguration(sessionState: true)
-extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key", "@requires"])
 
 "Where @requiresVoucher may stand, each refusal at the marker it is about. A marker guards what an accepting type reads with the voucher it receives, so one on a type with no @accept, or on a field of one, is refused. A field marker is refused where its type is marked whole, on a field of the type's key, which the representation carries, and on a non-null field, whose null answer would carry up. An accepting type nothing guards is refused at its @accept."
 type Unmarked @table(name: "language") @requiresVoucher {
@@ -96,6 +96,19 @@ type Serviced @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vo
     method: "servicedDetails"}) @requiresVoucher
 }
 
+# A type marker on a type whose every field is a key field guards nothing the router fetches with it.
+type KeyOnly @table(name: "film") @key(fields: "filmId title") @accept(scope: "s", vouchesFor: "title") @requiresVoucher {
+  filmId: ID! @field(name: "film_id")
+  title: String!
+}
+
+# A @requires written on a guarded field, beside the one graphitron mints.
+type Written @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vouchesFor: "title") @requiresVoucher {
+  filmId: ID! @field(name: "film_id")
+  title: String
+  description: String @requires(fields: "title")
+}
+
 type Occupant implements Resident @table(name: "customer") {
   firstName: String @field(name: "first_name")
 }
@@ -122,6 +135,8 @@ type Query {
   polymorphic: [Polymorphic!]!
   catalogued: [Catalogued!]!
   serviced: [Serviced!]!
+  keyOnly: [KeyOnly!]!
+  written: [Written!]!
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'VOUCHER_%'", rows: """
@@ -139,6 +154,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Polymorphic, Polymorphic.residents
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Catalogued,  Catalogued.contents
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Serviced,    Serviced.details
+  VOUCHER_GUARD_ONLY_KEY_FIELDS,    KeyOnly,     KeyOnly
+  VOUCHER_GUARD_REQUIRES_WRITTEN,   Written,     Written.description
   VOUCHER_ACCEPT_UNGUARDED,     Unguarded, Unguarded
   """)
 
@@ -159,6 +176,8 @@ extend schema @expectEquals(relation: "graphitron_voucher_guard", rows: """
   Polymorphic.residents
   Catalogued.contents
   Serviced.details
+  KeyOnly
+  Written
   """)
 
 # The written @splitQuery on a marked field is redundant, the field being split whatever is written.

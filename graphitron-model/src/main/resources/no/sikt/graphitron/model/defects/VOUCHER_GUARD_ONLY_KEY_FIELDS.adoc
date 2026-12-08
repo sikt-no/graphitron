@@ -1,0 +1,5 @@
+Reported at the type's marker, the detail naming the type.
+
+A type marker guards every field of the accepting type outside the keys a representation carries: graphitron mints `@requires` naming the voucher field on each of them, so the router fetches the voucher with them. A type whose every field is a key field has none, so the marker guards nothing, and the voucher field graphitron mints `@external` beside the type would be unused, which composition refuses.
+
+*Next step.* Add the fields the voucher should guard to the type, or take the marker off. See xref:directives/requiresVoucher.adoc[`@requiresVoucher`].

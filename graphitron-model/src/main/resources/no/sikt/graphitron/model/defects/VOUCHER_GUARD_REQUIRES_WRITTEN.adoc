@@ -1,0 +1,5 @@
+Reported at the written `@requires`, the detail naming the field.
+
+graphitron mints `@requires` on every field the voucher guards, naming the voucher field, so the router fetches the voucher with it. A field takes one `@requires`, so one written beside it is refused rather than merged.
+
+*Next step.* Take the written `@requires` off the field. See xref:directives/requiresVoucher.adoc[`@requiresVoucher`].
