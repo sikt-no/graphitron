@@ -150,3 +150,77 @@ body says so.
 `mvnd install -Plocal-db -T 1C` (with this session's own local repository) on the exact tree
 of `2a31c36`: BUILD SUCCESS, 25:23 wall clock, every module green, including the graphitron
 module's generation of the new scenario. Trunk had not moved since the rebase.
+
+---
+
+# Review (2026-12-08): sent back, does not land yet
+
+Good work on the gates (SchemaCatalog scanning the information schema once instead of joining in
+SQL) and on RulePlanGateTest. It still does not land: the test count barely moved (1301 to 1295),
+the claim conversions the survey listed were mostly not done, and coverage was not measured. Work
+through point 0 and every numbered point below on this branch, then replace this section with a new
+handover that answers each by number.
+
+## 0. The goal, and how it is measured (read before every other point)
+
+The goal is fewer and cheaper tests with the same coverage. Not faster tests that keep every test.
+
+**Each module tests its own code.** docs/architecture/how-to/testing.adoc, "What each module tests":
+the model carries the heaviest testing, since most of the business logic is there; the generator
+tests the code it generates, not the model; the LSP tests its queries and its editor logic; the MCP
+its queries and its MCP logic. A test in graphitron, graphitron-lsp, graphitron-mcp or the plugin
+that asserts what the model states (store rows, defects, claims, classification) is testing another
+module's code: it is deleted, its behaviour pinned by a fact document in graphitron-model if it is
+not already. A test that pins a module's own behaviour stays and is made cheap.
+
+**Coverage is measured, not argued.** The repo has JaCoCo behind `-Pcoverage` (testing.adoc,
+"Coverage measurement"; it instruments `no.sikt.*` only, and per-tier runs need
+`-Dleaf-coverage.skip`).
+1. Baseline, per module you touch: line and branch coverage from `-Pcoverage`, the test count, and
+   the module's time in the reactor summary of a full `mvnd install -Plocal-db -T 1C`.
+2. Per test class: what it covers that no other test in its module covers (coverage with and without
+   the class). A class with no unique coverage is a deletion candidate. Coverage measures what runs,
+   not what is asserted: before deleting, check that no assertion in the class is the only one
+   pinning a behaviour; if one is, keep that assertion (move it next to the covering test) and delete
+   the rest.
+3. Delete or merge first. Make what remains cheap second.
+4. Acceptance, stated in the handover with the numbers: each module's line and branch coverage is not
+   lower than the baseline; the test count and the module's full-build time go down. Report all
+   three before and after, two full-build runs each.
+
+No new mechanism that makes an inline capture or a private store cheaper to keep using; inline reads
+are deprecated and move to fact documents.
+
+## The points from the review
+
+1. **Measure coverage with JaCoCo**, per point 0: graphitron-model's line and branch coverage before
+   and after, with the test count and the module's full-build time (two runs each).
+2. **Do the claim conversions.** The model is tested in the model, and its behaviour belongs in fact
+   documents: GraphQLSchemaProblemsTest's 16 SeededStore cases (the parse case may keep its own
+   store), GraphitronTypeAnchorsTest, GraphitronInputValueEntriesTest (hand-driven gatherers are
+   exactly the inline route the doctrine retires; converting it is the doctrine, not a change of it),
+   ClaimConflictsTest, FieldSetDecodeTest, ServicePayloadProducerTest, NodeIdExtractionRecaptureTest
+   (a defect document with `@tick`), TaggedInputsPipelineTest (a document stating its run
+   configuration), DocumentStateCaptureTest's edit and remove cases (`@tick` documents),
+   LintViolationScopeTest off SeededStore, SdlCoordinateCensusTest onto a document. Each deletion
+   cites its claim; each new claim negative-tested once.
+3. **No new capture route.** `FactGraphs.LentGraph.document(...)` captures a document into a lent
+   store, which the gate does not count. Say which tests need it and why the population's own graph
+   of that document will not do; if none truly does, remove it. If one does, `InlineCaptures` counts
+   it.
+4. **Count the uncounted routes** you listed (`ownStoreOfDocument`, `ownStoreOfCatalog`,
+   `captureDocument`, `captureInline`, `FactDocuments.capture`, gatherers driven by hand inside
+   `ThreadConfinedStore.run`) in `InlineCaptures`, at today's count, so the ceiling tells the truth.
+   Then lower it as conversions earn it.
+5. **Explain the two that got slower**: WriteTimesTest (10-12 s to 12-17 s) and
+   RecordClassCatalogScopeTest (7-9 s to 11 s). Fix, or say why the new shape is right.
+6. **The comma in `routine-carrier-hop`'s detail.** A defect's details are now rows of
+   `graphitron_defect_detail` (trunk f918801f7a): claim the detail there, one row per part, instead
+   of leaving it unclaimed.
+7. **The critical path is data we need.** FactExpectationTest (about 400 s) is the population's
+   capture chain. You are not asked to change it, but report: the capture time of each fact
+   document in one run (top 30 and the distribution), the documents per store key (catalog and
+   classpath), and the documents whose claims are a subset of another document's. That decides the
+   next piece of work.
+8. **Roadmap prose**: `roadmap/clean-build-under-five-minutes.md` names the two deleted classes;
+   update it in a `chore(R1131)` commit.
