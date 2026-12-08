@@ -296,9 +296,34 @@ public class GraphitronSchemaBuilder {
         var fieldBuilder = new FieldBuilder(bctx, svc);
         fieldBuilder.setTypeBuilder(typeBuilder);
         var result = buildSchema(bctx, typeBuilder, fieldBuilder);
+        requireVouchedRoutesBatched(result.model, bctx.vouchedRoutes);
         return new Bundle(result.model, result.assembled, federationLink,
             OneOfDirectiveSdl.usesOneOf(result.assembled), bctx.decodeLedger(),
             bctx.columnBindingLedger());
+    }
+
+    /**
+     * Every field the store routes by its parent entity's voucher classifies to the one leaf the
+     * voucher step is emitted for, {@link no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField}.
+     * Any other leaf would read on the caller's own connection with the voucher unchecked, so a
+     * route the walk cannot honour fails generation here rather than reading open; the store refuses
+     * every guard it cannot route, so this is unreachable while those refusals hold. A field the walk
+     * could not classify is left to the refusal that names it.
+     */
+    static void requireVouchedRoutesBatched(GraphitronSchema model, java.util.Set<String> vouchedRoutes) {
+        for (var coordinate : vouchedRoutes) {
+            int dot = coordinate.indexOf('.');
+            var field = model.fields().get(graphql.schema.FieldCoordinates.coordinates(
+                coordinate.substring(0, dot), coordinate.substring(dot + 1)));
+            if (field instanceof no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField
+                    || field instanceof no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField) {
+                continue;
+            }
+            throw new IllegalStateException(
+                "Graphitron generator bug (voucher routing): '" + coordinate + "' is routed by its entity's voucher but "
+                + (field == null ? "is not in the classified schema" : "classifies to " + field.getClass().getSimpleName())
+                + ", for which no voucher step is emitted");
+        }
     }
 
     /**

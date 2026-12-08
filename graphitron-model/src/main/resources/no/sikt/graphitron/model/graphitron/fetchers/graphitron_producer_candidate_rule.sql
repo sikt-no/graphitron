@@ -88,9 +88,10 @@ SELECT graph_name,
                THEN 'LOOKUP'
              -- Taken out of the parent's statement: split, fanned out across tenants, a child
              -- connection, which is always split, routed by its parent row's tenant, written split
-             -- or not, or guarded by a voucher where it reads a table's rows, read on the connection
-             -- its parent's voucher keys. A union or an interface with no table-bound participant lands nowhere, so it
-             -- runs nothing and the field is left without one.
+             -- or not, or guarded by a voucher where it reads a table-bound object's rows, read on the
+             -- connection its parent's voucher keys; a guarded union or interface is not split, and the
+             -- fetchers stage refuses it. A union or an interface with no table-bound participant lands
+             -- nowhere, so it runs nothing and the field is left without one.
              WHEN (EXISTS (SELECT 1 FROM graphitron_directive_application s
                             WHERE s.graph_name = f.graph_name AND s.coordinate = f.coordinate
                               AND s.directive_name IN ('splitQuery', 'tenantFanOut'))
@@ -98,8 +99,9 @@ SELECT graph_name,
                    OR (EXISTS (SELECT 1 FROM graphitron_voucher_guard g
                                 WHERE g.graph_name = f.graph_name AND g.coordinate = f.coordinate)
                        AND EXISTS (SELECT 1 FROM graphitron_directive_application b
+                                     JOIN graphitron_type t ON t.graph_name = b.graph_name AND t.type_name = b.coordinate
                                     WHERE b.graph_name = f.graph_name AND b.coordinate = ft.target_type_name
-                                      AND b.directive_name = 'table'))
+                                      AND b.directive_name = 'table' AND t.kind = 'OBJECT'))
                    OR EXISTS (SELECT 1 FROM graphitron_field_tenant_fan_out tf
                                WHERE tf.graph_name = f.graph_name AND tf.element_coordinate = f.coordinate
                                  AND tf.target_type = ft.target_type_name))

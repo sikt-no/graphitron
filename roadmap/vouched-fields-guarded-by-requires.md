@@ -1011,6 +1011,17 @@ evidence, and docs that contradict what shipped.
    *Satisfied by:* either refusing such a marker (NOT_SPLITTABLE and the route on the split arm's
    predicate) or emitting the step for polymorphic producers; a defect or scenario document for each,
    and a check that a stored vouched route with no emitted step fails the build rather than reading open.
+
+   > Response: refused, as a deferral. The guard's split arm in `graphitron_producer_candidate_rule.sql`
+   > now asks for a table-bound *object* target, so a single-table interface no longer slips into it,
+   > and a guarded field returning a union or an interface draws `VOUCHER_GUARD_POLYMORPHIC_UNSUPPORTED`,
+   > basis `UNSUPPORTED`, in the fetchers stage; `VOUCHER_GUARD_NOT_SPLITTABLE` keeps the rule it names.
+   > `voucher-guard-refusals` holds a union, a multi-table interface and a single-table interface, with
+   > `Split.language` as the near miss. The route rule is left keyed on the guard: a refused graph is never
+   > classified, so restating the predicate there would add a copy with no reader (architect). Generation
+   > now fails if a routed field classifies to any leaf but `ChildField.BatchedTableField`, the one the
+   > voucher step is emitted for (`GraphitronSchemaBuilder.requireVouchedRoutesBatched`, pinned by
+   > `VouchedRouteInvariantTest`). Reading such a field with the voucher is left to a Backlog item.
 2. **Completeness is not evidenced for what lies below a marked field (question 2).** Step 3 hands the
    vouched key down (`ConnectionKeyHandDown.ofVouchedKey`) so producers below read on it; no test at any
    tier has a producer below a marked field (`hendelser { title }`, `entries { line }` are leaves), and the

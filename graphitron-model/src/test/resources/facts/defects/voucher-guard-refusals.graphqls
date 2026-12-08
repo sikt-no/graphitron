@@ -59,6 +59,43 @@ type NonNull @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vou
   description: String! @requiresVoucher
 }
 
+# A field marker on a field returning a union or an interface, a single-table one among them: graphitron
+# does not yet read their participants on the connection the voucher keys, so the marker is deferred.
+type Polymorphic @table(name: "address") @key(fields: "addressId") @accept(scope: "s", vouchesFor: "title") {
+  addressId: ID! @field(name: "address_id")
+  title: String @field(name: "district")
+  occupants: [AddressOccupant!] @requiresVoucher
+  residents: [Resident!] @requiresVoucher
+}
+
+union AddressOccupant = Occupant | Clerk
+
+interface Resident {
+  firstName: String
+}
+
+type Catalogued @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vouchesFor: "title") {
+  filmId: ID! @field(name: "film_id")
+  title: String
+  contents: [Content!] @reference(path: [{key: "content_film_id_fkey"}]) @requiresVoucher
+}
+
+interface Content @table(name: "content") @discriminate(on: "content_type") {
+  contentId: Int! @field(name: "content_id")
+}
+
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
+  contentId: Int! @field(name: "content_id")
+}
+
+type Occupant implements Resident @table(name: "customer") {
+  firstName: String @field(name: "first_name")
+}
+
+type Clerk implements Resident @table(name: "staff") {
+  firstName: String @field(name: "first_name")
+}
+
 type Unguarded @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vouchesFor: "title") {
   filmId: ID! @field(name: "film_id")
   title: String
@@ -74,6 +111,8 @@ type Query {
   ownRow: [OwnRow!]!
   split: [Split!]!
   unguarded: [Unguarded!]!
+  polymorphic: [Polymorphic!]!
+  catalogued: [Catalogued!]!
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'VOUCHER_%'", rows: """
@@ -87,6 +126,9 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   VOUCHER_GUARD_NON_NULL,       NodeMarked, NodeMarked.id
   VOUCHER_GUARD_NON_NULL,       NonNull,   NonNull.description
   VOUCHER_GUARD_NOT_SPLITTABLE, OwnRow,    OwnRow.description
+  VOUCHER_GUARD_POLYMORPHIC_UNSUPPORTED, Polymorphic, Polymorphic.occupants
+  VOUCHER_GUARD_POLYMORPHIC_UNSUPPORTED, Polymorphic, Polymorphic.residents
+  VOUCHER_GUARD_POLYMORPHIC_UNSUPPORTED, Catalogued,  Catalogued.contents
   VOUCHER_ACCEPT_UNGUARDED,     Unguarded, Unguarded
   """)
 
@@ -103,6 +145,9 @@ extend schema @expectEquals(relation: "graphitron_voucher_guard", rows: """
   NonNull.description
   OwnRow.description
   Split.language
+  Polymorphic.occupants
+  Polymorphic.residents
+  Catalogued.contents
   """)
 
 # The written @splitQuery on a marked field is redundant, the field being split whatever is written.

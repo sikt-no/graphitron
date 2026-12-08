@@ -17237,6 +17237,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    '@requiresVoucher is on a non-null field, and a marked field answers null where no voucher arrives: make the field nullable.'),
   ('VOUCHER_GUARD_NOT_SPLITTABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_GUARD_NOT_SPLITTABLE',
    '@requiresVoucher is on a field that reads no table''s rows of its own, a scalar read off the entity''s own row or a field a @service answers, and a marked field is read in a query of its own on the connection the voucher keys, while the entity''s row is read on the caller''s own: mark the type to read its row with the voucher, or a field that reads a table''s rows.'),
+  ('VOUCHER_GUARD_POLYMORPHIC_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_VOUCHER_GUARD_POLYMORPHIC_UNSUPPORTED',
+   '@requiresVoucher is on a field returning a union or an interface, and graphitron does not yet read a union''s or an interface''s participants on the connection the voucher keys: mark the type to read its row and every field outside its key with the voucher, or mark a field returning a table-bound object type.'),
   ('VOUCHER_VOUCHED_FOR_NOT_A_COLUMN', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_VOUCHED_FOR_NOT_A_COLUMN',
    'A voucher marker''s vouchesFor names a field that does not read one column of the type''s own table, a list or a field read some other way, and the voucher carries each vouched-for value as one scalar value read off that column, as a key field''s value is: vouched-for fields that read the table''s columns.'),
   ('KEY_FIELD_NOT_A_COLUMN', 'error', 'GRAPHITRON', 'GRAPHITRON_KEY_FIELD_NOT_A_COLUMN',
