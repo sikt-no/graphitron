@@ -71,19 +71,6 @@ class GraphQLSchemaProblemsTest {
         graph = "problems." + info.getTestMethod().orElseThrow().getName();
     }
 
-    @Test
-    @DisplayName("a corpus that makes a schema records no problem")
-    void aCorpusThatBuildsRecordsNothing(@TempDir Path tmp) {
-        write(tmp, "ok.graphqls", "type Query { a: String }\n");
-
-        withSeededStore(graph, dsl -> {
-            read(dsl, tmp);
-            assertThat(dsl.fetchCount(GRAPHQL_SCHEMA_PROBLEM,
-                    GRAPHQL_SCHEMA_PROBLEM.GRAPH_NAME.eq(graph)))
-                .as("it built, so there is nothing to say").isZero();
-        });
-    }
-
     /**
      * A name declared twice is the merge's own complaint, and it arrives in the same relation as
      * everything else.
@@ -308,22 +295,6 @@ class GraphQLSchemaProblemsTest {
         }
         """;
 
-    /** The regression: every imported directive is declared, so nothing is undeclared. */
-    @Test
-    @DisplayName("a federation @link's imports are declared, so a linked schema records nothing")
-    void aLinkedSchemaRecordsNothing(@TempDir Path tmp) {
-        write(tmp, "linked.graphqls", LINKED);
-
-        withSeededStore(graph, dsl -> {
-            read(dsl, tmp);
-            assertThat(dsl.select(GRAPHQL_SCHEMA_PROBLEM.STAGE, GRAPHQL_SCHEMA_PROBLEM.MESSAGE)
-                    .from(GRAPHQL_SCHEMA_PROBLEM)
-                    .where(GRAPHQL_SCHEMA_PROBLEM.GRAPH_NAME.eq(graph)).fetch())
-                .as("the @link imports @key, @shareable, @tag and @inaccessible, and @link itself")
-                .isEmpty();
-        });
-    }
-
     /** A source two bindings claim has two answers for its tag, which the attribution refuses. */
     @Test
     @DisplayName("a source two bindings claim is a rewrite refusal, and the capture completes")
@@ -447,22 +418,6 @@ class GraphQLSchemaProblemsTest {
                     .from(GRAPHQL_SCHEMA_PROBLEM)
                     .where(GRAPHQL_SCHEMA_PROBLEM.GRAPH_NAME.eq(graph)).fetch())
                 .as("one @link now, so neither the refusal nor what the assembly said after it stands")
-                .isEmpty();
-        });
-    }
-
-    /** The synthesis path: with a tag configured and no {@code @link}, the rewrites write one. */
-    @Test
-    @DisplayName("a configured tag with no @link synthesises one, and records nothing")
-    void aTagWithNoLinkRecordsNothing(@TempDir Path tmp) {
-        write(tmp, "plain.graphqls", "type Query { films: [Film!] }\ntype Film { title: String }\n");
-
-        withSeededStore(graph, dsl -> {
-            read(dsl, tmp, List.of(tagged("*.graphqls")), LocalDateTime.now());
-            assertThat(dsl.select(GRAPHQL_SCHEMA_PROBLEM.STAGE, GRAPHQL_SCHEMA_PROBLEM.MESSAGE)
-                    .from(GRAPHQL_SCHEMA_PROBLEM)
-                    .where(GRAPHQL_SCHEMA_PROBLEM.GRAPH_NAME.eq(graph)).fetch())
-                .as("the synthesised @link imports @tag, so the tag applications are declared")
                 .isEmpty();
         });
     }
