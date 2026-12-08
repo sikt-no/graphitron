@@ -10,6 +10,8 @@ import no.sikt.graphitron.lsp.parsing.LspVocabulary;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
 import no.sikt.graphitron.model.config.ClasspathEntry;
 import org.eclipse.lsp4j.CompletionItem;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import io.github.treesitter.jtreesitter.Parser;
@@ -25,31 +27,56 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Primary tier for @field member completion over classes another module compiled: real backing
+ * Pipeline tier for @field member completion over classes another module compiled: real backing
  * classes ({@link R157FilmRecord}, {@link R157FilmPojo}) in the LSP module's test output, read by
  * capture as a classpath entry of this one. Each case exercises {@link FieldCompletions} and
- * {@link Diagnostics} against a store over its schema, so the backing and what it offers come off
- * one reading. Which class a producer's return type backs is the store's rule, claimed by the fact
+ * {@link Diagnostics} against the class's one store over both cases' types, so the backing and what it
+ * offers come off one reading. Which class a producer's return type backs is the store's rule, claimed by the fact
  * document {@code scenarios/type-backing-sweep}.
  */
-class R157PipelineTest {
+class BackingClassMembersPipelineTest {
+
+    /**
+     * Both cases' types in one schema, captured once for the class: the record-backed {@code FilmCard}
+     * and the bean-backed {@code FilmPojoView}, each returned by a service of the LSP module's test
+     * output.
+     */
+    private static final String SDL = """
+        type FilmCard {
+            filmId: Int @field(name: "filmId")
+            title: String @field(name: "title")
+        }
+        type FilmPojoView {
+            filmId: Int @field(name: "filmId")
+            title: String @field(name: "title")
+        }
+        type Query {
+            x: FilmCard @service(service: {className: "no.sikt.graphitron.lsp.fixtures.R157Service", method: "makeFilmRecord"})
+            y: FilmPojoView @service(service: {className: "no.sikt.graphitron.lsp.fixtures.R157Service", method: "makeFilmPojo"})
+        }
+        """;
 
     @TempDir
     static Path tmp;
 
+    private static StoreFixture store;
+
+    @BeforeAll
+    static void captureOnce() {
+        store = StoreFixture.of(tmp, SDL, List.of(new ClasspathEntry(testClassesRoot(),
+            ClasspathEntry.Origin.PROJECT, null, null)));
+    }
+
+    @AfterAll
+    static void close() {
+        if (store != null) {
+            store.close();
+        }
+    }
+
     @Test
     void recordBackedTypeSurfacesComponentsThroughThePipeline() {
-        var sdl = """
-            type FilmCard {
-                filmId: Int @field(name: "filmId")
-                title: String @field(name: "title")
-            }
-            type Query {
-                x: FilmCard @service(service: {className: "no.sikt.graphitron.lsp.fixtures.R157Service", method: "makeFilmRecord"})
-            }
-            """;
-
-        var completions = completionsAt(sdl,
+        var completions = completionsAt(
             "type FilmCard {\n"
                 + "    filmId: Int @field(name: \"\")\n"
                 + "    title: String @field(name: \"title\")\n"
@@ -57,7 +84,7 @@ class R157PipelineTest {
         assertThat(completions).extracting(CompletionItem::getLabel)
             .containsExactly("filmId", "title");
 
-        var diags = diagnosticsFor(sdl,
+        var diags = diagnosticsFor(
             "type FilmCard {\n"
                 + "    filmId: Int @field(name: \"TYPO\")\n"
                 + "}\n");
@@ -67,19 +94,9 @@ class R157PipelineTest {
 
     @Test
     void pojoBackedTypeSurfacesBeanAccessorsThroughThePipeline() {
-        var sdl = """
-            type FilmPojoView {
-                filmId: Int @field(name: "filmId")
-                title: String @field(name: "title")
-            }
-            type Query {
-                x: FilmPojoView @service(service: {className: "no.sikt.graphitron.lsp.fixtures.R157Service", method: "makeFilmPojo"})
-            }
-            """;
-
         // The bean rule itself is the store's; that this class's accessors reach the author as member
         // names is what the completion leg of the record case pins, over the same census.
-        assertThat(completionsAt(sdl,
+        assertThat(completionsAt(
             "type FilmPojoView {\n"
                 + "    filmId: Int @field(name: \"\")\n"
                 + "}\n", 1))
@@ -100,7 +117,7 @@ class R157PipelineTest {
 
     // ---- LSP-side drivers ----
 
-    private static List<CompletionItem> completionsAt(String sdl, String source, int line) {
+    private static List<CompletionItem> completionsAt(String source, int line) {
         Point cursor = new Point(line, source.split("\n")[line].indexOf("\"\"") + 1);
         var parser = new Parser();
         parser.setLanguage(GraphqlLanguage.get());
@@ -114,21 +131,11 @@ class R157PipelineTest {
         var context = no.sikt.graphitron.lsp.completions.CompletionContext.from(locOpt.get(), bytes);
         // Both halves of the arm come from the one root this test read: the store captured it,
         // and names the backing class and what it offers off the same rows.
-        try (var store = storeOver(sdl)) {
-            return FieldCompletions.generate(vocab, store.handle(), context, directive, cursor, bytes);
-        }
+        return FieldCompletions.generate(vocab, store.handle(), context, directive, cursor, bytes);
     }
 
-    private static List<org.eclipse.lsp4j.Diagnostic> diagnosticsFor(String sdl, String source) {
+    private static List<org.eclipse.lsp4j.Diagnostic> diagnosticsFor(String source) {
         var file = WorkspaceFileTestSupport.snapshot(source);
-        try (var store = storeOver(sdl)) {
-            return Diagnostics.compute(BundledVocabulary.get(), "", file, Optional.of(store.handle()));
-        }
-    }
-
-    /** A store over this test's schema, with the LSP module's test output as a project entry. */
-    private static StoreFixture storeOver(String sdl) {
-        return StoreFixture.of(tmp, sdl, List.of(new ClasspathEntry(testClassesRoot(),
-            ClasspathEntry.Origin.PROJECT, null, null)));
+        return Diagnostics.compute(BundledVocabulary.get(), "", file, Optional.of(store.handle()));
     }
 }
