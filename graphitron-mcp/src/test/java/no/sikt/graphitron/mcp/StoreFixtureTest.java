@@ -18,7 +18,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * <p>The shared fixture is driven through its own open and close here, which are what its
  * {@code beforeAll} and {@code afterAll} call, so the check is pinned without running a class
- * around it.
+ * around it. The rules are the fixture's whatever it captured, so each case takes the smallest shape:
+ * the single-schema catalog where a case reads or writes the census, no catalog where it reads nothing.
  */
 class StoreFixtureTest {
 
@@ -27,7 +28,7 @@ class StoreFixtureTest {
 
     @Test
     void aSharedStoreNobodyWroteToClosesCleanly() {
-        var shared = StoreFixture.held().sharedCatalog();
+        var shared = StoreFixture.held().sharedOtherCatalog();
         shared.open(tmp);
         assertThat(GraphitronMcpServer.catalogTablesResult(shared.handle(), Map.of()).isError())
             .as("a read is what the shared store is for")
@@ -39,7 +40,7 @@ class StoreFixtureTest {
     /** The view hides the mutators; a write through the handle's writable context is still caught. */
     @Test
     void aSharedStoreACaseInsertedIntoFailsItsClass() {
-        var shared = StoreFixture.held().sharedCatalog();
+        var shared = StoreFixture.held().sharedOtherCatalog();
         shared.open(tmp);
         shared.handle().dsl().execute("INSERT INTO sql_schema (source_name, table_schema, schema_package)"
             + " SELECT source_name, 'written_by_a_case', 'written.by.a.case' FROM store_source LIMIT 1");
@@ -53,7 +54,7 @@ class StoreFixtureTest {
     /** The rename a runaway relation performs is a schema change, and caught as one. */
     @Test
     void aSharedStoreACaseMadeRunawayFailsItsClass() {
-        var shared = StoreFixture.held().sharedCatalog();
+        var shared = StoreFixture.held().sharedOtherCatalog();
         shared.open(tmp);
         RunawayRelation.install(shared.handle().dsl(), "sql_table");
 
@@ -66,7 +67,7 @@ class StoreFixtureTest {
     /** A borrowed store is the test thread's for every later case, so DDL on it is refused. */
     @Test
     void makeRunawayRefusesABorrowedFixture() {
-        try (var fixture = StoreFixture.ofCatalog(tmp)) {
+        try (var fixture = StoreFixture.withoutCatalog(tmp)) {
             assertThatThrownBy(() -> fixture.makeRunaway("sql_table"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("StoreFixture.held()");

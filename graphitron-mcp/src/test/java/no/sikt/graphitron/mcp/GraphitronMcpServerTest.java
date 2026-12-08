@@ -773,24 +773,22 @@ class GraphitronMcpServerTest {
      */
     @Test
     @SuppressWarnings("unchecked")
-    void catalogDescribeNamesTheCandidatesForASpellingTwoSchemasDeclare(@TempDir Path tmp) {
-        try (var census = StoreFixture.ofCatalog(tmp)) {
-            var result = GraphitronMcpServer.catalogDescribeResult(
-                census.handle(), census.reader(), Map.of("table", "event"));
+    void catalogDescribeNamesTheCandidatesForASpellingTwoSchemasDeclare() {
+        var result = GraphitronMcpServer.catalogDescribeResult(
+            CATALOG.handle(), CATALOG.reader(), Map.of("table", "event"));
 
-            assertThat(structured(result)).containsEntry("resolution", "ambiguous");
-            assertThat((List<String>) structured(result).get("schemas"))
-                .containsExactly("multischema_a", "multischema_b");
-            assertThat(firstLine(result))
-                .as("the summary tells an agent how to re-call rather than only that it failed")
-                .contains("multischema_a.event");
+        assertThat(structured(result)).containsEntry("resolution", "ambiguous");
+        assertThat((List<String>) structured(result).get("schemas"))
+            .containsExactly("multischema_a", "multischema_b");
+        assertThat(firstLine(result))
+            .as("the summary tells an agent how to re-call rather than only that it failed")
+            .contains("multischema_a.event");
 
-            // Qualifying it resolves, which is what the candidate list is for.
-            assertThat(structured(GraphitronMcpServer.catalogDescribeResult(
-                census.handle(), census.reader(), Map.of("table", "multischema_b.event"))))
-                .containsEntry("resolution", "resolved")
-                .containsEntry("schema", "multischema_b");
-        }
+        // Qualifying it resolves, which is what the candidate list is for.
+        assertThat(structured(GraphitronMcpServer.catalogDescribeResult(
+            CATALOG.handle(), CATALOG.reader(), Map.of("table", "multischema_b.event"))))
+            .containsEntry("resolution", "resolved")
+            .containsEntry("schema", "multischema_b");
     }
 
     @Test
@@ -1074,7 +1072,9 @@ class GraphitronMcpServerTest {
      * {@code Contested} binds a table <em>and</em> is returned by a producer, so the two backing
      * populations disagree about it. {@code FilmFilter} carries the {@code @condition} whose method the
      * store's producer view does not reach. {@code Named} and {@code Searchable} are the two SDL
-     * mechanisms for an abstract type's participants.
+     * mechanisms for an abstract type's participants. The {@code Node} implementers are the node
+     * cases': one naming its id and key, one bare, one inferred from the metadata its table's class
+     * publishes, and {@code Store}, a table type that is no node.
      */
     private static final String SCHEMA_SDL = """
         type Film @table(name: "film") {
@@ -1097,11 +1097,18 @@ class GraphitronMcpServerTest {
           title: String @condition(condition: {className: "%1$sFilmConditions", method: "titled"})
         }
         union Searchable = Film | Language
+        interface Node { id: ID! }
+        type FilmCategory implements Node @table(name: "film_category")
+            @node(typeId: "FC", keyColumns: ["category_id", "film_id"]) { id: ID! }
+        type Actor implements Node @table(name: "actor") @node { id: ID! }
+        type BazNode implements Node @table(name: "baz") { id: ID! }
+        type Store @table(name: "store") { id: ID! }
         type Query {
           films(filter: FilmFilter): [Film!]!
           contested: Contested @service(service: {className: "%1$sCardService", method: "contested"})
           search: [Searchable!]!
           named: [Named!]!
+          categories: [FilmCategory!]! actors: [Actor!]! bazes: [BazNode!]! stores: [Store!]!
         }
         """.formatted(SCHEMA_FIXTURES);
 
@@ -1309,41 +1316,25 @@ class GraphitronMcpServerTest {
             .doesNotContainKey("implementors");
     }
 
-    /**
-     * Two @node types, one naming its id and key, one bare, a node inferred from the metadata its
-     * table's class publishes, and a table type that is no node.
-     */
-    private static final String NODE_SDL = """
-        interface Node { id: ID! }
-        type FilmCategory implements Node @table(name: "film_category")
-            @node(typeId: "FC", keyColumns: ["category_id", "film_id"]) { id: ID! }
-        type Actor implements Node @table(name: "actor") @node { id: ID! }
-        type BazNode implements Node @table(name: "baz") { id: ID! }
-        type Store @table(name: "store") { id: ID! }
-        type Query { categories: [FilmCategory!]! actors: [Actor!]! bazes: [BazNode!]! stores: [Store!]! }
-        """;
-
-    @RegisterExtension
-    static final StoreFixture.Shared NODES = StoreFixture.held().sharedSchema(NODE_SDL);
 
     @Test
     @SuppressWarnings("unchecked")
     void schemaReportsANodesResolvedTypeIdAndKeyColumnsWithWhereEachCameFrom() {
-        assertThat((Map<String, Object>) onlyType(NODES, "FilmCategory").get("node"))
+        assertThat((Map<String, Object>) onlyType(SCHEMA, "FilmCategory").get("node"))
             .as("the id and the columns as written, in the order the id takes them")
             .containsExactly(Map.entry("typeId", "FC"), Map.entry("typeIdOrigin", "SDL_DECLARED"),
                 Map.entry("keyColumns", List.of("category_id", "film_id")),
                 Map.entry("keyColumnsOrigin", "SDL_PINNED"));
-        assertThat((Map<String, Object>) onlyType(NODES, "Actor").get("node"))
+        assertThat((Map<String, Object>) onlyType(SCHEMA, "Actor").get("node"))
             .as("a bare @node answers to its own name, keyed by its table's primary key")
             .containsExactly(Map.entry("typeId", "Actor"), Map.entry("typeIdOrigin", "TYPE_NAME"),
                 Map.entry("keyColumns", List.of("actor_id")),
                 Map.entry("keyColumnsOrigin", "CATALOG_PRIMARY_KEY"));
-        assertThat((Map<String, Object>) onlyType(NODES, "BazNode").get("node"))
+        assertThat((Map<String, Object>) onlyType(SCHEMA, "BazNode").get("node"))
             .as("a node by inference reports what its table's class publishes")
             .containsEntry("typeId", "Baz").containsEntry("typeIdOrigin", "JOOQ_METADATA")
             .containsEntry("keyColumnsOrigin", "JOOQ_METADATA");
-        assertThat(onlyType(NODES, "Store")).doesNotContainKey("node");
+        assertThat(onlyType(SCHEMA, "Store")).doesNotContainKey("node");
     }
 
     @Test

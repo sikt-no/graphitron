@@ -198,6 +198,15 @@ public final class StoreFixture implements AutoCloseable, FixtureView {
                 CatalogInput.of(JOOQ_PACKAGE)), true);
         }
 
+        /**
+         * {@link StoreFixture#ofOtherCatalog(Path)} on a store of its own: the single-schema catalog,
+         * for an owned-store case whose subject is not the fixture catalog's breadth.
+         */
+        public StoreFixture ofOtherCatalog(Path directory) {
+            return new StoreFixture(CapturedStore.ownStoreOfCatalog(directory, PLACEHOLDER_SDL,
+                CatalogInput.of(OTHER_JOOQ_PACKAGE)), true);
+        }
+
         /** {@link StoreFixture#ofSchema(Path, String)} on a store of its own. */
         public StoreFixture ofSchema(Path directory, String sdl) {
             return new StoreFixture(CapturedStore.ownStoreOfCatalogWith(directory, GRAPH, sdl,
@@ -214,6 +223,11 @@ public final class StoreFixture implements AutoCloseable, FixtureView {
         /** {@link #ofCatalog} captured once for a whole test class; see {@link Shared}. */
         public Shared sharedCatalog() {
             return new Shared(this::ofCatalog);
+        }
+
+        /** {@link #ofOtherCatalog} captured once for a whole test class; see {@link Shared}. */
+        public Shared sharedOtherCatalog() {
+            return new Shared(this::ofOtherCatalog);
         }
 
         /** {@link #ofSchema} captured once for a whole test class; see {@link Shared}. */

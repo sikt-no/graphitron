@@ -1,13 +1,15 @@
 package no.sikt.graphitron.mcp;
 
 import no.sikt.graphitron.model.sink.Progress;
+import no.sikt.graphitron.model.test.CatalogInput;
+import no.sikt.graphitron.model.test.ClasspathCorpus;
 import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.model.test.TestRunContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Map;
 
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH;
@@ -17,7 +19,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * What {@code status} says while its graph's capture is unfinished: the server is live, and the
  * capture's progress stands where the lifecycle axes would, read through the reader a dev session
- * serves tools from. The store is lent from the pool, and the capture is left unfinished the way a
+ * serves tools from. The store is lent from the pool, the one the fixture catalog's documents are
+ * captured into, so the case boots no store of its own; the capture is left unfinished the way a
  * capture does it, by {@link Progress} starting it again after it once completed.
  */
 class StatusUnfinishedCaptureTest {
@@ -29,7 +32,7 @@ class StatusUnfinishedCaptureTest {
     @DisplayName("status answers with the unfinished capture's graph, start, gatherer, and where and why it failed")
     @SuppressWarnings("unchecked")
     void statusNamesTheUnfinishedCapture() {
-        FACTS.lend(null, List.of(), lent -> {
+        FACTS.lend(CatalogInput.of(TestRunContext.of()), ClasspathCorpus.entries(), lent -> {
             var dsl = lent.dsl();
             String graphName = lent.graphName();
             dsl.insertInto(STORE_GRAPH)
