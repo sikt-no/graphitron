@@ -1,0 +1,40 @@
+# A tagged @asConnection carrier beside a connection its author declared and tagged with no pageInfo
+# field. The declared connection returns no PageInfo, so its tag has no say in the minted one's:
+# PageInfo takes the carrier's tag alone, and the declared connection keeps its own as written.
+#
+# @tag is declared by the document, the graph linking no federation that would declare it.
+directive @tag(name: String!) repeatable on FIELD_DEFINITION | OBJECT | INTERFACE | UNION | ARGUMENT_DEFINITION | SCALAR | ENUM | ENUM_VALUE | INPUT_OBJECT | INPUT_FIELD_DEFINITION
+
+type Query {
+  stableFilms: [Film!]! @asConnection @defaultOrder(primaryKey: true) @tag(name: "stable")
+  linkedFilms: FilmLinkConnection! @defaultOrder(primaryKey: true)
+}
+
+type Film @table(name: "film") {
+  title: String
+}
+
+type FilmLinkConnection @tag(name: "experimental") {
+  edges: [FilmLinkEdge!]!
+  nodes: [Film]!
+  totalCount: Int
+}
+
+type FilmLinkEdge {
+  cursor: String!
+  node: Film
+}
+
+extend schema @expectEquals(relation: "graphitron_inherited_directive", where: "type_name = 'PageInfo'", rows: """
+  type_name, directive_name, ordinal
+  PageInfo,  tag,            0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_inherited_directive", where: """
+  type_name = 'PageInfo' AND value_sdl = '"stable"'
+  """, rows: """
+  type_name
+  PageInfo
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_inherited_directive", where: "type_name LIKE 'FilmLink%'")

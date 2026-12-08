@@ -1,0 +1,4 @@
+# A second connection carrier in a file of its own, as a feature-file layout writes one.
+extend type Query {
+  experimentalFilms: [Film!]! @asConnection @defaultOrder(primaryKey: true)
+}

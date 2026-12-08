@@ -1,0 +1,32 @@
+# Two connection carriers in files tagged differently, the shape a feature-file layout produces. Each
+# carrier's connection and edge inherit the tag its file configures on it; the one PageInfo both
+# mint keeps only the tags every carrier carries, here none, so a contract excluding either tag keeps
+# PageInfo for the other carrier. That narrowing is what the build reports as
+# shared-type-tags-narrowed, which minted-tag-narrowed-disabled reads with the rule disabled.
+extend schema @withConfiguration(fileAnnotations: [
+  {file: "shapes/federated-film/node", tag: "stable"},
+  {file: "shapes/federated-film/stable-carrier", tag: "stable"},
+  {file: "shapes/federated-film/experimental-carrier", tag: "experimental"}])
+
+extend schema @withFacts(docs: [
+  {path: "shapes/federated-film/node"},
+  {path: "shapes/federated-film/stable-carrier"},
+  {path: "shapes/federated-film/experimental-carrier"}])
+
+extend schema @expectEquals(relation: "graphitron_inherited_directive", where: "directive_name = 'tag'", rows: """
+  type_name,                            directive_name, ordinal
+  QueryExperimentalFilmsConnection,     tag,            0
+  QueryExperimentalFilmsConnectionEdge, tag,            0
+  QueryStableFilmsConnection,           tag,            0
+  QueryStableFilmsConnectionEdge,       tag,            0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_inherited_directive", where: """
+  directive_name = 'tag' AND value_sdl = '"experimental"'
+  """, rows: """
+  type_name
+  QueryExperimentalFilmsConnection
+  QueryExperimentalFilmsConnectionEdge
+  """)
+
+extend schema @assertEmpty(relation: "graphql_schema_problem")
