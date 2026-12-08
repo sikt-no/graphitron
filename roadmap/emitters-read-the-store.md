@@ -903,7 +903,12 @@ the store is not, each emitter's query being its own.
   (taken by "The root query fetchers are emitted from the store"), services, DML writes, routine writes, projected child fields, batched fetches, polymorphic
   fields, pivots and the errors field each render from a query at the grain they emit, the
   launcher's routine row reading the facts R704 captured, with
-  `ProjectionUnitRenderer` folded into the families that use them. One node per family, in this
+  `ProjectionUnitRenderer` folded into the families that use them. A node id's key columns come
+  from `graphitron_occurrence_node_id_slot_projection`, which the store-fed emitters read already, so
+  as the families flip, the walk's route to them goes: `KeyProjectionRelation`, `KeyProjectionCommands`,
+  `ProjectedKeyReads`, `ProjectedKeyHost` and `EmitPlan.requireEveryProjectionIsReachable`. With it the
+  generator stops reading `intent_resolved_node_key_projection`, which R876's "The argMapping readers
+  read the landing, and the candidate and match go" then retires with its model readers. One node per family, in this
   order; each states its fields' wiring and retires its `case` arms in `TypeFetcherGenerator`:
   * **A service field's fetcher is emitted from the store** `open`. `ServiceEmission`, `CallQuery`,
     `CallEmitter`, `FillEmitter` and `LiftEmitter` exist; the walk's service arms go. Its fetcher calls
@@ -1089,6 +1094,9 @@ Recorded as each node lands.
 * _load_ for restarting a child's query from its parents' keys: that is a lift; the load is the
   batching before it.
 * _lift_ for only the re-read after a service or a write: a lift follows every cut.
+* `KeyProjectionRelation`, `KeyProjectionCommands`, `ProjectedKeyReads`, `ProjectedKeyHost`,
+  `EmitPlan.requireEveryProjectionIsReachable`: a node id's key columns are read from
+  `graphitron_occurrence_node_id_slot_projection`.
 
 ## Reviewer findings
 

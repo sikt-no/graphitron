@@ -135,7 +135,7 @@ This item builds on it rather than modelling inputs a second time.
 | --- | --- |
 | `graphitron_argmapping_candidate` and its stage `ArgMappingCandidates` (13,574 rows on sis for 54 mappings) | `graphitron_argmapping_match` |
 | `graphitron_argument_reachable_input` | `InputRecordPlanner` |
-| `intent_argmapping_key_column_candidate`, `intent_resolved_node_key_projection`, `intent_argmapping_projection_defect` | `ResolvedKeyProjections`, `ArgmappingProjectionDefects`, `NodeIdDecodeCoverageFacts` |
+| `intent_argmapping_key_column_candidate`, `intent_resolved_node_key_projection`, `intent_argmapping_projection_defect`: R876's and R1228's, not this item; the generator's route to them goes with R1228's fetcher families and the views with R876's argMapping readers | `ResolvedKeyProjections`, `ArgmappingProjectionDefects`, `NodeIdDecodeCoverageFacts` |
 | `ROUTINE_PARAMETER_AMBIGUOUS` and the two-sided lookup in `graphitron_field_path_parameter_binding` | the entry defect rule, the parameter rule |
 | `graphitron_input_field_reference_step_target` and `graphitron_argument_reference_step_target` with their keyed and keyless children, `intent_input_occurrence_path` and its steps: R876's branch, not this item | counted there, reader by reader |
 
@@ -180,7 +180,7 @@ For `field.adoc`, "Filtering through the output types":
 
 ## Retired vocabulary
 
-`columnMapping` is already gone. This item retires `ROUTINE_PARAMETER_AMBIGUOUS`, `graphitron_argmapping_candidate`, `ArgMappingCandidates`, `graphitron_argument_reachable_input`, `intent_argmapping_key_column_candidate`, `intent_resolved_node_key_projection`, `intent_argmapping_projection_defect`. The `*_reference_step_target` relations for inputs and arguments retire with R876's branch.
+`columnMapping` is already gone. This item retires `ROUTINE_PARAMETER_AMBIGUOUS`, `graphitron_argmapping_candidate`, `ArgMappingCandidates`, `graphitron_argument_reachable_input`. The `*_reference_step_target` relations for inputs and arguments retire with R876's branch, and the `intent_` node-key chain with R876's argMapping readers and R1228's fetcher families.
 
 ## Other solutions we've considered
 
