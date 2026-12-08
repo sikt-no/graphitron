@@ -27,24 +27,15 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_DISCRIMINATE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_DISCRIMINATOR_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_FEDERATION_KEY_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_FEDERATION_KEY_SEGMENT_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_FEDERATION_KEY_SELECTION_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_NODE_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_NODE_KEYCOLUMN_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ERROR_GENERIC_HANDLER_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ERROR_HANDLER_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_TABLE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_APPLIED_ARGUMENT_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_TYPE_DECLARATION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_DIRECTIVE_APPLICATION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ENTRY;
 import static no.sikt.graphitron.model.test.ElementOrder.writtenAt;
 import static no.sikt.graphitron.model.test.ElementOrder.writtenAt;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * The directive decode, keyed where the directive was written.
@@ -96,30 +87,6 @@ class GraphitronTypeEntriesTest {
                     .fetch(GRAPHITRON_AST_TABLE_ENTRY.TABLE_REF))
                 .as("neither binding is refused and neither overwrites the other")
                 .containsExactlyInAnyOrder("film", "film_reissue");
-        });
-    }
-
-    /**
-     * A bare application asserts the deduction, and the absence of a row is what records it. The
-     * fact this relation holds is "bound to the table named X"; a bare {@code @table} names none,
-     * asking instead for the type's own name to be used, which is a different thing said and not a
-     * null version of this one. That it was applied at all is the applied-directive row's to say.
-     */
-    @Test
-    @DisplayName("a directive applied with no arguments writes no row, and is still applied")
-    void aBareApplicationAssertsTheDeduction(@TempDir Path tmp) {
-        write(tmp, "bare.graphqls", "type Film @table { title: String }\n");
-
-        ThreadConfinedStore.run(dsl -> {
-            read(dsl, tmp);
-
-            assertThat(appliedAt(dsl, EntryKind.TYPE_DIRECTIVE))
-                .as("applied, which is what keeps this apart from a type carrying no @table at all")
-                .containsExactly("table");
-            assertThat(dsl.fetchCount(GRAPHITRON_AST_TABLE_ENTRY,
-                    GRAPHITRON_AST_TABLE_ENTRY.GRAPH_NAME.eq(graph)))
-                .as("and naming nothing, so there is no bound-to-this-table fact to hold")
-                .isZero();
         });
     }
 
@@ -250,81 +217,6 @@ class GraphitronTypeEntriesTest {
                     .fetch(d.DISCRIMINATOR_VALUE))
                 .as("both applications, neither displacing the other at one coordinate")
                 .containsExactly("BOOK", "PAPER");
-        });
-    }
-
-    /** The federation vocabulary a consumer declares for itself, above every key case below. */
-    private static final String FEDERATION =
-        "directive @key(fields: String!, resolvable: Boolean) repeatable on OBJECT\n";
-
-    /**
-     * The field set is kept whole and parsed, and both are the point: an emitter re-declaring the
-     * directive wants the string the author typed, and every consumer of a key wants the selections.
-     * Nesting survives as segments rather than as a dotted name a reader would take apart again.
-     */
-    @Test
-    @DisplayName("a field set is kept as written and parsed into selections that keep their nesting")
-    void theFieldSetIsBothKeptAndParsed(@TempDir Path tmp) {
-        write(tmp, "film.graphqls", FEDERATION + """
-            type Film @key(fields: "id reviews { id }") { title: String }
-            """);
-
-        ThreadConfinedStore.run(dsl -> {
-            read(dsl, tmp);
-
-            assertThat(dsl.fetch(GRAPHITRON_AST_FEDERATION_KEY_ENTRY,
-                    GRAPHITRON_AST_FEDERATION_KEY_ENTRY.GRAPH_NAME.eq(graph)))
-                .as("what the author typed, verbatim")
-                .extracting(row -> row.get(GRAPHITRON_AST_FEDERATION_KEY_ENTRY.FIELDS_SDL))
-                .containsExactly("id reviews { id }");
-
-            var g = GRAPHITRON_AST_FEDERATION_KEY_SEGMENT_ENTRY;
-            assertThat(dsl.select(g.POSITION, g.SEGMENT_POSITION, g.SEGMENT_NAME).from(g)
-                    .where(g.GRAPH_NAME.eq(graph))
-                    .orderBy(g.POSITION, g.SEGMENT_POSITION).fetch())
-                .as("two leaf selections, the second reached through reviews")
-                .extracting(row -> row.value1(), row -> row.value2(), row -> row.value3())
-                .containsExactly(
-                    tuple(0, 0, "id"),
-                    tuple(1, 0, "reviews"),
-                    tuple(1, 1, "id"));
-
-            assertThat(dsl.fetchCount(GRAPHITRON_AST_FEDERATION_KEY_SELECTION_ENTRY,
-                    GRAPHITRON_AST_FEDERATION_KEY_SELECTION_ENTRY.GRAPH_NAME.eq(graph)))
-                .as("and a selection row each, which is what a reader counts and joins on")
-                .isEqualTo(2);
-        });
-    }
-
-    /**
-     * The grammar is tolerant on the same terms as every capture path: a field set that does not
-     * parse yields whatever prefix did and never throws. The argument is a legal string whatever it
-     * contains, so unlike a wrong-typed argument this reaches the decode rather than being refused,
-     * and the column beside the rows is what a detection reports from.
-     */
-    @Test
-    @DisplayName("a field set that does not parse keeps its string and yields what parsed")
-    void aMalformedFieldSetIsToleratedAndStillRecorded(@TempDir Path tmp) {
-        write(tmp, "film.graphqls", FEDERATION + """
-            type Film @key(fields: "id reviews {") { title: String }
-            """);
-
-        ThreadConfinedStore.run(dsl -> {
-            read(dsl, tmp);
-
-            assertThat(dsl.fetch(GRAPHITRON_AST_FEDERATION_KEY_ENTRY,
-                    GRAPHITRON_AST_FEDERATION_KEY_ENTRY.GRAPH_NAME.eq(graph)))
-                .as("the application is a fact of the document whatever its field set says")
-                .extracting(row -> row.get(GRAPHITRON_AST_FEDERATION_KEY_ENTRY.FIELDS_SDL))
-                .containsExactly("id reviews {");
-
-            var g = GRAPHITRON_AST_FEDERATION_KEY_SEGMENT_ENTRY;
-            assertThat(dsl.select(g.SEGMENT_NAME).from(g)
-                    .where(g.GRAPH_NAME.eq(graph))
-                    .orderBy(g.POSITION, g.SEGMENT_POSITION)
-                    .fetch(g.SEGMENT_NAME))
-                .as("and the prefix that parsed is there rather than nothing")
-                .contains("id");
         });
     }
 

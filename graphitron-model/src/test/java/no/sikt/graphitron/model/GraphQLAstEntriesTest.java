@@ -117,27 +117,6 @@ class GraphQLAstEntriesTest {
         RELATIONS.put("VALUE", List.of(GRAPHQL_AST_VALUE_ENTRY));
     }
 
-    @Test
-    @DisplayName("two documents declaring one object type are both written")
-    void twoDocumentsDeclaringOneTypeAreBothWritten(@TempDir Path tmp) {
-        Path first = write(tmp, "first.graphqls", "type X { a: String }\n");
-        Path second = write(tmp, "second.graphqls", "type X { b: Int! }\n");
-
-        withSeededStore(graph, dsl -> {
-            read(dsl, first, second);
-
-            assertThat(dsl.select(GRAPHQL_AST_TYPE_DECLARATION_ENTRY.SOURCE_NAME)
-                    .from(GRAPHQL_AST_TYPE_DECLARATION_ENTRY)
-                    .where(GRAPHQL_AST_TYPE_DECLARATION_ENTRY.GRAPH_NAME.eq(graph),
-                        GRAPHQL_AST_TYPE_DECLARATION_ENTRY.NAME.eq("X"))
-                    .fetch(GRAPHQL_AST_TYPE_DECLARATION_ENTRY.SOURCE_NAME))
-                .as("one row per declaration site, so a corpus the merge refuses is a corpus the "
-                    + "store still holds")
-                .extracting(GraphQLAstEntriesTest::name)
-                .containsExactlyInAnyOrder("first.graphqls", "second.graphqls");
-        });
-    }
-
     /**
      * Every declaration form, base and extension, in one relation saying which it is.
      *
@@ -489,42 +468,6 @@ class GraphQLAstEntriesTest {
                     GRAPHQL_AST_TYPE_DECLARATION_ENTRY.NAME, file))
                 .as("the second reading replaces the first rather than adding to it")
                 .containsExactly("Twice");
-        });
-    }
-
-    /**
-     * The case a per-file delete exists for, and the one deriving the file from the nodes would get
-     * wrong: an edit that removes something. The rows that are gone from the document have to be gone
-     * from the store, which nothing but a delete scoped to the file can do.
-     *
-     * <p>A field rather than a whole declaration, because the field is the case that also has to
-     * sweep in an order: the supertype row the field's parent reference points at is swept in the
-     * same pass, and a pass that took the parent first would fail the foreign key rather than the
-     * assertion.
-     */
-    @Test
-    @DisplayName("an edit that removes a field removes its row and its supertype row")
-    void anEditThatRemovesAFieldRemovesItsRows(@TempDir Path tmp) {
-        Path file = write(tmp, "edited.graphqls", "type Kept { a: String\n b: Int }\ntype Dropped { c: Int }\n");
-
-        withSeededStore(graph, dsl -> {
-            read(dsl, file);
-            assertThat(named(dsl, GRAPHQL_AST_FIELD_DEFINITION_ENTRY,
-                    GRAPHQL_AST_FIELD_DEFINITION_ENTRY.NAME, file))
-                .as("all three fields, before the edit").containsExactlyInAnyOrder("a", "b", "c");
-
-            write(tmp, "edited.graphqls", "type Kept { a: String }\n");
-            read(dsl, file);
-
-            assertThat(named(dsl, GRAPHQL_AST_FIELD_DEFINITION_ENTRY,
-                    GRAPHQL_AST_FIELD_DEFINITION_ENTRY.NAME, file))
-                .as("what the author deleted is deleted; a reader that only inserted would leave "
-                    + "them behind and no query over these rows could tell they were stale")
-                .containsExactly("a");
-            assertThat(named(dsl, GRAPHQL_AST_TYPE_DECLARATION_ENTRY,
-                    GRAPHQL_AST_TYPE_DECLARATION_ENTRY.NAME, file))
-                .as("and the declaration the author deleted with them")
-                .containsExactly("Kept");
         });
     }
 

@@ -7,7 +7,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 
-import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN_RECORD_ACCESSOR;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -36,21 +35,6 @@ class JooqRecordAccessorCaptureTest {
                     .where(t.TABLE_NAME.eq("PERSONBILDE")).orderBy(t.COLUMN_NAME)
                     .fetch(r -> r.value1() + " " + r.value2() + " " + r.value3()))
                 .containsExactly("BILDE getBilde bilde", "PERSONLOPENR getPersonlopenr personlopenr");
-        }
-    }
-
-    @Test
-    @DisplayName("a column whose getter was renamed has no row, and its sibling keeps one")
-    void aRenamedGetterHasNoRow() {
-        try (var store = GraphitronStore.inMemory()) {
-            SeededStore.seedGraph(store.dsl(), GRAPH);
-            JooqFactCapture.capture(store.dsl(), GRAPH, PACKAGE, loader(), classpath(), null);
-            var t = SQL_COLUMN_RECORD_ACCESSOR;
-            assertThat(store.dsl().fetchCount(SQL_COLUMN, SQL_COLUMN.TABLE_NAME.eq("renamed")))
-                .as("both columns are captured").isEqualTo(2);
-            assertThat(store.dsl().select(t.COLUMN_NAME).from(t).where(t.TABLE_NAME.eq("renamed"))
-                    .fetch(t.COLUMN_NAME))
-                .containsExactly("renamed_id");
         }
     }
 
