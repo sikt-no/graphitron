@@ -12,14 +12,14 @@ SELECT e.graph_name, e.coordinate, 'COLUMN' AS kind, e.coordinate AS claimer, b.
   FROM graphitron_element e
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
-   AND da.directive_name = 'field' AND da.ordinal = 0
+   AND da.directive_name = 'field'
   LEFT JOIN graphitron_ast_binding_entry b
     ON b.graph_name = da.graph_name AND b.source_name = da.source_name
    AND b.source_line = da.source_line AND b.source_column = da.source_column
  WHERE e.graph_name = ?1 AND (e.element_kind IN ('FIELD', 'INPUT_FIELD', 'FIELD_ARGUMENT')
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application nid
                     WHERE nid.graph_name = e.graph_name AND nid.coordinate = e.coordinate
-                      AND nid.directive_name = 'nodeId' AND nid.ordinal = 0))
+                      AND nid.directive_name = 'nodeId'))
 UNION ALL
 -- @nodeId naming a node of this subgraph, with the node type when one is written, and the
 -- @field(name:) beside it as the target its decoded value goes to.
@@ -29,13 +29,13 @@ SELECT e.graph_name, e.coordinate, 'NODE_ID', e.coordinate, n.node_type_ref, t.n
   FROM graphitron_element e
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   JOIN graphitron_ast_node_id_entry n
     ON n.graph_name = da.graph_name AND n.source_name = da.source_name
    AND n.source_line = da.source_line AND n.source_column = da.source_column
   LEFT JOIN graphitron_directive_application_authored fa
     ON fa.graph_name = e.graph_name AND fa.coordinate = e.coordinate
-   AND fa.directive_name = 'field' AND fa.ordinal = 0
+   AND fa.directive_name = 'field'
   LEFT JOIN graphitron_ast_binding_entry t
     ON t.graph_name = fa.graph_name AND t.source_name = fa.source_name
    AND t.source_line = fa.source_line AND t.source_column = fa.source_column
@@ -50,7 +50,7 @@ SELECT e.graph_name, e.coordinate, 'FOREIGN_NODE_ID', e.coordinate, n.type_id, C
   FROM graphitron_element e
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   JOIN graphitron_ast_foreign_node_id_entry n
     ON n.graph_name = da.graph_name AND n.source_name = da.source_name
    AND n.source_line = da.source_line AND n.source_column = da.source_column
@@ -63,7 +63,7 @@ SELECT e.graph_name, e.coordinate, 'EXPRESSION', e.coordinate, CAST(NULL AS VARC
   FROM graphitron_element e
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
-   AND da.directive_name = 'externalField' AND da.ordinal = 0
+   AND da.directive_name = 'externalField'
  WHERE e.graph_name = ?1 AND (e.element_kind = 'FIELD')
 UNION ALL
 -- The voucher field minted on a type marked @issue or @accept: its value is the voucher, which

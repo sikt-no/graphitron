@@ -22,7 +22,6 @@ SELECT p.graph_name,
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_directive_application d
     ON d.graph_name = f.graph_name AND d.coordinate = f.coordinate AND d.directive_name = 'service'
-   AND d.ordinal = 0
   JOIN graphitron_code_reference r
     ON r.graph_name = d.graph_name AND r.coordinate = d.coordinate
    AND r.directive_name = d.directive_name AND r.ordinal = d.ordinal AND r.kind = 'ROOT'

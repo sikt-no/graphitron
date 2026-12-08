@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ISSUE_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_SCALAR_TYPE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_VOUCHER_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SCALAR_CLASS;
@@ -20,7 +21,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_VOUCHED_FOR;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
@@ -140,7 +140,7 @@ public final class VoucherIssueQuery {
         var col = SQL_COLUMN;
         var t = SQL_TABLE;
         var s = SQL_SCHEMA;
-        var sd = GRAPHQL_DIRECTIVE_APPLICATION.as("sd");
+        var sd = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED.as("sd");
         var se = GRAPHITRON_AST_SCALAR_TYPE_ENTRY;
         var gs = GRAPHITRON_SCALAR_CLASS.as("gs");
         var components = dsl.select(c.TYPE_NAME, v.COORDINATE, c.FIELD_NAME, col.COLUMN_NAME, col.JOOQ_NAME,
@@ -161,7 +161,7 @@ public final class VoucherIssueQuery {
                 t.TABLE_NAME.eq(oc.TABLE_NAME))
             .join(s).on(s.SOURCE_NAME.eq(oc.TABLE_SOURCE_NAME), s.TABLE_SCHEMA.eq(oc.TABLE_SCHEMA))
             .leftJoin(sd).on(sd.GRAPH_NAME.eq(f.GRAPH_NAME), sd.COORDINATE.eq(f.NAMED_TYPE),
-                sd.DIRECTIVE_NAME.eq("scalarType"), sd.ORDINAL.eq(0))
+                sd.DIRECTIVE_NAME.eq("scalarType"))
             .leftJoin(se).on(se.GRAPH_NAME.eq(sd.GRAPH_NAME), se.SOURCE_NAME.eq(sd.SOURCE_NAME),
                 se.SOURCE_LINE.eq(sd.SOURCE_LINE), se.SOURCE_COLUMN.eq(sd.SOURCE_COLUMN))
             .leftJoin(gs).on(gs.GRAPH_NAME.eq(f.GRAPH_NAME), gs.TYPE_NAME.eq(f.NAMED_TYPE),

@@ -14,5 +14,5 @@ SELECT w.graph_name,
   JOIN graphitron_occurrence o ON o.graph_name = w.graph_name AND o.coordinate = w.coordinate
   JOIN graphitron_directive_application d
     ON d.graph_name = o.graph_name AND d.coordinate = o.element_coordinate
-   AND d.directive_name = 'mutation' AND d.ordinal = 0
+   AND d.directive_name = 'mutation'
  WHERE w.graph_name = ?1

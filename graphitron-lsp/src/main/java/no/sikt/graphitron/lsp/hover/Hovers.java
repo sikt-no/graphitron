@@ -37,8 +37,8 @@ import java.util.Optional;
 import static no.sikt.graphitron.lsp.parsing.GraphqlNodeKind.LIST_VALUE;
 import static no.sikt.graphitron.lsp.parsing.GraphqlNodeKind.VALUE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_NODE_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_NODE_KEYCOLUMN_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH_CLASS;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
@@ -212,7 +212,7 @@ public final class Hovers {
         // that named none, whose key-column side is absent rather than empty: the type-name and
         // catalog-primary-key fallbacks are derivations, and a hover reports what was written.
         // The type's first @node application, which is the one a type answers to.
-        var a = GRAPHQL_DIRECTIVE_APPLICATION;
+        var a = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var n = GRAPHITRON_AST_NODE_ENTRY;
         var k = GRAPHITRON_AST_NODE_KEYCOLUMN_ENTRY;
         var rows = store.dsl()
@@ -225,7 +225,6 @@ public final class Hovers {
             .where(a.GRAPH_NAME.eq(store.graphName()))
             .and(a.COORDINATE.eq(typeName))
             .and(a.DIRECTIVE_NAME.eq("node"))
-            .and(a.ORDINAL.eq(0))
             .orderBy(k.POSITION)
             .fetch();
         if (rows.isEmpty()) return Optional.empty();

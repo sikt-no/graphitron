@@ -9,7 +9,7 @@ SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   JOIN graphitron_field f
     ON f.graph_name = cl.graph_name AND f.coordinate = cl.coordinate
   JOIN graphitron_type t
@@ -33,7 +33,7 @@ SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
  WHERE cl.graph_name = ?1 AND (cl.kind = 'NODE_ID' AND cl.named IS NOT NULL AND da.source_line IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_node n
                     WHERE n.graph_name = cl.graph_name AND n.type_name = cl.named)
@@ -57,7 +57,7 @@ SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   JOIN graphitron_tabletype b ON b.graph_name = cl.graph_name AND b.type_name = cl.named
  WHERE cl.graph_name = ?1 AND (cl.kind = 'NODE_ID' AND cl.named IS NOT NULL AND da.source_line IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_node n
@@ -76,7 +76,7 @@ SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   JOIN graphitron_field f
     ON f.graph_name = cl.graph_name AND f.coordinate = cl.coordinate
  WHERE cl.graph_name = ?1 AND (cl.kind = 'NODE_ID' AND cl.named IS NOT NULL AND da.source_line IS NOT NULL
@@ -115,7 +115,7 @@ SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   LEFT JOIN graphitron_field f
     ON f.graph_name = cl.graph_name AND f.coordinate = cl.coordinate
   LEFT JOIN graphitron_argument a

@@ -71,7 +71,7 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
     ON p.graph_name = f.graph_name AND p.type_name = f.type_name AND p.field_name = f.field_name
   JOIN graphitron_field_target ft
     ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
- WHERE da.graph_name = ?1 AND (da.directive_name = 'mutation' AND da.ordinal = 0
+ WHERE da.graph_name = ?1 AND (da.directive_name = 'mutation'
    AND p.kind IN ('INSERT', 'UPDATE', 'DELETE')
    AND NOT EXISTS (SELECT 1 FROM graphitron_producer_write w
                     WHERE w.graph_name = p.graph_name AND w.type_name = p.type_name

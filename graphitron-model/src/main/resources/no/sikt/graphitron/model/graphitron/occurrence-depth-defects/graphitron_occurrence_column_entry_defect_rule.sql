@@ -29,7 +29,7 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name) AS source_name,
    AND cl.kind = 'COLUMN'
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'field' AND da.ordinal = 0
+   AND da.directive_name = 'field'
   JOIN graphitron_path_need_table n
     ON n.graph_name = o.graph_name AND n.coordinate = o.coordinate
   LEFT JOIN graphitron_join_path jp
@@ -97,7 +97,7 @@ SELECT n.graph_name, COALESCE(da.source_name, gf.source_name),
     ON gf.graph_name = fe.graph_name AND gf.type_name = fe.type_name AND gf.field_name = fe.field_name
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'field' AND da.ordinal = 0
+   AND da.directive_name = 'field'
  WHERE n.graph_name = ?1 AND o.kind = 'FIELD' AND COALESCE(da.source_line, gf.source_line) IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_accessor_path ap
                     WHERE ap.graph_name = n.graph_name AND ap.coordinate = n.coordinate
@@ -144,7 +144,7 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name),
    AND cl.kind = 'COLUMN'
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'field' AND da.ordinal = 0
+   AND da.directive_name = 'field'
   JOIN graphitron_path_need_table n
     ON n.graph_name = o.graph_name AND n.coordinate = o.coordinate
   LEFT JOIN graphitron_join_path jp
@@ -235,7 +235,7 @@ SELECT v.graph_name, v.source_name, v.source_line, v.source_column, v.code,
             ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate AND cl.kind = 'COLUMN'
           LEFT JOIN graphitron_directive_application_authored da
             ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-           AND da.directive_name = 'field' AND da.ordinal = 0
+           AND da.directive_name = 'field'
          WHERE o.graph_name = ?1 AND o.kind = 'INPUT_FIELD'
            AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                             WHERE x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate

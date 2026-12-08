@@ -15,7 +15,7 @@ SELECT DISTINCT f.graph_name,
     ON o.graph_name = f.graph_name AND o.coordinate = f.coordinate
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   JOIN graphitron_ast_foreign_node_id_keycolumn_entry e
     ON e.graph_name = da.graph_name AND e.source_name = da.source_name
    AND e.application_line = da.source_line AND e.application_column = da.source_column

@@ -206,7 +206,7 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
                      JOIN graphitron_occurrence so ON so.graph_name = s.graph_name AND so.coordinate = s.step_coordinate
                      JOIN graphitron_directive_application_authored da
                        ON da.graph_name = so.graph_name AND da.coordinate = so.element_coordinate
-                      AND da.directive_name = 'field' AND da.ordinal = 0
+                      AND da.directive_name = 'field'
                      JOIN graphitron_entry_defect d
                        ON d.graph_name = da.graph_name AND d.source_name = da.source_name
                       AND d.source_line = da.source_line AND d.source_column = da.source_column

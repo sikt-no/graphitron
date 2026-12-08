@@ -19,13 +19,13 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ASSERT_TYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ASSERT_TYPE_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_GENERATED_SCALAR_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_INPUT_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SCALAR_CLASS;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
 
@@ -78,13 +78,13 @@ public final class GeneratedScalarQuery {
 
     public static Rows read(StoreHandle store) {
         var sc = GRAPHITRON_SCALAR_CLASS;
-        var da = GRAPHQL_DIRECTIVE_APPLICATION;
+        var da = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var e = GRAPHITRON_AST_GENERATED_SCALAR_ENTRY;
         var rows = store.dsl()
             .select(sc.TYPE_NAME, e.KIND)
             .from(sc)
             .join(da).on(da.GRAPH_NAME.eq(sc.GRAPH_NAME), da.COORDINATE.eq(sc.TYPE_NAME),
-                da.DIRECTIVE_NAME.eq("generatedScalar"), da.ORDINAL.eq(0))
+                da.DIRECTIVE_NAME.eq("generatedScalar"))
             .join(e).on(e.GRAPH_NAME.eq(da.GRAPH_NAME), e.SOURCE_NAME.eq(da.SOURCE_NAME),
                 e.SOURCE_LINE.eq(da.SOURCE_LINE), e.SOURCE_COLUMN.eq(da.SOURCE_COLUMN))
             .where(sc.GRAPH_NAME.eq(store.graphName()), sc.SOURCE.eq("GENERATED"))
@@ -184,7 +184,7 @@ public final class GeneratedScalarQuery {
         var it = GRAPHITRON_OCCURRENCE_INPUT_TYPE.as("gs_it");
         var o = GRAPHITRON_OCCURRENCE.as("gs_o");
         var sc = GRAPHITRON_SCALAR_CLASS.as("gs_sc");
-        var da = GRAPHQL_DIRECTIVE_APPLICATION.as("gs_da");
+        var da = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED.as("gs_da");
         var e = GRAPHITRON_AST_GENERATED_SCALAR_ENTRY.as("gs_e");
         var st = GRAPHITRON_OCCURRENCE_ARGUMENT_STEP.as("gs_st");
         var path = multiset(select(st.NAME)
@@ -197,7 +197,7 @@ public final class GeneratedScalarQuery {
             .join(o).on(o.GRAPH_NAME.eq(it.GRAPH_NAME), o.COORDINATE.eq(it.COORDINATE))
             .join(sc).on(sc.GRAPH_NAME.eq(it.GRAPH_NAME), sc.TYPE_NAME.eq(it.TYPE_NAME), sc.SOURCE.eq("GENERATED"))
             .join(da).on(da.GRAPH_NAME.eq(sc.GRAPH_NAME), da.COORDINATE.eq(sc.TYPE_NAME),
-                da.DIRECTIVE_NAME.eq("generatedScalar"), da.ORDINAL.eq(0))
+                da.DIRECTIVE_NAME.eq("generatedScalar"))
             .join(e).on(e.GRAPH_NAME.eq(da.GRAPH_NAME), e.SOURCE_NAME.eq(da.SOURCE_NAME),
                 e.SOURCE_LINE.eq(da.SOURCE_LINE), e.SOURCE_COLUMN.eq(da.SOURCE_COLUMN))
             .where(where.apply(it))

@@ -34,7 +34,7 @@ SELECT DISTINCT o.graph_name, COALESCE(da.source_name, el.source_name) AS source
     ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate AND cl.kind = 'COLUMN'
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'field' AND da.ordinal = 0
+   AND da.directive_name = 'field'
   -- Under the defect the stage ?2 raised.
   JOIN graphitron_entry_defect d
     ON d.graph_name = o.graph_name AND d.source_name = COALESCE(da.source_name, el.source_name)
@@ -99,7 +99,7 @@ SELECT DISTINCT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE
     ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate AND cl.kind = 'COLUMN'
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'field' AND da.ordinal = 0
+   AND da.directive_name = 'field'
   -- Under the defect the stage ?2 raised.
   JOIN graphitron_entry_defect d
     ON d.graph_name = o.graph_name AND d.source_name = COALESCE(da.source_name, el.source_name)
@@ -147,7 +147,7 @@ SELECT DISTINCT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE
     ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate AND cl.kind = 'COLUMN'
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'field' AND da.ordinal = 0
+   AND da.directive_name = 'field'
   -- Under the defect the stage ?2 raised.
   JOIN graphitron_entry_defect d
     ON d.graph_name = o.graph_name AND d.source_name = COALESCE(da.source_name, el.source_name)

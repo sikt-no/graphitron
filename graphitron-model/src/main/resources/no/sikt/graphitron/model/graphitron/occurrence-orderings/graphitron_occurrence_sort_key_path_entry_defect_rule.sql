@@ -15,7 +15,7 @@ SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 
   -- (RulePlanGateTest); inner in effect, the fields entry below matching no missing application.
   LEFT JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
-   AND ra.directive_name IN ('defaultOrder', 'order') AND ra.ordinal = 0
+   AND ra.directive_name IN ('defaultOrder', 'order')
   JOIN graphitron_ast_order_field_entry fe
     ON fe.graph_name = r.graph_name AND fe.source_name = ra.source_name
    AND fe.application_line = ra.source_line AND fe.application_column = ra.source_column
@@ -44,7 +44,7 @@ SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 
   -- (RulePlanGateTest); inner in effect, the fields entry below matching no missing application.
   LEFT JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
-   AND ra.directive_name IN ('defaultOrder', 'order') AND ra.ordinal = 0
+   AND ra.directive_name IN ('defaultOrder', 'order')
   JOIN graphitron_ast_order_field_entry fe
     ON fe.graph_name = r.graph_name AND fe.source_name = ra.source_name
    AND fe.application_line = ra.source_line AND fe.application_column = ra.source_column
@@ -66,7 +66,7 @@ SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 
   -- (RulePlanGateTest); inner in effect, the fields entry below matching no missing application.
   LEFT JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
-   AND ra.directive_name IN ('defaultOrder', 'order') AND ra.ordinal = 0
+   AND ra.directive_name IN ('defaultOrder', 'order')
   JOIN graphitron_ast_order_field_entry fe
     ON fe.graph_name = r.graph_name AND fe.source_name = ra.source_name
    AND fe.application_line = ra.source_line AND fe.application_column = ra.source_column
@@ -105,7 +105,7 @@ SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 
   -- (RulePlanGateTest); inner in effect, the fields entry below matching no missing application.
   LEFT JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
-   AND ra.directive_name IN ('defaultOrder', 'order') AND ra.ordinal = 0
+   AND ra.directive_name IN ('defaultOrder', 'order')
   JOIN graphitron_ast_order_field_entry fe
     ON fe.graph_name = r.graph_name AND fe.source_name = ra.source_name
    AND fe.application_line = ra.source_line AND fe.application_column = ra.source_column
@@ -131,7 +131,7 @@ SELECT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY
   -- (RulePlanGateTest); inner in effect, the fields entry below matching no missing application.
   LEFT JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
-   AND ra.directive_name IN ('defaultOrder', 'order') AND ra.ordinal = 0
+   AND ra.directive_name IN ('defaultOrder', 'order')
   JOIN graphitron_ast_order_field_entry fe
     ON fe.graph_name = r.graph_name AND fe.source_name = ra.source_name
    AND fe.application_line = ra.source_line AND fe.application_column = ra.source_column

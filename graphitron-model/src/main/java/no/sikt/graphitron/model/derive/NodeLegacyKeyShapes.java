@@ -13,9 +13,9 @@ import java.util.Map;
 import java.util.Optional;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEYCOLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_NODE_LEGACYKEYCOLUMN_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_LEGACY_KEYCOLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_LEGACY_KEY_DEFECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
@@ -263,13 +263,13 @@ public final class NodeLegacyKeyShapes {
      * first {@code @node} application.
      */
     private static Map<String, List<String>> writtenLists(DSLContext dsl, String graphName) {
-        var a = GRAPHQL_DIRECTIVE_APPLICATION;
+        var a = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var e = GRAPHITRON_AST_NODE_LEGACYKEYCOLUMN_ENTRY;
         var out = new LinkedHashMap<String, List<String>>();
         dsl.select(a.COORDINATE, e.COLUMN_REF).from(a)
             .join(e).on(e.GRAPH_NAME.eq(a.GRAPH_NAME), e.SOURCE_NAME.eq(a.SOURCE_NAME),
                 e.APPLICATION_LINE.eq(a.SOURCE_LINE), e.APPLICATION_COLUMN.eq(a.SOURCE_COLUMN))
-            .where(a.GRAPH_NAME.eq(graphName), a.DIRECTIVE_NAME.eq("node"), a.ORDINAL.eq(0))
+            .where(a.GRAPH_NAME.eq(graphName), a.DIRECTIVE_NAME.eq("node"))
             .orderBy(a.COORDINATE, e.POSITION)
             .forEach(r -> out.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(r.value2()));
         return out;

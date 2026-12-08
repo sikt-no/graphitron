@@ -12,7 +12,7 @@ SELECT p.graph_name, da.source_name, da.source_line, da.source_column,
   JOIN graphql_root_operation ro
     ON ro.graph_name = f.graph_name AND ro.type_name = f.type_name AND ro.operation = 'QUERY'
   -- The @routine the producer calls, the field's first, where it is written.
-  JOIN graphql_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = f.graph_name AND da.coordinate = f.coordinate
    AND da.directive_name = 'routine' AND da.ordinal = 0
   JOIN graphitron_field_target ft

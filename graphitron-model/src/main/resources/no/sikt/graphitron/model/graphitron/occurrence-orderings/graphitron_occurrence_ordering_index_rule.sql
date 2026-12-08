@@ -11,7 +11,7 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, bt.bound,
   FROM graphitron_occurrence_ordering_choice c
   JOIN graphitron_occurrence_binding_table bt ON bt.graph_name = c.graph_name AND bt.coordinate = c.coordinate
   JOIN graphitron_directive_application_authored ra
-    ON ra.graph_name = c.graph_name AND ra.coordinate = c.choice AND ra.ordinal = 0
+    ON ra.graph_name = c.graph_name AND ra.coordinate = c.choice
    AND ra.directive_name IN ('defaultOrder', 'order', 'index')
   LEFT JOIN graphitron_ast_order_entry oe
     ON oe.graph_name = ra.graph_name AND oe.source_name = ra.source_name

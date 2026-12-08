@@ -38,9 +38,9 @@ SELECT s.graph_name,
                FROM graphitron_occurrence_input_type it
                JOIN graphitron_scalar_class sc
                  ON sc.graph_name = it.graph_name AND sc.type_name = it.type_name AND sc.source = 'GENERATED'
-               JOIN graphql_directive_application gd
+               JOIN graphitron_directive_application_authored gd
                  ON gd.graph_name = sc.graph_name AND gd.coordinate = sc.type_name
-                AND gd.directive_name = 'generatedScalar' AND gd.ordinal = 0
+                AND gd.directive_name = 'generatedScalar'
                JOIN graphitron_ast_generated_scalar_entry ge
                  ON ge.graph_name = gd.graph_name AND ge.source_name = gd.source_name
                 AND ge.source_line = gd.source_line AND ge.source_column = gd.source_column

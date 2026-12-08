@@ -177,7 +177,7 @@ public final class NodeIdDecodeCoverageFacts {
             .join(t).on(t.GRAPH_NAME.eq(ae.GRAPH_NAME), t.TYPE_NAME.eq(ae.TYPE_NAME),
                 t.KIND.eq("INTERFACE"))
             .join(da).on(da.GRAPH_NAME.eq(cl.GRAPH_NAME), da.COORDINATE.eq(cl.COORDINATE),
-                da.DIRECTIVE_NAME.eq("nodeId"), da.ORDINAL.eq(0))
+                da.DIRECTIVE_NAME.eq("nodeId"))
             .where(cl.GRAPH_NAME.eq(graphName), cl.KIND.eq("NODE_ID"), cl.NAMED.isNotNull(),
                 reached(graphName, ae.TYPE_NAME),
                 notExists(selectOne().from(o)
@@ -250,7 +250,7 @@ public final class NodeIdDecodeCoverageFacts {
     private static Condition nodeIdApplication(GraphitronDirectiveApplicationAuthored da,
                                                GraphitronOccurrence o) {
         return da.GRAPH_NAME.eq(o.GRAPH_NAME).and(da.COORDINATE.eq(o.ELEMENT_COORDINATE))
-            .and(da.DIRECTIVE_NAME.eq("nodeId")).and(da.ORDINAL.eq(0));
+            .and(da.DIRECTIVE_NAME.eq("nodeId"));
     }
 
     /**

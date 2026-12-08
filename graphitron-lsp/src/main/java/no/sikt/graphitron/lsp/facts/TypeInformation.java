@@ -22,7 +22,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_OBJECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_TYPE_DECLARATION;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static org.jooq.impl.DSL.multiset;
@@ -120,7 +119,7 @@ public final class TypeInformation {
 
         // The handlers of the type's first @error application, @error not being repeatable; a
         // class is written on a GENERIC handler alone.
-        var app = GRAPHQL_DIRECTIVE_APPLICATION;
+        var app = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var h = GRAPHITRON_AST_ERROR_HANDLER_ENTRY;
         var g = GRAPHITRON_AST_ERROR_GENERIC_HANDLER_ENTRY;
         handlers = multiset(select(h.HANDLER, g.CLASS_NAME).from(app)
@@ -129,7 +128,7 @@ public final class TypeInformation {
             .leftJoin(g).on(g.GRAPH_NAME.eq(h.GRAPH_NAME), g.SOURCE_NAME.eq(h.SOURCE_NAME),
                 g.SOURCE_LINE.eq(h.SOURCE_LINE), g.SOURCE_COLUMN.eq(h.SOURCE_COLUMN))
             .where(app.GRAPH_NAME.eq(graph), app.COORDINATE.eq(typeName),
-                app.DIRECTIVE_NAME.eq("error"), app.ORDINAL.eq(0))
+                app.DIRECTIVE_NAME.eq("error"))
             .orderBy(h.POSITION))
             .convertFrom(r -> r.map(Records.mapping(Handler::new)))
             .as("type_info_handlers");

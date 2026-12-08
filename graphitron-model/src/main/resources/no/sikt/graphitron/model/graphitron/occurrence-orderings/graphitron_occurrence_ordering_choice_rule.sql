@@ -18,7 +18,7 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, c.kind
       JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
       JOIN graphitron_directive_application_authored da
         ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-       AND da.directive_name = 'defaultOrder' AND da.ordinal = 0
+       AND da.directive_name = 'defaultOrder'
       JOIN graphitron_ast_order_entry oe
         ON oe.graph_name = da.graph_name AND oe.source_name = da.source_name
        AND oe.source_line = da.source_line AND oe.source_column = da.source_column
@@ -55,7 +55,7 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, c.kind
       JOIN graphitron_enum_value ev ON ev.graph_name = s.graph_name AND ev.type_name = s.named_type
       JOIN graphitron_directive_application_authored da
         ON da.graph_name = ev.graph_name AND da.coordinate = ev.coordinate
-       AND da.directive_name = 'order' AND da.ordinal = 0
+       AND da.directive_name = 'order'
       JOIN graphitron_ast_order_entry oe
         ON oe.graph_name = da.graph_name AND oe.source_name = da.source_name
        AND oe.source_line = da.source_line AND oe.source_column = da.source_column
@@ -93,7 +93,7 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, c.kind
       JOIN graphitron_enum_value ev ON ev.graph_name = s.graph_name AND ev.type_name = s.named_type
       JOIN graphitron_directive_application_authored da
         ON da.graph_name = ev.graph_name AND da.coordinate = ev.coordinate
-       AND da.directive_name = 'index' AND da.ordinal = 0
+       AND da.directive_name = 'index'
       JOIN graphitron_ast_index_entry ie
         ON ie.graph_name = da.graph_name AND ie.source_name = da.source_name
        AND ie.source_line = da.source_line AND ie.source_column = da.source_column

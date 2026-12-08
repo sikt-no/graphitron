@@ -20,7 +20,7 @@ SELECT DISTINCT o.graph_name,
                       AND x.kind <> 'FOREIGN_NODE_ID')
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   JOIN graphitron_path_need_table n
     ON n.graph_name = o.graph_name AND n.coordinate = o.coordinate
  WHERE o.graph_name = ?1 AND o.kind = 'FIELD' AND n.landing_table IS NOT NULL

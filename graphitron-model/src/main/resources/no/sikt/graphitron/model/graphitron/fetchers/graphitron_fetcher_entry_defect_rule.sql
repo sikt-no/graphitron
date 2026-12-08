@@ -59,7 +59,7 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND p.kind IN ('INSERT', 'UPDATE', 'DELETE')
   JOIN graphitron_connection ce
     ON ce.graph_name = f.graph_name AND ce.type_name = f.named_type
- WHERE da.graph_name = ?1 AND (da.directive_name = 'mutation' AND da.ordinal = 0)
+ WHERE da.graph_name = ?1 AND (da.directive_name = 'mutation')
 UNION ALL
 -- A type a result reaches as a row and as an object, at its declarations: one kind per field is the
 -- rule, and every field of the type would be fetched both ways. A row beside an object of classes
@@ -160,9 +160,9 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUA
        g.coordinate, 'fetchers'
   FROM graphitron_voucher_guard g
   JOIN graphitron_field f ON f.graph_name = g.graph_name AND f.coordinate = g.coordinate
-  JOIN graphql_directive_application s
+  JOIN graphitron_directive_application_authored s
     ON s.graph_name = g.graph_name AND s.coordinate = g.coordinate
-   AND s.directive_name = 'requiresVoucher' AND s.ordinal = 0
+   AND s.directive_name = 'requiresVoucher'
  WHERE g.graph_name = ?1
    AND NOT EXISTS (SELECT 1 FROM graphitron_producer_candidate c
                     WHERE c.graph_name = f.graph_name AND c.type_name = f.type_name
@@ -183,9 +183,9 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUA
        g.coordinate, 'fetchers'
   FROM graphitron_voucher_guard g
   JOIN graphitron_field f ON f.graph_name = g.graph_name AND f.coordinate = g.coordinate
-  JOIN graphql_directive_application s
+  JOIN graphitron_directive_application_authored s
     ON s.graph_name = g.graph_name AND s.coordinate = g.coordinate
-   AND s.directive_name = 'requiresVoucher' AND s.ordinal = 0
+   AND s.directive_name = 'requiresVoucher'
  WHERE g.graph_name = ?1
    AND (EXISTS (SELECT 1 FROM graphitron_field_target ft
                   JOIN graphitron_type t ON t.graph_name = ft.graph_name AND t.type_name = ft.target_type_name

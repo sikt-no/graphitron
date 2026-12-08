@@ -50,7 +50,7 @@ SELECT k.graph_name, k.coordinate, k.choice, k.bound, k.position, k.kind,
   JOIN graphitron_occurrence_binding_table bt
     ON bt.graph_name = k.graph_name AND bt.coordinate = k.coordinate AND bt.bound = k.bound
   LEFT JOIN graphitron_directive_application_authored ra
-    ON ra.graph_name = k.graph_name AND ra.coordinate = k.choice AND ra.ordinal = 0
+    ON ra.graph_name = k.graph_name AND ra.coordinate = k.choice
    AND ra.directive_name IN ('defaultOrder', 'order')
   LEFT JOIN graphitron_ast_order_entry oe
     ON oe.graph_name = ra.graph_name AND oe.source_name = ra.source_name
@@ -105,7 +105,7 @@ SELECT k.graph_name, k.coordinate, k.choice, k.bound, k.position, k.kind,
   JOIN graphitron_occurrence_binding_table bt
     ON bt.graph_name = k.graph_name AND bt.coordinate = k.coordinate AND bt.bound = k.bound
   JOIN graphitron_directive_application_authored ra
-    ON ra.graph_name = k.graph_name AND ra.coordinate = k.choice AND ra.ordinal = 0
+    ON ra.graph_name = k.graph_name AND ra.coordinate = k.choice
    AND ra.directive_name IN ('defaultOrder', 'order')
   JOIN graphitron_ast_order_field_entry fe
     ON fe.graph_name = ra.graph_name AND fe.source_name = ra.source_name
@@ -124,7 +124,7 @@ SELECT k.graph_name, k.coordinate, k.choice, k.bound, k.position, k.kind,
     ON l.graph_name = k.graph_name AND l.coordinate = k.coordinate AND l.choice = k.choice
    AND l.bound = k.bound AND l.position = k.position AND l.kind = k.kind
   JOIN graphitron_directive_application_authored ra
-    ON ra.graph_name = k.graph_name AND ra.coordinate = k.choice AND ra.ordinal = 0
+    ON ra.graph_name = k.graph_name AND ra.coordinate = k.choice
    AND ra.directive_name IN ('defaultOrder', 'order')
   JOIN graphitron_ast_order_field_entry fe
     ON fe.graph_name = ra.graph_name AND fe.source_name = ra.source_name

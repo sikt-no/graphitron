@@ -25,7 +25,7 @@ SELECT DISTINCT da.graph_name,
     ON tt.graph_name = pm.graph_name AND tt.type_name = pm.member_type_name
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = k.graph_name AND da.coordinate = k.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
  WHERE k.graph_name = ?1 AND da.source_line IS NOT NULL
    -- The id lands at some place under a @service.
    AND EXISTS (SELECT 1 FROM graphitron_occurrence so
@@ -51,7 +51,7 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
     ON n.graph_name = s.graph_name AND n.coordinate = s.coordinate AND n.position = 0
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
  WHERE s.graph_name = ?1 AND da.source_line IS NOT NULL AND s.kind IN ('PARAMETER', 'MEMBER') AND s.landing_class IS NOT NULL
    AND s.slot_shape <> 'MISMATCH'
    -- A place under a @service.

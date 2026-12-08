@@ -81,7 +81,7 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
   FROM graphitron_field f
   JOIN graphitron_type t
     ON t.graph_name = f.graph_name AND t.type_name = f.type_name AND t.kind IN ('OBJECT', 'INTERFACE')
-  JOIN graphql_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = f.graph_name AND da.coordinate = f.coordinate
-   AND da.directive_name = 'field' AND da.ordinal = 0
+   AND da.directive_name = 'field'
  WHERE f.graph_name = ?1 AND (LEFT(f.bound_name, 1) = '$' AND f.bound_name <> '$errors')

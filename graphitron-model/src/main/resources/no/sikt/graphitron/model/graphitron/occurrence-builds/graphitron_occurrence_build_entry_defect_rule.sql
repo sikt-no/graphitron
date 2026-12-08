@@ -69,7 +69,7 @@ SELECT v.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
                         'NODE_ID_KEY_ARITY_EXCEEDS_SLOT')) v
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = v.graph_name AND da.coordinate = v.element_coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   LEFT JOIN graphql_ast_element_entry el
     ON el.graph_name = v.graph_name AND el.coordinate = v.element_coordinate AND da.graph_name IS NULL
  WHERE v.code IS NOT NULL AND COALESCE(da.source_line, el.source_line) IS NOT NULL
@@ -100,7 +100,7 @@ SELECT s.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
   JOIN graphitron_occurrence o ON o.graph_name = s.graph_name AND o.coordinate = s.coordinate
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   LEFT JOIN graphql_ast_element_entry el
     ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate AND da.graph_name IS NULL
  WHERE s.graph_name = ?1 AND s.list_depth > 0 AND COALESCE(da.source_line, el.source_line) IS NOT NULL
@@ -122,7 +122,7 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
   JOIN graphitron_occurrence fo ON fo.graph_name = o.graph_name AND fo.coordinate = o.field_coordinate
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = k.graph_name AND da.coordinate = k.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
  WHERE k.graph_name = ?1 AND da.source_line IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence so
                      JOIN graphitron_occurrence_node_id_slot_service ss
@@ -182,7 +182,7 @@ SELECT v.graph_name, da.source_name, da.source_line, da.source_column, v.code,
          WHERE k.graph_name = ?1 AND s.slot_shape = 'MISMATCH') v
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = v.graph_name AND da.coordinate = v.element_coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
  WHERE v.code IS NOT NULL AND da.source_line IS NOT NULL
  GROUP BY v.graph_name, da.source_name, da.source_line, da.source_column, v.code
 UNION ALL

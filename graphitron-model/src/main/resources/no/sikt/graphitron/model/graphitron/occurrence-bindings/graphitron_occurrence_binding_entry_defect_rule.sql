@@ -20,7 +20,7 @@ SELECT da.graph_name,
    AND o.kind IN ('INPUT_FIELD', 'FIELD_ARGUMENT')
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
  WHERE da.graph_name = ?1 AND (cl.kind = 'NODE_ID' AND cl.named IS NULL AND da.source_line IS NOT NULL
    AND (((EXISTS (SELECT 1 FROM graphitron_occurrence_service_record rp
                      WHERE rp.graph_name = o.graph_name AND rp.coordinate = o.coordinate))
@@ -86,7 +86,7 @@ SELECT da.graph_name,
    AND o.kind IN ('INPUT_FIELD', 'FIELD_ARGUMENT')
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
  WHERE da.graph_name = ?1 AND (cl.kind = 'NODE_ID' AND cl.named IS NULL AND da.source_line IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id b
                     WHERE b.graph_name = o.graph_name AND b.coordinate = o.coordinate)
@@ -246,7 +246,7 @@ SELECT da.graph_name,
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   JOIN graphitron_occurrence o
     ON o.graph_name = cl.graph_name AND o.element_coordinate = cl.coordinate
    AND o.kind IN ('INPUT_FIELD', 'FIELD_ARGUMENT')
@@ -312,7 +312,7 @@ SELECT DISTINCT e.graph_name,
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   JOIN graphitron_ast_foreign_node_id_keycolumn_entry e
     ON e.graph_name = da.graph_name AND e.source_name = da.source_name
    AND e.application_line = da.source_line AND e.application_column = da.source_column

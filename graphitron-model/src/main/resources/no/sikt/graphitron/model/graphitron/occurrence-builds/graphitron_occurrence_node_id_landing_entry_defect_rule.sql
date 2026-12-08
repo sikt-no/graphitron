@@ -35,7 +35,7 @@ SELECT o.graph_name,
   JOIN graphitron_occurrence o ON o.graph_name = d.graph_name AND o.coordinate = d.coordinate
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   LEFT JOIN graphql_ast_element_entry el
     ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate AND da.graph_name IS NULL
  WHERE COALESCE(da.source_line, el.source_line) IS NOT NULL
@@ -54,7 +54,7 @@ SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
   JOIN graphitron_occurrence o ON o.graph_name = ft.graph_name AND o.coordinate = ft.coordinate
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   LEFT JOIN graphql_ast_element_entry el
     ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate AND da.graph_name IS NULL
  WHERE ft.graph_name = ?1 AND COALESCE(da.source_line, el.source_line) IS NOT NULL
@@ -91,7 +91,7 @@ SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
   JOIN graphitron_occurrence o ON o.graph_name = ft.graph_name AND o.coordinate = ft.coordinate
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   LEFT JOIN graphql_ast_element_entry el
     ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate AND da.graph_name IS NULL
  WHERE ft.graph_name = ?1 AND COALESCE(da.source_line, el.source_line) IS NOT NULL
@@ -137,7 +137,7 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   JOIN graphitron_tabletype nt
     ON nt.graph_name = cl.graph_name AND nt.type_name = cl.named
   JOIN graphitron_occurrence o
@@ -167,7 +167,7 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   JOIN graphitron_tabletype nt
     ON nt.graph_name = cl.graph_name AND nt.type_name = cl.named
   JOIN graphitron_occurrence o
@@ -240,7 +240,7 @@ SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
   JOIN graphitron_occurrence o ON o.graph_name = sr.graph_name AND o.coordinate = sr.coordinate
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+   AND da.directive_name = 'nodeId'
   LEFT JOIN graphql_ast_element_entry el
     ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate AND da.graph_name IS NULL
  WHERE sr.graph_name = ?1 AND COALESCE(da.source_line, el.source_line) IS NOT NULL

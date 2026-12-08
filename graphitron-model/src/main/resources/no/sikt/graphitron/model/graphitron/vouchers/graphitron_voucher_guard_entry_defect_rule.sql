@@ -5,9 +5,9 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUA
        g.coordinate AS detail, 'vouchers' AS stage
   FROM graphitron_voucher_guard g
   JOIN graphitron_type t ON t.graph_name = g.graph_name AND t.type_name = g.coordinate
-  JOIN graphql_directive_application s
+  JOIN graphitron_directive_application_authored s
     ON s.graph_name = g.graph_name AND s.coordinate = g.coordinate
-   AND s.directive_name = 'requiresVoucher' AND s.ordinal = 0
+   AND s.directive_name = 'requiresVoucher'
  WHERE g.graph_name = ?1
    AND NOT EXISTS (SELECT 1 FROM graphitron_voucher_marker m
                     WHERE m.graph_name = t.graph_name AND m.coordinate = t.type_name
@@ -18,9 +18,9 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUA
        g.coordinate AS detail, 'vouchers' AS stage
   FROM graphitron_voucher_guard g
   JOIN graphitron_field f ON f.graph_name = g.graph_name AND f.coordinate = g.coordinate
-  JOIN graphql_directive_application s
+  JOIN graphitron_directive_application_authored s
     ON s.graph_name = g.graph_name AND s.coordinate = g.coordinate
-   AND s.directive_name = 'requiresVoucher' AND s.ordinal = 0
+   AND s.directive_name = 'requiresVoucher'
  WHERE g.graph_name = ?1
    AND NOT EXISTS (SELECT 1 FROM graphitron_voucher_marker m
                     WHERE m.graph_name = f.graph_name AND m.coordinate = f.type_name
@@ -32,9 +32,9 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUA
   FROM graphitron_voucher_guard g
   JOIN graphitron_field f ON f.graph_name = g.graph_name AND f.coordinate = g.coordinate
   JOIN graphitron_voucher_guard tg ON tg.graph_name = f.graph_name AND tg.coordinate = f.type_name
-  JOIN graphql_directive_application s
+  JOIN graphitron_directive_application_authored s
     ON s.graph_name = g.graph_name AND s.coordinate = g.coordinate
-   AND s.directive_name = 'requiresVoucher' AND s.ordinal = 0
+   AND s.directive_name = 'requiresVoucher'
  WHERE g.graph_name = ?1
 UNION ALL
 -- A field marker on a field of one of its accepting type's resolvable keys, which the representation
@@ -44,9 +44,9 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUA
        g.coordinate AS detail, 'vouchers' AS stage
   FROM graphitron_voucher_guard g
   JOIN graphitron_field f ON f.graph_name = g.graph_name AND f.coordinate = g.coordinate
-  JOIN graphql_directive_application s
+  JOIN graphitron_directive_application_authored s
     ON s.graph_name = g.graph_name AND s.coordinate = g.coordinate
-   AND s.directive_name = 'requiresVoucher' AND s.ordinal = 0
+   AND s.directive_name = 'requiresVoucher'
  WHERE g.graph_name = ?1
    AND EXISTS (SELECT 1 FROM graphitron_voucher_marker m
                 WHERE m.graph_name = f.graph_name AND m.coordinate = f.type_name
@@ -71,9 +71,9 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUA
        g.coordinate AS detail, 'vouchers' AS stage
   FROM graphitron_voucher_guard g
   JOIN graphitron_field f ON f.graph_name = g.graph_name AND f.coordinate = g.coordinate
-  JOIN graphql_directive_application s
+  JOIN graphitron_directive_application_authored s
     ON s.graph_name = g.graph_name AND s.coordinate = g.coordinate
-   AND s.directive_name = 'requiresVoucher' AND s.ordinal = 0
+   AND s.directive_name = 'requiresVoucher'
  WHERE g.graph_name = ?1 AND f.non_null = TRUE
 UNION ALL
 -- An accepting type with no marker on itself or its fields: its voucher field would be an @external

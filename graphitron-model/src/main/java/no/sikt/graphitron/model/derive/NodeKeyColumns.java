@@ -10,10 +10,10 @@ import no.sikt.graphitron.model.tables.SqlColumn;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEYCOLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEY_IS_PRIMARY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_NODE_KEYCOLUMN_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
@@ -104,7 +104,7 @@ public final class NodeKeyColumns {
      * yield nothing at all.
      */
     private static void pinned(DSLContext dsl, String graphName) {
-        var a = GRAPHQL_DIRECTIVE_APPLICATION;
+        var a = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var e = GRAPHITRON_AST_NODE_KEYCOLUMN_ENTRY;
         var b = GRAPHITRON_TABLETYPE;
         var c = SQL_COLUMN;
@@ -129,7 +129,6 @@ public final class NodeKeyColumns {
                 .and(folds(c, e.COLUMN_REF))
                 .where(a.GRAPH_NAME.eq(graphName))
                 .and(a.DIRECTIVE_NAME.eq("node"))
-                .and(a.ORDINAL.eq(0))
                 .and(everyPositionResolves(a.GRAPH_NAME, a.COORDINATE)))
             .execute();
     }
@@ -234,13 +233,12 @@ public final class NodeKeyColumns {
      * what lets a later tier apply.
      */
     private static Condition pinnedNothing(Field<String> graph, Field<String> type) {
-        var a = GRAPHQL_DIRECTIVE_APPLICATION.as("unpinned_application");
+        var a = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED.as("unpinned_application");
         var e = GRAPHITRON_AST_NODE_KEYCOLUMN_ENTRY.as("unpinned_probe");
         return notExists(selectOne().from(a)
             .join(e).on(e.GRAPH_NAME.eq(a.GRAPH_NAME), e.SOURCE_NAME.eq(a.SOURCE_NAME),
                 e.APPLICATION_LINE.eq(a.SOURCE_LINE), e.APPLICATION_COLUMN.eq(a.SOURCE_COLUMN))
-            .where(a.GRAPH_NAME.eq(graph), a.COORDINATE.eq(type), a.DIRECTIVE_NAME.eq("node"),
-                a.ORDINAL.eq(0)));
+            .where(a.GRAPH_NAME.eq(graph), a.COORDINATE.eq(type), a.DIRECTIVE_NAME.eq("node")));
     }
 
     /**
@@ -278,21 +276,19 @@ public final class NodeKeyColumns {
      * why the join it guards needs no uniqueness test of its own.
      */
     private static Condition everyPositionResolves(Field<String> graph, Field<String> type) {
-        var a = GRAPHQL_DIRECTIVE_APPLICATION.as("pinned_application");
+        var a = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED.as("pinned_application");
         var e = GRAPHITRON_AST_NODE_KEYCOLUMN_ENTRY.as("pinned_probe");
         var b = GRAPHITRON_TABLETYPE.as("binding_probe");
         var written = field(selectCount().from(a)
             .join(e).on(e.GRAPH_NAME.eq(a.GRAPH_NAME), e.SOURCE_NAME.eq(a.SOURCE_NAME),
                 e.APPLICATION_LINE.eq(a.SOURCE_LINE), e.APPLICATION_COLUMN.eq(a.SOURCE_COLUMN))
-            .where(a.GRAPH_NAME.eq(graph), a.COORDINATE.eq(type), a.DIRECTIVE_NAME.eq("node"),
-                a.ORDINAL.eq(0)));
+            .where(a.GRAPH_NAME.eq(graph), a.COORDINATE.eq(type), a.DIRECTIVE_NAME.eq("node")));
         var resolved = field(selectCount()
             .from(a)
             .join(e).on(e.GRAPH_NAME.eq(a.GRAPH_NAME), e.SOURCE_NAME.eq(a.SOURCE_NAME),
                 e.APPLICATION_LINE.eq(a.SOURCE_LINE), e.APPLICATION_COLUMN.eq(a.SOURCE_COLUMN))
             .join(b).on(b.GRAPH_NAME.eq(a.GRAPH_NAME), b.TYPE_NAME.eq(a.COORDINATE))
-            .where(a.GRAPH_NAME.eq(graph), a.COORDINATE.eq(type), a.DIRECTIVE_NAME.eq("node"),
-                a.ORDINAL.eq(0))
+            .where(a.GRAPH_NAME.eq(graph), a.COORDINATE.eq(type), a.DIRECTIVE_NAME.eq("node"))
             .and(resolvesUniquely(b, e.COLUMN_REF)));
         return written.eq(resolved);
     }

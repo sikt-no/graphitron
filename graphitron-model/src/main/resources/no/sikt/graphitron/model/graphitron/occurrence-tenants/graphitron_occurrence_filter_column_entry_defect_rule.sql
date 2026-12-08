@@ -34,7 +34,7 @@ SELECT o.graph_name, COALESCE(da.source_name, el.source_name) AS source_name,
     ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate AND cl.kind = 'COLUMN'
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'field' AND da.ordinal = 0
+   AND da.directive_name = 'field'
  WHERE o.graph_name = ?1 AND o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
    AND COALESCE(jp.target_table, n.landing_table) IS NOT NULL
    AND (rr.field_name IS NOT NULL
@@ -99,7 +99,7 @@ SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
     ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate AND cl.kind = 'COLUMN'
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'field' AND da.ordinal = 0
+   AND da.directive_name = 'field'
  WHERE o.graph_name = ?1 AND o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
    AND COALESCE(jp.target_table, n.landing_table) IS NOT NULL
    -- Compared on some landing: a column of another participant's table.
@@ -146,7 +146,7 @@ SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
     ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate AND cl.kind = 'COLUMN'
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'field' AND da.ordinal = 0
+   AND da.directive_name = 'field'
  WHERE o.graph_name = ?1 AND o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
    AND COALESCE(jp.target_table, n.landing_table) IS NOT NULL
    -- The field's rows are a union's or an interface's, each participant's table, a field returning one

@@ -13422,12 +13422,12 @@ SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
     ON cf.graph_name = p.graph_name AND cf.coordinate = s.coordinate
   LEFT JOIN (SELECT a.graph_name, g.type_name, g.field_name, g.argument_name, e.node_type_ref,
                  a.source_name, a.source_line, a.source_column
-            FROM graphql_directive_application a
+            FROM graphitron_directive_application_authored a
             JOIN graphql_argument_element g ON g.graph_name = a.graph_name AND g.coordinate = a.coordinate
             LEFT JOIN graphitron_ast_node_id_entry e
               ON e.graph_name = a.graph_name AND e.source_name = a.source_name
              AND e.source_line = a.source_line AND e.source_column = a.source_column
-           WHERE a.directive_name = 'nodeId' AND a.ordinal = 0) an
+           WHERE a.directive_name = 'nodeId') an
     ON COALESCE(ce.element_kind, ch.element_kind) = 'ARGUMENT'
    AND an.graph_name = p.graph_name
    AND an.type_name = cf.type_name
@@ -13435,12 +13435,12 @@ SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
    AND an.argument_name = COALESCE(ce.name, ch.name)
   LEFT JOIN (SELECT a.graph_name, f.type_name, f.field_name, e.node_type_ref,
                  a.source_name, a.source_line, a.source_column
-            FROM graphql_directive_application a
+            FROM graphitron_directive_application_authored a
             JOIN graphql_field_element f ON f.graph_name = a.graph_name AND f.coordinate = a.coordinate
             LEFT JOIN graphitron_ast_node_id_entry e
               ON e.graph_name = a.graph_name AND e.source_name = a.source_name
              AND e.source_line = a.source_line AND e.source_column = a.source_column
-           WHERE a.directive_name = 'nodeId' AND a.ordinal = 0) fn
+           WHERE a.directive_name = 'nodeId') fn
     ON COALESCE(ce.element_kind, ch.element_kind) = 'INPUT_FIELD'
    AND fn.graph_name = p.graph_name
    AND fn.type_name = COALESCE(ce.container_type_name, ch.container_type_name)
@@ -15324,6 +15324,13 @@ INSERT INTO meta_stage_dependency VALUES
   ('call-context-keys', 'code-references'),
   ('code-references', 'macro-expansion'),
   ('directive-applications', 'code-references'),
+  ('argmapping-landings', 'directive-applications'),
+  ('assert-types', 'directive-applications'),
+  ('federation-vocabulary', 'directive-applications'),
+  ('node-legacy-key-shapes', 'directive-applications'),
+  ('node-key-columns', 'directive-applications'),
+  ('spelled-tables', 'directive-applications'),
+  ('vouchers', 'directive-applications'),
   ('directive-applications', 'macro-expansion'),
   ('directive-applications', 'nodes'),
   ('federation-applications', 'federation-vocabulary'),

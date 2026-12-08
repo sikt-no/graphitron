@@ -11,11 +11,11 @@ SELECT sp.graph_name,
                me.table_ref_namespace_part_upper AS namespace_part_upper,
                me.table_ref_name_part_upper AS name_part_upper
           FROM graphitron_ast_mutation_entry me
-          JOIN graphql_directive_application a
+          JOIN graphitron_directive_application_authored a
             ON a.graph_name = me.graph_name AND a.source_name = me.source_name
            AND a.source_line = me.source_line AND a.source_column = me.source_column
          WHERE me.graph_name = ?1 AND me.table_ref IS NOT NULL
-           AND a.directive_name = 'mutation' AND a.ordinal = 0) sp
+           AND a.directive_name = 'mutation') sp
   JOIN store_graph_source m ON m.graph_name = sp.graph_name
   JOIN sql_table st
     ON st.source_name = m.source_name AND st.table_name_upper = sp.name_part_upper

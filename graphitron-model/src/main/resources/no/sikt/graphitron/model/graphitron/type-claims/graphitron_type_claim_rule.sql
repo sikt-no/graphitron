@@ -19,5 +19,5 @@ SELECT e.graph_name,
   FROM graphitron_element e
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
-   AND da.directive_name IN ('table', 'error', 'scalarType', 'generatedScalar') AND da.ordinal = 0
+   AND da.directive_name IN ('table', 'error', 'scalarType', 'generatedScalar')
  WHERE e.graph_name = ?1 AND (e.element_kind = 'NAMED_TYPE')
