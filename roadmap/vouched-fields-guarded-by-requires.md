@@ -1,7 +1,7 @@
 ---
 id: R1207
 title: "@requiresVoucher marks a type or a field as read with the voucher's access, and a minted @requires carries the voucher to it, so an issuer can be an ordinary entity"
-status: Ready
+status: In Progress
 bucket: feature
 priority: 3
 theme: service
@@ -1078,3 +1078,10 @@ where the vouchers stage refuses nothing else is wrong (the key-field case draws
 * *The rework is the implementing agent's.* "Det er skyagenten som gjør rework." Finding 1 goes first,
   since it is on trunk and reads open: a guarded union or interface field is refused or given the
   voucher step before anything else in this round, and lands on its own.
+* *R876's nodes are R876's.* "Jeg lar agenten som jobber med R876 oppdatere." The two R876 nodes finding 6
+  names, the reach that never shipped and the key field stated once, are updated by the session working on
+  R876, which also reviews this item's next round; the handover says so.
+* *A type marker with only key fields is refused, with a code of its own.* "Avvis med egen kode." Such a
+  marker guards nothing, and the `@external` it would mint is unused.
+* *An authored `@requires` on a field that is minted one is refused.* "Avvis forfatter requires på felt som
+  allerede får en."
