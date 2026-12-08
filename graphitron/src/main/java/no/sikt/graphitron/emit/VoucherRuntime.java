@@ -73,14 +73,14 @@ public final class VoucherRuntime {
     /** The simple name of the sealed request rejection the voucher arm extends, in the connection runtime. */
     public static final String REQUEST_REJECTED = "RequestRejectedException";
     /**
-     * What a representation whose vouched-for value is past the cap on the operation's vouched-for set
+     * What a representation whose vouched-for value is past the cap on its vouched-for set
      * answers at its own index, carried by the generated client exception: the limit, and nothing of any
      * voucher, neither its own value nor the ones the request admitted, since a vouched-for value is an
      * owner's identifier and the error reaches the client.
      */
     public static final String LIMIT_MESSAGE =
         "This representation's voucher vouches for a value past the most distinct vouched-for values "
-            + "one request reads";
+            + "one connection key reads";
 
     /** The token format version this runtime writes and the only one it reads. */
     public static final int VERSION = 3;

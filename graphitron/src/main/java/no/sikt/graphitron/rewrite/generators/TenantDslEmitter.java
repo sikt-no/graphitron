@@ -459,13 +459,14 @@ final class TenantDslEmitter {
     }
 
     /**
-     * The rows-method read of a field the voucher routes: the current vouched-for set, which every parent
-     * of the batch admitted into from its fetcher, closed into its vouched key and acquired on.
+     * The rows-method read of a field the voucher routes: the vouched-for set the batch's loader is named
+     * for, which every parent of the batch admitted into from its fetcher, closed into its vouched key and
+     * acquired on. The batch is handed its first key's environment, whose admission names the set.
      */
     static CodeBlock vouchedRead(String outputPackage) {
         var ownedConnections = ownedConnectionsClass(outputPackage);
         return CodeBlock.builder()
-            .addStatement("$T dsl = $T.dslFor(env, $T.of(env).closeVouched())",
+            .addStatement("$T dsl = $T.dslFor(env, $T.of(env).closeVouchedAdmittedBy(env))",
                 DSL_CONTEXT, ownedConnections, ownedConnections)
             .build();
     }
@@ -474,9 +475,9 @@ final class TenantDslEmitter {
      * The voucher step a fetcher of a field the voucher routes runs per parent, ahead of its key
      * extraction: the voucher the entity dispatch carried onto the slot of {@code parentTypeName}'s row,
      * none answering {@code null} without a loader or a connection, otherwise admitted through the
-     * dispatch's shared admission, which throws on a failed check or a value past the cap. The set the
-     * value joined is taken into {@value #VOUCHED_SET_LOCAL}, whose key {@link #vouchedKeyHandDown}
-     * hands down.
+     * dispatch's shared admission, which throws on a failed check or a value past the cap and answers
+     * the set the value joined, held in {@value #VOUCHED_SET_LOCAL}: the loader is named for it
+     * ({@link #vouchedLoaderNameDeclaration}) and its key handed down ({@link #vouchedKeyHandDown}).
      */
     static CodeBlock voucherAdmission(String parentTypeName, String outputPackage) {
         var ownedConnections = ownedConnectionsClass(outputPackage);
@@ -487,13 +488,23 @@ final class TenantDslEmitter {
             .beginControlFlow("if (voucher == null)")
             .addStatement("return $T.completedFuture(null)", ClassName.get("java.util.concurrent", "CompletableFuture"))
             .endControlFlow()
-            .addStatement("$T.$L(env, voucher)", dispatch,
-                no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator
-                    .admitVoucherMethodName(parentTypeName))
-            .addStatement("$T $L = $T.of(env).vouchedSet()",
+            .addStatement("$T $L = $T.$L(env, voucher)",
                 ownedConnections.nestedClass(
                     no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator.VOUCHED_SET_CLASS_NAME),
-                VOUCHED_SET_LOCAL, ownedConnections)
+                VOUCHED_SET_LOCAL, dispatch,
+                no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator
+                    .admitVoucherMethodName(parentTypeName))
+            .build();
+    }
+
+    /**
+     * The loader name of a field the voucher routes: one loader per vouched-for set, so a batch never
+     * mixes parents of two sets, which read on two keys.
+     */
+    static CodeBlock vouchedLoaderNameDeclaration(String parentTypeName, String localName, String outputPackage) {
+        return CodeBlock.builder()
+            .addStatement("$T $L = $T.vouchedLoaderName(env, $S, $L)", String.class, localName,
+                ownedConnectionsClass(outputPackage), parentTypeName, VOUCHED_SET_LOCAL)
             .build();
     }
 

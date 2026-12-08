@@ -521,10 +521,9 @@ the overlap on R1228's graph before starting.
 
 `@issue` may sit on any table-bound type: a node, a keyed type and a root-returned type included. The
 voucher carries the `vouchesFor` fields' values, read off the row; the type's fields publish as usual,
-and A writes its own `@key` where it shares the entity with B. That key must be resolvable wherever
-B has a root field returning the type: a guarded field reached from it needs the router to jump to A
-for the voucher, and with A's key `resolvable: false` that jump does not exist and composition refuses
-the supergraph as unsatisfiable. Graphitron builds each side alone and cannot refuse it; the
+and A writes its own `@key` where it shares the entity with B. That key must be resolvable: every
+field the voucher guards carries `@requires` on the voucher, which the router fetches from A by that
+key, and with A's key `resolvable: false` composition refuses each such field as unsatisfiable. Graphitron builds each side alone and cannot refuse it; the
 composition check confirmed it and the how-to says it. `graphitron_voucher_member`,
 its rule and the member anti-join that withheld absorbed fields go. `VoucherIssueQuery` and
 `VoucherBindingQuery` lose their member joins; `VoucherBindingQuery.Rows` keeps its shape, so
@@ -1131,3 +1130,43 @@ where the vouchers stage refuses nothing else is wrong (the key-field case draws
   marker guards nothing, and the `@external` it would mint is unused.
 * *An authored `@requires` on a field that is minted one is refused.* "Avvis forfatter requires på felt som
   allerede får en."
+
+**Follow-up on round 3 (relayed by Alf, 2026-12-08), on the rework before it went back to review.**
+
+1. *Two aliased `_entities` fields with field markers probably share one set.* The marked fields of
+   both aliases admit at one level, before any loader runs, so they joined one key with one cap,
+   against the ruling of one connection key per alias; no test covered it.
+
+   > Response: a set now belongs to the root field it was admitted under, by its result key
+   > (`OwnedConnections.admitVouched`'s lane), so each alias admits into sets of its own whatever the
+   > marker. `twoAliasedLookupsOfFieldMarkedEntitiesAreTwoVouchedSets_eachCappedOnItsOwn` pins it at a
+   > cap of one.
+
+2. *The cap's wording is stale wherever it is said.* `LIMIT_MESSAGE`, which clients see, said "one
+   request", as did `runtime-extension-points.adoc` (twice), `runtime-api.adoc`, the javadoc
+   `ConnectionRuntimeClassGenerator` emits and the dispatch's comments on "the operation's vouched-for
+   set".
+
+   > Response: each says per set, and so per connection key; the message reads "one connection key
+   > reads". `accept.adoc`, `GlobalUnitKind` and `PlanCompileGraph` said it too and are fixed.
+
+3. *The skip-list commit was no refactor.* It adds four `NOT_SPLITTABLE` defects an author sees, two
+   with misleading advice (`Stranded`, with no `@accept`, and `Whole`, already marked whole).
+
+   > Response: the commit is typed `feat`. The doubles stay, as `defects-as-facts.adoc` § Ownership
+   > accepts, and the advice of `NOT_SPLITTABLE` and `TARGET_UNSUPPORTED` now sends an author to the
+   > other refusal first where the marker draws one.
+
+4. *Two fail-closed holes worth closing while the code is open.* The admission and the read of the
+   set it joined were two calls, between which the set could change; the loader batch was not split
+   per set.
+
+   > Response: `admitVouched` answers the set the value joined, and the dispatch's admission hands it
+   > on: the type marker's pending loads each close their own set, and a routed field's fetcher holds
+   > it, names its loader for it (`vouchedLoaderName`), and hands down its key. The batch reads on the
+   > set its first key's fetcher admitted into (`closeVouchedAdmittedBy`); since the loader is named
+   > for the set, every key of a batch joined it.
+
+Small: `fact-model.adoc` named the voucher members, gone with the first form, and now names the
+markers, fields and vouched-for fields; *A side* says the key is resolvable unconditionally; the
+roadmap commit that also dropped a test claim is typed `test`.

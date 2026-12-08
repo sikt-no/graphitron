@@ -473,7 +473,7 @@ public final class PlanCompileGraph {
                         // The fan-out failure path hands its throw to the consumer's log through
                         // the router's shared guard.
                         fetcherErrorLog.ifPresent(l -> declared(t, l));
-                        // The carrier asks the cap on an operation's vouched-for set, through the router's
+                        // The carrier asks the cap on each vouched-for set, through the router's
                         // containment, in a graph that accepts vouchers.
                         vouchedValueLimit.ifPresent(l -> declared(t, l));
                         refOf(GlobalUnitKind.ERROR_ROUTER).ifPresent(er -> declared(t, er));

@@ -199,8 +199,8 @@ Three interfaces are emitted unconditionally into `<outputPackage>.schema`, next
 
 | `VouchedValueLimit`
 | `withVouchedValueLimit(limit)`
-| The most distinct vouched-for values one vouched-for set, and so one connection key, admits (`maxVouchedValues(env)`), asked once per request, with the environment of the `_entities` field that admitted the first voucher, and held for the request. A representation whose value is past it answers `null` and an error at its own index. Accepting builds only.
-| A thousand (`GraphitronRuntime.DEFAULT_VOUCHED_VALUE_LIMIT`), sized to a list. It fails closed: an answer below 1 admits no value, so answer `Integer.MAX_VALUE` for no practical bound. Unlike `BatchSizeLimit`, which only splits a statement, no limit here would drop a bound on what one request costs the database.
+| The most distinct vouched-for values one vouched-for set, and so one connection key, admits (`maxVouchedValues(env)`), asked once per request, with the environment of the `_entities` field that admitted the first voucher, and held for the request; each set is capped on its own, and two aliased `_entities` fields admit into sets of their own. A representation whose value is past it answers `null` and an error at its own index. Accepting builds only.
+| A thousand (`GraphitronRuntime.DEFAULT_VOUCHED_VALUE_LIMIT`), sized to a list. It fails closed: an answer below 1 admits no value, so answer `Integer.MAX_VALUE` for no practical bound. Unlike `BatchSizeLimit`, which only splits a statement, no limit here would drop a bound on what one connection key admits.
 |===
 
 A hook that throws never fails the request: the default stands, and Graphitron logs one ERROR line naming the hook's class and the class of what it threw. Only JVM-fatal errors propagate.

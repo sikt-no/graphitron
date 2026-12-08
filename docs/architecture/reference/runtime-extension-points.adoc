@@ -177,7 +177,7 @@ its arms are the build's:
   a check. Its `reason()` names the check, and its message carries nothing from
   the token.
 
-A voucher that vouches for a value past the cap on the request's vouched-for set is
+A voucher that vouches for a value past the cap on its vouched-for set is
 not a request rejection: it fails alone, as a client error naming the limit and no
 value, and the rest of the request is answered. Under a type marker that is the
 representation's slot, at its own index; under field markers it is the marked field
@@ -407,10 +407,14 @@ entities is read, so a connection per value grows with the list. The key's vouch
 rows, one component per vouched-for field, so a voucher's grant stays whole where it vouches for several
 fields, and the database's policies test membership in the set.
 
-A value admitted after the set closed starts the next set, on a vouched connection of its own. Each `_entities` fetch is its own request, and within it the dispatch closes the set it
+Each root field of an operation admits into sets of its own, by its result key, so two aliased `_entities`
+fields get two sets on two connection keys and neither sees the other (Alf, 2026-12-08). A value admitted
+after its field's set closed starts that field's next set, on a vouched connection of its own. Within one
+`_entities` field the dispatch closes the set it
 admits for a type marker before its rows load, while a field the voucher routes admits its parents'
 vouchers a level later. So whether a type-guarded and a field-guarded entity share one fetch, which is
-the router's plan, decides nothing. Every closed set's key stays usable for reading until the request
+the router's plan, decides nothing: they are read in two sets. A field the voucher routes batches one
+loader per set, so no batch mixes two sets' values. Every closed set's key stays usable for reading until the request
 ends: each holds only values vouched for to the same caller in the same request.
 
 The set is type-blind (Filip, 2026-11-24). A row names values, not the accepting type a voucher was
@@ -421,8 +425,9 @@ of an issuing subgraph vouching for a value to a caller for one accepting type a
 The set is bounded by a runtime hook, not by the schema (Filip, 2026-11-24). How many distinct
 vouched-for values one set admits is asked of a limit the consumer gives the runtime
 (`withVouchedValueLimit`), a hook shaped like `BatchSizeLimit` and taking the environment of the first
-field presenting a value, once per request; each set is capped by its answer. Without one the limit is 1000, sized to a list, since a voucher per entity presents one
-value per row. It bounds what one request costs the database and grants nothing, since every admitted
+field presenting a value, once per operation; each set, and so each connection key, is capped by its
+answer on its own (Alf, 2026-12-08). Without one the limit is 1000, sized to a list, since a voucher per entity presents one
+value per row. It bounds what one connection key admits and grants nothing, since every admitted
 value was vouched for to the same caller. Unlike `BatchSizeLimit` it fails closed: an answer below 1
 admits no value.
 

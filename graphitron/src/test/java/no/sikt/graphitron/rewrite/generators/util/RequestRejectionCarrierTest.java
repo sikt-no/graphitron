@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -300,6 +301,20 @@ class RequestRejectionCarrierTest {
     }
 
     @Test
+    void twoRootFieldsAdmitIntoSetsOfTheirOwn_eachCappedOnItsOwn() throws Throwable {
+        var carrier = carrier(env -> 1);
+        Object first = admittedSet(carrier, row("olivia", 1), env("first"));
+        Object second = admittedSet(carrier, row("peter", 1), env("second"));
+        assertThat(first).isNotNull().isNotSameAs(second);
+        assertThat(second).as("the second root field's set has room of its own").isNotNull();
+        assertThat(admittedSet(carrier, row("quinn", 1), env("first"))).as("past the first set's cap").isNull();
+        assertThat(admittedSet(carrier, row("olivia", 1), env("first"))).isSameAs(first);
+        assertThat(closeVouched(carrier, first)).isEqualTo(vouchedKey(row("olivia", 1)));
+        assertThat(closeVouched(carrier, second)).isEqualTo(vouchedKey(row("peter", 1)));
+        releaseAll(carrier);
+    }
+
+    @Test
     void acquisitionRefusesAVouchedKeyOtherThanTheOperationsVouchedKey_asAGeneratorFault() throws Throwable {
         var carrier = carrier(null);
         Object olivia = vouchedKey(row("olivia", 1));
@@ -467,13 +482,34 @@ class RequestRejectionCarrierTest {
         return admitVouched(carrier, value, env());
     }
 
+    /** The set each carrier's last admission joined, which {@link #closeVouched(Object)} closes. */
+    private static final Map<Object, Object> LAST_SET = Collections.synchronizedMap(new IdentityHashMap<>());
+
     private static boolean admitVouched(Object carrier, Object value, DataFetchingEnvironment env) throws Throwable {
-        return (boolean) invoke(() -> carrier.getClass()
+        Object set = admittedSet(carrier, value, env);
+        if (set != null) {
+            LAST_SET.put(carrier, set);
+        }
+        return set != null;
+    }
+
+    /** The set {@code value} joined, or {@code null} past the cap. */
+    private static Object admittedSet(Object carrier, Object value, DataFetchingEnvironment env) throws Throwable {
+        return invoke(() -> carrier.getClass()
             .getMethod("admitVouched", vouchedForClass(), DataFetchingEnvironment.class).invoke(carrier, value, env));
     }
 
+    /** Closes the set the carrier's last admission joined; with none admitted there is no set to close. */
     private static Object closeVouched(Object carrier) throws Throwable {
-        return invoke(() -> carrier.getClass().getMethod("closeVouched").invoke(carrier));
+        Object set = LAST_SET.get(carrier);
+        if (set == null) {
+            throw new IllegalStateException("nothing was admitted");
+        }
+        return closeVouched(carrier, set);
+    }
+
+    private static Object closeVouched(Object carrier, Object set) throws Throwable {
+        return invoke(() -> carrier.getClass().getMethod("closeVouched", set.getClass()).invoke(carrier, set));
     }
 
     private static void dslFor(Object carrier, Object key) throws Throwable {
@@ -485,12 +521,17 @@ class RequestRejectionCarrierTest {
     }
 
     private static DataFetchingEnvironment env() {
+        return env("_entities");
+    }
+
+    /** The environment of a field below the root field whose result key is {@code rootKey}. */
+    private static DataFetchingEnvironment env(String rootKey) {
         return DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
             .graphQLContext(graphql.GraphQLContext.newContext().build())
             .mergedField(MergedField.newMergedField(Field.newField("_entities").build()).build())
             .executionStepInfo(ExecutionStepInfo.newExecutionStepInfo()
                 .type(Scalars.GraphQLString)
-                .path(ResultPath.rootPath().segment("_entities").segment(0))
+                .path(ResultPath.rootPath().segment(rootKey).segment(0).segment("entries"))
                 .build())
             .build();
     }

@@ -674,6 +674,29 @@ class VoucherAcceptExecutionTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void twoAliasedLookupsOfFieldMarkedEntitiesAreTwoVouchedSets_eachCappedOnItsOwn() {
+        var result = cappedAt(1).execute(Graphitron.newOwnedExecutionInput(acceptingSource())
+            .query("""
+                query ($first: [_Any!]!, $second: [_Any!]!) {
+                  first: _entities(representations: $first) { ... on VgsRapport { id entries { line } } }
+                  second: _entities(representations: $second) { ... on VgsRapport { id entries { line } } }
+                }""")
+            .variables(Map.of("first", List.of(reportRep("1", reportVoucher("olivia"))),
+                "second", List.of(reportRep("2", reportVoucher("peter")))))
+            .build());
+        assertThat(result.getErrors()).as("the marked fields of each alias admit into a set of their own").isEmpty();
+        var data = (Map<String, List<Map<String, Object>>>) result.getData();
+        assertThat(data.get("first")).extracting(VoucherAcceptExecutionTest::lines)
+            .containsExactly(List.of("passed math", "passed english"));
+        assertThat(data.get("second")).extracting(VoucherAcceptExecutionTest::lines)
+            .containsExactly(List.of("passed art"));
+        assertThat(LEASED).as("the rows on the caller's own, and two vouched keys side by side")
+            .containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia"), owners("peter"));
+        assertThat(RELEASED).containsExactlyInAnyOrderElementsOf(LEASED);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void aTypeMarkedAndAFieldMarkedEntityInOneFetchAreTwoVouchedSets_eachCappedOnItsOwn() {
         var representations = new ArrayList<Map<String, Object>>(representations(vouchers(1)));
         representations.add(reportRep("2", reportVoucher("peter")));

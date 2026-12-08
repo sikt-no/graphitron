@@ -66,7 +66,7 @@ public enum GlobalUnitKind {
     /** Written exactly when the graph issues: every voucher field's fetcher and its registration. */
     VOUCHER_FETCHERS,
     /**
-     * Written exactly when the graph accepts: the consumer's cap on an operation's vouched-for set,
+     * Written exactly when the graph accepts: the consumer's cap on each vouched-for set,
      * which the connection runtime holds and its per-operation carrier asks.
      */
     VOUCHED_VALUE_LIMIT,

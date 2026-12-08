@@ -6231,8 +6231,8 @@ public class TypeFetcherGenerator {
         }
         if (TenantDslEmitter.routesByVoucher(ctx, field.name())) {
             // The parent entity's voucher routes the field: per parent, the voucher its slot carries is
-            // verified and admitted into the operation's vouched-for set before the load, and the batch
-            // reads on the set's key; a parent carrying none answers null without a loader or a
+            // verified and admitted into its root field's vouched-for set before the load, the loader is
+            // named for that set, and the batch reads on the set's key; a parent carrying none answers null without a loader or a
             // connection. The admission throws inside the fetcher's guard, so a failed check rejects
             // the request and a value past the cap fails this field alone, as the dispatch's do.
             if (!(parentSource instanceof ParentSourceBinding.TableRow)) {
@@ -6258,7 +6258,7 @@ public class TypeFetcherGenerator {
                         TenantDslEmitter.vouchedKeyHandDown(outputPackage)))
                     .build(),
                 dataLoaderSyncCatchBody(resultValueType, outputPackage),
-                TenantDslEmitter.loaderNameDeclaration(ctx, field.name(), "name", outputPackage),
+                TenantDslEmitter.vouchedLoaderNameDeclaration(field.parentTypeName(), "name", outputPackage),
                 ErrorRouterClassGenerator.routerClass(outputPackage));
         }
         if (parentSource instanceof ParentSourceBinding.TableRow) {
