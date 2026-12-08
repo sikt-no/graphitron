@@ -1114,7 +1114,7 @@ pass and no stratum that clears and recomputes.
 * **Each stratum step moves into its owner's anchor phase, marked and swept** `open`.
 * **Federation-only applications are minted after the occurrences, so the voucher reach dissolves** `open`.
   The reach this node would dissolve never shipped: R1207 landed without nested markers, which were
-  deferred out of it, so no `graphitron_voucher_reach` exists and the transport mints from the
+  deferred out of it to R1241, so no `graphitron_voucher_reach` exists and the transport mints from the
   accepting type's own fields. The node stands for the nested markers when they are taken up: a
   marked field's entity ancestor is read off the occurrences, so the applications only federation
   reads are minted after `occurrences` (29), resolving against their federation definitions as
