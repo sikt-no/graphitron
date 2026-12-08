@@ -21,6 +21,9 @@ extend schema @expectEquals(relation: "store_graph_schema_input", rows: """
   1,       file,
   """)
 
+# A note alone tags nothing.
+extend schema @assertEmpty(relation: "graphitron_configured_tag")
+
 # Every type whose base definition the noted file holds, and none other: not the store, whose base
 # is in the other file, and not the scalar.
 extend schema @expectEquals(relation: "graphitron_type", where: """

@@ -1,0 +1,4 @@
+# The file of the configured-tag-and-note scenario its configuration both tags and notes: an enum
+# with no description anywhere, so the note stands alone on the declaration and on every value, and
+# every value takes the tag beside it.
+enum MpaaRating { G PG PG_13 R NC_17 }
