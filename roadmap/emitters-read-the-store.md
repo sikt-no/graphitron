@@ -451,9 +451,33 @@ consider an sql query a private thing and each emitter should have its own").
   * **A pivot is stated at its occurrence and projected inline** `open`. A `@pivot` is the census's
     `PIVOT` line, held back because the only pivot fact is the field-grain `graphitron_result_pivot`,
     which L12 marks deprecated with nothing at the occurrence to replace it; `Film` and `FilmActor`
-    carry pivots, so every unit that reaches them is held back with them. The pivot is stated at its
-    occurrence and the unit renders it as a SelectField inline, as the load's rulings above state,
-    and the line closes; no pivot is refused.
+    carry pivots, so every unit that reaches them is held back with them. A pivot is one SelectField,
+    a per-slot aggregate over its attribute table; under `@splitQuery` the same SelectField runs
+    over the rows a source lift brings back, so the split delivery is the batched child read's (L3)
+    and not a pivot question. No pivot is refused.
+    * **P1. A `@pivot` application is decoded** `open`. A typed relation beside
+      `graphitron_ast_discriminate_entry` states each application's discriminator column, value
+      column and vocabulary as written, from the schema; whether the columns exist is the
+      resolution's question. `GraphitronFieldEntries` writes it.
+    * **P2. A pivot and its slots are stated at the occurrence** `blocked`, on P1. One row per pivot
+      occurrence states its discriminator and value columns, resolved by an equijoin onto
+      `sql_column_spelling`, on the table its one hop reaches, held so that the table cannot
+      disagree with the occurrence's join path. Each slot is a binding of its own kind, `PIVOT_SLOT`,
+      carrying the token its aggregate filters on, the vocabulary's runtime value or else the slot's
+      name, written by a stage that runs before the column stage; the column rule then excludes a
+      slot on that binding, as it excludes a node id, and its `'pivot'` arm, which matches nothing,
+      goes, as do the absence rule's reads of `graphitron_result_pivot`. A fact document claims each
+      new relation. `graphitron_result_pivot` stays for the result-reach rules; L12's mark names the
+      new relation as its replacement for emitter readers only.
+    * **P3. A pivot is rendered from the store** `blocked`, on P2. `ProjectionQuery` reads the pivot
+      and its slots instead of `graphitron_result_pivot`, and the unit renders the SelectField, a
+      slot's alias being the name the slot's reader reads, `PIVOT` leaves the census, and
+      `ProjectionFlip` no longer counts the pivot's type as a callee. A pivot occurrence with no
+      pivot row on a graph the store accepts is an invariant failure. A test compiles the emitted
+      unit and calls it.
+    * **P4. A pivot's author errors are stored defects** `open`. The walk's pivot refusals still
+      stop the build; each becomes a defect a stage writes, so the store's verdict alone accepts or
+      refuses a pivot.
   * **An input object is read once, by a reader of its own** `open`. One generated typed record per
     input type, built from the argument map with its node ids decoded, enums converted and lists
     walked, so a condition, a lookup's rows and a service's fills read `filter.range().fra()` rather
