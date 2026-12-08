@@ -160,7 +160,6 @@ class AppliedDirectiveEmitterTest {
     @Test
     void applicationsForSchema_emitsBlocksForSchemaLevelSurvivorDirectives() {
         String sdl = """
-            directive @link(url: String!, import: [String!]) repeatable on SCHEMA
             extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
             type Query { x: String }
             """;

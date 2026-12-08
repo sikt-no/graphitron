@@ -146,8 +146,6 @@ class EmitPlanTest {
     @Test
     void entityDispatchRow_carriesItsDispatchTargets(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
         var plan = TestSchemaHelper.storeBackedPlan(directory, """
-            directive @link(url: String!, import: [String!]) repeatable on SCHEMA
-            directive @key(fields: String!, resolvable: Boolean = true) repeatable on OBJECT | INTERFACE
             extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
             type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
                 id: ID!

@@ -137,7 +137,6 @@ class GraphitronSchemaClassGeneratorTest {
     @Test
     void build_emitsWithSchemaAppliedDirectives_forSchemaLevelLink() {
         var bundle = TestSchemaHelper.buildBundle("""
-            directive @link(url: String!, import: [String!]) repeatable on SCHEMA
             extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
             type Query { x: String }
             """);
@@ -151,7 +150,6 @@ class GraphitronSchemaClassGeneratorTest {
         // ships on the final GraphQLSchema, not after the build seam. Look for the
         // call sites inside the build method.
         String buildBody = publicBuild(generate("""
-            directive @link(url: String!, import: [String!]) repeatable on SCHEMA
             extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
             type Query { x: String }
             """)).code().toString();

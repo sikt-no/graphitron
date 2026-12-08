@@ -54,10 +54,6 @@ class SchemaEmissionChainDepthPipelineTest {
      * folding more {@code .additionalDirective(...)} chain segments onto the same expression.
      */
     private static final String FEDERATION_SDL = """
-        directive @link(url: String!, import: [String!]) repeatable on SCHEMA
-        directive @key(fields: String!, resolvable: Boolean = true) repeatable on OBJECT | INTERFACE
-        directive @external on FIELD_DEFINITION | OBJECT
-        directive @shareable repeatable on OBJECT | FIELD_DEFINITION
         directive @auth(roles: [String!]) on FIELD_DEFINITION | OBJECT
 
         extend schema @link(url: "https://specs.apollo.dev/federation/v2.10",

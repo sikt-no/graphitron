@@ -129,7 +129,7 @@ public final class TestSchemaHelper {
      * emit for the same document, which is the only version of this worth asserting against.
      */
     public static GraphitronSchemaBuilder.Bundle buildBundle(String schemaText, RunContext ctx) {
-        var bundle = GraphitronSchemaBuilder.buildBundle(parseRegistryWithPrelude(schemaText), ctx);
+        var bundle = GraphitronSchemaBuilder.buildBundle(composedRegistry(schemaText), ctx);
         return new GraphitronSchemaBuilder.Bundle(bundle.model(), emittedSchema(schemaText, ctx),
             bundle.federationLink(), bundle.usesOneOf(), bundle.decodeLedger(), bundle.columnBindings());
     }
@@ -146,7 +146,18 @@ public final class TestSchemaHelper {
 
     /** {@link #walkBundle(String)} under the run context {@code ctx}. */
     public static GraphitronSchemaBuilder.Bundle walkBundle(String schemaText, RunContext ctx) {
-        return GraphitronSchemaBuilder.buildBundle(parseRegistryWithPrelude(schemaText), ctx);
+        return GraphitronSchemaBuilder.buildBundle(composedRegistry(schemaText), ctx);
+    }
+
+    /**
+     * {@code schemaText} parsed with the prelude and composed with its federation {@code @link}, as
+     * a run composes it: the definitions the link brings in are added, and a document that defines
+     * one of them itself is refused with the exception the run fails with.
+     */
+    private static TypeDefinitionRegistry composedRegistry(String schemaText) {
+        var registry = parseRegistryWithPrelude(schemaText);
+        no.sikt.graphitron.model.schema.input.FederationLinkApplier.apply(registry);
+        return registry;
     }
 
     /**
@@ -170,10 +181,15 @@ public final class TestSchemaHelper {
     private static graphql.schema.GraphQLSchema deriveEmittedSchema(String captured) {
         // Into the population's pooled inline stores, never the thread's: a fixture that holds a
         // CapturedStore across its cases would have the rows it captured cleared out from under it.
+        // The schema the capture synthesised over its composition, which is what a run emits; the
+        // composition is what carries the definitions a federation link brings in.
         var assembly = FactGraphs.inline().read(STEM, captured, null,
-            java.util.List.of(), graph -> no.sikt.graphitron.model.schema.SchemaAssembly.of(
-                no.sikt.graphitron.model.schema.EmittedRegistry.derive(graph.registry(),
-                    graph.handle()).registry()));
+            java.util.List.of(), graph -> graph.schema().synthesised().orElseThrow(() -> {
+                var composition = graph.schema().written().composition();
+                return composition instanceof no.sikt.graphitron.model.schema.input.LoadingRewrites.Outcome.Refused refused
+                    ? refused.refusal().exception()
+                    : new IllegalStateException("the capture synthesised no schema");
+            }));
         if (assembly instanceof no.sikt.graphitron.model.schema.SchemaAssembly.Assembled a) {
             return a.schema();
         }

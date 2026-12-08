@@ -159,8 +159,6 @@ class PlanCompileGraphTest {
         // In a federation-linked graph a node is an entity by the key minted for it: the dispatch row's
         // targets are the entity keys' types, plus its fixed encoder, context and router edges.
         var federated = TestSchemaHelper.storeBackedCompileGraph(directory, """
-            directive @link(url: String!, import: [String!]) repeatable on SCHEMA
-            directive @key(fields: String!, resolvable: Boolean = true) repeatable on OBJECT | INTERFACE
             extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
             type Film implements Node @table(name: "film") @node { id: ID! }
             type Query { film: Film }
