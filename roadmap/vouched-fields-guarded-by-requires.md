@@ -1080,6 +1080,18 @@ evidence, and docs that contradict what shipped.
    * `docs/security.adoc` § Vouchers across subgraphs exists (the note says the manual has no security
      guide) and does not mention `@requiresVoucher`, the `null` answers or `LIMIT`.
    * `ConnectionKeyShape` and the generated `VouchedFor` javadoc still say "in name order".
+
+   > Response: each fixed. `accept.adoc` says a second `_entities` field starts a set of its own, and
+   > that a marked field reached from a root of B answers `null`; the `@accept` description mints the
+   > voucher field `@external` only; the three fragments keep a marker on the accepting type or its own
+   > fields; `issue.adoc` and the `@issue` description ask for a resolvable key unconditionally; both
+   > reference examples mark `eierId` `@shareable`; the migration sections in `accept.adoc`, `issue.adoc`
+   > and `voucher-handover.adoc` name `@shareable`, the resolvable key, the nullable marked field, the
+   > voucher field `@external` only, token version 3 and the `ConnectionKey.vouchedFor()` change;
+   > `docs/security.adoc` § Vouchers across subgraphs names `@requiresVoucher`, the `null` answers and
+   > the cap; `ConnectionKeyShape` and the generated `VouchedFor` say the first accepting type's
+   > `vouchesFor` order.
+
 6. **The gate's own obligations (workflow).**
    * The body is not collapsed to what shipped: the Goal's nested example, the reach, nested split prose
      and nested tests stand, with one blanket note to read them as scoped out.

@@ -35,13 +35,13 @@ directive @issue(scope: String!, ttl: String!, vouchesFor: String!) on OBJECT
 type VgsResultat @table(name: "soknad_vgs_resultat") @key(fields: "id")
     @issue(scope: "vgs-resultater", ttl: "PT5M", vouchesFor: "eierId") {
   id: ID! @field(name: "vgs_resultat_id")
-  eierId: String! @field(name: "eier_id")
+  eierId: String! @field(name: "eier_id") @shareable
 }
 ----
 
-The voucher carries `eierId`, signed. You do not write the voucher field; its name is the same in every subgraph, so the issuing and accepting sides cannot disagree on it. It is nullable, as on the accepting side: a row whose voucher cannot be made, one longer than `VoucherCodec.MAX_TOKEN` or carrying a number longer than `VoucherCodec.MAX_NUMBER_TEXT`, gets no voucher and an error at the voucher's path, and the row itself is still answered. Name and type the vouched-for fields exactly as the other subgraph's; a mismatch shows up as every voucher being rejected there.
+The voucher carries `eierId`, signed. `eierId` lies outside the key and the accepting subgraph publishes it too, so both mark it `@shareable`, as composition requires of a field two subgraphs resolve; import `@shareable` in your link. You do not write the voucher field; its name is the same in every subgraph, so the issuing and accepting sides cannot disagree on it. It is nullable, as on the accepting side: a row whose voucher cannot be made, one longer than `VoucherCodec.MAX_TOKEN` or carrying a number longer than `VoucherCodec.MAX_NUMBER_TEXT`, gets no voucher and an error at the voucher's path, and the row itself is still answered. Name and type the vouched-for fields exactly as the other subgraph's; a mismatch shows up as every voucher being rejected there.
 
-The key is yours to write. For the router to fetch the voucher beside the accepting entity's key, the issuing type shares that key, here `id`. Keep it resolvable wherever the accepting subgraph has a root field returning the type: a field the voucher guards, reached from there, needs the router to come to this subgraph for the voucher, and a key marked `resolvable: false` gives it no way to. Graphitron builds each subgraph alone, so this is composition's to catch, not Graphitron's.
+The key is yours to write. For the router to fetch the voucher beside the accepting entity's key, the issuing type shares that key, here `id`. Keep it resolvable: every field the voucher guards carries `@requires` on the voucher, which the router fetches from this subgraph by that key, and composition refuses each such field as unsatisfiable where the key is marked `resolvable: false`. Graphitron builds each subgraph alone, so this is composition's to catch, not Graphitron's.
 
 == What the subgraph publishes
 
@@ -89,10 +89,10 @@ Each refusal below is reported at the `@issue`, or at the field it is about.
 
 == Migrating from the voucher key
 
-An earlier form of `@issue` absorbed every field of the type into the voucher, withheld them from the published schema and keyed the type by the voucher alone. It was refused on a type with a key, on a node, and on a type a root field returns. None of that holds now. Move both subgraphs in one deploy: the voucher's format changed with it, so neither side reads the other's vouchers, and a split deploy fails every request presenting one for as long as a voucher lives, its `ttl`.
+An earlier form of `@issue` absorbed every field of the type into the voucher, withheld them from the published schema and keyed the type by the voucher alone. It was refused on a type with a key, on a node, and on a type a root field returns. None of that holds now. Move both subgraphs in one deploy: the voucher's format changed with it, the token now version 3, so neither side reads the other's vouchers, and a split deploy fails every request presenting one for as long as a voucher lives, its `ttl`.
 
 * The fields you write are published. Mark any the supergraph should not see `@inaccessible` yourself.
-* The voucher carries the vouched-for values only, no lookup part. If the accepting side reached its entity through the voucher, give the issuing type the accepting entity's key, and mark the accepting side as xref:accept.adoc#migrating[`@accept`'s migration section] says.
+* The voucher carries the vouched-for values only, no lookup part. If the accepting side reached its entity through the voucher, give the issuing type the accepting entity's key, resolvable, mark the vouched-for fields both sides now publish `@shareable` on both, and mark the accepting side as xref:accept.adoc#migrating[`@accept`'s migration section] says.
 * A keyed type, a node and a type a root field returns can now issue.
 
 == See also

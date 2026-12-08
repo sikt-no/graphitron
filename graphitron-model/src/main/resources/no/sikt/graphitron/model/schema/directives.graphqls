@@ -689,8 +689,9 @@ Marks a table-bound type in a federated subgraph that vouches for its rows to an
 Graphitron adds the voucher field, `internalGraphitronVoucher: String`, which signs the values of the
 `vouchesFor` fields read off each row; the voucher is `@inaccessible`. The type is otherwise an ordinary
 type: its fields publish as usual, and it may be a node, carry an `@key` and be returned by a root field.
-Where it shares an entity with the accepting subgraph, write the shared `@key`, resolvable wherever the
-accepting subgraph has a root field returning the type. Requires a federation `@link`. A field the
+Where it shares an entity with the accepting subgraph, write the shared `@key`, resolvable, since the
+router fetches the voucher by it; a vouched-for field outside the key that both subgraphs publish is
+`@shareable` in both. Requires a federation `@link`. A field the
 author names `internalGraphitronVoucher` is refused.
 """
 directive @issue(
@@ -713,7 +714,7 @@ directive @issue(
 
 """
 Marks a table-bound entity in a federated subgraph that grants access on another subgraph's voucher.
-Graphitron adds the voucher field, `internalGraphitronVoucher: String`, `@external` and `@inaccessible`,
+Graphitron adds the voucher field, `internalGraphitronVoucher: String`, `@external`,
 which a router fetches from the issuing subgraph's `@issue` type and hands over in the representation,
 beside the entity's own key. What the voucher grants access to is marked `@requiresVoucher`: the type
 itself, or fields of it; Graphitron mints federation's `@requires` on the fields that carry the

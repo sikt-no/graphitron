@@ -2129,7 +2129,8 @@ public final class ConnectionRuntimeClassGenerator {
 
     /**
      * {@code record VouchedFor(...)}, nested in the key of a build that accepts vouchers: one voucher's
-     * vouched-for values, a component per vouched-for field in name order, typed by the column it reads,
+     * vouched-for values, a component per vouched-for field in the {@code vouchesFor} order of the first
+     * accepting type by name, typed by the column it reads,
      * so a policy testing a row of several fields keeps each voucher's grant whole. Its {@code toString}
      * names the fields and never a value, as the key's does, so a set printed through the key leaks none.
      */

@@ -25,8 +25,9 @@ import java.util.Set;
  * key can be anything but the empty one.
  *
  * @param tenant     the tenant part's type, boxed, where the build has a tenant column
- * @param vouchedFor    the components of a vouched-for row in name order, empty where the build accepts no
- *                      vouchers
+ * @param vouchedFor    the components of a vouched-for row in the {@code vouchesFor} order of the first
+ *                      accepting type by name ({@link AcceptVouchedForQuery}), empty where the build
+ *                      accepts no vouchers
  * @param vouchedRoutes the fields whose connection the parent entity's voucher keys, by schema coordinate
  *                      ({@code Type.field}), as {@link VoucherRouteQuery} reads them: each is read in a query
  *                      of its own, on the vouched key its parents' vouchers are admitted into, rather than

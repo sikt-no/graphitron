@@ -1,5 +1,5 @@
 Reported at the `@accept`, the detail naming the type.
 
-An accepting type receives the voucher only where something requires it: the type itself, or a field it reaches, marked `@requiresVoucher`. With neither, the voucher field Graphitron mints would be an `@external` field nothing requires, which federation composition refuses, and the voucher would grant nothing.
+An accepting type receives the voucher only where something requires it: the type itself, or one of its own fields, marked `@requiresVoucher`. With neither, the voucher field Graphitron mints would be an `@external` field nothing requires, which federation composition refuses, and the voucher would grant nothing.
 
-*Next step.* Mark `@requiresVoucher` on the type, when its row may be seen only with the voucher, or on the fields that may. See xref:directives/requiresVoucher.adoc[`@requiresVoucher`].
+*Next step.* Mark `@requiresVoucher` on the type, when its row may be seen only with the voucher, or on its own fields that may, each one nullable and returning a table-bound object type. See xref:directives/requiresVoucher.adoc[`@requiresVoucher`].

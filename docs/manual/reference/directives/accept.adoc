@@ -9,7 +9,7 @@ What is read on that connection is said by xref:requiresVoucher.adoc[`@requiresV
 * Marked itself, the type is *entity-guarded*: the entity's row and every field below it are read on the vouched connection. A field its SELECT reads, reference children nested in it included, is read in the entity's own statement; a field that runs a query of its own, a split query, a routine, a polymorphic field, a `@service` or a connection, runs on the connection key the entity row hands down, and so does everything below it. A connection's `totalCount` and facets are read on the connection its page ran on.
 * With markers on its fields, the entity's row and its unmarked fields are read on the request's own connection, and each marked field is read in a query of its own on the vouched connection, with everything below it.
 
-The same field reached from outside a vouched subtree runs on the request's own connection.
+An unmarked field reached from outside a vouched subtree runs on the request's own connection. A marked field reached from a root of this subgraph, rather than through `_entities`, has no representation and so no voucher, and answers `null`; an entity-guarded type is reached through `_entities` only.
 
 == SDL signature
 
@@ -38,7 +38,7 @@ directive @accept(scope: String!, vouchesFor: String!) on OBJECT
 type VgsResultat @table(name: "vgs_resultat") @key(fields: "id")
     @accept(scope: "vgs-resultater", vouchesFor: "eierId") @requiresVoucher {
   id: ID!
-  eierId: String! @inaccessible
+  eierId: String! @inaccessible @shareable
   fag: String!
   karakter: Int!
 }
@@ -53,8 +53,8 @@ On an entity-guarded type, for each `_entities` representation, after its key al
 . A representation whose voucher is missing or `null` answers a `null` entity, takes no connection, and never rejects the request.
 . The voucher is decoded and checked: its format, its signature over the token and the representation's `__typename` against your verification keys, its expiry (with 30 seconds of tolerance for clock skew), its scope, and that its vouched-for section names exactly this type's `vouchesFor` fields. A voucher longer than `VoucherCodec.MAX_TOKEN` characters (16384), or carrying a number whose text is longer than `VoucherCodec.MAX_NUMBER_TEXT`, is malformed before it is decoded, and no value in it is read until its signature verifies, so a forged token costs work in proportion to its bounded length.
 . Each value is coerced to its field's column once, as a plain representation's key values are; a value no column takes is a failed check, not a missing row.
-. The vouched-for values are admitted into the request's set: a `ConnectionKey.VouchedFor` row with a component per vouched-for field, typed by its column (`VouchedFor::eierId` in the example). The first distinct values in representation order are admitted, up to the cap.
-. Once every representation of the `_entities` field has been checked, the entity is read by its key, through the key's own SELECT, on the one connection your source leases for the request's vouched key, the generated `ConnectionKey` whose `vouchedFor()` is the whole admitted set.
+. The vouched-for values are admitted into the operation's current vouched-for set: a `ConnectionKey.VouchedFor` row with a component per vouched-for field, typed by its column (`VouchedFor::eierId` in the example). The first distinct values in representation order are admitted, up to the cap.
+. Once every representation of the `_entities` field has been checked, the entity is read by its key, through the key's own SELECT, on the one connection your source leases for the set's vouched key, the generated `ConnectionKey` whose `vouchedFor()` is the whole admitted set.
 
 Under field markers the entity is read by its key on the request's own connection, and the voucher travels down to each marked field, which checks it the same way before it reads. A marked field whose entity carries no voucher answers `null`.
 
@@ -119,9 +119,11 @@ The refusals of a misplaced `@requiresVoucher` are listed on its own page.
 [[migrating]]
 == Migrating from the voucher key
 
-An earlier form keyed the accepting type by `@key(fields: "internalGraphitronVoucher")`, reached the row through the voucher's lookup section, and read the entity and everything below it on the vouched connection. Move both subgraphs in one deploy: the voucher's format changed with it, so neither side reads the other's vouchers, and a split deploy fails every request presenting one for as long as a voucher lives, its `ttl`. To move:
+An earlier form keyed the accepting type by `@key(fields: "internalGraphitronVoucher")`, reached the row through the voucher's lookup section, and read the entity and everything below it on the vouched connection. Move both subgraphs in one deploy: the voucher's format changed with it, the token now version 3, so neither side reads the other's vouchers, and a split deploy fails every request presenting one for as long as a voucher lives, its `ttl`. To move:
 
 . Drop `key:` from `@accept`; the argument is gone. The router now reaches the type by its own key.
-. Add `@requiresVoucher` to the type to keep what it did: the entity and everything below it read on the vouched connection. Or put it on the fields that need the voucher's access, and the rest is read under the caller's own.
-. On the issuing side, give the issuing type the accepting type's key, so the router can fetch the voucher beside it; see xref:issue.adoc[`@issue`].
+. Add `@requiresVoucher` to the type to keep what it did: the entity and everything below it read on the vouched connection. Or put it on the fields that need the voucher's access, and the rest is read under the caller's own; a marked field must be nullable, since it answers `null` where its entity carries no voucher, so a field that was non-null becomes nullable to clients.
+. On the issuing side, give the issuing type the accepting type's key, resolvable, so the router can fetch the voucher beside it; see xref:issue.adoc[`@issue`]. A vouched-for field both sides now publish outside the key is `@shareable` on both.
+. The voucher field is `@external` only here; drop any `@inaccessible` you added to it.
+. In Java, `ConnectionKey.vouchedFor()` is the admitted set of `ConnectionKey.VouchedFor` rows, one component per vouched-for field, rather than the lookup section; a `ConnectionSource` that read the old shape reads the rows' components instead.
 . A representation with the key and no voucher used to resolve under the caller's own access; under a type marker it now answers a `null` entity.

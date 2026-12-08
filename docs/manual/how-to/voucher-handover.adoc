@@ -191,10 +191,10 @@ What it means for you:
 
 == Migrating from the voucher key
 
-An earlier form keyed B's entity by `@key(fields: "internalGraphitronVoucher")`: A absorbed every field of its type into the voucher and published the voucher alone, and B reached the row through the voucher's lookup section and read it, and everything below it, on the vouched connection. Move both subgraphs in one deploy: a voucher of one form is no key of the other, and the token's format changed with it, so neither side reads the other's vouchers. A split deploy fails every request presenting a voucher for as long as a voucher lives, its `ttl`. On each side:
+An earlier form keyed B's entity by `@key(fields: "internalGraphitronVoucher")`: A absorbed every field of its type into the voucher and published the voucher alone, and B reached the row through the voucher's lookup section and read it, and everything below it, on the vouched connection. Move both subgraphs in one deploy: a voucher of one form is no key of the other, and the token's format changed with it, now version 3, so neither side reads the other's vouchers. A split deploy fails every request presenting a voucher for as long as a voucher lives, its `ttl`. On each side:
 
-. On A, the fields you wrote are published again; mark any the supergraph should not see `@inaccessible`. Give the issuing type B's key. A type with a key, a node and a type a root field returns can now issue.
-. On B, drop `key:` from `@accept`, and add `@requiresVoucher` to the type to keep reading the entity and everything below it with the voucher's access, or to the fields that need it.
+. On A, the fields you wrote are published again; mark any the supergraph should not see `@inaccessible`. Give the issuing type B's key, resolvable, and mark a vouched-for field B publishes too `@shareable`. A type with a key, a node and a type a root field returns can now issue.
+. On B, drop `key:` from `@accept`, and add `@requiresVoucher` to the type to keep reading the entity and everything below it with the voucher's access, or to the fields that need it; a marked field is nullable. Mark B's vouched-for field `@shareable` beside A's, and leave the voucher field to Graphitron, `@external` only. A `ConnectionSource` reads `ConnectionKey.vouchedFor()` as rows with a component per vouched-for field.
 . On B, a representation with the key and no voucher used to resolve under the caller's own access. Under a type marker it now answers a `null` entity.
 
 == Limits for now
