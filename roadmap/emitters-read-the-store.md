@@ -708,6 +708,13 @@ consider an sql query a private thing and each emitter should have its own").
     configurable depth, counted from each producer's start, the recursive projection writes the
     sentinel where `TableAliases.MAX_DEPTH` refuses today, so a statement's size is bounded and the
     query's depth is not; only an edge on a recursion can be cut this way, which the store derives.
+  * **L17. Each table-bound type has a `$lift` beside `$project`, and every lift calls it**
+    `blocked`, on L15. `<Type>.$lift(...)` builds, without running it, the statement from a batch of
+    keys `VALUES (idx, key...)` joined to the type's table, `$project` for what it selects, ordered by
+    `idx`; the loader runs it. Its overloads take the type's primary keys, its table records, which a
+    handed record reduces to by its primary key, and a foreign key of its table, which answers many
+    rows per key; the hops before the last are walked where the sentinel is written, so no lift
+    walks a path, and a write's returned keys, `Query.node` and a lookup by primary key call it too.
   * Not tested by the spike, each owed by the node it lands in: tenant fan-out and handed-down
     connection keys, a `@condition` or a `@routine` as the first hop, composite, converter-bound and
     enum keys, nested loads, `BatchSizeLimit` splitting, cursors from the `LATERAL`'s columns, a
