@@ -347,13 +347,15 @@ final class SchemaQueries {
         StoreReader reader, String graphName, Optional<String> typeFilter, Optional<String> cursor,
         int limit
     ) {
-        return reader.read(graphName, dsl -> {
-            var store = new StoreHandle(dsl, graphName);
-            var page = types(store, typeFilter, cursor, limit);
-            return new SchemaAnswer(page,
-                fields(store, page.types().stream().map(TypeEntry::typeName).toList()),
-                SchemaLifecycle.read(store));
-        });
+        return reader.read(graphName, dsl -> read(new StoreHandle(dsl, graphName), typeFilter, cursor, limit));
+    }
+
+    /** {@link #read(StoreReader, String, Optional, Optional, int)}'s body, inside a read the caller holds. */
+    static SchemaAnswer read(StoreHandle store, Optional<String> typeFilter, Optional<String> cursor, int limit) {
+        var page = types(store, typeFilter, cursor, limit);
+        return new SchemaAnswer(page,
+            fields(store, page.types().stream().map(TypeEntry::typeName).toList()),
+            SchemaLifecycle.read(store));
     }
 
     // ---- the type grain ----
