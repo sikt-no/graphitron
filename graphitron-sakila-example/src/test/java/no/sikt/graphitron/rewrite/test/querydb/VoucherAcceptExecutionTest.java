@@ -644,4 +644,54 @@ class VoucherAcceptExecutionTest {
         });
         assertThat(LEASED).containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia"));
     }
+    /** A runtime whose every vouched-for set admits {@code cap} values. */
+    private static graphql.GraphQL cappedAt(int cap) {
+        return Graphitron.runtime(SQLDialect.POSTGRES, acceptingKeys)
+            .withVouchedValueLimit(env -> cap)
+            .newGraphQL(Graphitron.buildSchema(b -> {}))
+            .build();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void twoAliasedLookupsAreTwoVouchedSets_eachCappedOnItsOwn() {
+        var result = cappedAt(1).execute(Graphitron.newOwnedExecutionInput(acceptingSource())
+            .query("""
+                query ($first: [_Any!]!, $second: [_Any!]!) {
+                  first: _entities(representations: $first) { ... on VgsResultat { id grade } }
+                  second: _entities(representations: $second) { ... on VgsResultat { id grade } }
+                }""")
+            .variables(Map.of("first", representations(vouchers(1)), "second", representations(vouchers(2))))
+            .build());
+        assertThat(result.getErrors()).as("each set holds one owner, within its cap of one").isEmpty();
+        var data = (Map<String, List<Map<String, Object>>>) result.getData();
+        assertThat(data.get("first")).extracting(e -> e.get("id")).containsExactlyInAnyOrder("1", "2");
+        assertThat(data.get("second")).extracting(e -> e.get("id")).containsExactly("3");
+        assertThat(LEASED).as("two connection keys side by side, neither seeing the other")
+            .containsExactlyInAnyOrder(owners("olivia"), owners("peter"));
+        assertThat(RELEASED).containsExactlyInAnyOrderElementsOf(LEASED);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aTypeMarkedAndAFieldMarkedEntityInOneFetchAreTwoVouchedSets_eachCappedOnItsOwn() {
+        var representations = new ArrayList<Map<String, Object>>(representations(vouchers(1)));
+        representations.add(reportRep("2", reportVoucher("peter")));
+        var result = cappedAt(1).execute(Graphitron.newOwnedExecutionInput(acceptingSource())
+            .query("""
+                query ($representations: [_Any!]!) {
+                  _entities(representations: $representations) {
+                    ... on VgsResultat { id grade }
+                    ... on VgsRapport { id title entries { line } }
+                  }
+                }""")
+            .variables(Map.of("representations", representations))
+            .build());
+        assertThat(result.getErrors()).as("each set holds one owner, within its cap of one").isEmpty();
+        var found = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("_entities");
+        assertThat(found).hasSize(3);
+        assertThat(found.get(2)).extracting(e -> e.get("title"), VoucherAcceptExecutionTest::lines)
+            .containsExactly("autumn", List.of("passed art"));
+        assertThat(LEASED).containsExactlyInAnyOrder(owners("olivia"), ConnectionKey.defaultSource(), owners("peter"));
+    }
 }

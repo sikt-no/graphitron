@@ -1040,6 +1040,13 @@ evidence, and docs that contradict what shipped.
    ("one request admits", "bounds what one request costs") and the generated `VouchedValueLimit` javadoc
    still promise a per-request bound. *Satisfied by:* a ruling on what the cap bounds, and docs and javadoc
    saying it.
+
+   > Response: Alf ruled the cap bounds what one connection key admits (*Rulings on round 3*), which is
+   > what shipped. `VouchedValueLimit`'s javadoc, `admitVouched`'s, `withVouchedValueLimit`'s,
+   > `voucher-handover.adoc`, `accept.adoc` and `runtime-api.adoc` now say so, and `accept.adoc` no longer
+   > says a second `_entities` field shares the first one's connection. `VoucherAcceptExecutionTest`
+   > pins it with a cap of one: two aliased `_entities` fields lease one key each, and a type-marked and
+   > a field-marked entity in one fetch take a set each, with no error in either.
 5. **Author-facing docs contradict what shipped (gate, user-facing-doc check).**
    * `accept.adoc` says a value admitted after the set closed fails as past the cap; it starts the next set.
    * `accept.adoc` says the same field reached outside a vouched subtree runs on the request's own

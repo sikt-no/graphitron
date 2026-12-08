@@ -152,12 +152,12 @@ public final class ConnectionRuntimeClassGenerator {
      */
     public static final String BATCH_SIZE_LIMIT_CLASS_NAME = "BatchSizeLimit";
     /**
-     * The consumer-implemented callback that caps how many distinct vouched-for values one operation
-     * admits, in a build that accepts vouchers; held by the runtime beside
+     * The consumer-implemented callback that caps how many distinct vouched-for values one vouched-for set,
+     * and so one connection key, admits, in a build that accepts vouchers; held by the runtime beside
      * {@link #BATCH_SIZE_LIMIT_CLASS_NAME} and asked by the per-operation carrier at its first admission.
      */
     public static final String VOUCHED_VALUE_LIMIT_CLASS_NAME = "VouchedValueLimit";
-    /** What an operation admits without a {@code VouchedValueLimit}, or where the one given throws. */
+    /** What a vouched-for set admits without a {@code VouchedValueLimit}, or where the one given throws. */
     public static final int DEFAULT_VOUCHED_VALUE_LIMIT = 1000;
 
     private static final ClassName CONNECTION = ClassName.get("java.sql", "Connection");
@@ -914,8 +914,8 @@ public final class ConnectionRuntimeClassGenerator {
                 .addStatement(withLimit.substring(0, withLimit.length() - 1) + ", $T.requireNonNull(limit, $S))",
                     runtime, OBJECTS, "limit")
                 .addJavadoc("A copy of this runtime that asks {@code limit}, once per operation, how many distinct\n"
-                    + "vouched-for values the operation admits. Without one an operation admits\n"
-                    + "{@value #DEFAULT_VOUCHED_VALUE_LIMIT}. The copy shares everything else with this runtime;\n"
+                    + "vouched-for values each of the operation's vouched-for sets admits. Without one a set\n"
+                    + "admits {@value #DEFAULT_VOUCHED_VALUE_LIMIT}. The copy shares everything else with this runtime;\n"
                     + "this runtime is unchanged.\n"
                     + "@param limit the consumer's limit; must not be {@code null}\n"
                     + "@return a runtime carrying {@code limit}\n")
@@ -925,7 +925,7 @@ public final class ConnectionRuntimeClassGenerator {
                 .returns(ParameterizedTypeName.get(OPTIONAL, vouchedValueLimit))
                 .addStatement("return $T.ofNullable(vouchedValueLimit)", OPTIONAL)
                 .addJavadoc("The limit set by {@link #withVouchedValueLimit}, or empty for the default,\n"
-                    + "{@value #DEFAULT_VOUCHED_VALUE_LIMIT} values per operation.\n")
+                    + "{@value #DEFAULT_VOUCHED_VALUE_LIMIT} values per vouched-for set.\n")
                 .build();
         }
         var fetcherErrorLogAccessor = MethodSpec.methodBuilder("fetcherErrorLog")
@@ -1146,12 +1146,12 @@ public final class ConnectionRuntimeClassGenerator {
             builder.addField(FieldSpec.builder(int.class, "DEFAULT_VOUCHED_VALUE_LIMIT",
                         Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
                     .initializer("$L", DEFAULT_VOUCHED_VALUE_LIMIT)
-                    .addJavadoc("The most distinct vouched-for values one operation admits without a\n"
+                    .addJavadoc("The most distinct vouched-for values one vouched-for set admits without a\n"
                         + "{@code VouchedValueLimit}, or where the one given throws: sized to a list or a page,\n"
                         + "since a voucher per row presents one value per row.\n")
                     .build())
                 .addField(FieldSpec.builder(vouchedValueLimit, "vouchedValueLimit", Modifier.PRIVATE, Modifier.FINAL)
-                    .addJavadoc("The consumer's cap on an operation's vouched-for set, or {@code null} for\n"
+                    .addJavadoc("The consumer's cap on each of an operation's vouched-for sets, or {@code null} for\n"
                         + "{@link #DEFAULT_VOUCHED_VALUE_LIMIT}. Set by {@link #withVouchedValueLimit}.\n")
                     .build());
         }
@@ -2605,9 +2605,10 @@ public final class ConnectionRuntimeClassGenerator {
 
     /**
      * {@code public synchronized boolean admitVouched(VouchedFor value, DataFetchingEnvironment env)}: the
-     * cap on the operation's vouched-for set, in an accepting build, and the one site that decides it. A
-     * value already in the open set is admitted again; a new value is admitted if the set has room under
-     * the cap, asked once at the first admission and applied per set. Once the current set is closed, an
+     * cap on each of the operation's vouched-for sets, in an accepting build, and the one site that decides
+     * it. A value already in the open set is admitted again; a new value is admitted if the set has room
+     * under the cap, asked once at the first admission and applied per set, so per connection key: two
+     * sets of one operation live side by side and neither counts against the other. Once the current set is closed, an
      * admission starts the next set, open and empty, rather than being refused: each {@code _entities}
      * fetch is its own request, and within it the dispatch closes the set it admitted for a type marker
      * before a field the voucher routes admits its parents' vouchers, a level later, so whether the two
@@ -2643,7 +2644,8 @@ public final class ConnectionRuntimeClassGenerator {
             .addJavadoc("Admits {@code value} into the operation's current vouched-for set: a value already in it,\n"
                 + "or a new one while the set has room under the cap. Once the current set is closed, the\n"
                 + "admission starts the next one. The cap is asked of the runtime's {@code VouchedValueLimit}\n"
-                + "at the first admission and held for the operation, each set capped by it. Every value of\n"
+                + "at the first admission and held for the operation, each set, and so each connection key,\n"
+                + "capped by it on its own. Every value of\n"
                 + "one set reads on one vouched connection, mounted for the whole set.\n"
                 + "@param value the vouched-for values of a verified voucher\n"
                 + "@param env the environment of the field presenting it, which the limit is asked with\n"
@@ -2964,7 +2966,7 @@ public final class ConnectionRuntimeClassGenerator {
             .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
             .returns(int.class)
             .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
-            .addJavadoc("The most distinct vouched-for values one operation admits. Asked once per operation,\n"
+            .addJavadoc("The most distinct vouched-for values one vouched-for set admits. Asked once per operation,\n"
                 + "when the first voucher is admitted, with that lookup field's environment, and held for the\n"
                 + "operation, so the answer can depend on the request (a larger one for a batch\n"
                 + "integration, say) but never changes partway through it.\n"
@@ -2975,16 +2977,18 @@ public final class ConnectionRuntimeClassGenerator {
         return TypeSpec.interfaceBuilder(self)
             .addModifiers(Modifier.PUBLIC)
             .addAnnotation(FunctionalInterface.class)
-            .addJavadoc("Caps how many distinct vouched-for values one operation admits. A router batches every\n"
+            .addJavadoc("Caps how many distinct vouched-for values one vouched-for set admits. A router batches every\n"
                 + "representation bound for this subgraph into one {@code _entities} call, so a list whose\n"
                 + "rows were vouched for different owners, or a voucher per row, presents a value per row.\n"
-                + "Every admitted value is read on one vouched connection, mounted for the whole set, and\n"
-                + "every row read under the database's policies tests membership in it, so the cap bounds\n"
-                + "what one request costs the database. It grants nothing: every admitted value was vouched\n"
-                + "for to the same caller.\n"
+                + "Every value a set admits is read on one vouched connection, its connection key, mounted for\n"
+                + "the whole set, and every row read under the database's policies tests membership in it, so\n"
+                + "the cap bounds what one connection key costs the database. An operation can hold several\n"
+                + "sets side by side, two aliased {@code _entities} fields, or a type a voucher guards whole\n"
+                + "and a field a voucher guards in one fetch, and each is capped on its own. It grants\n"
+                + "nothing: every admitted value was vouched for to the same caller.\n"
                 + "\n"
                 + "<p>Give the runtime one of these ({@code GraphitronRuntime.withVouchedValueLimit}); without\n"
-                + "one an operation admits {@value $T#DEFAULT_VOUCHED_VALUE_LIMIT} values. The first values in\n"
+                + "one a set admits {@value $T#DEFAULT_VOUCHED_VALUE_LIMIT} values. The first values in\n"
                 + "representation order fill the set; a representation whose value is past the cap answers\n"
                 + "{@code null} and an error at its own index, naming the limit and no value, and takes no\n"
                 + "connection. Unlike {@code BatchSizeLimit} it fails closed: an answer below 1 admits no\n"
