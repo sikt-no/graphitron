@@ -7,7 +7,7 @@ priority: 5
 theme: tooling
 depends-on: [tests-read-shared-fact-stores]
 created: 2026-10-30
-last-updated: 2026-12-02
+last-updated: 2026-12-08
 ---
 
 # A clean build runs in under five minutes
@@ -165,7 +165,9 @@ parallelises a module's tests is priced against that before it is tried.
       - what a schema captures goes to a fact document: graph-keyed rows as `@expectEquals`,
         rows the store shares (`sql_`, `federation_version_`) as `@assertContains` or
         `@assertAbsent`, and a count over the whole store as the rows it means
-        (`EnumBindingCaptureTest`, `NodeMetadataCaptureTest`, `CaptureCorpusIsolationTest` with
+        (`CatalogSecondWalkTest`, which replaced the enum-binding and node-metadata capture
+        tests by reading `scenarios/catalog-node-metadata` twice into one lent store,
+        `CaptureCorpusIsolationTest` with
         `EntryFamilyFixture` becoming a two-file document where the pass writes what its
         hand-run writers do, `CapturedStoreTest`'s remaining claims, and
         `RejectionSeverityCoverageTest`);
