@@ -28,8 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * A graph's first reading inserts where a later reading stages, prunes and merges
  * ({@link RuleText#firstReading}), and the rows it stores are the rows the staged path stores. Each
- * case runs one fact document twice into a store lent from the population under a key of this
- * test's own, under two graph names, once as a capture runs it and once with
+ * case runs one fact document twice into a store lent from the population, under two graph names, once as a capture runs it and once with
  * {@link RuleText#ALWAYS_STAGE} set, and compares the two graphs' rows of every relation keyed by
  * graph. A document whose script ticks captures again after its first reading, so its later steps
  * take the staged path both times and the comparison covers a recapture over rows a first reading
@@ -56,15 +55,14 @@ class FirstReadingInsertTest {
     @DisplayName("a first reading that inserts stores the rows the staged path stores")
     void insertsWhatStagingStores(String path) {
         var catalog = CatalogInput.of(TestRunContext.of());
-        FACTS.lendMixed("first-reading", catalog, lent -> {
+        FACTS.lend(catalog, ClasspathCorpus.entries(), lent -> {
             var dsl = lent.dsl();
             // Named apart from the lent directory, whose path the rows carry and which both share.
             String inserting = lent.graphName() + "-inserted";
             String staging = lent.graphName() + "-staged";
             FactDocuments.capture(dsl, inserting, path, lent.directory(), catalog, ClasspathCorpus.entries());
             var inserted = graphRows(dsl, inserting);
-            // The lent store is this key's alone and held for the body, so the setting reaches no
-            // other test's capture.
+            // The lent store is held for the body, so the setting reaches no other test's capture.
             dsl.configuration().data(RuleText.ALWAYS_STAGE, Boolean.TRUE);
             try {
                 FactDocuments.capture(dsl, staging, path, lent.directory(), catalog, ClasspathCorpus.entries());
