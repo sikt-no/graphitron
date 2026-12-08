@@ -1117,8 +1117,8 @@ pass and no stratum that clears and recomputes.
   deferred out of it, so no `graphitron_voucher_reach` exists and the transport mints from the
   accepting type's own fields. The node stands for the nested markers when they are taken up: a
   marked field's entity ancestor is read off the occurrences, so the applications only federation
-  reads are minted after `occurrences` (28), resolving against their federation definitions as the
-  directive-applications node places them, rather than from a stepped fixpoint in `vouchers` that
+  reads are minted after `occurrences` (29), resolving against their federation definitions as
+  `federation-applications` (15) does today, rather than from a stepped fixpoint in `vouchers` that
   states a second time which types an accepting type's fields lead to (Alf, 2026-12-07).
 
 ### The classified model dissolves into the store `open`
@@ -1257,23 +1257,24 @@ classified records have no reader left and can go with the walk.
   reason and the walk's `DeliveryFacts` going with the walk (Alf, 2026-12-07). The first step checks
   whether the disagreement misbehaves today, a `@lookupKey` child connection without `@splitQuery`
   claiming no `LOOKUP` say, which is a regression fixed first; the tenant fan-out row is written by
-  `path-claims` (30), after `producer-claims` (22) reads, so the writer's stage is settled at take-up.
+  `path-claims` (31), after `producer-claims` (23) reads, so the writer's stage is settled at take-up.
 * **A field of an authored key is stated once, and every rule asking reads it** `open`. Five rules
   spell "this field is named by an authored `@key` on its type" from the key's parsed entries
   (`graphitron_ast_federation_key_selection_entry`, `_segment_entry`) apart:
-  `graphitron_key_field_binding_rule.sql` (`entity-key-alternatives`, 48), over
-  `graphitron_directive_application` on table-bound objects and single-segment selections only;
+  `graphitron_key_field_binding_rule.sql` (`entity-key-alternatives`, 49), over
+  `graphitron_directive_application_authored` on table-bound objects and single-segment selections only;
   `graphitron_minted_key_rule.sql` (`minted-keys`, 11), whether one authored key is exactly `id`;
   the `VOUCHER_GUARD_ON_KEY_FIELD` SELECT of `graphitron_voucher_guard_entry_defect_rule.sql`
-  (`vouchers`, 9) and the transport branches of `graphitron_directive_application_minted` and
-  `_arg_minted` (`directive-applications`, 12), the last three over `graphql_directive_application`,
+  (`vouchers`, 12), the transport rule of `graphitron_directive_application_voucher_transport`
+  (`federation-applications`, 15) and its `@requires` test in `graphitron_federation_link_import_rule.sql`
+  (`federation-imports`, 13), the last three over `graphql_directive_application`,
   a nested selection's outermost segment (`store { id }` names `store`), and since R1207 each
   spelling "a field of a resolvable authored or minted key" inline. The `KEY_FIELD_MISSING` and `KEY_FIELD_NOT_A_COLUMN` SELECTs of
   `graphitron_entity_key_entry_defect_rule.sql` judge the same selections and stay on the entries.
   One stored relation, one row per field a selection of an authored `@key` names at its outermost
   segment, with the key's ordinal and resolvability and whether the selection nests as columns, is
   written beside `graphitron_field` in `macro-expansion` (2), upstream of every reader (the binding
-  being written at 48 cannot serve the three before it), and the five read it (Alf, 2026-12-07). The
+  being written at 49 cannot serve the three before it), and the five read it (Alf, 2026-12-07). The
   two misbehaviours the first step was to check, a field only a `resolvable: false` key names drawing
   no `@requires` and the minted node key's `id` counting as no key field, R1207 fixed, which
   `scenarios/voucher-accept-key-fields.graphqls` pins. Whether a nested key field's other subfields
@@ -1295,60 +1296,6 @@ in `meta_stage_write_kind`. Owners write in stage order, so a supertype's rows s
 first reader, and an owner reads upstream only. Alf approved the plan as
 "plankekjøring og enkel rydding" (2026-12-07).
 
-* **The directive applications are a supertype with a subtype per source, claimed by C** `open`. First, being
-  the deepest and grown by R1207. Today `directive-applications` (12, `MacroExpansion.applications`)
-  unions `graphitron_directive_application_authored`, `_configured` and `_minted` into its stage
-  table, prunes the graph's rows and merges, and `graphitron_directive_application_arg` the same way
-  from `_arg_authored`, `_arg_configured` and `_arg_minted`. The authored set is
-  `graphql_directive_application` (graphql-source capture) at a coordinate `graphitron_element`
-  holds, the configured set `graphitron_configured_tag` (`macro-expansion`, 2). The `_minted` view
-  is five arms, each its own source: the node key over `graphitron_minted_key` (`minted-keys`, 11);
-  the tags and `@shareable` a minted type inherits over `graphitron_inherited_directive`
-  (`macro-expansion`); `@nodeType` over `graphitron_node` (`nodes`, 8) where the graph composes it
-  (`graphitron_ast_compose_directive_entry`, capture); the voucher field's `@inaccessible` over
-  `graphitron_voucher_field` (`voucher-fields`, 1); and the voucher transport, `@external` on an
-  accepting type's voucher field and `@requires` on each guarded field, over
-  `graphitron_voucher_field`, `graphitron_voucher_guard` (`vouchers`, 9) and `graphitron_field`.
-  `_arg_minted` is five arms over the same sources: the key's `fields` and `resolvable`, an
-  inherited tag's `name`, `@nodeType`'s `typeId` and `@requires`' `fields`. The target keeps the
-  key and `origin` on the supertype with a column naming the source, unique with the key for the
-  subtypes' foreign keys as on `graphitron_type`. The authored subtype holds `source_name`,
-  `source_line` and `source_column`, which every other row leaves null under the `CHECK` saying so;
-  each minted subtype has a foreign key to its source row `ON DELETE CASCADE`, so the source's sweep
-  takes its applications. Each owner writes its subtype, the supertype rows and their arguments,
-  the supertype split by the source column in `meta_stage_write_kind`: `macro-expansion` the
-  configured and inherited ones, `nodes` `@nodeType`, `minted-keys` the key, `vouchers` the
-  transport and the `@inaccessible`, whose field's element is written at `macro-expansion`, after
-  `voucher-fields`; the authored subtype by `macro-expansion` after its elements, or by
-  `directive-applications` keeping only that one, settled at take-up. Every reader runs at
-  `directive-applications` or later (`federation-imports`, 13, then `producer-claims`, 22, onward),
-  so every owner writes upstream of them. The readers joining an application by its written
-  position switch to the authored subtype: about fifty rule files from `producer-claims` to
-  `entity-key-alternatives` (48), the editor's `DiagnosticFacts` and the MCP's `DiagnosticFacets`
-  among the Java ones; readers asking `origin` (`EmittedRegistry`, the editor's `TypeInformation`,
-  `FieldInformation`, `InlayFacts`) stay on the supertype. Deleted: the six views, their
-  `meta_relation` rows and `RelationRegistrationGateTest` registrations, and the unions and merges
-  of `MacroExpansion.applications`, the five-arm unions among them. The transport arm's key-field spelling is "A field of an authored key is stated once, and every rule asking reads it"'s, and whichever lands second carries it; the minted ordinals stay counted as
-  today until "The emitted applications number their own".
-  Decided at take-up (Alf, 2026-12-08): the definitions are a supertype too, `graphitron_directive`
-  with an authored subtype referencing `graphql_directive` and a federation subtype referencing the
-  `@link` import, `@link` itself defined by a bundled link-specification document; the application
-  supertype references `graphitron_directive`. The authored subtype resolves only the first
-  application of a directive that does not repeat, reading `graphql_directive.repeatable`, so the
-  `ordinal = 0` filters (116 rule lines, 13 Java files) go; a repeat stays in the transcription for
-  graphql-java's refusal. An application of a directive defined nowhere gets no resolved row, its
-  defect at the written position. `CapturedGraphInvariantsTest`'s last check, that applications
-  resolve, is then structural and the class goes.
-  The take-up review (2026-12-08) found the imports chosen from the minted applications, so a
-  minted `@key` cannot reference a definition written after the imports: resolution moves to after
-  the data is there (Alf). Applications of the AUTHORED vocabulary, graphitron's own directives,
-  resolve first, at the front, so the early readers drop their `ordinal = 0` too; applications of
-  FEDERATION definitions resolve in a stage after `federation-vocabulary`, reading
-  `graphitron_directive.repeatable` (`@key` and `@tag` repeat) and the definition's local name (an
-  aliased import), and `federation-imports` reads the minted sources rather than the applications.
-  `@nodeType` gets a bundled definition, its `EmittedRegistry` literal going; `origin` is generated
-  from the source; the arguments hang off the application supertype; an undefined directive needs no
-  new code, `DirectiveUndeclaredError` being stored at its site.
 * **The fields are a supertype with a subtype per source** `open`. Today `macro-expansion` (2,
   `MacroExpansion.stageFields`, merged in `schema`) unions `graphitron_field_authored`, over
   `graphql_field` (graphql-source capture) less the carriers a mint rewrites, and
@@ -1365,7 +1312,7 @@ first reader, and an owner reads upstream only. Alf approved the plan as
   writes the voucher subtype from `graphitron_voucher_field`, or `voucher-fields` moves after it,
   settled at take-up. Nothing but `stageFields` reads the two views; the supertype's readers stay,
   except `graphitron_occurrence_ordering_rule.sql` and
-  `graphitron_occurrence_order_default_entry_defect_rule.sql` (`occurrence-orderings`, 41), which
+  `graphitron_occurrence_order_default_entry_defect_rule.sql` (`occurrence-orderings`, 42), which
   read `graphitron_field.default_value_sdl` and join the authored subtype. Deleted: the two views,
   their `meta_relation` rows and registrations, and the union in `stageFields`.
 * **The arguments are a supertype with a subtype per source** `open`. Today `macro-expansion` (2,
@@ -1402,6 +1349,19 @@ first reader, and an owner reads upstream only. Alf approved the plan as
   `graphitron_entry_defect_column`). Each ends as subtype nodes here, or as a reason stated in the
   view's comment that it is a read window over relations rightly apart. The `intent_` views are out
   of scope, that family dissolving.
+* **Graphitron's own vocabulary resolves right after its elements** `open`. The authored
+  applications resolve at `directive-applications` (9), after `nodes` because `@nodeType` needs
+  `graphitron_node`, so the readers before it (`anchor`, `macro-expansion`'s three, `code-references`,
+  `table-types`, `nodes`, and `TableTypes`, `Nodes` and `MacroExpansion` in Java) still read the
+  transcription with `ordinal = 0`. Resolving the rest at the front with `@nodeType` at or after
+  `nodes` needs a second kind column on the applications for the writers to split on.
+* **An aliased federation import generates** `open`. The store resolves
+  `{name: "@key", as: "@fkey"}`, pinned by `facts/undecided/federation-key-aliased.graphqls`, but the
+  walk's `KeyNodeSynthesiser` still names `@key`; it goes with that flip, and the document leaves
+  `undecided/` then.
+* **An undeclared directive's refusal sits at its application** `open`. `DirectiveUndeclaredError`
+  points at the enclosing declaration, line 1 column 1 in `defects/federation-key-unlinked`, where
+  the application is at 2:38; the refusal belongs at the application.
 
 ### Validate is a query over the store, and runs against the model alone `open`
 
