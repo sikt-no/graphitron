@@ -576,9 +576,10 @@ consider an sql query a private thing and each emitter should have its own").
   many rows per key (Alf, 2026-12-03). A root's DataLoader, where one is used, is not a load. The
   spike (`spike/load-shape`, `ab8a8b6213`) and the architect's review (2026-12-04) shaped the nodes
   below; the rulings:
-  * The batch is the _load_; _lift_ means only the re-read after a service or a write. Source and
-    target lift become the load's origin (Alf, 2026-12-03), and `code-generation-triggers.adoc`
-    changes to say so (Alf, 2026-12-04).
+  * The _load_ is the batching: the DataLoader collects a child's keys, and the lift runs once over
+    them. A _lift_ is the keyed continuation behind every cut, one graphitron decides or the result a
+    service or a write hands back, and means the same wherever it appears. Its origin is whose key the
+    batch holds, and `code-generation-triggers.adoc` § Producer says so.
   * A per-parent page is cut by `LATERAL`, ordered outside by a `row_number()` ordinal the order
     method's own sort fields compute inside, so the method stays the one place keys are spelled
     (Alf, 2026-12-04). An unpaged list is a plain join. The count is its own query.
@@ -588,10 +589,11 @@ consider an sql query a private thing and each emitter should have its own").
     SelectField (Alf, 2026-12-04).
   * `LOOKUP` stays a producer kind, keeping its semantics, and is rendered through the same keyed
     derived table (Alf, 2026-12-04).
-  * Not stored as a new kind or relation: the load and the lift are the source's existing basis,
-    `SELECTED` or `HANDED`, on `graphitron_occurrence_producer_lift`, which gains what it lacks.
-  * Origin is whose key the batch holds, and the load and the lift each have their own. A service
-    load has source origin: its batch holds the parent's keys, even where the service's source and
+  * Not stored as a new kind or relation: a lift under a row graphitron selected and a lift after a
+    call are the source's existing basis, `SELECTED` or `HANDED`, on
+    `graphitron_occurrence_producer_lift`, which gains what it lacks.
+  * Origin is whose key the batch holds, and a call and the lift after it each have their own. A
+    service call has source origin: its batch holds the parent's keys, even where the service's source and
     target are one table. A service returning the target's records, directly or in a slot named for
     the field, gives a target-origin lift; one returning another table's records gives a
     source-origin lift.
@@ -693,6 +695,19 @@ consider an sql query a private thing and each emitter should have its own").
     move onto `graphitron_occurrence_producer` and its subtypes, and the roster shrinks with each.
     `ServiceEmission`'s read of `graphitron_fetcher` wants every fetched field, readers included,
     which no occurrence relation states yet; that is decided here.
+  * **L15. A cut graphitron decides writes a sentinel in the field's slot, and one fetcher returns
+    the value or loads** `open`. Where graphitron cuts, a split, a child connection, a voucher guard
+    or a tenant fan-out, the projection writes into the field's own slot a sentinel carrying the
+    key the lift needs, in place of the value, and the field's fetcher returns the value or loads
+    on the sentinel's key. The key travels in the slot, so the parent projects no key columns for
+    its child (`ProjectionQuery.liftColumns` and the split key derivations go); the store states
+    per edge only whether it can be cut and the key, a field read off a handed record takes its
+    key from the record's primary key, since graphitron wrote nothing into that result, and a call
+    under a projection loads on the sentinel the same way.
+  * **L16. The projection's depth guard cuts instead of refusing** `blocked`, on L15. Past a
+    configurable depth, counted from each producer's start, the recursive projection writes the
+    sentinel where `TableAliases.MAX_DEPTH` refuses today, so a statement's size is bounded and the
+    query's depth is not; only an edge on a recursion can be cut this way, which the store derives.
   * Not tested by the spike, each owed by the node it lands in: tenant fan-out and handed-down
     connection keys, a `@condition` or a `@routine` as the first hop, composite, converter-bound and
     enum keys, nested loads, `BatchSizeLimit` splitting, cursors from the `LATERAL`'s columns, a
@@ -1013,8 +1028,11 @@ day it is given.
 
 Recorded as each node lands.
 
-* _target lift_, _source lift_: the load's origin, `TARGET` or `SOURCE`.
+* _target lift_, _source lift_: the lift's origin, `TARGET` or `SOURCE`.
 * _lookup_ for a re-read of a handed record or a payload's keys: a lift.
+* _load_ for restarting a child's query from its parents' keys: that is a lift; the load is the
+  batching before it.
+* _lift_ for only the re-read after a service or a write: a lift follows every cut.
 
 ## Reviewer findings
 
