@@ -59,7 +59,7 @@ public final class CatalogCorpus {
      * of them naming one table would mean one schema generated twice. Grouping by what the id is spelled
      * from also means the group key cannot disagree with the entry it ends up on.
      */
-    private static List<CorpusTable> read(StoreHandle store) {
+    static List<CorpusTable> read(StoreHandle store) {
         var columnRows = store.dsl()
             .select(SQL_COLUMN.TABLE_SCHEMA, SQL_COLUMN.TABLE_NAME, SQL_COLUMN.COLUMN_NAME,
                 SQL_COLUMN.DESCRIPTION)
