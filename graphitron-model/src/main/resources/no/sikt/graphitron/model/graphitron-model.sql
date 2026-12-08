@@ -15368,6 +15368,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('call-context-keys', 'code-references'),
   ('code-references', 'macro-expansion'),
   ('directive-applications', 'code-references'),
+  ('directive-applications', 'macro-expansion'),
   ('directive-applications', 'vouchers'),
   ('entity-key-alternatives', 'directive-applications'),
   ('entity-key-alternatives', 'federation-vocabulary'),

@@ -38,21 +38,22 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
 UNION ALL
 -- A type marker that guards nothing, at the marker: every field of the accepting type is a field of a
 -- key the representation carries, so no field takes the minted @requires, and the voucher field minted
--- @external beside them would be unused. Read off the transport rows written above, not the key fields.
+-- @external beside them would be unused. Read off the transport rows written above, not the key fields;
+-- the guard on the type itself, not on a field, is the one beside @accept.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
        'VOUCHER_GUARD_ONLY_KEY_FIELDS' AS code, g.coordinate AS detail, 'directive-applications' AS stage
   FROM graphitron_voucher_guard g
-  JOIN graphitron_type t ON t.graph_name = g.graph_name AND t.type_name = g.coordinate
   JOIN graphitron_directive_application da
     ON da.graph_name = g.graph_name AND da.coordinate = g.coordinate
    AND da.directive_name = 'requiresVoucher' AND da.origin = 'AUTHORED'
  WHERE g.graph_name = ?1
    AND EXISTS (SELECT 1 FROM graphitron_directive_application a
                 WHERE a.graph_name = g.graph_name AND a.coordinate = g.coordinate AND a.directive_name = 'accept')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application r
-                     JOIN graphitron_field f ON f.graph_name = r.graph_name AND f.coordinate = r.coordinate
-                    WHERE r.graph_name = g.graph_name AND f.type_name = g.coordinate
-                      AND r.directive_name = 'requires' AND r.origin = 'MINTED')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_field f
+                    WHERE f.graph_name = g.graph_name AND f.type_name = g.coordinate
+                      AND EXISTS (SELECT 1 FROM graphitron_directive_application r
+                                   WHERE r.graph_name = f.graph_name AND r.coordinate = f.coordinate
+                                     AND r.directive_name = 'requires' AND r.origin = 'MINTED'))
 UNION ALL
 -- A @requires written on a field the voucher guards, at the @requires as written: graphitron mints the
 -- field's @requires naming the voucher field, and a field takes one.
