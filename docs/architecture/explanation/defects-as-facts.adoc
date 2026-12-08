@@ -15,8 +15,11 @@ module the build read stale sits at the classpath entry that was read, and the r
 configuration stops naming the entry. A defect in a graph's configuration, a tenant column pattern
 that matches nothing or a disabled lint rule id that names no rule, sits at the configuration
 parameter that states it, named under its graph: every run has that place, where a build file is
-one only a Maven run reads from, and the row goes when the parameter stops stating the value.
-Everything that reports defects reads one relation,
+one only a Maven run reads from. Such a defect may be an absence, a build declaring no
+`<sessionState>`, and then it sits at the parameter that states nothing. Either way the row goes
+when its stage, judging the configuration again, no longer raises it: the parameter stops stating
+the value, or starts stating what was missing.
+Everything that reports defects at a written position reads one relation,
 `graphitron_entry_defect_site`, which adds the coordinate, type and field the position is about:
 
 * the editor, through the `diagnostic` view;
@@ -28,7 +31,10 @@ One relation and one verdict means the three cannot drift apart. A module defect
 an editor to underline, so the `diagnostic` view carries it on an arm of its own, with its code, and
 the editor says it as a message and the MCP server lists it in its status, each worded as the code's
 statement with the defect's detail after it; an error the build or the editor reports in a graph
-that read a module stale ends by counting the modules read stale.
+that read a module stale ends by counting the modules read stale. A configuration defect has no
+position either, and is carried the same way: an arm of the `diagnostic` view naming the parameter,
+a list in the MCP server's status, and a row of `EntryDefectVerdict` beside the entry defects, so an
+error one stops the build as an entry defect does, attached to the parameter.
 
 The store's verdict is authoritative. `validate` and `generate` read it first, before the schema is
 classified, and stop on it: a graph with an error-severity defect is not classified and nothing is
@@ -38,7 +44,10 @@ MCP server, is logged by the build in the form its warnings take, and does not s
 of the build's warnings, so the editor shows it once, through its own entry in the diagnostic view.
 The author's `<lint>` configuration silences a warning, never an error, by its code among the
 disabled rules or its type among the excluded globs: the defect is still stored, and its site says
-it is suppressed, which the build and the diagnostic view both read (Alf, 2026-11-19).
+it is suppressed, which the build and the diagnostic view both read (Alf, 2026-11-19). Which codes
+the disabled rules silence is decided once, in `graphitron_suppressed_defect_code`, which every reader
+of an entry or a configuration defect joins; a disabled id naming an error's code, or nothing, is a
+configuration defect of its own.
 
 A shape the store cannot state completely is a defect, even where a build used to generate something
 for it: a defect is better than a data loss (Alf, 2026-11-16). An input field of an input object built
@@ -175,6 +184,7 @@ at the entry's position. The string's defect is the one finding; the entries are
 source that cannot fill a payload key.
 
 A stage raises its defects from the `*_entry_defect_rule` files in its folder, `<gatherer>/<stage>/`,
+or a subtype's own suffix, `*_module_defect_rule` and `*_configuration_defect_rule`,
 so moving a defect rule between stages moves its file and the gates follow it, reading the folders
 rather than a register. No stage's rule is a view, which `StageRuleGateTest` holds.
 `DefectStageGateTest` holds the rest together: every stage raising defects has rule files whose rows

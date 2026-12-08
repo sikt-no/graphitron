@@ -231,10 +231,10 @@ its own transaction on the connection, as long as it leaves it in autocommit
 before the lease is returned: jOOQ's default provider switches autocommit off
 for a `transactionResult(...)` and restores it when the transaction ends.
 
-If you configure no `<sessionState>`, the build declares no per-request identity and warns at
-build time (`no-session-state`): an unsecured direct-to-database API is a
-data-exposure risk. Silence that rule only if the API is intentionally
-unsecured or uses the escape hatch exclusively.
+If you configure no `<sessionState>`, the build declares no per-request identity and the store
+holds a warning at that parameter (`SESSION_STATE_MISSING`): an unsecured direct-to-database API is
+a data-exposure risk. Silence that code only if the API is intentionally unsecured or uses the
+escape hatch exclusively.
 
 [#owned-path-transactions]
 === Transactions on the owned-connection path

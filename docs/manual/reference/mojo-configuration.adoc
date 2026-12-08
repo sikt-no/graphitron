@@ -115,12 +115,12 @@ The following parameters apply to every goal:
 | `lint`
 | `LintBinding`
 | (none)
-| Lint suppression. A `<lint>` block naming rule ids to silence everywhere (`<disabledRules>`) and type-name globs to skip in the SDL lint engine (`<excludedTypes>`). Applied build-side, so the build log, the `graphitron:dev` editor squiggles, and the MCP `diagnostics` tool suppress identically. A disabled rule id that resolves to no rule or warning code fails the build with the list of valid ids. Omit the block to lint every author-owned type with every rule. See xref:#silencing-lint-warnings[Silencing lint warnings].
+| Lint suppression. A `<lint>` block naming rule ids to silence everywhere (`<disabledRules>`) and type-name globs to skip in the SDL lint engine (`<excludedTypes>`). Applied build-side, so the build log, the `graphitron:dev` editor squiggles, and the MCP `diagnostics` tool suppress identically. A disabled rule id that resolves to no rule or warning code, or that names an error's code, is an error at `<lint><disabledRules>`: the build stops, and the editor and the MCP `status` tool report it there, an unknown id's message listing the valid ids. Omit the block to lint every author-owned type with every rule. See xref:#silencing-lint-warnings[Silencing lint warnings].
 
 | `sessionState`
 | `SessionStateBinding`
 | (none)
-| Session identity. A `<sessionState>` block, optionally carrying `<handle>`: the binary name of the Java type your leases carry as their handle (omit it when they carry none). The block declares that your `ConnectionSource` sets the caller's identity on each connection it leases; without it the build warns that no identity is declared. The retired `<mount>` and `<unmount>` elements fail the build with a migration message. See xref:#session-identity[Session identity].
+| Session identity. A `<sessionState>` block, optionally carrying `<handle>`: the binary name of the Java type your leases carry as their handle (omit it when they carry none). The block declares that your `ConnectionSource` sets the caller's identity on each connection it leases; without it the build warns at `<sessionState>` that no identity is declared (xref:defects.adoc#session-state-missing[`SESSION_STATE_MISSING`]). The retired `<mount>` and `<unmount>` elements fail the build with a migration message. See xref:#session-identity[Session identity].
 
 | `outbox`
 | `OutboxBinding`
@@ -130,7 +130,7 @@ The following parameters apply to every goal:
 | `tenantColumn`
 | `String` (database column name)
 | (none)
-| Name of the database column that carries the tenant id in a database-per-tenant deployment, matched against catalog columns the way column lookups already match (Java name first, then SQL name, both case-insensitive). Configuring it classifies every catalog table as tenant-scoped (carries the column) or global (does not); the tenant Java type is read off the jOOQ catalog's column type, and all carrying tables must agree on that type or the build fails. A configured column no table carries also fails the build, because silently classifying every table as global would route tenant data through the default connection. A value that does not compile as a Java regular expression fails the build. Omit for single-tenant builds; none of the tenant machinery exists then.
+| Name of the database column that carries the tenant id in a database-per-tenant deployment, matched against catalog columns the way column lookups already match (Java name first, then SQL name, both case-insensitive). Configuring it classifies every catalog table as tenant-scoped (carries the column) or global (does not); the tenant Java type is read off the jOOQ catalog's column type, and all carrying tables must agree on that type, or it is an error at `<tenantColumn>`. A configured column no table carries is an error there too, because silently classifying every table as global would route tenant data through the default connection, and so is a table on which the value matches two columns, which would otherwise be served as global. Each stops the build, and the editor and the MCP `status` tool report it at the parameter (xref:defects.adoc#tenant-column-unmatched[`TENANT_COLUMN_UNMATCHED`], xref:defects.adoc#tenant-column-ambiguous[`TENANT_COLUMN_AMBIGUOUS`], xref:defects.adoc#tenant-column-type-disagreement[`TENANT_COLUMN_TYPE_DISAGREEMENT`]). A value that does not compile as a Java regular expression fails the build. Omit for single-tenant builds; none of the tenant machinery exists then.
 
 | `maxAllowedPageSize`
 | `Integer`
@@ -283,7 +283,7 @@ Graphitron's schema linter reports style and convention warnings (naming, missin
 </configuration>
 ----
 
-Rule ids are the names shown in each warning and in the `graphitron:diagnostics` MCP tool: a lint rule's kebab-case name, or a warning code such as `NODE_METADATA_UNREADABLE`, which `disabledRules` and `excludedTypes` silence alike (Alf, 2026-11-19). A misspelled rule id fails the build with the list of valid ids, lint rules and warning codes both. An error code cannot be disabled: an error stops the build whatever the configuration says.
+Rule ids are the names shown in each warning and in the `graphitron:diagnostics` MCP tool: a lint rule's kebab-case name, or a warning code such as `NODE_METADATA_UNREADABLE`, which `disabledRules` and `excludedTypes` silence alike (Alf, 2026-11-19). A misspelled rule id stops the build with the list of valid ids, lint rules and warning codes both (xref:defects.adoc#disabled-rule-unknown[`DISABLED_RULE_UNKNOWN`]). An error code cannot be disabled: an error stops the build whatever the configuration says, and naming one is an error of its own (xref:defects.adoc#disabled-rule-names-error[`DISABLED_RULE_NAMES_ERROR`]). Both are reported at `<lint><disabledRules>`.
 
 `disabledRules` silences a rule everywhere it would fire: the build log, your editor's squiggles, and the MCP diagnostics tool. `excludedTypes` skips the matching types for every rule that has a type name to match against (glob syntax: `*` matches any run of characters, `?` one character), which is the schema linter's own checks and the rules derived from your database's keys, such as xref:directives/reference.adoc#duplicate-rows-through-a-junction[`reference-path-fans-out`]. A handful of advisories come from graphitron's schema classifier rather than the linter (for example `redundant-record-directive`, or `dml-write-length-unrouted`, which names a payload-returning `@mutation` that writes length-bounded columns while no `@error` type on its payload declares `{handler: VALIDATION}`, so the xref:../how-to/error-channel.adoc#column-length-check[column-length check] is off); these are not tied to a single type name, so they are silenced by rule id in `disabledRules`, not by `excludedTypes`.
 
@@ -316,7 +316,7 @@ When you run the owned-connection engine (`runtime.newGraphQL(schema)`), graphit
 </sessionState>
 ----
 
-`<handle>` is the type of the handle your leases carry, named by its binary name (`Outer$Inner` for a nested class). Omit it when they carry none. The class is read from your compiled classes and your jOOQ package; it must exist when graphitron runs, and a name that resolves to nothing fails the build naming it. Without the block the build warns that no identity is declared (rule `no-session-state`).
+`<handle>` is the type of the handle your leases carry, named by its binary name (`Outer$Inner` for a nested class). Omit it when they carry none. The class is read from your compiled classes and your jOOQ package; it must exist when graphitron runs, and a name that resolves to nothing fails the build naming it. Without the block the build warns that no identity is declared (xref:defects.adoc#session-state-missing[`SESSION_STATE_MISSING`]), which `<lint><disabledRules>` silences by that code.
 
 === Supplying it per request
 
