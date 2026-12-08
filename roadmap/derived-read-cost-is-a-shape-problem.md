@@ -934,7 +934,13 @@ static method needs no holder.
   hard-coded LOOKUP/ROUTINE pair, and `DiagnosticFacts` counts producer claims for its CONFLICT arm.
   Neither sees a `@routine` a field's path steps through, which is no claim, so a split child
   `@routine` beside a `@service` or a `@lookupKey` is no longer silenced. Both read
-  `graphitron_entry_defect` for `CLAIMS_CONFLICT` and `ROUTINE_LOOKUP_DEFERRED` instead.
+  `graphitron_entry_defect` for `CLAIMS_CONFLICT` and `ROUTINE_LOOKUP_DEFERRED` instead. The two
+  disagree with the store today: `undecided/field-column-table.graphqls` claims no
+  `graphitron_occurrence_column` row for `Film.contestedTitle`, two producers that exclude each other
+  and no path, yet a `@field(name: "title")` hover there renders `film.title`. The scalar reading of
+  `FieldColumnTable.of` reads `graphitron_occurrence_column`, a missing row answering nothing, and its
+  own conflict check goes; the contested case moves to a `defects/` document once the store states
+  the conflict as a defect, since `undecided/` takes valid schemas only.
 * **The editor completes `argMapping` at a `@routine`** `open`, off the critical path. The language
   server completes an `argMapping` on `@service`, `@condition` and `@externalField` and has nothing
   at `@routine`, root or child: only `ExternalCodeReference.argMapping` is wired, its left side reads
