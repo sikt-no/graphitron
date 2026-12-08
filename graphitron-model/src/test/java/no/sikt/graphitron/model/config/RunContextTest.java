@@ -1,5 +1,6 @@
 package no.sikt.graphitron.model.config;
 
+import no.sikt.graphitron.model.run.OutputCoordinates;
 import no.sikt.graphitron.model.schema.input.SchemaInput;
 import org.junit.jupiter.api.Test;
 
@@ -54,6 +55,26 @@ class RunContextTest {
         assertThatThrownBy(() -> ctx(List.of()).withMaxAllowedPageSize(OptionalInt.of(-5)))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("(was: -5)");
+    }
+
+    /**
+     * Where a run writes is derived from the packages it carries: a generating run declares its
+     * coordinates, and a validate-only run, which carries the inert package in place of one,
+     * declares none rather than the sentinel.
+     */
+    @Test
+    void aGeneratingRunDeclaresItsCoordinatesAndAValidateOnlyRunNone() {
+        Path out = Path.of("out");
+        assertThat(new RunContext(List.of(), out, "g", out, "gen.code", "gen.jooq")
+                .declaredOutputCoordinates())
+            .contains(new OutputCoordinates("gen.code", "gen.jooq", out,
+                out.resolve("generated-resources-graphitron")));
+        assertThat(new RunContext(List.of(), out, "g", out, RunContext.NO_OUTPUT_PACKAGE, "gen.jooq")
+                .declaredOutputCoordinates())
+            .as("the inert output package").isEmpty();
+        assertThat(new RunContext(List.of(), out, "g", out, "gen.code", RunContext.NO_OUTPUT_PACKAGE)
+                .declaredOutputCoordinates())
+            .as("the inert jOOQ package").isEmpty();
     }
 
     private static RunContext ctx(List<SchemaInput> schemaInputs) {

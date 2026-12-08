@@ -1,6 +1,10 @@
 package no.sikt.graphitron.model.capture;
 
 import no.sikt.graphitron.model.boot.GraphitronModelStore;
+import no.sikt.graphitron.model.config.RunContext;
+import no.sikt.graphitron.model.schema.input.SchemaInput;
+import no.sikt.graphitron.model.schema.input.SchemaRecipe;
+import no.sikt.graphitron.model.schema.input.SchemaSource;
 import no.sikt.graphitron.model.boot.ReadBudget;
 import no.sikt.graphitron.model.boot.StoreReaper;
 import no.sikt.graphitron.model.boot.StoreUnavailableException;
@@ -24,6 +28,7 @@ import java.sql.SQLTimeoutException;
 import java.sql.SQLTransactionRollbackException;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 import static no.sikt.graphitron.model.Tables.GRAPHQL_TYPE;
@@ -517,12 +522,18 @@ class PersistentStoreTest {
 
     /**
      * The store a run got, captured into and still open, for the cases whose subject is which
-     * store that was.
+     * store that was. Opened the way a validate-only build opens it, from its context, so the
+     * home it names or leaves out is the context's store directory.
      */
     private static GraphitronModelStore forRun(Path directory, Path scratch) {
         CapturedStore.registryOf(scratch, SDL);
-        return GraphitronStore.captured(directory, graph(scratch),
-            CapturedStore.corpusOf(scratch), List.of(), null).store();
+        var inputs = List.of(new SchemaInput(SchemaSource.file(CapturedStore.fixtureFile(scratch)),
+            Optional.empty(), Optional.empty()));
+        var ctx = new RunContext(inputs, scratch, GRAPH_NAME, scratch, scratch,
+            RunContext.NO_OUTPUT_PACKAGE, RunContext.NO_OUTPUT_PACKAGE, List.of(),
+            Thread.currentThread().getContextClassLoader(), null, null, null, null, null,
+            directory, SchemaRecipe.literalOver(inputs, List.of("graphqls")), null, null);
+        return GraphitronStore.captured(ctx).store();
     }
 
     /**
