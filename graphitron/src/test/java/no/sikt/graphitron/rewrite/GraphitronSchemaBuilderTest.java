@@ -4072,7 +4072,7 @@ class GraphitronSchemaBuilderTest {
      * walk, so its {@code resolvedColumn} is read through the one row it feeds.
      */
     private static List<ColumnBindingLedger.ColumnBoundSlot> filmsColumnBindings(String sdl) {
-        var bundle = TestSchemaHelper.buildBundle(sdl);
+        var bundle = TestSchemaHelper.walkBundle(sdl);
         var film = ((TableType) bundle.model().type("Film")).table();
         return bundle.columnBindings().slotsAt(
             graphql.schema.FieldCoordinates.coordinates("Query", "films"), film);

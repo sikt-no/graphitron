@@ -87,7 +87,7 @@ class EmitPlanTest {
     void connectionRuntime_commitsTheSameUnitsWhenIdentityIsSupplied_andNoSessionUnit() {
         // Session identity is the request's connection source's to set: a graph supplying it plans
         // the same contract units, and no session state, hook or mount rejection of its own.
-        GraphitronSchemaBuilder.Bundle bundle = TestSchemaHelper.buildBundle(PLAIN_SDL);
+        GraphitronSchemaBuilder.Bundle bundle = TestSchemaHelper.walkBundle(PLAIN_SDL);
         var plan = EmitPlan.produceWithoutStore(bundle.model(), bundle.federationLink(), bundle.usesOneOf(),
             DEFAULT_OUTPUT_PACKAGE, SessionIdentityFixtures.handleLess());
         assertThat(unitNames(plan, GlobalUnitKind.CONNECTION_RUNTIME))
@@ -98,7 +98,7 @@ class EmitPlanTest {
 
     @Test
     void oneOfRow_requiresBothFederationAndOneOfUse() {
-        var model = TestSchemaHelper.buildBundle(PLAIN_SDL).model();
+        var model = TestSchemaHelper.walkBundle(PLAIN_SDL).model();
 
         var both = EmitPlan.produceWithoutStore(model, true, true, DEFAULT_OUTPUT_PACKAGE);
         assertThat(kinds(both)).contains(GlobalUnitKind.ONE_OF_DIRECTIVE_SDL);
@@ -114,14 +114,14 @@ class EmitPlanTest {
 
     @Test
     void devExecutorRow_isPresentUnderFederation() {
-        var model = TestSchemaHelper.buildBundle(PLAIN_SDL).model();
+        var model = TestSchemaHelper.walkBundle(PLAIN_SDL).model();
         var federated = EmitPlan.produceWithoutStore(model, true, false, DEFAULT_OUTPUT_PACKAGE);
         assertThat(kinds(federated)).contains(GlobalUnitKind.DEV_EXECUTOR);
     }
 
     @Test
     void queryNodeFetcherRow_appearsExactlyWhenANodeTypeIsClassified() {
-        var withNode = TestSchemaHelper.buildBundle("""
+        var withNode = TestSchemaHelper.walkBundle("""
             type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
                 id: ID!
             }
@@ -176,15 +176,15 @@ class EmitPlanTest {
 
     @Test
     void bundleLandsTheOneOfFactOnce() {
-        assertThat(TestSchemaHelper.buildBundle(PLAIN_SDL).usesOneOf()).isFalse();
-        assertThat(TestSchemaHelper.buildBundle("""
+        assertThat(TestSchemaHelper.walkBundle(PLAIN_SDL).usesOneOf()).isFalse();
+        assertThat(TestSchemaHelper.walkBundle("""
             type Query { x(filter: Filter): String }
             input Filter @oneOf { byId: ID byName: String }
             """).usesOneOf()).isTrue();
     }
 
     private static EmitPlan producePlain() {
-        GraphitronSchemaBuilder.Bundle bundle = TestSchemaHelper.buildBundle(PLAIN_SDL);
+        GraphitronSchemaBuilder.Bundle bundle = TestSchemaHelper.walkBundle(PLAIN_SDL);
         return EmitPlan.produceWithoutStore(bundle.model(), bundle.federationLink(), bundle.usesOneOf(),
             DEFAULT_OUTPUT_PACKAGE);
     }

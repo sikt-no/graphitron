@@ -131,7 +131,7 @@ class RoutineWriteAdmissionTest {
                 entry("Mutation.nonNull", RoutineWriteQuery.Unrendered.NON_NULL_SINGLE_RE_READ));
             return null;
         });
-        Map<FieldCoordinates, GraphitronField> classified = TestSchemaHelper.buildBundle(sdl).model().fields();
+        Map<FieldCoordinates, GraphitronField> classified = TestSchemaHelper.walkBundle(sdl).model().fields();
         for (String field : List.of("lifted", "twice", "withId", "nonNull")) {
             assertThat(classified.get(FieldCoordinates.coordinates("Mutation", field)))
                 .as("the walk refuses Mutation." + field + ", so no generated schema states it")

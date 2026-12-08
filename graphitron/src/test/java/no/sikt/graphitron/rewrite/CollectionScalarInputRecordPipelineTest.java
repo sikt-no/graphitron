@@ -109,7 +109,7 @@ class CollectionScalarInputRecordPipelineTest {
      * {@code component -> value}, and returns what the {@code component} accessor reads back.
      */
     private static Object readBack(String sdl, String typeName, String component, Object value) throws Exception {
-        var bundle = TestSchemaHelper.buildBundle(sdl);
+        var bundle = TestSchemaHelper.walkBundle(sdl);
         var units = new java.util.LinkedHashMap<String, TypeSpec>();
         for (TypeSpec spec : InputRecordRenderTestSupport.renderInputRecords(sdl, bundle.model(), DEFAULT_OUTPUT_PACKAGE)) {
             units.put(DEFAULT_OUTPUT_PACKAGE + ".inputs." + spec.name(), spec);
@@ -124,7 +124,7 @@ class CollectionScalarInputRecordPipelineTest {
     }
 
     private static TypeSpec onlySpec(String sdl, String typeName) {
-        var bundle = TestSchemaHelper.buildBundle(sdl);
+        var bundle = TestSchemaHelper.walkBundle(sdl);
         List<TypeSpec> specs = InputRecordRenderTestSupport.renderInputRecords(sdl, bundle.model(), DEFAULT_OUTPUT_PACKAGE);
         return specs.stream()
             .filter(t -> t.name().equals(typeName))

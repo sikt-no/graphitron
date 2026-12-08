@@ -649,7 +649,7 @@ class FetcherPipelineTest {
             input UnreachedInput { id: Int! }
             type Query { dummy(in: ReachedInput): String }
             """;
-        var bundle = TestSchemaHelper.buildBundle(sdl);
+        var bundle = TestSchemaHelper.walkBundle(sdl);
         var classes = no.sikt.graphitron.rewrite.InputRecordRenderTestSupport
             .renderInputRecords(sdl, bundle.model(), DEFAULT_OUTPUT_PACKAGE)
             .stream().map(TypeSpec::name).toList();
@@ -663,7 +663,7 @@ class FetcherPipelineTest {
      * emitted set.
      */
     private TypeSpec inputRecordSpec(String typeName, String sdl) {
-        var bundle = TestSchemaHelper.buildBundle(sdl);
+        var bundle = TestSchemaHelper.walkBundle(sdl);
         var specs = no.sikt.graphitron.rewrite.InputRecordRenderTestSupport
             .renderInputRecords(sdl, bundle.model(), DEFAULT_OUTPUT_PACKAGE);
         return specs.stream()

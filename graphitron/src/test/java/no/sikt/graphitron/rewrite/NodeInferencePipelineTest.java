@@ -58,7 +58,7 @@ class NodeInferencePipelineTest {
     }
 
     private static GraphitronSchemaBuilder.Bundle bundle(String sdl) {
-        return TestSchemaHelper.buildBundle(sdl, FIXTURE_CTX);
+        return TestSchemaHelper.walkBundle(sdl, FIXTURE_CTX);
     }
 
     /** {@link #bundle} as the walk builds it, for the cases reading its reachability and nodehood. */

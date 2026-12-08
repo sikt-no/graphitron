@@ -251,7 +251,7 @@ public final class TestSchemaHelper {
     public static no.sikt.graphitron.rewrite.compile.PlanCompileGraph.Projection storeBackedCompileGraph(
             java.nio.file.Path directory, String schemaText) {
         var ctx = TestConfiguration.testContext();
-        var bundle = buildBundle(schemaText, ctx);
+        var bundle = walkBundle(schemaText, ctx);
         return FactGraphs.inline().read(STEM, schemaText,
             no.sikt.graphitron.model.test.CatalogInput.of(ctx), testClasspath(),
             no.sikt.graphitron.model.run.SubjectConfig.none(),
@@ -270,7 +270,7 @@ public final class TestSchemaHelper {
 
     private static StoreBacked storeBacked(java.nio.file.Path directory, String schemaText, RunContext ctx,
             no.sikt.graphitron.model.derive.ResolvedKeyProjections.Projections projections) {
-        var bundle = buildBundle(schemaText, ctx);
+        var bundle = walkBundle(schemaText, ctx);
         // The run's outbox block, and the session handle its payload may read a member of, are the
         // configuration this capture carries over; everything else a context holds stays as the plan
         // tests have always seen it.

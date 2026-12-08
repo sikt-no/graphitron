@@ -81,7 +81,7 @@ class ConnectionSynthesisPopulationPipelineTest {
 
     @Test
     void relationKeySetEqualsTheModelDerivedCarrierPredicate() {
-        var bundle = TestSchemaHelper.buildBundle(FIXTURE);
+        var bundle = TestSchemaHelper.walkBundle(FIXTURE);
         var relation = bundle.model().connectionSynthesis();
 
         assertThat(relation.rows().keySet())

@@ -702,7 +702,7 @@ class GraphitronSchemaClassGeneratorTest {
      * carries in production.
      */
     private static String errorFetcherSource(String sdl, String typeName) {
-        var bundle = TestSchemaHelper.buildBundle(sdl);
+        var bundle = TestSchemaHelper.walkBundle(sdl);
         var errorType = bundle.model().types().values().stream()
             .filter(t -> t instanceof no.sikt.graphitron.rewrite.model.GraphitronType.ErrorType)
             .map(t -> (no.sikt.graphitron.rewrite.model.GraphitronType.ErrorType) t)

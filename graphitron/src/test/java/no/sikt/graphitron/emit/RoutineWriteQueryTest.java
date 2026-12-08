@@ -48,7 +48,7 @@ class RoutineWriteQueryTest {
 
     @BeforeAll
     static void readRows() {
-        model = TestSchemaHelper.buildBundle(SDL).model();
+        model = TestSchemaHelper.walkBundle(SDL).model();
         plan = TestSchemaHelper.storeBackedPlan(tmp, SDL);
     }
 

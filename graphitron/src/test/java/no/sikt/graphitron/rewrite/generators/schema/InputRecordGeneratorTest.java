@@ -60,7 +60,7 @@ class InputRecordGeneratorTest {
     }
 
     private TypeSpec onlySpec(String sdl, String typeName) {
-        var bundle = TestSchemaHelper.buildBundle(sdl);
+        var bundle = TestSchemaHelper.walkBundle(sdl);
         List<TypeSpec> specs = no.sikt.graphitron.rewrite.InputRecordRenderTestSupport
             .renderInputRecords(sdl, bundle.model(), DEFAULT_OUTPUT_PACKAGE);
         return specs.stream()

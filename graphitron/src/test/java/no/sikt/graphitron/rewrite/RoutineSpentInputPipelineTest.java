@@ -62,7 +62,7 @@ class RoutineSpentInputPipelineTest {
      */
     @Test
     void spentLeavesLeaveTheirSiblingsToFilterTheResult() {
-        var bundle = TestSchemaHelper.buildBundle(PRELUDE + """
+        var bundle = TestSchemaHelper.walkBundle(PRELUDE + """
             input ActorFilmFilter {
               actorId:   ID! @nodeId(typeName: "Actor")
               minLength: Int
@@ -89,7 +89,7 @@ class RoutineSpentInputPipelineTest {
     /** A surviving leaf whose name differs from its column binds through {@code @field(name:)}. */
     @Test
     void aSurvivingLeafBindsThroughFieldName() {
-        var bundle = TestSchemaHelper.buildBundle(PRELUDE + """
+        var bundle = TestSchemaHelper.walkBundle(PRELUDE + """
             input ActorFilmFilter {
               actorId:   ID! @nodeId(typeName: "Actor")
               minLength: Int
@@ -114,7 +114,7 @@ class RoutineSpentInputPipelineTest {
      */
     @Test
     void aSpentLeafNestedBelowTheArgumentIsWithheldToo() {
-        var bundle = TestSchemaHelper.buildBundle(PRELUDE + """
+        var bundle = TestSchemaHelper.walkBundle(PRELUDE + """
             input Bounds { minLength: Int }
             input ActorFilmFilter {
               actorId: ID! @nodeId(typeName: "Actor")
@@ -143,7 +143,7 @@ class RoutineSpentInputPipelineTest {
      */
     @Test
     void aSpentLeafCarryingNodeIdIsNotAConflict() {
-        var bundle = TestSchemaHelper.buildBundle(PRELUDE + """
+        var bundle = TestSchemaHelper.walkBundle(PRELUDE + """
             input ActorFilmFilter {
               actorId:   ID! @nodeId(typeName: "Actor")
               minLength: Int
@@ -171,7 +171,7 @@ class RoutineSpentInputPipelineTest {
      */
     @Test
     void anUnspentNodeIdLeafThatKeysNothingRejectsTheArgument() {
-        var bundle = TestSchemaHelper.buildBundle(PRELUDE + """
+        var bundle = TestSchemaHelper.walkBundle(PRELUDE + """
             input ActorFilmFilter {
               actorId:   ID! @nodeId(typeName: "Actor")
               minLength: Int
