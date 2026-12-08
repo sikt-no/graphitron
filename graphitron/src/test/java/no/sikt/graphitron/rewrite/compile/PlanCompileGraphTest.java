@@ -29,54 +29,21 @@ class PlanCompileGraphTest {
         .outputPackage();
     private static final GeneratedUnits UNITS = new GeneratedUnits(PKG);
 
-    /**
-     * Root table read with a column filter (launcher row + root condition row), node lookup
-     * (fetcher edge row), an encode-carrying {@code @nodeId} id column, an inline single
-     * reference (projection {@code Call}), a fetcher-owning nesting type, and an inline list
-     * reference filtered by a {@code @nodeId}-decoding input (projection glue + decode-carrying
-     * condition row), and an enum read off a text column, wrapped in its schema shape's
-     * known-or-null helper, beside a nested enum read off a jOOQ-enum column, which is not.
-     */
-    private static final String SDL = """
-        type Query {
-          films(title: String @field(name: "title")): [Film!]!
-          node(id: ID!): Node
-        }
+    @org.junit.jupiter.api.extension.RegisterExtension
+    static final no.sikt.graphitron.model.test.FactGraphs.Reader FACTS =
+        no.sikt.graphitron.model.test.FactGraphs.reader();
 
-        type Film implements Node @table(name: "film") @node {
-          id: ID! @nodeId
-          title: String
-          textRating: TextRating @field(name: "text_rating")
-          language: Language @reference(path: [{key: "film_language_id_fkey"}])
-          meta: FilmMeta
-        }
-
-        type FilmMeta {
-          language: Language @reference(path: [{key: "film_language_id_fkey"}])
-          rating: MpaaRating
-        }
-
-        enum TextRating { G PG PG_13 @field(name: "PG-13") R NC_17 @field(name: "NC-17") }
-        enum MpaaRating { G PG PG_13 R NC_17 }
-
-        type Language @table(name: "language") {
-          name: String
-          films(filter: FilmFilter): [Film!] @reference(path: [{key: "film_language_id_fkey"}])
-        }
-
-        input FilmFilter {
-          ids: [ID!] @nodeId(typeName: "Film")
-        }
-        """;
+    /** Each kind of edge the projection draws, as the fact document's header lists them. */
+    private static final String DOCUMENT = "scenarios/compile-dependency-edges";
 
     private static CompileDependencyGraph graph;
 
     private static PlanCompileGraph.Projection projection;
 
     @BeforeAll
-    static void projectGraph(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
+    static void projectGraph() {
         // Store-backed: the projection reads the store as the emitters do.
-        projection = TestSchemaHelper.storeBackedCompileGraph(directory, SDL);
+        projection = TestSchemaHelper.documentCompileGraph(FACTS, DOCUMENT);
         graph = projection.graph();
     }
 
@@ -155,17 +122,13 @@ class PlanCompileGraphTest {
     }
 
     @Test
-    void entityDispatchCarriesItsEntitiesAndFixedEdges(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
+    void entityDispatchCarriesItsEntitiesAndFixedEdges() {
         // In a federation-linked graph a node is an entity by the key minted for it: the dispatch row's
         // targets are the entity keys' types, plus its fixed encoder, context and router edges.
-        var federated = TestSchemaHelper.storeBackedCompileGraph(directory, """
-            extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
-            type Film implements Node @table(name: "film") @node { id: ID! }
-            type Query { film: Film }
-            """).graph();
+        var federated = TestSchemaHelper.documentCompileGraph(FACTS, "scenarios/federation-key-inferred").graph();
         assertThat(federated.directReferences(UNITS.singleton(GeneratedUnits.SUB_UTIL, "EntityFetcherDispatch"))
                 .stream().map(UnitRef::fqcn).toList()).contains(
-            PKG + ".types.Film",
+            PKG + ".types.Pairing",
             PKG + ".util.NodeIdEncoder",
             PKG + ".schema.GraphitronContext",
             PKG + ".schema.ErrorRouter",

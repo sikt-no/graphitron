@@ -1,0 +1,22 @@
+# A root over several tables whose node-id argument its participants decode as different node types:
+# the guard the fetcher emits tries each participant's decoder in turn before any branch reads. One
+# id, a list of ids, a list under a connection, and a list naming a type no participant is, each its
+# own root, so the store states each argument, whether it takes a list, and each participant's decoder.
+
+interface Node { id: ID! }
+type Customer implements Node @table(name: "customer") @node {
+  id: ID! @nodeId
+  lastName: String @field(name: "last_name")
+}
+type Staff implements Node @table(name: "staff") @node {
+  id: ID! @nodeId
+  lastName: String @field(name: "last_name")
+}
+type Address implements Node @table(name: "address") @node { id: ID! @nodeId }
+union Occupant = Customer | Staff
+type Query {
+  occupant(id: ID! @nodeId): Occupant
+  occupants(ids: [ID!] @nodeId): [Occupant!]!
+  occupantsPage(ids: [ID!] @nodeId): [Occupant!]! @asConnection
+  occupantsAt(addressId: [ID!] @nodeId(typeName: "Address")): [Occupant!]!
+}

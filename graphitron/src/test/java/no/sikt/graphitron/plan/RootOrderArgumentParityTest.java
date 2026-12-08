@@ -2,81 +2,77 @@ package no.sikt.graphitron.plan;
 
 import no.sikt.graphitron.emit.RootQuery;
 import no.sikt.graphitron.model.jooq.ColumnRef;
-import no.sikt.graphitron.model.test.CatalogInput;
 import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.model.test.Scenario;
+import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.model.OrderBySpec;
 import no.sikt.graphitron.rewrite.model.QueryField;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
-import static no.sikt.graphitron.common.configuration.TestConfiguration.testContext;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * A root over one table whose {@code @orderBy} argument picks its order by is helped by one spec,
  * whichever route states it: the client's one order, and on a connection the cursor encoding the
  * columns that spec sorts by. The store's spec equals the walk's on what the helper
- * reads, so a cursor handed out before the store emitted the root reads its next page after.
+ * reads, so a cursor handed out before the store emitted the root reads its next page after. The
+ * schema is the {@code scenarios/root-order-spec} fact document, walked and read once for the class.
  */
 @PipelineTier
 @Execution(ExecutionMode.CONCURRENT)
 class RootOrderArgumentParityTest {
 
-    private static final String SCHEMA = """
-        type Film @table(name: "film") { title: String }
-        enum FilmSort {
-            FILM_ID @order(primaryKey: true)
-            TITLE   @order(fields: [{name: "title"}])
-            TITLE_DESC @order(fields: [{name: "title", direction: DESC}])
-        }
-        input FilmOrderBy { field: FilmSort!  direction: SortDirection }
-        type Query {
-            filmsPicked(order: FilmOrderBy @orderBy): [Film!]! @defaultOrder(fields: [{name: "title"}])
-            filmsPickedPage(order: FilmOrderBy @orderBy): [Film!]! @asConnection
-        }
-        """;
+    private static final String DOCUMENT = "scenarios/root-order-spec";
+
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
+    private static final List<String> PICKED = List.of("filmsPicked", "filmsPickedPage");
+    private static final List<String> KEYED = List.of("filmsByKeys", "filmsByKeysPage", "filmsByPath", "filmsByPathPage");
+
+    private static GraphitronSchema walk;
+    private static Map<String, RootQuery.Result> store;
+
+    @BeforeAll
+    static void readBoth() {
+        walk = TestSchemaHelper.buildSchema(Scenario.load(DOCUMENT).composed());
+        store = FACTS.read(DOCUMENT, graph -> {
+            var roots = RootQuery.read(graph.handle());
+            var byField = new HashMap<String, RootQuery.Result>();
+            Stream.concat(PICKED.stream(), KEYED.stream()).forEach(name -> byField.put(name, roots.get("Query." + name)));
+            return byField;
+        });
+    }
+
+    private static OrderBySpec walkSpec(String fieldName) {
+        return ((QueryField.QueryTableField) walk.field("Query", fieldName)).orderBy();
+    }
+
+    private static RootQuery.Emitted emitted(String fieldName) {
+        var result = store.get(fieldName);
+        assertThat(result).as("the store's verdict on Query." + fieldName).isInstanceOf(RootQuery.Emitted.class);
+        return (RootQuery.Emitted) result;
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"filmsPicked", "filmsPickedPage"})
     void theStoreStatesTheSpecTheWalksHelperReads(String fieldName) {
-        var walk = ((QueryField.QueryTableField) TestSchemaHelper.buildSchema(SCHEMA).field("Query", fieldName))
-            .orderBy();
-        var store = FactGraphs.inline().read("root-order-argument-parity", SCHEMA, CatalogInput.of(testContext()),
-                TestSchemaHelper.testClasspath(), graph -> {
-            var result = RootQuery.read(graph.handle()).get("Query." + fieldName);
-            assertThat(result).as("the store's verdict on Query." + fieldName).isInstanceOf(RootQuery.Emitted.class);
-            return storeSpecOf((RootQuery.Emitted) result);
-        });
-        assertThat(helperShape(store)).isEqualTo(helperShape(walk));
+        assertThat(helperShape(storeSpecOf(emitted(fieldName)))).isEqualTo(helperShape(walkSpec(fieldName)));
     }
-
-    private static final String SORT_KEYS = """
-        type Film @table(name: "film") { title: String }
-        enum FilmKeySort {
-            ORIGINAL_LANGUAGE @order(fields: [{name: "name", path: [{key: "film_original_language_id_fkey"}]}])
-            TITLE @order(fields: [{name: "title"}])
-            LANGUAGE_THEN_TITLE @order(fields: [{name: "name", path: [{key: "film_language_id_fkey"}]},
-                {name: "title", direction: DESC}])
-        }
-        input FilmKeyOrderBy { field: FilmKeySort!  direction: SortDirection }
-        type Query {
-            filmsByKeys(order: FilmKeyOrderBy @orderBy): [Film!]!
-                @defaultOrder(fields: [{name: "name", path: [{key: "film_language_id_fkey"}]}])
-            filmsByKeysPage(order: FilmKeyOrderBy @orderBy): [Film!]! @asConnection
-                @defaultOrder(fields: [{name: "name", path: [{key: "film_language_id_fkey"}]}, {name: "title"}])
-            filmsByPath: [Film!]! @defaultOrder(fields: [{name: "name", path: [{key: "film_original_language_id_fkey"}]}])
-            filmsByPathPage: [Film!]! @asConnection
-                @defaultOrder(fields: [{name: "name", path: [{key: "film_original_language_id_fkey"}]}, {name: "title"}])
-        }
-        """;
 
     /**
      * A key down a path states the same identity, path, direction and place in its
@@ -87,18 +83,11 @@ class RootOrderArgumentParityTest {
     @ParameterizedTest
     @ValueSource(strings = {"filmsByKeys", "filmsByKeysPage", "filmsByPath", "filmsByPathPage"})
     void theStoreStatesTheSortKeysTheWalkDoes(String fieldName) {
-        var walk = ((QueryField.QueryTableField) TestSchemaHelper.buildSchema(SORT_KEYS).field("Query", fieldName))
-            .orderBy();
-        var store = FactGraphs.inline().read("root-sort-key-parity", SORT_KEYS, CatalogInput.of(testContext()),
-                TestSchemaHelper.sakilaExampleClasspath(), graph -> {
-            var result = RootQuery.read(graph.handle()).get("Query." + fieldName);
-            assertThat(result).as("the store's verdict on Query." + fieldName).isInstanceOf(RootQuery.Emitted.class);
-            var emitted = (RootQuery.Emitted) result;
-            return emitted.choice() != null
-                ? (OrderBySpec) storeSpecOf(emitted)
-                : LauncherCommands.fixedOf(emitted.order(), new int[1]);
-        });
-        assertThat(helperShape(store)).isEqualTo(helperShape(walk));
+        var emitted = emitted(fieldName);
+        OrderBySpec spec = emitted.choice() != null
+            ? storeSpecOf(emitted)
+            : LauncherCommands.fixedOf(emitted.order(), new int[1]);
+        assertThat(helperShape(spec)).isEqualTo(helperShape(walkSpec(fieldName)));
     }
 
     /**

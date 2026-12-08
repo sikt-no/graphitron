@@ -1,13 +1,13 @@
 package no.sikt.graphitron.rewrite.compile;
 
 import no.sikt.graphitron.plan.GeneratedUnits;
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.Set;
 
 import static no.sikt.graphitron.common.configuration.TestConfiguration.testContext;
@@ -18,37 +18,21 @@ import static org.assertj.core.api.Assertions.assertThat;
  * graph projected from a store-backed plan: an edit to what a root's fetcher calls recompiles that
  * fetcher, a participant's projection class and the condition class its branches call for a union or
  * interface root, the node dispatch unit for a node root, and an edit to a class the fetcher does not
- * call does not.
+ * call does not. The schema is the {@code scenarios/multitable-node-roots} fact document.
  */
 @PipelineTier
 class StoreRootRecompileTest {
 
-    private static final String SDL = """
-        interface Node { id: ID! }
-        interface Person { lastName: String }
-        type Customer implements Node & Person @table(name: "customer") @node {
-            id: ID!
-            lastName: String @field(name: "last_name")
-        }
-        type Staff implements Node & Person @table(name: "staff") @node {
-            id: ID!
-            lastName: String @field(name: "last_name")
-        }
-        union Occupant = Customer | Staff
-        type Query {
-            occupants(lastName: String @field(name: "last_name")): [Occupant!]!
-            people: [Person!]!
-            node(id: ID!): Node
-        }
-        """;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     private static final GeneratedUnits UNITS = new GeneratedUnits(testContext().outputPackage());
 
     private static CompileDependencyGraph graph;
 
     @BeforeAll
-    static void projectGraph(@TempDir Path directory) {
-        graph = TestSchemaHelper.storeBackedCompileGraph(directory, SDL).graph();
+    static void projectGraph() {
+        graph = TestSchemaHelper.documentCompileGraph(FACTS, "scenarios/multitable-node-roots").graph();
     }
 
     /** What an edit to {@code edited}'s signature recompiles. */

@@ -1,0 +1,38 @@
+# A schema whose emitted units reach each other along each kind of edge the dev loop's recompile
+# graph projects: a root read with a column filter (a launcher and a root condition), a node lookup
+# (a fetcher edge), an encoded @nodeId id column, an inline single reference (a projection call), a
+# fetcher-owning nesting type, an inline list reference filtered by a decoding @nodeId input (the
+# projection's glue and a decoding condition), and an enum read off a text column, wrapped in its
+# known-or-null helper, beside a nested enum read off a jOOQ enum column, which is not.
+
+interface Node { id: ID! }
+
+type Query {
+  films(title: String @field(name: "title")): [Film!]!
+  node(id: ID!): Node
+}
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+  textRating: TextRating @field(name: "text_rating")
+  language: Language @reference(path: [{key: "film_language_id_fkey"}])
+  meta: FilmMeta
+}
+
+type FilmMeta {
+  language: Language @reference(path: [{key: "film_language_id_fkey"}])
+  rating: MpaaRating
+}
+
+enum TextRating { G PG PG_13 @field(name: "PG-13") R NC_17 @field(name: "NC-17") }
+enum MpaaRating { G PG PG_13 R NC_17 }
+
+type Language @table(name: "language") {
+  name: String
+  films(filter: FilmFilter): [Film!] @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+input FilmFilter {
+  ids: [ID!] @nodeId(typeName: "Film")
+}
