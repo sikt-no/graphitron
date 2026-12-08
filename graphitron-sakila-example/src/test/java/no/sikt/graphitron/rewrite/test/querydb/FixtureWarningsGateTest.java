@@ -20,7 +20,7 @@ import no.sikt.graphitron.model.lint.LintRule;
 
 /**
  * Fixture warnings-as-errors gate: builds the sakila-example schema and asserts the
- * generator's warning channel emits <em>exactly</em> the expected set (three advisories).
+ * generator's warning channel emits <em>exactly</em> the expected set (six advisories).
  *
  * <p>Fixture builds treat generator warnings as errors unless the fixture's point is to assert
  * the warning path. This test declares which warnings the example fixture intentionally carries:
@@ -130,7 +130,7 @@ class FixtureWarningsGateTest {
         assertThat(warnings)
             .as("the sakila-example fixture must emit exactly six generator warnings; "
                 + "a new entry means a fixture started tripping an advisory that is not "
-                + "declared/asserted (see R294)")
+                + "declared/asserted")
             .hasSize(6);
 
         assertThat(listWarnings)

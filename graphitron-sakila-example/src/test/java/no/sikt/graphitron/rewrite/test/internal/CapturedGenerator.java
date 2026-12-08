@@ -15,8 +15,7 @@ import java.util.function.Function;
  * do as well. A generator handed a store nobody captured into emits from an empty partition, and
  * the failure reads as a generator defect rather than as a missing step.
  *
- * <p>Here rather than in each test class because three of them need it and the shape is the run's
- * rather than any one case's.
+ * <p>Here rather than in each test class because the shape is the run's rather than any one case's.
  */
 public final class CapturedGenerator {
 
@@ -32,6 +31,15 @@ public final class CapturedGenerator {
             return pass.apply(
                 new GraphQLRewriteGenerator(ctx, store));
         }
+    }
+
+    /**
+     * Captures {@code ctx}'s model into a store the caller owns and closes, for a class that reruns
+     * the generator over one capture: hand it to {@code new GraphQLRewriteGenerator(ctx, captured)}
+     * with any context naming the same graph and base directory.
+     */
+    public static no.sikt.graphitron.model.run.CapturedGraph capture(RunContext ctx) {
+        return GraphitronStore.captured(ctx);
     }
 
     /** {@link #with} for the common pass, which is to emit. */
