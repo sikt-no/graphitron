@@ -224,6 +224,12 @@ What is left for a store a test owns, each a subject no pool store can serve:
 * a capture that fails at parse, which leaves nothing a document could be read from
   (`DiagnosticFactsTest`'s parse case).
 
+Java sources are no reason either. A document's configuration may name a source root, such as
+`graphitron-sakila-service/src/main/java`, and the population reads it once per pool store, as it
+does a classpath fixture. The `java_` rows are keyed by file, and `JavaSourceFacts` prunes the files
+that have left their root, which is their sweep. A test whose subject reads Java declarations reads a
+document that names its root.
+
 Everything else reads the shared population or is lent a store from it. Inline SDL is deprecated: a
 test's schema becomes a fact document the population captures, and an inline read moves onto one
 (Alf, 2026-11-14). The population, which keeps every store, is where their number and reuse are
@@ -236,6 +242,9 @@ Two things are not examples, and are not built as though they were:
 * *Rows written straight into the store.* `SeededStore` writes both halves of a claim and nothing
   checks the halves against each other, so it can state a shape no reading produces. It is closed
   and dissolving: `SeedingDissolutionGateTest` holds its callers under a ceiling that only falls.
+  That includes a test that writes validation errors or build warnings into a lent store to drive a
+  reader. The editor reads the `diagnostic` view over stored defects, and its example is a
+  `defects/` document.
 * *Strange patterns nobody writes.* A rule that should hold across arbitrary shapes is a property
   test generating them, not a fixture hand-building one of them.
 
