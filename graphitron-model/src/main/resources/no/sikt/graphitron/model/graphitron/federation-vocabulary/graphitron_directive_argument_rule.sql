@@ -1,20 +1,9 @@
-SELECT a.graph_name,
-       a.directive_name,
-       a.argument_name,
-       a.ordinal,
-       a.type_sdl,
-       a.named_type,
-       a.is_list,
-       a.item_non_null,
-       a.default_value_sdl,
-       a.description
-  FROM graphql_directive_argument a
- WHERE a.graph_name = ?1
-UNION ALL
--- A federation argument's type is the specification's name, which the graph may see under another.
+-- The arguments of the directives the link brings in. A federation argument's type is the
+-- specification's name, which the graph may see under another.
 SELECT f.graph_name,
        SUBSTRING(f.local_name FROM 2) AS directive_name,
        a.argument_name,
+       'FEDERATION' AS origin,
        a.ordinal,
        REPLACE(a.type_sdl, a.named_type, COALESCE(t.local_name, a.named_type)) AS type_sdl,
        COALESCE(t.local_name, a.named_type) AS named_type,

@@ -6553,6 +6553,8 @@ CREATE TABLE graphitron_federation_definition (
   PRIMARY KEY (graph_name, name),
   -- Two definitions under one local name would be two answers to what that name means.
   UNIQUE (graph_name, local_name),
+  -- The same, with the kind, which a directive the graph composes from the link refers to.
+  UNIQUE (graph_name, local_name, kind),
   FOREIGN KEY (graph_name) REFERENCES graphitron_federation_link (graph_name) ON DELETE CASCADE,
   FOREIGN KEY (source_name, version, name)
     REFERENCES federation_version_definition (source_name, version, name) ON DELETE CASCADE
@@ -6572,20 +6574,60 @@ CREATE TABLE graphitron_directive (
   repeatable     BOOLEAN   NOT NULL,
   description    VARCHAR,
   PRIMARY KEY (graph_name, directive_name),
+  -- What a subtype refers to, so each holds its row to its own origin.
+  UNIQUE (graph_name, directive_name, origin),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   CHECK (origin IN ('AUTHORED', 'FEDERATION'))
 );
 COMMENT ON TABLE graphitron_directive IS 'A directive the graph''s schema declares, written or brought in by its federation link. For example a graph linking federation and importing @key holds key here as FEDERATION beside every directive its documents define, and federation__shareable where the link leaves @shareable out.';
 COMMENT ON COLUMN graphitron_directive.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_directive.directive_name IS 'the directive''s name in the graph, without its at sign, on graphql_directive''s terms';
-COMMENT ON COLUMN graphitron_directive.origin IS 'AUTHORED where a document defines it, the bundled vocabulary and the specification''s own included, FEDERATION where the link brings it in. A name both claim is the document''s, the composition refusing the collision';
+COMMENT ON COLUMN graphitron_directive.origin IS 'the source the definition is read from, and so its subtype: AUTHORED where a document defines it, the bundled vocabulary and the specification documents included, which graphitron_directive_authored holds, FEDERATION where the link brings it in, which graphitron_directive_federation holds. A name both claim is the document''s, the composition refusing the collision';
 COMMENT ON COLUMN graphitron_directive.repeatable IS 'whether it may be applied more than once at one site';
 COMMENT ON COLUMN graphitron_directive.description IS 'its description, NULL where none is written';
+
+CREATE TABLE graphitron_directive_authored (
+  graph_name     VARCHAR NOT NULL,
+  directive_name VARCHAR NOT NULL,
+  origin         VARCHAR GENERATED ALWAYS AS ('AUTHORED') NOT NULL,
+  PRIMARY KEY (graph_name, directive_name),
+  FOREIGN KEY (graph_name, directive_name, origin)
+    REFERENCES graphitron_directive (graph_name, directive_name, origin) ON DELETE CASCADE,
+  -- The definition a document states, so a definition the documents stop stating takes its row.
+  FOREIGN KEY (graph_name, directive_name)
+    REFERENCES graphql_directive (graph_name, directive_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_directive_authored IS 'A directive the graph''s schema declares that a document defines: the AUTHORED subtype of graphitron_directive, one row per such directive in the graph. For example table, which the bundled vocabulary defines, and link and include, which the specification documents define.';
+COMMENT ON COLUMN graphitron_directive_authored.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_directive_authored.directive_name IS 'the directive as the document names it; with the graph, the grain, the key into graphitron_directive and the reference to the graphql_directive defining it';
+COMMENT ON COLUMN graphitron_directive_authored.origin IS 'always AUTHORED, the subtype this relation is, so the reference into graphitron_directive holds the row to a document''s definition. Generated, so nothing writes it';
+
+CREATE TABLE graphitron_directive_federation (
+  graph_name     VARCHAR NOT NULL,
+  directive_name VARCHAR NOT NULL,
+  local_name     VARCHAR GENERATED ALWAYS AS ('@' || directive_name) NOT NULL,
+  kind           VARCHAR GENERATED ALWAYS AS ('DIRECTIVE') NOT NULL,
+  origin         VARCHAR GENERATED ALWAYS AS ('FEDERATION') NOT NULL,
+  PRIMARY KEY (graph_name, directive_name),
+  FOREIGN KEY (graph_name, directive_name, origin)
+    REFERENCES graphitron_directive (graph_name, directive_name, origin) ON DELETE CASCADE,
+  -- The definition the link brings in under this name, so a definition the link stops bringing in
+  -- takes its row.
+  FOREIGN KEY (graph_name, local_name, kind)
+    REFERENCES graphitron_federation_definition (graph_name, local_name, kind) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_directive_federation IS 'A directive the graph''s schema declares that its federation link brings in: the FEDERATION subtype of graphitron_directive, one row per such directive in the graph. For example key in a graph whose link imports @key, and federation__shareable where it leaves @shareable out.';
+COMMENT ON COLUMN graphitron_directive_federation.graph_name IS 'the federated graph';
+COMMENT ON COLUMN graphitron_directive_federation.directive_name IS 'the directive as the graph names it, without its at sign; with the graph, the grain and the key into graphitron_directive';
+COMMENT ON COLUMN graphitron_directive_federation.local_name IS 'the name with its at sign, as graphitron_federation_definition spells it. Generated, so nothing writes it; with the kind, the reference to the definition';
+COMMENT ON COLUMN graphitron_directive_federation.kind IS 'always DIRECTIVE, the kind of definition this is. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_directive_federation.origin IS 'always FEDERATION, the subtype this relation is. Generated, so nothing writes it';
 
 CREATE TABLE graphitron_directive_argument (
   graph_name        VARCHAR   NOT NULL,
   directive_name    VARCHAR   NOT NULL,
   argument_name     VARCHAR   NOT NULL,
+  origin            VARCHAR   NOT NULL,
   ordinal           INT       NOT NULL,
   type_sdl          VARCHAR   NOT NULL,
   named_type        VARCHAR   NOT NULL,
@@ -6595,13 +6637,14 @@ CREATE TABLE graphitron_directive_argument (
   default_value_sdl VARCHAR,
   description       VARCHAR,
   PRIMARY KEY (graph_name, directive_name, argument_name),
-  FOREIGN KEY (graph_name, directive_name)
-    REFERENCES graphitron_directive (graph_name, directive_name) ON DELETE CASCADE
+  FOREIGN KEY (graph_name, directive_name, origin)
+    REFERENCES graphitron_directive (graph_name, directive_name, origin) ON DELETE CASCADE
 );
 COMMENT ON TABLE graphitron_directive_argument IS 'One argument a directive the graph declares takes. For example fields: federation__FieldSet! of @key in a graph whose link imports @key and not FieldSet, its type under the name the graph sees.';
 COMMENT ON COLUMN graphitron_directive_argument.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_directive_argument.directive_name IS 'the directive, anchored by graphitron_directive';
 COMMENT ON COLUMN graphitron_directive_argument.argument_name IS 'the argument''s name';
+COMMENT ON COLUMN graphitron_directive_argument.origin IS 'its directive''s origin, carried so the reference holds the two together and each of the directive''s writers writes the arguments of its own';
 COMMENT ON COLUMN graphitron_directive_argument.ordinal IS 'its position in the definition, from 0';
 COMMENT ON COLUMN graphitron_directive_argument.type_sdl IS 'its type, the named type spelled as the graph sees it';
 COMMENT ON COLUMN graphitron_directive_argument.named_type IS 'the type its wrapping bottoms out in, as the graph names it';
@@ -14814,7 +14857,7 @@ INSERT INTO meta_stage VALUES
   ('federation-link', 'graphitron', 9, 'no.sikt.graphitron.model.capture.document.FederationLinks'),
   ('minted-keys', 'graphitron', 10, 'no.sikt.graphitron.model.derive.MintedKeys'),
   ('vouchers', 'graphitron', 11, 'no.sikt.graphitron.model.derive.Vouchers'),
-  ('directive-applications', 'graphitron', 12, 'no.sikt.graphitron.model.capture.document.MacroExpansion'),
+  ('directive-applications', 'graphitron', 12, 'no.sikt.graphitron.model.capture.document.DirectiveApplications'),
   ('federation-imports', 'graphitron', 13, 'no.sikt.graphitron.model.capture.document.FederationLinks'),
   ('federation-vocabulary', 'graphitron', 14, 'no.sikt.graphitron.model.capture.document.FederationVocabulary'),
   ('assert-types', 'graphitron', 15, 'no.sikt.graphitron.model.derive.AssertTypes'),
@@ -14967,6 +15010,9 @@ INSERT INTO meta_stage_write VALUES
   ('macro-expansion', 'graphitron_argument'),
   ('macro-expansion', 'graphitron_carrier_directive'),
   ('macro-expansion', 'graphitron_configured_tag'),
+  ('directive-applications', 'graphitron_directive'),
+  ('directive-applications', 'graphitron_directive_authored'),
+  ('directive-applications', 'graphitron_directive_argument'),
   ('directive-applications', 'graphitron_directive_application'),
   ('directive-applications', 'graphitron_directive_application_arg'),
   ('directive-applications', 'graphitron_entry_defect'),
@@ -14996,6 +15042,7 @@ INSERT INTO meta_stage_write VALUES
   ('macro-expansion', 'graphitron_defect'),
   ('federation-imports', 'graphitron_federation_link_import'),
   ('federation-vocabulary', 'graphitron_directive'),
+  ('federation-vocabulary', 'graphitron_directive_federation'),
   ('federation-vocabulary', 'graphitron_directive_argument'),
   ('federation-vocabulary', 'graphitron_element'),
   ('federation-vocabulary', 'graphitron_federation_definition'),
@@ -15714,6 +15761,14 @@ INSERT INTO meta_stage_write_kind VALUES
   ('macro-expansion', 'graphitron_type', 'origin', 'MINTED'),
   ('federation-vocabulary', 'graphitron_element', 'origin', 'FEDERATION'),
   ('federation-vocabulary', 'graphitron_type', 'origin', 'FEDERATION');
+
+-- The directives split between the stage reading the documents' definitions and the one the link's
+-- imports name, by origin, each with its subtype and the arguments of its own.
+INSERT INTO meta_stage_write_kind VALUES
+  ('directive-applications', 'graphitron_directive', 'origin', 'AUTHORED'),
+  ('directive-applications', 'graphitron_directive_argument', 'origin', 'AUTHORED'),
+  ('federation-vocabulary', 'graphitron_directive', 'origin', 'FEDERATION'),
+  ('federation-vocabulary', 'graphitron_directive_argument', 'origin', 'FEDERATION');
 
 CREATE TABLE store_graph_progress (
   graph_name     VARCHAR   NOT NULL,
@@ -18627,6 +18682,14 @@ INSERT INTO meta_relation VALUES
    'A directive the graph''s schema declares, written or brought in by its federation link.',
    'For example a graph linking federation and importing @key holds key here as FEDERATION beside every directive its documents define, and federation__shareable where the link leaves @shareable out.',
    'graphql_directive holds what documents define, which is not the vocabulary the composed schema has: the link brings federation''s in, and an editor judging against the written ones alone calls a directive the generator accepts unknown. This is the composed vocabulary, which the editor and the hover read.'),
+  ('graphitron_directive_authored', 'expanded-directive', 'graphitron',
+   'A directive the graph''s schema declares that a document defines: the AUTHORED subtype of graphitron_directive, one row per such directive in the graph.',
+   'For example table, which the bundled vocabulary defines, and link and include, which the specification documents define.',
+   'The AUTHORED slice of graphitron_directive as a relation of its own, on graphitron_type_authored''s terms: it holds nothing beyond the key, and its reference to graphql_directive is what makes a document''s definition the source of the row. Staged by directive-applications, which reads the definitions before it resolves the applications of them.'),
+  ('graphitron_directive_federation', 'expanded-directive', 'graphitron',
+   'A directive the graph''s schema declares that its federation link brings in: the FEDERATION subtype of graphitron_directive, one row per such directive in the graph.',
+   'For example key in a graph whose link imports @key, and federation__shareable where it leaves @shareable out.',
+   'The FEDERATION slice of graphitron_directive as a relation of its own, referring to the definition graphitron_federation_definition decides the local name of, so a definition the link stops bringing in takes its directive. Staged by federation-vocabulary after the link''s imports, a name a document defines staying the document''s.'),
   ('graphitron_directive_argument', 'expanded-directive-argument', 'graphitron',
    'One argument a directive the graph declares takes.',
    'For example fields: federation__FieldSet! of @key in a graph whose link imports @key and not FieldSet, its type under the name the graph sees.',

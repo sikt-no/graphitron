@@ -10,6 +10,7 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_ARGUMENT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_FEDERATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FEDERATION_DEFINITION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
@@ -20,14 +21,15 @@ import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.noCondition;
 
 /**
- * The writer of the graph's composed vocabulary: the federation definitions its link brings in under
- * the names the graph sees, the directives it declares with their arguments, and the federation
- * types, as the set of {@code graphitron_type} the link adds.
+ * The writer of the graph's composed federation vocabulary: the federation definitions its link
+ * brings in under the names the graph sees, the directives of them with their arguments, as the
+ * FEDERATION slice of {@code graphitron_directive} and its subtype, and the federation types, as the
+ * set of {@code graphitron_type} the link adds.
  *
- * <p>The last step of the graphitron-ast anchor, after the link's imports, since what a definition
- * is called depends on them and the imports on what the mint applied. Every graph gets its directives,
- * a graph with no link its written ones alone. The definitions, the directives, their arguments and
- * the types are staged, each written only where it changed. The federation types are elements like
+ * <p>After the link's imports, since what a definition is called depends on them and the imports on
+ * what the mint applies. The directives a document defines are {@link DirectiveApplications}' slice,
+ * written ahead of this one; a name a document defines stays the document's. The definitions, the
+ * directives, their arguments and the types are staged, each written only where it changed. The federation types are elements like
  * any other, of origin {@code FEDERATION} in {@code graphitron_element} and {@code graphitron_type},
  * with a subtype of their own,
  * {@code graphitron_type_federation}: this step stages, deletes and merges that slice, and
@@ -62,24 +64,40 @@ final class FederationVocabulary {
         RuleText.merge(dsl, t, t.getPrimaryKey().getFields(), stated, stated, graph);
     }
 
-    /** The directives, staged: one the graph stopped declaring takes its arguments by cascade. */
+    /**
+     * The directives the link brings in, the FEDERATION slice of {@code graphitron_directive},
+     * staged subtype first: the rule's rows into {@code graphitron_directive_federation}'s stage, the
+     * supertype's derived from them; then this slice's stale rows deleted, the subtype going with its
+     * directive by the cascade and an application of a directive the graph stopped declaring with it,
+     * and the stages merged root to leaf. A definition {@link #definitions} replaced has already taken
+     * its subtype row by the cascade, and the subtype's merge writes it again; the supertype row, and
+     * so every application of it, stands.
+     */
     private static void directives(DSLContext dsl, String graph) {
         var t = GRAPHITRON_DIRECTIVE;
-        RuleText.stage(dsl, t, t.getPrimaryKey().getFields(),
-            List.of(t.GRAPH_NAME, t.DIRECTIVE_NAME, t.ORIGIN, t.REPEATABLE, t.DESCRIPTION),
-            noCondition(), "graphitron", "federation-vocabulary", "graphitron_directive_rule", graph);
+        var f = GRAPHITRON_DIRECTIVE_FEDERATION;
+        RuleText.fill(dsl, f, DirectiveApplications.DIRECTIVE_KEY, DirectiveApplications.DIRECTIVE_COLUMNS,
+            "graphitron", "federation-vocabulary", "graphitron_directive_rule", graph);
+        RuleText.fill(dsl, t, DirectiveApplications.DIRECTIVE_KEY, DirectiveApplications.DIRECTIVE_COLUMNS, dsl
+            .select(at(t.GRAPH_NAME), at(t.DIRECTIVE_NAME), at(t.ORIGIN), at(t.REPEATABLE), at(t.DESCRIPTION))
+            .from(RuleText.staged(f).as("f")));
+        RuleText.prune(dsl, f, List.of(f.GRAPH_NAME, f.DIRECTIVE_NAME), noCondition(), graph);
+        RuleText.prune(dsl, t, DirectiveApplications.DIRECTIVE_IDENTITY, t.ORIGIN.eq(FEDERATION), graph);
+        RuleText.merge(dsl, t, DirectiveApplications.DIRECTIVE_KEY, DirectiveApplications.DIRECTIVE_IDENTITY,
+            DirectiveApplications.DIRECTIVE_COLUMNS, graph);
+        var subtype = List.<Field<?>>of(f.GRAPH_NAME, f.DIRECTIVE_NAME);
+        RuleText.merge(dsl, f, subtype, subtype, subtype, graph);
     }
 
     /**
-     * The directives' arguments, staged: an argument the reading states again unchanged is not
-     * written, and one it no longer states goes.
+     * The arguments of the directives the link brings in, staged within the FEDERATION slice: an
+     * argument the reading states again unchanged is not written, and one it no longer states goes.
      */
     private static void arguments(DSLContext dsl, String graph) {
         var t = GRAPHITRON_DIRECTIVE_ARGUMENT;
-        RuleText.stage(dsl, t, t.getPrimaryKey().getFields(),
-            List.of(t.GRAPH_NAME, t.DIRECTIVE_NAME, t.ARGUMENT_NAME, t.ORDINAL, t.TYPE_SDL, t.NAMED_TYPE,
-                t.IS_LIST, t.ITEM_NON_NULL, t.DEFAULT_VALUE_SDL, t.DESCRIPTION),
-            noCondition(), "graphitron", "federation-vocabulary", "graphitron_directive_argument_rule", graph);
+        RuleText.stage(dsl, t, t.getPrimaryKey().getFields(), DirectiveApplications.ARGUMENT_COLUMNS,
+            t.ORIGIN.eq(FEDERATION), "graphitron", "federation-vocabulary", "graphitron_directive_argument_rule",
+            graph);
     }
 
     private static final List<Field<?>> TYPE_KEY = List.of(GRAPHITRON_TYPE.GRAPH_NAME, GRAPHITRON_TYPE.TYPE_NAME);

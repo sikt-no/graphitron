@@ -1,11 +1,5 @@
-SELECT graph_name,
-       directive_name,
-       'AUTHORED' AS origin,
-       repeatable,
-       description
-  FROM graphql_directive
- WHERE graphql_directive.graph_name = ?1
-UNION ALL
+-- The directives the link brings in, under the names the graph sees them by: a name a document
+-- defines stays the document's, which directive-applications has already written.
 SELECT f.graph_name,
        SUBSTRING(f.local_name FROM 2) AS directive_name,
        'FEDERATION' AS origin,

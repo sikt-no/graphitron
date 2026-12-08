@@ -200,9 +200,9 @@ public final class GraphitronAstCapture {
         // Each vouched-for field and the guard, read over the expanded schema, with the markers'
         // refusals; after the minted keys, whose fields a representation carries.
         new AnchorStage("vouchers", Vouchers.class, Vouchers::derive),
-        // The directives applied across the expanded schema, whose minted applications render the
-        // nodes and the keys just written.
-        new AnchorStage("directive-applications", MacroExpansion.class, MacroExpansion::directives),
+        // The directives the documents define, and the directives applied across the expanded
+        // schema, whose minted applications render the nodes and the keys just written.
+        new AnchorStage("directive-applications", DirectiveApplications.class, DirectiveApplications::authored),
         // What the link imports, which is what the author wrote plus what was just applied.
         new AnchorStage("federation-imports", FederationLinks.class,
             (dsl, graph, readAt) -> FederationLinks.imports(dsl, graph)),

@@ -306,6 +306,8 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_federation_definition", Arm.DERIVED);
         registrations.put("graphitron_directive", Arm.DERIVED);
         registrations.put("graphitron_directive_argument", Arm.DERIVED);
+        registrations.put("graphitron_directive_authored", Arm.DERIVED);
+        registrations.put("graphitron_directive_federation", Arm.DERIVED);
         registrations.put("graphitron_type_federation", Arm.DERIVED);
         registrations.put("graphitron_entry_defect_site", Arm.DERIVED);
         registrations.put("graphitron_entry_defect_hint", Arm.DERIVED);
