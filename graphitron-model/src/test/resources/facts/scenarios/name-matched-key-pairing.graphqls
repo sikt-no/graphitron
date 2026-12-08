@@ -1,0 +1,29 @@
+# How a function's result is keyed by name to a table, the pairing sql_name_matched_key_column holds:
+# a function exposing every column of a table's primary key pairs them, and nothing short of that
+# pairs at all. films_for_actor exposes film_id and title: film_id is film's whole key, so the two
+# pair at one position and no further; it is none of actor's key, half of film_actor's two-column
+# one, and film_list has no primary key, so none of those pairs. A stored table departs by its
+# foreign keys and never here, so rental pairs nothing. rent_film's result exposes rental_id, the
+# whole of rental's key; create_secure_note's exposes none of it.
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+extend schema @assertContains(relation: "sql_name_matched_key_column", rows: """
+  table_name,      to_table, position, to_column, column_name
+  films_for_actor, film,     0,        film_id,   film_id
+  rent_film,       rental,   0,        rental_id, rental_id
+  """)
+
+extend schema @assertAbsent(relation: "sql_name_matched_key_column", rows: """
+  table_name,         to_table,   position
+  films_for_actor,    film,       1
+  rent_film,          rental,     1
+  """)
+
+extend schema @assertAbsent(relation: "sql_name_matched_key_column", rows: """
+  table_name,         to_table
+  films_for_actor,    actor
+  films_for_actor,    film_actor
+  films_for_actor,    film_list
+  rental,             film
+  create_secure_note, rental
+  """)

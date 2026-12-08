@@ -1,0 +1,58 @@
+# The two ends of the hop a routine write's payload takes to its data field, at a coordinate no
+# author wrote a path at: where the routine field's own path lands, and the table the data field's
+# key row names. rentFilm and noteFilm return one payload from two routines, so the payload's
+# rental field is two hops, each departing from its own routine's result. noteRental's routine
+# exposes nothing of rental's key, and its hop is stated all the same: the pairing exists only where
+# the whole key is (scenarios/name-matched-key-pairing), the hop wherever a producing field names its
+# departure. rentFilmChained spells the same hop as an authored @reference, which is the join path's
+# step and no carrier's, and deleteFilm's payload re-reads through the delete's own table, so
+# neither is a carrier hop. NameMatchedKeyPairTest reads the hops.
+#
+# The defect is the shortfall the hop's coordinate lets a diagnostic report: create_secure_note's
+# result has no column of rental's key, so both payloads it returns have no route to rental, each
+# at its own data field, and nothing else in the schema draws one.
+type DbErr @error(handlers: [{handler: DATABASE}]) { path: [String!]! message: String! }
+union WriteError = DbErr
+
+type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
+type Film @table(name: "film") { title: String }
+
+type RentFilmPayload {
+  rental: Rental
+  errors: [WriteError]
+}
+
+type NotePayload {
+  rental: Rental
+  errors: [WriteError]
+}
+
+type DeleteFilmPayload {
+  deletedId: ID
+  errors: [WriteError]
+}
+
+type Query {
+  rentals: [Rental]
+  films: [Film]
+}
+
+type Mutation {
+  rentFilm(inventoryId: Int!, customerId: Int!): RentFilmPayload
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+  noteFilm(owner: String!, body: String!): RentFilmPayload
+    @routine(name: "create_secure_note", argMapping: "pOwner: owner, pNote: body")
+  noteRental(owner: String!, body: String!): NotePayload
+    @routine(name: "create_secure_note", argMapping: "pOwner: owner, pNote: body")
+  rentFilmChained(inventoryId: Int!, customerId: Int!): [Rental!]!
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+    @reference(path: [{table: "rental"}])
+  deleteFilm(filmId: Int): DeleteFilmPayload
+    @mutation(typeName: DELETE, table: "film")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  coordinate,             code
+  RentFilmPayload.rental, NO_ROUTE_TO_TARGET
+  NotePayload.rental,     NO_ROUTE_TO_TARGET
+  """)

@@ -1,217 +1,90 @@
 package no.sikt.graphitron.model.derive;
 
-import no.sikt.graphitron.model.test.CatalogInput;
-
-import no.sikt.graphitron.model.test.CapturedStore;
-import org.jooq.Condition;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.jooq.DSLContext;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.List;
-import java.util.function.Consumer;
 
-import no.sikt.graphitron.model.test.TestRunContext;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_MATCHED_KEY;
-import static no.sikt.graphitron.model.Tables.SQL_NAME_MATCHED_KEY_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.jooq.impl.DSL.upper;
 
 /**
- * The anchor for the relation behind a hop that leaves a table-valued function's result,
- * {@code sql_name_matched_key_column}, which states how such a hop is keyed, and for the two ends a
- * routine write's carrier reaches it from at a coordinate no author wrote a path at: where the
- * routine field's own path lands, and the table its payload data field's key row names.
+ * The two ends a routine write's carrier reaches the hop behind {@code sql_name_matched_key_column}
+ * from, at a coordinate no author wrote a path at: where the routine field's own path lands, and the
+ * table its payload data field's key row names. How the pairing itself keys a function's result to
+ * a table is claimed in {@code scenarios/name-matched-key-pairing}.
  *
- * <p>The pairing relation is catalog only, so its cases assert against the test catalog's own
- * functions and tables and never scope by graph: {@code films_for_actor} exposes {@code film_id} and
- * {@code title}, which is a whole key for {@code film}, none of {@code actor}'s, and half of
- * {@code film_actor}'s two-column one. Half the cases pin what the relation refuses to hold, because
- * the boundary of a rule that pairs every function against every keyed table is most of what it
- * claims.
- *
- * <p>The carrier cases capture SDL, because which two tables that hop connects is a question about a
- * schema. They are the reason the pairing is its own relation rather than an arm of the authored hop
- * view: a payload carrier's data field declares no {@code @reference}, so the authored view's
- * population never reaches it, and the two would otherwise each carry a copy of the rule.
+ * <p>The carrier is the reason the pairing is its own relation rather than an arm of the authored
+ * hop view: a payload carrier's data field declares no {@code @reference}, so the authored view's
+ * population never reaches it, and the two would otherwise each carry a copy of the rule. The
+ * schema is {@code defects/routine-carrier-hop}, whose header names what each mutation field is
+ * there for; every hop it holds is read once, whole, so a payload that should name no hop cannot
+ * hide behind a filter.
  */
 class NameMatchedKeyPairTest {
 
-    @TempDir
-    Path tmp;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    /** No directive reaches the pairing rule, so the SDL behind its cases only has to be a graph. */
-    private static final String ANY_GRAPH = """
-        type Film @table(name: "film") { title: String }
-        type Query { films: [Film] }
-        """;
+    private static final String DOCUMENT = "defects/routine-carrier-hop";
 
-    /** The error channel the carrier fixtures declare, so no payload below is one without one. */
-    private static final String ERRORS = """
-        type DbErr @error(handlers: [{handler: DATABASE}]) { path: [String!]! message: String! }
-        union WriteError = DbErr
-        """;
+    private static List<String> carrierHops;
 
-    // ===== The keying rule =====
+    private static List<String> authoredHops;
 
-    /**
-     * The whole point of the relation: a function exposing every column of the arrival's key pairs
-     * them, and the pairing is total.
-     */
-    @Test
-    void aFunctionExposingTheWholeKeyPairsIt() {
-        withCaptured(ANY_GRAPH, dsl -> assertThat(pairs(dsl, "films_for_actor", "film"))
-            .containsExactly("0 film_id=film_id"));
+    @BeforeAll
+    static void read() {
+        carrierHops = FACTS.read(DOCUMENT, graph ->
+            carrierHops(graph.handle().dsl(), graph.handle().graphName()));
+        authoredHops = FACTS.read(DOCUMENT, graph ->
+            authoredNameMatchedHops(graph.handle().dsl(), graph.handle().graphName()));
     }
-
-    /**
-     * A shortfall is an absence. A key one of whose columns the function does not expose is not a
-     * key, so the relation states none of it rather than stating it flagged, and no consumer has to
-     * remember to ask whether the rows it just joined were the whole key.
-     *
-     * <p>What an author wrote that needed this key is a fact at that author's coordinate, which is
-     * where the diagnostic that names the missing column belongs. A catalog cannot fail to connect
-     * two tables; it can only not connect them, and almost no two tables are connected this way.
-     */
-    @Test
-    void aFunctionMissingAKeyColumnPairsNothing() {
-        withCaptured(ANY_GRAPH, dsl -> assertThat(pairs(dsl, "films_for_actor", "actor"))
-            .isEmpty());
-    }
-
-    /**
-     * A composite key half of which the function exposes is no key at all. One column pairs and the
-     * other does not, and under the whole-key rule that is an absence rather than two rows a
-     * consumer has to total up before it dares join them.
-     */
-    @Test
-    void aCompositeKeyMatchedInPartPairsNothing() {
-        withCaptured(ANY_GRAPH, dsl -> assertThat(pairs(dsl, "films_for_actor", "film_actor"))
-            .isEmpty());
-    }
-
-    /** Only a function result departs: a stored table has foreign keys, and this is not its rule. */
-    @Test
-    void onlyAFunctionResultDeparts() {
-        withCaptured(ANY_GRAPH, dsl -> assertThat(pairs(dsl, "rental", "film")).isEmpty());
-    }
-
-    /**
-     * A table with no primary key has nothing to name-match, so it is no arrival at all. That is the
-     * shortfall the generator reports in the name-match vocabulary rather than in the foreign-key
-     * one, and the relation's silence here is what leaves it to be reported.
-     */
-    @Test
-    void aTableWithNoPrimaryKeyIsNoArrival() {
-        withCaptured(ANY_GRAPH, dsl -> assertThat(pairs(dsl, "films_for_actor", "film_list")).isEmpty());
-    }
-
-    // ===== The carrier's two ends =====
 
     /**
      * The population the authored hop view cannot reach: the data field carries no {@code @reference},
      * so the hop runs from where the routine field's path lands to the table the data field's key row
-     * names, which is why the pairing rule is a relation of its own rather than an arm of a view keyed
-     * on the elements an author wrote.
+     * names; and a payload two routines return is two hops, one per producing field, each departing
+     * from its own routine's result, so neither is a candidate for the other's coordinate.
      */
     @Test
     void aRoutineCarrierNamesTheHopItsDataFieldWillTake() {
-        withCaptured(ERRORS + """
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type RentFilmPayload {
-                rental: Rental
-                errors: [WriteError]
-            }
-            type Query { rentals: [Rental] }
-            type Mutation {
-                rentFilm(inventoryId: Int!, customerId: Int!): RentFilmPayload
-                    @routine(name: "rent_film",
-                             argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
-            }
-            """, dsl -> {
-            assertThat(carrierHops(dsl))
-                .containsExactly("Mutation.rentFilm RentFilmPayload.rental rent_film->rental");
-            assertThat(pairs(dsl, "rent_film", "rental"))
-                .containsExactly("0 rental_id=rental_id");
-        });
+        assertThat(carrierHops).contains(
+            "Mutation.noteFilm RentFilmPayload.rental create_secure_note->rental",
+            "Mutation.rentFilm RentFilmPayload.rental rent_film->rental");
     }
 
     /**
      * The chained form is the other spelling and it is the authored view's row, not this one's. The
      * producing field carrying {@code @reference} returns the terminus table type rather than a
-     * payload, so a row here would name a hop this seat does not take.
+     * payload, so a row here would name a hop this seat does not take; a DML carrier's data field
+     * re-reads through the write's own target, not out of a function.
      */
     @Test
-    void theChainedFormAuthorsItsOwnHopAndIsNotHere() {
-        withCaptured("""
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type Query { rentals: [Rental] }
-            type Mutation {
-                rentFilm(inventoryId: Int!, customerId: Int!): [Rental!]!
-                    @routine(name: "rent_film",
-                             argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
-                    @reference(path: [{table: "rental"}])
-            }
-            """, dsl -> {
-            assertThat(carrierHops(dsl)).isEmpty();
-            // The join path's step from the routine's result to rental.
-            assertThat(authoredNameMatchedHops(dsl)).contains("rent_film->rental");
-        });
-    }
-
-    /** A DML carrier's data field re-reads through the write's own target, not out of a function. */
-    @Test
-    void aDmlCarrierIsNotThisRelationsPopulation() {
-        withCaptured(ERRORS + """
-            type Film @table(name: "film") { title: String }
-            type DeleteFilmPayload {
-                deletedId: ID
-                errors: [WriteError]
-            }
-            type Query { films: [Film] }
-            type Mutation {
-                deleteFilm(filmId: Int): DeleteFilmPayload
-                    @mutation(typeName: DELETE, table: "film")
-            }
-            """, dsl -> assertThat(carrierHops(dsl)).isEmpty());
-    }
-
-    /**
-     * A payload two routines return is two hops, one per producing field: each departs from its own
-     * routine's result, so neither is a candidate for the other's coordinate.
-     */
-    @Test
-    void twoProducersOfOnePayloadAreTwoHops() {
-        withCaptured(ERRORS + """
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type RentFilmPayload {
-                rental: Rental
-                errors: [WriteError]
-            }
-            type Query { rentals: [Rental] }
-            type Mutation {
-                rentFilm(inventoryId: Int!, customerId: Int!): RentFilmPayload
-                    @routine(name: "rent_film",
-                             argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
-                noteFilm(body: String!): RentFilmPayload
-                    @routine(name: "create_secure_note", argMapping: "pBody: body")
-            }
-            """, dsl -> assertThat(carrierHops(dsl)).containsExactly(
+    void onlyARoutinePayloadIsACarrier() {
+        assertThat(carrierHops)
+            .as("every carrier hop the graph holds: none for the chained form or the delete")
+            .containsExactly(
                 "Mutation.noteFilm RentFilmPayload.rental create_secure_note->rental",
-                "Mutation.rentFilm RentFilmPayload.rental rent_film->rental"));
+                "Mutation.noteRental NotePayload.rental create_secure_note->rental",
+                "Mutation.rentFilm RentFilmPayload.rental rent_film->rental");
+        // The join path's step from the chained form's routine result to rental.
+        assertThat(authoredHops).contains("rent_film->rental");
     }
 
     /**
      * The two ends are stated even where the pairing comes up short, which is where the carrier
-     * parts company with the pairing's rule. The departure is the one the producing field names, so
-     * the ends exist at a coordinate; the pairing exists only where the whole key is there.
+     * parts company with the pairing's rule: create_secure_note's result keys none of rental, as the
+     * pairing document claims. The departure is the one the producing field names, so the ends exist
+     * at a coordinate; the pairing exists only where the whole key is there.
      *
      * <p>That split is what puts the refusal where it can be reported. The pairing says nothing,
      * because a catalog has nothing to say about two tables nobody asked to connect, and the hop
@@ -220,43 +93,8 @@ class NameMatchedKeyPairTest {
      */
     @Test
     void aDepartureThatCannotKeyTheArrivalIsStillTheHop() {
-        withCaptured(ERRORS + """
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type NotePayload {
-                rental: Rental
-                errors: [WriteError]
-            }
-            type Query { rentals: [Rental] }
-            type Mutation {
-                noteFilm(body: String!): NotePayload
-                    @routine(name: "create_secure_note", argMapping: "pBody: body")
-            }
-            """, dsl -> {
-            assertThat(carrierHops(dsl))
-                .containsExactly("Mutation.noteFilm NotePayload.rental create_secure_note->rental");
-            assertThat(pairs(dsl, "create_secure_note", "rental"))
-                .isEmpty();
-        });
-    }
-
-    // ===== Helpers =====
-
-    /**
-     * The pairing between one departure and one arrival, one string per key column: the position
-     * and the pair. Nothing renders an absence, the relation stating only keys it has whole, and
-     * nothing renders a count, there being no partial partition left to count over. Named
-     * case-insensitively because the catalog's own spelling is the relation's, not the fixture's.
-     */
-    private static List<String> pairs(DSLContext dsl, String fromTable, String toTable) {
-        var p = SQL_NAME_MATCHED_KEY_COLUMN;
-        return dsl.select(p.POSITION, p.TO_COLUMN, p.COLUMN_NAME)
-            .from(p)
-            .where(nameIs(p.TABLE_NAME, fromTable))
-            .and(nameIs(p.TO_TABLE, toTable))
-            .orderBy(p.POSITION)
-            .fetch()
-            .map(row -> row.get(p.POSITION) + " "
-                + lower(row.get(p.TO_COLUMN)) + "=" + lower(row.get(p.COLUMN_NAME)));
+        assertThat(carrierHops)
+            .contains("Mutation.noteRental NotePayload.rental create_secure_note->rental");
     }
 
     /**
@@ -264,7 +102,7 @@ class NameMatchedKeyPairTest {
      * field, where the producing field's routine path lands and the table the data field's fill
      * names. Asserted whole so a payload that should name no hop cannot hide behind a filter.
      */
-    private static List<String> carrierHops(DSLContext dsl) {
+    private static List<String> carrierHops(DSLContext dsl, String graph) {
         var j = GRAPHITRON_JOIN_PATH;
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
@@ -284,7 +122,7 @@ class NameMatchedKeyPairTest {
             .join(cf).on(cf.GRAPH_NAME.eq(co.GRAPH_NAME), cf.COORDINATE.eq(co.ELEMENT_COORDINATE))
             .join(k).on(k.GRAPH_NAME.eq(co.GRAPH_NAME), k.COORDINATE.eq(co.COORDINATE),
                 k.READ.eq("COLUMNS"))
-            .where(j.GRAPH_NAME.eq(CapturedStore.GRAPH))
+            .where(j.GRAPH_NAME.eq(graph))
             .orderBy(f.TYPE_NAME, f.FIELD_NAME)
             .fetch()
             .map(row -> row.value1() + "." + row.value2() + " " + row.value3() + "." + row.value4()
@@ -292,32 +130,20 @@ class NameMatchedKeyPairTest {
     }
 
     /** The join path's name-matched steps, so a case can say which of the two relations answered. */
-    private static List<String> authoredNameMatchedHops(DSLContext dsl) {
+    private static List<String> authoredNameMatchedHops(DSLContext dsl, String graph) {
         var s = GRAPHITRON_JOIN_PATH_STEP;
         var mk = GRAPHITRON_JOIN_PATH_STEP_MATCHED_KEY;
         return dsl.select(s.FROM_TABLE, s.TO_TABLE)
             .from(s)
             .join(mk).on(mk.GRAPH_NAME.eq(s.GRAPH_NAME), mk.COORDINATE.eq(s.COORDINATE),
                 mk.TARGET_TYPE.eq(s.TARGET_TYPE), mk.POSITION.eq(s.POSITION))
-            .where(s.GRAPH_NAME.eq(CapturedStore.GRAPH))
+            .where(s.GRAPH_NAME.eq(graph))
             .orderBy(s.FROM_TABLE, s.TO_TABLE)
             .fetch()
             .map(row -> lower(row.get(s.FROM_TABLE)) + "->" + lower(row.get(s.TO_TABLE)));
     }
 
-    private static Condition nameIs(org.jooq.Field<String> field, String name) {
-        return upper(field).eq(name.toUpperCase(java.util.Locale.ROOT));
-    }
-
     private static String lower(String value) {
         return value == null ? null : value.toLowerCase(java.util.Locale.ROOT);
-    }
-
-    private void withCaptured(String sdl, Consumer<DSLContext> body) {
-        var ctx = TestRunContext.of();
-        try (var store = CapturedStore.ofCatalog(tmp, sdl,
-                CatalogInput.of(ctx))) {
-            body.accept(store.dsl());
-        }
     }
 }
