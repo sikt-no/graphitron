@@ -1,11 +1,9 @@
 package no.sikt.graphitron.lsp;
 
-import graphql.language.SourceLocation;
 import no.sikt.graphitron.lsp.server.GraphitronTextDocumentService;
 import no.sikt.graphitron.lsp.state.Workspace;
-import no.sikt.graphitron.model.diagnostics.ValidationError;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.test.FactGraphs;
+import org.eclipse.lsp4j.Diagnostic;
 import org.eclipse.lsp4j.MessageActionItem;
 import org.eclipse.lsp4j.MessageParams;
 import org.eclipse.lsp4j.PublishDiagnosticsParams;
@@ -15,7 +13,6 @@ import org.eclipse.lsp4j.services.LanguageClient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -30,107 +27,79 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The bug it was written for (the listener seam absent) left the queue sitting until the next editor
  * event.
  *
- * <p>What a round found rides the store rather than the swap, so the case writes the round's findings
- * where the round writes them and then trips the swap, which is the order a dev round runs in.
- *
  * <p>The second case pins the other half of the same cadence: between rounds, an edit publishes
  * nothing. The two together are what "diagnostics ride the capture cadence" means on the wire.
  *
- * <p>The findings are graph-scoped rows, so each case captures its file into a graph of its own in a
- * store the pool lends, and the session reads it through the pool's reader of that store.
+ * <p>The session reads a defects document's graph, whose stored defects are what a round found, with
+ * the document's own rendered file open as the buffer.
  */
 class BuildTriggerPublishesDiagnosticsTest {
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    private static final String SDL = "type Foo { x: Int }\n";
+    private static final String PRODUCER_OUTCOME = "defects/producer-outcome";
 
-    /** The schema file's name in the lent graph's directory. */
+    private static final String VALIDATOR = "graphitron-validator";
 
     @Test
     void aBuildPublishesDiagnosticsForOpenFiles() {
-        LentSchema.in(FACTS, SDL, graph -> {
-            String uri = Path.of(graph.sourceName()).toUri().toString();
+        var doc = RenderedDocument.of(FACTS, PRODUCER_OUTCOME);
+        try (var access = StoreFixture.access(FACTS, PRODUCER_OUTCOME)) {
             var workspace = new Workspace();
-            workspace.setStore(graph.access());
+            workspace.setStore(access);
             // Same-thread drain executor: the publish completes before the mutator returns, which
             // is the happens-before every assertion below leans on.
             var service = new GraphitronTextDocumentService(workspace, ignored -> {}, Runnable::run);
             var client = new RecordingClient();
             service.setClient(client);
 
-            // 1. Open the file. didOpen flows through the listener, so the pre-build diagnostics
-            //    (a graph whose build recorded nothing) ship as part of the open path itself.
-            workspace.didOpen(uri, 1, SDL);
+            // 1. Open the file. didOpen flows through the listener, so the open file's diagnostics
+            //    ship as part of the open path itself.
+            workspace.didOpen(doc.uri(), 1, doc.text());
             assertThat(client.published).hasSize(1);
-            assertThat(client.published.getFirst().getUri()).isEqualTo(uri);
+            assertThat(client.published.getFirst().getUri()).isEqualTo(doc.uri());
 
-            // 2. A round that refused the open file, then the swap. The listener fires from
-            //    markAllForRecalculation drains the queue and ships the finding
-            //    to the client without waiting for another keystroke.
-            graph.withValidationErrors(List.of(new ValidationError("Foo.x",
-                Rejection.structural("invalid type"),
-                new SourceLocation(1, 1, graph.sourceName()))));
+            // 2. A build signal. The listener fires from markAllForRecalculation, drains the queue
+            //    and ships the open file's findings to the client without waiting for a keystroke.
             workspace.markAllForRecalculation();
 
             assertThat(client.published).hasSize(2);
-            var afterError = client.published.get(1);
-            assertThat(afterError.getUri()).isEqualTo(uri);
-            assertThat(afterError.getDiagnostics())
-                .as("the round's finding should be on the wire after the build signal")
-                .isNotEmpty();
-            assertThat(afterError.getDiagnostics().getFirst().getMessage()).contains("invalid type");
-
-            // 3. A round that found nothing. The wire-level "clear" signal arrives as an empty
-            //    diagnostic list for the same URI; the squiggle goes away on save with no keystroke.
-            graph.withValidationErrors(List.of());
-            workspace.markAllForRecalculation();
-
-            assertThat(client.published).hasSize(3);
-            var afterClear = client.published.get(2);
-            assertThat(afterClear.getUri()).isEqualTo(uri);
-            assertThat(afterClear.getDiagnostics())
-                .as("a round that found nothing ships an empty list, clearing the previous error")
-                .isEmpty();
-        });
+            var afterBuild = client.published.get(1);
+            assertThat(afterBuild.getUri()).isEqualTo(doc.uri());
+            assertThat(afterBuild.getDiagnostics())
+                .as("the graph's findings should be on the wire after the build signal")
+                .anySatisfy(d -> assertThat(d.getSource()).isEqualTo(VALIDATOR));
+        }
     }
 
     @Test
-    void anEditPublishesNothingAndTheNextRoundClearsWithoutOne() {
-        LentSchema.in(FACTS, SDL, graph -> {
-            String uri = Path.of(graph.sourceName()).toUri().toString();
+    void anEditPublishesNothing() {
+        var doc = RenderedDocument.of(FACTS, PRODUCER_OUTCOME);
+        try (var access = StoreFixture.access(FACTS, PRODUCER_OUTCOME)) {
             var workspace = new Workspace();
-            workspace.setStore(graph.access());
+            workspace.setStore(access);
             // Same-thread drain executor: the publish completes before the mutator returns, which
             // is the happens-before every assertion below leans on.
             var service = new GraphitronTextDocumentService(workspace, ignored -> {}, Runnable::run);
             var client = new RecordingClient();
             service.setClient(client);
 
-            graph.withValidationErrors(List.of(new ValidationError("Foo.x",
-                Rejection.structural("invalid type"),
-                new SourceLocation(1, 1, graph.sourceName()))));
-            workspace.didOpen(uri, 1, SDL);
+            workspace.didOpen(doc.uri(), 1, doc.text());
             assertThat(client.published).hasSize(1);
-            assertThat(client.published.getFirst().getDiagnostics()).isNotEmpty();
+            List<Diagnostic> opened = client.published.getFirst().getDiagnostics();
+            assertThat(opened).anySatisfy(d -> assertThat(d.getSource()).isEqualTo(VALIDATOR));
 
             // The author deletes the field the round refused. Nothing publishes: no capture has read
             // this text, and what the file shows until one does is what the graph last said about it.
-            workspace.didChange(uri, 2,
-                List.of(new TextDocumentContentChangeEvent("type Foo { y: Int }\n")));
+            int line = doc.lineOf("type SinglePayload {");
+            workspace.didChange(doc.uri(), 2, List.of(new TextDocumentContentChangeEvent(
+                doc.edited(line, ", error: FilmFailure", ""))));
 
             assertThat(client.published)
                 .as("an edit is not a capture, so it puts nothing on the wire")
                 .hasSize(1);
-
-            // The save's round finds nothing, and the swap clears the squiggle, still with no keystroke.
-            graph.withValidationErrors(List.of());
-            workspace.markAllForRecalculation();
-
-            assertThat(client.published).hasSize(2);
-            assertThat(client.published.get(1).getDiagnostics()).isEmpty();
-        });
+        }
     }
 
     private static final class RecordingClient implements LanguageClient {

@@ -10,11 +10,9 @@ import no.sikt.graphitron.model.boot.ReadBudget;
 import no.sikt.graphitron.model.boot.StoreReader;
 import no.sikt.graphitron.model.read.StoreHandle;
 import no.sikt.graphitron.model.test.RunawayRelation;
-import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.test.CapturedStore;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.test.FactWriters;
-import no.sikt.graphitron.model.diagnostics.ValidationError;
 import no.sikt.graphitron.model.schema.input.SchemaSource;
 import org.jooq.DSLContext;
 
@@ -441,31 +439,6 @@ final class StoreFixture implements AutoCloseable {
     void refreshJavaSources(Path sourceRoot) {
         var roots = List.of(sourceRoot);
         FactWriters.refreshJavaSources(dsl(), roots);
-    }
-
-    /**
-     * Writes {@code warnings} into this store's warning families under {@code graph}, the way a dev
-     * session's build does once the linter has run. The real writer, so a fixture cannot record a row
-     * shape the build never produces; the findings are the caller's, since what a rule concludes about
-     * a schema is the build's subject and not this fixture's.
-     */
-    void withBuildWarnings(String graph, List<BuildWarning> warnings) {
-        FactWriters.buildWarningFacts(dsl(), graph, directory).write(warnings);
-    }
-
-    /** The same, under the graph this fixture captured. */
-    void withBuildWarnings(List<BuildWarning> warnings) {
-        withBuildWarnings(graphName, warnings);
-    }
-
-    /**
-     * Writes {@code errors} into this store's rejection residue under the graph this fixture
-     * captured, the way a dev session's build does once the classification walk has run. The real
-     * writer, for {@link #withBuildWarnings}'s reason; what the walk concluded is the build's
-     * subject and so is the caller's here.
-     */
-    void withValidationErrors(List<ValidationError> errors) {
-        FactWriters.rejectionFacts(dsl(), graphName, directory).write(errors);
     }
 
     /**
