@@ -1,19 +1,19 @@
 package no.sikt.graphitron.lsp.facts;
 
 import no.sikt.graphitron.model.read.StoreHandle;
-import org.jooq.Record1;
 import org.jooq.Records;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STOP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_TABLE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.exists;
@@ -35,10 +35,14 @@ import static org.jooq.impl.DSL.selectOne;
  * wrong end of a join. An empty result says there is nothing to add, which is the reading a surface
  * already falls back to: the parent's own binding answers.
  *
- * <p>A field whose producer claims disagree is silent. A field with a written path resolves where
- * its occurrences' join paths land, and is silent where one stopped or none was walked. A field with
- * no written path resolves where it lands only when it returns an object; a scalar there reads its
- * parent's own table, which is no override.
+ * <p>A field with a written path resolves where its occurrences' join paths land, and is silent
+ * where one stopped or none was walked. A field with no written path resolves where it lands when it
+ * returns an object. A scalar there reads its parent's own table where the store states a column for
+ * one of its occurrences ({@code graphitron_occurrence_column}), which is no override. It is silent
+ * where the store gives it something else to read and no column: a producer of its own, as a
+ * {@code @service} field has, or a binding computed or unpacked rather than named, as a node id, an
+ * expression or a voucher is. A value read off a class-backed parent is that parent's own scope. A name
+ * no column carries yet states nothing, and the parent answers, which is what completion offers from.
  */
 public final class FieldColumnTable {
 
@@ -71,7 +75,10 @@ public final class FieldColumnTable {
     public static Optional<Scope> of(StoreHandle store, String typeName, String fieldName) {
         String graph = store.graphName();
         String coordinate = typeName + "." + fieldName;
-        var pc = GRAPHITRON_PRODUCER_CLAIM;
+        var oc = GRAPHITRON_OCCURRENCE_COLUMN;
+        var ob = GRAPHITRON_OCCURRENCE_BINDING;
+        var op = GRAPHITRON_OCCURRENCE_PRODUCER;
+        var oo = GRAPHITRON_OCCURRENCE.as("oo");
         var c = GRAPHITRON_JOIN_PATH_CLAIM;
         var o = GRAPHITRON_OCCURRENCE;
         var n = GRAPHITRON_PATH_NEED_TABLE;
@@ -80,9 +87,16 @@ public final class FieldColumnTable {
         var t = GRAPHITRON_TYPE;
         var row = store.dsl()
             .select(
-                multiset(select(pc.KIND).from(pc)
-                    .where(pc.GRAPH_NAME.eq(graph), pc.COORDINATE.eq(coordinate)))
-                    .convertFrom(rows -> rows.map(Record1::value1)),
+                field(exists(selectOne().from(oc)
+                    .join(oo).on(oo.GRAPH_NAME.eq(oc.GRAPH_NAME), oo.COORDINATE.eq(oc.COORDINATE))
+                    .where(oc.GRAPH_NAME.eq(graph), oo.ELEMENT_COORDINATE.eq(coordinate)))),
+                field(exists(selectOne().from(oo)
+                    .where(oo.GRAPH_NAME.eq(graph), oo.ELEMENT_COORDINATE.eq(coordinate),
+                        exists(selectOne().from(ob).where(ob.GRAPH_NAME.eq(oo.GRAPH_NAME),
+                            ob.COORDINATE.eq(oo.COORDINATE), ob.KIND.in("NODE_ID", "FOREIGN_NODE_ID", "EXPRESSION",
+                                "RESULT_EXPRESSION", "VOUCHER")))
+                            .or(exists(selectOne().from(op).where(op.GRAPH_NAME.eq(oo.GRAPH_NAME),
+                                op.COORDINATE.eq(oo.COORDINATE))))))),
                 field(exists(selectOne().from(c)
                     .where(c.GRAPH_NAME.eq(graph), c.ELEMENT_COORDINATE.eq(coordinate)))),
                 multiset(selectDistinct(t.KIND, coalesce(jp.TARGET_SOURCE_NAME, n.LANDING_SOURCE_NAME),
@@ -103,13 +117,10 @@ public final class FieldColumnTable {
         if (row == null) {
             return Optional.empty();
         }
-        List<String> producers = row.value1();
-        boolean written = Boolean.TRUE.equals(row.value2());
-        List<Need> needs = row.value3();
-        // Two kinds of producer is a conflict, but for @lookupKey beside @routine, which is deferred.
-        if (producers.size() > 1 && !Set.copyOf(producers).equals(Set.of("LOOKUP", "ROUTINE"))) {
-            return Optional.of(new Scope.Silent());
-        }
+        boolean readsAColumn = Boolean.TRUE.equals(row.value1());
+        boolean takesSomethingElse = Boolean.TRUE.equals(row.value2());
+        boolean written = Boolean.TRUE.equals(row.value3());
+        List<Need> needs = row.value4();
         // A written path's landing is stated on its join path alone.
         if (written) {
             if (needs.isEmpty() || needs.stream().anyMatch(need -> !Boolean.TRUE.equals(need.walked())
@@ -118,11 +129,18 @@ public final class FieldColumnTable {
             }
             return Optional.of(resolved(needs.getFirst()));
         }
-        return needs.stream()
+        var landed = needs.stream()
             .filter(need -> need.table() != null && need.targetKind() != null
                 && !need.targetKind().equals("SCALAR") && !need.targetKind().equals("ENUM"))
             .findFirst()
             .map(FieldColumnTable::resolved);
+        if (landed.isPresent()) {
+            return landed;
+        }
+        // What a scalar reads is the model's to state. Where it states a producer, or a binding computed
+        // or unpacked rather than named (a node id, an expression, a voucher), and no column, no column name resolves here and the parent's table must not answer for
+        // one; where it states nothing, the name written matches no column yet, and the parent answers.
+        return !readsAColumn && takesSomethingElse ? Optional.of(new Scope.Silent()) : Optional.empty();
     }
 
     private static Scope resolved(Need need) {

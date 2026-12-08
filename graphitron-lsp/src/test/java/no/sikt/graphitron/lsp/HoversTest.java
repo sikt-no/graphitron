@@ -50,6 +50,8 @@ class HoversTest {
     private static final String NODES = "scenarios/condition-unit-shapes";
     /** The sites whose column names resolve against a table other than their parent's. */
     private static final String SITE_TABLES = "undecided/field-column-table";
+    /** Film.namedAndComputed claims the column title and an expression at once, a stored conflict. */
+    private static final String CLAIMS_CONFLICT = "defects/claims-conflict";
     /** A discriminated participant reading a column of film across a key. */
     private static final String PARTICIPANTS = "scenarios/participant-fields";
 
@@ -736,6 +738,35 @@ class HoversTest {
         assertThat(md).contains("**Column** `last_update`");
         assertThat(md).contains("on `language`");
         assertThat(md).doesNotContain("on `film`");
+    }
+
+    @Test
+    void aServiceFieldsWrittenColumnHoversSilent() {
+        // A @service scalar is produced by its method and reads no column, which the store states by
+        // writing it no column and a producer of its own: the parent's film does not answer for the
+        // name written on it.
+        var file = file("""
+            type Film @table(name: "film") {
+                contestedTitle: String @field(name: "title")
+            }
+            """);
+        var pos = pointAt(file, 1, "title");
+
+        assertThat(hoverIn(SITE_TABLES, file, pos)).isEmpty();
+    }
+
+    @Test
+    void aColumnClaimBesideAnExpressionHoversSilent() {
+        // Two claims on one field, a column and an expression, are a conflict the store states as a
+        // defect; it binds the field to no column, and the hover names none.
+        var file = file("""
+            type Film @table(name: "film") {
+                namedAndComputed: String @field(name: "title")
+            }
+            """);
+        var pos = pointAt(file, 1, "title");
+
+        assertThat(hoverIn(CLAIMS_CONFLICT, file, pos)).isEmpty();
     }
 
     @Test
