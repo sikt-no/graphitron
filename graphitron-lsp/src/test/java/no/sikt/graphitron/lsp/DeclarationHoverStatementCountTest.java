@@ -135,21 +135,6 @@ class DeclarationHoverStatementCountTest {
     }
 
     @Test
-    void aTypeTwoProducersBackDifferentlyCostsOneStatement() {
-        // The most expensive type an author could hover: the backing was resolved, found to be
-        // contested, then resolved a second time to confirm it before the conflict was read.
-        var file = file("""
-            type Contested {
-                title: String
-            }
-            """);
-        var hover = hover(BACKINGS, file, 0, "type Conte".length());
-        assertThat(hover).isPresent();
-        assertThat(hover.get()).contains("TitleRecord").contains("TitleBean");
-        assertThat(statementsForHoverAt(BACKINGS, file, 0, "type Conte".length())).isEqualTo(1);
-    }
-
-    @Test
     void aTypeTheStoreKnowsNothingAboutCostsOneStatement() {
         var file = file("""
             type Unknown {

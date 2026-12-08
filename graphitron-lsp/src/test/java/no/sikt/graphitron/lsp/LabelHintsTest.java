@@ -69,17 +69,6 @@ class LabelHintsTest {
     }
 
     @Test
-    void aTypeHoldingTwoClassesGetsNoLabel() {
-        // A label has room for one answer; the hover lists both.
-        var file = file("""
-            type Contested {
-                title: String
-            }
-            """);
-        assertThat(labels(BACKINGS, file, fullRange())).isEmpty();
-    }
-
-    @Test
     void aTypeNothingReachesGetsNoLabel() {
         var file = file("""
             type Orphan {

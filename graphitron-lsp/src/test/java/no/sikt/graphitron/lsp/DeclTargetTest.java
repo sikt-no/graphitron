@@ -63,16 +63,16 @@ class DeclTargetTest {
     }
 
     /**
-     * A class a producer of the type's own grounds it on beats one an accessor hop reaches:
-     * {@code Detail} is grounded on {@code TitleRecord} and reached as {@code TitleBean} through
-     * {@code CardWithDetail.detail}, and the grounding is what names the declaration.
+     * A record component typed by a class carries a hop onto it: {@code CardWithDetail} is grounded
+     * on {@code TitleCard}, and {@code Detail}, which no producer returns, is reached as
+     * {@code TitleBean} through {@code CardWithDetail.detail}.
      */
     @Test
-    void aGroundingBeatsAHopOntoAnotherClass() {
+    void aHopBacksTheTypeItReaches() {
         assertThat(target(SHAPES, type("CardWithDetail")))
             .isEqualTo(new DeclTarget.SourceClass(CARD));
         assertThat(target(SHAPES, type("Detail")))
-            .isEqualTo(new DeclTarget.SourceClass(RECORD));
+            .isEqualTo(new DeclTarget.SourceClass(BEAN));
     }
 
     /**

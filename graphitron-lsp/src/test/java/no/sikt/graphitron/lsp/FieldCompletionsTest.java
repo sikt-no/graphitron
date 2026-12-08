@@ -37,7 +37,7 @@ class FieldCompletionsTest {
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     /**
-     * Film bound to film with nothing but its own columns read, FilmCard, FilmBeanView and Contested
+     * Film bound to film with nothing but its own columns read, FilmCard and FilmBeanView
      * grounded by producers rather than bound, and Unbacked reached by nothing.
      */
     private static final String BACKING = "scenarios/producer-backing-shapes";
@@ -202,27 +202,6 @@ class FieldCompletionsTest {
 
         assertThat(items).extracting(c -> c.getLabel())
             .containsExactly("filmId", "title");
-    }
-
-    /**
-     * A type the store reaches no single class for offers nothing, which is the reading a contested
-     * binding gets everywhere: two producers naming different classes leave a surface with no basis
-     * for offering one class's members over the other's.
-     */
-    @Test
-    void contestedBackingCompletionReturnsEmpty() {
-        String source = """
-            type Contested {
-                title: String @field(name: "")
-            }
-            """;
-        int line = 1;
-        int col = source.split("\n")[line].indexOf('"') + 1;
-        Point cursor = new Point(line, col);
-
-        var items = read(BACKING, source, cursor);
-
-        assertThat(items).isEmpty();
     }
 
     // ===== @field(name:) on @reference path field completes terminal-table columns =====

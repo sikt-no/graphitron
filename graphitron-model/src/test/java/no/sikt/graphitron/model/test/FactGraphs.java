@@ -981,11 +981,6 @@ public final class FactGraphs implements AutoCloseable {
             return population.shardOf(path, population.documents.get(path)).reader();
         }
 
-        /** What capturing {@code path}'s graph built, capturing it first if no class has yet. */
-        public CapturedSchema schema(String path) {
-            return population().ensure(path);
-        }
-
         /**
          * The folder {@code path}'s scenario was rendered into and its graph captured from, capturing
          * it first if no class has yet: where the files whose names the graph's rows carry are.
