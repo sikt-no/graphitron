@@ -319,6 +319,12 @@ type Query {
         className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService",
         method: "filmsByIds"
     })
+    # Carriers each handed a film record holding its primary key and nothing else, which is all a
+    # handed table record is sure to hold: every path off it is keyed on film_id alone.
+    filmKeysBatch(ids: [Int!]!): [FilmKeyCarrier!]! @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService",
+        method: "filmKeysByIds"
+    })
     films(
         rating: MpaaRating @field(name: "RATING"),
         textRating: TextRating @field(name: "TEXT_RATING"),
@@ -2873,6 +2879,13 @@ type FilmDetailsCarrier {
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])
+}
+
+# Backed by a FilmRecord holding its key alone: language rides film_language_id_fkey, whose columns on
+# film's side the record does not hold, and is keyed on film_id.
+type FilmKeyCarrier {
+    filmId: Int @field(name: "film_id")
+    language: [Language!]! @reference(path: [{key: "film_language_id_fkey"}])
 }
 
 # Batch-key accessor arm: a class-backed parent (a Java record) that hosts a batched child @service by

@@ -50,6 +50,22 @@ public final class FilmCarrierService {
     }
 
     /**
+     * The films with the given IDs, in input order, each a record holding its primary key and nothing
+     * else, which is all a handed table record is sure to hold. Nothing is read from the database: a
+     * child reached off these records has only the key to go by.
+     */
+    public static List<FilmRecord> filmKeysByIds(List<Integer> ids) {
+        if (ids == null) return List.of();
+        java.util.List<FilmRecord> keys = new java.util.ArrayList<>(ids.size());
+        for (Integer id : ids) {
+            var key = new FilmRecord();
+            key.setFilmId(id);
+            keys.add(key);
+        }
+        return keys;
+    }
+
+    /**
      * The ids as a set: a list argument arrives as a {@code java.util.List} and is copied into one,
      * in the list's order; an argument read through a list cannot fill it, since each list it reads
      * through arrives as a {@code java.util.List}.

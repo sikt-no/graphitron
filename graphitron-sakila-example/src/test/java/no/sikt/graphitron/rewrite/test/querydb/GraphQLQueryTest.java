@@ -4095,6 +4095,22 @@ class GraphQLQueryTest {
     }
 
     @Test
+    void handedRecordHoldingOnlyItsKey_pathIsKeyedOnThePrimaryKey() {
+        // filmKeysBatch hands back film records holding film_id and nothing else, all a handed table
+        // record is sure to hold. language rides film_language_id_fkey, whose columns on film's side
+        // are language_id, which these records do not hold: the path is keyed on film_id and walks
+        // film to language. Every seeded film is in English.
+        Map<String, Object> data = execute("{ filmKeysBatch(ids: [1, 2]) { filmId language { name } } }");
+        assertThat(data).extractingByKey("filmKeysBatch", as(list(Map.class)))
+            .extracting(f -> f.get("filmId")).containsExactly(1, 2);
+        assertThat(data).extractingByKey("filmKeysBatch", as(list(Map.class)))
+            .allSatisfy(f -> assertThat(f.get("language")).asInstanceOf(LIST)
+                .singleElement(as(MAP))
+                .extractingByKey("name", as(STRING))
+                .satisfies(name -> assertThat(name.trim()).isEqualTo("English")));
+    }
+
+    @Test
     void recordLookupTableField_emptyLookupInput_shortCircuitsNoChildQuery() {
         // Empty @lookupKey → inputRows helper returns new Row[0] → emptyScatter short-circuit.
         // No child round-trip fires.

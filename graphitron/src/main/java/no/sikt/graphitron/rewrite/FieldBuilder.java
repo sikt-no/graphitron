@@ -6364,6 +6364,23 @@ class FieldBuilder {
                     buildNodeIdArgPlan(fieldDef, tb.table(), null));
                 if (components instanceof TableFieldComponents.Rejected rj) yield new UnclassifiedField(parentTypeName, name, location, rj.rejection());
                 var tfc = (TableFieldComponents.Ok) components;
+                // A handed table record holds its primary key and nothing else it is sure to, so a
+                // path off it is keyed on that key: the same key the store's lift states for it.
+                // Where the first hop leaves the record by exactly that key and carries no
+                // condition, the hop's own columns are the key and the FK arm below reads them off
+                // the record; otherwise the parent anchors the batch, joined on its key, as a parent
+                // row does under a condition.
+                if (parentResultType instanceof GraphitronType.JooqTableRecordType jtr && jtr.table() != null
+                        && !objectPath.elements().isEmpty()
+                        && objectPath.elements().get(0) instanceof JoinStep.Hop firstHop
+                        && !(firstHop.on() instanceof On.Lateral)
+                        && !leavesByPrimaryKey(firstHop, jtr.table())) {
+                    var anchored = new ParentCorrelation.OnParentJoin(firstHop, jtr.table());
+                    var keyed = deriveSplitQuerySource(anchored, tb.wrapper().isList());
+                    yield new ChildField.BatchedTableField(parentTypeName, name, location, tb, objectPath.elements(),
+                        tfc.filters(), tfc.orderBy(), tfc.pagination(), SourceShape.Record, keyed.sourceKey(),
+                        keyed.lift(), keyed.loaderRegistration(), tfc.lookup(), anchored);
+                }
                 var resolution = resolveRecordParentSource(name, columnName, tb, objectPath.elements(), parentResultType, "BatchedTableField");
                 if (resolution instanceof RecordParentSourceResolution.Rejected rj) {
                     yield new UnclassifiedField(parentTypeName, name, location, rj.rejection());
@@ -6817,6 +6834,19 @@ class FieldBuilder {
     private static no.sikt.graphitron.rewrite.model.SourceKey buildTableBackedPolymorphicParentSourceKey(
             List<ColumnRef> pkCols, KeyLift parentKeyLift) {
         return new no.sikt.graphitron.rewrite.model.SourceKey(pkCols, parentKeyLift.wrap());
+    }
+
+    /**
+     * Whether a first hop leaves its parent by exactly the parent table's primary key with no
+     * condition, so the hop's own source columns are the key a handed record is sure to hold.
+     */
+    private static boolean leavesByPrimaryKey(JoinStep.Hop hop, TableRef parentTable) {
+        if (hop.filter() != null || !(hop.on() instanceof On.ColumnPairs cp) || !parentTable.hasPrimaryKey()) {
+            return false;
+        }
+        Set<String> source = cp.sourceSideColumns().stream().map(ColumnRef::sqlName).collect(Collectors.toSet());
+        Set<String> key = parentTable.primaryKeyColumns().stream().map(ColumnRef::sqlName).collect(Collectors.toSet());
+        return source.equals(key);
     }
 
     /**
