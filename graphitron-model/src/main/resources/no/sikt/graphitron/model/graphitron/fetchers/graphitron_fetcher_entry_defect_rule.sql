@@ -15,7 +15,7 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_field_target ft
     ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
  WHERE tf.graph_name = ?1 AND (ft.wrapper_type_name IS NULL
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application s
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_authored s
                     WHERE s.graph_name = tf.graph_name AND s.coordinate = tf.element_coordinate
                       AND s.directive_name IN ('splitQuery', 'service')))
 UNION ALL
@@ -33,7 +33,7 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
                             AND p.field_name = f.field_name AND p.kind = 'SERVICE')
             THEN 'TENANT_FAN_OUT_ON_SERVICE' ELSE 'TENANT_FAN_OUT_ON_LOOKUP' END AS code,
        CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
-  FROM graphitron_directive_application da
+  FROM graphitron_directive_application_authored da
   JOIN graphitron_field f
     ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
  WHERE da.graph_name = ?1 AND (da.directive_name = 'tenantFanOut'
@@ -51,7 +51,7 @@ UNION ALL
 -- by the keys it returned, which is not a page, as a @routine write's are.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
        'CONNECTION_RETURN' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
-  FROM graphitron_directive_application da
+  FROM graphitron_directive_application_authored da
   JOIN graphitron_field f
     ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
   JOIN graphitron_producer p
@@ -59,7 +59,7 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND p.kind IN ('INSERT', 'UPDATE', 'DELETE')
   JOIN graphitron_connection ce
     ON ce.graph_name = f.graph_name AND ce.type_name = f.named_type
- WHERE da.graph_name = ?1 AND (da.directive_name = 'mutation' AND da.ordinal = 0 AND da.source_name IS NOT NULL)
+ WHERE da.graph_name = ?1 AND (da.directive_name = 'mutation' AND da.ordinal = 0)
 UNION ALL
 -- A type a result reaches as a row and as an object, at its declarations: one kind per field is the
 -- rule, and every field of the type would be fetched both ways. A row beside an object of classes

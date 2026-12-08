@@ -10,7 +10,7 @@ SELECT m.graph_name,
   FROM graphitron_producer p
   JOIN graphitron_field f
     ON f.graph_name = p.graph_name AND f.type_name = p.type_name AND f.field_name = p.field_name
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = f.graph_name AND da.coordinate = f.coordinate
    AND da.directive_name = 'mutation'
   JOIN graphitron_ast_mutation_entry m

@@ -35,7 +35,7 @@ UNION ALL
 SELECT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read_schema, r.read_table, fe.position, fe.shape,
        COALESCE(fe.direction, r.direction, 'ASC'), fe.collate
   FROM graphitron_order r
-  LEFT JOIN graphitron_directive_application ra
+  LEFT JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
    AND ra.directive_name = r.application_directive AND ra.ordinal = r.application_ordinal
   JOIN graphitron_ast_order_field_entry fe

@@ -354,6 +354,13 @@ public final class EntryDefects {
     public static final Rule DIRECTIVE_APPLICATIONS =
         Rule.file("graphitron", "directive-applications", "graphitron_directive_application_entry_defect_rule");
 
+    /**
+     * The federation-applications stage's rule, judging the voucher transport it has just written
+     * against the markers.
+     */
+    public static final Rule FEDERATION_APPLICATIONS = Rule.file("graphitron", "federation-applications",
+        "graphitron_federation_applications_entry_defect_rule");
+
     /** The federation-vocabulary stage's rule, judging the composed schema's type names. */
     public static final Rule FEDERATION_VOCABULARY =
         Rule.file("graphitron", "federation-vocabulary", "graphitron_federation_vocabulary_entry_defect_rule");

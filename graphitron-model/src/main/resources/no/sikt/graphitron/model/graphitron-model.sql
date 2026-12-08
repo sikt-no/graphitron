@@ -1125,9 +1125,6 @@ COMMENT ON COLUMN graphql_ast_directive_argument_entry.list_depth IS 'how many l
 COMMENT ON COLUMN graphql_ast_directive_argument_entry.default_value_sdl IS 'the default value exactly as written, or NULL where none was';
 COMMENT ON COLUMN graphql_ast_directive_argument_entry.description IS 'the description written here, which is the node''s own, or NULL where none was';
 
-
-
-
 CREATE TABLE graphql_ast_applied_argument_entry (
   graph_name     VARCHAR NOT NULL,
   source_name    VARCHAR NOT NULL,
@@ -3388,53 +3385,6 @@ COMMENT ON COLUMN graphitron_argument.item_non_null IS 'whether a list''s item i
 COMMENT ON COLUMN graphitron_argument.default_value_sdl IS 'the default literal where the argument has one, authored or written by the macro; display material, never a dimension';
 COMMENT ON COLUMN graphitron_argument.description IS 'the docstring the generator emits: authored, with its file''s configured note appended, which mints it, or macro-written; display material, never a dimension';
 
-CREATE TABLE graphitron_directive_application (
-  graph_name     VARCHAR NOT NULL,
-  coordinate     VARCHAR NOT NULL,
-  directive_name VARCHAR NOT NULL,
-  ordinal        INT     NOT NULL,
-  origin         VARCHAR NOT NULL,
-  source_name    VARCHAR,
-  source_line    INT,
-  source_column  INT,
-  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal),
-  FOREIGN KEY (graph_name, coordinate) REFERENCES graphitron_element (graph_name, coordinate)
-    ON DELETE CASCADE,
-  CHECK (origin IN ('AUTHORED', 'CONFIGURED', 'MINTED')),
-  -- Both ways: an application nobody wrote has no position, and an authored one is read from
-  -- graphql_directive_application, where every application has one.
-  CHECK ((origin = 'AUTHORED') = (source_name IS NOT NULL))
-);
-COMMENT ON TABLE graphitron_directive_application IS 'Every directive application the generator emits, the author''s, the ones the configuration applies and the ones macro expansion minted, at the coordinate it is applied to: one row per application. For example the @key(fields: "id") federation synthesises for a node type sits here beside the @table its author wrote on it, at the same grain and answering the same questions.';
-COMMENT ON COLUMN graphitron_directive_application.graph_name IS 'the owning graph''s partition, carried from whichever set supplied the row';
-COMMENT ON COLUMN graphitron_directive_application.coordinate IS 'the coordinate the application sits on, as graphitron_element spells it; a reference into that relation, so an element the reading stopped emitting takes its applications with it';
-COMMENT ON COLUMN graphitron_directive_application.directive_name IS 'the applied directive''s name, without the leading @';
-COMMENT ON COLUMN graphitron_directive_application.ordinal IS 'the repeat within one coordinate and one directive name, numbered from zero: the author''s order on an authored application, and after every authored one on the others';
-COMMENT ON COLUMN graphitron_directive_application.origin IS 'which set supplied the row: AUTHORED where a document states the application, CONFIGURED where the configuration applies it to what a document declares, MINTED where macro expansion adds it. What the renderer reads, the registry it patches already holding the first two';
-COMMENT ON COLUMN graphitron_directive_application.source_name IS 'the file an authored application was written in; NULL on the others, which no document states';
-COMMENT ON COLUMN graphitron_directive_application.source_line IS 'source line of the at sign, 1-based; NULL where the application is not authored';
-COMMENT ON COLUMN graphitron_directive_application.source_column IS 'source column of the same; NULL where the application is not authored';
-
-CREATE TABLE graphitron_directive_application_arg (
-  graph_name              VARCHAR NOT NULL,
-  coordinate              VARCHAR NOT NULL,
-  directive_name          VARCHAR NOT NULL,
-  ordinal                 INT     NOT NULL,
-  directive_argument_name VARCHAR NOT NULL,
-  value_sdl               VARCHAR NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, directive_argument_name),
-  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal)
-    REFERENCES graphitron_directive_application (graph_name, coordinate, directive_name, ordinal)
-    ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_directive_application_arg IS 'One argument of an application graphitron_directive_application holds: the application''s own key and the formal argument the value binds. For example the fields: "id" of a synthesised @key is one row, its value the literal an author would have typed.';
-COMMENT ON COLUMN graphitron_directive_application_arg.graph_name IS 'the owning graph''s partition, carried from the application';
-COMMENT ON COLUMN graphitron_directive_application_arg.coordinate IS 'the owning application''s coordinate, the second of the four columns naming it';
-COMMENT ON COLUMN graphitron_directive_application_arg.directive_name IS 'the owning application''s directive name, the third';
-COMMENT ON COLUMN graphitron_directive_application_arg.ordinal IS 'the owning application''s ordinal, the fourth; with the three above, a reference into graphitron_directive_application';
-COMMENT ON COLUMN graphitron_directive_application_arg.directive_argument_name IS 'the definition''s formal argument this value binds, and the rest of the grain';
-COMMENT ON COLUMN graphitron_directive_application_arg.value_sdl IS 'the value as SDL: as written on an authored application, and as the configuration or the macro states it on the others, so a reader renders every origin the same way';
-
 -- ==== Macro synthesis provenance ==================================================
 -- What macro expansion mints is stated by views and anchored by MacroExpansion, beside the authored
 -- sets, into the tables above. Per element kind a stored candidate relation holds what the arms mint
@@ -3454,7 +3404,7 @@ COMMENT ON COLUMN graphitron_directive_application_arg.value_sdl IS 'the value a
 -- Every macro mints here. @asFacet adds its types through graphitron_connection_facet, named by
 -- its bucket_type_name and its carrier's facets_name, and the directive applications a macro adds,
 -- the synthesised federation key and the federation directives a minted type inherits from its
--- carriers, are graphitron_directive_application's MINTED set.
+-- carriers, are graphitron_directive_application's MINTED rows, each source a subtype of its own.
 
 CREATE TABLE graphitron_minted_conflict (
   graph_name   VARCHAR NOT NULL,
@@ -4261,7 +4211,6 @@ COMMENT ON COLUMN graphitron_argmapping_pair_session_member.target_kind IS 'what
 COMMENT ON COLUMN graphitron_argmapping_pair_session_member.target_name IS 'the pair''s left side, completing the pair''s key';
 COMMENT ON COLUMN graphitron_argmapping_pair_session_member.member_name IS 'what follows $session. on the pair''s right-hand side, the property of the handle it reads, as graphitron_session_handle_member names one; matched against the handle''s members by its readers, since a member name is deliberately not unique there';
 
-
 -- Each written argMapping entry binding a parameter to an argument path, under each occurrence of its
 -- call, which the argmapping-landings stage's step heads and its unresolved-path refusal both start from.
 CREATE TABLE graphitron_argmapping_entry_call (
@@ -5019,7 +4968,6 @@ COMMENT ON COLUMN sql_referential_constraint_reach.constraint_name IS 'the key''
 COMMENT ON COLUMN sql_referential_constraint_reach.direction IS 'FORWARD from the declaring table to the one the key references, arriving on the referenced columns; BACKWARD the other way, arriving on the key''s own columns';
 COMMENT ON COLUMN sql_referential_constraint_reach.to_one IS 'TRUE where the columns the key arrives on cover every column of some PRIMARY KEY or UNIQUE constraint of the table it arrives at, so a row it leaves meets at most one row there: FORWARD wherever the referenced key is one, BACKWARD where the key''s own columns hold a key of the declaring table';
 
-
 CREATE TABLE sql_table_reference (
   source_name            VARCHAR NOT NULL,
   table_schema           VARCHAR NOT NULL,
@@ -5422,7 +5370,6 @@ COMMENT ON COLUMN graphitron_node_legacy_key_defect.type_name IS 'the table-boun
 COMMENT ON COLUMN graphitron_node_legacy_key_defect.code IS 'the rule, as graphitron_defect_type names it';
 COMMENT ON COLUMN graphitron_node_legacy_key_defect.detail IS 'what the author fixes: the spelling or column the rule failed on, or the shared type id';
 COMMENT ON COLUMN graphitron_node_legacy_key_defect.site IS 'where the editor points: NODE for a shape the type''s @node states, TABLE for one its table class states or a type id it shares, which every bound type carries a @table for';
-
 
 -- ==== What a schema may name in Java ==============================================
 -- One relation per thing an author writes, rather than one index of every class. A census answers
@@ -5925,7 +5872,6 @@ INSERT INTO code_jooq_class VALUES
   ('org.jooq.Record', 'RECORD', FALSE),
   ('org.jooq.TableRecord', 'RECORD', FALSE),
   ('org.jooq.UpdatableRecord', 'RECORD', TRUE);
-
 
 CREATE TABLE code_scalar_constant (
   source_name VARCHAR NOT NULL,
@@ -6681,23 +6627,6 @@ COMMENT ON VIEW graphitron_synthesized_node_type_id IS 'Which node types publish
 -- COMMENT ON COLUMN graphitron_synthesized_node_type_id.type_name IS 'the node type the application is synthesized for; keyed with the graph, one row per node type that gets one';
 -- COMMENT ON COLUMN graphitron_synthesized_node_type_id.type_id IS 'the wire type id the application carries, as graphitron_node resolved it: what the author declared, else what the backing class publishes, else the type''s own name. Never null, graphitron_node''s last tier always answering';
 
-CREATE VIEW graphitron_directive_application_authored
-  (graph_name, coordinate, directive_name, ordinal, origin,
-   source_name, source_line, source_column) AS
-SELECT d.graph_name, d.coordinate, d.directive_name, d.ordinal, 'AUTHORED',
-       d.source_name, d.source_line, d.source_column
-  FROM graphql_directive_application d
-  JOIN graphitron_element e ON e.graph_name = d.graph_name AND e.coordinate = d.coordinate;
-COMMENT ON VIEW graphitron_directive_application_authored IS 'One of the three sets graphitron_directive_application is the union of: an application an author wrote at a coordinate the emitted population holds, carried across whole. For example the @table on type Film @table(name: "film") is a row at Film here, with the position the author wrote it at.';
--- COMMENT ON COLUMN graphitron_directive_application_authored.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_directive_application_authored.coordinate IS 'the coordinate the application sits on';
--- COMMENT ON COLUMN graphitron_directive_application_authored.directive_name IS 'the applied directive''s name';
--- COMMENT ON COLUMN graphitron_directive_application_authored.ordinal IS 'the repeat, as graphql_directive_application numbers it';
--- COMMENT ON COLUMN graphitron_directive_application_authored.origin IS 'always AUTHORED';
--- COMMENT ON COLUMN graphitron_directive_application_authored.source_name IS 'the file the application was written in';
--- COMMENT ON COLUMN graphitron_directive_application_authored.source_line IS 'source line of the at sign';
--- COMMENT ON COLUMN graphitron_directive_application_authored.source_column IS 'source column of the at sign';
-
 CREATE TABLE graphitron_configured_tag (
   graph_name     VARCHAR NOT NULL,
   coordinate     VARCHAR NOT NULL,
@@ -6711,22 +6640,6 @@ COMMENT ON COLUMN graphitron_configured_tag.graph_name IS 'the owning graph''s p
 COMMENT ON COLUMN graphitron_configured_tag.coordinate IS 'the element the tag is applied to: a field, an input field, an argument, an enum value, or a union';
 COMMENT ON COLUMN graphitron_configured_tag.ordinal IS 'after every authored @tag at the coordinate, in declaration-site order where a union takes several';
 COMMENT ON COLUMN graphitron_configured_tag.value_sdl IS 'the tag as the name: argument an author would have written';
-
-CREATE VIEW graphitron_directive_application_configured
-  (graph_name, coordinate, directive_name, ordinal, origin,
-   source_name, source_line, source_column) AS
-SELECT c.graph_name, c.coordinate, 'tag', c.ordinal, 'CONFIGURED',
-       CAST(NULL AS VARCHAR), CAST(NULL AS INT), CAST(NULL AS INT)
-  FROM graphitron_configured_tag c;
-COMMENT ON VIEW graphitron_directive_application_configured IS 'One of the three sets graphitron_directive_application is the union of: an application the configuration adds to what a document declares. For example the @tag(name: "stable") a field takes from the entry its file was matched by.';
--- COMMENT ON COLUMN graphitron_directive_application_configured.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_directive_application_configured.coordinate IS 'the element the configuration applies the directive to';
--- COMMENT ON COLUMN graphitron_directive_application_configured.directive_name IS 'the directive the configuration applies';
--- COMMENT ON COLUMN graphitron_directive_application_configured.ordinal IS 'after every authored application of the same directive at the same coordinate';
--- COMMENT ON COLUMN graphitron_directive_application_configured.origin IS 'always CONFIGURED';
--- COMMENT ON COLUMN graphitron_directive_application_configured.source_name IS 'always NULL, a configured application having no position';
--- COMMENT ON COLUMN graphitron_directive_application_configured.source_line IS 'always NULL';
--- COMMENT ON COLUMN graphitron_directive_application_configured.source_column IS 'always NULL';
 
 CREATE TABLE graphitron_carrier_directive (
   graph_name     VARCHAR NOT NULL,
@@ -6798,187 +6711,249 @@ COMMENT ON TABLE graphitron_voucher_guard IS 'A type or field the author marked 
 COMMENT ON COLUMN graphitron_voucher_guard.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_voucher_guard.coordinate IS 'the marked type''s name or the marked field''s Type.field; graphitron_element.element_kind says which, so the guard repeats no kind';
 
-CREATE VIEW graphitron_directive_application_minted
-  (graph_name, coordinate, directive_name, ordinal, origin,
-   source_name, source_line, source_column) AS
--- Every key graphitron_minted_key states, on an emitted type, at the ordinal it states.
-SELECT k.graph_name, k.type_name, 'key', k.ordinal,
-       'MINTED', CAST(NULL AS VARCHAR), CAST(NULL AS INT), CAST(NULL AS INT)
-  FROM graphitron_minted_key k
-  JOIN graphitron_element e ON e.graph_name = k.graph_name AND e.coordinate = k.type_name
-UNION ALL
-SELECT i.graph_name, i.type_name, i.directive_name, i.ordinal,
-       'MINTED', CAST(NULL AS VARCHAR), CAST(NULL AS INT), CAST(NULL AS INT)
-  FROM graphitron_inherited_directive i
-  JOIN graphitron_element e ON e.graph_name = i.graph_name AND e.coordinate = i.type_name
-UNION ALL
-SELECT t.graph_name, t.type_name, 'nodeType',
-       CAST((SELECT COUNT(*) FROM graphql_directive_application d
-              WHERE d.graph_name = t.graph_name AND d.coordinate = t.type_name
-                AND d.directive_name = 'nodeType') AS INT),
-       'MINTED', CAST(NULL AS VARCHAR), CAST(NULL AS INT), CAST(NULL AS INT)
-  -- The node types publishing their wire type id: resolvable, in a graph composing @nodeType.
-  FROM graphitron_node t
-  JOIN graphitron_element e ON e.graph_name = t.graph_name AND e.coordinate = t.type_name
- WHERE t.resolvable
-   AND EXISTS (SELECT 1 FROM graphitron_ast_compose_directive_entry c
-                WHERE c.graph_name = t.graph_name AND c.directive_name = '@nodeType')
-UNION ALL
--- The issuing side's voucher field is kept from the client schema, after every authored @inaccessible
--- on it. The accepting side's is @external, which composition refuses @inaccessible on: the issuing
--- side's hides the field from the supergraph.
-SELECT v.graph_name, v.coordinate, 'inaccessible',
-       CAST((SELECT COUNT(*) FROM graphql_directive_application d
-              WHERE d.graph_name = v.graph_name AND d.coordinate = v.coordinate
-                AND d.directive_name = 'inaccessible') AS INT),
-       'MINTED', CAST(NULL AS VARCHAR), CAST(NULL AS INT), CAST(NULL AS INT)
-  FROM graphitron_voucher_field v
-  JOIN graphitron_element e ON e.graph_name = v.graph_name AND e.coordinate = v.coordinate
- WHERE v.role = 'ISSUE'
-UNION ALL
--- On an accepting type, the transport: @external on its voucher field, which another subgraph resolves,
--- and @requires(fields: "internalGraphitronVoucher") on each field the router hands the voucher to,
--- every field outside the type's resolvable keys under a type marker and each marked field under field
--- markers. Each after every authored application of the same directive on the field.
-SELECT f.graph_name, f.coordinate, CASE WHEN f.field_name = v.field_name THEN 'external' ELSE 'requires' END,
-       CAST((SELECT COUNT(*) FROM graphql_directive_application d
-              WHERE d.graph_name = f.graph_name AND d.coordinate = f.coordinate
-                AND d.directive_name = CASE WHEN f.field_name = v.field_name THEN 'external' ELSE 'requires' END) AS INT),
-       'MINTED', CAST(NULL AS VARCHAR), CAST(NULL AS INT), CAST(NULL AS INT)
-  FROM graphitron_voucher_field v
-  JOIN graphitron_field f ON f.graph_name = v.graph_name AND f.type_name = v.type_name
-  JOIN graphitron_element e ON e.graph_name = f.graph_name AND e.coordinate = f.coordinate
- WHERE v.role = 'ACCEPT'
-   -- Only where a marker guards the type or a field of it: an unguarded @external is refused.
-   AND (EXISTS (SELECT 1 FROM graphitron_voucher_guard g
-                 WHERE g.graph_name = v.graph_name AND g.coordinate = v.type_name)
-        OR EXISTS (SELECT 1 FROM graphitron_field gf
-                     JOIN graphitron_voucher_guard g ON g.graph_name = gf.graph_name AND g.coordinate = gf.coordinate
-                    WHERE gf.graph_name = v.graph_name AND gf.type_name = v.type_name))
-   AND (f.field_name = v.field_name
-        OR EXISTS (SELECT 1 FROM graphitron_voucher_guard g
-                    WHERE g.graph_name = f.graph_name AND g.coordinate = f.coordinate)
-        OR (EXISTS (SELECT 1 FROM graphitron_voucher_guard g
-                     WHERE g.graph_name = v.graph_name AND g.coordinate = v.type_name)
-            -- A field of a resolvable key is in every representation, never fetched through @requires;
-            -- a field only a resolvable: false key selects is not, so it is fetched like any other.
-            AND NOT EXISTS (SELECT 1 FROM graphql_directive_application k
-                              JOIN graphitron_ast_federation_key_entry ke
-                                ON ke.graph_name = k.graph_name AND ke.source_name = k.source_name
-                               AND ke.source_line = k.source_line AND ke.source_column = k.source_column
-                              JOIN graphitron_ast_federation_key_segment_entry s
-                                ON s.graph_name = ke.graph_name AND s.source_name = ke.source_name
-                               AND s.source_line = ke.source_line AND s.source_column = ke.source_column
-                               AND s.segment_position = 0
-                             WHERE k.graph_name = f.graph_name AND k.coordinate = f.type_name
-                               AND k.directive_name = 'key' AND (ke.resolvable IS NULL OR ke.resolvable = TRUE)
-                               AND s.segment_name = f.field_name)
-            -- A field of a resolvable key graphitron mints, a node's id where its author keyed it otherwise.
-            AND NOT EXISTS (SELECT 1 FROM graphitron_minted_key mk
-                             WHERE mk.graph_name = f.graph_name AND mk.type_name = f.type_name
-                               AND mk.resolvable AND mk.fields = f.field_name)));
-COMMENT ON VIEW graphitron_directive_application_minted IS 'One of the three sets graphitron_directive_application is the union of: an application macro expansion adds. For example @key(fields: "id") on a node type in a federation-linked graph whose author declared no id key, or the @tag a minted Connection inherits from its carrier.';
--- COMMENT ON COLUMN graphitron_directive_application_minted.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_directive_application_minted.coordinate IS 'the coordinate the macro applies the directive to';
--- COMMENT ON COLUMN graphitron_directive_application_minted.directive_name IS 'the directive the macro applies';
--- COMMENT ON COLUMN graphitron_directive_application_minted.ordinal IS 'after every authored application of the same directive at the same coordinate, a minted type having none';
--- COMMENT ON COLUMN graphitron_directive_application_minted.origin IS 'always MINTED';
--- COMMENT ON COLUMN graphitron_directive_application_minted.source_name IS 'always NULL, a minted application having no position';
--- COMMENT ON COLUMN graphitron_directive_application_minted.source_line IS 'always NULL';
--- COMMENT ON COLUMN graphitron_directive_application_minted.source_column IS 'always NULL';
+-- The directive applications the generator emits, a supertype with a subtype per source. Each row
+-- references the definition it applies, so an application of a directive defined nowhere has no row
+-- here, and is written once the facts it states are there: an application of a directive a document
+-- defines by directive-applications, after the elements and the nodes, and one of a directive the
+-- federation link brings in by federation-applications, after the vocabulary names it.
+CREATE TABLE graphitron_directive_application (
+  graph_name        VARCHAR NOT NULL,
+  coordinate        VARCHAR NOT NULL,
+  directive_name    VARCHAR NOT NULL,
+  ordinal           INT     NOT NULL,
+  source            VARCHAR NOT NULL,
+  definition_origin VARCHAR NOT NULL,
+  origin            VARCHAR GENERATED ALWAYS AS (
+                      CASE source WHEN 'AUTHORED' THEN 'AUTHORED' WHEN 'CONFIGURED' THEN 'CONFIGURED'
+                                  ELSE 'MINTED' END) NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal),
+  -- What a subtype and an argument refer to, so each holds its row to its own source and to the
+  -- writer of its definition's origin.
+  UNIQUE (graph_name, coordinate, directive_name, ordinal, source, definition_origin),
+  FOREIGN KEY (graph_name, coordinate) REFERENCES graphitron_element (graph_name, coordinate)
+    ON DELETE CASCADE,
+  -- The definition applied, so a directive the graph stops declaring takes its applications.
+  FOREIGN KEY (graph_name, directive_name, definition_origin)
+    REFERENCES graphitron_directive (graph_name, directive_name, origin) ON DELETE CASCADE,
+  CHECK (source IN ('AUTHORED', 'CONFIGURED', 'NODE_KEY', 'INHERITED', 'NODE_TYPE', 'VOUCHER_FIELD',
+                    'VOUCHER_TRANSPORT'))
+);
+COMMENT ON TABLE graphitron_directive_application IS 'Every directive application the generator emits, the author''s, the ones the configuration applies and the ones macro expansion minted, at the coordinate it is applied to: one row per application. For example the @key(fields: "id") federation synthesises for a node type sits here beside the @table its author wrote on it, at the same grain and answering the same questions.';
+COMMENT ON COLUMN graphitron_directive_application.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_directive_application.coordinate IS 'the coordinate the application sits on, as graphitron_element spells it; a reference into that relation, so an element the reading stopped emitting takes its applications with it';
+COMMENT ON COLUMN graphitron_directive_application.directive_name IS 'the applied directive''s name in the graph, without the leading @: the local name a federation import binds where the link brings the directive in';
+COMMENT ON COLUMN graphitron_directive_application.ordinal IS 'the repeat within one coordinate and one directive name, numbered from zero: the author''s order on an authored application, and after every authored one on the others. Of a directive that does not repeat only the first written application resolves, a repeat staying in the transcription for its refusal';
+COMMENT ON COLUMN graphitron_directive_application.source IS 'what the application is read from, and so its subtype: AUTHORED, a document''s application; CONFIGURED, a tag the configuration applies; NODE_KEY, a key the graph mints; INHERITED, a tag or @shareable a minted type takes from its carriers; NODE_TYPE, a node type''s @nodeType; VOUCHER_FIELD, the issuing voucher field''s @inaccessible; VOUCHER_TRANSPORT, an accepting type''s @external and @requires';
+COMMENT ON COLUMN graphitron_directive_application.definition_origin IS 'the origin of the definition applied, with the name the reference into graphitron_directive: AUTHORED where a document defines it, written by directive-applications, FEDERATION where the link brings it in, written by federation-applications';
+COMMENT ON COLUMN graphitron_directive_application.origin IS 'which population answered, generated from source: AUTHORED where a document states the application, CONFIGURED where the configuration applies it to what a document declares, MINTED where macro expansion adds it. What the renderer reads, the registry it patches already holding the first two';
 
-CREATE VIEW graphitron_directive_application_arg_authored
-  (graph_name, coordinate, directive_name, ordinal, directive_argument_name, value_sdl) AS
-SELECT a.graph_name, a.coordinate, a.directive_name, a.ordinal,
-       a.directive_argument_name, a.value_sdl
-  FROM graphql_directive_application_arg a
-  JOIN graphitron_element e ON e.graph_name = a.graph_name AND e.coordinate = a.coordinate;
-COMMENT ON VIEW graphitron_directive_application_arg_authored IS 'One of the three sets graphitron_directive_application_arg is the union of: an argument an author passed to an application the authored set carries. For example the name: "film" of type Film @table(name: "film") is one row here.';
--- COMMENT ON COLUMN graphitron_directive_application_arg_authored.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_directive_application_arg_authored.coordinate IS 'the owning application''s coordinate';
--- COMMENT ON COLUMN graphitron_directive_application_arg_authored.directive_name IS 'the owning application''s directive name';
--- COMMENT ON COLUMN graphitron_directive_application_arg_authored.ordinal IS 'the owning application''s ordinal';
--- COMMENT ON COLUMN graphitron_directive_application_arg_authored.directive_argument_name IS 'the formal argument the value binds';
--- COMMENT ON COLUMN graphitron_directive_application_arg_authored.value_sdl IS 'the value as written';
+CREATE TABLE graphitron_directive_application_authored (
+  graph_name        VARCHAR NOT NULL,
+  coordinate        VARCHAR NOT NULL,
+  directive_name    VARCHAR NOT NULL,
+  ordinal           INT     NOT NULL,
+  definition_origin VARCHAR NOT NULL,
+  source            VARCHAR GENERATED ALWAYS AS ('AUTHORED') NOT NULL,
+  source_name       VARCHAR NOT NULL,
+  source_line       INT     NOT NULL,
+  source_column     INT     NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal),
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, source, definition_origin)
+    REFERENCES graphitron_directive_application
+      (graph_name, coordinate, directive_name, ordinal, source, definition_origin) ON DELETE CASCADE,
+  -- The application as written, so one the documents stop writing takes its row.
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal)
+    REFERENCES graphql_directive_application (graph_name, coordinate, directive_name, ordinal)
+    ON DELETE CASCADE,
+  CHECK (definition_origin IN ('AUTHORED', 'FEDERATION'))
+);
+-- The position of the at sign, which the readers joining an application to its entries join by.
+CREATE INDEX graphitron_directive_application_authored_position_ix
+  ON graphitron_directive_application_authored (graph_name, source_name, source_line, source_column);
+COMMENT ON INDEX graphitron_directive_application_authored_position_ix IS 'Serves the readers that join an application to the entries written at its at sign, the position being no prefix of the key.';
+COMMENT ON TABLE graphitron_directive_application_authored IS 'A directive application an author wrote, at a coordinate the emitted population holds, resolved to its definition: the AUTHORED subtype of graphitron_directive_application, one row per such application. For example the @table on type Film @table(name: "film") is a row at Film here, with the position the author wrote it at.';
+COMMENT ON COLUMN graphitron_directive_application_authored.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_directive_application_authored.coordinate IS 'the coordinate the application sits on; with the directive and the ordinal, the key into the supertype and the reference to the graphql_directive_application it resolves';
+COMMENT ON COLUMN graphitron_directive_application_authored.directive_name IS 'the applied directive''s name as written';
+COMMENT ON COLUMN graphitron_directive_application_authored.ordinal IS 'the repeat, as graphql_directive_application numbers it: zero alone for a directive that does not repeat';
+COMMENT ON COLUMN graphitron_directive_application_authored.definition_origin IS 'the origin of the definition applied, the column the two writers split the subtype by: AUTHORED rows are written by directive-applications, FEDERATION rows by federation-applications';
+COMMENT ON COLUMN graphitron_directive_application_authored.source IS 'always AUTHORED, the subtype this relation is. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_directive_application_authored.source_name IS 'the file the application was written in, the first of the three columns naming the position of its at sign';
+COMMENT ON COLUMN graphitron_directive_application_authored.source_line IS 'source line of the at sign, 1-based';
+COMMENT ON COLUMN graphitron_directive_application_authored.source_column IS 'source column of the same';
 
-CREATE VIEW graphitron_directive_application_arg_configured
-  (graph_name, coordinate, directive_name, ordinal, directive_argument_name, value_sdl) AS
-SELECT c.graph_name, c.coordinate, 'tag', c.ordinal, 'name', c.value_sdl
-  FROM graphitron_configured_tag c;
-COMMENT ON VIEW graphitron_directive_application_arg_configured IS 'One of the three sets graphitron_directive_application_arg is the union of: an argument the configuration passes to an application it adds. For example the name: "stable" of a configured tag is one row here.';
--- COMMENT ON COLUMN graphitron_directive_application_arg_configured.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_directive_application_arg_configured.coordinate IS 'the owning application''s coordinate';
--- COMMENT ON COLUMN graphitron_directive_application_arg_configured.directive_name IS 'the owning application''s directive name';
--- COMMENT ON COLUMN graphitron_directive_application_arg_configured.ordinal IS 'the owning application''s ordinal';
--- COMMENT ON COLUMN graphitron_directive_application_arg_configured.directive_argument_name IS 'always name, the one argument @tag takes';
--- COMMENT ON COLUMN graphitron_directive_application_arg_configured.value_sdl IS 'the configured tag as SDL';
+CREATE TABLE graphitron_directive_application_configured (
+  graph_name        VARCHAR NOT NULL,
+  coordinate        VARCHAR NOT NULL,
+  directive_name    VARCHAR NOT NULL,
+  ordinal           INT     NOT NULL,
+  source            VARCHAR GENERATED ALWAYS AS ('CONFIGURED') NOT NULL,
+  definition_origin VARCHAR GENERATED ALWAYS AS ('FEDERATION') NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal),
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, source, definition_origin)
+    REFERENCES graphitron_directive_application
+      (graph_name, coordinate, directive_name, ordinal, source, definition_origin) ON DELETE CASCADE,
+  -- The tag the configuration applies, so a tag it stops applying takes its row.
+  FOREIGN KEY (graph_name, coordinate, ordinal)
+    REFERENCES graphitron_configured_tag (graph_name, coordinate, ordinal) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_directive_application_configured IS 'A @tag the configuration applies to what a document declares: the CONFIGURED subtype of graphitron_directive_application, one row per tag graphitron_configured_tag states. For example the @tag(name: "stable") a field takes from the entry its file was matched by.';
+COMMENT ON COLUMN graphitron_directive_application_configured.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_directive_application_configured.coordinate IS 'the element the tag is applied to; with the ordinal, the reference to the graphitron_configured_tag it is';
+COMMENT ON COLUMN graphitron_directive_application_configured.directive_name IS '@tag''s name in the graph, the local name the link binds it to';
+COMMENT ON COLUMN graphitron_directive_application_configured.ordinal IS 'the tag''s ordinal as graphitron_configured_tag states it, after every authored @tag at the coordinate';
+COMMENT ON COLUMN graphitron_directive_application_configured.source IS 'always CONFIGURED. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_directive_application_configured.definition_origin IS 'always FEDERATION, @tag being the link''s. Generated, so nothing writes it';
 
-CREATE VIEW graphitron_directive_application_arg_minted
-  (graph_name, coordinate, directive_name, ordinal, directive_argument_name, value_sdl) AS
--- A minted key's two arguments, as graphitron_minted_key states them.
-SELECT k.graph_name, k.type_name, 'key', k.ordinal, 'fields', '"' || k.fields || '"'
-  FROM graphitron_minted_key k
-  JOIN graphitron_element e ON e.graph_name = k.graph_name AND e.coordinate = k.type_name
-UNION ALL
-SELECT k.graph_name, k.type_name, 'key', k.ordinal, 'resolvable',
-       CASE WHEN k.resolvable THEN 'true' ELSE 'false' END
-  FROM graphitron_minted_key k
-  JOIN graphitron_element e ON e.graph_name = k.graph_name AND e.coordinate = k.type_name
-UNION ALL
-SELECT i.graph_name, i.type_name, i.directive_name, i.ordinal, 'name', i.value_sdl
-  FROM graphitron_inherited_directive i
-  JOIN graphitron_element e ON e.graph_name = i.graph_name AND e.coordinate = i.type_name
- WHERE i.directive_name = 'tag'
-UNION ALL
-SELECT t.graph_name, t.type_name, 'nodeType',
-       CAST((SELECT COUNT(*) FROM graphql_directive_application d
-              WHERE d.graph_name = t.graph_name AND d.coordinate = t.type_name
-                AND d.directive_name = 'nodeType') AS INT),
-       'typeId', '"' || REPLACE(REPLACE(t.type_id, '\', '\\'), '"', '\"') || '"'
-  -- The node types publishing their wire type id: resolvable, in a graph composing @nodeType.
-  FROM graphitron_node t
-  JOIN graphitron_element e ON e.graph_name = t.graph_name AND e.coordinate = t.type_name
- WHERE t.resolvable
-   AND EXISTS (SELECT 1 FROM graphitron_ast_compose_directive_entry c
-                WHERE c.graph_name = t.graph_name AND c.directive_name = '@nodeType')
-UNION ALL
--- The voucher's @requires names the voucher field, which the router fetches from the issuing subgraph,
--- on the fields graphitron_directive_application_minted's transport arm states, at the same ordinal.
-SELECT f.graph_name, f.coordinate, 'requires',
-       CAST((SELECT COUNT(*) FROM graphql_directive_application d
-              WHERE d.graph_name = f.graph_name AND d.coordinate = f.coordinate
-                AND d.directive_name = 'requires') AS INT),
-       'fields', '"internalGraphitronVoucher"'
-  FROM graphitron_voucher_field v
-  JOIN graphitron_field f ON f.graph_name = v.graph_name AND f.type_name = v.type_name
-  JOIN graphitron_element e ON e.graph_name = f.graph_name AND e.coordinate = f.coordinate
- WHERE v.role = 'ACCEPT' AND f.field_name <> v.field_name
-   AND (EXISTS (SELECT 1 FROM graphitron_voucher_guard g
-                 WHERE g.graph_name = f.graph_name AND g.coordinate = f.coordinate)
-        OR (EXISTS (SELECT 1 FROM graphitron_voucher_guard g
-                     WHERE g.graph_name = v.graph_name AND g.coordinate = v.type_name)
-            AND NOT EXISTS (SELECT 1 FROM graphql_directive_application k
-                              JOIN graphitron_ast_federation_key_entry ke
-                                ON ke.graph_name = k.graph_name AND ke.source_name = k.source_name
-                               AND ke.source_line = k.source_line AND ke.source_column = k.source_column
-                              JOIN graphitron_ast_federation_key_segment_entry s
-                                ON s.graph_name = ke.graph_name AND s.source_name = ke.source_name
-                               AND s.source_line = ke.source_line AND s.source_column = ke.source_column
-                               AND s.segment_position = 0
-                             WHERE k.graph_name = f.graph_name AND k.coordinate = f.type_name
-                               AND k.directive_name = 'key' AND (ke.resolvable IS NULL OR ke.resolvable = TRUE)
-                               AND s.segment_name = f.field_name)
-            -- A field of a resolvable key graphitron mints, a node's id where its author keyed it otherwise.
-            AND NOT EXISTS (SELECT 1 FROM graphitron_minted_key mk
-                             WHERE mk.graph_name = f.graph_name AND mk.type_name = f.type_name
-                               AND mk.resolvable AND mk.fields = f.field_name)));
-COMMENT ON VIEW graphitron_directive_application_arg_minted IS 'One of the three sets graphitron_directive_application_arg is the union of: an argument macro expansion passes to an application it adds. For example the fields: "id" and resolvable: true of a synthesised @key are two rows here.';
--- COMMENT ON COLUMN graphitron_directive_application_arg_minted.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_directive_application_arg_minted.coordinate IS 'the owning application''s coordinate';
--- COMMENT ON COLUMN graphitron_directive_application_arg_minted.directive_name IS 'the owning application''s directive name';
--- COMMENT ON COLUMN graphitron_directive_application_arg_minted.ordinal IS 'the owning application''s ordinal';
--- COMMENT ON COLUMN graphitron_directive_application_arg_minted.directive_argument_name IS 'the formal argument the value binds';
--- COMMENT ON COLUMN graphitron_directive_application_arg_minted.value_sdl IS 'the value as SDL, which the macro states';
+CREATE TABLE graphitron_directive_application_node_key (
+  graph_name        VARCHAR NOT NULL,
+  coordinate        VARCHAR NOT NULL,
+  directive_name    VARCHAR NOT NULL,
+  ordinal           INT     NOT NULL,
+  source            VARCHAR GENERATED ALWAYS AS ('NODE_KEY') NOT NULL,
+  definition_origin VARCHAR GENERATED ALWAYS AS ('FEDERATION') NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal),
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, source, definition_origin)
+    REFERENCES graphitron_directive_application
+      (graph_name, coordinate, directive_name, ordinal, source, definition_origin) ON DELETE CASCADE,
+  -- The key the graph mints, at its place among the type's keys, so a key no longer minted takes
+  -- its row.
+  FOREIGN KEY (graph_name, coordinate, ordinal)
+    REFERENCES graphitron_minted_key (graph_name, type_name, ordinal) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_directive_application_node_key IS 'The @key a graph mints on a type, as an application: the NODE_KEY subtype of graphitron_directive_application, one row per graphitron_minted_key row. For example @key(fields: "id") on a node type of a federation-linked graph whose author wrote no id key, named fkey where the link imports @key as @fkey.';
+COMMENT ON COLUMN graphitron_directive_application_node_key.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_directive_application_node_key.coordinate IS 'the keyed type; with the ordinal, the reference to the graphitron_minted_key it is';
+COMMENT ON COLUMN graphitron_directive_application_node_key.directive_name IS '@key''s name in the graph, the local name the link binds it to';
+COMMENT ON COLUMN graphitron_directive_application_node_key.ordinal IS 'the key''s place among the type''s @key applications, as graphitron_minted_key states it';
+COMMENT ON COLUMN graphitron_directive_application_node_key.source IS 'always NODE_KEY. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_directive_application_node_key.definition_origin IS 'always FEDERATION, @key being the link''s. Generated, so nothing writes it';
+
+CREATE TABLE graphitron_directive_application_inherited (
+  graph_name        VARCHAR NOT NULL,
+  coordinate        VARCHAR NOT NULL,
+  directive_name    VARCHAR NOT NULL,
+  ordinal           INT     NOT NULL,
+  inherited_name    VARCHAR NOT NULL,
+  definition_origin VARCHAR NOT NULL,
+  source            VARCHAR GENERATED ALWAYS AS ('INHERITED') NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal),
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, source, definition_origin)
+    REFERENCES graphitron_directive_application
+      (graph_name, coordinate, directive_name, ordinal, source, definition_origin) ON DELETE CASCADE,
+  -- What the minted type inherits, so a directive it stops inheriting takes its row.
+  FOREIGN KEY (graph_name, coordinate, inherited_name, ordinal)
+    REFERENCES graphitron_inherited_directive (graph_name, type_name, directive_name, ordinal)
+    ON DELETE CASCADE,
+  CHECK (definition_origin IN ('AUTHORED', 'FEDERATION'))
+);
+COMMENT ON TABLE graphitron_directive_application_inherited IS 'A @tag or @shareable a minted type inherits from its carriers, as an application: the INHERITED subtype of graphitron_directive_application, one row per graphitron_inherited_directive row. For example the @tag a minted Connection takes from the carrier that coined it.';
+COMMENT ON COLUMN graphitron_directive_application_inherited.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_directive_application_inherited.coordinate IS 'the minted type';
+COMMENT ON COLUMN graphitron_directive_application_inherited.directive_name IS 'the directive''s name in the graph: the local name the link binds it to, or the name a document defines it by';
+COMMENT ON COLUMN graphitron_directive_application_inherited.ordinal IS 'the ordinal graphitron_inherited_directive states';
+COMMENT ON COLUMN graphitron_directive_application_inherited.inherited_name IS 'tag or shareable, the name graphitron_inherited_directive gives what is inherited; with the coordinate and the ordinal, the reference to that row';
+COMMENT ON COLUMN graphitron_directive_application_inherited.source IS 'always INHERITED. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_directive_application_inherited.definition_origin IS 'the origin of the definition applied, the column the two writers split the subtype by: FEDERATION where the link brings the directive in, written by federation-applications, AUTHORED where a document of a graph with no link defines it, written by directive-applications';
+
+CREATE TABLE graphitron_directive_application_node_type (
+  graph_name        VARCHAR NOT NULL,
+  coordinate        VARCHAR NOT NULL,
+  directive_name    VARCHAR NOT NULL,
+  ordinal           INT     NOT NULL,
+  source            VARCHAR GENERATED ALWAYS AS ('NODE_TYPE') NOT NULL,
+  definition_origin VARCHAR GENERATED ALWAYS AS ('AUTHORED') NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal),
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, source, definition_origin)
+    REFERENCES graphitron_directive_application
+      (graph_name, coordinate, directive_name, ordinal, source, definition_origin) ON DELETE CASCADE,
+  -- The node whose wire type id it publishes, so a type that stops being a node takes its row.
+  FOREIGN KEY (graph_name, coordinate) REFERENCES graphitron_node (graph_name, type_name)
+    ON DELETE CASCADE,
+  CHECK (directive_name = 'nodeType')
+);
+COMMENT ON TABLE graphitron_directive_application_node_type IS 'The @nodeType graphitron applies to a node type of a graph that composes it: the NODE_TYPE subtype of graphitron_directive_application, one row per such node type. For example @nodeType(typeId: "Film") on Film in a graph whose schema applies @composeDirective(name: "@nodeType").';
+COMMENT ON COLUMN graphitron_directive_application_node_type.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_directive_application_node_type.coordinate IS 'the node type, a reference to its graphitron_node';
+COMMENT ON COLUMN graphitron_directive_application_node_type.directive_name IS 'always nodeType, which the bundled node-type.graphqls defines';
+COMMENT ON COLUMN graphitron_directive_application_node_type.ordinal IS 'after every authored @nodeType on the type, which the emitted registry refuses';
+COMMENT ON COLUMN graphitron_directive_application_node_type.source IS 'always NODE_TYPE. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_directive_application_node_type.definition_origin IS 'always AUTHORED, the bundled document defining it. Generated, so nothing writes it';
+
+CREATE TABLE graphitron_directive_application_voucher_field (
+  graph_name        VARCHAR NOT NULL,
+  coordinate        VARCHAR NOT NULL,
+  directive_name    VARCHAR NOT NULL,
+  ordinal           INT     NOT NULL,
+  source            VARCHAR GENERATED ALWAYS AS ('VOUCHER_FIELD') NOT NULL,
+  definition_origin VARCHAR GENERATED ALWAYS AS ('FEDERATION') NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal),
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, source, definition_origin)
+    REFERENCES graphitron_directive_application
+      (graph_name, coordinate, directive_name, ordinal, source, definition_origin) ON DELETE CASCADE,
+  -- The issuing voucher field it hides, so a field no longer minted takes its row.
+  FOREIGN KEY (graph_name, coordinate) REFERENCES graphitron_voucher_field (graph_name, coordinate)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_directive_application_voucher_field IS 'The @inaccessible that keeps an issuing voucher field from the client schema: the VOUCHER_FIELD subtype of graphitron_directive_application, one row per voucher field in the ISSUE role. For example VgsResultat.internalGraphitronVoucher @inaccessible on a type marked @issue.';
+COMMENT ON COLUMN graphitron_directive_application_voucher_field.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_directive_application_voucher_field.coordinate IS 'the voucher field, a reference to its graphitron_voucher_field';
+COMMENT ON COLUMN graphitron_directive_application_voucher_field.directive_name IS '@inaccessible''s name in the graph, the local name the link binds it to';
+COMMENT ON COLUMN graphitron_directive_application_voucher_field.ordinal IS 'after every authored @inaccessible on the field';
+COMMENT ON COLUMN graphitron_directive_application_voucher_field.source IS 'always VOUCHER_FIELD. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_directive_application_voucher_field.definition_origin IS 'always FEDERATION, @inaccessible being the link''s. Generated, so nothing writes it';
+
+CREATE TABLE graphitron_directive_application_voucher_transport (
+  graph_name        VARCHAR NOT NULL,
+  type_name         VARCHAR NOT NULL,
+  field_name        VARCHAR NOT NULL,
+  coordinate        VARCHAR GENERATED ALWAYS AS (type_name || '.' || field_name) NOT NULL,
+  directive_name    VARCHAR NOT NULL,
+  ordinal           INT     NOT NULL,
+  source            VARCHAR GENERATED ALWAYS AS ('VOUCHER_TRANSPORT') NOT NULL,
+  definition_origin VARCHAR GENERATED ALWAYS AS ('FEDERATION') NOT NULL,
+  PRIMARY KEY (graph_name, type_name, field_name, directive_name, ordinal),
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, source, definition_origin)
+    REFERENCES graphitron_directive_application
+      (graph_name, coordinate, directive_name, ordinal, source, definition_origin) ON DELETE CASCADE,
+  -- The accepting type's voucher field, which the transport carries, so a type no longer accepting
+  -- takes its rows.
+  FOREIGN KEY (graph_name, type_name) REFERENCES graphitron_voucher_field (graph_name, type_name)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_directive_application_voucher_transport IS 'How an accepting type receives its voucher from the issuing subgraph, as applications: the VOUCHER_TRANSPORT subtype of graphitron_directive_application, @external on the type''s voucher field and @requires(fields: "internalGraphitronVoucher") on each field the router hands the voucher to. For example Sak.internalGraphitronVoucher @external and Sak.hendelser @requires on a type Sak @accept(...) whose hendelser is marked @requiresVoucher.';
+COMMENT ON COLUMN graphitron_directive_application_voucher_transport.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_directive_application_voucher_transport.type_name IS 'the accepting type, a reference to its graphitron_voucher_field';
+COMMENT ON COLUMN graphitron_directive_application_voucher_transport.field_name IS 'the field the application sits on: the voucher field for @external, a field the voucher is handed to for @requires';
+COMMENT ON COLUMN graphitron_directive_application_voucher_transport.coordinate IS 'Type.field, generated from the two columns above, so nothing writes it; the supertype''s coordinate';
+COMMENT ON COLUMN graphitron_directive_application_voucher_transport.directive_name IS '@external''s or @requires'' name in the graph, the local name the link binds it to';
+COMMENT ON COLUMN graphitron_directive_application_voucher_transport.ordinal IS 'after every authored application of the same directive on the field';
+COMMENT ON COLUMN graphitron_directive_application_voucher_transport.source IS 'always VOUCHER_TRANSPORT. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_directive_application_voucher_transport.definition_origin IS 'always FEDERATION, both being the link''s. Generated, so nothing writes it';
+
+CREATE TABLE graphitron_directive_application_arg (
+  graph_name              VARCHAR NOT NULL,
+  coordinate              VARCHAR NOT NULL,
+  directive_name          VARCHAR NOT NULL,
+  ordinal                 INT     NOT NULL,
+  source                  VARCHAR NOT NULL,
+  definition_origin       VARCHAR NOT NULL,
+  directive_argument_name VARCHAR NOT NULL,
+  value_sdl               VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, directive_argument_name),
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, source, definition_origin)
+    REFERENCES graphitron_directive_application
+      (graph_name, coordinate, directive_name, ordinal, source, definition_origin) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_directive_application_arg IS 'One argument of an application graphitron_directive_application holds: the application''s own key and the formal argument the value binds. For example the fields: "id" of a synthesised @key is one row, its value the literal an author would have typed.';
+COMMENT ON COLUMN graphitron_directive_application_arg.graph_name IS 'the owning graph''s partition, carried from the application';
+COMMENT ON COLUMN graphitron_directive_application_arg.coordinate IS 'the owning application''s coordinate, the second of the four columns naming it';
+COMMENT ON COLUMN graphitron_directive_application_arg.directive_name IS 'the owning application''s directive name, the third';
+COMMENT ON COLUMN graphitron_directive_application_arg.ordinal IS 'the owning application''s ordinal, the fourth; with the three above, the application';
+COMMENT ON COLUMN graphitron_directive_application_arg.source IS 'the owning application''s source, carried so the reference holds the argument to what its application is read from';
+COMMENT ON COLUMN graphitron_directive_application_arg.definition_origin IS 'the owning application''s definition origin, carried so each of the two writers writes and sweeps the arguments of its own applications';
+COMMENT ON COLUMN graphitron_directive_application_arg.directive_argument_name IS 'the definition''s formal argument this value binds, and the rest of the grain';
+COMMENT ON COLUMN graphitron_directive_application_arg.value_sdl IS 'the value as SDL: as written on an authored application, and as the configuration or the macro states it on the others, so a reader renders every origin the same way';
 
 CREATE TABLE graphitron_code_reference (
   graph_name         VARCHAR NOT NULL,
@@ -7328,7 +7303,6 @@ COMMENT ON COLUMN graphitron_error_handler_source.source_column IS 'its column';
 COMMENT ON COLUMN graphitron_error_handler_source.kind IS 'CLASS, a class the graph''s entries or the platform declare, whose code_read_slot rows are its accessors; CONTRACT, graphql-java''s error interface, whose accessors code_contract_slot states';
 COMMENT ON COLUMN graphitron_error_handler_source.class_name IS 'the class: a GENERIC handler''s className, java.sql.SQLException for a DATABASE handler, graphql.GraphQLError for a VALIDATION handler, and graphql.GraphqlErrorException for the client exception the run emits, which no classpath holds before its first compile';
 COMMENT ON COLUMN graphitron_error_handler_source.class_source_name IS 'on CLASS, the entry the graph resolves the class to, by code_classpath_class; NULL on CONTRACT';
-
 
 CREATE INDEX ix_spelled_table_spelling ON graphitron_spelled_table (graph_name, spelling);
 COMMENT ON INDEX ix_spelled_table_spelling IS 'Serves the resolution key itself, which is the only way any reader reaches this relation: the namings in the view bodies (graphitron_entry_defect_table''s rule, graphitron_path_element_routine''s rule) both join on the graph and the spelling and nothing else. The index this relation''s own declaration already anticipates in arguing that both sides of both comparisons are stored folded columns, so the match is an equality an index can serve. Measured on the read-cost gate''s twelve-unit fixture with statistics current, the five indexes this file declares against none of them: the separate-fetch view since replaced by graphitron_producer cost 11957 scans without them and 669 with them, the type binding view since replaced by graphitron_tabletype 357 against 198, and a node id decode defect view since dissolved 1901 against 1419. This index is the one that moves all three; it is the widest-reaching of the five by reader count, every relation reaching a spelling reaching it through one of the bodies above. Not UNIQUE, and the one target here where that is a statement about the answer rather than about the key: a spelling two schemas both declare is several rows and candidates says so, ambiguity being rows and never a decline.';
@@ -9411,7 +9385,6 @@ COMMENT ON COLUMN graphitron_join_path_stop.position IS 'the position at which t
 COMMENT ON COLUMN graphitron_join_path_stop.element_place IS 'the place of the written element there in the list of the claim the path follows, as graphitron_ast_path_entry numbers it, which is where a defect about the stop is reported; NULL where no element was written, as for an inferred step';
 COMMENT ON COLUMN graphitron_join_path_stop.moves IS 'how many moves were found from where the path stood: none, where nothing leads on, or several, where more than one way does; never one, one being a step';
 
-
 CREATE TABLE code_delivery_container (
   container_class VARCHAR NOT NULL,
   element_index   VARCHAR NOT NULL,
@@ -9730,7 +9703,6 @@ COMMENT ON COLUMN graphitron_outbox_message.occurrence_graph_ref IS 'the graph a
 COMMENT ON COLUMN graphitron_outbox_message.occurrence_coordinate_ref IS 'the field''s occurrence, the call whose producer writes the message, or null where no occurrence reaches the field';
 COMMENT ON COLUMN graphitron_outbox_message.written_in IS 'where the generated code writes the message on the owned path: FIELD_TRANSACTION, a SUCCESS message written in the field''s own transaction after its write, so it can read what the write returned; SERVICE_COMMIT, a SUCCESS message of a field whose service owns its transactions (graphitron_occurrence_producer_service.owns_transactions), written as the last statements of every outermost transaction the service commits, before the service returns; AFTER_FIELD, an ERROR message, written after the field rolled back, in a transaction of its own. The store cannot see the path, which the deployment chooses: off the owned path a SERVICE_COMMIT message is written once, after the service returns, in a transaction of its own, and $result is refused on it there too. The one fact the emitter, the key rule, the defects and the docs read, rather than each working the timing out from the outcome and the service';
 
-
 CREATE TABLE graphitron_outbox_target (
   graph_name           VARCHAR   NOT NULL,
   table_source_name    VARCHAR   NOT NULL,
@@ -9852,7 +9824,6 @@ COMMENT ON COLUMN graphitron_argmapping_pair_defect.position IS 'the entry''s 0-
 COMMENT ON COLUMN graphitron_argmapping_pair_defect.code IS 'which defect, a graphitron_defect_type key the string''s row raised from this one carries, one of those the stage refuses an entry under; an entry may offend two rules and then carries two rows';
 COMMENT ON COLUMN graphitron_argmapping_pair_defect.stage IS 'the stage that refused the entry, which stages this row and prunes its own and raises the string''s defect from it; with the string''s position and the code, that defect''s key. The column identifying the subtype, as on graphitron_entry_defect';
 COMMENT ON COLUMN graphitron_argmapping_pair_defect.detail IS 'the specific one entry''s message quotes back: the spelling, the member, or the parameter against what it should be';
-
 
 CREATE TABLE graphitron_outbox_routine_target (
   graph_name             VARCHAR   NOT NULL,
@@ -10190,8 +10161,6 @@ COMMENT ON TABLE graphitron_occurrence_node_id_several_types IS 'A node id occur
 COMMENT ON COLUMN graphitron_occurrence_node_id_several_types.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_node_id_several_types.coordinate IS 'the node id occurrence; with the graph, the grain';
 
-
-
 CREATE TABLE graphitron_occurrence_node_id_carried (
   graph_name        VARCHAR   NOT NULL,
   coordinate        VARCHAR   NOT NULL,
@@ -10269,9 +10238,6 @@ COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.table_schema IS '
 COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.table_name IS 'the parent''s table';
 COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.column_name IS 'the column the keyColumns element at this position resolves to, spelled as the catalog spells it';
 
-
-
-
 CREATE TABLE graphitron_argmapping_landing_key_column (
   graph_name         VARCHAR   NOT NULL,
   coordinate         VARCHAR   NOT NULL,
@@ -10308,8 +10274,6 @@ COMMENT ON COLUMN graphitron_argmapping_landing_key_column.landing_coordinate IS
 COMMENT ON COLUMN graphitron_argmapping_landing_key_column.bound IS 'the node binding at the landing it reads, completing the key';
 COMMENT ON COLUMN graphitron_argmapping_landing_key_column.position IS 'the key column''s position in that binding''s key';
 
-
-
 CREATE TABLE graphitron_entry_defect_key_column (
   graph_name         VARCHAR   NOT NULL,
   source_name        VARCHAR   NOT NULL,
@@ -10343,7 +10307,6 @@ COMMENT ON COLUMN graphitron_entry_defect_key_column.stage IS 'the stage that na
 COMMENT ON COLUMN graphitron_entry_defect_key_column.landing_coordinate IS 'the node id occurrence the projecting path lands on';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.bound IS 'the node binding at the landing whose key the column is of';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.position IS 'the key column''s position in that binding''s key, completing the key';
-
 
 -- The column a scalar occurrence reads where its path lands: the COLUMN subtype of the binding,
 -- keyed as the binding is and pinned to its kind through the binding's unique key.
@@ -10383,8 +10346,6 @@ COMMENT ON COLUMN graphitron_occurrence_column.table_name IS 'the landing table'
 COMMENT ON COLUMN graphitron_occurrence_column.column_name IS 'the column, as the catalog spells it';
 COMMENT ON COLUMN graphitron_occurrence_column.matched_by IS 'which name the spelling met, folded by case: SQL_NAME, the column''s own; JOOQ_NAME, the generated one, which answers only where no SQL name on the table does';
 
-
-
 CREATE TABLE graphitron_occurrence_column_conversion (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
@@ -10401,10 +10362,6 @@ COMMENT ON COLUMN graphitron_occurrence_column_conversion.graph_name IS 'the own
 COMMENT ON COLUMN graphitron_occurrence_column_conversion.coordinate IS 'the argument or input-field occurrence whose value the caller passes';
 COMMENT ON COLUMN graphitron_occurrence_column_conversion.bound IS 'the table it binds a column at, as graphitron_occurrence_column spells it';
 COMMENT ON COLUMN graphitron_occurrence_column_conversion.conversion IS 'how the value becomes the column''s: ENUM_CONSTANT, the constant of the enum value''s name, where the argument is an enum and the column''s Java type no String; CONVERTED, through the column''s own data type, where it is an ID; DIRECT, as sent, otherwise';
-
-
-
-
 
 CREATE TABLE graphitron_occurrence_nesting (
   graph_name  VARCHAR   NOT NULL,
@@ -10483,7 +10440,6 @@ COMMENT ON COLUMN graphitron_occurrence_nesting_absence.graph_name IS 'the ownin
 COMMENT ON COLUMN graphitron_occurrence_nesting_absence.coordinate IS 'the nesting occurrence; with the graph, the key and a reference into graphitron_occurrence_nesting. A nesting occurrence with no column-mapped field, no field with graphitron_occurrence_absence_column rows and no nesting field of its own with a row here, has none and is never absent';
 COMMENT ON COLUMN graphitron_occurrence_nesting_absence.mode IS 'ANY where a column-mapped field is non-null: the object is absent when any of its non-null column-mapped fields is; ALL otherwise: absent when all its column-mapped fields are. A column-mapped field is one with graphitron_occurrence_absence_column rows, or a nesting field of its own with a row here';
 
-
 CREATE TABLE graphitron_occurrence_producer (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
@@ -10503,9 +10459,6 @@ COMMENT ON COLUMN graphitron_occurrence_producer.graph_name IS 'the owning graph
 COMMENT ON COLUMN graphitron_occurrence_producer.coordinate IS 'the producing occurrence, at its nested coordinate, the whole key: a field of a nested type produces once per place it is reached';
 COMMENT ON COLUMN graphitron_occurrence_producer.kind IS 'what it runs, in graphitron_producer''s vocabulary: SELECT, LOOKUP, COUNT, FACETS, a write, ROUTINE or SERVICE';
 COMMENT ON COLUMN graphitron_occurrence_producer.start IS 'ROOT for an occurrence on a root type, which has no source and executes from nothing; CHILD for one that starts its own query from what its parent produced';
-
-
-
 
 CREATE TABLE graphitron_occurrence_call_candidate (
   graph_name         VARCHAR   NOT NULL,
@@ -11069,8 +11022,6 @@ COMMENT ON COLUMN graphitron_occurrence_value_slot_member.bound IS 'the member, 
 COMMENT ON COLUMN graphitron_occurrence_value_slot_member.kind IS 'always MEMBER, pinned so the foreign key holds the row to a slot of that kind';
 COMMENT ON COLUMN graphitron_occurrence_value_slot_member.stated_by IS 'SERVICE or CONDITION, as the member binding states it, the supertype''s owner, pinned so the foreign key holds the row to a slot that owner wrote';
 
-
-
 CREATE TABLE graphitron_occurrence_call_parameter_defect (
   graph_name     VARCHAR   NOT NULL,
   coordinate     VARCHAR   NOT NULL,
@@ -11380,15 +11331,6 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_shape.slot IS 'the place it land
 COMMENT ON COLUMN graphitron_occurrence_node_id_shape.bound IS 'the node table the binding decodes for, as on graphitron_occurrence_node_id: one per member table where the id is one of several node types';
 COMMENT ON COLUMN graphitron_occurrence_node_id_shape.decode_shape IS 'OWN_RECORD, the node table''s generated record taking the whole key, a built record of that table its own key columns; REFERENCING_RECORD, a built record of another table, or of the same one through a path, taking the key in the columns one path step carries back to it; SUPERTYPE, a type that record is, for an id of several node types decoded into each member''s own record; RECORD_N or ROW_N, a jOOQ tuple whose type arguments are the key columns'' types in key order; KEY_VALUE, the value of the one key column a pair projects into the parameter, a whole key never landing as a value. A landing no shape fits has no row, which is what the slot defects read';
 
-
-
-
-
-
-
-
-
-
 CREATE TABLE graphitron_occurrence_participant (
   graph_name           VARCHAR   NOT NULL,
   coordinate           VARCHAR   NOT NULL,
@@ -11456,8 +11398,6 @@ COMMENT ON COLUMN graphitron_occurrence_producer_routine.routine_source_name IS 
 COMMENT ON COLUMN graphitron_occurrence_producer_routine.table_schema IS 'the routine''s schema';
 COMMENT ON COLUMN graphitron_occurrence_producer_routine.routine_name IS 'the routine';
 
-
-
 -- Beside the binding rather than on it: graphitron_occurrence_binding_parameter is written by
 -- occurrence-producers and occurrence-bindings, and whether a node id lands decoded, and what an input
 -- object is built into, are stated only by occurrence-builds, so the fact lives where all its inputs
@@ -11481,8 +11421,6 @@ COMMENT ON COLUMN graphitron_occurrence_binding_extraction.coordinate IS 'the ar
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.bound IS 'the parameter, spelled as graphitron_occurrence_binding_parameter spells it';
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.extraction IS 'how the value reaches the parameter: SCALAR_COMPONENT, one component of a generated scalar decoded once per call; NODE_ID_RECORD, a node id decoded into its record, the parameter taking the key column component names, or the record or a tuple of its key whole where component is null, as graphitron_occurrence_node_id_shape states at the slot; BUILT, an input object built into its class; LIST_TO_ARRAY, a list copied into the array a routine parameter takes; ENUM_CONSTANT, an enum value as the Java enum''s constant of its name; AS_SENT, the value as it arrives, which a node id never is: an argument wanting the id as sent declares no @nodeId';
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.component IS 'the component of the generated scalar the parameter takes, always at SCALAR_COMPONENT; at NODE_ID_RECORD the key column of the decoded record the pair names past the id, null where the record or a tuple of its key is taken whole; null otherwise';
-
-
 
 CREATE TABLE graphitron_occurrence_producer_node (
   graph_name          VARCHAR   NOT NULL,
@@ -11530,10 +11468,6 @@ COMMENT ON COLUMN graphitron_occurrence_producer_write.hands IS 'ONE or MANY row
 COMMENT ON COLUMN graphitron_occurrence_producer_write.table_source_name IS 'the catalog entry of the table it writes; with the schema and the name a sql_table key';
 COMMENT ON COLUMN graphitron_occurrence_producer_write.table_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_producer_write.table_name IS 'the table it writes';
-
-
-
-
 
 -- Each key of each @outbox message's payload as written, with the entry that writes it, read by the
 -- three arms of the key rule, which resolve what fills it.
@@ -11738,8 +11672,6 @@ COMMENT ON COLUMN graphitron_occurrence_producer_lift_accessor.slot_source_name 
 COMMENT ON COLUMN graphitron_occurrence_producer_lift_accessor.slot_class_name IS 'the class whose member it is';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift_accessor.slot_method_name IS 'the member''s method';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift_accessor.slot_descriptor IS 'the member''s method descriptor';
-
-
 
 CREATE TABLE graphitron_node_served_by_id (
   graph_name        VARCHAR   NOT NULL,
@@ -12214,8 +12146,6 @@ COMMENT ON COLUMN graphitron_occurrence_list_element_defect.code IS 'the rule it
 CREATE INDEX graphitron_occurrence_list_element_defect_graph_code_ix ON graphitron_occurrence_list_element_defect (graph_name, code);
 COMMENT ON INDEX graphitron_occurrence_list_element_defect_graph_code_ix IS 'Serves the filter defect rule, which reads one graph''s defects of one code: led by the graph, so no plan reaches the rows through the code alone and reads every graph''s.';
 
-
-
 CREATE TABLE graphitron_occurrence_producer_result (
   graph_name        VARCHAR   NOT NULL,
   coordinate        VARCHAR   NOT NULL,
@@ -12510,8 +12440,6 @@ COMMENT ON COLUMN graphitron_occurrence_read_scope.graph_name IS 'the owning gra
 COMMENT ON COLUMN graphitron_occurrence_read_scope.coordinate IS 'the root read''s occurrence; with the graph, the grain';
 COMMENT ON COLUMN graphitron_occurrence_read_scope.scope IS 'TENANT, every table the read binds a tenant''s; GLOBAL, none, a read binding no table among them; ACROSS, both, which no one connection serves';
 
-
-
 -- What a service answers to a call that names nothing, where it is an empty value the generated code
 -- can build without a connection.
 CREATE TABLE graphitron_occurrence_producer_empty (
@@ -12566,16 +12494,6 @@ COMMENT ON COLUMN graphitron_occurrence_connection_part.part IS 'which part of t
 COMMENT ON COLUMN graphitron_occurrence_connection_part.outcome IS 'ROUTED, pinned so the foreign key holds the part to a routed connection';
 COMMENT ON COLUMN graphitron_occurrence_connection_part.when_empty IS 'what a call whose sources name none gets: UNREACHABLE where a source is always there, a parent column that may not be null among them; EMPTY where every source is read per element of its own argument''s list and the producer has an empty answer, which it returns without a connection, or where the parent row''s column may be null, its child then answering empty; REFUSE otherwise, a client error naming the arguments; NULL where the parent carries no voucher, the field then answering null without a connection';
 
-
-
-
-
-
-
-
-
-
-
 CREATE TABLE graphitron_occurrence_condition (
   graph_name       VARCHAR   NOT NULL,
   coordinate       VARCHAR   NOT NULL,
@@ -12600,8 +12518,6 @@ COMMENT ON COLUMN graphitron_occurrence_condition.bound IS 'the table it is appl
 COMMENT ON COLUMN graphitron_occurrence_condition.call IS 'the call it is, condition: and the bound table. Generated from bound, so nothing writes it, and a reader joins on bound rather than parsing it';
 COMMENT ON COLUMN graphitron_occurrence_condition.call_kind IS 'always CONDITION, pinned so the foreign key holds the row to a call of that kind';
 COMMENT ON COLUMN graphitron_occurrence_condition.override_written IS 'whether the @condition was written with override: true, false where override: was not written; carried for the transition and retired with the rule that decides what a condition consumes';
-
-
 
 CREATE TABLE graphitron_occurrence_condition_signature (
   graph_name    VARCHAR   NOT NULL,
@@ -12655,14 +12571,6 @@ COMMENT ON COLUMN graphitron_occurrence_filter_condition.table_schema IS 'the ro
 COMMENT ON COLUMN graphitron_occurrence_filter_condition.table_name IS 'the row table, the need''s start';
 COMMENT ON COLUMN graphitron_occurrence_filter_condition.bound IS 'the condition applied, as graphitron_occurrence_condition spells its bound: the table the need lands on, or for a node id no path reaches the node''s table, its call applied to the row table itself';
 
-
-
-
-
-
-
-
-
 CREATE TABLE graphitron_occurrence_expression (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
@@ -12689,8 +12597,6 @@ COMMENT ON COLUMN graphitron_occurrence_expression.kind IS 'always EXPRESSION, p
 COMMENT ON COLUMN graphitron_occurrence_expression.call IS 'the call it is, expression: and the bound table. Generated from bound, so nothing writes it, and a reader joins on bound rather than parsing it. The method is graphitron_occurrence_call_method''s under this call, and the position the table fills graphitron_occurrence_call_parameter''s TABLE fill';
 COMMENT ON COLUMN graphitron_occurrence_expression.call_kind IS 'always EXPRESSION, pinned so the foreign key holds the row to a call of that kind';
 
-
-
 CREATE TABLE graphitron_field_cross_column (
   graph_name VARCHAR   NOT NULL,
   type_name  VARCHAR   NOT NULL,
@@ -12704,8 +12610,6 @@ COMMENT ON COLUMN graphitron_field_cross_column.graph_name IS 'the owning graph'
 COMMENT ON COLUMN graphitron_field_cross_column.type_name IS 'the table-bound type declaring the field, with the graph a reference to its table binding';
 COMMENT ON COLUMN graphitron_field_cross_column.field_name IS 'the field, completing the key; its step is graphitron_join_path_step_column''s at the field''s coordinate';
 
-
-
 CREATE TABLE graphitron_interface_shared_field (
   graph_name     VARCHAR   NOT NULL,
   interface_type VARCHAR   NOT NULL,
@@ -12718,16 +12622,6 @@ COMMENT ON TABLE graphitron_interface_shared_field IS 'A field the participants 
 COMMENT ON COLUMN graphitron_interface_shared_field.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_interface_shared_field.interface_type IS 'the interface its participants answer the field through';
 COMMENT ON COLUMN graphitron_interface_shared_field.field_name IS 'the field name, completing the key: one alias however many participants declare it';
-
-
-
-
-
-
-
-
-
-
 
 CREATE TABLE graphitron_occurrence_lookup_key (
   graph_name     VARCHAR   NOT NULL,
@@ -12889,7 +12783,6 @@ COMMENT ON COLUMN graphitron_occurrence_order.order_choice IS 'the name of the o
 COMMENT ON COLUMN graphitron_occurrence_order.read_source_name IS 'the catalog source of the table the order''s names resolve against';
 COMMENT ON COLUMN graphitron_occurrence_order.read_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_order.read_table IS 'the table the order''s names, keys and index resolve against, which with the choice names the graphitron_order this occurrence reads it in: the table the field reads, bound''s, but for a routine behind a plural identifying mutation, graphitron_occurrence_input_order''s WRITE_SHAPE, the routine''s function table, whose result the order keeps';
-
 
 CREATE TABLE graphitron_order_index (
   graph_name        VARCHAR   NOT NULL,
@@ -13415,10 +13308,6 @@ COMMENT ON COLUMN graphitron_occurrence_ordering_completion.table_schema IS 'the
 COMMENT ON COLUMN graphitron_occurrence_ordering_completion.table_name IS 'the bound table';
 COMMENT ON COLUMN graphitron_occurrence_ordering_completion.column_name IS 'the bound table''s column, as the catalog spells it';
 
-
-
-
-
 CREATE VIEW intent_type_backing_conflict (graph_name, type_name, candidates) AS
 SELECT graph_name, type_name,
        CAST(COUNT(DISTINCT class_name) AS INT)
@@ -13429,7 +13318,6 @@ COMMENT ON VIEW intent_type_backing_conflict IS 'Deprecated with the whole inten
 -- COMMENT ON COLUMN intent_type_backing_conflict.graph_name IS 'the owning graph''s partition, carried from graphitron_type_backing';
 -- COMMENT ON COLUMN intent_type_backing_conflict.type_name IS 'the contested SDL type';
 -- COMMENT ON COLUMN intent_type_backing_conflict.candidates IS 'how many distinct classes back the type, always two or more here; distinct, so a class both arms name counts once, and the arity a rejection stands on, on graphitron_spelled_table.candidates'' terms';
-
 
 CREATE VIEW intent_argmapping_bound_parameter_type
   (graph_name, source_name, source_line, source_column, position, target_name, java_type,
@@ -14854,47 +14742,48 @@ INSERT INTO meta_stage VALUES
   ('call-context-keys', 'graphitron', 6, 'no.sikt.graphitron.model.capture.document.GraphitronCallContextKeys'),
   ('table-types', 'graphitron', 7, 'no.sikt.graphitron.model.derive.TableTypes'),
   ('nodes', 'graphitron', 8, 'no.sikt.graphitron.model.derive.Nodes'),
-  ('federation-link', 'graphitron', 9, 'no.sikt.graphitron.model.capture.document.FederationLinks'),
-  ('minted-keys', 'graphitron', 10, 'no.sikt.graphitron.model.derive.MintedKeys'),
-  ('vouchers', 'graphitron', 11, 'no.sikt.graphitron.model.derive.Vouchers'),
-  ('directive-applications', 'graphitron', 12, 'no.sikt.graphitron.model.capture.document.DirectiveApplications'),
+  ('directive-applications', 'graphitron', 9, 'no.sikt.graphitron.model.capture.document.DirectiveApplications'),
+  ('federation-link', 'graphitron', 10, 'no.sikt.graphitron.model.capture.document.FederationLinks'),
+  ('minted-keys', 'graphitron', 11, 'no.sikt.graphitron.model.derive.MintedKeys'),
+  ('vouchers', 'graphitron', 12, 'no.sikt.graphitron.model.derive.Vouchers'),
   ('federation-imports', 'graphitron', 13, 'no.sikt.graphitron.model.capture.document.FederationLinks'),
   ('federation-vocabulary', 'graphitron', 14, 'no.sikt.graphitron.model.capture.document.FederationVocabulary'),
-  ('assert-types', 'graphitron', 15, 'no.sikt.graphitron.model.derive.AssertTypes'),
-  ('call-parameter-tables', 'graphitron', 16, 'no.sikt.graphitron.model.derive.CallParameterTables'),
-  ('tenant-columns', 'graphitron', 17, 'no.sikt.graphitron.model.derive.TenantColumns'),
-  ('argmapping-candidates', 'graphitron', 18, 'no.sikt.graphitron.model.derive.ArgMappingCandidates'),
-  ('node-key-columns', 'graphitron', 19, 'no.sikt.graphitron.model.derive.NodeKeyColumns'),
-  ('node-legacy-key-shapes', 'graphitron', 20, 'no.sikt.graphitron.model.derive.NodeLegacyKeyShapes'),
-  ('field-targets', 'graphitron', 21, 'no.sikt.graphitron.model.capture.document.GraphitronAssemblyCapture'),
-  ('producer-claims', 'graphitron', 22, 'no.sikt.graphitron.model.derive.ProducerClaims'),
-  ('binding-claims', 'graphitron', 23, 'no.sikt.graphitron.model.derive.BindingClaims'),
-  ('type-claims', 'graphitron', 24, 'no.sikt.graphitron.model.derive.TypeClaims'),
-  ('spelled-tables', 'graphitron', 25, 'no.sikt.graphitron.model.derive.SpelledTables'),
-  ('path-elements', 'graphitron', 26, 'no.sikt.graphitron.model.derive.PathElements'),
-  ('routine-results', 'graphitron', 27, 'no.sikt.graphitron.model.derive.RoutineResults'),
-  ('occurrences', 'graphitron', 28, 'no.sikt.graphitron.model.derive.Occurrences'),
-  ('argmapping-landings', 'graphitron', 29, 'no.sikt.graphitron.model.derive.ArgMappingLandings'),
-  ('path-claims', 'graphitron', 30, 'no.sikt.graphitron.model.derive.PathClaims'),
-  ('type-backings', 'graphitron', 31, 'no.sikt.graphitron.model.derive.TypeBackings'),
-  ('fetchers', 'graphitron', 32, 'no.sikt.graphitron.model.derive.Fetchers'),
-  ('occurrence-participants', 'graphitron', 33, 'no.sikt.graphitron.model.derive.OccurrenceParticipants'),
-  ('occurrence-lists', 'graphitron', 34, 'no.sikt.graphitron.model.derive.OccurrenceLists'),
-  ('occurrence-overrides', 'graphitron', 35, 'no.sikt.graphitron.model.derive.OccurrenceOverrides'),
-  ('occurrence-producers', 'graphitron', 36, 'no.sikt.graphitron.model.derive.OccurrenceProducers'),
-  ('occurrence-source-claims', 'graphitron', 37, 'no.sikt.graphitron.model.derive.OccurrenceSourceClaims'),
-  ('occurrence-depths', 'graphitron', 38, 'no.sikt.graphitron.model.derive.OccurrenceDepths'),
-  ('occurrence-bindings', 'graphitron', 39, 'no.sikt.graphitron.model.derive.OccurrenceBindings'),
-  ('occurrence-lookup-keys', 'graphitron', 40, 'no.sikt.graphitron.model.derive.OccurrenceLookupKeys'),
-  ('occurrence-orderings', 'graphitron', 41, 'no.sikt.graphitron.model.derive.OccurrenceOrderings'),
-  ('occurrence-builds', 'graphitron', 42, 'no.sikt.graphitron.model.derive.OccurrenceBuilds'),
-  ('occurrence-tenants', 'graphitron', 43, 'no.sikt.graphitron.model.derive.OccurrenceTenants'),
-  ('occurrence-routes', 'graphitron', 44, 'no.sikt.graphitron.model.derive.OccurrenceRoutes'),
-  ('occurrence-depth-defects', 'graphitron', 45, 'no.sikt.graphitron.model.derive.OccurrenceDepthDefects'),
-  ('occurrence-values', 'graphitron', 46, 'no.sikt.graphitron.model.derive.OccurrenceValues'),
-  ('nodes-served-by-id', 'graphitron', 47, 'no.sikt.graphitron.model.derive.NodesServedById'),
-  ('entity-key-alternatives', 'graphitron', 48, 'no.sikt.graphitron.model.derive.EntityKeyAlternatives'),
-  ('outbox', 'graphitron', 49, 'no.sikt.graphitron.model.derive.Outboxes');
+  ('federation-applications', 'graphitron', 15, 'no.sikt.graphitron.model.capture.document.DirectiveApplications'),
+  ('assert-types', 'graphitron', 16, 'no.sikt.graphitron.model.derive.AssertTypes'),
+  ('call-parameter-tables', 'graphitron', 17, 'no.sikt.graphitron.model.derive.CallParameterTables'),
+  ('tenant-columns', 'graphitron', 18, 'no.sikt.graphitron.model.derive.TenantColumns'),
+  ('argmapping-candidates', 'graphitron', 19, 'no.sikt.graphitron.model.derive.ArgMappingCandidates'),
+  ('node-key-columns', 'graphitron', 20, 'no.sikt.graphitron.model.derive.NodeKeyColumns'),
+  ('node-legacy-key-shapes', 'graphitron', 21, 'no.sikt.graphitron.model.derive.NodeLegacyKeyShapes'),
+  ('field-targets', 'graphitron', 22, 'no.sikt.graphitron.model.capture.document.GraphitronAssemblyCapture'),
+  ('producer-claims', 'graphitron', 23, 'no.sikt.graphitron.model.derive.ProducerClaims'),
+  ('binding-claims', 'graphitron', 24, 'no.sikt.graphitron.model.derive.BindingClaims'),
+  ('type-claims', 'graphitron', 25, 'no.sikt.graphitron.model.derive.TypeClaims'),
+  ('spelled-tables', 'graphitron', 26, 'no.sikt.graphitron.model.derive.SpelledTables'),
+  ('path-elements', 'graphitron', 27, 'no.sikt.graphitron.model.derive.PathElements'),
+  ('routine-results', 'graphitron', 28, 'no.sikt.graphitron.model.derive.RoutineResults'),
+  ('occurrences', 'graphitron', 29, 'no.sikt.graphitron.model.derive.Occurrences'),
+  ('argmapping-landings', 'graphitron', 30, 'no.sikt.graphitron.model.derive.ArgMappingLandings'),
+  ('path-claims', 'graphitron', 31, 'no.sikt.graphitron.model.derive.PathClaims'),
+  ('type-backings', 'graphitron', 32, 'no.sikt.graphitron.model.derive.TypeBackings'),
+  ('fetchers', 'graphitron', 33, 'no.sikt.graphitron.model.derive.Fetchers'),
+  ('occurrence-participants', 'graphitron', 34, 'no.sikt.graphitron.model.derive.OccurrenceParticipants'),
+  ('occurrence-lists', 'graphitron', 35, 'no.sikt.graphitron.model.derive.OccurrenceLists'),
+  ('occurrence-overrides', 'graphitron', 36, 'no.sikt.graphitron.model.derive.OccurrenceOverrides'),
+  ('occurrence-producers', 'graphitron', 37, 'no.sikt.graphitron.model.derive.OccurrenceProducers'),
+  ('occurrence-source-claims', 'graphitron', 38, 'no.sikt.graphitron.model.derive.OccurrenceSourceClaims'),
+  ('occurrence-depths', 'graphitron', 39, 'no.sikt.graphitron.model.derive.OccurrenceDepths'),
+  ('occurrence-bindings', 'graphitron', 40, 'no.sikt.graphitron.model.derive.OccurrenceBindings'),
+  ('occurrence-lookup-keys', 'graphitron', 41, 'no.sikt.graphitron.model.derive.OccurrenceLookupKeys'),
+  ('occurrence-orderings', 'graphitron', 42, 'no.sikt.graphitron.model.derive.OccurrenceOrderings'),
+  ('occurrence-builds', 'graphitron', 43, 'no.sikt.graphitron.model.derive.OccurrenceBuilds'),
+  ('occurrence-tenants', 'graphitron', 44, 'no.sikt.graphitron.model.derive.OccurrenceTenants'),
+  ('occurrence-routes', 'graphitron', 45, 'no.sikt.graphitron.model.derive.OccurrenceRoutes'),
+  ('occurrence-depth-defects', 'graphitron', 46, 'no.sikt.graphitron.model.derive.OccurrenceDepthDefects'),
+  ('occurrence-values', 'graphitron', 47, 'no.sikt.graphitron.model.derive.OccurrenceValues'),
+  ('nodes-served-by-id', 'graphitron', 48, 'no.sikt.graphitron.model.derive.NodesServedById'),
+  ('entity-key-alternatives', 'graphitron', 49, 'no.sikt.graphitron.model.derive.EntityKeyAlternatives'),
+  ('outbox', 'graphitron', 50, 'no.sikt.graphitron.model.derive.Outboxes');
 
 -- The code gatherer's anchor phase, in the order CodeCapture.STAGES runs it: what it reads of the
 -- graph is store_graph_source and store_graph_dependency, which run upstream of it by declared
@@ -15014,7 +14903,20 @@ INSERT INTO meta_stage_write VALUES
   ('directive-applications', 'graphitron_directive_authored'),
   ('directive-applications', 'graphitron_directive_argument'),
   ('directive-applications', 'graphitron_directive_application'),
+  ('directive-applications', 'graphitron_directive_application_authored'),
+  ('directive-applications', 'graphitron_directive_application_node_type'),
+  ('directive-applications', 'graphitron_directive_application_inherited'),
   ('directive-applications', 'graphitron_directive_application_arg'),
+  ('federation-applications', 'graphitron_directive_application'),
+  ('federation-applications', 'graphitron_directive_application_authored'),
+  ('federation-applications', 'graphitron_directive_application_configured'),
+  ('federation-applications', 'graphitron_directive_application_node_key'),
+  ('federation-applications', 'graphitron_directive_application_inherited'),
+  ('federation-applications', 'graphitron_directive_application_voucher_field'),
+  ('federation-applications', 'graphitron_directive_application_voucher_transport'),
+  ('federation-applications', 'graphitron_directive_application_arg'),
+  ('federation-applications', 'graphitron_entry_defect'),
+  ('federation-applications', 'graphitron_defect'),
   ('directive-applications', 'graphitron_entry_defect'),
   ('directive-applications', 'graphitron_defect'),
   ('macro-expansion', 'graphitron_element'),
@@ -15423,7 +15325,12 @@ INSERT INTO meta_stage_dependency VALUES
   ('code-references', 'macro-expansion'),
   ('directive-applications', 'code-references'),
   ('directive-applications', 'macro-expansion'),
-  ('directive-applications', 'vouchers'),
+  ('directive-applications', 'nodes'),
+  ('federation-applications', 'federation-vocabulary'),
+  ('federation-applications', 'macro-expansion'),
+  ('federation-applications', 'minted-keys'),
+  ('federation-applications', 'voucher-fields'),
+  ('federation-applications', 'vouchers'),
   ('entity-key-alternatives', 'directive-applications'),
   ('entity-key-alternatives', 'federation-vocabulary'),
   ('entity-key-alternatives', 'field-targets'),
@@ -15772,6 +15679,20 @@ INSERT INTO meta_stage_write_kind VALUES
   ('directive-applications', 'graphitron_directive_argument', 'origin', 'AUTHORED'),
   ('federation-vocabulary', 'graphitron_directive', 'origin', 'FEDERATION'),
   ('federation-vocabulary', 'graphitron_directive_argument', 'origin', 'FEDERATION');
+
+-- The applications split the same way, by the origin of the definition applied: directive-applications
+-- writes those of a definition a document states once the elements and the nodes are there, and
+-- federation-applications those of a definition the link brings in once the vocabulary names it,
+-- each with the authored subtype's rows and the arguments of its own.
+INSERT INTO meta_stage_write_kind VALUES
+  ('directive-applications', 'graphitron_directive_application', 'definition_origin', 'AUTHORED'),
+  ('directive-applications', 'graphitron_directive_application_authored', 'definition_origin', 'AUTHORED'),
+  ('directive-applications', 'graphitron_directive_application_arg', 'definition_origin', 'AUTHORED'),
+  ('directive-applications', 'graphitron_directive_application_inherited', 'definition_origin', 'AUTHORED'),
+  ('federation-applications', 'graphitron_directive_application', 'definition_origin', 'FEDERATION'),
+  ('federation-applications', 'graphitron_directive_application_authored', 'definition_origin', 'FEDERATION'),
+  ('federation-applications', 'graphitron_directive_application_arg', 'definition_origin', 'FEDERATION'),
+  ('federation-applications', 'graphitron_directive_application_inherited', 'definition_origin', 'FEDERATION');
 
 CREATE TABLE store_graph_progress (
   graph_name     VARCHAR   NOT NULL,
@@ -16623,6 +16544,9 @@ INSERT INTO meta_grain VALUES
   ('expanded-directive-application',
    'one directive application the generator emits at one coordinate in one graph, whether an author wrote it, the configuration applied it or macro expansion minted it',
    'graph_name, coordinate, directive_name, ordinal', 'sdl'),
+  ('voucher-transport-application',
+   'one @external or @requires graphitron applies to one field of one accepting type in one graph, to carry the voucher there',
+   'graph_name, type_name, field_name, directive_name, ordinal', 'sdl'),
   ('graph-source-input',
    'one schema file one graph reads, with what its recipe entry configures for it',
    'graph_name, source_name', 'configuration'),
@@ -18752,35 +18676,39 @@ INSERT INTO meta_relation VALUES
   ('graphitron_directive_application', 'expanded-directive-application', 'graphitron',
    'Every directive application the generator emits, the author''s, the ones the configuration applies and the ones macro expansion minted, at the coordinate it is applied to: one row per application.',
    'For example the @key(fields: "id") federation synthesises for a node type sits here beside the @table its author wrote on it, at the same grain and answering the same questions.',
-   'The directive grain of the emitted population, which the anchors lacked: a macro that applies a directive rather than minting an element had nowhere to put it, so the federation key rule stayed a view outside the anchor and the renderer patched it in. Three sets, told apart by origin: what a document states, carried across from graphql_directive_application, what the configuration applies to what a document declares, and what a macro adds. Staged by the reading after the element family, as the element anchors are, so an application the reading states again unchanged is not written.'),
+   'The directive grain of the emitted population, which the anchors lacked: a macro that applies a directive rather than minting an element had nowhere to put it. A supertype with a subtype per source, each referring to what it is read from, and every row to the definition it applies, so an application of a directive defined nowhere has no row. Written once the facts it states are there: by directive-applications where a document defines the directive, by federation-applications where the link brings it in, split by definition_origin.'),
   ('graphitron_directive_application_arg', 'expanded-directive-application-argument', 'graphitron',
    'One argument of an application graphitron_directive_application holds: the application''s own key and the formal argument the value binds.',
    'For example the fields: "id" of a synthesised @key is one row, its value the literal an author would have typed.',
-   'On graphql_directive_application_arg''s terms, so a reader renders every origin the same way.'),
+   'On graphql_directive_application_arg''s terms, so a reader renders every origin the same way. One relation under the supertype rather than one per source, every source''s arguments being a value per formal argument; it carries the application''s source and definition origin, which its reference names, so each writer writes and sweeps the arguments of its own applications.'),
   ('graphitron_directive_application_authored', 'expanded-directive-application', 'graphitron',
-   'One of the three sets graphitron_directive_application is the union of: an application an author wrote at a coordinate the emitted population holds, carried across whole.',
+   'A directive application an author wrote, at a coordinate the emitted population holds, resolved to its definition: the AUTHORED subtype of graphitron_directive_application, one row per such application.',
    'For example the @table on type Film @table(name: "film") is a row at Film here, with the position the author wrote it at.',
-   'Restricted to the coordinates graphitron_element holds, which is the boundary that relation''s CHECK states: an application on an enum value or on the schema block stays in graphql_directive_application until an emitter wants the whole schema from this family.'),
+   'The subtype the readers joining an application to its written entries read, holding the position the others have none of. Restricted to the coordinates graphitron_element holds, and to the first application of a directive that does not repeat: a repeat stays in graphql_directive_application, where assembly refuses it, and nothing reads it as resolved.'),
   ('graphitron_directive_application_configured', 'expanded-directive-application', 'graphitron',
-   'One of the three sets graphitron_directive_application is the union of: an application the configuration adds to what a document declares.',
+   'A @tag the configuration applies to what a document declares: the CONFIGURED subtype of graphitron_directive_application, one row per tag graphitron_configured_tag states.',
    'For example the @tag(name: "stable") a field takes from the entry its file was matched by.',
-   'The loading rewrites apply it and no document states it, so it is a set of its own rather than authored; graphitron_configured_tag states the rule.'),
-  ('graphitron_directive_application_minted', 'expanded-directive-application', 'graphitron',
-   'One of the three sets graphitron_directive_application is the union of: an application macro expansion adds.',
-   'For example @key(fields: "id") on a node type in a federation-linked graph whose author declared no id key, or the @tag a minted Connection inherits from its carrier.',
-   'One arm per macro that applies a directive: federation key synthesis, and the federation directives a minted type inherits. Numbered after every authored application of its directive at its coordinate, so the sets cannot collide.'),
-  ('graphitron_directive_application_arg_authored', 'expanded-directive-application-argument', 'graphitron',
-   'One of the three sets graphitron_directive_application_arg is the union of: an argument an author passed to an application the authored set carries.',
-   'For example the name: "film" of type Film @table(name: "film") is one row here.',
-   'On graphitron_directive_application_authored''s terms, at the argument grain.'),
-  ('graphitron_directive_application_arg_configured', 'expanded-directive-application-argument', 'graphitron',
-   'One of the three sets graphitron_directive_application_arg is the union of: an argument the configuration passes to an application it adds.',
-   'For example the name: "stable" of a configured tag is one row here.',
-   'On graphitron_directive_application_configured''s terms, at the argument grain.'),
-  ('graphitron_directive_application_arg_minted', 'expanded-directive-application-argument', 'graphitron',
-   'One of the three sets graphitron_directive_application_arg is the union of: an argument macro expansion passes to an application it adds.',
-   'For example the fields: "id" and resolvable: true of a synthesised @key are two rows here.',
-   'Stated as the SDL an author would have written, so the renderer needs no rule for what a macro means by its arguments.'),
+   'The loading rewrites apply it and no document states it, so it is a source of its own rather than authored; graphitron_configured_tag states the rule, and its row going takes the application.'),
+  ('graphitron_directive_application_node_key', 'expanded-directive-application', 'graphitron',
+   'The @key a graph mints on a type, as an application: the NODE_KEY subtype of graphitron_directive_application, one row per graphitron_minted_key row.',
+   'For example @key(fields: "id") on a node type of a federation-linked graph whose author wrote no id key, named fkey where the link imports @key as @fkey.',
+   'graphitron_minted_key decides which keys are minted, upstream of the link''s imports; the application is written once the vocabulary names @key, so it carries the name the graph sees it by.'),
+  ('graphitron_directive_application_inherited', 'expanded-directive-application', 'graphitron',
+   'A @tag or @shareable a minted type inherits from its carriers, as an application: the INHERITED subtype of graphitron_directive_application, one row per graphitron_inherited_directive row.',
+   'For example the @tag a minted Connection takes from the carrier that coined it.',
+   'graphitron_inherited_directive decides what a minted type inherits; this is that row applied under the name the graph sees the directive by. The definition is the link''s in a federated graph, and a document''s where a graph with no link defines @tag or @shareable itself, so the two writers split the subtype by definition_origin.'),
+  ('graphitron_directive_application_node_type', 'expanded-directive-application', 'graphitron',
+   'The @nodeType graphitron applies to a node type of a graph that composes it: the NODE_TYPE subtype of graphitron_directive_application, one row per such node type.',
+   'For example @nodeType(typeId: "Film") on Film in a graph whose schema applies @composeDirective(name: "@nodeType").',
+   'The node publishes its wire type id where the graph composes the directive; the bundled node-type.graphqls defines it, so the application resolves with the authored ones once the nodes are there.'),
+  ('graphitron_directive_application_voucher_field', 'expanded-directive-application', 'graphitron',
+   'The @inaccessible that keeps an issuing voucher field from the client schema: the VOUCHER_FIELD subtype of graphitron_directive_application, one row per voucher field in the ISSUE role.',
+   'For example VgsResultat.internalGraphitronVoucher @inaccessible on a type marked @issue.',
+   'The issuing side''s voucher field is resolved by the router and never queried by a client; the accepting side''s is @external, which composition refuses @inaccessible on.'),
+  ('graphitron_directive_application_voucher_transport', 'voucher-transport-application', 'graphitron',
+   'How an accepting type receives its voucher from the issuing subgraph, as applications: the VOUCHER_TRANSPORT subtype of graphitron_directive_application, @external on the type''s voucher field and @requires(fields: "internalGraphitronVoucher") on each field the router hands the voucher to.',
+   'For example Sak.internalGraphitronVoucher @external and Sak.hendelser @requires on a type Sak @accept(...) whose hendelser is marked @requiresVoucher.',
+   'Keyed by the accepting type and the field, the supertype''s coordinate spelled from them, so the reference to the type''s voucher field holds every row of the transport to the field it carries. Only where a marker guards the type or a field of it, a field of a resolvable key taking no @requires, since every representation carries it.'),
   ('graphitron_configured_tag', 'configured-tag', 'graphitron',
    'The rule <schemaInput tag> states, as a relation: one row per @tag the configuration applies to an element of the emitted population.',
    'For example a field declared in a file whose entry carries tag stable, and which carries no @tag of its own, is one row naming stable.',

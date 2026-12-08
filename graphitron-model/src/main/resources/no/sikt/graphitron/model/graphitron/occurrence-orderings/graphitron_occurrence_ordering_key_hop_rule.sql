@@ -28,7 +28,7 @@ SELECT x.graph_name, x.coordinate, x.choice, x.bound, x.position, x.hop,
       FROM graphitron_occurrence_ordering_key k
       JOIN graphitron_occurrence_binding_table bt
         ON bt.graph_name = k.graph_name AND bt.coordinate = k.coordinate AND bt.bound = k.bound
-      JOIN graphitron_directive_application ra
+      JOIN graphitron_directive_application_authored ra
         ON ra.graph_name = k.graph_name AND ra.coordinate = k.choice AND ra.ordinal = 0
        AND ra.directive_name IN ('defaultOrder', 'order')
       JOIN graphitron_ast_order_field_entry fe

@@ -23,7 +23,7 @@ import java.util.stream.Stream;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_SITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_PATH_STEP;
@@ -416,7 +416,7 @@ final class SchemaQueries {
      */
     private static Field<List<TypeClaim>> typeClaims() {
         var c = GRAPHITRON_CLAIM;
-        var da = GRAPHITRON_DIRECTIVE_APPLICATION;
+        var da = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var classifier = when(c.KIND.eq("TABLE_TYPE"), "TABLE").otherwise("ERROR");
         return multiset(
             select(classifier, da.DIRECTIVE_NAME, c.SOURCE_NAME, c.SOURCE_LINE, c.SOURCE_COLUMN)
@@ -449,7 +449,7 @@ final class SchemaQueries {
         var site = GRAPHITRON_ENTRY_DEFECT_SITE;
         var ec = GRAPHITRON_ENTRY_DEFECT_CLAIM;
         var c = GRAPHITRON_CLAIM;
-        var da = GRAPHITRON_DIRECTIVE_APPLICATION;
+        var da = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var ps = GRAPHITRON_ENTRY_DEFECT_PATH_STEP;
         var claimDirectives = multiset(select(da.DIRECTIVE_NAME)
                 .from(ec)
@@ -717,7 +717,7 @@ final class SchemaQueries {
     private static Map<Coordinate, ClaimSet> claims(StoreHandle store, List<String> typeNames) {
         var f = GRAPHITRON_FIELD;
         var c = GRAPHITRON_CLAIM;
-        var da = GRAPHITRON_DIRECTIVE_APPLICATION;
+        var da = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var written = store.dsl()
             .select(f.TYPE_NAME, f.FIELD_NAME, c.KIND, da.DIRECTIVE_NAME,
                 c.SOURCE_NAME, c.SOURCE_LINE, c.SOURCE_COLUMN)

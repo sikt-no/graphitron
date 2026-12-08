@@ -20,7 +20,7 @@ import java.util.stream.Stream;
 import static no.sikt.graphitron.model.Tables.DIAGNOSTIC;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_TYPE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_PATH_STEP;
 import static org.jooq.impl.DSL.inline;
@@ -79,7 +79,7 @@ final class DiagnosticsTool {
         // @routine for each path step, in the order a build names them.
         var ec = GRAPHITRON_ENTRY_DEFECT_CLAIM;
         var claim = GRAPHITRON_CLAIM;
-        var da = GRAPHITRON_DIRECTIVE_APPLICATION;
+        var da = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var ps = GRAPHITRON_ENTRY_DEFECT_PATH_STEP;
         var claimDirectives = multiset(select(da.DIRECTIVE_NAME)
                 .from(ec)

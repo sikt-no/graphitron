@@ -13,7 +13,7 @@
 SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 'ORDER_PRIMARY_KEY_MISSING' AS code,
        r.read_schema || '.' || r.read_table AS detail, 'occurrence-orderings' AS stage
   FROM graphitron_order r
-  JOIN graphitron_directive_application ra
+  JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
    AND ra.directive_name = r.application_directive AND ra.ordinal = r.application_ordinal
  WHERE r.graph_name = ?1 AND r.surface = 'PRIMARY_KEY'
@@ -24,7 +24,7 @@ UNION ALL
 SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 'ELEMENT_UNRESOLVED',
        COALESCE(oe.index_ref, ie.index_ref), 'occurrence-orderings'
   FROM graphitron_order r
-  JOIN graphitron_directive_application ra
+  JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
    AND ra.directive_name = r.application_directive AND ra.ordinal = r.application_ordinal
   LEFT JOIN graphitron_ast_order_entry oe
@@ -44,7 +44,7 @@ SELECT DISTINCT k.graph_name, fe.source_name, fe.source_line, fe.source_column, 
   JOIN graphitron_order r
     ON r.graph_name = k.graph_name AND r.order_kind = k.order_kind AND r.choice = k.choice AND r.read_source_name = k.read_source_name
    AND r.read_schema = k.read_schema AND r.read_table = k.read_table
-  LEFT JOIN graphitron_directive_application ra
+  LEFT JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
    AND ra.directive_name = r.application_directive AND ra.ordinal = r.application_ordinal
   JOIN graphitron_ast_order_field_entry fe
@@ -58,9 +58,9 @@ SELECT DISTINCT k.graph_name, fe.source_name, fe.source_line, fe.source_column, 
 UNION ALL
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_INPUT_SHAPE',
        a.named_type, 'occurrence-orderings'
-  FROM graphitron_directive_application da
+  FROM graphitron_directive_application_authored da
   JOIN graphitron_argument a ON a.graph_name = da.graph_name AND a.coordinate = da.coordinate
- WHERE da.graph_name = ?1 AND da.directive_name = 'orderBy' AND da.source_name IS NOT NULL
+ WHERE da.graph_name = ?1 AND da.directive_name = 'orderBy'
    AND NOT EXISTS (SELECT 1 FROM graphitron_order_input oi
                     WHERE oi.graph_name = a.graph_name AND oi.type_name = a.named_type)
 UNION ALL
@@ -68,9 +68,9 @@ UNION ALL
 -- an order, so the schema names it once as its own value of the sort enum.
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_INPUT_LIST',
        a.named_type, 'occurrence-orderings'
-  FROM graphitron_directive_application da
+  FROM graphitron_directive_application_authored da
   JOIN graphitron_argument a ON a.graph_name = da.graph_name AND a.coordinate = da.coordinate
- WHERE da.graph_name = ?1 AND da.directive_name = 'orderBy' AND da.source_name IS NOT NULL AND a.is_list
+ WHERE da.graph_name = ?1 AND da.directive_name = 'orderBy' AND a.is_list
 UNION ALL
 SELECT DISTINCT oi.graph_name, el.source_name, el.source_line, el.source_column, 'ORDER_VALUE_UNORDERED',
        CAST(NULL AS VARCHAR), 'occurrence-orderings'
@@ -90,7 +90,7 @@ SELECT DISTINCT r.graph_name, da.source_name, da.source_line, da.source_column, 
     ON gor.graph_name = r.graph_name AND gor.order_kind = r.order_kind AND gor.choice = r.order_choice
    AND gor.read_source_name = r.read_source_name AND gor.read_schema = r.read_schema
    AND gor.read_table = r.read_table
-  LEFT JOIN graphitron_directive_application ra
+  LEFT JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = gor.choice
    AND ra.directive_name = gor.application_directive AND ra.ordinal = gor.application_ordinal
   JOIN graphitron_occurrence k

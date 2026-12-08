@@ -10,7 +10,7 @@ SELECT e.graph_name, e.coordinate, 'COLUMN' AS kind, e.coordinate AS claimer, b.
        'binding-claims' AS stage, da.source_name, da.source_line, da.source_column,
        e.graph_name AS element_graph_ref, e.coordinate AS element_coordinate_ref
   FROM graphitron_element e
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
    AND da.directive_name = 'field' AND da.ordinal = 0
   LEFT JOIN graphitron_ast_binding_entry b
@@ -27,13 +27,13 @@ SELECT e.graph_name, e.coordinate, 'NODE_ID', e.coordinate, n.node_type_ref, t.n
        CAST(0 AS INTEGER), 'binding-claims', da.source_name, da.source_line, da.source_column,
        e.graph_name, e.coordinate
   FROM graphitron_element e
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   JOIN graphitron_ast_node_id_entry n
     ON n.graph_name = da.graph_name AND n.source_name = da.source_name
    AND n.source_line = da.source_line AND n.source_column = da.source_column
-  LEFT JOIN graphitron_directive_application fa
+  LEFT JOIN graphitron_directive_application_authored fa
     ON fa.graph_name = e.graph_name AND fa.coordinate = e.coordinate
    AND fa.directive_name = 'field' AND fa.ordinal = 0
   LEFT JOIN graphitron_ast_binding_entry t
@@ -48,7 +48,7 @@ SELECT e.graph_name, e.coordinate, 'FOREIGN_NODE_ID', e.coordinate, n.type_id, C
        CAST(0 AS INTEGER), 'binding-claims', da.source_name, da.source_line, da.source_column,
        e.graph_name, e.coordinate
   FROM graphitron_element e
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   JOIN graphitron_ast_foreign_node_id_entry n
@@ -61,7 +61,7 @@ SELECT e.graph_name, e.coordinate, 'EXPRESSION', e.coordinate, CAST(NULL AS VARC
        CAST(NULL AS VARCHAR), CAST(0 AS INTEGER), 'binding-claims', da.source_name, da.source_line,
        da.source_column, e.graph_name, e.coordinate
   FROM graphitron_element e
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
    AND da.directive_name = 'externalField' AND da.ordinal = 0
  WHERE e.graph_name = ?1 AND (e.element_kind = 'FIELD')

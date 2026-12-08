@@ -13,6 +13,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_FIELD_PATH_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE_RESOLUTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_ARG;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
@@ -257,16 +258,17 @@ public final class FieldInformation {
         // A code reference is named by its application: the references written on the application
         // itself, not in a path element or an @order field below it.
         var d = GRAPHITRON_DIRECTIVE_APPLICATION;
+        var au = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var r = GRAPHITRON_CODE_REFERENCE;
         var rs = GRAPHITRON_CODE_REFERENCE_RESOLUTION;
-        methods = multiset(select(d.DIRECTIVE_NAME, rs.CLASS_NAME, rs.METHOD_NAME, rs.DESCRIPTOR)
-            .from(d)
-            .join(r).on(r.GRAPH_NAME.eq(d.GRAPH_NAME), r.COORDINATE.eq(d.COORDINATE),
-                r.DIRECTIVE_NAME.eq(d.DIRECTIVE_NAME), r.ORDINAL.eq(d.ORDINAL), r.KIND.eq("ROOT"))
+        methods = multiset(select(au.DIRECTIVE_NAME, rs.CLASS_NAME, rs.METHOD_NAME, rs.DESCRIPTOR)
+            .from(au)
+            .join(r).on(r.GRAPH_NAME.eq(au.GRAPH_NAME), r.COORDINATE.eq(au.COORDINATE),
+                r.DIRECTIVE_NAME.eq(au.DIRECTIVE_NAME), r.ORDINAL.eq(au.ORDINAL), r.KIND.eq("ROOT"))
             .join(rs).on(rs.GRAPH_NAME.eq(r.GRAPH_NAME), rs.COORDINATE.eq(r.COORDINATE),
                 rs.DIRECTIVE_NAME.eq(r.DIRECTIVE_NAME), rs.ORDINAL.eq(r.ORDINAL), rs.OWNER.eq(r.OWNER))
-            .where(d.GRAPH_NAME.eq(graph), d.COORDINATE.eq(coordinate), d.ORIGIN.eq("AUTHORED"))
-            .orderBy(d.DIRECTIVE_NAME, d.ORDINAL))
+            .where(au.GRAPH_NAME.eq(graph), au.COORDINATE.eq(coordinate))
+            .orderBy(au.DIRECTIVE_NAME, au.ORDINAL))
             .convertFrom(rows -> rows.map(Records.mapping(Method::new)))
             .as("info_methods");
 
@@ -314,8 +316,8 @@ public final class FieldInformation {
             .where(e.GRAPH_NAME.eq(graph))
             .and(position.in(select(gf.SOURCE_NAME, gf.SOURCE_LINE, gf.SOURCE_COLUMN).from(gf)
                     .where(gf.GRAPH_NAME.eq(graph), gf.TYPE_NAME.eq(typeName), gf.FIELD_NAME.eq(fieldName)))
-                .or(position.in(select(d.SOURCE_NAME, d.SOURCE_LINE, d.SOURCE_COLUMN).from(d)
-                    .where(d.GRAPH_NAME.eq(graph), d.COORDINATE.eq(coordinate), d.ORIGIN.eq("AUTHORED"))))
+                .or(position.in(select(au.SOURCE_NAME, au.SOURCE_LINE, au.SOURCE_COLUMN).from(au)
+                    .where(au.GRAPH_NAME.eq(graph), au.COORDINATE.eq(coordinate))))
                 .or(position.in(written)))
             .orderBy(e.CODE))
             .convertFrom(rows -> rows.map(Record1::value1))

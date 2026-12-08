@@ -191,6 +191,10 @@ public final class GraphitronAstCapture {
             NodeTables.write(dsl, graph);
             EntryDefects.derive(dsl, graph, EntryDefects.NODES);
         }),
+        // The directives the documents define and the applications of them across the expanded
+        // schema, graphitron's @nodeType on the nodes just written among them, so every stage
+        // below reads them resolved.
+        new AnchorStage("directive-applications", DirectiveApplications.class, DirectiveApplications::authored),
         // Whether the graph opts in to federation, which the key mint below reads.
         new AnchorStage("federation-link", FederationLinks.class,
             (dsl, graph, readAt) -> FederationLinks.link(dsl, graph)),
@@ -200,15 +204,16 @@ public final class GraphitronAstCapture {
         // Each vouched-for field and the guard, read over the expanded schema, with the markers'
         // refusals; after the minted keys, whose fields a representation carries.
         new AnchorStage("vouchers", Vouchers.class, Vouchers::derive),
-        // The directives the documents define, and the directives applied across the expanded
-        // schema, whose minted applications render the nodes and the keys just written.
-        new AnchorStage("directive-applications", DirectiveApplications.class, DirectiveApplications::authored),
         // What the link imports, which is what the author wrote plus what graphitron applies
         // itself, read from the minted sources above.
         new AnchorStage("federation-imports", FederationLinks.class,
             (dsl, graph, readAt) -> FederationLinks.imports(dsl, graph)),
         // And the vocabulary the composed schema has, which those imports name.
         new AnchorStage("federation-vocabulary", FederationVocabulary.class,
-            FederationVocabulary::derive)),
+            FederationVocabulary::derive),
+        // Then the applications of what the link brings in, authored, configured and minted, under
+        // the names the vocabulary gives them.
+        new AnchorStage("federation-applications", DirectiveApplications.class,
+            DirectiveApplications::federation)),
         GraphitronAssemblyCapture.STAGES.stream()).toList();
 }

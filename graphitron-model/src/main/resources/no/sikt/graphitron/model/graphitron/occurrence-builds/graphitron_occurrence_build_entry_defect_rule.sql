@@ -67,7 +67,7 @@ SELECT v.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
           JOIN graphitron_occurrence so ON so.graph_name = sp.graph_name AND so.coordinate = sp.coordinate
          WHERE pd.graph_name = ?1 AND pd.code IN ('NODE_ID_SLOT_SHAPE_MISMATCH', 'NODE_ID_KEY_TUPLE_TYPE_DISAGREEMENT',
                         'NODE_ID_KEY_ARITY_EXCEEDS_SLOT')) v
-  LEFT JOIN graphitron_directive_application da
+  LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = v.graph_name AND da.coordinate = v.element_coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   LEFT JOIN graphql_ast_element_entry el
@@ -98,7 +98,7 @@ SELECT s.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
     ON jp.graph_name = ss.graph_name AND jp.coordinate = ss.step_coordinate AND jp.target_type = ss.target_type
    AND jp.position = ss.position AND jp.parameter_position = ss.parameter_position
   JOIN graphitron_occurrence o ON o.graph_name = s.graph_name AND o.coordinate = s.coordinate
-  LEFT JOIN graphitron_directive_application da
+  LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   LEFT JOIN graphql_ast_element_entry el
@@ -120,7 +120,7 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND cl.claimer = k.claimer
   JOIN graphitron_occurrence o ON o.graph_name = k.graph_name AND o.element_coordinate = k.coordinate
   JOIN graphitron_occurrence fo ON fo.graph_name = o.graph_name AND fo.coordinate = o.field_coordinate
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = k.graph_name AND da.coordinate = k.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
  WHERE k.graph_name = ?1 AND da.source_line IS NOT NULL
@@ -180,7 +180,7 @@ SELECT v.graph_name, da.source_name, da.source_line, da.source_column, v.code,
             ON cp.graph_name = ss.graph_name AND cp.coordinate = ss.call_coordinate AND cp.call = ss.call
            AND cp.position = ss.position
          WHERE k.graph_name = ?1 AND s.slot_shape = 'MISMATCH') v
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = v.graph_name AND da.coordinate = v.element_coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
  WHERE v.code IS NOT NULL AND da.source_line IS NOT NULL
@@ -214,7 +214,7 @@ SELECT kt.graph_name, kt.source_name, kt.source_line, kt.source_column, kt.code,
      AND site.directive_name = oc.application_directive AND site.ordinal = oc.application_ordinal
      AND site.owner = oc.application_owner
     -- A call naming no reference, a routine's, at the application it came from.
-    LEFT JOIN graphitron_directive_application ra
+    LEFT JOIN graphitron_directive_application_authored ra
       ON site.graph_name IS NULL AND ra.graph_name = oc.graph_name AND ra.coordinate = oc.application_coordinate
      AND ra.directive_name = oc.application_directive AND ra.ordinal = oc.application_ordinal
    WHERE ca.graph_name = ?1 AND ca.code IN ('NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT', 'NODE_ID_COLUMN_UNNAMED')
@@ -248,7 +248,7 @@ SELECT kt.graph_name, kt.source_name, kt.source_line, kt.source_column, kt.code,
     JOIN sql_column c
       ON c.source_name = n.table_source_name AND c.table_schema = n.table_schema
      AND c.table_name = n.table_name AND c.column_name = n.column_name
-    JOIN graphitron_directive_application ra
+    JOIN graphitron_directive_application_authored ra
       ON ra.graph_name = spp.graph_name AND ra.coordinate = spp.pair_coordinate
      AND ra.directive_name = spp.directive_name AND ra.ordinal = spp.ordinal
    WHERE ss.graph_name = ?1 AND s.list_depth = 0 AND ra.source_line IS NOT NULL
@@ -275,7 +275,7 @@ SELECT kt.graph_name, kt.source_name, kt.source_line, kt.source_column, kt.code,
      AND l.directive_name = spp.directive_name AND l.ordinal = spp.ordinal AND l.owner = spp.owner
      AND l.target_kind = spp.target_kind AND l.target_name = spp.target_name
      AND l.call_coordinate = spp.coordinate AND l.landing_coordinate = s.coordinate AND l.receives = 'WHOLE'
-    JOIN graphitron_directive_application ra
+    JOIN graphitron_directive_application_authored ra
       ON ra.graph_name = spp.graph_name AND ra.coordinate = spp.pair_coordinate
      AND ra.directive_name = spp.directive_name AND ra.ordinal = spp.ordinal
    WHERE ss.graph_name = ?1 AND s.list_depth = 0 AND ra.source_line IS NOT NULL

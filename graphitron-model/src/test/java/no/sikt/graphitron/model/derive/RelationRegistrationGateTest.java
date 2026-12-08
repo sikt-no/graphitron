@@ -385,11 +385,12 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_directive_application", Arm.DERIVED);
         registrations.put("graphitron_directive_application_arg", Arm.DERIVED);
         registrations.put("graphitron_directive_application_authored", Arm.DERIVED);
-        registrations.put("graphitron_directive_application_minted", Arm.DERIVED);
-        registrations.put("graphitron_directive_application_arg_authored", Arm.DERIVED);
-        registrations.put("graphitron_directive_application_arg_minted", Arm.DERIVED);
         registrations.put("graphitron_directive_application_configured", Arm.DERIVED);
-        registrations.put("graphitron_directive_application_arg_configured", Arm.DERIVED);
+        registrations.put("graphitron_directive_application_node_key", Arm.DERIVED);
+        registrations.put("graphitron_directive_application_inherited", Arm.DERIVED);
+        registrations.put("graphitron_directive_application_node_type", Arm.DERIVED);
+        registrations.put("graphitron_directive_application_voucher_field", Arm.DERIVED);
+        registrations.put("graphitron_directive_application_voucher_transport", Arm.DERIVED);
         registrations.put("graphitron_configured_tag", Arm.DERIVED);
         registrations.put("graphitron_enum_value", Arm.DERIVED);
         registrations.put("graphitron_enum_value_authored", Arm.DERIVED);

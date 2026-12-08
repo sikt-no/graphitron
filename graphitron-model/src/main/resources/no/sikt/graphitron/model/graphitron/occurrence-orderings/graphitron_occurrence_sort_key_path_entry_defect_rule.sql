@@ -13,7 +13,7 @@ SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 
    AND k.read_schema = r.read_schema AND k.read_table = r.read_table
   -- A LEFT JOIN so the order drives the plan, which an inner join lets H2 reorder into a partition read
   -- (RulePlanGateTest); inner in effect, the fields entry below matching no missing application.
-  LEFT JOIN graphitron_directive_application ra
+  LEFT JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
    AND ra.directive_name IN ('defaultOrder', 'order') AND ra.ordinal = 0
   JOIN graphitron_ast_order_field_entry fe
@@ -42,7 +42,7 @@ SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 
    AND k.read_schema = r.read_schema AND k.read_table = r.read_table
   -- A LEFT JOIN so the order drives the plan, which an inner join lets H2 reorder into a partition read
   -- (RulePlanGateTest); inner in effect, the fields entry below matching no missing application.
-  LEFT JOIN graphitron_directive_application ra
+  LEFT JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
    AND ra.directive_name IN ('defaultOrder', 'order') AND ra.ordinal = 0
   JOIN graphitron_ast_order_field_entry fe
@@ -64,7 +64,7 @@ SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 
    AND k.read_schema = r.read_schema AND k.read_table = r.read_table
   -- A LEFT JOIN so the order drives the plan, which an inner join lets H2 reorder into a partition read
   -- (RulePlanGateTest); inner in effect, the fields entry below matching no missing application.
-  LEFT JOIN graphitron_directive_application ra
+  LEFT JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
    AND ra.directive_name IN ('defaultOrder', 'order') AND ra.ordinal = 0
   JOIN graphitron_ast_order_field_entry fe
@@ -103,7 +103,7 @@ SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 
    AND l.read_schema = k.read_schema AND l.read_table = k.read_table AND l.position = k.position AND l.kind = k.kind
   -- A LEFT JOIN so the order drives the plan, which an inner join lets H2 reorder into a partition read
   -- (RulePlanGateTest); inner in effect, the fields entry below matching no missing application.
-  LEFT JOIN graphitron_directive_application ra
+  LEFT JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
    AND ra.directive_name IN ('defaultOrder', 'order') AND ra.ordinal = 0
   JOIN graphitron_ast_order_field_entry fe
@@ -129,7 +129,7 @@ SELECT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY
    AND k.read_schema = r.read_schema AND k.read_table = r.read_table
   -- A LEFT JOIN so the order drives the plan, which an inner join lets H2 reorder into a partition read
   -- (RulePlanGateTest); inner in effect, the fields entry below matching no missing application.
-  LEFT JOIN graphitron_directive_application ra
+  LEFT JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
    AND ra.directive_name IN ('defaultOrder', 'order') AND ra.ordinal = 0
   JOIN graphitron_ast_order_field_entry fe

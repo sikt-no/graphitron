@@ -1,0 +1,39 @@
+# federation-key-inferred's node in a graph whose link imports @key under another name. The key
+# federation mints for the node is applied under the name the graph sees @key by, so it resolves to
+# the definition the import binds rather than naming a @key the graph does not declare. Undecided:
+# the store states it, and the generator still refuses the graph, the walk's KeyNodeSynthesiser
+# synthesising its own key under the name @key.
+
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: [{name: "@key", as: "@fkey"}])
+
+type Query { pairing: Pairing }
+
+interface Node { id: ID! }
+
+type Pairing implements Node @table(name: "film_actor") {
+  id: ID!
+}
+
+extend schema @expectEquals(relation: "graphitron_directive_application_node_key", rows: """
+  coordinate, directive_name, ordinal
+  Pairing,    fkey,           0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_directive_application_arg", where: """
+  coordinate = 'Pairing' AND directive_argument_name = 'resolvable'
+  """, rows: """
+  directive_name, value_sdl
+  fkey,           true
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_directive_application", rows: """
+  coordinate, directive_name
+  Pairing,    key
+  """)
+
+extend schema @expectEquals(relation: "graphitron_directive_federation", where: """
+  local_name = '@fkey'
+  """, rows: """
+  directive_name
+  fkey
+  """)

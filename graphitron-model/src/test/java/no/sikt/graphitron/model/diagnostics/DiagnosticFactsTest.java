@@ -30,7 +30,7 @@ import static no.sikt.graphitron.model.test.FactWriters.rejectionFacts;
 import static no.sikt.graphitron.model.Tables.BUILD_WARNING_NO_RULE;
 import static no.sikt.graphitron.model.Tables.DIAGNOSTIC;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_CLAIM;
 import static no.sikt.graphitron.model.Tables.JAVAC_DIAGNOSTIC;
 import static no.sikt.graphitron.model.Tables.LINT_FINDING;
@@ -344,7 +344,7 @@ class DiagnosticFactsTest {
 
             var ec = GRAPHITRON_ENTRY_DEFECT_CLAIM;
             var c = GRAPHITRON_CLAIM;
-            var da = GRAPHITRON_DIRECTIVE_APPLICATION;
+            var da = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
             var directives = multiset(select(da.DIRECTIVE_NAME)
                     .from(ec)
                     .join(c).on(c.GRAPH_NAME.eq(ec.GRAPH_NAME), c.COORDINATE.eq(ec.COORDINATE),

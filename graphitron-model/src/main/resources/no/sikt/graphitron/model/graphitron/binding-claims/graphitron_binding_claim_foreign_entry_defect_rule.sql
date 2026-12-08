@@ -15,7 +15,7 @@ UNION ALL
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED' AS code, 'keyColumns without typeId' AS detail,
        'binding-claims' AS stage
-  FROM graphitron_directive_application da
+  FROM graphitron_directive_application_authored da
   JOIN graphql_ast_applied_argument_entry ar
     ON ar.graph_name = da.graph_name AND ar.source_name = da.source_name
    AND ar.parent_line = da.source_line AND ar.parent_column = da.source_column
@@ -32,7 +32,7 @@ SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_FOREIGN_TYPE_ID_LOCAL' AS code, MIN(nd.type_name) AS detail,
        'binding-claims' AS stage
   FROM graphitron_binding_claim cl
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   JOIN graphitron_node nd
@@ -51,7 +51,7 @@ SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
             ELSE 'not on a @table type' END AS detail,
        'binding-claims' AS stage
   FROM graphitron_binding_claim cl
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   JOIN graphitron_element e

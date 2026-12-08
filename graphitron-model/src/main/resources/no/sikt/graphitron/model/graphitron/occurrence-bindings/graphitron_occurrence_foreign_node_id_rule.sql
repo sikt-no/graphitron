@@ -18,7 +18,7 @@ SELECT DISTINCT o.graph_name,
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = cl.graph_name AND x.coordinate = cl.coordinate
                       AND x.kind <> 'FOREIGN_NODE_ID')
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   JOIN graphitron_path_need_table n

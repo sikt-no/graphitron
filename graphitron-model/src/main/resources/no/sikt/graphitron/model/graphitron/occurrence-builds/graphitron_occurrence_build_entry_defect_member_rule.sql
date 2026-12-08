@@ -23,7 +23,7 @@ SELECT DISTINCT da.graph_name,
     ON pm.graph_name = cl.graph_name AND pm.container_name = cl.named
   JOIN graphitron_tabletype tt
     ON tt.graph_name = pm.graph_name AND tt.type_name = pm.member_type_name
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = k.graph_name AND da.coordinate = k.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
  WHERE k.graph_name = ?1 AND da.source_line IS NOT NULL
@@ -49,7 +49,7 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND cl.claimer = k.claimer
   JOIN graphitron_occurrence_node_id n
     ON n.graph_name = s.graph_name AND n.coordinate = s.coordinate AND n.position = 0
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
  WHERE s.graph_name = ?1 AND da.source_line IS NOT NULL AND s.kind IN ('PARAMETER', 'MEMBER') AND s.landing_class IS NOT NULL

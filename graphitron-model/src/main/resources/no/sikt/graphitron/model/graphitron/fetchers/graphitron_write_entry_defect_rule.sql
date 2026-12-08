@@ -64,7 +64,7 @@ UNION ALL
 -- graphitron_producer_write states no table for it. A write read on no table at all is not this.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
        'WRITE_TABLES_DISAGREE' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
-  FROM graphitron_directive_application da
+  FROM graphitron_directive_application_authored da
   JOIN graphitron_field f
     ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
   JOIN graphitron_producer p
@@ -76,7 +76,6 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_producer_write w
                     WHERE w.graph_name = p.graph_name AND w.type_name = p.type_name
                       AND w.field_name = p.field_name)
-   AND da.source_name IS NOT NULL
    AND (EXISTS (SELECT 1 FROM graphitron_ast_mutation_entry m
                   JOIN graphitron_spelled_table sp
                     ON sp.graph_name = m.graph_name AND sp.spelling = m.table_ref

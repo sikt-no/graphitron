@@ -33,7 +33,7 @@ SELECT o.graph_name,
     ON st.source_name = k.table_source_name AND st.table_schema = k.table_schema
    AND st.table_name = k.table_name AND st.record_class_fqn = 'org.jooq.Record'
   JOIN graphitron_occurrence o ON o.graph_name = d.graph_name AND o.coordinate = d.coordinate
-  LEFT JOIN graphitron_directive_application da
+  LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   LEFT JOIN graphql_ast_element_entry el
@@ -52,7 +52,7 @@ SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
        'NODE_ID_PARTICIPANT_WITHOUT_NODE', MIN(ft.table_schema || '.' || ft.table_name), 'occurrence-builds'
   FROM graphitron_occurrence_filter_term ft
   JOIN graphitron_occurrence o ON o.graph_name = ft.graph_name AND o.coordinate = ft.coordinate
-  LEFT JOIN graphitron_directive_application da
+  LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   LEFT JOIN graphql_ast_element_entry el
@@ -89,7 +89,7 @@ SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
        'NODE_ID_LANDS_ON_TABLE', MIN(ft.table_schema || '.' || ft.table_name), 'occurrence-builds'
   FROM graphitron_occurrence_filter_term ft
   JOIN graphitron_occurrence o ON o.graph_name = ft.graph_name AND o.coordinate = ft.coordinate
-  LEFT JOIN graphitron_directive_application da
+  LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   LEFT JOIN graphql_ast_element_entry el
@@ -135,7 +135,7 @@ UNION ALL
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_LANDS_ON_TABLE', MIN(jp.target_schema || '.' || jp.target_table), 'occurrence-builds'
   FROM graphitron_binding_claim cl
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   JOIN graphitron_tabletype nt
@@ -165,7 +165,7 @@ UNION ALL
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_LANDS_ON_TABLE', MIN(jp.target_schema || '.' || jp.target_table), 'occurrence-builds'
   FROM graphitron_binding_claim cl
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   JOIN graphitron_tabletype nt
@@ -181,7 +181,7 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND EXISTS (SELECT 1 FROM graphitron_node n WHERE n.graph_name = cl.graph_name AND n.type_name = cl.named)
    AND NOT (jp.target_source_name = nt.table_source_name AND jp.target_schema = nt.table_schema
             AND jp.target_table = nt.table_name)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application dc
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_authored dc
                      JOIN graphitron_ast_input_value_condition_entry ce
                        ON ce.graph_name = dc.graph_name AND ce.source_name = dc.source_name
                       AND ce.source_line = dc.source_line AND ce.source_column = dc.source_column
@@ -238,7 +238,7 @@ SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
   JOIN graphitron_occurrence_node_id k
     ON k.graph_name = sr.graph_name AND k.coordinate = sr.coordinate AND k.position = 0
   JOIN graphitron_occurrence o ON o.graph_name = sr.graph_name AND o.coordinate = sr.coordinate
-  LEFT JOIN graphitron_directive_application da
+  LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   LEFT JOIN graphql_ast_element_entry el

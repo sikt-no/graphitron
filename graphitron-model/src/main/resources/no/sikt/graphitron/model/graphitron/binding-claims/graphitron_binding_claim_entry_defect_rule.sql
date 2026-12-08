@@ -7,7 +7,7 @@
 SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_CONTAINING_TYPE_NOT_NODE' AS code, f.type_name AS detail, 'binding-claims' AS stage
   FROM graphitron_binding_claim cl
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   JOIN graphitron_field f
@@ -20,7 +20,7 @@ SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application nd
                     WHERE nd.graph_name = f.graph_name AND nd.coordinate = f.type_name
                       AND nd.directive_name = 'node')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application r
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_authored r
                     WHERE r.graph_name = cl.graph_name AND r.coordinate = cl.coordinate
                       AND r.directive_name = 'reference'))
 UNION ALL
@@ -31,7 +31,7 @@ UNION ALL
 SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_TYPE_NAME_NOT_NODE' AS code, cl.named AS detail, 'binding-claims' AS stage
   FROM graphitron_binding_claim cl
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
  WHERE cl.graph_name = ?1 AND (cl.kind = 'NODE_ID' AND cl.named IS NOT NULL AND da.source_line IS NOT NULL
@@ -55,7 +55,7 @@ UNION ALL
 SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_TYPE_NAME_UNDECLARED_STUB' AS code, cl.named AS detail, 'binding-claims' AS stage
   FROM graphitron_binding_claim cl
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   JOIN graphitron_tabletype b ON b.graph_name = cl.graph_name AND b.type_name = cl.named
@@ -74,7 +74,7 @@ UNION ALL
 SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_TYPE_NAME_ON_OWN_ID' AS code, f.type_name AS detail, 'binding-claims' AS stage
   FROM graphitron_binding_claim cl
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   JOIN graphitron_field f
@@ -113,7 +113,7 @@ UNION ALL
 SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_NOT_ID_TYPE' AS code, COALESCE(f.named_type, a.named_type) AS detail, 'binding-claims' AS stage
   FROM graphitron_binding_claim cl
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   LEFT JOIN graphitron_field f

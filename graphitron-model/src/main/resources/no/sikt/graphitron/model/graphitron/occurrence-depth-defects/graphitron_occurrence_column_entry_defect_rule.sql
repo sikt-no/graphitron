@@ -27,7 +27,7 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name) AS source_name,
   LEFT JOIN graphitron_binding_claim cl
     ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate
    AND cl.kind = 'COLUMN'
-  LEFT JOIN graphitron_directive_application da
+  LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'field' AND da.ordinal = 0
   JOIN graphitron_path_need_table n
@@ -95,7 +95,7 @@ SELECT n.graph_name, COALESCE(da.source_name, gf.source_name),
     ON fe.graph_name = o.graph_name AND fe.coordinate = o.element_coordinate
   JOIN graphql_field gf
     ON gf.graph_name = fe.graph_name AND gf.type_name = fe.type_name AND gf.field_name = fe.field_name
-  LEFT JOIN graphitron_directive_application da
+  LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'field' AND da.ordinal = 0
  WHERE n.graph_name = ?1 AND o.kind = 'FIELD' AND COALESCE(da.source_line, gf.source_line) IS NOT NULL
@@ -142,7 +142,7 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name),
   LEFT JOIN graphitron_binding_claim cl
     ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate
    AND cl.kind = 'COLUMN'
-  LEFT JOIN graphitron_directive_application da
+  LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'field' AND da.ordinal = 0
   JOIN graphitron_path_need_table n
@@ -233,7 +233,7 @@ SELECT v.graph_name, v.source_name, v.source_line, v.source_column, v.code,
             ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
           LEFT JOIN graphitron_binding_claim cl
             ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate AND cl.kind = 'COLUMN'
-          LEFT JOIN graphitron_directive_application da
+          LEFT JOIN graphitron_directive_application_authored da
             ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
            AND da.directive_name = 'field' AND da.ordinal = 0
          WHERE o.graph_name = ?1 AND o.kind = 'INPUT_FIELD'

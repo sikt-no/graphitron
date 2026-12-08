@@ -9,6 +9,7 @@ import org.jooq.Records;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_ARG;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ERROR_GENERIC_HANDLER_ENTRY;
@@ -134,6 +135,7 @@ public final class TypeInformation {
             .as("type_info_handlers");
 
         var d = GRAPHITRON_DIRECTIVE_APPLICATION;
+        var au = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var a = GRAPHITRON_DIRECTIVE_APPLICATION_ARG;
         added = multiset(select(d.DIRECTIVE_NAME, d.ORIGIN,
                 multiset(select(a.DIRECTIVE_ARGUMENT_NAME, a.VALUE_SDL).from(a)
@@ -156,8 +158,8 @@ public final class TypeInformation {
             .where(e.GRAPH_NAME.eq(graph))
             .and(position.in(select(td.SOURCE_NAME, td.SOURCE_LINE, td.SOURCE_COLUMN).from(td)
                     .where(td.GRAPH_NAME.eq(graph), td.TYPE_NAME.eq(typeName)))
-                .or(position.in(select(d.SOURCE_NAME, d.SOURCE_LINE, d.SOURCE_COLUMN).from(d)
-                    .where(d.GRAPH_NAME.eq(graph), d.COORDINATE.eq(typeName), d.ORIGIN.eq("AUTHORED")))))
+                .or(position.in(select(au.SOURCE_NAME, au.SOURCE_LINE, au.SOURCE_COLUMN).from(au)
+                    .where(au.GRAPH_NAME.eq(graph), au.COORDINATE.eq(typeName)))))
             .orderBy(e.CODE))
             .convertFrom(r -> r.map(Record1::value1))
             .as("type_info_defects");

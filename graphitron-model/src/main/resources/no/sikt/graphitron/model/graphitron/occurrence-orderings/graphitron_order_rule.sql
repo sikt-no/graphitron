@@ -21,7 +21,7 @@ SELECT DISTINCT written.graph_name, written.order_kind, written.order_choice AS 
       JOIN graphitron_occurrence o
         ON o.graph_name = t.graph_name AND o.coordinate = t.coordinate AND o.kind = 'FIELD'
       JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
-      JOIN graphitron_directive_application da
+      JOIN graphitron_directive_application_authored da
         ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
        AND da.directive_name = 'defaultOrder' AND da.ordinal = 0
       JOIN graphitron_ast_order_entry oe
@@ -70,7 +70,7 @@ SELECT DISTINCT written.graph_name, written.order_kind, written.order_choice AS 
       JOIN graphitron_field s
         ON s.graph_name = oi.graph_name AND s.type_name = oi.type_name AND s.field_name = oi.sort_field_name
       JOIN graphitron_enum_value ev ON ev.graph_name = s.graph_name AND ev.type_name = s.named_type
-      JOIN graphitron_directive_application da
+      JOIN graphitron_directive_application_authored da
         ON da.graph_name = ev.graph_name AND da.coordinate = ev.coordinate
        AND da.directive_name = 'order' AND da.ordinal = 0
       JOIN graphitron_ast_order_entry oe
@@ -96,7 +96,7 @@ SELECT DISTINCT written.graph_name, written.order_kind, written.order_choice AS 
       JOIN graphitron_field s
         ON s.graph_name = oi.graph_name AND s.type_name = oi.type_name AND s.field_name = oi.sort_field_name
       JOIN graphitron_enum_value ev ON ev.graph_name = s.graph_name AND ev.type_name = s.named_type
-      JOIN graphitron_directive_application da
+      JOIN graphitron_directive_application_authored da
         ON da.graph_name = ev.graph_name AND da.coordinate = ev.coordinate
        AND da.directive_name = 'index' AND da.ordinal = 0
       JOIN graphitron_ast_index_entry ie

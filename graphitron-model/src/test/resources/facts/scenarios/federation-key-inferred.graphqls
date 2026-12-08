@@ -18,6 +18,13 @@ extend schema @assertContains(relation: "graphitron_directive_application", rows
   Pairing,    key,            0,       MINTED
   """)
 
+# The minted key's own source, under the name the link imports @key by, its own here; the same
+# claim under an alias is undecided/federation-key-aliased's.
+extend schema @expectEquals(relation: "graphitron_directive_application_node_key", rows: """
+  coordinate, directive_name, ordinal
+  Pairing,    key,            0
+  """)
+
 extend schema @assertContains(relation: "graphitron_node", rows: """
   type_name
   Pairing

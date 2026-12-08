@@ -37,7 +37,7 @@ SELECT ref.graph_name,
        x.coordinate AS detail,
        'occurrence-bindings' AS stage
   FROM graphitron_binding_claim x
-  JOIN graphitron_directive_application ref
+  JOIN graphitron_directive_application_authored ref
     ON ref.graph_name = x.graph_name AND ref.coordinate = x.coordinate
    AND ref.directive_name = 'reference'
  WHERE ref.graph_name = ?1 AND (x.kind = 'EXPRESSION' AND ref.source_line IS NOT NULL)
@@ -56,7 +56,7 @@ SELECT d.graph_name,
     ON oc.graph_name = d.graph_name AND oc.coordinate = d.coordinate AND oc.call = d.call
   LEFT JOIN graphitron_occurrence_call_method cm
     ON cm.graph_name = d.graph_name AND cm.coordinate = d.coordinate AND cm.call = d.call
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = oc.graph_name AND da.coordinate = oc.application_coordinate
    AND da.directive_name = oc.application_directive AND da.ordinal = oc.application_ordinal
   -- The call's reference where it resolved, read where it was written.

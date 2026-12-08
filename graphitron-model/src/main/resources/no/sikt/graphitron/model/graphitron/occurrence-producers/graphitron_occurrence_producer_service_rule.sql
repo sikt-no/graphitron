@@ -26,7 +26,7 @@ SELECT p.graph_name,
                   AND eh.handler = 'VALIDATION'
                 WHERE po.graph_name = f.graph_name AND po.type_name = f.type_name
                   AND po.field_name = f.field_name) AS validates,
-       EXISTS (SELECT 1 FROM graphitron_directive_application da
+       EXISTS (SELECT 1 FROM graphitron_directive_application_authored da
                  JOIN graphitron_ast_service_entry se
                    ON se.graph_name = da.graph_name AND se.source_name = da.source_name
                   AND se.source_line = da.source_line AND se.source_column = da.source_column

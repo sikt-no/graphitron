@@ -13,7 +13,7 @@ SELECT DISTINCT f.graph_name,
   FROM graphitron_occurrence_foreign_node_id f
   JOIN graphitron_occurrence o
     ON o.graph_name = f.graph_name AND o.coordinate = f.coordinate
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   JOIN graphitron_ast_foreign_node_id_keycolumn_entry e

@@ -22,7 +22,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_TABLE_STE
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_VALUE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_FIELD_ELEMENT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 
 /**
@@ -207,7 +207,7 @@ public final class BindingUsages {
         StoreHandle store, CatalogTable table
     ) {
         var t = GRAPHITRON_TABLETYPE;
-        var a = GRAPHITRON_DIRECTIVE_APPLICATION;
+        var a = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         return store.dsl()
             .select(a.SOURCE_NAME, a.SOURCE_LINE, a.SOURCE_COLUMN)
             .from(t)

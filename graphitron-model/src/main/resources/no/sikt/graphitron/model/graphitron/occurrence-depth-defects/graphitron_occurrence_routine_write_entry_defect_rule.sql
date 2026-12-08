@@ -189,7 +189,7 @@ SELECT DISTINCT r.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN sql_table ft
     ON ft.source_name = r.read_source_name AND ft.table_schema = r.read_schema
    AND ft.table_name = r.read_table AND ft.table_type = 'FUNCTION'
-  JOIN graphitron_directive_application ra
+  JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = gor.choice
    AND ra.directive_name = gor.application_directive AND ra.ordinal = gor.application_ordinal
   JOIN graphitron_ast_order_field_entry fe

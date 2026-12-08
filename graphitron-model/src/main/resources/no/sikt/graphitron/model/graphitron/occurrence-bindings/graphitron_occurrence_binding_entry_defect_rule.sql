@@ -18,7 +18,7 @@ SELECT da.graph_name,
   JOIN graphitron_occurrence o
     ON o.graph_name = cl.graph_name AND o.element_coordinate = cl.coordinate
    AND o.kind IN ('INPUT_FIELD', 'FIELD_ARGUMENT')
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
  WHERE da.graph_name = ?1 AND (cl.kind = 'NODE_ID' AND cl.named IS NULL AND da.source_line IS NOT NULL
@@ -84,7 +84,7 @@ SELECT da.graph_name,
   JOIN graphitron_occurrence o
     ON o.graph_name = cl.graph_name AND o.element_coordinate = cl.coordinate
    AND o.kind IN ('INPUT_FIELD', 'FIELD_ARGUMENT')
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
  WHERE da.graph_name = ?1 AND (cl.kind = 'NODE_ID' AND cl.named IS NULL AND da.source_line IS NOT NULL
@@ -244,7 +244,7 @@ SELECT da.graph_name,
        MIN(k.column_name) AS detail,
        'occurrence-bindings' AS stage
   FROM graphitron_binding_claim cl
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   JOIN graphitron_occurrence o
@@ -278,7 +278,7 @@ SELECT da.graph_name,
                                          AND s2.to_schema = k2.table_schema
                                          AND s2.to_table = k2.table_name
                                          AND s2.to_column = k2.column_name))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application dc
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_authored dc
                      JOIN graphitron_ast_input_value_condition_entry ce
                        ON ce.graph_name = dc.graph_name AND ce.source_name = dc.source_name
                       AND ce.source_line = dc.source_line AND ce.source_column = dc.source_column
@@ -310,7 +310,7 @@ SELECT DISTINCT e.graph_name,
        e.column_ref AS detail,
        'occurrence-bindings' AS stage
   FROM graphitron_binding_claim cl
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   JOIN graphitron_ast_foreign_node_id_keycolumn_entry e

@@ -1,6 +1,7 @@
 package no.sikt.graphitron.model.test;
 
 import no.sikt.graphitron.model.derive.ArgMappingCandidates;
+import no.sikt.graphitron.model.capture.document.DirectiveApplications;
 import no.sikt.graphitron.model.capture.document.MacroExpansion;
 import no.sikt.graphitron.model.derive.ColumnSpellings;
 import no.sikt.graphitron.model.derive.ReferentialReaches;
@@ -132,12 +133,12 @@ public final class SeededStore {
         // call, so a fixture cannot hold its own idea of what the emitted population is.
         for (var graph : dsl.select(STORE_GRAPH.GRAPH_NAME).from(STORE_GRAPH)
                 .fetch(STORE_GRAPH.GRAPH_NAME)) {
-            // The voucher members the expansion withholds, the expanded schema, then the minted keys
-            // its minted applications render, then those.
+            // The voucher members the expansion withholds, the expanded schema, the minted keys, then
+            // the definitions the documents state and the applications of them.
             VoucherFields.derive(dsl, graph);
             MacroExpansion.derive(dsl, graph, SEED_INSTANT);
             MintedKeys.derive(dsl, graph);
-            MacroExpansion.directives(dsl, graph, SEED_INSTANT);
+            DirectiveApplications.authored(dsl, graph, SEED_INSTANT);
         }
         transcribeSupertypes(dsl);
         // The candidate tree, by the same call capture makes. Stated here rather than seeded row by

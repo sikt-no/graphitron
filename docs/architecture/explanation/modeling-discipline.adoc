@@ -341,9 +341,8 @@ What does not hold:
 * Roughly half the schema stands on the undeclared roster, so a claim about "every relation" is today
   a claim about the declared half.
 * *Some relations are still filled from a union of their sources' views.* `graphitron_field`,
-  `graphitron_argument`, `graphitron_enum_value` and `graphitron_directive_application` are staged
-  from views of their sources and merged, rather than written as subtypes by each source's owner,
-  and no gate refuses the shape.
+  `graphitron_argument` and `graphitron_enum_value` are staged from views of their sources and
+  merged, rather than written as subtypes by each source's owner, and no gate refuses the shape.
 
 The declaration is a gate rather than a mechanism: nothing that runs reads `meta_relation`. That is
 still worth doing, because the gate is what stops a relation arriving unowned, but it is not

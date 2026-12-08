@@ -56,7 +56,7 @@ SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 
     ON gor.graph_name = r.graph_name AND gor.order_kind = r.order_kind AND gor.choice = r.order_choice
    AND gor.read_source_name = r.read_source_name AND gor.read_schema = r.read_schema
    AND gor.read_table = r.read_table
-  JOIN graphitron_directive_application ra
+  JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = gor.choice
    AND ra.directive_name = gor.application_directive AND ra.ordinal = gor.application_ordinal
   JOIN graphitron_occurrence_order s

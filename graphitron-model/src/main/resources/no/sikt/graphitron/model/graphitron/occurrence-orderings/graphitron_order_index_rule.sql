@@ -7,7 +7,7 @@ SELECT DISTINCT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read
        ix.source_name AS index_source_name, ix.table_schema AS index_schema, ix.table_name AS index_table,
        ix.index_name
   FROM graphitron_order r
-  LEFT JOIN graphitron_directive_application ra
+  LEFT JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
    AND ra.directive_name = r.application_directive AND ra.ordinal = r.application_ordinal
   LEFT JOIN graphitron_ast_order_entry oe

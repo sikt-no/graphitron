@@ -10,12 +10,12 @@
 -- data field, and on a nesting field under either, which takes its parent's basis.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
        'SPLIT_QUERY_REDUNDANT' AS code, CAST(NULL AS VARCHAR) AS detail, 'occurrence-depth-defects' AS stage
-  FROM graphitron_directive_application da
+  FROM graphitron_directive_application_authored da
   JOIN graphitron_field f ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
   JOIN graphitron_field_target ft
     ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
   JOIN graphitron_tabletype tt ON tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name
- WHERE da.graph_name = ?1 AND (da.directive_name = 'splitQuery' AND da.origin = 'AUTHORED' AND da.source_name IS NOT NULL
+ WHERE da.graph_name = ?1 AND (da.directive_name = 'splitQuery'
    AND ft.wrapper_type_name IS NULL
    AND EXISTS (SELECT 1 FROM graphitron_occurrence o
                  JOIN graphitron_occurrence_source_table st
@@ -38,11 +38,11 @@ UNION ALL
 -- same.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
        'SPLIT_QUERY_REDUNDANT' AS code, CAST(NULL AS VARCHAR) AS detail, 'occurrence-depth-defects' AS stage
-  FROM graphitron_directive_application da
+  FROM graphitron_directive_application_authored da
   JOIN graphitron_field f ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
   JOIN graphitron_field_target ft
     ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
- WHERE da.graph_name = ?1 AND (da.directive_name = 'splitQuery' AND da.origin = 'AUTHORED' AND da.source_name IS NOT NULL
+ WHERE da.graph_name = ?1 AND (da.directive_name = 'splitQuery'
    AND ft.wrapper_type_name IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
                     WHERE ro.graph_name = ft.graph_name AND ro.type_name = ft.type_name)
@@ -56,9 +56,9 @@ UNION ALL
 -- is a producer of its own and its @splitQuery is that producer's.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
        'SPLIT_QUERY_REDUNDANT', CAST(NULL AS VARCHAR), 'occurrence-depth-defects'
-  FROM graphitron_directive_application da
+  FROM graphitron_directive_application_authored da
   JOIN graphitron_voucher_guard g ON g.graph_name = da.graph_name AND g.coordinate = da.coordinate
- WHERE da.graph_name = ?1 AND (da.directive_name = 'splitQuery' AND da.origin = 'AUTHORED' AND da.source_name IS NOT NULL
+ WHERE da.graph_name = ?1 AND (da.directive_name = 'splitQuery'
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
                     WHERE p.graph_name = da.graph_name AND p.coordinate = da.coordinate
                       AND p.directive_name = 'service'))

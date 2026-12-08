@@ -1,4 +1,4 @@
-"A graph that links, but to nothing that federates it. The opt-in is a prefix over a link's url, so a link naming another spec does not match it and a link whose url the author omitted is a null that matches no prefix at all; the null guard falls out of the join rather than being a condition spelled twice. Stated as the unlinked document states it: nothing is minted, and the directive anchor holds the author's key alone."
+"A graph that links, but to nothing that federates it. The opt-in is a prefix over a link's url, so a link naming another spec does not match it and a link whose url the author omitted is a null that matches no prefix at all; the null guard falls out of the join rather than being a condition spelled twice. Stated as the unlinked document states it: nothing is minted, and the author's key stays in the transcription alone, no definition of @key being there for it to resolve to."
 type Film @table(name: "film") @node @key(fields: "title") {
   id: ID
   title: String
@@ -24,9 +24,13 @@ extend schema @assertEmpty(relation: "graphitron_directive_application", where: 
   directive_name = 'key' AND origin = 'MINTED'
   """)
 
-extend schema @assertContains(relation: "graphitron_directive_application", rows: """
-  coordinate, directive_name, ordinal, origin
-  Film,       key,            0,       AUTHORED
+extend schema @assertContains(relation: "graphql_directive_application", rows: """
+  coordinate, directive_name, ordinal
+  Film,       key,            0
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_directive_application", where: """
+  directive_name = 'key'
   """)
 
 extend schema @assertAbsent(relation: "graphitron_directive_application", rows: """

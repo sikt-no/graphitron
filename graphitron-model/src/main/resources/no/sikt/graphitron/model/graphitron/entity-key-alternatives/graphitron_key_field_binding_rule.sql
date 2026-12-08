@@ -15,7 +15,7 @@ SELECT a.graph_name,
        tt.table_source_name,
        tt.table_schema,
        tt.table_name
-  FROM graphitron_directive_application a
+  FROM graphitron_directive_application_authored a
   JOIN graphitron_tabletype tt
     ON tt.graph_name = a.graph_name AND tt.type_name = a.coordinate AND tt.named_type_kind = 'OBJECT'
   JOIN graphitron_ast_federation_key_selection_entry p
@@ -28,7 +28,7 @@ SELECT a.graph_name,
   JOIN graphitron_occurrence_binding b
     ON b.graph_name = a.graph_name AND b.coordinate = a.coordinate || '.' || g.segment_name
    AND b.bound = tt.table_schema || '.' || tt.table_name
- WHERE a.graph_name = ?1 AND (a.directive_name = 'key' AND a.origin = 'AUTHORED'
+ WHERE a.graph_name = ?1 AND (a.directive_name = 'key'
    AND NOT EXISTS (SELECT 1 FROM graphitron_ast_federation_key_segment_entry h
                     WHERE h.graph_name = g.graph_name AND h.source_name = g.source_name
                       AND h.source_line = g.source_line AND h.source_column = g.source_column

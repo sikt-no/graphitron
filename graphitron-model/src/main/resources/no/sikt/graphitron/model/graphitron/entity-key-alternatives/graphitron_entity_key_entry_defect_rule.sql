@@ -98,12 +98,14 @@ SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphql_ast_element_entry el ON el.graph_name = ts.graph_name AND el.coordinate = ts.type_name
  WHERE ts.graph_name = ?1 AND (EXISTS (SELECT 1 FROM graphitron_node_served_by_id n
                 WHERE n.graph_name = ts.graph_name AND n.type_name = ts.type_name)
-    OR EXISTS (SELECT 1 FROM graphitron_directive_application a
+    OR EXISTS (SELECT 1 FROM graphitron_directive_application_authored a
                  LEFT JOIN graphitron_ast_federation_key_entry ke
                    ON ke.graph_name = a.graph_name AND ke.source_name = a.source_name
                   AND ke.source_line = a.source_line AND ke.source_column = a.source_column
-                 LEFT JOIN graphitron_minted_key mk
-                   ON mk.graph_name = a.graph_name AND mk.type_name = a.coordinate AND mk.ordinal = a.ordinal
-                  AND a.origin = 'MINTED'
                 WHERE a.graph_name = ts.graph_name AND a.coordinate = ts.type_name AND a.directive_name = 'key'
-                  AND COALESCE(ke.resolvable, mk.resolvable, TRUE) = TRUE))
+                  AND COALESCE(ke.resolvable, TRUE) = TRUE)
+    OR EXISTS (SELECT 1 FROM graphitron_directive_application a
+                 JOIN graphitron_minted_key mk
+                   ON mk.graph_name = a.graph_name AND mk.type_name = a.coordinate AND mk.ordinal = a.ordinal
+                WHERE a.graph_name = ts.graph_name AND a.coordinate = ts.type_name AND a.directive_name = 'key'
+                  AND a.origin = 'MINTED' AND mk.resolvable))

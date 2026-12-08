@@ -27,7 +27,7 @@ import java.util.Set;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_TABLE;
 import static org.jooq.impl.DSL.selectDistinct;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_TABLE;
@@ -228,7 +228,7 @@ public final class ReferenceCompletions {
         var f = GRAPHITRON_FIELD;
         var o = GRAPHITRON_OCCURRENCE;
         var s = GRAPHITRON_OCCURRENCE_SOURCE_TABLE;
-        var a = GRAPHITRON_DIRECTIVE_APPLICATION;
+        var a = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var c = GRAPHITRON_ENTRY_DEFECT_TABLE;
         return store.dsl()
             .selectDistinct(s.TABLE_SOURCE_NAME, s.TABLE_SCHEMA, s.TABLE_NAME)

@@ -1,5 +1,6 @@
 package no.sikt.graphitron.model;
 
+import no.sikt.graphitron.model.capture.document.DirectiveApplications;
 import no.sikt.graphitron.model.capture.document.MacroExpansion;
 import no.sikt.graphitron.model.capture.document.GraphQLAstCapture;
 import no.sikt.graphitron.model.derive.ArgMappingCandidates;
@@ -158,7 +159,7 @@ class UnservedJoinPlanTest {
         GraphQLAstCapture.anchor(recording, GRAPH, dsl.selectDistinct(e.COORDINATE).from(e)
             .where(e.GRAPH_NAME.eq(GRAPH)).fetch(e.COORDINATE));
         MacroExpansion.derive(recording, GRAPH, at);
-        MacroExpansion.directives(recording, GRAPH, at);
+        DirectiveApplications.authored(recording, GRAPH, at);
         ArgMappingCandidates.derive(recording, GRAPH);
         return statements.stream()
             .filter(sql -> sql.contains(marker) && !sql.startsWith("create "))

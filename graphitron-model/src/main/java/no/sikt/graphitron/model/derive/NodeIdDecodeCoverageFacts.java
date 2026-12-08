@@ -2,7 +2,7 @@ package no.sikt.graphitron.model.derive;
 
 import graphql.language.SourceLocation;
 import no.sikt.graphitron.model.diagnostics.NodeIdDecodeCoordinate;
-import no.sikt.graphitron.model.tables.GraphitronDirectiveApplication;
+import no.sikt.graphitron.model.tables.GraphitronDirectiveApplicationAuthored;
 import no.sikt.graphitron.model.tables.GraphitronOccurrence;
 import no.sikt.graphitron.model.tables.GraphqlArgumentElement;
 import org.jooq.Condition;
@@ -21,7 +21,7 @@ import java.util.Set;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
@@ -72,7 +72,7 @@ public final class NodeIdDecodeCoverageFacts {
     /** Every relation this component's statements name. */
     public static final Set<Table<?>> READS = Set.of(
         GRAPHITRON_OCCURRENCE_NODE_ID, GRAPHITRON_BINDING_CLAIM, GRAPHITRON_NODE,
-        GRAPHITRON_DIRECTIVE_APPLICATION, GRAPHQL_ARGUMENT_ELEMENT, GRAPHQL_ARGUMENT,
+        GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED, GRAPHQL_ARGUMENT_ELEMENT, GRAPHQL_ARGUMENT,
         GRAPHQL_FIELD_ELEMENT, GRAPHQL_FIELD, GRAPHQL_ROOT_OPERATION, GRAPHITRON_TYPE,
         GRAPHITRON_TYPE_SCHEMA_REACH, GRAPHITRON_OCCURRENCE,
         GRAPHITRON_FIELD, GRAPHITRON_ARGUMENT, INTENT_RESOLVED_NODE_KEY_PROJECTION,
@@ -122,7 +122,7 @@ public final class NodeIdDecodeCoverageFacts {
         var o = GRAPHITRON_OCCURRENCE;
         var ae = GRAPHQL_ARGUMENT_ELEMENT;
         var a = GRAPHQL_ARGUMENT;
-        var da = GRAPHITRON_DIRECTIVE_APPLICATION;
+        var da = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         return dsl.selectDistinct(ae.TYPE_NAME, ae.FIELD_NAME, ae.ARGUMENT_NAME, nodeTypeName(o),
                 coalesce(da.SOURCE_NAME, a.SOURCE_NAME), coalesce(da.SOURCE_LINE, a.SOURCE_LINE),
                 coalesce(da.SOURCE_COLUMN, a.SOURCE_COLUMN))
@@ -168,7 +168,7 @@ public final class NodeIdDecodeCoverageFacts {
         var cl = GRAPHITRON_BINDING_CLAIM;
         var ae = GRAPHQL_ARGUMENT_ELEMENT;
         var t = GRAPHITRON_TYPE;
-        var da = GRAPHITRON_DIRECTIVE_APPLICATION;
+        var da = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var o = GRAPHITRON_OCCURRENCE;
         return dsl.selectDistinct(ae.TYPE_NAME, ae.FIELD_NAME, ae.ARGUMENT_NAME, cl.NAMED,
                 da.SOURCE_NAME, da.SOURCE_LINE, da.SOURCE_COLUMN)
@@ -200,7 +200,7 @@ public final class NodeIdDecodeCoverageFacts {
         var o = GRAPHITRON_OCCURRENCE;
         var fe = GRAPHQL_FIELD_ELEMENT;
         var f = GRAPHQL_FIELD;
-        var da = GRAPHITRON_DIRECTIVE_APPLICATION;
+        var da = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var occurrences = InputOccurrences.read(dsl, graphName);
         var census = new LinkedHashSet<Instruction>();
         dsl.selectDistinct(o.COORDINATE, nodeTypeName(o),
@@ -247,7 +247,8 @@ public final class NodeIdDecodeCoverageFacts {
      * The written {@code @nodeId} on the occurrence's declaration, whose position the census reports;
      * an id named for its target has none and reports its declaration.
      */
-    private static Condition nodeIdApplication(GraphitronDirectiveApplication da, GraphitronOccurrence o) {
+    private static Condition nodeIdApplication(GraphitronDirectiveApplicationAuthored da,
+                                               GraphitronOccurrence o) {
         return da.GRAPH_NAME.eq(o.GRAPH_NAME).and(da.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .and(da.DIRECTIVE_NAME.eq("nodeId")).and(da.ORDINAL.eq(0));
     }

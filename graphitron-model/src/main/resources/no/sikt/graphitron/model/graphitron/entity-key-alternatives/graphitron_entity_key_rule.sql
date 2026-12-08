@@ -20,13 +20,13 @@ SELECT a.graph_name,
                                               AND b.directive_name = a.directive_name
                                               AND b.ordinal = a.ordinal AND b.position = p.position)))
          AS binds_in_full
-  FROM graphitron_directive_application a
+  FROM graphitron_directive_application_authored a
   JOIN graphitron_tabletype tt
     ON tt.graph_name = a.graph_name AND tt.type_name = a.coordinate AND tt.named_type_kind = 'OBJECT'
   LEFT JOIN graphitron_ast_federation_key_entry k
     ON k.graph_name = a.graph_name AND k.source_name = a.source_name
    AND k.source_line = a.source_line AND k.source_column = a.source_column
- WHERE a.graph_name = ?1 AND (a.directive_name = 'key' AND a.origin = 'AUTHORED')
+ WHERE a.graph_name = ?1 AND (a.directive_name = 'key')
 UNION ALL
 -- A minted key's resolvable is its minting rule's, and its one field, at position 0, binds or not.
 SELECT a.graph_name,

@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
 import static no.sikt.graphitron.model.Tables.DIAGNOSTIC;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_TYPE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.REJECTION_VALIDATION_ERROR;
@@ -327,7 +327,7 @@ final class DiagnosticFacets {
                 REJECTION_VALIDATION_ERROR_DIRECTIVE.DIRECTIVE.eq(directive)));
         var ec = GRAPHITRON_ENTRY_DEFECT_CLAIM;
         var c = GRAPHITRON_CLAIM;
-        var da = GRAPHITRON_DIRECTIVE_APPLICATION;
+        var da = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var type = GRAPHITRON_DEFECT_TYPE;
         var claim = DSL.exists(DSL.selectOne()
             .from(ec)

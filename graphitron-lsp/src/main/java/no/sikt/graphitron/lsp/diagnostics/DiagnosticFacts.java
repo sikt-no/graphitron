@@ -35,7 +35,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
 import static no.sikt.graphitron.model.Tables.DIAGNOSTIC;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE;
@@ -864,7 +864,7 @@ final class DiagnosticFacts {
         // defect's detail, in the order a build names them.
         var ec = GRAPHITRON_ENTRY_DEFECT_CLAIM;
         var c = GRAPHITRON_CLAIM;
-        var da = GRAPHITRON_DIRECTIVE_APPLICATION;
+        var da = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var ps = GRAPHITRON_ENTRY_DEFECT_PATH_STEP;
         var claimDirectives = multiset(select(da.DIRECTIVE_NAME)
                 .from(ec)
@@ -1070,7 +1070,7 @@ final class DiagnosticFacts {
         var f = GRAPHITRON_FIELD;
         var o = GRAPHITRON_OCCURRENCE;
         var st = GRAPHITRON_OCCURRENCE_SOURCE_TABLE;
-        var a = GRAPHITRON_DIRECTIVE_APPLICATION;
+        var a = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var c = GRAPHITRON_ENTRY_DEFECT_TABLE;
         var tables = selectDistinct(f.TYPE_NAME.as("type_name"), st.TABLE_SOURCE_NAME.as("table_source_name"),
                 st.TABLE_SCHEMA.as("table_schema"), st.TABLE_NAME.as("table_name"))

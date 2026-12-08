@@ -1,21 +1,19 @@
 -- What each field's written directives claim it runs, an application at a time, the first written
 -- of two one claimer makes of one kind kept: an application none of its directive at its coordinate
--- was written before, an authored one before a minted one. Each claim is at priority 0.
+-- was written before. Each claim is at priority 0.
 -- @service, wherever it is written.
 SELECT f.graph_name, f.coordinate, 'SERVICE' AS kind, f.coordinate AS claimer,
        CAST(0 AS INTEGER) AS priority, 'producer-claims' AS stage, da.source_name, da.source_line,
        da.source_column, f.graph_name AS element_graph_ref, f.coordinate AS element_coordinate_ref
   FROM graphitron_field f
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = f.graph_name AND da.coordinate = f.coordinate
    AND da.directive_name = 'service'
- WHERE f.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_directive_application e
+ WHERE f.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_directive_application_authored e
                     WHERE e.graph_name = da.graph_name AND e.coordinate = da.coordinate
                       AND e.directive_name = da.directive_name
-                      AND ((e.source_name IS NOT NULL AND da.source_name IS NULL)
-                        OR (e.source_name, e.source_line, e.source_column)
-                           < (da.source_name, da.source_line, da.source_column)
-                        OR (e.source_name IS NULL AND da.source_name IS NULL AND e.ordinal < da.ordinal))))
+                      AND (e.source_name, e.source_line, e.source_column)
+                          < (da.source_name, da.source_line, da.source_column)))
 UNION ALL
 -- @routine on a query or mutation root field. Below a root a routine is a step of the field's path,
 -- never a producer of its own, split or not: inline it is a lateral in the parent's
@@ -24,19 +22,17 @@ UNION ALL
 SELECT f.graph_name, f.coordinate, 'ROUTINE', f.coordinate, CAST(0 AS INTEGER), 'producer-claims',
        da.source_name, da.source_line, da.source_column, f.graph_name, f.coordinate
   FROM graphitron_field f
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = f.graph_name AND da.coordinate = f.coordinate
    AND da.directive_name = 'routine'
  WHERE f.graph_name = ?1 AND (EXISTS (SELECT 1 FROM graphql_root_operation ro
                 WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name
                   AND ro.operation IN ('QUERY', 'MUTATION'))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application e
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_authored e
                     WHERE e.graph_name = da.graph_name AND e.coordinate = da.coordinate
                       AND e.directive_name = da.directive_name
-                      AND ((e.source_name IS NOT NULL AND da.source_name IS NULL)
-                        OR (e.source_name, e.source_line, e.source_column)
-                           < (da.source_name, da.source_line, da.source_column)
-                        OR (e.source_name IS NULL AND da.source_name IS NULL AND e.ordinal < da.ordinal))))
+                      AND (e.source_name, e.source_line, e.source_column)
+                          < (da.source_name, da.source_line, da.source_column)))
 UNION ALL
 -- @mutation on a mutation-root field, by the verb written: graphitron generates the write, so it
 -- conflicts with a @service, whose author provides the code, whichever verb is written. A verb the
@@ -49,19 +45,17 @@ SELECT f.graph_name, f.coordinate,
   FROM graphitron_field f
   JOIN graphql_root_operation ro
     ON ro.graph_name = f.graph_name AND ro.type_name = f.type_name AND ro.operation = 'MUTATION'
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = f.graph_name AND da.coordinate = f.coordinate
    AND da.directive_name = 'mutation'
   LEFT JOIN graphitron_ast_mutation_entry m
     ON m.graph_name = da.graph_name AND m.source_name = da.source_name
    AND m.source_line = da.source_line AND m.source_column = da.source_column
- WHERE f.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_directive_application e
+ WHERE f.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_directive_application_authored e
                     WHERE e.graph_name = da.graph_name AND e.coordinate = da.coordinate
                       AND e.directive_name = da.directive_name
-                      AND ((e.source_name IS NOT NULL AND da.source_name IS NULL)
-                        OR (e.source_name, e.source_line, e.source_column)
-                           < (da.source_name, da.source_line, da.source_column)
-                        OR (e.source_name IS NULL AND da.source_name IS NULL AND e.ordinal < da.ordinal))))
+                      AND (e.source_name, e.source_line, e.source_column)
+                          < (da.source_name, da.source_line, da.source_column)))
 UNION ALL
 -- @lookupKey on an argument, at the query root or on a split child, a field a voucher guards being
 -- split whether @splitQuery is written or not, where the argument's application was written; inline
@@ -71,7 +65,7 @@ SELECT f.graph_name, f.coordinate, 'LOOKUP', a.coordinate, CAST(0 AS INTEGER), '
   FROM graphitron_field f
   JOIN graphitron_argument a
     ON a.graph_name = f.graph_name AND a.type_name = f.type_name AND a.field_name = f.field_name
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = a.graph_name AND da.coordinate = a.coordinate
    AND da.directive_name = 'lookupKey'
  WHERE f.graph_name = ?1 AND ((EXISTS (SELECT 1 FROM graphql_root_operation ro
@@ -82,10 +76,8 @@ SELECT f.graph_name, f.coordinate, 'LOOKUP', a.coordinate, CAST(0 AS INTEGER), '
                   AND s.directive_name = 'splitQuery')
     OR EXISTS (SELECT 1 FROM graphitron_voucher_guard g
                 WHERE g.graph_name = f.graph_name AND g.coordinate = f.coordinate))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application e
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_authored e
                     WHERE e.graph_name = da.graph_name AND e.coordinate = da.coordinate
                       AND e.directive_name = da.directive_name
-                      AND ((e.source_name IS NOT NULL AND da.source_name IS NULL)
-                        OR (e.source_name, e.source_line, e.source_column)
-                           < (da.source_name, da.source_line, da.source_column)
-                        OR (e.source_name IS NULL AND da.source_name IS NULL AND e.ordinal < da.ordinal))))
+                      AND (e.source_name, e.source_line, e.source_column)
+                          < (da.source_name, da.source_line, da.source_column)))

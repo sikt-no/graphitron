@@ -14,9 +14,9 @@ SELECT DISTINCT d.graph_name, da.source_name, da.source_line, da.source_column, 
        CAST(NULL AS VARCHAR), 'occurrence-depth-defects'
   FROM graphitron_occurrence_list_element_defect d
   JOIN graphitron_occurrence o ON o.graph_name = d.graph_name AND o.coordinate = d.coordinate
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'condition' AND da.source_name IS NOT NULL
+   AND da.directive_name = 'condition'
  WHERE d.graph_name = ?1 AND d.code = 'LIST_CONDITION_BELOW_LIST'
 UNION ALL
 -- A filter term of one value, not a list, bound to an array column, at the term's declaration: one

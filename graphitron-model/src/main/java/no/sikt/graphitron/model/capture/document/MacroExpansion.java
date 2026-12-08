@@ -25,14 +25,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_ARRIVAL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENUM_VALUE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENUM_VALUE_AUTHORED;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_ARG;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_ARG_AUTHORED;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_ARG_CONFIGURED;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_ARG_MINTED;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_CONFIGURED;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_MINTED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT_MINTED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT;
@@ -75,10 +67,10 @@ import static org.jooq.impl.DSL.regexpReplaceAll;
 import static org.jooq.impl.DSL.when;
 
 /**
- * Macro expansion, as two stages of the {@code graphitron} gatherer's anchor phase: the schema the
- * generator works with, what the author declared with what a macro replaces left out, unioned with
- * what {@code graphitron_connection_carrier} minted; and, once the nodes and the keys federation
- * mints are known, the directives applied across it.
+ * Macro expansion, the {@code macro-expansion} stage of the {@code graphitron} gatherer's anchor
+ * phase: the schema the generator works with, what the author declared with what a macro replaces
+ * left out, unioned with what {@code graphitron_connection_carrier} minted. The directives applied
+ * across it are {@link DirectiveApplications}'.
  *
  * <p>The schema comes first, right after the anchor: it reads only the transcription and the
  * macros' own views, and {@code graphitron_type} is the supertype every type-grained relation keys
@@ -99,9 +91,8 @@ import static org.jooq.impl.DSL.when;
  * slice of origins: each level is staged, the supertypes derived from the staged levels, the rows
  * the stages lack deleted leaf to root, and the stages merged root to leaf, so an unchanged
  * recapture writes no row of the family; see {@link #derive}'s schema step. The relations around it
- * and the directive grain are staged the same way; only the entry defects the two stages raise
- * still carry the reading that wrote them. A relation whose lifetime is a property of whatever pass
- * runs around it cannot move to another pass.
+ * are staged the same way. A relation whose lifetime is a property of whatever pass runs around it
+ * cannot move to another pass.
  */
 public final class MacroExpansion {
 
@@ -209,100 +200,10 @@ public final class MacroExpansion {
     }
 
     /**
-     * The directives applied across the schema {@link #derive} wrote, a stage of its own after the
-     * nodes and the keys federation mints, which the minted applications render.
-     */
-    public static void directives(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
-        applications(dsl, graphName);
-        EntryDefects.derive(dsl, graphName, EntryDefects.DIRECTIVE_APPLICATIONS);
-    }
-
-    /**
-     * The directive grain: three sets, what a document states, what the configuration applies and
-     * what a macro adds, unioned into the anchor and then their arguments the same way.
-     *
-     * <p>Staged, parent and child, the arguments keying into their application: both are staged from
-     * their sets, the arguments the stage lacks deleted before the applications it lacks, which take
-     * their arguments by cascade, and the applications merged before the arguments. An application
-     * the reading states again unchanged is not written, one whose origin or position changed is
-     * updated in place, nothing keying into it by either, and one removed from a coordinate that
-     * still stands leaves. This stage is the relations' one writer, so it prunes every row of the
-     * graph.
-     */
-    private static void applications(DSLContext dsl, String graphName) {
-        var t = GRAPHITRON_DIRECTIVE_APPLICATION;
-        var authored = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
-        var configured = GRAPHITRON_DIRECTIVE_APPLICATION_CONFIGURED;
-        var minted = GRAPHITRON_DIRECTIVE_APPLICATION_MINTED;
-        RuleText.fill(dsl, t, APPLICATION_KEY, APPLICATION_COLUMNS, dsl
-            .select(authored.GRAPH_NAME, authored.COORDINATE, authored.DIRECTIVE_NAME,
-                authored.ORDINAL, authored.ORIGIN, authored.SOURCE_NAME, authored.SOURCE_LINE,
-                authored.SOURCE_COLUMN)
-            .from(authored)
-            .where(authored.GRAPH_NAME.eq(graphName))
-            .unionAll(dsl
-                .select(configured.GRAPH_NAME, configured.COORDINATE, configured.DIRECTIVE_NAME,
-                    configured.ORDINAL, configured.ORIGIN, configured.SOURCE_NAME,
-                    configured.SOURCE_LINE, configured.SOURCE_COLUMN)
-                .from(configured)
-                .where(configured.GRAPH_NAME.eq(graphName)))
-            .unionAll(dsl
-                .select(minted.GRAPH_NAME, minted.COORDINATE, minted.DIRECTIVE_NAME,
-                    minted.ORDINAL, minted.ORIGIN, minted.SOURCE_NAME, minted.SOURCE_LINE,
-                    minted.SOURCE_COLUMN)
-                .from(minted)
-                .where(minted.GRAPH_NAME.eq(graphName))));
-        var a = GRAPHITRON_DIRECTIVE_APPLICATION_ARG;
-        var authoredArg = GRAPHITRON_DIRECTIVE_APPLICATION_ARG_AUTHORED;
-        var configuredArg = GRAPHITRON_DIRECTIVE_APPLICATION_ARG_CONFIGURED;
-        var mintedArg = GRAPHITRON_DIRECTIVE_APPLICATION_ARG_MINTED;
-        RuleText.fill(dsl, a, APPLICATION_ARG_KEY, APPLICATION_ARG_COLUMNS, dsl
-            .select(authoredArg.GRAPH_NAME, authoredArg.COORDINATE, authoredArg.DIRECTIVE_NAME,
-                authoredArg.ORDINAL, authoredArg.DIRECTIVE_ARGUMENT_NAME, authoredArg.VALUE_SDL)
-            .from(authoredArg)
-            .where(authoredArg.GRAPH_NAME.eq(graphName))
-            .unionAll(dsl
-                .select(configuredArg.GRAPH_NAME, configuredArg.COORDINATE,
-                    configuredArg.DIRECTIVE_NAME, configuredArg.ORDINAL,
-                    configuredArg.DIRECTIVE_ARGUMENT_NAME, configuredArg.VALUE_SDL)
-                .from(configuredArg)
-                .where(configuredArg.GRAPH_NAME.eq(graphName)))
-            .unionAll(dsl
-                .select(mintedArg.GRAPH_NAME, mintedArg.COORDINATE, mintedArg.DIRECTIVE_NAME,
-                    mintedArg.ORDINAL, mintedArg.DIRECTIVE_ARGUMENT_NAME, mintedArg.VALUE_SDL)
-                .from(mintedArg)
-                .where(mintedArg.GRAPH_NAME.eq(graphName))));
-        RuleText.prune(dsl, a, APPLICATION_ARG_KEY, noCondition(), graphName);
-        RuleText.prune(dsl, t, APPLICATION_KEY, noCondition(), graphName);
-        RuleText.merge(dsl, t, APPLICATION_KEY, APPLICATION_KEY, APPLICATION_COLUMNS, graphName);
-        RuleText.merge(dsl, a, APPLICATION_ARG_KEY, APPLICATION_ARG_KEY, APPLICATION_ARG_COLUMNS, graphName);
-    }
-
-    private static final List<Field<?>> APPLICATION_KEY = List.of(GRAPHITRON_DIRECTIVE_APPLICATION.GRAPH_NAME,
-        GRAPHITRON_DIRECTIVE_APPLICATION.COORDINATE, GRAPHITRON_DIRECTIVE_APPLICATION.DIRECTIVE_NAME,
-        GRAPHITRON_DIRECTIVE_APPLICATION.ORDINAL);
-
-    private static final List<Field<?>> APPLICATION_COLUMNS = List.of(GRAPHITRON_DIRECTIVE_APPLICATION.GRAPH_NAME,
-        GRAPHITRON_DIRECTIVE_APPLICATION.COORDINATE, GRAPHITRON_DIRECTIVE_APPLICATION.DIRECTIVE_NAME,
-        GRAPHITRON_DIRECTIVE_APPLICATION.ORDINAL, GRAPHITRON_DIRECTIVE_APPLICATION.ORIGIN,
-        GRAPHITRON_DIRECTIVE_APPLICATION.SOURCE_NAME, GRAPHITRON_DIRECTIVE_APPLICATION.SOURCE_LINE,
-        GRAPHITRON_DIRECTIVE_APPLICATION.SOURCE_COLUMN);
-
-    private static final List<Field<?>> APPLICATION_ARG_KEY = List.of(
-        GRAPHITRON_DIRECTIVE_APPLICATION_ARG.GRAPH_NAME, GRAPHITRON_DIRECTIVE_APPLICATION_ARG.COORDINATE,
-        GRAPHITRON_DIRECTIVE_APPLICATION_ARG.DIRECTIVE_NAME, GRAPHITRON_DIRECTIVE_APPLICATION_ARG.ORDINAL,
-        GRAPHITRON_DIRECTIVE_APPLICATION_ARG.DIRECTIVE_ARGUMENT_NAME);
-
-    private static final List<Field<?>> APPLICATION_ARG_COLUMNS = List.of(
-        GRAPHITRON_DIRECTIVE_APPLICATION_ARG.GRAPH_NAME, GRAPHITRON_DIRECTIVE_APPLICATION_ARG.COORDINATE,
-        GRAPHITRON_DIRECTIVE_APPLICATION_ARG.DIRECTIVE_NAME, GRAPHITRON_DIRECTIVE_APPLICATION_ARG.ORDINAL,
-        GRAPHITRON_DIRECTIVE_APPLICATION_ARG.DIRECTIVE_ARGUMENT_NAME, GRAPHITRON_DIRECTIVE_APPLICATION_ARG.VALUE_SDL);
-
-    /**
      * What the federation directives of the minted types are read from, stored rather than left as
      * views: the tags the configuration applies, which application coined each minted type, and the
      * tags and {@code @shareable} each such carrier carries. H2 evaluates a view again for every row
-     * joined to it, and the directive grain below joins these to each other, so on a consumer schema
+     * joined to it, and the directive applications join these to each other, so on a consumer schema
      * configuring thousands of tags left as views they cost the reading its directive anchor.
      *
      * <p>Each is staged from its rule, in the order the rules read each other: the carriers read the

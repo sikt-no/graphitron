@@ -141,7 +141,7 @@ SELECT vp.graph_name, COALESCE(r.source_name, da.source_name), COALESCE(r.source
    AND cp.position = vp.position
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = cp.graph_name AND oc.coordinate = cp.coordinate AND oc.call = cp.call
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = oc.graph_name AND da.coordinate = oc.application_coordinate
    AND da.directive_name = oc.application_directive AND da.ordinal = oc.application_ordinal
   -- The call's reference where it resolved, read where it was written.

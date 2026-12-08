@@ -70,7 +70,7 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, bt.bound, cc.position, 'CO
        COALESCE(oe.direction, 'ASC'), CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_ordering_choice c
   JOIN graphitron_occurrence_binding_table bt ON bt.graph_name = c.graph_name AND bt.coordinate = c.coordinate
-  JOIN graphitron_directive_application ra
+  JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = c.graph_name AND ra.coordinate = c.choice AND ra.ordinal = 0
    AND ra.directive_name IN ('defaultOrder', 'order')
   JOIN graphitron_ast_order_entry oe
@@ -88,7 +88,7 @@ UNION ALL
 SELECT x.graph_name, x.coordinate, x.choice, x.bound, ic.position, 'COLUMN', COALESCE(oe.direction, 'ASC'),
        CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_ordering_index x
-  LEFT JOIN graphitron_directive_application ra
+  LEFT JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = x.graph_name AND ra.coordinate = x.choice AND ra.ordinal = 0
    AND ra.directive_name IN ('defaultOrder', 'order')
   LEFT JOIN graphitron_ast_order_entry oe
@@ -105,7 +105,7 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, bt.bound, fe.position, fe.
        COALESCE(fe.direction, oe.direction, 'ASC'), fe.collate
   FROM graphitron_occurrence_ordering_choice c
   JOIN graphitron_occurrence_binding_table bt ON bt.graph_name = c.graph_name AND bt.coordinate = c.coordinate
-  JOIN graphitron_directive_application ra
+  JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = c.graph_name AND ra.coordinate = c.choice AND ra.ordinal = 0
    AND ra.directive_name IN ('defaultOrder', 'order')
   JOIN graphitron_ast_order_entry oe

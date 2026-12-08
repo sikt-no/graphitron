@@ -29,7 +29,7 @@ SELECT t.graph_name, t.coordinate, ad.coordinate AS argument_coordinate,
       FROM graphitron_occurrence k
       JOIN graphitron_argument a ON a.graph_name = k.graph_name AND a.coordinate = k.element_coordinate
       JOIN graphitron_order_input oi ON oi.graph_name = a.graph_name AND oi.type_name = a.named_type
-      JOIN graphitron_directive_application ob
+      JOIN graphitron_directive_application_authored ob
         ON ob.graph_name = a.graph_name AND ob.coordinate = a.coordinate AND ob.directive_name = 'orderBy'
       LEFT JOIN graphitron_field sf
         ON sf.graph_name = oi.graph_name AND sf.type_name = oi.type_name AND sf.field_name = oi.sort_field_name
@@ -52,7 +52,7 @@ SELECT t.graph_name, t.coordinate, ad.coordinate AS argument_coordinate,
      WHERE k.graph_name = ?1 AND k.kind = 'FIELD_ARGUMENT'
        -- No @orderBy argument of the same field written before it.
        AND NOT EXISTS (SELECT 1 FROM graphitron_argument ea
-                         JOIN graphitron_directive_application eb
+                         JOIN graphitron_directive_application_authored eb
                            ON eb.graph_name = ea.graph_name AND eb.coordinate = ea.coordinate
                           AND eb.directive_name = 'orderBy'
                         WHERE ea.graph_name = a.graph_name AND ea.type_name = a.type_name

@@ -16,7 +16,7 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, c.kind
       JOIN graphitron_occurrence o
         ON o.graph_name = t.graph_name AND o.coordinate = t.coordinate AND o.kind = 'FIELD'
       JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
-      JOIN graphitron_directive_application da
+      JOIN graphitron_directive_application_authored da
         ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
        AND da.directive_name = 'defaultOrder' AND da.ordinal = 0
       JOIN graphitron_ast_order_entry oe
@@ -53,7 +53,7 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, c.kind
       JOIN graphitron_field s
         ON s.graph_name = oi.graph_name AND s.type_name = oi.type_name AND s.field_name = oi.sort_field_name
       JOIN graphitron_enum_value ev ON ev.graph_name = s.graph_name AND ev.type_name = s.named_type
-      JOIN graphitron_directive_application da
+      JOIN graphitron_directive_application_authored da
         ON da.graph_name = ev.graph_name AND da.coordinate = ev.coordinate
        AND da.directive_name = 'order' AND da.ordinal = 0
       JOIN graphitron_ast_order_entry oe
@@ -65,11 +65,11 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, c.kind
        AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
                         WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name
                           AND ro.operation = 'MUTATION')
-       AND EXISTS (SELECT 1 FROM graphitron_directive_application ob
+       AND EXISTS (SELECT 1 FROM graphitron_directive_application_authored ob
                     WHERE ob.graph_name = ga.graph_name AND ob.coordinate = ga.coordinate
                       AND ob.directive_name = 'orderBy'
                       AND NOT EXISTS (SELECT 1 FROM graphitron_argument ea
-                                        JOIN graphitron_directive_application eb
+                                        JOIN graphitron_directive_application_authored eb
                                           ON eb.graph_name = ea.graph_name AND eb.coordinate = ea.coordinate
                                          AND eb.directive_name = 'orderBy'
                                        WHERE ea.graph_name = ga.graph_name AND ea.type_name = ga.type_name
@@ -91,7 +91,7 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, c.kind
       JOIN graphitron_field s
         ON s.graph_name = oi.graph_name AND s.type_name = oi.type_name AND s.field_name = oi.sort_field_name
       JOIN graphitron_enum_value ev ON ev.graph_name = s.graph_name AND ev.type_name = s.named_type
-      JOIN graphitron_directive_application da
+      JOIN graphitron_directive_application_authored da
         ON da.graph_name = ev.graph_name AND da.coordinate = ev.coordinate
        AND da.directive_name = 'index' AND da.ordinal = 0
       JOIN graphitron_ast_index_entry ie
@@ -103,11 +103,11 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, c.kind
        AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
                         WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name
                           AND ro.operation = 'MUTATION')
-       AND EXISTS (SELECT 1 FROM graphitron_directive_application ob
+       AND EXISTS (SELECT 1 FROM graphitron_directive_application_authored ob
                     WHERE ob.graph_name = ga.graph_name AND ob.coordinate = ga.coordinate
                       AND ob.directive_name = 'orderBy'
                       AND NOT EXISTS (SELECT 1 FROM graphitron_argument ea
-                                        JOIN graphitron_directive_application eb
+                                        JOIN graphitron_directive_application_authored eb
                                           ON eb.graph_name = ea.graph_name AND eb.coordinate = ea.coordinate
                                          AND eb.directive_name = 'orderBy'
                                        WHERE ea.graph_name = ga.graph_name AND ea.type_name = ga.type_name

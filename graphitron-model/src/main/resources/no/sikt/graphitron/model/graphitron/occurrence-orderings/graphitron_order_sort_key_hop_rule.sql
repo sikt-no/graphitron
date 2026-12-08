@@ -28,7 +28,7 @@ SELECT x.graph_name, x.order_kind, x.choice, x.read_source_name, x.read_schema, 
   JOIN graphitron_order r
     ON r.graph_name = k.graph_name AND r.order_kind = k.order_kind AND r.choice = k.choice AND r.read_source_name = k.read_source_name
    AND r.read_schema = k.read_schema AND r.read_table = k.read_table
-  JOIN graphitron_directive_application ra
+  JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
    AND ra.directive_name = r.application_directive AND ra.ordinal = r.application_ordinal
   JOIN graphitron_ast_order_field_entry fe

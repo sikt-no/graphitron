@@ -1,4 +1,4 @@
-"The same node types in a graph that declares no federation link. Federation is opt-in and absence is the default, so no key is minted however many nodes the graph declares; what an author wrote still composes, an authored key being a fact about the type rather than a consequence of the opt-in. Stated twice: nothing is minted, and the directive anchor holds the author's key alone. Resolvable is left out of the claim because an authored key that does not spell it records absence rather than the default, which is a separate fact from the one this document is about."
+"The same node types in a graph that declares no federation link. Federation is opt-in and absence is the default, so no key is minted however many nodes the graph declares; what an author wrote still composes, an authored key being a fact about the type rather than a consequence of the opt-in. Stated twice: nothing is minted, and the author's key stays in the transcription alone, no definition of @key being there for it to resolve to. Resolvable is left out of the claim because an authored key that does not spell it records absence rather than the default, which is a separate fact from the one this document is about."
 type Film @table(name: "film") @node @key(fields: "title") {
   id: ID
   title: String
@@ -19,9 +19,13 @@ extend schema @assertEmpty(relation: "graphitron_directive_application", where: 
   directive_name = 'key' AND origin = 'MINTED'
   """)
 
-extend schema @assertContains(relation: "graphitron_directive_application", rows: """
-  coordinate, directive_name, ordinal, origin
-  Film,       key,            0,       AUTHORED
+extend schema @assertContains(relation: "graphql_directive_application", rows: """
+  coordinate, directive_name, ordinal
+  Film,       key,            0
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_directive_application", where: """
+  directive_name = 'key'
   """)
 
 extend schema @assertAbsent(relation: "graphitron_directive_application", rows: """

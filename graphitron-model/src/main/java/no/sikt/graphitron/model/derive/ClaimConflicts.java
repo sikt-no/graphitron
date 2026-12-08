@@ -16,7 +16,7 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_PATH_STEP;
@@ -44,7 +44,7 @@ public final class ClaimConflicts {
     /** Every relation this component's statements name. */
     public static final Set<Table<?>> READS = Set.of(GRAPHITRON_ENTRY_DEFECT,
         GRAPHITRON_ENTRY_DEFECT_CLAIM, GRAPHITRON_ENTRY_DEFECT_PATH_STEP, GRAPHITRON_CLAIM,
-        GRAPHITRON_DIRECTIVE_APPLICATION, GRAPHQL_AST_FIELD_DEFINITION_ENTRY,
+        GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED, GRAPHQL_AST_FIELD_DEFINITION_ENTRY,
         GRAPHQL_AST_TYPE_DECLARATION_ENTRY);
 
     /** The detection pass's typed product. */
@@ -101,7 +101,7 @@ public final class ClaimConflicts {
         var out = new HashMap<Site, Set<String>>();
         var ec = GRAPHITRON_ENTRY_DEFECT_CLAIM;
         var c = GRAPHITRON_CLAIM;
-        var da = GRAPHITRON_DIRECTIVE_APPLICATION;
+        var da = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         dsl.selectDistinct(ec.SOURCE_NAME, ec.SOURCE_LINE, ec.SOURCE_COLUMN, ec.CODE, da.DIRECTIVE_NAME)
             .from(ec)
             .join(c).on(c.GRAPH_NAME.eq(ec.GRAPH_NAME), c.COORDINATE.eq(ec.COORDINATE),

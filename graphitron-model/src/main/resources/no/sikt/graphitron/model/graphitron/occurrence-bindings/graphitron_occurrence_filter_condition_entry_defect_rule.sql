@@ -17,9 +17,9 @@ SELECT da.graph_name,
    AND n2.table_source_name = n1.table_source_name AND n2.table_schema = n1.table_schema
    AND n2.table_name = n1.table_name AND n2.target_type > n1.target_type
   JOIN graphitron_occurrence o ON o.graph_name = n1.graph_name AND o.coordinate = n1.coordinate
-  JOIN graphitron_directive_application da
+  JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'condition' AND da.source_name IS NOT NULL
+   AND da.directive_name = 'condition'
  WHERE n1.graph_name = ?1
    AND ((SELECT COUNT(*) FROM graphitron_join_path_step s1
           WHERE s1.graph_name = n1.graph_name AND s1.coordinate = n1.coordinate

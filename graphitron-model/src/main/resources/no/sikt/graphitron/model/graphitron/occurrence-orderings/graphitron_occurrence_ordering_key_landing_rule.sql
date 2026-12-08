@@ -6,7 +6,7 @@
 SELECT k.graph_name, k.coordinate, k.choice, k.bound, k.position, k.kind,
        h.to_source_name, h.to_schema, h.to_table
   FROM graphitron_occurrence_ordering_key k
-  JOIN graphitron_directive_application ra
+  JOIN graphitron_directive_application_authored ra
     ON ra.graph_name = k.graph_name AND ra.coordinate = k.choice AND ra.ordinal = 0
    AND ra.directive_name IN ('defaultOrder', 'order')
   JOIN graphitron_ast_order_field_entry fe
