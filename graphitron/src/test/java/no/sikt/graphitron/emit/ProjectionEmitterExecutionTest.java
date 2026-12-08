@@ -61,6 +61,9 @@ class ProjectionEmitterExecutionTest {
     private static final String LOOKING = "looking";
     private static EmittedCodeHarness lookingHarness;
     private static Method projectLookingAddress;
+    private static final String HANDED = "handed";
+    private static EmittedCodeHarness handedHarness;
+    private static Method projectInventory;
 
     @BeforeAll
     static void emit() throws Exception {
@@ -88,6 +91,11 @@ class ProjectionEmitterExecutionTest {
             "City", "AddressRow");
         projectLookingAddress = lookingHarness.load(LOOKING + ".types.AddressRow").getMethod("$project", Map.class,
             Tables.ADDRESS.getClass(), DataFetchingEnvironment.class);
+        // An @externalField handing an object rather than a scalar, in a scenario of its own.
+        var handed = read("scenarios/result-external-field");
+        handedHarness = compile(HANDED, ProjectionEmitter.emitAll(handed.units(), HANDED), handed.orders(), "Inventory");
+        projectInventory = handedHarness.load(HANDED + ".types.Inventory").getMethod("$project", Map.class,
+            Tables.INVENTORY.getClass(), DataFetchingEnvironment.class);
     }
 
     /** A fact document's units, and the orders whose methods an inline list calls. */
@@ -153,6 +161,7 @@ class ProjectionEmitterExecutionTest {
         if (harness != null) harness.close();
         if (choosingHarness != null) choosingHarness.close();
         if (lookingHarness != null) lookingHarness.close();
+        if (handedHarness != null) handedHarness.close();
     }
 
     @Test
@@ -284,14 +293,65 @@ class ProjectionEmitterExecutionTest {
     }
 
     @Test
-    @DisplayName("a node's nullable nesting field named like a daterange column waits only on its bounds' expressions")
+    @DisplayName("a node's nullable nesting field named like a daterange column waits on its bounds' expressions taking part in its absence")
     void aNodesNestingFieldNamedLikeARange() {
         var region = FACTS.read("scenarios/node-nesting-field-named-like-a-range",
             graph -> ProjectionQuery.read(graph.handle()).get("Region"));
         assertThat(ProjectionEmitter.emit(region, PACKAGE))
             .isEqualTo(new ProjectionEmitter.Result.NotYet(List.of(
-                new ProjectionEmitter.Refusal("Region.validPeriod.validFrom", ProjectionEmitter.Reason.EXPRESSION),
-                new ProjectionEmitter.Refusal("Region.validPeriod.validTo", ProjectionEmitter.Reason.EXPRESSION))));
+                new ProjectionEmitter.Refusal("Region.validPeriod.validFrom", ProjectionEmitter.Reason.EXPRESSION_ABSENCE),
+                new ProjectionEmitter.Refusal("Region.validPeriod.validTo", ProjectionEmitter.Reason.EXPRESSION_ABSENCE))));
+    }
+
+    @Test
+    @DisplayName("an @externalField is its method called on the unit's row, within a non-null nesting field's key below it too")
+    void anExpressionOnTheRowAndBelowANestingField() throws Exception {
+        var row = film(1, expressions());
+        var expected = TestDatabase.dsl().select(FILM.LANGUAGE_ID.eq(1), org.jooq.impl.DSL.lower(FILM.TITLE)).from(FILM)
+            .where(FILM.FILM_ID.eq(1)).fetchOne();
+        assertThat(row.get("__rk_isEnglish")).as("isEnglish").isEqualTo(expected.value1());
+        assertThat(row.get("__rk_english")).as("isEnglish aliased english").isEqualTo(expected.value1());
+        assertThat(row.get("__rk_facts/lowerTitle")).as("facts.lowerTitle").isEqualTo(expected.value2());
+    }
+
+    @Test
+    @DisplayName("an @externalField's unit selects each expression as the walk's unit does for the same selection")
+    void expressionsAsTheWalkSelectsThem() throws Exception {
+        var walk = no.sikt.graphitron.generated.facts.projection_unit.types.Film.$project(expressions(), FILM, null);
+        // The store's unit also projects Film.facts's absence whatever the selection, which the walk's
+        // unit does not; that flag aside, the two select the same terms under the same names.
+        var store = fields(expressions()).stream()
+            .filter(f -> !f.getName().startsWith(ProjectionEmitter.ABSENCE_PREFIX)).toList();
+        assertThat(rendered(store)).isEqualTo(rendered(walk));
+    }
+
+    @Test
+    @DisplayName("an @externalField handing an object puts the value its method computes on the row, as the walk's unit does")
+    void anExpressionHandingAnObject() throws Exception {
+        var selection = grouped(field("filmRef", field("filmId")), field("filmCardData", field("film")));
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) projectInventory.invoke(null, selection, Tables.INVENTORY, null);
+        var walk = no.sikt.graphitron.generated.facts.result_external_field.types.Inventory.$project(selection,
+            Tables.INVENTORY, null);
+        assertThat(rendered(fields)).as("what the walk's unit selects").isEqualTo(rendered(walk));
+        var row = TestDatabase.dsl().select(fields).from(Tables.INVENTORY).where(Tables.INVENTORY.INVENTORY_ID.eq(1))
+            .fetchOne();
+        var filmId = TestDatabase.dsl().select(Tables.INVENTORY.FILM_ID).from(Tables.INVENTORY)
+            .where(Tables.INVENTORY.INVENTORY_ID.eq(1)).fetchOne(Tables.INVENTORY.FILM_ID);
+        assertThat(row.get("__rk_filmRef", no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord.class)
+            .getFilmId()).as("filmRef's film").isEqualTo(filmId);
+        assertThat(row.get("__rk_filmCardData", no.sikt.graphitron.rewrite.test.services.FilmCardData.class)
+            .film().getFilmId()).as("filmCardData's film").isEqualTo(filmId);
+    }
+
+    /** Film's expressions, one selected twice under two keys, and one beneath the non-null nesting field facts. */
+    private static Map<String, List<SelectedField>> expressions() {
+        return grouped(field("isEnglish"), aliased("english", "isEnglish"), field("facts", field("lowerTitle")));
+    }
+
+    /** What a list of fields selects, as one statement renders it, so two units' selections compare as SQL. */
+    private static String rendered(List<Field<?>> fields) {
+        return org.jooq.impl.DSL.using(org.jooq.SQLDialect.POSTGRES).render(org.jooq.impl.DSL.select(fields));
     }
 
     @Test

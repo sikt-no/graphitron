@@ -277,10 +277,12 @@ consider an sql query a private thing and each emitter should have its own").
     graphitron selected as under a record.
     `ProjectionQuery` decides a field's alias owner itself, the declaring interface where a
     discriminating participant recognises the type; a stored owner per field occurrence is read
-    instead. Left (`EXPRESSION`): an `@externalField`, which the store states whole, the emitter
-    reading `graphitron_occurrence_expression` for the table its method takes and
-    `graphitron_occurrence_call_method` under its call for the method, rendered as the method called
-    on that table's alias, its `Field<T>` read off `code_method`.
+    instead. An `@externalField` is rendered from the store: the emitter reads
+    `graphitron_occurrence_expression` for the table its method takes and
+    `graphitron_occurrence_call_method` under its call for the method, and calls the method on the
+    unit's row under today's result-key formula. Left (`EXPRESSION_ABSENCE`): an `@externalField`
+    beneath a nullable nesting field, which the walk counts toward whether the object is null and
+    the stored absence does not, utdanningsregisteret's shape among them.
   * **A child read inline is emitted from the store** `blocked`, on "An inline list is emitted from the store in its stated or chosen order" and "A single child is looked up by its keys". A
     `NESTED` occurrence read down a path rather than off its parent's row, a table-bound type joined
     or listed, or a plain type over a routine's rows, is rendered by `ProjectionEmitter` as a single

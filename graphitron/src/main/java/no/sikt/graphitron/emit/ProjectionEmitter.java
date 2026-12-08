@@ -28,7 +28,8 @@ import java.util.Objects;
  * <p>A unit is emitted whole or not at all. Its fields are the type's own and, inline beneath a
  * nesting field, the nesting type's, each nesting level a method of the unit's class rather than a
  * class of its own. A column is projected by its identity, as the walk's unit projects it, and a
- * node id by its key columns in key order, the encode being its reader's. A list read inline is a
+ * node id by its key columns in key order, the encode being its reader's, and an
+ * {@code @externalField} by its method called on the unit's row. A list read inline is a
  * multiset over the rows its path reaches, projected by the listed type's own unit, so it is
  * emitted only where that unit is.
  *
@@ -47,8 +48,6 @@ public final class ProjectionEmitter {
 
     /** Why an occurrence of a unit is not rendered from the store yet. */
     public enum Reason {
-        /** An {@code @externalField}: nothing binds its method at the occurrence yet. */
-        EXPRESSION,
         /**
          * A field resolved by a producer of its own, a split, a service, a batched or polymorphic
          * fetch, whose parent row must carry the columns its loader keys on, where no lift states
@@ -76,9 +75,19 @@ public final class ProjectionEmitter {
          * method filters beside its column pairs, or a node id down a path.
          */
         SCALAR_PATH,
+        /**
+         * An {@code @externalField} beneath a nesting field that can be null: the walk counts a
+         * scalar expression toward whether the object is null, as the manual states, and the
+         * store's absence of the nesting occurrence does not count it, so the unit is held back
+         * until it does rather than answer an object where the walk answers null.
+         */
+        EXPRESSION_ABSENCE,
         /** A {@code @pivot}: held back until the store states the pivot at its occurrence. */
         PIVOT,
-        /** A field the store states no way of reading on the unit's row. */
+        /**
+         * A field the store states no way of reading on the unit's row, an {@code @externalField}
+         * among them where no method is stated computing it from the unit's table.
+         */
         UNSTATED
     }
 
@@ -188,7 +197,7 @@ public final class ProjectionEmitter {
 
     private static List<Refusal> refusals(ProjectionQuery.Unit unit, Map<String, ProjectionQuery.Unit> callable) {
         var refusals = new ArrayList<Refusal>();
-        refuse(unit, unit.arms(), callable, refusals);
+        refuse(unit, unit.arms(), callable, refusals, false);
         return refusals;
     }
 
@@ -281,32 +290,48 @@ public final class ProjectionEmitter {
         return CodeBlock.of("$T.$L($L)", DSL, absence.any() ? "or" : "and", CodeBlock.join(members, ", "));
     }
 
-    /** Each arm beneath {@code arms} not yet rendered, with its reason, in the arms' order. */
+    /**
+     * Each arm beneath {@code arms} not yet rendered, with its reason, in the arms' order;
+     * {@code nullable} where a nesting field above them can be null.
+     */
     private static void refuse(ProjectionQuery.Unit unit, List<ProjectionQuery.Arm> arms,
-                               Map<String, ProjectionQuery.Unit> callable, List<Refusal> refusals) {
+                               Map<String, ProjectionQuery.Unit> callable, List<Refusal> refusals, boolean nullable) {
         for (var arm : arms) {
-            var reason = reasonFor(arm, unit.key(), callable);
+            var reason = reasonFor(arm, unit.key(), callable, nullable);
             if (reason != null) {
                 refusals.add(new Refusal(arm.coordinate(), reason));
             } else if (nesting(arm)) {
-                refuse(unit, arm.nested(), callable, refusals);
+                refuse(unit, arm.nested(), callable, refusals, nullable || !arm.nonNull());
             }
         }
     }
 
-    /** Why {@code arm} is not rendered, or null where it is. */
+    /**
+     * Why {@code arm} is not rendered, or null where it is; {@code nullable} where a nesting field
+     * above it can be null.
+     */
     private static Reason reasonFor(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable,
-                                    Map<String, ProjectionQuery.Unit> callable) {
+                                    Map<String, ProjectionQuery.Unit> callable, boolean nullable) {
         if (arm.pivot()) return Reason.PIVOT;
         if ("PRODUCER".equals(arm.side())) return handed(arm, unitTable) ? null : Reason.CHILD_PRODUCER_COLUMNS;
         if (arm.reads() == null) return Reason.UNSTATED;
         return switch (arm.reads()) {
-            case "EXPRESSION" -> Reason.EXPRESSION;
+            case "EXPRESSION" -> nullable ? Reason.EXPRESSION_ABSENCE
+                : expression(arm, unitTable) != null ? null : Reason.UNSTATED;
             case "NESTED" -> nesting(arm) ? null : inlineReason(arm, unitTable, callable);
             case "COLUMN" -> sameRow(arm) && !projected(arm, unitTable).isEmpty() || terminal(arm, unitTable) != null
                 ? null : Reason.SCALAR_PATH;
             default -> Reason.UNSTATED;
         };
+    }
+
+    /**
+     * The expression an {@code @externalField} is computed by on the unit's row: the one the store
+     * states at the unit's table, else null.
+     */
+    private static ProjectionQuery.Expression expression(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable) {
+        String bound = unitTable.schema() + "." + unitTable.name();
+        return arm.expressions().stream().filter(e -> e.bound().equals(bound)).findFirst().orElse(null);
     }
 
     /**
@@ -473,6 +498,12 @@ public final class ProjectionEmitter {
         if (nesting(arm)) {
             return CodeBlock.of("$L(fields, $T.mergeByResultKey(entry.getValue()), table, env, rkPath + entry.getKey() + $S);\n",
                 levelName(arm.chain()), occurrences, PATH_DELIMITER);
+        }
+        if (!"PRODUCER".equals(arm.side()) && "EXPRESSION".equals(arm.reads())) {
+            // Named for the field's result key under its owner, so aliased selections stay apart.
+            var expression = expression(arm, unitTable);
+            return CodeBlock.of("fields.add($T.$L(table).as($S + rkPath + entry.getKey()));\n",
+                ClassName.bestGuess(expression.className()), expression.methodName(), aliasPrefix(arm.aliasOwner()));
         }
         var columns = "PRODUCER".equals(arm.side()) ? arm.liftColumns() : projected(arm, unitTable);
         var terminal = terminal(arm, unitTable);

@@ -22,6 +22,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ABSENCE_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_METHOD;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_EXPRESSION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION;
@@ -66,7 +68,8 @@ import static org.jooq.impl.DSL.selectOne;
  * declares and, beneath each, the occurrences of the chain it starts. Each occurrence carries the
  * facts the store holds about it and decides nothing: the columns it binds and the tables they are
  * on, the key columns its node id packs, the origin of each path meeting one of its needs, how its
- * field is fetched, how it is read where it is reached, and the target its field returns.
+ * field is fetched, how it is read where it is reached, the method an {@code @externalField} is
+ * computed by, and the target its field returns.
  */
 public final class ProjectionQuery {
 
@@ -142,6 +145,19 @@ public final class ProjectionQuery {
         }
     }
 
+    /**
+     * An {@code @externalField}'s expression at one table its values are rows of: the table the
+     * method takes, spelled {@code schema.table} as its binding spells it, and the method's class
+     * and name.
+     */
+    public record Expression(String bound, String className, String methodName) {
+        public Expression {
+            Objects.requireNonNull(bound, "bound");
+            Objects.requireNonNull(className, "className");
+            Objects.requireNonNull(methodName, "methodName");
+        }
+    }
+
     /** One key a single child is looked up by: the argument the caller passes it in, and the column it matches. */
     public record LookupColumn(String argument, Column column) {}
 
@@ -189,13 +205,15 @@ public final class ProjectionQuery {
      * (an interface a discriminated participant's field is declared by, else the participant), what
      * it states about reading it as a list, null where it states no order, what it states about
      * reading it as a single child, the occurrences nested beneath it in the order their fields
-     * are declared, and, for a nesting field that can be absent, when it is, null where it never is.
+     * are declared, for a nesting field that can be absent, when it is, null where it never is, and
+     * the expressions an {@code @externalField} is computed by, one per table its values are rows of.
      */
     public record Arm(String coordinate, List<String> chain, boolean nonNull, int listDepth,
                       List<Column> columns, List<Column> nodeKeys, List<String> pathOrigins, String side,
                       String producerKind, String reads, String targetType, boolean targetTable,
                       boolean pivot, boolean nesting, List<Step> steps, String aliasOwner, List<Column> liftColumns,
-                      ListRead list, SingleRead single, List<Arm> nested, Absence absence) {
+                      ListRead list, SingleRead single, List<Arm> nested, Absence absence,
+                      List<Expression> expressions) {
         public Arm {
             Objects.requireNonNull(coordinate, "coordinate");
             chain = List.copyOf(chain);
@@ -205,6 +223,7 @@ public final class ProjectionQuery {
             steps = List.copyOf(steps);
             liftColumns = List.copyOf(liftColumns);
             nested = List.copyOf(nested);
+            expressions = List.copyOf(expressions);
         }
 
         /** The field's name, the last step of its chain. */
@@ -258,6 +277,8 @@ public final class ProjectionQuery {
         var ns = GRAPHITRON_OCCURRENCE_NESTING;
         var p = GRAPHITRON_PATH;
         var c = SQL_COLUMN;
+        var ex = GRAPHITRON_OCCURRENCE_EXPRESSION;
+        var cm = GRAPHITRON_OCCURRENCE_CALL_METHOD;
         var facts = new LinkedHashMap<String, Fact>();
         store.dsl()
             .select(o.COORDINATE, o.PARENT_COORDINATE, o.NAME, f.TYPE_NAME, f.NON_NULL, f.LIST_DEPTH, f.ORDINAL,
@@ -292,7 +313,14 @@ public final class ProjectionQuery {
                         c.TABLE_NAME.eq(fk.TABLE_NAME), c.COLUMN_NAME.eq(fk.COLUMN_NAME))
                     .where(fk.GRAPH_NAME.eq(o.GRAPH_NAME), fk.COORDINATE.eq(o.COORDINATE))
                     .orderBy(fk.POSITION))
-                    .convertFrom(rs -> rs.map(Records.mapping(ProjectionQuery::column))))
+                    .convertFrom(rs -> rs.map(Records.mapping(ProjectionQuery::column))),
+                // An @externalField's method under its call at each table its values are rows of.
+                multiset(select(ex.BOUND, cm.METHOD_CLASS_NAME, cm.METHOD_NAME)
+                    .from(ex)
+                    .join(cm).on(cm.GRAPH_NAME.eq(ex.GRAPH_NAME), cm.COORDINATE.eq(ex.COORDINATE), cm.CALL.eq(ex.CALL))
+                    .where(ex.GRAPH_NAME.eq(o.GRAPH_NAME), ex.COORDINATE.eq(o.COORDINATE))
+                    .orderBy(ex.BOUND))
+                    .convertFrom(rs -> rs.map(Records.mapping(Expression::new))))
             .from(o)
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .leftJoin(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
@@ -309,7 +337,7 @@ public final class ProjectionQuery {
                 r.value7() == null ? 0 : r.value7(), r.value8(),
                 r.value9().isEmpty() ? r.value21() : r.value9(), r.value10(), r.value11(),
                 r.value12(), r.value13(), r.value14(), r.value15() != null, Boolean.TRUE.equals(r.value16()),
-                Boolean.TRUE.equals(r.value17()), r.value18(), r.value19(), r.value20())));
+                Boolean.TRUE.equals(r.value17()), r.value18(), r.value19(), r.value20(), r.value22())));
 
         var lists = lists(store);
         var singles = singles(store);
@@ -398,7 +426,7 @@ public final class ProjectionQuery {
                     singles.getOrDefault(fact.coordinate(), NOT_NARROWED),
                     arms(children.getOrDefault(fact.coordinate(), List.of()), chain, children, lists, singles,
                         absences),
-                    absences.get(fact.coordinate()));
+                    absences.get(fact.coordinate()), fact.expressions());
             })
             .toList();
     }
@@ -676,5 +704,6 @@ public final class ProjectionQuery {
                         int listDepth, int ordinal, List<Column> columns, List<Column> nodeKeys,
                         List<String> pathOrigins, String side, String producerKind, String reads,
                         String targetType, boolean targetTable, boolean pivot, boolean nesting,
-                        List<Step> steps, String aliasOwner, List<Column> liftColumns) {}
+                        List<Step> steps, String aliasOwner, List<Column> liftColumns,
+                        List<Expression> expressions) {}
 }

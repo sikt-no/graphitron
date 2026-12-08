@@ -336,12 +336,14 @@ class EmissionCensusTest {
         refused.values().forEach(java.util.Collections::sort);
         assertThat(emitted).as("the units the store emits").containsExactly("ActorCategoryFilmCount", "ActorCondMember", "ActorMember",
             "ActorNode", "Address", "AppAccount", "Catalogue", "CatalogueItem", "CatalogueShelf", "Category",
-            "CategoryLabel", "CategoryNode", "City", "Company", "Content", "ConverterCampus",
+            "CategoryLabel", "CategoryNode", "City", "Company", "ComputedTitleFilm", "Content", "ConverterCampus",
             "ConverterCampusTerm", "ConverterIdChange", "ConverterOrg", "ConverterSite", "DisplayAccount",
             "DisplayPerson", "DivergedCampusRef", "DivergedChildRef", "DivergedLabelSide", "DivergedOrgSide",
-            "DivergedRefChild", "DivergedRefOrg", "Email", "FanDetail", "FanMark", "FanOwner", "FanTarget",
+            "DivergedRefChild", "DivergedRefOrg", "Email", "FanDetail", "FanLabelled", "FanLabelledAlpha",
+            "FanLabelledBeta", "FanMark", "FanOwner", "FanTarget",
             "FilmBookmark", "FilmCategoryNode", "FilmContent", "FilmEndorsement", "FilmEndorsementNode",
-            "FilmInventory", "HostLabelsRow", "Individual", "InvCondMember", "InventoryItem",
+            "FilmInventory", "HostLabelsComputedRow", "HostLabelsRow", "HostLanguageNames", "Individual",
+            "InvCondMember", "Inventory", "InventoryItem",
             "InventoryUnit", "KeyedCategoryFilmCount", "KeyedNode", "LanguageAlias", "LanguageNode", "LevelInterval", "Mailbox", "NamedCity",
             "PagedA", "PagedB", "Party", "PaymentLegacyProbe", "Person", "PresenceDetail",
             "PresenceDetailNode", "PresenceHost", "PresenceHostRefs", "PresenceItem", "Project",
@@ -353,21 +355,17 @@ class EmissionCensusTest {
         // Each line goes as its fact lands; an occurrence moving between lines is a change to look at,
         // not to re-pin.
         assertThat(refused)
-            .containsEntry("EXPRESSION", List.of("ComputedTitleFilm.title", "Customer.location.occupantAddressId",
-                "FanLabelled.label", "FanLabelledAlpha.label", "FanLabelledBeta.label", "Film.isEnglish",
-                "Film.projected.inner.isEnglish", "Film.projected.isEnglish", "Film.titleByName",
-                "HostLabelsComputedRow.nb", "HostLabelsComputedRow.nn", "HostLanguageNames.englishName",
-                "HostLanguageNames.italianName", "Inventory.filmCardData", "Inventory.filmCardDataMaybeMissing",
-                "Inventory.filmRef", "PivotNestingHost.labelsComputed.nb", "PivotNestingHost.labelsComputed.nn",
-                "PivotNestingHost.labelsMixed.nb", "Store.location.occupantAddressId"))
+            .containsEntry("EXPRESSION_ABSENCE", List.of("Customer.location.occupantAddressId",
+                "Film.projected.inner.isEnglish", "Film.projected.isEnglish", "PivotNestingHost.labelsComputed.nb",
+                "PivotNestingHost.labelsComputed.nn", "PivotNestingHost.labelsMixed.nb",
+                "Store.location.occupantAddressId"))
             .containsEntry("INLINE_CHILD", List.of("Customer.addressByCondition",
-                "Film.Length", "Film.castActorsViaChain", "Film.filmDetails.language",
+                "Film.castActorsViaChain", "Film.filmDetails.language",
                 "Film.inlineBundle.language", "Film.inlineBundle.languageFiltered", "Film.original.language",
                 "Film.sameRow", "Film.sameRowNested.row", "Film.spoken.language", "FilmActor.actor",
                 "FilmSameRow.film", "FilmSameRow.language", "HostLabelsWithFilms.languageFilms",
                 "Language.filmsInlineByOriginalLanguage",
-                "Language.filmsInlineByOriginalLanguageDesc", "PivotNestingHost.labelsComputedRow",
-                "PivotNestingHost.labelsWithFilms", "PivotNestingHost.languageNames",
+                "Language.filmsInlineByOriginalLanguageDesc", "PivotNestingHost.labelsWithFilms",
                 "PivotNestingHost.origin.language", "SplitFilterParent.targetInline", "Store.customers"))
             .containsEntry("NARROWED_LIST", List.of("Actor.filmCards", "Actor.films", "Actor.filmsNested", "Actor.recentFilms",
                 "Actor.recentFilmsInferred",
@@ -381,7 +379,7 @@ class EmissionCensusTest {
                 "Film.titleTranslations", "Film.titleTranslationsSplit", "FilmActor.noteTranslations"))
             .containsEntry("SCALAR_PATH", List.of("Customer.addressNodeId", "Customer.districtByCondition",
                 "Film.soleActorFirstName"))
-            .containsOnlyKeys("EXPRESSION", "INLINE_CHILD", "NARROWED_LIST", "PIVOT", "SCALAR_PATH");
+            .containsOnlyKeys("EXPRESSION_ABSENCE", "INLINE_CHILD", "NARROWED_LIST", "PIVOT", "SCALAR_PATH");
     }
 
     /**
