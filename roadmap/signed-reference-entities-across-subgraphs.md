@@ -118,7 +118,10 @@ vouched-for value resolves the first value's representations and fails each othe
 the voucher field is nullable on both sides, a null voucher in a representation being no voucher (8h).
 What remains is what 8e.3 lists before Done: the issue-side audit line and the tenant-part ruling. The
 composition check and the docs move went to R1207 (2026-12-07), which retires the form they would have
-checked and documented and checks its own with one real-router harness. See *Slices*.
+checked and documented, and delivered both in its own form: CI composes the issuing and accepting
+fixtures with `rover supergraph compose`
+(`graphitron-sakila-example/src/test/composition/supergraph.yaml`), and the docs are the voucher
+how-to and a section of `federation-keys.adoc`. See *Slices*.
 
 The *Implementation* text below the *Rulings* was written for the field markers and describes some
 mechanisms in that form (the membership's `issuing_field`, the claim read off a field-level
@@ -127,22 +130,22 @@ became.
 
 ## First-client docs draft (for `federation-keys.adoc` and the security guide)
 
-"To let another subgraph read data your user's token does not cover, write the row type the way the
-other subgraph's key looks, each key field reading its value from your own column, add the field whose
-rows these are (the owner, say), and mark the type `@issue(..., vouchesFor: "owner")`. Graphitron gives
-the type a voucher field, and the voucher absorbs every field you wrote: they are sealed inside it and
-your subgraph publishes the voucher alone, so a router can reach the other subgraph's data only through
-it. `vouchesFor` names what you vouch
-for, whose rows these are; the other fields are the row's key, which only tells the other subgraph which
-row to read. Name and type them exactly as the other subgraph's key fields and vouched-for fields: your
-subgraph cannot check that, and a mismatch shows up as every voucher being rejected. Graphitron signs a
-voucher for each row your own rules let the user see. In the subgraph that owns the data, add the
-vouched-for field (it may be `@inaccessible`) and mark the type `@accept(..., vouchesFor: "owner")`.
-Graphitron checks the voucher and asks your connection source for a connection for a key carrying the
-vouched-for value: `key.owner()` is present, and your source returns a connection whose session sets it
-where your policies read it. Your policies decide what that value unlocks. That entity and everything below it read through that connection,
-nothing outside those entities uses it, and it is released when the request ends." If this does not
-read simply once the spellings are chosen, the design is wrong.
+Delivered by R1207, in the form it shipped: `docs/manual/how-to/voucher-handover.adoc`, the section
+"Rows another subgraph vouches for" of `federation-keys.adoc`, and `docs/security.adoc` § Vouchers
+across subgraphs. The draft, in that form:
+
+"To let another subgraph read data your user's token does not cover, give your row type the other
+subgraph's key, resolvable, add the field whose rows these are (the owner, say, `@shareable` since
+both subgraphs publish it), and mark the type `@issue(..., vouchesFor: "owner")`. The type stays an
+ordinary entity: its fields publish as usual, and Graphitron adds a voucher field, signed for each row
+your own rules let the user see. In the subgraph that owns the data, mark the type
+`@accept(..., vouchesFor: "owner")` and put `@requiresVoucher` on what needs the voucher's access: on
+the type, when the row itself may be seen only with it, or on a field of it, when only that field may.
+Graphitron puts `@requires` on the guarded fields, so the router fetches the voucher from your subgraph
+beside the key and hands both over. Graphitron checks the voucher and asks your connection source for a
+connection for a key carrying the vouched-for value: `key.owner()` is present, and your source returns
+a connection whose session sets it where your policies read it. Your policies decide what that value
+unlocks. Without a voucher a guarded type answers a `null` entity and a guarded field answers `null`."
 
 ## How it works
 
@@ -919,9 +922,11 @@ request's own `DSLContext`.
   result count every admitted row on the one lease; two owners' results count on one lease, a
   count-only selection included; a root connection outside the subtree counts on the request's own
   connection in the same request.
-* Moved to R1207 (2026-12-07): the composition check against the fixture's two served SDLs and the
-  first-client docs draft moved into `federation-keys.adoc` and the security guide. R1207 retires the
-  form both would cover, and checks and documents its own with one real-router harness.
+* Moved to R1207 (2026-12-07), and delivered there: the composition check against the fixture's two
+  served SDLs and the first-client docs draft moved into `federation-keys.adoc` and the security guide.
+  R1207 retires the form both would cover; it checks its own by composition in CI (`rover supergraph
+  compose` over the issuing and accepting fixtures, `graphitron-sakila-example/src/test/composition/supergraph.yaml`)
+  rather than a router harness, and documents it in `voucher-handover.adoc` and `federation-keys.adoc`.
 * Before Done, the rest of what the rulings ask that slice 8d left open (folded back from R1194 and R1195,
   2026-11-17):
   * the issue-side audit line: an issuing subgraph logs one line per operation and scope it signs, with

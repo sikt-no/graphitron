@@ -19,18 +19,17 @@ these owners") can put `@issue` on an ordinary entity, a type keyed by its id an
 fields, instead of on a dedicated type that absorbs and withholds every field it carries. The accepting
 subgraph (B, the one whose database turns the voucher into access) marks what needs the voucher's
 access with `@requiresVoucher`: the accepting type itself, when its row may be seen only with the
-voucher, or a field at or below it, when only that field may. A client then reads
-`sak { tittel detaljer { hendelser { ... } } }` with no hop through an issuing type. There is one form:
+voucher, or one of its fields, when only that field may. A client then reads
+`sak { tittel hendelser { ... } }` with no hop through an issuing type. There is one form:
 the first form's absorbing, withholding and voucher keys go in the same breaking release, with a
 migration section in the voucher how-to.
 
 Two facts are kept apart. The *guard* is where the author wrote `@requiresVoucher`, and says what is
 read with the voucher's access. The *transport* is which fields of the entity graphitron mints
 federation's `@requires(fields: "internalGraphitronVoucher")` on, so the router fetches the voucher from
-A and hands it to B in the representation, whichever key it jumped by. `@requires` works only on an
-entity's own fields, so the transport is derived from the guard and is not the guard: a marker on
-`SakDetaljer.hendelser` puts `@requires` on `Sak.detaljer`, the entity field the marked field is reached
-through.
+A and hands it to B in the representation, whichever key it jumped by. The transport is derived from
+the guard and is not the guard: a field marker mints `@requires` on the marked field, a type marker on
+every field outside the type's resolvable keys.
 
 What an author writes today (the first form, with R1199's set key as shipped, `vouchesFor` naming B's
 key field):
@@ -65,26 +64,23 @@ type Sak @table(name: "sak") @key(fields: "id")
 }
 ```
 
-B with a *field marker*, here on a field of a nested type the entity reaches:
+B with a *field marker*, on a field of the accepting type itself (the sakila fixture's
+`VgsRapport.entries` in `accepting.graphqls`, issued by `issuing.graphqls`):
 
 ```graphql
 type Sak @table(name: "sak") @key(fields: "id")
     @accept(scope: "sakshendelser", vouchesFor: "id") {
   id: ID!
   status: String!                     # read under the caller's own row-level security
-  detaljer: SakDetaljer!              # read under the caller's own access; carries the voucher down
-  # minted: internalGraphitronVoucher: String @external @inaccessible,
-  #         and @requires(fields: "internalGraphitronVoucher") on detaljer, the entity field
-  #         the marked field is reached through
-}
-
-type SakDetaljer {                    # no table of its own: read off the sak's row
-  opprettet: String!
   hendelser: [Sakshendelse!]          # nullable: a guarded field answers null without a voucher
     @reference(path: [{key: "sakshendelse_sak_fkey"}])
     @requiresVoucher                  # the guard: read in a split, on the vouched connection
+  # minted: internalGraphitronVoucher: String @external,
+  #         and @requires(fields: "internalGraphitronVoucher") on hendelser
 }
 ```
+
+A marker on a field of a type the entity reaches is scoped out; filed as R1241.
 
 B with a *type marker*, when the row itself may be seen only with the voucher:
 
@@ -94,9 +90,9 @@ type Sak @table(name: "sak") @key(fields: "id")
   id: ID!
   status: String!
   hendelser: [Sakshendelse!]! @reference(path: [{key: "sakshendelse_sak_fkey"}])
-  # minted: internalGraphitronVoucher: String @external @inaccessible,
+  # minted: internalGraphitronVoucher: String @external,
   #         and @requires(fields: "internalGraphitronVoucher") on status and hendelser,
-  #         every field outside the type's keys
+  #         every field outside the type's resolvable keys
 }
 ```
 
@@ -109,12 +105,11 @@ and the representation's own key finds the row.
   source leases for the vouched-for values), and everything below the row inherits it: what R1119's
   slices 8e.1 to 8e.3 built below an accepting type. A representation with a `null` voucher, or none,
   answers a `null` entity. No field of the type reads under the caller's own access.
-* Under a field marker the entity's row is read like any entity's, on the caller's own connection, and
-  so is every field between the entity and the marked field. The dispatch carries the representation's
-  voucher onto the slot it answers, the fields between hand it down, and the marked field is read in a
-  query of its own (a *split*, what `@splitQuery` asks for) that verifies the voucher and reads, with
-  everything below it, on the vouched connection. A marked field whose parent carries a `null` voucher
-  answers `null`.
+* Under a field marker the entity's row is read like any entity's, on the caller's own connection. The
+  dispatch carries the representation's voucher onto the slot it answers, and the marked field is read
+  in a query of its own (a *split*, what `@splitQuery` asks for) that verifies the voucher and reads,
+  with everything below it, on the vouched connection. A marked field whose parent carries a `null`
+  voucher answers `null`.
 
 R1199 (Done) is the base: its set key lets the vouchers of many representations or parents carry many
 vouched-for values and still resolve on one connection, which is what makes a list of saker resolve.
@@ -199,12 +194,11 @@ Verified in Apollo Router's source (`apollo-federation`, branch `dev`, read 2026
 * For a field carrying `@requires`, the planner builds the `_entities` input from the required fields plus
   a key of the type that selects no `@external` field (`inputs_for_require` and `locally_satisfiable_key`,
   the first such key in declaration order, `resolvable:` not consulted). So B's representation for
-  `detaljer` (field marker below it) or for `status` (type marker) is
+  `hendelser` (field marker) or for `status` (type marker) is
   `{__typename, id, internalGraphitronVoucher}`, whichever key the router jumped by.
-* `@requires` is honoured on an entity's own fields only, which is why the transport is derived: a
-  marker on a field of a nested type puts `@requires` on the entity field it is reached through, and
-  the voucher arrives with the entity's representation and is handed down inside B. A minted `@requires`
-  on a field the router never reaches through `_entities` costs at most a fetch from A.
+* `@requires` is honoured on an entity's own fields only, which is why a field marker sits on one. A
+  minted `@requires` on a field the router never reaches through `_entities` costs at most a fetch
+  from A.
 * Under a field marker, B's `_entities` dispatch reads the entity by its key on the caller's own
   connection and carries the voucher onto the slot it answers; the marked field's split verifies it and
   reads the field and its subtree on the vouched connection (*The guarded field's split*). A jump by
@@ -228,39 +222,20 @@ Verified in Apollo Router's source (`apollo-federation`, branch `dev`, read 2026
 * *The guard* (authored). A stored `graphitron_voucher_guard`, one row per type or field the author
   marked `@requiresVoucher`, keyed `(graph_name, coordinate)` with a foreign key to
   `graphitron_element`, whose `element_kind` says which of the two a row is; the guard repeats no kind
-  column. Grain: "the author marked this type or field as read only with a voucher's access". It is
-  definition-keyed and names no accepting type: which voucher governs a marked field is a fact of how
-  the field is reached, a use, and comes from the reach below and, from `occurrences` (28) on, from the
-  occurrence's entity ancestor. Written by the `vouchers` stage (ordinal 11 in `meta_stage`), which runs
-  after `macro-expansion` (2), the writer of `graphitron_element` and `graphitron_field`, and before
-  `directive-applications` (12). Its readers are all downstream: `directive-applications` for the
-  transport (*Minting*), `producer-claims` (22), `fetchers` (32) and `occurrence-depth-defects` (45)
-  for the split, and `occurrence-routes` (44) for the marked field's connection (*The guarded field's
-  split*); the entity dispatch's emitter, which runs after every stage, reads its type rows (*Type
-  marker*).
+  column. Grain: "the author marked this type or field as read only with a voucher's access". A marked
+  field sits on the accepting type itself, so the type it sits on names its voucher. Written by the
+  `vouchers` stage (ordinal 11 in `meta_stage`), which runs after `macro-expansion` (2), the writer of
+  `graphitron_element` and `graphitron_field`, and before `directive-applications` (12). Its readers are
+  all downstream: `directive-applications` for the transport (*Minting*), `producer-claims` (22),
+  `fetchers` (32) and `occurrence-depth-defects` (45) for the split, and `occurrence-routes` (44) for
+  the marked field's connection (*The guarded field's split*); the entity dispatch's emitter, which
+  runs after every stage, reads its type rows (*Type marker*).
   `StageRosterGateTest` holds the order.
-* *The reach* (derived). A stored `graphitron_voucher_reach`, one row per field of an accepting type
-  and each object, interface or union type reached through it, keyed `(graph_name, type_name,
-  field_name, reached_type_name)` with `depth` as an attribute, foreign keys to `graphitron_field` (the
-  entry field) and `graphitron_type`. Grain: "following this field of an accepting type leads to this
-  type". A stepped fixpoint written by `vouchers` (11), as `graphitron_type_schema_reach` is stepped: depth
-  0 is each accepting type's own fields' named types, and each step follows `graphitron_field.named_type`
-  and `graphitron_type_member` (both written by `macro-expansion`, 2) from the types at the depth above.
-  It does not step into an accepting type, whose own guard and voucher govern below it. It reads
-  `graphitron_field` and not `graphitron_field_target`, which `field-targets` (21) writes too late; a
-  connection type is stepped through by its own fields. It has two readers in two stages, the guard's
-  refusals in `vouchers` and the transport in `directive-applications` (12), so it is stored. It is
-  `graphitron_accept_reach`, which R1119's slice 8e.3 deleted when its refusal was its only reader,
-  back with a second reader; neither `graphitron_type_schema_reach` (32, other seeds, no entry field)
-  nor `graphitron_occurrence` (28, the per-use form of the same question) exists before 12. Minting
-  the federation-only applications after `occurrences`, so the reach dissolves into the occurrences, is
-  R876's node "Federation-only applications are minted after the occurrences, so the voucher reach dissolves".
 * *The transport* (derived). Which fields of the entity carry the minted `@requires`: under a type
-  marker every field of the accepting type outside its authored keys, the voucher field excluded;
-  under field markers each field of the accepting type that is itself marked or whose reach includes a
-  marked field's type. It is not a relation of its own: its one reader is the minting, and its stored
-  form is the `@requires` rows of the voucher's minted-applications table, at application grain,
-  written by `directive-applications` (12) from the guard and the reach (*Minting*). A second reader
+  marker every field of the accepting type outside its resolvable keys, the voucher field excluded;
+  under field markers each marked field. It is not a relation of its own: its one reader is the
+  minting, and its stored form is the `@requires` rows of `graphitron_directive_application_minted`,
+  at application grain, written by `directive-applications` (12) from the guard (*Minting*). A second reader
   (an editor's hover asking why a field carries `@requires`, say) would read those rows, or split them
   out as a relation that names the guard each row comes from; none asks today. Grain of those rows:
   "graphitron mints `@requires(fields: "internalGraphitronVoucher")` on this field of an accepting type".
@@ -272,28 +247,33 @@ Verified in Apollo Router's source (`apollo-federation`, branch `dev`, read 2026
   stage's refusals, so it could move into `vouchers`; it stays beside the voucher field, both being read
   off the transcription alone. The stage's name, which named the members, is to settle at
   implementation (`voucher-fields`).
-* *Refusals*, at the marker (names to settle at implementation), all in `vouchers` but the split one:
-  * a type marker on a type without `@accept`;
-  * a type marker on an accepting type with a field marker on it or on a type its reach includes: the
-    field markers add nothing;
-  * a field marker on a field no accepting type reaches (neither a field of an accepting type nor a
-    field of a type in the reach);
-  * a field marker on a type the reach includes from two accepting types, in this first version: the
-    marked field's producer verifies one scope and builds one shape. The guard holds no accepting type,
-    so lifting this later deletes the refusal and re-keys nothing (ruled 2026-12-07);
-  * a field marker on a key field of the accepting type (its value is already in the representation);
-  * a field marker on a non-null field, off `graphitron_field.non_null`: the field answers `null`
-    without a voucher, and a non-null field would carry that `null` up to the entity, and in the router
-    to whatever holds it. A type marker has no such refusal: `_entities` answers a nullable list
-    element;
-  * a field marker on a field a split cannot take, a field with no table-bound target and no `@service`
-    of its own (a scalar read off the entity's own row, say), raised in `fetchers` beside the split
-    decision: its value would have to come from the row the caller's own connection read. Under a type
-    marker such a field is covered, being read with the row on the vouched connection;
-  * an `@accept` on a type with no resolvable authored key, which is what `VOUCHER_ACCEPT_WITHOUT_KEY`
-    becomes: the router needs a key of B's own to jump by;
-  * an `@accept` with no guard, type or field, which would publish an `@external` field nothing requires
-    (Federation's `EXTERNAL_UNUSED`; confirmed by the composition check).
+* *Refusals*, at the marker, in `vouchers` unless another stage is named:
+  * `VOUCHER_GUARD_WITHOUT_ACCEPT`: a type marker on a type without `@accept`, or a field marker on a
+    field of one;
+  * `VOUCHER_GUARD_BOTH_MODES`: a type marker on an accepting type with a field marker on one of its
+    fields, which adds nothing;
+  * `VOUCHER_GUARD_ONLY_KEY_FIELDS`, in `directive-applications`: a type marker on a type whose every field is a key field, which
+    guards nothing and would mint an unused `@external`;
+  * `VOUCHER_GUARD_ON_KEY_FIELD`: a field marker on a field of a resolvable key (its value is already
+    in the representation);
+  * `VOUCHER_GUARD_REQUIRES_WRITTEN`, in `directive-applications`: an authored `@requires` on a guarded field, which already gets a
+    minted one;
+  * `VOUCHER_GUARD_NON_NULL`: a field marker on a non-null field, off `graphitron_field.non_null`: the
+    field answers `null` without a voucher, and a non-null field would carry that `null` up to the
+    entity, and in the router to whatever holds it. A type marker has no such refusal: `_entities`
+    answers a nullable list element;
+  * `VOUCHER_GUARD_NOT_SPLITTABLE`, in `fetchers` beside the split decision: a field marker on a scalar
+    read off the entity's own row, whose value would have to come from the row the caller's own
+    connection read. Under a type marker such a field is covered, being read with the row on the
+    vouched connection;
+  * `VOUCHER_GUARD_TARGET_UNSUPPORTED`, in `fetchers`, basis `UNSUPPORTED`: a field marker on a field
+    returning a union or an interface, or one a `@service` answers, which this first version cannot read
+    with the voucher; filed for support as R1242;
+  * `VOUCHER_ACCEPT_WITHOUT_KEY`, in `entity-key-alternatives`: an `@accept` on a type with no resolvable authored key, since the
+    router needs a key of B's own to jump by;
+  * `VOUCHER_ACCEPT_UNGUARDED`: an `@accept` with no guard, type or field, which would publish an
+    `@external` field nothing requires (Federation's `EXTERNAL_UNUSED`; confirmed by the composition
+    check).
 * *A side.* `graphitron_voucher_vouched_for` keeps only the field reference: a foreign key to
   `graphitron_field` (written at ordinal 2, upstream of `vouchers`) instead of to a member, and no
   column. A vouched-for field now publishes like any field, so it has an occurrence and a binding, and
@@ -309,25 +289,21 @@ Verified in Apollo Router's source (`apollo-federation`, branch `dev`, read 2026
   other voucher fact; the principles architect suggested a stage after `occurrence-bindings` that owns
   voucher facts as the more natural home for both arms, and Alf kept the existing owner (2026-12-07):
   one test in one place.
-* *Component order.* The store states the `VouchedFor` component order once: `graphitron_accept_shape`
-  gains a position, and every reader building or reading a vouched-for row reads it (*Absorbed R1208*).
+* *Component order.* `graphitron_accept_shape` gains a position, and every reader building or reading
+  a vouched-for row follows the first accepting type's order (*Absorbed R1208*).
 
 ## Minting
 
-No new arms in `graphitron_directive_application_minted`: the fact model's grain rule bans deep unions.
-A stage-written table of the voucher's minted applications holds one row per application:
-`@inaccessible` on the voucher field in both roles, `@external` on B's voucher field where the
-accepting type has any transport row, and `@requires(fields: "internalGraphitronVoucher")` on each
-field the transport names (*Store shape*), read off `graphitron_voucher_guard` and
-`graphitron_voucher_reach`. One arm of `graphitron_directive_application_minted` reads that table and
-replaces today's `@inaccessible` arm. The federation `@link` imports widen to `@requires` and
-`@external`.
+The voucher's minted applications are arms of `graphitron_directive_application_minted`, derived from
+`graphitron_voucher_field` and `graphitron_voucher_guard` and written by `directive-applications`:
+`@inaccessible` on A's voucher field, `@external` on B's, and
+`@requires(fields: "internalGraphitronVoucher")` on each field the transport names (*Store shape*).
+The federation `@link` imports widen to `@requires` and `@external`.
 
-`@requires` sits only on the accepting type's own fields, the only place federation honours it, and
-never on a field of a nested type: the marker on `SakDetaljer.hendelser` mints on `Sak.detaljer`.
-Fields below a marked field, and below an entity-guarded type, read on the vouched connection through
-the key handed down (the mechanism R1119's slices 8e.1 to 8e.3 built), so nothing below needs a guard
-of its own.
+`@requires` sits only on the accepting type's own fields, the only place federation honours it. Fields
+below a marked field, and below an entity-guarded type, read on the vouched connection through the key
+handed down (the mechanism R1119's slices 8e.1 to 8e.3 built), so nothing below needs a guard of its
+own.
 
 `graphitron_minted_key` loses its `ISSUE` and `ACCEPT` roles; its CHECK narrows to `NODE`. The
 `ACCEPT` arm of `graphitron_key_field_binding_rule.sql` goes with it, and with that arm the `VOUCHER`
@@ -345,7 +321,7 @@ after that depends on the guard.
 and hands no vouched key down. It verifies nothing and admits nothing. What it keeps is federation's
 ordinary duty toward a field `@requires` names: it carries the representation's
 `internalGraphitronVoucher` value, with the representation's `__typename`, onto the slot it answers, so
-the fields below can hand it down to a marked field (*The guarded field's split*). The value belongs to
+a marked field of the entity can read it (*The guarded field's split*). The value belongs to
 the slot and not to the row, because the loader answers two representations with one key from one row
 while their vouchers may differ; the slot's local context, which in an accepting build carries the key
 the row was read on today, is the carrier, its exact shape to settle at implementation. A
@@ -365,7 +341,7 @@ alternative as above and only then reads the voucher, for an entity-guarded type
 never selects an alternative. For each representation it verifies the voucher
 (`VoucherCodec.Verifier.verify`: format, signature over the token and the `__typename`, expiry, scope,
 the vouched-for section's fields), coerces each vouched-for value to its column's `DataType`, builds the
-`VouchedFor` row in `graphitron_accept_shape`'s position order (*Absorbed R1208*) and admits it into the
+`VouchedFor` row in the first accepting type's `vouchesFor` order (*Absorbed R1208*) and admits it into the
 operation's set (`OwnedConnections.admitVouched`), and registers a pending load in the chosen
 alternative's loader. Once every representation is admitted, `fetchEntities` closes the set and the
 pending loads read on the operation's vouched key: N representations, one connection, R1199's set key.
@@ -373,7 +349,9 @@ The rows hand the vouched key down through the local context, as 8e.1 has them d
 field of the type and everything below it reads on it by `INHERIT`; no field of the type reads under
 the caller's own access. A representation with no voucher, or a `null` one, answers a `null` entity and
 acquires nothing; a voucher that fails a check rejects the request through `rejectVoucher`, logged to
-`VOUCHER_AUDIT` as today; a value past the cap fails that representation's slot alone.
+`VOUCHER_AUDIT` as today; a value past the cap fails that representation's slot alone. The cap bounds
+what one vouched-for set admits, that is one `ConnectionKey` (Alf, *Rulings on round 3*): two aliased
+`_entities` fields lease a key each, and each takes the full cap.
 
 *Where the connection is chosen.* The dispatch already chooses, per representation, the connection
 a representation is read on. In a multi-tenant build `EntityTenantRouting` names, per key
@@ -422,9 +400,7 @@ section in `VoucherRuntime` goes: a token carries its vouched-for section only.
 
 Under a field marker, the marked field is read in a query of its own: its producer is a split child
 producer, whose *load* restarts from its parents' keys (`code-generation-triggers.adoc` § Producer), and
-that producer, not the dispatch, holds the vouched connection. This holds wherever the marked field
-sits: on the accepting type, or on a type the accepting type reaches, as `SakDetaljer.hendelser` in the
-Goal.
+that producer, not the dispatch, holds the vouched connection.
 
 *Where the split is decided.* No relation states "this field is split" today; the
 `fetchers` stage (32) decides it in `graphitron_producer_candidate_rule.sql`, whose arm for a field
@@ -466,38 +442,31 @@ and excludes the field-guarded ones; its comment, that a vouched key is only eve
 `_entities`, changes to name the two places that mint one: the dispatch for an entity-guarded type and
 the marked field's producer.
 
-*How the voucher reaches a nested marker.* The voucher arrives in the entity's representation, because
-the transport put `@requires` on the entity field the marked field is reached through (`Sak.detaljer`),
-and the dispatch puts it, with the representation's `__typename`, on the slot it answers. From there it
-travels in the local context, the carrier that hands the connection key down today: a fetcher that sets
-no local context of its own passes its parent's on to its children, which is how `Sak.detaljer`, read
-off the sak's row, hands it to `SakDetaljer.hendelser`; a fetcher that does set one (a split, a
-`@service`, a list's elements) copies its parent's voucher into what it hands each of its rows, per
-parent, as it copies the key with no parts today. The fields between read on the caller's own
-connection, since the voucher is only carried and nothing verifies it there. A voucher's slot does not
-reach past another accepting type: a field of B that returns an accepting type (the type itself through
-a cycle, say) starts that type's rows with no voucher, so its marked fields answer `null` (ruled
-2026-12-07), and the transport does not step through it (*Store shape*).
+*How the voucher reaches the marked field.* Directly from the `_entities` slot, the marked field being
+one of the entity's own; a marked field reached any other way (from a root of B, say) finds no voucher
+and answers `null`. A marker on a type the entity reaches, which would need the voucher handed through
+intermediate fetchers, is scoped out; filed as R1241.
 
 *At run time*, for one batch of parents:
 
 1. The fetcher, once per parent, reads the voucher off the parent's local context. No voucher, or a
    `null` one, answers `null` and loads nothing. Otherwise it verifies the voucher as the dispatch does
    today (`VoucherCodec.Verifier.verify`: format, signature over the token and the entity's
-   `__typename`, carried with it, expiry, the scope of the accepting type the guard names,
+   `__typename`, carried with it, expiry, the scope of the accepting type the field sits on,
    the vouched-for section's fields); a voucher that fails any check rejects the request through
    `rejectVoucher` as today, the carrier remembering the first rejection and acquiring nothing after it.
    It coerces each vouched-for value to its column's `DataType`, builds the `VouchedFor` row in
-   `graphitron_accept_shape`'s position order (*Absorbed R1208*), and admits it into the operation's set
-   (`OwnedConnections.admitVouched`); a value past the cap fails this parent's field alone, with the
-   client exception naming the limit. Then it loads under the parent's key.
+   the first accepting type's `vouchesFor` order (*Absorbed R1208*), and admits it into the operation's set
+   (`OwnedConnections.admitVouched`); a value past the cap of that set, the cap bounding one
+   `ConnectionKey`, fails this parent's field alone, with the client exception naming the limit. Then it loads under the parent's key.
 2. The batch closes the set, acquires once on the operation's vouched key
    (`OwnedConnections.dslForIfPermitted`), and reads every admitted parent's rows of the field on it, as
    any split's load does. N parents present N vouched-for values and read on one connection, R1199's
    set key. A second guarded field over the same parents admits values already in the set and reads on
    the same key.
-3. The field's rows hand the vouched key down through the local context, as 8e.1 has entity rows do
-   today, so every producer below reads on it by `INHERIT`: a split query, a `@service`, a routine, a
+3. Once the load completes, the field's rows hand down the key of the set the parent's value joined
+   (`OwnedConnections.vouchedSet()`, taken right after admission) through the local context, as 8e.1
+   has entity rows do, so every producer below reads on it by `INHERIT`: a split query, a `@service`, a routine, a
    polymorphic field (8e.2), and a connection's page, count and facets (8e.3).
 
 Verification and admission sit in the fetcher rather than in the batch because the set must be whole
@@ -538,8 +507,11 @@ walk is touched:
   carries the voucher beside the key. This seam is shared with the store's emitters (`FrameEmitter`),
   not the walk's alone.
 
+Generation fails if a routed field classifies to any leaf but `ChildField.BatchedTableField`, the one
+the voucher step is emitted for (`GraphitronSchemaBuilder.requireVouchedRoutesBatched`).
+
 Each is read-only consumption of stored facts: the walk reads which coordinates are guarded and how
-they route, and decides neither. Everything else, the guard, the reach, the transport, the split
+they route, and decides neither. Everything else, the guard, the transport, the split
 decision, the connection rows and the entity dispatch, is on store-side emitters. When R1228's node
 lands it takes the voucher route over with the rest of the batched child, and the walk's reads go with
 the walk. R1228's nodes touch `EntityFetcherDispatchClassGenerator` too: whoever takes this up claims
@@ -568,13 +540,13 @@ also by field name. They agree only because both sort by name; two components of
 would compile, and only an execution test whose policy tests the pair would notice. The principles
 architect raised it at R1199's review handover.
 
-Here the order is stated once in the store, as a position on `graphitron_accept_shape`, and every
-place that builds or names a `VouchedFor` row reads it: the dispatch's entity-guard step under a type
-marker (*Type marker*), the marked field's fetcher under a field marker (*The guarded field's split*,
-step 1), and `ConnectionKeyShape.vouchedFor()`. Both builders read the accepting type's scope, voucher
-field and vouched-for fields with their columns in position order from `AcceptVouchedForQuery`, which
-gains the position, so neither builds by name order. `emitVoucherArm`'s name-order construction is
-replaced, not patched: the entity-guard step that keeps the rest of it reads the position.
+Here `graphitron_accept_shape` gains a position, and every place that builds or names a `VouchedFor`
+row follows one order, the first accepting type's `vouchesFor` position, matching its own fields by
+name: the dispatch's entity-guard step under a type marker (*Type marker*), the marked field's fetcher
+under a field marker (*The guarded field's split*, step 1), and `ConnectionKeyShape.vouchedFor()`.
+Neither builder builds by name order, and `emitVoucherArm`'s name-order construction is replaced, not
+patched. Each reader still derives "the first accepting type" itself; storing the order once, at graph
+grain, is filed as R1243.
 
 ## Migration
 
@@ -591,12 +563,11 @@ guidance on type and field markers when it moves.
 
 ## R1119's remaining work
 
-R1119 is In Progress; before its Done it lists the composition check against the fixture's two served
-SDLs and the first-client docs move into `federation-keys.adoc` and the security guide. Both would
-describe the form this item retires. This item takes them over: one composition check serves as R1119's
-and this item's, and the docs move lands in this item's prose. R1119
-keeps the issue-side audit line and the tenant-part ruling, and its body is updated to say so when this
-item is taken up.
+R1119's composition check and first-client docs move would have described the form this item retires,
+so this item took them over and delivered both: one composition check (*Composition check*) serves as
+R1119's and this item's, and the docs move is the voucher how-to (`voucher-handover.adoc`), a section of
+`federation-keys.adoc`, and `docs/security.adoc` § Vouchers across subgraphs. R1119 keeps the
+issue-side audit line and the tenant-part ruling.
 
 ## Composition check
 
@@ -635,20 +606,18 @@ compiled engine with `_entities` driven directly, and a token of another format 
   here too.
 * Each new refusal gets a `facts/defects/` document.
 * A fact document claims the guard and the transport for both modes: a type marker's guard row and the
-  minted `@requires` on every non-key field; a field marker on the entity and one on a nested type
-  (`SakDetaljer.hendelser`), each guard row naming its accepting type, the reach rows from `Sak.detaljer`,
-  and `@requires` on `Sak.detaljer` and on no field of `SakDetaljer`; `@external` on the voucher field.
+  minted `@requires` on every field outside the resolvable keys; a field marker's guard row and
+  `@requires` on the marked field alone; `@external` on the voucher field.
 * A fact document claims the store side of the split: the marked field's producer candidate, its
   `ROUTED` connection with a `VOUCHED_FOR` part and `when_empty` `NULL`, `INHERIT` on the producers below
-  it, and an unmarked sibling with no vouched part; the same for the nested marker, whose intermediate
-  field has no vouched part; and `SPLIT_QUERY_REDUNDANT` on an authored `@splitQuery` beside the guard.
+  it, and an unmarked sibling with no vouched part; and `SPLIT_QUERY_REDUNDANT` on an authored
+  `@splitQuery` beside the guard.
   Under a type marker, every producer of the type and below is `INHERIT`.
 * The marked field's fetcher gets unit-tier tests calling the compiled fetcher directly, as
   `testing.adoc` § Unit tier asks for generated code: a parent with a valid voucher loads under the
   vouched key; a parent with a `null` voucher, and one with none, answers `null` and loads nothing; a
   voucher that fails a check rejects the request and acquires nothing; a value past the cap fails that
-  parent's field alone. The nested case: the voucher handed down through an intermediate field reaches
-  the marked field's fetcher, and a split intermediate hands each parent's voucher to that parent's rows.
+  parent's field alone.
 * The dispatch's unit tests. Under field markers: a representation with `id` and a `null` voucher reads
   the entity on the caller's own connection and its slot carries no voucher; with a voucher, the slot
   carries it unverified. Under a type marker: `id` and a valid voucher reads the row on the vouched
@@ -656,12 +625,15 @@ compiled engine with `_entities` driven directly, and a token of another format 
   entity and acquires nothing; N representations read on one connection; a voucher failing a check
   rejects the request.
 * Execution tests in `VoucherIssueExecutionTest` and `VoucherAcceptExecutionTest` for the new form: A
-  issuing from a root-returned keyed entity; B reading a marked list field for one and for N saker with
-  N vouchers on one vouched connection, a count below it included; the same through a nested type; a
+  issuing from a root-returned keyed entity, and A's `_entities` answering the voucher beside the key;
+  B reading a marked list field (`VgsRapport.entries`) with vouchers A issued, for one and for N
+  entities on one vouched connection, a split child and a page with its count below it included; a
   `null` voucher answering `null` at the marked field while the entity and its unmarked fields resolve
   under the caller's own access; under a type marker, a row the caller's own access does not admit
   read with a voucher, and a `null` entity without one; a voucher failing verification rejecting the
-  request; an unmarked field in the same request reading under the caller's own access.
+  request; an unmarked field in the same request reading under the caller's own access; with a cap of
+  one, two aliased `_entities` fields, and a type-marked and a field-marked entity in one fetch, each
+  taking a set of its own.
 * The token's format version: `VoucherCodecTest` hands the compiled verifier a token whose version
   byte is 2, a token an issuing side of the previous format signs, and asserts `UNKNOWN_VERSION`, which
   is what a split deploy meets (*Migration*).
@@ -704,11 +676,12 @@ compiled engine with `_entities` driven directly, and a token of another format 
   is already in the representation. A composite key would make it ambiguous whether one key field's
   marker guards the row, and two keys would let the row be guarded under one and not the other. The
   type marker states the row's guard once, where the row is.
-* *`@requires` on exactly the marked field*, the marker and the transport one fact. `@requires` is
-  honoured on an entity's own fields only, so a marker on a nested type's field would carry nothing,
-  and the guard would have to be confined to the entity's fields. The marker says what is read with
-  the voucher's access; `@requires` is how the voucher is fetched from A, and is derived from it.
-* *Type marker and field markers together* on one accepting type and below it. The field markers would
+* *The marker and the transport as one fact*, the author writing `@requires` where the marker goes.
+  They coincide for a field marker today, but a type marker mints on every field outside the keys, and
+  a marker on a type the entity reaches (R1241) would mint on the entity field it is reached through.
+  The marker says what is read with the voucher's access; `@requires` is how the voucher is fetched
+  from A, and is derived from it.
+* *Type marker and field markers together* on one accepting type. The field markers would
   add nothing, everything below the row already reading on the vouched connection; the combination is
   refused so the schema states one mode per type.
 * *Two forms with a transition release.* B is built without A's schema, so every reader would fork on a
@@ -741,14 +714,13 @@ compiled engine with `_entities` driven directly, and a token of another format 
 
 Where the implementation departs from the plan above, as landed:
 
-* *A field marker sits on a field of the accepting type itself* (Alf, 2026-12-07). Nested markers, the
-  Goal's `Sak.detaljer -> SakDetaljer.hendelser`, are not needed yet and can be added later, so the
+* *A field marker sits on a field of the accepting type itself* (Alf, 2026-12-07). Nested markers, a
+  marker on a field of a type the entity reaches, are not needed yet and are filed as R1241, so the
   voucher's reach (`graphitron_voucher_reach`, a stepped closure that would have been the eighth of its
   kind) is not built, and with it go `VOUCHER_GUARD_UNREACHED` and `VOUCHER_GUARD_REACHED_TWICE`: a field
   marker on a field of a type with no `@accept` is `VOUCHER_GUARD_WITHOUT_ACCEPT`. The voucher travels
-  from the `_entities` slot to a field of the entity only, never through intermediate fetchers. Where
-  this item's sections below speak of a marker on a reached type or of the reach, read them as scoped
-  out.
+  from the `_entities` slot to a field of the entity only, never through intermediate fetchers. The plan
+  above is collapsed to this.
 * *No voucher-specific minted relation* (Alf, 2026-12-07). The voucher's `@inaccessible`, `@external` and
   `@requires` carry nothing beyond the application row, so they are two arms of
   `graphitron_directive_application_minted`, derived from `graphitron_voucher_field` and
@@ -773,11 +745,13 @@ Where the implementation departs from the plan above, as landed:
   matched by name, so a second type vouching for the same fields in another order does not swap their
   values (`scenarios/voucher-accept-two-orders`; the architect's finding at step 1). The order is still
   derived by each of its readers as "the first accepting type by name"; storing it once at graph grain
-  is left open. The issuing side signs in `graphitron_voucher_vouched_for.position`; the codec writes
+  is filed as R1243. The issuing side signs in `graphitron_voucher_vouched_for.position`; the codec writes
   its sections as name-sorted maps, so the wire format depends on neither.
-* *R1119's docs move lands in `federation-keys.adoc` and the voucher how-to.* The manual has no
-  security guide, so the first-client paragraph is a section of `federation-keys.adoc`, in this item's
-  form, and points to `voucher-handover.adoc`, which already walks both subgraphs.
+* *R1119's docs move lands in `federation-keys.adoc` and the voucher how-to.* The security guide,
+  `docs/security.adoc` § Vouchers across subgraphs, sits outside the manual and now names
+  `@requiresVoucher`, the `null` answers and the cap; the first-client paragraph is a section of
+  `federation-keys.adoc`, in this item's form, and points to `voucher-handover.adoc`, which already
+  walks both subgraphs.
 * *The token's format moves to version 3*, the lookup section gone from the wire as well as from the
   codec's methods, so a version-2 token is refused as `UNKNOWN_VERSION` rather than failing on the
   bytes after its vouched-for section. Keeping an empty section at version 2 would have let an old and
@@ -800,9 +774,10 @@ Where the implementation departs from the plan above, as landed:
   a field-guarded entity share one fetch, which is the router's plan, decides nothing. One batch still
   reads on one connection.
 * *A marked field reads a table's rows.* `VOUCHER_GUARD_NOT_SPLITTABLE` refuses a field marker on a
-  scalar off the entity's row and, in this first version, on a field a `@service` of its own answers:
-  the walk emits the voucher step only for a batched table child, and a service's call does not reach
-  the voucher yet.
+  scalar off the entity's row. A field marker on a field a `@service` of its own answers, or on one
+  returning a union or an interface, draws `VOUCHER_GUARD_TARGET_UNSUPPORTED` (basis `UNSUPPORTED`): the
+  walk emits the voucher step only for a batched table child, and a service's call does not reach the
+  voucher yet. The deferral is filed as R1242.
 * *The marked field's fetcher is run under its compiled engine, `_entities` stubbed.* Its unit tests
   (`VoucherFieldDispatchTest`) answer `_entities` with a fetcher handing each parent the slot the
   dispatch hands it, the row and the representation's voucher, and let the compiled fetcher run with
@@ -813,7 +788,8 @@ Where the implementation departs from the plan above, as landed:
   field, not per path, so the store cannot say a marked field is routed when reached through
   `_entities` and not when reached from a root; it routes the field, and the runtime hands the voucher
   down only from an `_entities` slot, so the field reached any other way answers null. The batched
-  child's flip to the store carries that check over until occurrences are kept per path.
+  child's flip to the store carries that check over until occurrences are kept per path, filed as
+  R1244.
 * *The root-connection refusal retires with its code.* The branch the Tests section expected landed
   on trunk before this step: `VOUCHER_ISSUE_ON_ROOT_TYPE` had gained a root-connection case and the
   sakila `issuing` schema a `Language.filmsPage` connection. The code retires as planned, the
@@ -1106,11 +1082,29 @@ evidence, and docs that contradict what shipped.
      an authored key is stated once" still describes the resolvable and minted-`id` misbehaviour as open,
      which this item fixed.
 
+   > Response: the body is collapsed to what shipped. The Goal shows a field marker on a field of the
+   > accepting type itself, citing the sakila fixture, and the reach, the nested split prose and the
+   > nested tests are gone; the plan's sections state the refusals each stage raises as shipped. The
+   > leftover work is filed: nested markers as R1241, the vouched read of a polymorphic or `@service`
+   > field as R1242, the vouched-for order stored once as R1243 (with the `ConnectionKeyShape.read`
+   > agreement test as its evidence), occurrences per path as R1244. The resolvable-key-field relation
+   > needs no item of its own: it is R876's node "A field of an authored key is stated once, and every
+   > rule asking reads it". R1119 now says this item delivered the composition check (Rover in CI) and
+   > the docs, and its first-client draft describes the shipped form. R876's two nodes are left to the
+   > session working on R876, per Alf's ruling below: that session updates the reach node (the reach
+   > never shipped) and the key-field node (the resolvable and minted-`id` misbehaviour this item fixed),
+   > and it reviews this round.
+
 Non-blocking: a type marker on a type with only key fields mints an unused `@external`
 (`EXTERNAL_UNUSED`), and an authored `@requires` on a transported field gets a second one; neither is
 refused. The comment in `graphitron_fetcher_entry_defect_rule.sql` saying NOT_SPLITTABLE is raised only
 where the vouchers stage refuses nothing else is wrong (the key-field case draws both). The
 `@assertEmpty(graphitron_key_field_binding, kind = 'VOUCHER')` claim is vacuous under the new CHECK.
+
+> Response: both refusals are built, per Alf's rulings: `VOUCHER_GUARD_ONLY_KEY_FIELDS` at the type's
+> `@requiresVoucher` and `VOUCHER_GUARD_REQUIRES_WRITTEN` at the authored `@requires`, each claimed in
+> `voucher-guard-refusals.graphqls`. The `NOT_SPLITTABLE` comment is rewritten to say what the arm
+> refuses, and the vacuous claim is removed from `voucher-accept.graphqls`.
 
 **Rulings on round 3 (Alf, 2026-12-08).**
 
