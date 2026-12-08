@@ -365,13 +365,6 @@ class BuildContext {
     final NodeDeclaration nodeDeclaration;
 
     /**
-     * The arguments and input fields a {@code $tenant} pair names a call's tenant by, as the store
-     * states them, by schema coordinate; the tenant fold reads each as a {@code @tenant} marker.
-     * Empty where the build was handed none.
-     */
-    java.util.Set<String> authoredTenants = java.util.Set.of();
-
-    /**
      * The fields routed by their parent row's tenant, as the store states them, by schema coordinate,
      * each to the column of the parent's table whose value names the tenant. Empty where the build was
      * handed none.

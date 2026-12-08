@@ -2,6 +2,8 @@
 # root @service's argument and a $tenant pair in a @condition's argMapping are each refused as naming
 # nothing, the condition's no longer as a site not supported yet; a $tenant pair in a @service's is
 # refused the same way, as tenant-routes-nothing pins. The same call naming no tenant draws nothing.
+# An input field written @tenant is refused alike: FilmIdRatingInput.filmId, read by a root mutation's
+# @service.
 
 type Film @table(name: "film") { title: String }
 
@@ -17,8 +19,17 @@ type Query {
       method: "filmIdKeyEquals", argMapping: "$tenant: filmId"}, override: true)
 }
 
+input FilmIdRatingInput { filmId: Int! @tenant, rating: Int }
+type RateFilmsPayload { ranOn: String, films: [Film!]! }
+
+type Mutation {
+  rateByFilmId(ratings: [FilmIdRatingInput!]!): RateFilmsPayload @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService", method: "rateFilmsByFilmId"})
+}
+
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'TENANT%'", rows: """
   code,                  coordinate,             detail
   TENANT_ROUTES_NOTHING, Query.filmMarked(id:),
   TENANT_ROUTES_NOTHING, Query.filmsOnCondition,
+  TENANT_ROUTES_NOTHING, FilmIdRatingInput.filmId,
   """)

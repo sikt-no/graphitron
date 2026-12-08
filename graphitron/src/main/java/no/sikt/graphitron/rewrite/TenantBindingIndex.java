@@ -33,7 +33,6 @@ import no.sikt.graphitron.rewrite.model.QueryField;
 import no.sikt.graphitron.rewrite.model.SourceShape;
 import no.sikt.graphitron.rewrite.model.UpdateRows;
 import no.sikt.graphitron.rewrite.model.ChildField;
-import no.sikt.graphitron.model.catalog.SchemaCoordinateSyntax;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.jooq.TableRef;
 import no.sikt.graphitron.rewrite.model.TargetShape;
@@ -108,14 +107,11 @@ public record TenantBindingIndex(
             OperationMemberRelation operationMembers,
             ColumnBindingLedger columnBindings) {
         return compute(sdl, reachableTypes, fields, entitiesByType, types, scopes, operationMembers,
-            columnBindings, Set.of(), Map.of(), Map.of());
+            columnBindings, Map.of(), Map.of());
     }
 
     /**
-     * {@link #compute} where {@code authoredTenants} names the arguments and input fields a
-     * {@code $tenant} pair names a call's tenant by, as the store states them: each is read as a
-     * {@code @tenant} marker on that value is, the store being the one reader of the sigil; and where
-     * {@code rowTenants} names the fields routed by their parent row's tenant, each to the parent's
+     * {@link #compute} where {@code rowTenants} names the fields routed by their parent row's tenant, each to the parent's
      * column naming it, the store being the one decider of that routing; and where
      * {@code serviceConnections} states the connection each {@code @service} field runs on, by
      * coordinate, one outcome per occurrence: the store owns those fields whole, so the fold reads
@@ -130,7 +126,6 @@ public record TenantBindingIndex(
             TenantScopes scopes,
             OperationMemberRelation operationMembers,
             ColumnBindingLedger columnBindings,
-            Set<String> authoredTenants,
             Map<String, String> rowTenants,
             Map<String, Set<ConnectionQuery.Outcome>> serviceConnections) {
         if (sdl == null) {
@@ -139,13 +134,13 @@ public record TenantBindingIndex(
         if (!(scopes instanceof TenantScopes.Configured configured)) {
             // The axis is absent, but a tenancy marker must not be silently ignored: the author
             // asked for tenant routing in a build with no tenants to route over.
-            var markerRejections = rejectMarkersWithoutTenancy(sdl, authoredTenants);
+            var markerRejections = rejectMarkersWithoutTenancy(sdl);
             return markerRejections.isEmpty()
                 ? EMPTY
                 : new TenantBindingIndex(Map.of(), Map.of(), markerRejections);
         }
         return new Fold(sdl, reachableTypes, fields, entitiesByType, types, configured,
-            operationMembers, columnBindings, authoredTenants, rowTenants, serviceConnections).run();
+            operationMembers, columnBindings, rowTenants, serviceConnections).run();
     }
 
     /**
@@ -161,12 +156,6 @@ public record TenantBindingIndex(
                                  boolean typeSite,
                                  java.util.function.UnaryOperator<String> withoutTenancy,
                                  java.util.function.UnaryOperator<String> unreached) {}
-
-    /**
-     * One use of a {@code @tenant} application: the output field whose arguments reach it, and
-     * the schema coordinate of the marked argument or input field.
-     */
-    private record TenantMarkerUse(FieldCoordinates field, String definition) {}
 
     private static final List<TenancyMarker> TENANCY_MARKERS = List.of(
         new TenancyMarker(BuildContext.DIR_TENANT_FAN_OUT, false,
@@ -228,53 +217,17 @@ public record TenantBindingIndex(
             graphql.language.SourceLocation.EMPTY);
     }
 
-    /** Every tenancy marker application in a single-tenant build is a validate-time error. */
-    private static List<ValidationError> rejectMarkersWithoutTenancy(GraphQLSchema sdl, Set<String> authoredTenants) {
+    /**
+     * Every {@code @tenantFanOut} or {@code @defaultTenant} application in a single-tenant build is
+     * a validate-time error. A {@code @tenant} there the store refuses as
+     * {@code TENANT_ROUTES_NOTHING}, and one at a use other than a root {@code @service} in a
+     * tenanted build as {@code TENANT_SITE_UNSUPPORTED}, both before the walk runs.
+     */
+    private static List<ValidationError> rejectMarkersWithoutTenancy(GraphQLSchema sdl) {
         var rejections = new ArrayList<ValidationError>();
         forEachMarkerApplication(sdl, (marker, coordinate) -> rejections.add(markerRejection(
             List.of(marker.directive()), coordinate, marker.withoutTenancy().apply(coordinate))));
-        for (String definition : tenantMarkedDefinitions(sdl, authoredTenants).keySet()) {
-            rejections.add(markerRejection(List.of(BuildContext.DIR_TENANT), definition,
-                "'" + definition + "' declares @tenant, but this build configures no"
-                    + " <tenantColumn>: there is no tenant to route on. Remove the directive."));
-        }
         return rejections;
-    }
-
-    /**
-     * Every {@code @tenant} application, keyed by the schema coordinate of the argument or input
-     * field carrying it, in schema order: the arguments of every object and interface field, and
-     * the fields of every input object. The marker is legal on {@code ARGUMENT_DEFINITION}, which
-     * also covers a directive definition's own arguments; those are no use site of a value and are
-     * not read. A value {@code authoredTenants} names, a {@code $tenant} pair's, is marked alike.
-     */
-    private static Map<String, graphql.schema.GraphQLInputValueDefinition> tenantMarkedDefinitions(
-            GraphQLSchema sdl, Set<String> authoredTenants) {
-        var marked = new LinkedHashMap<String, graphql.schema.GraphQLInputValueDefinition>();
-        for (var type : sdl.getAllTypesAsList()) {
-            if (type.getName().startsWith("__")) continue;
-            if (type instanceof graphql.schema.GraphQLFieldsContainer container) {
-                for (GraphQLFieldDefinition field : container.getFieldDefinitions()) {
-                    for (var argument : field.getArguments()) {
-                        String coordinate = SchemaCoordinateSyntax.ofArgument(container.getName(),
-                            field.getName(), argument.getName());
-                        if (argument.hasAppliedDirective(BuildContext.DIR_TENANT)
-                                || authoredTenants.contains(coordinate)) {
-                            marked.put(coordinate, argument);
-                        }
-                    }
-                }
-            } else if (type instanceof GraphQLInputObjectType input) {
-                for (var field : input.getFieldDefinitions()) {
-                    String coordinate = SchemaCoordinateSyntax.ofField(input.getName(), field.getName());
-                    if (field.hasAppliedDirective(BuildContext.DIR_TENANT)
-                            || authoredTenants.contains(coordinate)) {
-                        marked.put(coordinate, field);
-                    }
-                }
-            }
-        }
-        return marked;
     }
 
     /**
@@ -463,8 +416,6 @@ public record TenantBindingIndex(
         /** Per tenancy marker, the coordinates that reached its ladder: the sweep's verdict set. */
         private final Map<String, Set<String>> markerVerdicts = new HashMap<>();
 
-        /** Every {@code @tenant} application, by the coordinate of the argument or input field. */
-        private final Map<String, graphql.schema.GraphQLInputValueDefinition> tenantMarked;
         /** The fields routed by their parent row's tenant, as the store states them, to the parent's column. */
         private final Map<String, String> rowTenants;
         /**
@@ -482,7 +433,6 @@ public record TenantBindingIndex(
              TenantScopes.Configured scopes,
              OperationMemberRelation operationMembers,
              ColumnBindingLedger columnBindings,
-             Set<String> authoredTenants,
              Map<String, String> rowTenants,
              Map<String, Set<ConnectionQuery.Outcome>> serviceConnections) {
             this.sdl = sdl;
@@ -511,7 +461,6 @@ public record TenantBindingIndex(
             this.columnBindings = columnBindings;
             this.sites = sitesOf(fields, operationMembers, classificationRejected);
             this.mutationRootName = sdl.getMutationType() == null ? null : sdl.getMutationType().getName();
-            this.tenantMarked = tenantMarkedDefinitions(sdl, authoredTenants);
             recordRoot(sdl.getQueryType());
             recordRoot(sdl.getMutationType());
             recordRoot(sdl.getSubscriptionType());
@@ -621,7 +570,6 @@ public record TenantBindingIndex(
                 }
             }
             sweepUnreachedMarkers();
-            sweepTenantMarkers();
             return new TenantBindingIndex(byCoordinate, routedEntities(), rejections);
         }
 
@@ -701,89 +649,6 @@ public record TenantBindingIndex(
                         marker.unreached().apply(coordinate)));
                 }
             });
-        }
-
-        /**
-         * The {@code @tenant} completeness sweep, per use site: every output field whose argument
-         * trees reach a marked argument or input field is one use of it, and every use the fold
-         * did not mint a slot from is rejected at the definition, naming the use. Per use rather
-         * than per definition because one input type is consumed by many fields: a definition
-         * that routes one root service and is silently ignored at a child service or a query
-         * input would leave the second site running on a tenant the marked value never had to
-         * agree with. The reasons are checked in order, the first that applies wins.
-         */
-        private void sweepTenantMarkers() {
-            if (tenantMarked.isEmpty()) return;
-            var uses = tenantMarkerUses();
-            for (TenantMarkerUse use : uses) {
-                rejections.add(markerRejection(List.of(BuildContext.DIR_TENANT), use.definition(),
-                    "'" + use.definition() + "' declares @tenant, but at '"
-                        + use.field().getTypeName() + "." + use.field().getFieldName() + "' "
-                        + unconsumedTenantMarkerReason(use)));
-            }
-        }
-
-        private String unconsumedTenantMarkerReason(TenantMarkerUse use) {
-            FieldCoordinates coord = use.field();
-            var field = sitesAt(coord).stream().map(Site::field).findFirst().orElse(null);
-            GraphQLFieldDefinition def = fieldDefinition(coord);
-            if (roots.contains(coord.getTypeName()) && def != null
-                    && def.hasAppliedDirective(BuildContext.DIR_SERVICE)
-                    && !(field instanceof OutputField)) {
-                return "the field did not classify (see its own error), so nothing reads the"
-                    + " marked value.";
-            }
-            return "it is read by a field that is not a root @service:"
-                + " a query or @mutation field binds the tenant through @field(name: \""
-                + scopes.columnName() + "\") on the tenant column, and a child service runs on"
-                + " its parent's tenant. Remove the directive.";
-        }
-
-        /**
-         * Every use of a {@code @tenant} application: for each field of every object and interface
-         * type, the marked arguments and the marked input fields its argument trees reach.
-         * Cycle-safe, since input types can recurse.
-         */
-        private Set<TenantMarkerUse> tenantMarkerUses() {
-            var uses = new java.util.LinkedHashSet<TenantMarkerUse>();
-            for (var type : sdl.getAllTypesAsList()) {
-                if (type.getName().startsWith("__")
-                        || !(type instanceof graphql.schema.GraphQLFieldsContainer container)) continue;
-                for (GraphQLFieldDefinition field : container.getFieldDefinitions()) {
-                    var use = FieldCoordinates.coordinates(container.getName(), field.getName());
-                    var visited = new HashSet<String>();
-                    for (var argument : field.getArguments()) {
-                        String coordinate = SchemaCoordinateSyntax.ofArgument(container.getName(),
-                            field.getName(), argument.getName());
-                        if (tenantMarked.containsKey(coordinate)) {
-                            uses.add(new TenantMarkerUse(use, coordinate));
-                        }
-                        if (GraphQLTypeUtil.unwrapAll(argument.getType()) instanceof GraphQLInputObjectType input) {
-                            forEachInputField(input, visited, definition -> {
-                                if (tenantMarked.containsKey(definition)) {
-                                    uses.add(new TenantMarkerUse(use, definition));
-                                }
-                            });
-                        }
-                    }
-                }
-            }
-            return uses;
-        }
-
-        /**
-         * The coordinate of every field of {@code input} and of the input objects below it, each
-         * input type visited once.
-         */
-        private static void forEachInputField(GraphQLInputObjectType input, Set<String> visited,
-                                              java.util.function.Consumer<String> action) {
-            if (!visited.add(input.getName())) return;
-            for (var field : input.getFieldDefinitions()) {
-                action.accept(SchemaCoordinateSyntax.ofField(input.getName(), field.getName()));
-                if (GraphQLTypeUtil.unwrapAll(field.getType()) instanceof GraphQLInputObjectType nested) {
-                    forEachInputField(nested, visited, action);
-                }
-            }
         }
 
         private void recordMarkerVerdict(String directive, String coordinate) {

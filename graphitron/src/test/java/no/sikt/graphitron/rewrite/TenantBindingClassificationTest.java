@@ -1889,51 +1889,12 @@ class TenantBindingClassificationTest {
             """.formatted(childFields);
     }
 
-    // ===== @tenant: a root service's plain scalar the author marks as the tenant =====
+    // ===== @tenant beside a tenant-column binding =====
 
-    private static final String RATE_BY_FILM_ID = """
-        input RateByFilmIdInput { filmId: Int! @tenant  rating: Int }
-        """;
-
-    private static void assertRawSlot(TenantBinding.BoundSlot slot, String name,
-                                      TenantBinding.SlotRead read) {
-        assertThat(slot.slotName()).isEqualTo(name);
-        assertThat(slot.read()).isEqualTo(read);
-        assertThat(slot.projection()).isEqualTo(TenantBinding.SlotProjection.Raw.INSTANCE);
-    }
-
-    /**
-     * The marker sweep's rejection at {@code definition}, naming the use site and carrying
-     * {@code fragment}.
-     */
-    private static void assertTenantMarkerRejection(GraphitronSchema schema, String definition,
-                                                    String use, String fragment) {
-        assertThat(schema.tenantBindings().rejections())
-            .filteredOn(e -> e.coordinate().equals(definition))
-            .anySatisfy(e -> assertThat(e.rejection())
-                .isInstanceOfSatisfying(Rejection.InvalidSchema.DirectiveConflict.class, conflict -> {
-                    assertThat(conflict.directives()).containsExactly("tenant");
-                    assertThat(conflict.message())
-                        .contains("'" + definition + "' declares @tenant, but at '" + use + "'")
-                        .contains(fragment);
-                }));
-    }
-
+    // The store refuses the marker here as TENANT_SITE_UNSUPPORTED; the walk binds the argument
+    // through its @field(name:) on the tenant column, the marker aside.
     @Test
-    void aMarkerInASingleTenantBuildRejects() {
-        var schema = TestSchemaHelper.buildSchema(SERVICE_TYPES + RATE_BY_FILM_ID + """
-            type Mutation { rateByFilmId(in: RateByFilmIdInput!): RateFilmsPayload %s }
-            """.formatted(service("rateByFilmId")));
-
-        assertThat(schema.tenantBindings().rejections())
-            .anyMatch(e -> e.coordinate().equals("RateByFilmIdInput.filmId")
-                && e.rejection() instanceof Rejection.InvalidSchema.DirectiveConflict conflict
-                && conflict.directives().equals(List.of("tenant"))
-                && conflict.message().contains("no <tenantColumn>"));
-    }
-
-    @Test
-    void aMarkerOnAQueryFieldsArgumentRejectsNamingTheUseSite() {
+    void aMarkedQueryArgumentStillBindsThroughItsTenantColumn() {
         var schema = build("""
             type Film @table(name: "film") { title: String }
             type Query { films(filmId: Int! @field(name: "film_id") @tenant): [Film!]! }
@@ -1941,18 +1902,6 @@ class TenantBindingClassificationTest {
 
         assertThat(schema.tenantBindingOf("Query", "films"))
             .isInstanceOf(TenantBinding.ArgumentBound.class);
-        assertTenantMarkerRejection(schema, "Query.films(filmId:)", "Query.films",
-            "is not a root @service: a query or @mutation field binds the tenant through"
-                + " @field(name: \"film_id\")");
-    }
-
-    @Test
-    void aMarkerOnAChildServicesArgumentRejects() {
-        var schema = build(boundFilmWith(
-            "rating(scale: Int @tenant): String " + service("ratingWithDsl")));
-
-        assertTenantMarkerRejection(schema, "Film.rating(scale:)", "Film.rating",
-            "a child service runs on its parent's tenant");
     }
 
     @Test

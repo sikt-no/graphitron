@@ -204,11 +204,12 @@ public class GraphitronSchemaBuilder {
     }
 
     /**
-     * {@link #buildBundle(AttributedRegistry, GraphQLSchema, RunContext)}, the tenant fold reading the
-     * values {@code authoredTenants} names, a {@code $tenant} pair's as the store states them, as it
-     * reads a {@code @tenant} marker, routing by its parent row's tenant each field
+     * {@link #buildBundle(AttributedRegistry, GraphQLSchema, RunContext)}, the tenant fold routing by
+     * its parent row's tenant each field
      * {@code rowTenants} names, through the parent's column it names, and handing below each
      * {@code @service} field what the connection {@code serviceConnections} states for it hands down.
+     * {@code authoredTenants} is not read: the fold read the {@code $tenant} values only to refuse
+     * them, which the store does before the walk runs.
      */
     public static Bundle buildBundle(AttributedRegistry attributed, GraphQLSchema assembled, RunContext ctx,
                                      java.util.Set<String> authoredTenants,
@@ -279,7 +280,6 @@ public class GraphitronSchemaBuilder {
         var registry = attributed.registry();
         boolean federationLink = attributed.federationLink();
         var bctx = new BuildContext(assembled, new JooqCatalog(ctx.jooqPackage(), ctx.codegenLoader()), ctx);
-        bctx.authoredTenants = java.util.Set.copyOf(authoredTenants);
         bctx.rowTenants = java.util.Map.copyOf(rowTenants);
         bctx.vouchedRoutes = java.util.Set.copyOf(vouchedRoutes);
         bctx.serviceConnections = java.util.Map.copyOf(serviceConnections);
@@ -439,7 +439,7 @@ public class GraphitronSchemaBuilder {
         var tenantBindings = TenantBindingIndex.compute(
             ctx.schema, SchemaReachability.reachableTypeNames(ctx.schema, ctx.nodeDeclaration),
             classifiedFields, entitiesByType, ctx.types, ctx.tenantScopes, operationMembers,
-            columnBindings, ctx.authoredTenants, ctx.rowTenants, ctx.serviceConnections);
+            columnBindings, ctx.rowTenants, ctx.serviceConnections);
         // The decode-coverage ledger's totality clause: every decoding @nodeId coordinate the walk
         // did not classify gets its NotReached row here, so an absent row downstream means one
         // thing only. Runs after the walk and writes only where a mint site left nothing.
