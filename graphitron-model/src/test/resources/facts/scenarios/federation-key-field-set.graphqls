@@ -1,0 +1,87 @@
+# What a @key(fields:) field set is made of, recorded as selections of segments rather than as the
+# dotted string. A selection under a nested one carries its parent as its own first segment, so a
+# consumer asking which leaf a key selects and under what parent joins rather than splits a string;
+# and selections keep their written order, numbered densely from zero beside a nested one; a field set
+# that never closes its brace yields the prefix that parsed. Film is the entity: its first key is the
+# one it is resolved by, the three others select through Film.language, Language being the table
+# that field reaches. Query is there so Film is reached.
+
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+
+type Film @table(name: "film")
+    @key(fields: "filmId")
+    @key(fields: "language { languageId name }", resolvable: false)
+    @key(fields: "filmId language { name } title", resolvable: false)
+    @key(fields: "filmId language { name", resolvable: false) {
+  filmId: Int @field(name: "film_id")
+  title: String
+  language: Language @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type Language @table(name: "language") {
+  languageId: Int @field(name: "language_id")
+  name: String
+}
+
+type Query { films: [Film!]! }
+
+# Two leaves under one parent are two selections, each carrying the parent as its first segment.
+extend schema @expectEquals(relation: "graphitron_ast_federation_key_segment_entry", where: """
+  (source_line, source_column) IN (
+    SELECT k.source_line, k.source_column FROM graphitron_ast_federation_key_entry k
+     WHERE k.graph_name = graphitron_ast_federation_key_segment_entry.graph_name
+       AND k.fields_sdl = 'language { languageId name }')
+  """, rows: """
+  position, segment_position, segment_name
+  0,        0,                language
+  0,        1,                languageId
+  1,        0,                language
+  1,        1,                name
+  """)
+
+# Order among selections is the written order, a nested one taking its place among the flat ones.
+extend schema @expectEquals(relation: "graphitron_ast_federation_key_segment_entry", where: """
+  (source_line, source_column) IN (
+    SELECT k.source_line, k.source_column FROM graphitron_ast_federation_key_entry k
+     WHERE k.graph_name = graphitron_ast_federation_key_segment_entry.graph_name
+       AND k.fields_sdl = 'filmId language { name } title')
+  """, rows: """
+  position, segment_position, segment_name
+  0,        0,                filmId
+  1,        0,                language
+  1,        1,                name
+  2,        0,                title
+  """)
+
+# A field set that never closes its brace still yields the leaves it reached, under the parent it had
+# opened, and the capture completes and stores no defect: the value arrives from a registry that
+# validated nothing, and refusing it would put a validation in the decode.
+extend schema @expectEquals(relation: "graphitron_ast_federation_key_segment_entry", where: """
+  (source_line, source_column) IN (
+    SELECT k.source_line, k.source_column FROM graphitron_ast_federation_key_entry k
+     WHERE k.graph_name = graphitron_ast_federation_key_segment_entry.graph_name
+       AND k.fields_sdl = 'filmId language { name')
+  """, rows: """
+  position, segment_position, segment_name
+  0,        0,                filmId
+  1,        0,                language
+  1,        1,                name
+  """)
+
+# One selection per leaf, whatever its depth: two for the nested key, three for the mixed one, two
+# for the unclosed one.
+extend schema @expectEquals(relation: "graphitron_ast_federation_key_selection_entry", where: """
+  (source_line, source_column) IN (
+    SELECT k.source_line, k.source_column FROM graphitron_ast_federation_key_entry k
+     WHERE k.graph_name = graphitron_ast_federation_key_selection_entry.graph_name
+       AND k.fields_sdl <> 'filmId')
+  """, rows: """
+  source_line, position
+  13,          0
+  13,          1
+  14,          0
+  14,          1
+  14,          2
+  15,          0
+  15,          1
+  """)
