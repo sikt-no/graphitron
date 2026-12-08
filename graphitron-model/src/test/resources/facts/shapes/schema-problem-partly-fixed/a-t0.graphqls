@@ -1,0 +1,9 @@
+# The first reading reaches for two types nothing declares, from two declarations written on
+# different lines, so the two problems are told apart by where they point.
+
+type Query {
+  missing: Missing
+  holder: Holder
+}
+
+type Holder { gone: Gone }

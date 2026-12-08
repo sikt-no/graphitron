@@ -1,0 +1,12 @@
+# A field typed by a type nothing declares is the assembly's refusal, one of the checks the merge
+# never makes. One absent type reached for from five fields is one problem: graphql-java raises five
+# errors whose sentences are identical, naming the absent type and the type that reached for it but
+# never the field, so the reading records it once. How many fields reached for it is a count over
+# the entries.
+
+type Query { one: Gone, two: Gone, three: [Gone!]!, four: Gone, five: Gone }
+
+extend schema @expectEquals(relation: "graphql_schema_problem", rows: """
+  stage,    error_class
+  ASSEMBLY, MissingTypeError
+  """)

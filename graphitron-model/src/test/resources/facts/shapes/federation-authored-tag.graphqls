@@ -1,6 +1,6 @@
 # A federated graph whose author applies the tags its link imports, so every @tag the file applies
-# is declared by the author's own link. The federation-authored-tag-configured scenario reads this
-# same file under a configured tag.
+# is declared by the author's own link. The federation-authored-tag scenario reads this file alone,
+# and the federation-authored-tag-configured scenario reads it under a configured tag.
 extend schema @link(url: "https://specs.apollo.dev/federation/v2.10",
                     import: ["@key", "@shareable", "@tag", "@inaccessible"])
 

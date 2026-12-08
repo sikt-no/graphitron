@@ -1,0 +1,19 @@
+# An author declaring @tag in a file the configuration tags collides with the @tag graphitron
+# imports: a configured tag makes the composition link federation and import @tag, so the author's
+# own declaration meets the imported one, and the composition refuses it at the author's
+# declaration, which is the one to remove.
+extend schema @withConfiguration(fileAnnotations: [
+  {file: "defects/configured-tag-directive-declared", tag: "public"}])
+
+directive @tag(name: String!) repeatable on FIELD_DEFINITION | OBJECT
+
+type Query { films: [Film!]! }
+
+type Film @table(name: "film") {
+  title: String
+}
+
+extend schema @expectEquals(relation: "graphql_schema_problem", rows: """
+  stage,    error_class
+  REWRITE,  DeclarationCollision
+  """)

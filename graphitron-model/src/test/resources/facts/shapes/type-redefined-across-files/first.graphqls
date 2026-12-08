@@ -1,0 +1,6 @@
+# The first file to declare X, its field a String. The type-redefined-across-files defect reads
+# this file beside a second declaring X again.
+
+type X { a: String }
+
+extend type Query { x: X }

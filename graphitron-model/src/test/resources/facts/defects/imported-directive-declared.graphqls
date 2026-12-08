@@ -1,0 +1,20 @@
+# An author declaring a directive their federation @link imports collides with the imported
+# declaration, and the composition refuses it at the rewrite stage. Declaring what the link imports
+# was once the workaround for a link the loading did not read; the link now declares it, so the
+# author's declaration is the one to remove. The composition stops at the refusal, so the
+# assembly judges the corpus as written, where the link declares nothing.
+directive @key(fields: String!, resolvable: Boolean) repeatable on OBJECT
+
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+
+type Query { films: [Film!]! }
+
+type Film @table(name: "film") @key(fields: "filmId") {
+  filmId: Int! @field(name: "film_id")
+}
+
+extend schema @expectEquals(relation: "graphql_schema_problem", rows: """
+  stage,    error_class
+  REWRITE,  DeclarationCollision
+  ASSEMBLY, DirectiveUndeclaredError
+  """)

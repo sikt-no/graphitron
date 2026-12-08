@@ -1,0 +1,22 @@
+# A type two files declare is the merge's own refusal, recorded at the registry stage under the
+# toolchain's own name for it. The corpus does not make a schema, and both declarations are still
+# captured, which is what a report about the collision reads. Two files, so the registry meets the
+# collision when it combines them; a repeat within one file is the
+# definition-repeated-within-a-document defect.
+extend schema @withFacts(docs: [
+  {path: "layouts/anchor"},
+  {path: "shapes/type-redefined-across-files/first"},
+  {path: "shapes/type-redefined-across-files/second"}])
+
+extend schema @expectEquals(relation: "graphql_schema_problem", rows: """
+  stage,    error_class
+  REGISTRY, TypeRedefinitionError
+  """)
+
+extend schema @expectEquals(relation: "graphql_ast_type_declaration_entry", where: """
+  name = 'X'
+  """, rows: """
+  kind,   is_extension
+  OBJECT, FALSE
+  OBJECT, FALSE
+  """)

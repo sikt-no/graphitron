@@ -2,7 +2,8 @@
 # tag joins the author's link rather than minting one of its own, and the link already imports @tag,
 # so it imports nothing twice and the composition declares every tag it applies. The configuration
 # changes what the assembly judges and nothing the transcription or the decode writes:
-# GraphQLSchemaProblemsTest compares this reading with the file read alone.
+# CaptureCorpusIsolationTest compares this reading with the federation-authored-tag scenario,
+# the file read alone.
 extend schema @withConfiguration(fileAnnotations: [{file: "shapes/federation-authored-tag", tag: "catalog"}])
 
 extend schema @withFacts(docs: [{path: "shapes/federation-authored-tag"}])

@@ -1,0 +1,22 @@
+# rewrite-refusal-swept, read in steps: a refusal of the loading rewrites is swept on the next
+# reading like any other stage's problem, or a refusal the author fixed would stand forever and the
+# store would read as stale over a corpus that is sound. The first reading links federation twice and
+# is refused; the second links it once, and neither the refusal nor what the assembly said after it
+# stands.
+
+extend schema @withFacts(docs: [
+  {path: "shapes/rewrite-refusal-swept/a-t0", as: "rewrite-refusal-swept.a"}])
+
+extend schema @expectEquals(relation: "graphql_schema_problem", where: """
+  stage = 'REWRITE'
+  """, rows: """
+  error_class
+  MultipleFederationLinks
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/rewrite-refusal-swept/a-t60", as: "rewrite-refusal-swept.a"}])
+
+extend schema @assertEmpty(relation: "graphql_schema_problem")

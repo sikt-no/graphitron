@@ -1,0 +1,10 @@
+# The first reading links federation twice, which the composition refuses.
+
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.9", import: ["@shareable"])
+
+type Query { films: [Film!]! }
+
+type Film @table(name: "film") @key(fields: "filmId") @shareable {
+  filmId: Int! @field(name: "film_id")
+}
