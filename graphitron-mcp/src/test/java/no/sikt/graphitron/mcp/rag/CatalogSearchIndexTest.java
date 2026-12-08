@@ -2,7 +2,9 @@ package no.sikt.graphitron.mcp.rag;
 
 import no.sikt.graphitron.mcp.StoreFixture;
 import no.sikt.graphitron.model.boot.StoreReader;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
@@ -23,7 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>The corpus is a real capture rather than rows a test wrote, which is what lets the gate cases say
  * what they mean: an unchanged recapture is a recapture, and a changed catalog is a graph whose census
  * genuinely changed. {@link StoreFixture} pays a schema parse and a catalog walk for that, not a
- * generator run.
+ * generator run, and only the two cases that recapture pay it: the rest read a fact document's
+ * graph held open for the class, a census nothing changes.
  *
  * <p>Three distinct censuses are available and the reaping case needs all three: the single-schema
  * fixture, no catalog at all, which is the pre-codegen state and hashes as the empty corpus it is, and
@@ -33,13 +36,16 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class CatalogSearchIndexTest {
 
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
     // ---- the hash gate: a changed catalog re-embeds, an unchanged recapture does not ----
 
     @Test
     void aChangedCatalogReEmbedsButAnUnchangedRecaptureDoesNot(@TempDir Path tmp) throws Exception {
         var embedder = new SpyEmbedder(4);
         try (var fixture = StoreFixture.ofOtherCatalog(tmp);
-             var index = newIndex(fixture.reader(), embedder, tempCache())) {
+             var index = newIndex(fixture.reader(), StoreFixture.GRAPH, embedder, tempCache())) {
             assertThat(index.awaitWarm()).isInstanceOf(WarmState.Ready.class);
             // The strings handed to embedDocuments are exactly the composer's output over the census:
             // the hashed thing and the embedded thing are the same artifact, so they cannot drift.
@@ -65,10 +71,10 @@ class CatalogSearchIndexTest {
     // ---- warming-on-change re-entry: a build in flight serves the degradation message ----
 
     @Test
-    void searchDuringARebuildReportsWarmingThenServesTheReadyIndex(@TempDir Path tmp) throws Exception {
+    void searchDuringARebuildReportsWarmingThenServesTheReadyIndex() throws Exception {
         var embedder = new BlockingEmbedder(4);
-        try (var fixture = StoreFixture.ofOtherCatalog(tmp);
-             var index = newIndex(fixture.reader(), embedder, tempCache())) {
+        var view = otherCatalog();
+        try (var index = newIndex(view.reader(), view.graphName(), embedder, tempCache())) {
             index.start(); // kicks the warm; embedDocuments blocks on the gate
 
             // The first search lands while the index warm is still Warming: degradation, not hits.
@@ -87,38 +93,37 @@ class CatalogSearchIndexTest {
             assertThat(((CatalogSearchIndex.SearchOutcome.Hits) hits).hits())
                 .isNotEmpty()
                 .extracting(EmbeddingStore.Hit::id)
-                .allMatch(corpusIds(fixture.reader())::contains);
+                .allMatch(corpusIds(view.reader(), view.graphName())::contains);
         }
     }
 
     // ---- embedder-identity rejection: an index built under one identity is rebuilt under another ----
 
     @Test
-    void persistedIndexIsRejectedUnderADifferentEmbedderIdentityAndAcceptedUnderTheSame(
-        @TempDir Path tmp
-    ) throws Exception {
+    void persistedIndexIsRejectedUnderADifferentEmbedderIdentityAndAcceptedUnderTheSame()
+        throws Exception {
         Path cache = tempCache();
-        try (var fixture = StoreFixture.ofOtherCatalog(tmp)) {
-            StoreReader reader = fixture.reader();
+        var view = otherCatalog();
+        StoreReader reader = view.reader();
+        String graph = view.graphName();
 
-            // Build and persist under the FakeEmbedder identity.
-            try (var first = newIndex(reader, new FakeEmbedder(4), cache)) {
-                assertThat(first.awaitWarm()).isInstanceOf(WarmState.Ready.class);
-            }
+        // Build and persist under the FakeEmbedder identity.
+        try (var first = newIndex(reader, graph, new FakeEmbedder(4), cache)) {
+            assertThat(first.awaitWarm()).isInstanceOf(WarmState.Ready.class);
+        }
 
-            // Re-open the same cache under a *different* embedder class: identity mismatch -> rebuild.
-            var rejecting = new SpyEmbedder(4);
-            try (var second = newIndex(reader, rejecting, cache)) {
-                assertThat(second.awaitWarm()).isInstanceOf(WarmState.Ready.class);
-                assertThat(rejecting.embedCalls).as("a mismatched identity forces a rebuild").hasValue(1);
-            }
+        // Re-open the same cache under a *different* embedder class: identity mismatch -> rebuild.
+        var rejecting = new SpyEmbedder(4);
+        try (var second = newIndex(reader, graph, rejecting, cache)) {
+            assertThat(second.awaitWarm()).isInstanceOf(WarmState.Ready.class);
+            assertThat(rejecting.embedCalls).as("a mismatched identity forces a rebuild").hasValue(1);
+        }
 
-            // Re-open again under the same SpyEmbedder identity: the manifest matches -> load, no re-embed.
-            var accepting = new SpyEmbedder(4);
-            try (var third = newIndex(reader, accepting, cache)) {
-                assertThat(third.awaitWarm()).isInstanceOf(WarmState.Ready.class);
-                assertThat(accepting.embedCalls).as("a matching identity loads without re-embedding").hasValue(0);
-            }
+        // Re-open again under the same SpyEmbedder identity: the manifest matches -> load, no re-embed.
+        var accepting = new SpyEmbedder(4);
+        try (var third = newIndex(reader, graph, accepting, cache)) {
+            assertThat(third.awaitWarm()).isInstanceOf(WarmState.Ready.class);
+            assertThat(accepting.embedCalls).as("a matching identity loads without re-embedding").hasValue(0);
         }
     }
 
@@ -132,14 +137,14 @@ class CatalogSearchIndexTest {
         try (var fixture = StoreFixture.ofOtherCatalog(tmp)) {
             StoreReader reader = fixture.reader();
 
-            try (var build = newIndex(reader, new SpyEmbedder(4), cache)) {
+            try (var build = newIndex(reader, StoreFixture.GRAPH, new SpyEmbedder(4), cache)) {
                 assertThat(build.awaitWarm()).isInstanceOf(WarmState.Ready.class);
             }
 
             // A fresh index over the same cache and the same census loads the prebuilt index: no
             // embedDocuments call, and the persisted index still answers.
             var reloader = new SpyEmbedder(4);
-            try (var load = newIndex(reader, reloader, cache)) {
+            try (var load = newIndex(reader, StoreFixture.GRAPH, reloader, cache)) {
                 assertThat(load.awaitWarm()).isInstanceOf(WarmState.Ready.class);
                 assertThat(reloader.embedCalls).as("a prebuilt index is loaded, not re-embedded").hasValue(0);
                 var hits = load.search("parent", 10);
@@ -147,12 +152,12 @@ class CatalogSearchIndexTest {
                     .as("the loaded index answers off its persisted segments")
                     .isNotEmpty()
                     .extracting(EmbeddingStore.Hit::id)
-                    .allMatch(corpusIds(reader)::contains);
+                    .allMatch(corpusIds(reader, StoreFixture.GRAPH)::contains);
             }
 
             // Three distinct censuses in one index lifetime: two generated models and the pre-codegen
             // state, whose empty corpus is an answer and hashes as one. Reaping keeps current plus one.
-            try (var index = newIndex(reader, new SpyEmbedder(4), cache)) {
+            try (var index = newIndex(reader, StoreFixture.GRAPH, new SpyEmbedder(4), cache)) {
                 assertThat(index.awaitWarm()).isInstanceOf(WarmState.Ready.class);
                 fixture.recaptureCatalog(null);
                 assertThat(index.awaitWarm()).isInstanceOf(WarmState.Ready.class);
@@ -169,14 +174,14 @@ class CatalogSearchIndexTest {
     // ---- cross-warm failure propagation ----
 
     @Test
-    void aFailedEmbedderWarmYieldsAFailedIndexAndAFailedSearch(@TempDir Path tmp) throws Exception {
+    void aFailedEmbedderWarmYieldsAFailedIndexAndAFailedSearch() throws Exception {
         var embedderWarm = new AsyncWarm<Embedder>("embedder", () -> {
             throw new IllegalStateException("model load boom");
         });
         embedderWarm.start();
-        try (var fixture = StoreFixture.withoutCatalog(tmp);
-             var index = new CatalogSearchIndex(
-                 fixture.reader(), fixture.graphName(), embedderWarm, new RagConfig(tempCache()))) {
+        var view = otherCatalog();
+        try (var index = new CatalogSearchIndex(
+                 view.reader(), view.graphName(), embedderWarm, new RagConfig(tempCache()))) {
             assertThat(index.awaitWarm()).isInstanceOf(WarmState.Failed.class);
             var outcome = index.search("film", 10);
             assertThat(outcome).isInstanceOf(CatalogSearchIndex.SearchOutcome.Degraded.class);
@@ -186,12 +191,21 @@ class CatalogSearchIndexTest {
 
     // ---- helpers ----
 
-    private static CatalogSearchIndex newIndex(StoreReader reader, Embedder embedder, Path cache) {
+    /**
+     * The single-schema catalog's document graph, held open for the class: the cases that read a
+     * census without changing it read it there rather than capturing one.
+     */
+    private static FactGraphs.DocumentView otherCatalog() {
+        return FACTS.view("defects/column-match-claim-own-catalog");
+    }
+
+    private static CatalogSearchIndex newIndex(StoreReader reader, String graph, Embedder embedder,
+                                               Path cache) {
         // The shared embedder warm is started by the caller (the server / DevMojo in production); the
         // index only awaits it, so the test must start it or the index warm blocks forever.
         var embedderWarm = new AsyncWarm<Embedder>("embedder", () -> embedder);
         embedderWarm.start();
-        return new CatalogSearchIndex(reader, StoreFixture.GRAPH, embedderWarm, new RagConfig(cache));
+        return new CatalogSearchIndex(reader, graph, embedderWarm, new RagConfig(cache));
     }
 
     private static Path tempCache() throws Exception {
@@ -199,8 +213,8 @@ class CatalogSearchIndexTest {
     }
 
     /** The ids the census holds, for the cases whose claim is that an answer comes from it. */
-    private static List<String> corpusIds(StoreReader reader) {
-        return answered(CatalogCorpus.read(reader, StoreFixture.GRAPH)).stream()
+    private static List<String> corpusIds(StoreReader reader, String graph) {
+        return answered(CatalogCorpus.read(reader, graph)).stream()
             .map(CorpusTable::id).toList();
     }
 

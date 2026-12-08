@@ -870,6 +870,23 @@ public final class FactGraphs implements AutoCloseable {
     public record FactGraph(StoreHandle handle, CapturedSchema schema) {}
 
     /**
+     * A document's graph held open for a whole class, as {@link Reader#view} hands it over, for a
+     * consumer that is handed readers rather than run inside one read: a server answering tool calls
+     * over the store, each call its own read transaction. Two select-only readers of the store the
+     * document was captured into, each a connection of its own, shaped as such a consumer takes them:
+     * {@code handleReader} for the single-query calls, {@code reader} for the reads assembled from
+     * several queries, so neither read runs inside the other's transaction. Both close when the class
+     * is done; the caller never closes them.
+     */
+    public record DocumentView(String graphName, StoreReader handleReader, StoreReader reader) {
+
+        /** {@code body} over the graph's handle, in one read transaction on {@link #handleReader}. */
+        public <T> T read(Function<StoreHandle, T> body) {
+            return Reader.answer(handleReader.read(graphName, dsl -> body.apply(new StoreHandle(dsl, graphName))));
+        }
+    }
+
+    /**
      * A store lent for writing, as {@link Reader#lend} hands it over: the store's writing
      * connection, valid only inside the lend, the graph name the test writes under, a directory
      * of its own for any file it writes, and the store's select-only reader, for a test whose
@@ -906,6 +923,7 @@ public final class FactGraphs implements AutoCloseable {
 
         private FactGraphs population;
         private final Map<Shard, StoreReader> readers = new LinkedHashMap<>();
+        private final Map<String, DocumentView> views = new LinkedHashMap<>();
 
         private Reader() {}
 
@@ -918,6 +936,11 @@ public final class FactGraphs implements AutoCloseable {
         public synchronized void afterAll(ExtensionContext context) {
             readers.values().forEach(StoreReader::close);
             readers.clear();
+            views.values().forEach(view -> {
+                view.handleReader().close();
+                view.reader().close();
+            });
+            views.clear();
         }
 
         /**
@@ -929,6 +952,24 @@ public final class FactGraphs implements AutoCloseable {
             var shard = population.shardOf(path, population.documents.get(path));
             return answer(readerOf(shard).read(path, dsl -> body.apply(
                 new FactGraph(new StoreHandle(dsl, path), schema))));
+        }
+
+        /**
+         * {@code path}'s graph held open until the class is done, capturing it first if no class has
+         * yet: for a consumer handed readers, as an MCP server is, rather than run inside one read.
+         * Its readers are this view's alone, one pair per document however often a class asks, and
+         * close with the class.
+         */
+        public synchronized DocumentView view(String path) {
+            var existing = views.get(path);
+            if (existing != null) {
+                return existing;
+            }
+            population().ensure(path);
+            var shard = population.shardOf(path, population.documents.get(path));
+            var view = new DocumentView(path, shard.reader(), shard.reader());
+            views.put(path, view);
+            return view;
         }
 
         /**

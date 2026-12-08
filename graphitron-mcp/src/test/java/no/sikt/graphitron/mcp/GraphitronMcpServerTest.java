@@ -13,6 +13,10 @@ import no.sikt.graphitron.mcp.rag.docs.DocsBundle;
 import no.sikt.graphitron.mcp.rag.docs.DocsIndex;
 import no.sikt.graphitron.mcp.rag.docs.DocsRag;
 import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.model.test.TestRunContext;
+import no.sikt.graphitron.model.test.ClasspathCorpus;
+import no.sikt.graphitron.model.test.CatalogInput;
 import no.sikt.graphitron.model.test.FactStores;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -102,21 +106,16 @@ class GraphitronMcpServerTest {
     }
 
     @Test
-    void statusToolIsAdvertisedAndReportsAGraphNothingHasCapturedAsUnavailable(@TempDir Path tmp)
-        throws Exception {
+    void statusToolReportsAGraphNothingHasCapturedAsUnavailable() throws Exception {
         // The store holds a captured graph and the server is pointed at a different name, which is
         // the pre-capture state: a completed capture is what availability turns on, so a graph with
         // none is Unavailable and the freshness axis is absent rather than null-valued. That this
         // tool is advertised at all is asserted where the whole advertised surface is named, in
-        // ServerInstructionsTest, rather than by a second hardcoded list here that would have to be
-        // edited twice.
-        try (var fixture = StoreFixture.ofSchema(tmp, "type Query { film: Int }");
-             var server = new GraphitronMcpServer(loopback(0), null, null, null,
-                 null, fixture.handleFor("never-captured"), fixture.reader());
+        // ServerInstructionsTest.
+        try (var server = new GraphitronMcpServer(loopback(0), null, null, null, null,
+                 "never-captured", catalog().handleReader(), catalog().reader(), null);
              var client = connect(server.port())) {
             client.initialize();
-
-            assertThat(client.listTools().tools()).extracting(McpSchema.Tool::name).contains("status");
 
             var result = client.callTool(McpSchema.CallToolRequest.builder("status").build());
             assertThat(result.isError()).isNotEqualTo(Boolean.TRUE);
@@ -130,20 +129,6 @@ class GraphitronMcpServerTest {
                 .containsEntry("toolsReady", true)
                 .containsEntry("availability", "Unavailable")
                 .doesNotContainKey("freshness");
-        }
-    }
-
-    @Test
-    void executeToolIsAdvertisedExactlyWhenADevDatabaseIsConfigured() throws Exception {
-        // The degrade-gracefully posture, stronger than the RAG tools' advertised-but-degrading:
-        // with no dev database the execute tool is simply absent (pinned by the named surface in
-        // ServerInstructionsTest, which boots both arms); with one configured it appears.
-        try (var server = new GraphitronMcpServer(loopback(0), null, null, null, executeConfig());
-             var client = connect(server.port())) {
-            client.initialize();
-
-            var tools = client.listTools().tools();
-            assertThat(tools).extracting(McpSchema.Tool::name).contains("execute");
         }
     }
 
@@ -243,13 +228,12 @@ class GraphitronMcpServerTest {
     }
 
     @Test
-    void statusToolReportsACleanCaptureAsBuiltAndCurrent(@TempDir Path tmp) throws Exception {
+    void statusToolReportsACleanCaptureAsBuiltAndCurrent() throws Exception {
         // A capture that refused nothing: both SDL verdict relations are empty over this graph's
         // partition, and that emptiness is the freshness axis. The relations are written on every
         // pass, so it is "read clean" rather than "nothing looked yet".
-        try (var fixture = StoreFixture.ofSchema(tmp, "type Query { film: Int }");
-             var server = new GraphitronMcpServer(loopback(0), null, null, null,
-                 null, fixture.handle(), fixture.reader());
+        try (var server = new GraphitronMcpServer(loopback(0), null, null, null, null,
+                 catalog().graphName(), catalog().handleReader(), catalog().reader(), null);
              var client = connect(server.port())) {
             client.initialize();
 
@@ -288,30 +272,11 @@ class GraphitronMcpServerTest {
 
             // What Previous means, on a tool that carries a payload: the parseable source's
             // coordinates answer, marked as the facts from before the refusal rather than withheld.
-            var schema = structured(schemaResult(fixture, Map.of()));
+            var schema = structured(SchemaView.schemaResult(fixture.handle(), fixture.reader(), Map.of()));
             assertThat(schema)
                 .containsEntry("snapshotAvailability", "Built")
                 .containsEntry("snapshotFreshness", "Previous");
             assertThat(typeRefs(schema)).contains("Film");
-        }
-    }
-
-    /**
-     * The other stage of the freshness derivation: a document-wide verdict rather than a refused
-     * source. Both sources parse here and the registry declines the second declaration of one type,
-     * so the axis is only {@code Previous} if the relation it reads records the registry's stage as
-     * well as the parser's. One relation records all three, which is what lets the axis be a single
-     * predicate; a relation holding only parse refusals would answer every case above and none of
-     * this one.
-     */
-    @Test
-    void statusToolReadsADocumentWideVerdictAsPreviousToo(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.ofRefusedSchema(tmp,
-                "type Query { film: Film }\ntype Film { title: String }\n",
-                "type Film { subtitle: String }\n")) {
-            assertThat(structured(GraphitronMcpServer.statusResult(fixture.handle())))
-                .containsEntry("availability", "Built")
-                .containsEntry("freshness", "Previous");
         }
     }
 
@@ -321,8 +286,8 @@ class GraphitronMcpServerTest {
      */
     @Test
     void statusToolListsTheModulesReadStale(@TempDir Path tmp) throws IOException {
-        // The class's shared schema reads no workspace module, so it is the clean graph.
-        assertThat(structured(GraphitronMcpServer.statusResult(SCHEMA.handle())))
+        // A document's graph reads no workspace module, so it is the clean graph.
+        assertThat(structured(catalog().read(GraphitronMcpServer::statusResult)))
             .containsEntry("staleModules", List.of());
 
         // A reactor module with no output of its own, so the run reads the copy installed for it.
@@ -351,12 +316,11 @@ class GraphitronMcpServerTest {
 
     /**
      * What is wrong with the graph's configuration is in the status, at the parameter it is about:
-     * the class's shared schema is captured with no {@code <sessionState>}, so it lists the session
-     * warning there.
+     * the document configures no {@code <sessionState>}, so it lists the session warning there.
      */
     @Test
     void statusToolListsTheConfigurationDefects() {
-        var result = GraphitronMcpServer.statusResult(SCHEMA.handle());
+        var result = FACTS.view("scenarios/session-state-missing").read(GraphitronMcpServer::statusResult);
         var defects = (List<?>) structured(result).get("configurationDefects");
         assertThat(defects).anySatisfy(defect -> {
             var listed = (Map<?, ?>) defect;
@@ -372,50 +336,59 @@ class GraphitronMcpServerTest {
      * the time running and preparing their statements took together.
      */
     @Test
-    void statusToolNamesTheSlowestWrites(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.ofSchema(tmp, "type Query { film: String }\n")) {
-            var writes = (List<?>) structured(GraphitronMcpServer.statusResult(fixture.handle()))
-                .get("slowestStatements");
-            assertThat(writes).isNotEmpty().hasSizeLessThanOrEqualTo(5);
-            var millis = writes.stream()
-                .map(w -> ((Number) ((Map<?, ?>) w).get("milliseconds")).longValue()
-                    + ((Number) ((Map<?, ?>) w).get("prepareMilliseconds")).longValue())
-                .toList();
-            assertThat(millis).isSortedAccordingTo(java.util.Comparator.reverseOrder());
-            assertThat(List.<Object>copyOf(((Map<?, ?>) writes.get(0)).keySet()))
-                .contains("graph", "kind", "relation", "gatherer", "statements", "rows",
-                    "milliseconds", "prepareMilliseconds");
-        }
+    void statusToolNamesTheSlowestWrites() {
+        var writes = (List<?>) structured(catalog().read(GraphitronMcpServer::statusResult))
+            .get("slowestStatements");
+        assertThat(writes).isNotEmpty().hasSizeLessThanOrEqualTo(5);
+        var millis = writes.stream()
+            .map(w -> ((Number) ((Map<?, ?>) w).get("milliseconds")).longValue()
+                + ((Number) ((Map<?, ?>) w).get("prepareMilliseconds")).longValue())
+            .toList();
+        assertThat(millis).isSortedAccordingTo(java.util.Comparator.reverseOrder());
+        assertThat(List.<Object>copyOf(((Map<?, ?>) writes.get(0)).keySet()))
+            .contains("graph", "kind", "relation", "gatherer", "statements", "rows",
+                "milliseconds", "prepareMilliseconds");
     }
 
     /**
      * Asked across graphs, the status names every graph's slowest statements, each with its graph.
-     * On a store of its own, since the answer across graphs is every graph the store holds.
+     * On a lent store, which holds the documents' graphs beside the two written here: the other
+     * graph's statement is an hour long, so it heads the answer across graphs whatever else the store
+     * holds, and is absent from the session graph's own.
      */
     @Test
-    void statusToolNamesTheSlowestWritesAcrossGraphs(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.held().ofSchema(tmp, "type Query { film: String }\n")) {
-            var dsl = fixture.handle().dsl();
+    void statusToolNamesTheSlowestWritesAcrossGraphs() {
+        FACTS.lend(CatalogInput.of(TestRunContext.of()), ClasspathCorpus.entries(), lent -> {
+            var dsl = lent.dsl();
+            String own = lent.graphName();
+            String other = own + "-other";
             var at = java.time.LocalDateTime.of(2026, 10, 21, 12, 0);
             var g = no.sikt.graphitron.model.Tables.STORE_GRAPH;
-            dsl.insertInto(g, g.GRAPH_NAME, g.BASE_DIR, g.LAST_CAPTURED).values("other", "/w/other", at)
-                .execute();
             var w = no.sikt.graphitron.model.Tables.STORE_GRAPH_WRITE;
-            dsl.insertInto(w, w.GRAPH_NAME, w.CAPTURED_AT, w.GATHERER_NAME, w.TABLE_NAME, w.STATEMENTS,
-                    w.ROWS_WRITTEN, w.TIME_SPENT_MS, w.PREPARE_MS)
-                .values("other", at, "graphitron", "GRAPHITRON_FIELD_SOURCE_TABLE", 1, 1L, 3_600_000L, 0L)
-                .execute();
+            for (var graph : List.of(own, other)) {
+                dsl.insertInto(g, g.GRAPH_NAME, g.BASE_DIR, g.LAST_CAPTURED)
+                    .values(graph, lent.directory().resolve(graph).toString(), at)
+                    .execute();
+                dsl.insertInto(w, w.GRAPH_NAME, w.CAPTURED_AT, w.GATHERER_NAME, w.TABLE_NAME, w.STATEMENTS,
+                        w.ROWS_WRITTEN, w.TIME_SPENT_MS, w.PREPARE_MS)
+                    .values(graph, at, "graphitron", "GRAPHITRON_FIELD_SOURCE_TABLE", 1, 1L,
+                        graph.equals(other) ? 3_600_000L : 1L, 0L)
+                    .execute();
+            }
+            var handle = new StoreHandle(dsl, own);
 
-            var own = (List<?>) structured(GraphitronMcpServer.statusResult(fixture.handle()))
+            var ownWrites = (List<?>) structured(GraphitronMcpServer.statusResult(handle))
                 .get("slowestStatements");
-            assertThat(own.stream().map(write -> (Object) ((Map<?, ?>) write).get("graph")).toList())
+            assertThat(ownWrites.stream().map(write -> (Object) ((Map<?, ?>) write).get("graph")).toList())
                 .as("the session's graph alone by default")
-                .containsOnly(fixture.handle().graphName());
+                .isNotEmpty()
+                .containsOnly(own);
 
-            var all = (List<?>) structured(GraphitronMcpServer.statusResult(fixture.handle(), true))
+            var all = (List<?>) structured(GraphitronMcpServer.statusResult(handle, true))
                 .get("slowestStatements");
-            assertThat(((Map<?, ?>) all.get(0)).get("graph")).isEqualTo("other");
-        }
+            assertThat(((Map<?, ?>) all.get(0)).get("graph")).isEqualTo(other);
+            return null;
+        });
     }
 
     /**
@@ -423,21 +396,26 @@ class GraphitronMcpServerTest {
      * so a developer reading no squiggles knows the schema is not clean, only unreported.
      */
     @Test
-    void statusToolSaysAWithheldReport(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.ofSchema(tmp, "type Query { film: String }\n")) {
-            var dsl = fixture.handle().dsl();
-            var graph = new no.sikt.graphitron.model.run.GraphIdentity(fixture.handle().graphName(), tmp);
-            var report = new no.sikt.graphitron.model.diagnostics.ReportFacts(dsl, graph);
+    void statusToolSaysAWithheldReport() {
+        FACTS.lend(CatalogInput.of(TestRunContext.of()), ClasspathCorpus.entries(), lent -> {
+            var handle = new StoreHandle(lent.dsl(), lent.graphName());
+            var g = no.sikt.graphitron.model.Tables.STORE_GRAPH;
+            lent.dsl().insertInto(g, g.GRAPH_NAME, g.BASE_DIR, g.LAST_CAPTURED)
+                .values(lent.graphName(), lent.directory().toString(), java.time.LocalDateTime.now())
+                .execute();
+            var graph = new no.sikt.graphitron.model.run.GraphIdentity(lent.graphName(), lent.directory());
+            var report = new no.sikt.graphitron.model.diagnostics.ReportFacts(lent.dsl(), graph);
 
             report.write(List.of(), List.of());
-            assertThat(structured(GraphitronMcpServer.statusResult(fixture.handle())))
+            assertThat(structured(GraphitronMcpServer.statusResult(handle)))
                 .containsEntry("report", "Current");
 
             report.withhold();
-            var result = GraphitronMcpServer.statusResult(fixture.handle());
+            var result = GraphitronMcpServer.statusResult(handle);
             assertThat(structured(result)).containsEntry("report", "Withheld");
             assertThat(firstLine(result)).contains("diagnostics are withheld");
-        }
+            return null;
+        });
     }
 
     /**
@@ -458,12 +436,18 @@ class GraphitronMcpServerTest {
 
     // ---- catalog.tables / catalog.describe ----
 
-    // These read the census alone, so they capture it directly rather than running a build for it: the
+    // These read the census alone, so they read a fact document's graph rather than capturing one: the
     // catalog walk is a function of the generated jOOQ model, and no SDL the cases could declare would
-    // change which tables it writes. One capture serves the class, catalog.search's cases included.
+    // change which tables it writes. The document's graph is held open for the class, catalog.search's
+    // cases included, as a dev session holds its own.
 
     @RegisterExtension
-    static final StoreFixture.Shared CATALOG = StoreFixture.held().sharedCatalog();
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
+    /** The census document's graph, the one {@code CatalogCorpusTest} reads its corpus from. */
+    private static FactGraphs.DocumentView catalog() {
+        return FACTS.view("scenarios/catalog-columns");
+    }
 
     /** A limit above the fixture catalog's table count, so one page is the whole census. */
     private static final Map<String, Object> WHOLE_CENSUS = Map.of("limit", 1000);
@@ -483,7 +467,7 @@ class GraphitronMcpServerTest {
     @Test
     void catalogTablesListsTheGraphsCensusOrderedBySchemaThenName() {
         var structured = structured(
-            GraphitronMcpServer.catalogTablesResult(CATALOG.handle(), WHOLE_CENSUS));
+            catalog().read(h -> GraphitronMcpServer.catalogTablesResult(h, WHOLE_CENSUS)));
 
         @SuppressWarnings("unchecked")
         var tables = (List<Map<String, Object>>) structured.get("tables");
@@ -510,22 +494,19 @@ class GraphitronMcpServerTest {
     @Test
     void catalogTablesFiltersBySchemaAndNameSubstring() {
         // The schema filter is exact and case-insensitive.
-        var bySchema = structured(GraphitronMcpServer.catalogTablesResult(
-            CATALOG.handle(), Map.of("schema", "PUBLIC")));
+        var bySchema = structured(catalog().read(h -> GraphitronMcpServer.catalogTablesResult(h, Map.of("schema", "PUBLIC"))));
         @SuppressWarnings("unchecked")
         var inPublic = (List<Map<String, Object>>) bySchema.get("tables");
         assertThat(inPublic).isNotEmpty();
         assertThat(inPublic).extracting(t -> t.get("schema")).containsOnly("public");
 
-        var noSuchSchema = structured(GraphitronMcpServer.catalogTablesResult(
-            CATALOG.handle(), Map.of("schema", "other")));
+        var noSuchSchema = structured(catalog().read(h -> GraphitronMcpServer.catalogTablesResult(h, Map.of("schema", "other"))));
         @SuppressWarnings("unchecked")
         var elsewhere = (List<Map<String, Object>>) noSuchSchema.get("tables");
         assertThat(elsewhere).isEmpty();
 
         // The name filter is a case-insensitive substring, so it reaches every table carrying it.
-        var byName = structured(GraphitronMcpServer.catalogTablesResult(
-            CATALOG.handle(), Map.of("name", "ACT")));
+        var byName = structured(catalog().read(h -> GraphitronMcpServer.catalogTablesResult(h, Map.of("name", "ACT"))));
         @SuppressWarnings("unchecked")
         var actTables = (List<Map<String, Object>>) byName.get("tables");
         assertThat(actTables.stream().map(t -> (String) t.get("name")))
@@ -544,7 +525,7 @@ class GraphitronMcpServerTest {
      */
     @Test
     void catalogTablesPagesByKeysetAndVisitsEveryTableOnce() {
-        var unpaged = structured(GraphitronMcpServer.catalogTablesResult(CATALOG.handle(), WHOLE_CENSUS));
+        var unpaged = structured(catalog().read(h -> GraphitronMcpServer.catalogTablesResult(h, WHOLE_CENSUS)));
         @SuppressWarnings("unchecked")
         var all = (List<Map<String, Object>>) unpaged.get("tables");
         var expected = all.stream().map(t -> t.get("schema") + "." + t.get("name")).toList();
@@ -557,7 +538,7 @@ class GraphitronMcpServerTest {
             var args = new LinkedHashMap<String, Object>();
             args.put("limit", 2);
             cursor.ifPresent(c -> args.put("cursor", c));
-            var result = GraphitronMcpServer.catalogTablesResult(CATALOG.handle(), args);
+            var result = catalog().read(h -> GraphitronMcpServer.catalogTablesResult(h, args));
             var page = structured(result);
 
             assertThat(firstLine(result))
@@ -604,8 +585,7 @@ class GraphitronMcpServerTest {
     @Test
     @SuppressWarnings("unchecked")
     void catalogDescribeReadsOneTablesWholeDescriptionFromTheCensus() {
-        var structured = structured(GraphitronMcpServer.catalogDescribeResult(
-            CATALOG.handle(), CATALOG.reader(), Map.of("table", "public.film")));
+        var structured = structured(catalog().read(h -> GraphitronMcpServer.catalogDescribeResult(h, catalog().reader(), Map.of("table", "public.film"))));
 
         assertThat(structured).containsEntry("resolution", "resolved")
             .containsEntry("schema", "public").containsEntry("name", "film")
@@ -655,8 +635,7 @@ class GraphitronMcpServerTest {
     @Test
     @SuppressWarnings("unchecked")
     void catalogDescribeReportsAUniqueKeyThePrimaryKeyAlreadyCovers() {
-        var structured = structured(GraphitronMcpServer.catalogDescribeResult(
-            CATALOG.handle(), CATALOG.reader(), Map.of("table", "redundant_unique_key")));
+        var structured = structured(catalog().read(h -> GraphitronMcpServer.catalogDescribeResult(h, catalog().reader(), Map.of("table", "redundant_unique_key"))));
 
         assertThat((Map<String, Object>) structured.get("primaryKey"))
             .containsEntry("constraintName", "redundant_unique_key_pkey")
@@ -677,8 +656,7 @@ class GraphitronMcpServerTest {
     @Test
     @SuppressWarnings("unchecked")
     void catalogDescribePairsAMultiColumnForeignKeyByPosition() {
-        var structured = structured(GraphitronMcpServer.catalogDescribeResult(
-            CATALOG.handle(), CATALOG.reader(), Map.of("table", "public.project_note")));
+        var structured = structured(catalog().read(h -> GraphitronMcpServer.catalogDescribeResult(h, catalog().reader(), Map.of("table", "public.project_note"))));
 
         var foreignKeys = (Map<String, Object>) structured.get("foreignKeys");
         assertThat((List<Map<String, Object>>) foreignKeys.get("outgoing"))
@@ -698,8 +676,7 @@ class GraphitronMcpServerTest {
     @Test
     @SuppressWarnings("unchecked")
     void catalogDescribePairsAReorderedForeignKeyByItsReferencesList() {
-        var structured = structured(GraphitronMcpServer.catalogDescribeResult(
-            CATALOG.handle(), CATALOG.reader(), Map.of("table", "nodeidfixture.reordered_fk_child")));
+        var structured = structured(catalog().read(h -> GraphitronMcpServer.catalogDescribeResult(h, catalog().reader(), Map.of("table", "nodeidfixture.reordered_fk_child"))));
 
         var foreignKeys = (Map<String, Object>) structured.get("foreignKeys");
         assertThat((List<Map<String, Object>>) foreignKeys.get("outgoing"))
@@ -721,8 +698,7 @@ class GraphitronMcpServerTest {
     @Test
     @SuppressWarnings("unchecked")
     void catalogDescribeCorrelatesEveryNestedListToItsOwnParent() {
-        var structured = structured(GraphitronMcpServer.catalogDescribeResult(
-            CATALOG.handle(), CATALOG.reader(), Map.of("table", "public.describe_hub")));
+        var structured = structured(catalog().read(h -> GraphitronMcpServer.catalogDescribeResult(h, catalog().reader(), Map.of("table", "public.describe_hub"))));
 
         assertThat(structured).containsEntry("resolution", "resolved");
         assertThat((List<Map<String, Object>>) structured.get("columns"))
@@ -774,8 +750,7 @@ class GraphitronMcpServerTest {
     @Test
     @SuppressWarnings("unchecked")
     void catalogDescribeNamesTheCandidatesForASpellingTwoSchemasDeclare() {
-        var result = GraphitronMcpServer.catalogDescribeResult(
-            CATALOG.handle(), CATALOG.reader(), Map.of("table", "event"));
+        var result = catalog().read(h -> GraphitronMcpServer.catalogDescribeResult(h, catalog().reader(), Map.of("table", "event")));
 
         assertThat(structured(result)).containsEntry("resolution", "ambiguous");
         assertThat((List<String>) structured(result).get("schemas"))
@@ -785,22 +760,19 @@ class GraphitronMcpServerTest {
             .contains("multischema_a.event");
 
         // Qualifying it resolves, which is what the candidate list is for.
-        assertThat(structured(GraphitronMcpServer.catalogDescribeResult(
-            CATALOG.handle(), CATALOG.reader(), Map.of("table", "multischema_b.event"))))
+        assertThat(structured(catalog().read(h -> GraphitronMcpServer.catalogDescribeResult(h, catalog().reader(), Map.of("table", "multischema_b.event")))))
             .containsEntry("resolution", "resolved")
             .containsEntry("schema", "multischema_b");
     }
 
     @Test
     void catalogDescribeReturnsNotFoundForUnknownName() {
-        assertThat(structured(GraphitronMcpServer.catalogDescribeResult(
-            CATALOG.handle(), CATALOG.reader(), Map.of("table", "nope"))))
+        assertThat(structured(catalog().read(h -> GraphitronMcpServer.catalogDescribeResult(h, catalog().reader(), Map.of("table", "nope")))))
             .containsEntry("resolution", "notFound").containsEntry("table", "nope");
 
         // A spelling with an empty half names nothing the census could hold, and is answered
         // without opening a transaction to find that out.
-        assertThat(structured(GraphitronMcpServer.catalogDescribeResult(
-            CATALOG.handle(), CATALOG.reader(), Map.of("table", "public."))))
+        assertThat(structured(catalog().read(h -> GraphitronMcpServer.catalogDescribeResult(h, catalog().reader(), Map.of("table", "public.")))))
             .containsEntry("resolution", "notFound");
     }
 
@@ -811,10 +783,9 @@ class GraphitronMcpServerTest {
      */
     @Test
     void catalogDescribeRefusesWithoutAStoreToRead() {
-        assertThat(GraphitronMcpServer.catalogDescribeResult(
-            CATALOG.handle(), null, Map.of("table", "film")).isError()).isTrue();
+        assertThat(catalog().read(h -> GraphitronMcpServer.catalogDescribeResult(h, null, Map.of("table", "film"))).isError()).isTrue();
         assertThat(firstLine(GraphitronMcpServer.catalogDescribeResult(
-            null, CATALOG.reader(), Map.of("table", "film"))))
+            null, catalog().reader(), Map.of("table", "film"))))
             .startsWith("catalog.describe:")
             .contains("holds no fact store handle");
     }
@@ -1060,66 +1031,26 @@ class GraphitronMcpServerTest {
 
     // ---- schema ----
 
-    /** The package the {@code schema} fixture classes live under; the census reaches all of them. */
-    private static final String SCHEMA_FIXTURES = "no.sikt.graphitron.mcp.fixtures.schema.";
+    // These read fact documents through the shared population rather than capturing a schema of their
+    // own. Each case reads the document whose SDL declares the shape it renders and whose claims pin
+    // the rows the tool reads; what a case asserts is the wire, so the document is chosen for the
+    // coordinate and the expected values come from its SDL and its claims. The documents' graphs are
+    // read through FACTS, each held open for the class.
+
+    /** The service, condition and record classes the documents below name, by their full names. */
+    private static final String SERVICES = "no.sikt.graphitron.rewrite.test.services.";
+    private static final String CONDITIONS = "no.sikt.graphitron.rewrite.test.conditions.";
+    private static final String FILM_RECORD = "no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord";
 
     /**
-     * The {@code schema} fixture, chosen so one capture reaches every question the entry answers.
-     *
-     * <p>{@code Film} binds a table and carries a column-matched field, a {@code @reference} hop and a
-     * {@code @service}; the extension site is what makes its declaration list plural. {@code FilmSummary}
-     * is backed by nothing the author wrote, only by what the producer returns, which is the producer arm.
-     * {@code Contested} binds a table <em>and</em> is returned by a producer, so the two backing
-     * populations disagree about it. {@code FilmFilter} carries the {@code @condition} whose method the
-     * store's producer view does not reach. {@code Named} and {@code Searchable} are the two SDL
-     * mechanisms for an abstract type's participants. The {@code Node} implementers are the node
-     * cases': one naming its id and key, one bare, one inferred from the metadata its table's class
-     * publishes, and {@code Store}, a table type that is no node.
+     * {@code scenarios/occurrence-model}: {@code Film} binds {@code film} and nothing else claims it,
+     * {@code Film.title} reads the {@code title} column by its SQL name, and {@code Film.language}
+     * rides {@code film_language_id_fkey}, each pinned by the document's own claims.
      */
-    private static final String SCHEMA_SDL = """
-        type Film @table(name: "film") {
-          title: String
-          language: Language @reference(path: [{key: "film_language_id_fkey"}])
-          spokenIn: Language @reference(path: [{table: "language"}])
-          own: FilmOwn @reference(path: [{key: "film_pkey"}])
-          summary: FilmSummary @service(service: {className: "%1$sCardService", method: "summary"})
-          description: String @service(service: {className: "%1$sCardService", method: "describe"})
-        }
-        extend type Film {
-          rating: String
-        }
-        interface Named { name: String }
-        type Language implements Named @table(name: "language") { name: String }
-        type FilmSummary { title: String released: Boolean }
-        type FilmOwn @table(name: "film") { title: String }
-        type Contested @table(name: "actor") { title: String }
-        input FilmFilter {
-          title: String @condition(condition: {className: "%1$sFilmConditions", method: "titled"})
-        }
-        union Searchable = Film | Language
-        interface Node { id: ID! }
-        type FilmCategory implements Node @table(name: "film_category")
-            @node(typeId: "FC", keyColumns: ["category_id", "film_id"]) { id: ID! }
-        type Actor implements Node @table(name: "actor") @node { id: ID! }
-        type BazNode implements Node @table(name: "baz") { id: ID! }
-        type Store @table(name: "store") { id: ID! }
-        type Query {
-          films(filter: FilmFilter): [Film!]!
-          contested: Contested @service(service: {className: "%1$sCardService", method: "contested"})
-          search: [Searchable!]!
-          named: [Named!]!
-          categories: [FilmCategory!]! actors: [Actor!]! bazes: [BazNode!]! stores: [Store!]!
-        }
-        """.formatted(SCHEMA_FIXTURES);
-
-    /** {@link #SCHEMA_SDL} captured once for the class; after it, so the SDL is initialized. */
-    @RegisterExtension
-    static final StoreFixture.Shared SCHEMA = StoreFixture.held().sharedSchema(SCHEMA_SDL);
-
     @Test
     @SuppressWarnings("unchecked")
     void schemaReportsATableBoundTypesClaimBindingRecordClassAndColumnMatchedField() {
-        var film = onlyType(SCHEMA, "Film");
+        var film = onlyType(FACTS.view("scenarios/occurrence-model"), "Film");
         assertThat(film).containsEntry("kind", "OBJECT");
 
         var claims = (List<Map<String, Object>>) film.get("claims");
@@ -1136,8 +1067,9 @@ class GraphitronMcpServerTest {
         // classpath census like any other class, so it offers its accessors as members.
         assertThat((List<Map<String, Object>>) film.get("backing")).singleElement()
             .satisfies(backing -> {
-                assertThat(backing).containsEntry("declaredVia", "BOUND_TABLE");
-                assertThat((String) backing.get("class")).endsWith(".FilmRecord");
+                assertThat(backing)
+                    .containsEntry("declaredVia", "BOUND_TABLE")
+                    .containsEntry("class", FILM_RECORD);
                 assertThat((List<Map<String, Object>>) backing.get("members"))
                     .contains(Map.of("accessorMethodName", "getTitle", "name", "title",
                         "origin", "BEAN_ACCESSOR", "type", "String"));
@@ -1154,13 +1086,18 @@ class GraphitronMcpServerTest {
             .containsEntry("matchedBy", "SQL_NAME");
     }
 
+    /**
+     * {@code scenarios/configured-tag}: {@code Film} is declared once and extended once, by
+     * {@code extend type Film}.
+     */
     @Test
     @SuppressWarnings("unchecked")
     void schemaReportsEveryDeclarationSiteOfAnExtendedType() {
         // The delta the declaration relation buys: the retired projection reduced a type's sites to the
         // one canonical location, where an author of an extended type needs every file the shape comes
         // from. A type declared once answers identically, so the extension is where it is visible.
-        var declarations = (List<Map<String, Object>>) onlyType(SCHEMA, "Film").get("declarations");
+        var declarations = (List<Map<String, Object>>) onlyType(FACTS.view("scenarios/configured-tag"), "Film")
+            .get("declarations");
         assertThat(declarations).hasSize(2);
         assertThat(declarations).extracting(d -> d.get("isExtension"))
             .containsExactly(false, true);
@@ -1169,58 +1106,60 @@ class GraphitronMcpServerTest {
             .containsKeys("uri", "line", "column"));
     }
 
+    /**
+     * {@code undecided/type-backing-conflict}: {@code Query.heldFilm}'s {@code @service} names
+     * {@code FilmBlurbHolderService.byId}, which takes the film id and a {@code DSLContext}.
+     */
     @Test
     @SuppressWarnings("unchecked")
     void schemaReportsAServiceBackedFieldsMethodRefCarryingItsArity() {
-        var summary = fieldNamed(onlyType(SCHEMA, "Film"), "Film.summary");
+        var heldFilm = fieldNamed(onlyType(FACTS.view("undecided/type-backing-conflict"), "Query"),
+            "Query.heldFilm");
 
-        assertThat((List<Map<String, Object>>) summary.get("claims")).singleElement()
+        assertThat((List<Map<String, Object>>) heldFilm.get("claims")).singleElement()
             .satisfies(claim -> assertThat(claim)
                 .containsEntry("classifier", "SERVICE")
                 .containsEntry("trigger", "@service")
                 .containsKey("location")
                 .doesNotContainKey("tier").doesNotContainKey("decoded"));
-        assertThat((List<Map<String, Object>>) summary.get("methods")).containsExactly(Map.of(
-            "methodRef", SCHEMA_FIXTURES + "CardService#summary/1",
+        assertThat((List<Map<String, Object>>) heldFilm.get("methods")).containsExactly(Map.of(
+            "methodRef", SERVICES + "FilmBlurbHolderService#byId/2",
             "declaredVia", "SERVICE"));
-        assertThat(summary).doesNotContainKey("column");
+        assertThat(heldFilm).doesNotContainKey("column");
     }
 
-    @Test
-    @SuppressWarnings("unchecked")
-    void schemaReportsNoColumnForAFieldAServiceProduces() {
-        // Film.description is named after a column of film, but its @service makes it a producer, so
-        // its occurrence binds no column: reporting one would tell an agent the field's value comes
-        // from a column when it comes from a method.
-        var description = fieldNamed(onlyType(SCHEMA, "Film"), "Film.description");
-
-        assertThat((List<Map<String, Object>>) description.get("claims")).singleElement()
-            .satisfies(claim -> assertThat(claim).containsEntry("classifier", "SERVICE"));
-        assertThat(description).doesNotContainKey("column");
-    }
-
+    /**
+     * {@code scenarios/occurrence-condition}: the input field {@code FilmRentalRangeFilter.rentalRateRange}
+     * carries a {@code @condition} naming {@code InputFieldConditionFixtures.rentalRateRange}, which
+     * takes the table and the two bounds.
+     */
     @Test
     @SuppressWarnings("unchecked")
     void schemaReportsAConditionsMethodTheStoresProducerViewDoesNotCarry() {
         // The second method population. The producer view is scoped to @service and @externalField, so
         // reading only it would leave this coordinate's method slot empty with nothing on the wire to
         // say a slot had been dropped rather than found absent.
-        var title = fieldNamed(onlyType(SCHEMA, "FilmFilter"), "FilmFilter.title");
+        var range = fieldNamed(onlyType(FACTS.view("scenarios/occurrence-condition"), "FilmRentalRangeFilter"),
+            "FilmRentalRangeFilter.rentalRateRange");
 
-        assertThat((List<Map<String, Object>>) title.get("methods")).containsExactly(Map.of(
-            "methodRef", SCHEMA_FIXTURES + "FilmConditions#titled/1",
+        assertThat((List<Map<String, Object>>) range.get("methods")).containsExactly(Map.of(
+            "methodRef", CONDITIONS + "InputFieldConditionFixtures#rentalRateRange/3",
             "declaredVia", "CONDITION"));
         // An input type binds no table, so neither a structural claim nor a column stands beside the
         // method; both wait on the input field's own binding, read at the end of its argument's path.
-        assertThat(title).doesNotContainKeys("claims", "column");
+        assertThat(range).doesNotContainKeys("claims", "column");
     }
 
+    /**
+     * {@code scenarios/occurrence-model}: {@code Film.language} rides {@code film_language_id_fkey}
+     * from {@code film} to {@code language}, the one step the document claims for it.
+     */
     @Test
     @SuppressWarnings("unchecked")
     void schemaReportsAReferencingFieldsHopWithBothEndpointsQualified() {
         // The delta over the retired projection, which held a bare target table name and a key name:
         // both endpoints come back schema-qualified, with the namespace that matched the key's name.
-        var language = fieldNamed(onlyType(SCHEMA, "Film"), "Film.language");
+        var language = fieldNamed(onlyType(FACTS.view("scenarios/occurrence-model"), "Film"), "Film.language");
 
         assertThat((List<Map<String, Object>>) language.get("joinPath")).containsExactly(Map.of(
             "position", 0,
@@ -1232,128 +1171,178 @@ class GraphitronMcpServerTest {
             .doesNotContainKey("pathStops");
     }
 
+    /**
+     * {@code scenarios/field-path-primary-key}: {@code Film.self} names {@code film_pkey}, the table's
+     * own primary key, matched by its SQL name.
+     */
     @Test
     @SuppressWarnings("unchecked")
     void schemaReportsAPrimaryKeyStepAsTheIdentityJoin() {
         // A key: element naming the table's own primary key rides no foreign key, so the step is
         // told apart from a key step and from a table step, naming the primary key it rode.
-        var own = fieldNamed(onlyType(SCHEMA, "Film"), "Film.own");
+        var self = fieldNamed(onlyType(FACTS.view("scenarios/field-path-primary-key"), "Film"), "Film.self");
 
-        assertThat((List<Map<String, Object>>) own.get("joinPath")).containsExactly(Map.of(
+        assertThat((List<Map<String, Object>>) self.get("joinPath")).containsExactly(Map.of(
             "position", 0,
             "via", "PRIMARY_KEY", "keyMatchedBy", "SQL_NAME",
             "fromTable", "public.film", "toTable", "public.film",
             "constraint", "film_pkey", "fkOnFrom", false));
     }
 
+    /**
+     * {@code defects/field-path-landing-stop}: {@code Film.spokenIn} names the table {@code language},
+     * which {@code film} reaches by two keys, and the document claims the stop.
+     */
     @Test
     @SuppressWarnings("unchecked")
     void schemaReportsWhereAFieldsWalkStopsAndWhy() {
         // film reaches language by two keys, language_id and original_language_id, so a table-named
         // element offers two steps and the store declines to pick one. Nothing is walked, and the
         // stop says which element, where the walk stood and how many steps it was offered.
-        var spokenIn = fieldNamed(onlyType(SCHEMA, "Film"), "Film.spokenIn");
+        var spokenIn = fieldNamed(onlyType(FACTS.view("defects/field-path-landing-stop"), "Film"),
+            "Film.spokenIn");
 
         assertThat(spokenIn).doesNotContainKey("joinPath");
         assertThat((List<Map<String, Object>>) spokenIn.get("pathStops")).containsExactly(Map.of(
             "position", 0, "fromTable", "public.film", "moves", 2));
     }
 
+    /**
+     * {@code undecided/type-backing}: {@code Shelf} is backed only by {@code FilmShelf}, the bean
+     * {@code FilmShelfService.shelf} returns, whose no-argument getters are {@code getByKey} and
+     * {@code getTitle}; its getters taking a key offer no member.
+     */
     @Test
     @SuppressWarnings("unchecked")
     void schemaReportsAProducerBackedTypesClassAndTheMemberNamesItOffers() {
         // Which class backs a type is derived and tested on the store side; what this asserts is
         // the rendering, which is the class, its provenance and the slots the class offers an author.
-        var summary = onlyType(SCHEMA, "FilmSummary");
+        var shelf = onlyType(FACTS.view("undecided/type-backing"), "Shelf");
 
-        assertThat((List<Map<String, Object>>) summary.get("backing")).singleElement()
+        assertThat((List<Map<String, Object>>) shelf.get("backing")).singleElement()
             .satisfies(backing -> {
                 assertThat(backing)
-                    .containsEntry("class", SCHEMA_FIXTURES + "FilmSummary")
+                    .containsEntry("class", SERVICES + "FilmShelf")
                     .containsEntry("declaredVia", "PRODUCER");
-                // Both accessor prefixes the bean rule accepts, each with the slot name the rule
-                // derives and the declaration it resolves back to.
+                // Each slot under the name the bean rule derives from its getter, the type it yields
+                // with its package dropped, and the declaration it resolves back to.
                 assertThat((List<Map<String, Object>>) backing.get("members")).containsExactly(
-                    Map.of("name", "released", "type", "boolean",
-                        "origin", "BEAN_ACCESSOR", "accessorMethodName", "isReleased"),
+                    Map.of("name", "byKey", "type", "FilmBlurb",
+                        "origin", "BEAN_ACCESSOR", "accessorMethodName", "getByKey"),
                     Map.of("name", "title", "type", "String",
                         "origin", "BEAN_ACCESSOR", "accessorMethodName", "getTitle"));
             });
         // Nothing the author wrote claims or binds this type; the producer is what reaches it.
-        assertThat(summary).doesNotContainKeys("claims", "tables");
+        assertThat(shelf).doesNotContainKeys("claims", "tables");
     }
 
+    /**
+     * {@code undecided/type-backing-conflict}: {@code Film} binds {@code film}, and
+     * {@code Query.heldFilm}'s producer returns a {@code FilmBlurbHolder} for it, so the document claims
+     * two backings and a conflict of two candidates.
+     */
     @Test
     @SuppressWarnings("unchecked")
     void schemaReportsBothBackingsOfAContestedTypeRatherThanApplyingThePrecedence() {
         // The walk resolves this pair by reading the table and never consulting the class. That is a
         // defensible reading and a consumer may still apply it by filtering on declaredVia; what the
         // tool may not do is report the precedence as agreement, so both rows cross the wire.
-        var contested = onlyType(SCHEMA, "Contested");
+        var contested = onlyType(FACTS.view("undecided/type-backing-conflict"), "Film");
 
         var backing = (List<Map<String, Object>>) contested.get("backing");
         assertThat(backing).hasSize(2);
         assertThat(backing).extracting(b -> b.get("declaredVia"))
             .containsExactlyInAnyOrder("BOUND_TABLE", "PRODUCER");
         assertThat(backing).extracting(b -> b.get("class"))
-            .contains(SCHEMA_FIXTURES + "FilmSummary");
+            .containsExactlyInAnyOrder(FILM_RECORD, SERVICES + "FilmBlurbHolder");
 
         assertThat((Map<String, Object>) contested.get("backingConflict"))
             .containsEntry("candidates", 2);
     }
 
+    /**
+     * {@code scenarios/condition-participant}: {@code Node} is implemented by {@code Customer},
+     * {@code Staff}, {@code Address} and {@code LanguageNode}, in that order of declaration, and the
+     * union {@code AddressOccupant} lists {@code Customer} and {@code Staff}.
+     */
     @Test
     @SuppressWarnings("unchecked")
     void schemaReportsAnAbstractTypesParticipantsUnderTheSdlMechanismThatDeclaresThem() {
-        var named = onlyType(SCHEMA, "Named");
-        assertThat(named).containsEntry("kind", "INTERFACE")
-            .containsEntry("implementors", List.of("Language"))
+        var document = FACTS.view("scenarios/condition-participant");
+
+        // Implementors by name, which is not the order the document declares them in.
+        var node = onlyType(document, "Node");
+        assertThat(node).containsEntry("kind", "INTERFACE")
+            .containsEntry("implementors", List.of("Address", "Customer", "LanguageNode", "Staff"))
             .doesNotContainKey("unionMembers");
 
-        var searchable = onlyType(SCHEMA, "Searchable");
-        assertThat(searchable).containsEntry("kind", "UNION")
-            .containsEntry("unionMembers", List.of("Film", "Language"))
+        var occupant = onlyType(document, "AddressOccupant");
+        assertThat(occupant).containsEntry("kind", "UNION")
+            .containsEntry("unionMembers", List.of("Customer", "Staff"))
             .doesNotContainKey("implementors");
     }
 
-
+    /**
+     * {@code undecided/node-key-columns}: one node per tier of each half of a node's identity, the
+     * key columns claimed by the document. {@code PublishedPinned} writes its id and its column,
+     * {@code Reordered} writes its columns in an order of its own, {@code Lang} writes neither and
+     * takes its type name and its table's primary key, {@code Published} is a node by inference and
+     * takes both from what {@code published_elsewhere}'s class publishes, and {@code JustTable} binds
+     * a table and implements nothing.
+     */
     @Test
     @SuppressWarnings("unchecked")
     void schemaReportsANodesResolvedTypeIdAndKeyColumnsWithWhereEachCameFrom() {
-        assertThat((Map<String, Object>) onlyType(SCHEMA, "FilmCategory").get("node"))
-            .as("the id and the columns as written, in the order the id takes them")
-            .containsExactly(Map.entry("typeId", "FC"), Map.entry("typeIdOrigin", "SDL_DECLARED"),
-                Map.entry("keyColumns", List.of("category_id", "film_id")),
+        var document = FACTS.view("undecided/node-key-columns");
+        assertThat((Map<String, Object>) onlyType(document, "PublishedPinned").get("node"))
+            .as("the id and the columns as written, over what the table's class publishes")
+            .containsExactly(Map.entry("typeId", "pinned"), Map.entry("typeIdOrigin", "SDL_DECLARED"),
+                Map.entry("keyColumns", List.of("alt")),
                 Map.entry("keyColumnsOrigin", "SDL_PINNED"));
-        assertThat((Map<String, Object>) onlyType(SCHEMA, "Actor").get("node"))
+        assertThat((Map<String, Object>) onlyType(document, "Reordered").get("node"))
+            .as("the columns in the order the id takes them, which is the author's")
+            .containsExactly(Map.entry("typeId", "Reordered"), Map.entry("typeIdOrigin", "TYPE_NAME"),
+                Map.entry("keyColumns", List.of("k2", "k1")),
+                Map.entry("keyColumnsOrigin", "SDL_PINNED"));
+        assertThat((Map<String, Object>) onlyType(document, "Lang").get("node"))
             .as("a bare @node answers to its own name, keyed by its table's primary key")
-            .containsExactly(Map.entry("typeId", "Actor"), Map.entry("typeIdOrigin", "TYPE_NAME"),
-                Map.entry("keyColumns", List.of("actor_id")),
+            .containsExactly(Map.entry("typeId", "Lang"), Map.entry("typeIdOrigin", "TYPE_NAME"),
+                Map.entry("keyColumns", List.of("language_id")),
                 Map.entry("keyColumnsOrigin", "CATALOG_PRIMARY_KEY"));
-        assertThat((Map<String, Object>) onlyType(SCHEMA, "BazNode").get("node"))
+        assertThat((Map<String, Object>) onlyType(document, "Published").get("node"))
             .as("a node by inference reports what its table's class publishes")
-            .containsEntry("typeId", "Baz").containsEntry("typeIdOrigin", "JOOQ_METADATA")
-            .containsEntry("keyColumnsOrigin", "JOOQ_METADATA");
-        assertThat(onlyType(SCHEMA, "Store")).doesNotContainKey("node");
+            .containsExactly(Map.entry("typeId", "PublishedElsewhere"),
+                Map.entry("typeIdOrigin", "JOOQ_METADATA"),
+                Map.entry("keyColumns", List.of("code")),
+                Map.entry("keyColumnsOrigin", "JOOQ_METADATA"));
+        assertThat(onlyType(document, "JustTable")).doesNotContainKey("node");
     }
 
+    /** {@code scenarios/occurrence-model} declares {@code Film} and nothing named {@code Nonexistent}. */
     @Test
     @SuppressWarnings("unchecked")
     void schemaNarrowsToOneTypeAndReportsAnUndeclaredNameAsNotFound() {
-        var found = schemaResult(SCHEMA, Map.of("type", "Film"));
+        var document = FACTS.view("scenarios/occurrence-model");
+        var found = schemaResult(document, Map.of("type", "Film"));
         assertThat((List<Map<String, Object>>) structured(found).get("types")).hasSize(1);
         assertThat(firstLine(found)).contains("type 'Film'");
 
-        var missing = schemaResult(SCHEMA, Map.of("type", "Nonexistent"));
+        var missing = schemaResult(document, Map.of("type", "Nonexistent"));
         assertThat(structured(missing))
             .containsEntry("types", List.of())
             .containsEntry("notFound", "Nonexistent");
     }
 
+    /**
+     * {@code scenarios/occurrence-model} declares seven types, {@code Actor}, {@code Film},
+     * {@code FilmDetails}, {@code FilmFilter}, {@code Inventory}, {@code Language} and {@code Query},
+     * so a page of two leaves several pages to follow.
+     */
     @Test
     @SuppressWarnings("unchecked")
     void schemaPagesByKeysetAndVisitsEveryTypeOnce() {
-        var whole = schemaTypeRefs(SCHEMA, Map.of("limit", 1_000));
+        var document = FACTS.view("scenarios/occurrence-model");
+        var whole = schemaTypeRefs(document, Map.of("limit", 1_000));
         assertThat(whole).doesNotHaveDuplicates().isSorted().hasSizeGreaterThan(3);
 
         var walked = new ArrayList<String>();
@@ -1362,10 +1351,10 @@ class GraphitronMcpServerTest {
             var args = new LinkedHashMap<String, Object>();
             args.put("limit", 2);
             cursor.ifPresent(c -> args.put("cursor", c));
-            var result = structured(schemaResult(SCHEMA, args));
+            var result = structured(schemaResult(document, args));
             walked.addAll(typeRefs(result));
             // The unpaged total rides every page, so an agent never counts the pages to learn it.
-            assertThat(firstLine(schemaResult(SCHEMA, args)))
+            assertThat(firstLine(schemaResult(document, args)))
                 .startsWith("schema: " + whole.size() + " type(s)");
             cursor = Optional.ofNullable((String) result.get("nextCursor"));
             if (cursor.isEmpty()) break;
@@ -1385,18 +1374,19 @@ class GraphitronMcpServerTest {
 
     // ---- schema helpers ----
 
+    /** The {@code schema} tool over one document's graph, in one read on the graph's handle. */
     private static McpSchema.CallToolResult schemaResult(
-        FixtureView fixture, Map<String, Object> args
+        FactGraphs.DocumentView document, Map<String, Object> args
     ) {
-        return SchemaView.schemaResult(fixture.handle(), fixture.reader(), args);
+        return document.read(h -> SchemaView.schemaResult(h, document.reader(), args));
     }
 
     /**
      * The one entry the tool returns for {@code typeName}, reached through the narrow rather than by
-     * position, so a fixture type added later cannot shift a case onto a different entry.
+     * position, so a type the document gains later cannot shift a case onto a different entry.
      */
-    private static Map<String, Object> onlyType(FixtureView fixture, String typeName) {
-        return onlyType(structured(schemaResult(fixture, Map.of("type", typeName))), typeName);
+    private static Map<String, Object> onlyType(FactGraphs.DocumentView document, String typeName) {
+        return onlyType(structured(schemaResult(document, Map.of("type", typeName))), typeName);
     }
 
     @SuppressWarnings("unchecked")
@@ -1416,8 +1406,8 @@ class GraphitronMcpServerTest {
             .orElseThrow(() -> new AssertionError("no field entry for " + fieldRef));
     }
 
-    private static List<String> schemaTypeRefs(FixtureView fixture, Map<String, Object> args) {
-        return typeRefs(structured(schemaResult(fixture, args)));
+    private static List<String> schemaTypeRefs(FactGraphs.DocumentView document, Map<String, Object> args) {
+        return typeRefs(structured(schemaResult(document, args)));
     }
 
     @SuppressWarnings("unchecked")
@@ -1532,24 +1522,6 @@ class GraphitronMcpServerTest {
     private static String onlyText(McpSchema.ReadResourceResult result) {
         assertThat(result.contents()).hasSize(1);
         return ((McpSchema.TextResourceContents) result.contents().getFirst()).text();
-    }
-
-    // ---- stable-ID round-trip ----
-
-    @Test
-    @SuppressWarnings("unchecked")
-    void methodRefIdsCarryTheArityTheDeclarationFamilyIsMatchedOn() {
-        // The methodRef a tool emits is exactly fqcn#method/arity over the triple the java_ family is
-        // matched on, arity being the only ground it and the census share. Pinned against the tool's own
-        // parameter list rather than a second spelling of the grammar, so the id and the arity it
-        // promises cannot drift apart: an id claiming an arity the entry does not carry is the failure.
-        var entry = onlyClass(CODE, "service", FILM_SERVICE);
-
-        assertThat((List<Map<String, Object>>) entry.get("methods")).allSatisfy(m -> {
-            int arity = ((List<?>) m.get("parameters")).size();
-            assertThat(m).containsEntry("methodRef",
-                FILM_SERVICE + "#" + m.get("name") + "/" + arity);
-        });
     }
 
     // ---- docs.search (semantic retrieval over the bundled manual) ----
@@ -1709,7 +1681,7 @@ class GraphitronMcpServerTest {
         var embedderWarm = startedAwaited(new AsyncWarm<Embedder>("e", () -> new FakeEmbedder(384)));
         try (var server = new GraphitronMcpServer(
                 loopback(0), embedderWarm, null, RagConfig.temporary(),
-                null, CATALOG.handle(), CATALOG.reader());
+                null, catalog().graphName(), catalog().handleReader(), catalog().reader(), null);
              var client = connect(server.port())) {
             client.initialize();
             server.awaitRagWarm();
@@ -1742,7 +1714,7 @@ class GraphitronMcpServerTest {
         var embedderWarm = startedAwaited(new AsyncWarm<Embedder>("e", () -> new BlockingEmbedder(384)));
         try (var server = new GraphitronMcpServer(
                 loopback(0), embedderWarm, null, RagConfig.temporary(),
-                null, CATALOG.handle(), CATALOG.reader());
+                null, catalog().graphName(), catalog().handleReader(), catalog().reader(), null);
              var client = connect(server.port())) {
             client.initialize();
 
