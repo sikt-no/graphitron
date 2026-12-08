@@ -1,0 +1,12 @@
+# The second reading: the same mapping edited to hand over the Customer id whole, naming no key
+# column, at a routine parameter that takes one value.
+
+interface Node { id: ID! }
+type Customer implements Node @table(name: "customer") @node { id: ID! }
+type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
+type Query { rental: Rental }
+type Mutation {
+  rentFilm(inventoryId: Int!, customerId: ID! @nodeId(typeName: "Customer")): [Rental!]!
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+    @reference(path: [{table: "rental"}])
+}

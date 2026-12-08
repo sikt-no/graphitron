@@ -1,0 +1,42 @@
+# A node id's argMapping edited from naming its key column to naming none, read again warm into the
+# store the first reading filled. The refusal of a parameter a node id reaches no way is drawn by the
+# parameter's missing graphitron_occurrence_binding_extraction row, so the second reading has to sweep
+# the row the first one wrote before the rule runs, or the stale row hides the refusal: the schema is
+# valid, then broken, and the defect appears. The single-reading case of the same refusal is
+# defects/node-id-column-unnamed; this is its edit.
+#
+# Mutation.rentFilm is a @routine taking the Customer id at pCustomerId, a parameter of one value;
+# Customer is the node whose key has one column; Rental is what the routine returns and the query root
+# reads, so the schema has a root.
+
+extend schema @withFacts(docs: [
+  {path: "shapes/node-id-column-unnamed-after-edit/m-t0", as: "node-id-column-unnamed-after-edit.m"}])
+
+# The named column reaches the parameter off the decoded record, and the valid schema draws no refusal.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction",
+    where: "coordinate = 'Mutation.rentFilm(customerId:)'", rows: """
+  extraction,     component
+  NODE_ID_RECORD, customer_id
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect", where: "code LIKE 'NODE_ID%'")
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/node-id-column-unnamed-after-edit/m-t60", as: "node-id-column-unnamed-after-edit.m"}])
+
+# The edit's binding reaches its parameter no way, the first reading's row swept.
+extend schema @assertEmpty(relation: "graphitron_occurrence_binding_extraction",
+    where: "coordinate = 'Mutation.rentFilm(customerId:)'")
+
+# The refusal the stale row would have hidden, at the routine, the parameter its detail.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'NODE_ID%'", rows: """
+  coordinate,         code
+  Mutation.rentFilm,  NODE_ID_COLUMN_UNNAMED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code LIKE 'NODE_ID%'", rows: """
+  code,                   detail
+  NODE_ID_COLUMN_UNNAMED, pCustomerId
+  """)
