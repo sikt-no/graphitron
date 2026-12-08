@@ -25,9 +25,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * genuinely changed. {@link StoreFixture} pays a schema parse and a catalog walk for that, not a
  * generator run.
  *
- * <p>Three distinct censuses are available and the reaping case needs all three: the fixture
- * catalog, the single-schema fixture it shares no table with, and no catalog at all, which is the
- * pre-codegen state and hashes as the empty corpus it is.
+ * <p>Three distinct censuses are available and the reaping case needs all three: the single-schema
+ * fixture, no catalog at all, which is the pre-codegen state and hashes as the empty corpus it is, and
+ * the fixture catalog it shares no table with. The cases start from the single-schema catalog, its two
+ * tables being census enough for a lifecycle whose subject is the hash and not the catalog's breadth,
+ * and only the reaping case reaches the fixture catalog, as its third census.
  */
 class CatalogSearchIndexTest {
 
@@ -36,7 +38,7 @@ class CatalogSearchIndexTest {
     @Test
     void aChangedCatalogReEmbedsButAnUnchangedRecaptureDoesNot(@TempDir Path tmp) throws Exception {
         var embedder = new SpyEmbedder(4);
-        try (var fixture = StoreFixture.ofCatalog(tmp);
+        try (var fixture = StoreFixture.ofOtherCatalog(tmp);
              var index = newIndex(fixture.reader(), embedder, tempCache())) {
             assertThat(index.awaitWarm()).isInstanceOf(WarmState.Ready.class);
             // The strings handed to embedDocuments are exactly the composer's output over the census:
@@ -46,14 +48,14 @@ class CatalogSearchIndexTest {
 
             // A recapture of the same generated model: every row rewritten, nothing changed. The read
             // composes afresh each time and the hash is what decides, so no observation re-embeds.
-            fixture.recaptureCatalog(StoreFixture.JOOQ_PACKAGE);
+            fixture.recaptureCatalog(StoreFixture.OTHER_JOOQ_PACKAGE);
             assertThat(index.awaitWarm()).isInstanceOf(WarmState.Ready.class);
             assertThat(index.awaitWarm()).isInstanceOf(WarmState.Ready.class);
             assertThat(embedder.embedCalls).as("an unchanged census re-embeds nothing").hasValue(1);
 
-            // A recapture against a different generated model: the graph's source membership is
-            // rewritten, so the census its scope sees is another catalog and every descriptor changes.
-            fixture.recaptureCatalog(StoreFixture.OTHER_JOOQ_PACKAGE);
+            // A recapture with no generated model: the graph's source membership is rewritten, so the
+            // census its scope sees is another, the empty one, and the corpus it hashes changes.
+            fixture.recaptureCatalog(null);
             assertThat(index.awaitWarm()).isInstanceOf(WarmState.Ready.class);
             assertThat(embedder.embedCalls).as("a changed census re-embeds").hasValue(2);
             assertThat(embedder.lastTexts).isEqualTo(composed(fixture.reader()));
@@ -65,12 +67,12 @@ class CatalogSearchIndexTest {
     @Test
     void searchDuringARebuildReportsWarmingThenServesTheReadyIndex(@TempDir Path tmp) throws Exception {
         var embedder = new BlockingEmbedder(4);
-        try (var fixture = StoreFixture.ofCatalog(tmp);
+        try (var fixture = StoreFixture.ofOtherCatalog(tmp);
              var index = newIndex(fixture.reader(), embedder, tempCache())) {
             index.start(); // kicks the warm; embedDocuments blocks on the gate
 
             // The first search lands while the index warm is still Warming: degradation, not hits.
-            var warming = index.search("film", 10);
+            var warming = index.search("parent", 10);
             assertThat(warming).isInstanceOf(CatalogSearchIndex.SearchOutcome.Degraded.class);
             assertThat(((CatalogSearchIndex.SearchOutcome.Degraded) warming).status()).isEqualTo("warming");
 
@@ -80,7 +82,7 @@ class CatalogSearchIndexTest {
             // A Ready index answers, and what it answers with are census ids. Which of them ranks
             // highest is the embedder's business and not this case's: the fake vectors carry no
             // semantics, so the ranking here is BM25's alone and CatalogSearchOnnxTest owns retrieval.
-            var hits = index.search("film", 10);
+            var hits = index.search("parent", 10);
             assertThat(hits).isInstanceOf(CatalogSearchIndex.SearchOutcome.Hits.class);
             assertThat(((CatalogSearchIndex.SearchOutcome.Hits) hits).hits())
                 .isNotEmpty()
@@ -96,7 +98,7 @@ class CatalogSearchIndexTest {
         @TempDir Path tmp
     ) throws Exception {
         Path cache = tempCache();
-        try (var fixture = StoreFixture.ofCatalog(tmp)) {
+        try (var fixture = StoreFixture.ofOtherCatalog(tmp)) {
             StoreReader reader = fixture.reader();
 
             // Build and persist under the FakeEmbedder identity.
@@ -127,7 +129,7 @@ class CatalogSearchIndexTest {
         @TempDir Path tmp
     ) throws Exception {
         Path cache = tempCache();
-        try (var fixture = StoreFixture.ofCatalog(tmp)) {
+        try (var fixture = StoreFixture.ofOtherCatalog(tmp)) {
             StoreReader reader = fixture.reader();
 
             try (var build = newIndex(reader, new SpyEmbedder(4), cache)) {
@@ -140,7 +142,7 @@ class CatalogSearchIndexTest {
             try (var load = newIndex(reader, reloader, cache)) {
                 assertThat(load.awaitWarm()).isInstanceOf(WarmState.Ready.class);
                 assertThat(reloader.embedCalls).as("a prebuilt index is loaded, not re-embedded").hasValue(0);
-                var hits = load.search("film", 10);
+                var hits = load.search("parent", 10);
                 assertThat(((CatalogSearchIndex.SearchOutcome.Hits) hits).hits())
                     .as("the loaded index answers off its persisted segments")
                     .isNotEmpty()
@@ -152,9 +154,9 @@ class CatalogSearchIndexTest {
             // state, whose empty corpus is an answer and hashes as one. Reaping keeps current plus one.
             try (var index = newIndex(reader, new SpyEmbedder(4), cache)) {
                 assertThat(index.awaitWarm()).isInstanceOf(WarmState.Ready.class);
-                fixture.recaptureCatalog(StoreFixture.OTHER_JOOQ_PACKAGE);
-                assertThat(index.awaitWarm()).isInstanceOf(WarmState.Ready.class);
                 fixture.recaptureCatalog(null);
+                assertThat(index.awaitWarm()).isInstanceOf(WarmState.Ready.class);
+                fixture.recaptureCatalog(StoreFixture.JOOQ_PACKAGE);
                 assertThat(index.awaitWarm()).isInstanceOf(WarmState.Ready.class);
             }
         }
@@ -172,7 +174,7 @@ class CatalogSearchIndexTest {
             throw new IllegalStateException("model load boom");
         });
         embedderWarm.start();
-        try (var fixture = StoreFixture.ofCatalog(tmp);
+        try (var fixture = StoreFixture.withoutCatalog(tmp);
              var index = new CatalogSearchIndex(
                  fixture.reader(), fixture.graphName(), embedderWarm, new RagConfig(tempCache()))) {
             assertThat(index.awaitWarm()).isInstanceOf(WarmState.Failed.class);

@@ -71,12 +71,12 @@ class StoreOutOfBudgetTest {
      */
     @Test
     void theCatalogDescribeToolFailsRatherThanReportingNotFound() {
-        try (var fixture = StoreFixture.held().ofCatalog(tmp);
+        try (var fixture = StoreFixture.held().ofOtherCatalog(tmp);
              var reader = fixture.reader(BOUNDED)) {
             fixture.makeRunaway("sql_table");
 
             var result = assertTimeoutPreemptively(HANG_GUARD, () ->
-                GraphitronMcpServer.catalogDescribeResult(fixture.handle(), reader, Map.of("table", "public.film")));
+                GraphitronMcpServer.catalogDescribeResult(fixture.handle(), reader, Map.of("table", "singleschema.solo_parent")));
 
             assertThat(result.isError())
                 .as("an error, never the notFound arm")
