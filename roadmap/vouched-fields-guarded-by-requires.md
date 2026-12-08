@@ -1043,6 +1043,13 @@ evidence, and docs that contradict what shipped.
    answer `internalGraphitronVoucher` (the `@requires` hop itself), and the field-marker accept tests forge
    their vouchers with B's codec. *Satisfied by:* an execution test on A's side for both the root field
    and `_entities`, and at least one accept test using an A-issued token.
+
+   > Response: `VoucherIssueExecutionTest` now runs A's side of the field marker: `vouchedReports`, a
+   > root returning the keyed `VgsRapport`, answers each row a voucher vouching for its owner, and A's
+   > `_entities`, given a report's key alone, answers that report's voucher, the hop `@requires` asks of
+   > the router. `VoucherAcceptExecutionTest` presents vouchers taken from A's `_entities` to B, and the
+   > marked entries open for both owners on one vouched key.
+
 4. **The cap's scope is unstated (question 1).** Since the next-set ruling each set has its own cap and
    connection, so K aliased `_entities` fields admit up to K times the cap. `voucher-handover.adoc`
    ("one request admits", "bounds what one request costs") and the generated `VouchedValueLimit` javadoc

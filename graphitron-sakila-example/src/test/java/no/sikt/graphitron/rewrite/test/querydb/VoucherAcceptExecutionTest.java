@@ -719,4 +719,29 @@ class VoucherAcceptExecutionTest {
             .containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia"));
         assertThat(RELEASED).containsExactlyInAnyOrderElementsOf(LEASED);
     }
+    /** The voucher the issuing side's _entities answers for a report, as the router fetches it beside the key. */
+    @SuppressWarnings("unchecked")
+    private static String issuedReportVoucher(String id) {
+        var result = issuing.execute(no.sikt.graphitron.generated.issuing.Graphitron
+            .newOwnedExecutionInput(Sources.issuing(CLAIMS, issuingPool))
+            .query("""
+                query ($representations: [_Any!]!) {
+                  _entities(representations: $representations) { ... on VgsRapport { internalGraphitronVoucher } }
+                }""")
+            .variables(Map.of("representations", List.of(Map.of("__typename", "VgsRapport", "id", id))))
+            .build());
+        assertThat(result.getErrors()).isEmpty();
+        var found = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("_entities");
+        return (String) found.get(0).get("internalGraphitronVoucher");
+    }
+
+    @Test
+    void aReportVoucherTheIssuingSideAnswered_opensThatOwnersEntries() {
+        var found = entities(present(REPORTS, List.of(reportRep("1", issuedReportVoucher("1")),
+            reportRep("2", issuedReportVoucher("2")))));
+        assertThat(found).extracting(e -> e.get("title"), VoucherAcceptExecutionTest::lines)
+            .containsExactly(tuple("spring", List.of("passed math", "passed english")),
+                tuple("autumn", List.of("passed art")));
+        assertThat(LEASED).containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia", "peter"));
+    }
 }

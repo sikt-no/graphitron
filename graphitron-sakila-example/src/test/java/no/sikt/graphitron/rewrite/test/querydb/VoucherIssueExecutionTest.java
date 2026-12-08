@@ -289,4 +289,50 @@ class VoucherIssueExecutionTest {
             }
         }
     }
+    /** Each report's id beside the voucher its row answered, read off {@code reports}. */
+    @SuppressWarnings("unchecked")
+    private static Map<String, String> reportVouchers(ExecutionResult result, String field) {
+        assertThat(result.getErrors()).isEmpty();
+        var reports = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get(field);
+        return reports.stream().collect(Collectors.toMap(r -> (String) r.get("id"),
+            r -> (String) r.get("internalGraphitronVoucher")));
+    }
+
+    private static Object reportOwner(VoucherCodec.Verifier verifier, String voucher) {
+        return verifier.verify("VgsRapport", voucher, "vgs-rapporter", Set.of("eierId")).vouchedFor().get("eierId");
+    }
+
+    /**
+     * A keyed entity a root field returns answers a voucher for its own row, vouching for its owner, as a
+     * client reading the issuing subgraph alone gets it.
+     */
+    @Test
+    void aRootReturningAKeyedIssuingTypeAnswersEachRowWithAVoucherForItsOwner() {
+        var vouchers = reportVouchers(graphql.execute(Graphitron.newOwnedExecutionInput(session())
+            .query("{ vouchedReports { id internalGraphitronVoucher } }").build()), "vouchedReports");
+        var verifier = VoucherCodec.verifier(keys, Instant.now());
+        assertThat(vouchers).containsOnlyKeys("1", "2", "3");
+        assertThat(reportOwner(verifier, vouchers.get("1"))).isEqualTo("olivia");
+        assertThat(reportOwner(verifier, vouchers.get("2"))).isEqualTo("peter");
+        assertThat(reportOwner(verifier, vouchers.get("3"))).isEqualTo("olivia");
+    }
+
+    /**
+     * The hop @requires asks of the router: the issuing subgraph's _entities, given a report's key alone,
+     * answers the voucher for that report, which the router hands to the accepting subgraph.
+     */
+    @Test
+    void theEntityLookupAnswersTheVoucherTheRouterFetchesBesideTheKey() {
+        var vouchers = reportVouchers(graphql.execute(Graphitron.newOwnedExecutionInput(session())
+            .query("""
+                query ($representations: [_Any!]!) {
+                  _entities(representations: $representations) { ... on VgsRapport { id internalGraphitronVoucher } }
+                }""")
+            .variables(Map.of("representations", List.of(
+                Map.of("__typename", "VgsRapport", "id", "2"), Map.of("__typename", "VgsRapport", "id", "1"))))
+            .build()), "_entities");
+        var verifier = VoucherCodec.verifier(keys, Instant.now());
+        assertThat(reportOwner(verifier, vouchers.get("2"))).isEqualTo("peter");
+        assertThat(reportOwner(verifier, vouchers.get("1"))).isEqualTo("olivia");
+    }
 }
