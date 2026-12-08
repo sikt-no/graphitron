@@ -12,7 +12,9 @@
 # ending on language for a node on actor, lands on the wrong table. With no path written, the one key
 # joining the slot's table and the node's infers the path there, whichever table declares it; none or
 # several leaves it empty, which the rule judges. A self-referencing key is never inferred at an
-# argument: a node on the slot's own table is its own rows.
+# argument: a node on the slot's own table is its own rows. Actor.firstName is a plain column read whose
+# arguments no filter lowers, and each of its two ids is refused at its own coordinate, nothing joining
+# actor to language.
 # Ids built into records whose keys are not the plain case: xlat_child's one key to xlat_parent
 # references its alternate unique column, not the node's key, so a node id has nothing to land in;
 # reordered_fk_child's composite key lists the parent's key columns in another order, and the id's
@@ -37,7 +39,11 @@ type Film implements Node @table(name: "film") @node {
 
 type Language implements Node @table(name: "language") @node { id: ID! }
 
-type Actor implements Node @table(name: "actor") @node { id: ID! }
+type Actor implements Node @table(name: "actor") @node {
+  id: ID!
+  firstName(one: ID @nodeId(typeName: "Language"), two: ID @nodeId(typeName: "Language")): String
+    @field(name: "first_name")
+}
 
 type Inventory implements Node @table(name: "inventory") @node {
   id: ID!
@@ -165,6 +171,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code LIKE 'NODE_ID_%'
   """, rows: """
   coordinate,                         code
+  Actor.firstName(one:),              NODE_ID_LANDS_ON_TABLE
+  Actor.firstName(two:),              NODE_ID_LANDS_ON_TABLE
   Film.actorId,                       NODE_ID_LANDS_ON_TABLE
   Film.languageId,                    NODE_ID_LANDS_ON_TABLE
   Film.wrongLanding,                  NODE_ID_LANDS_ON_TABLE
@@ -185,6 +193,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_ID_LANDS_ON_TABLE')",
     rows: """
   code,                   detail
+  NODE_ID_LANDS_ON_TABLE, public.actor
   NODE_ID_LANDS_ON_TABLE, public.film
   NODE_ID_LANDS_ON_TABLE, public.language
   NODE_ID_LANDS_ON_TABLE, public.staff

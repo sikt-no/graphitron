@@ -7,6 +7,12 @@
 # list of ids in one Integer where it is a List<Integer>, and FilmKeyAsString.film, an input-field
 # @condition taking film_id in a String. A path naming no column at all is
 # defects/node-id-column-unnamed's.
+#
+# The column is resolved where the pair is written, whatever directive writes it, so a misspelt key
+# column of an id reached through an input is refused the same way at each site that spells an
+# argMapping: Mutation.rentFilm's @routine, Query.greeting's @service, the argument @condition on
+# Query.filmsByPick(pick:) and the input-field @condition on InventoryPick.inventoryId, each spelling
+# inventry_id where the inventory key has inventory_id.
 
 interface Node { id: ID! }
 
@@ -14,7 +20,19 @@ type Film implements Node @table(name: "film") @node { id: ID! }
 type FilmActor implements Node @table(name: "film_actor") @node { id: ID! }
 type Language implements Node @table(name: "language") @node { id: ID! }
 
+type Inventory implements Node @table(name: "inventory") @node(keyColumns: ["inventory_id"]) { id: ID! @nodeId }
+type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
+
 union FilmOrActor = Film | FilmActor
+
+input RentFilmInput { inventoryId: ID! @nodeId(typeName: "Inventory"), customerId: Int! }
+input GreetInput { inventoryId: ID! @nodeId(typeName: "Inventory") }
+input FilmPick { inventoryId: ID! @nodeId(typeName: "Inventory") }
+input InventoryPick {
+  inventoryId: ID! @nodeId(typeName: "Inventory") @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmIdCondition", argMapping: "filmId: inventoryId.inventry_id"})
+}
 
 input FilmKeyAsString {
   film: ID @nodeId(typeName: "Film") @condition(condition: {
@@ -36,6 +54,19 @@ type Query {
       className: "no.sikt.graphitron.rewrite.test.conditions.ProjectedKeyConditionFixtures",
       method: "filmsOfOptionalLanguage", argMapping: "languageId: ids.language_id"}, override: true)
   filmsByKeyAsString(filter: FilmKeyAsString): [Film!]!
+  greeting(in: GreetInput!): String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.UserGreetingService",
+      method: "greet", argMapping: "userId: in.inventoryId.inventry_id"})
+  filmsByPick(pick: FilmPick! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmIdCondition", argMapping: "filmId: pick.inventoryId.inventry_id"})): [Film!]!
+  filmsByInventoryPick(pick: InventoryPick!): [Film!]!
+}
+
+type Mutation {
+  rentFilm(input: RentFilmInput!): [Rental!]!
+      @routine(name: "rent_film", argMapping: "pInventoryId: input.inventoryId.inventry_id, pCustomerId: input.customerId")
+      @reference(path: [{table: "rental"}])
 }
 
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
@@ -45,15 +76,23 @@ extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: ""
   NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT, Query.languagesByPrimitive
   NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT, Query.languagesByOne
   NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT, FilmKeyAsString.film
+  ARGMAPPING_KEY_COLUMN_UNRESOLVED,     Mutation.rentFilm
+  ARGMAPPING_KEY_COLUMN_UNRESOLVED,     Query.greeting
+  ARGMAPPING_KEY_COLUMN_UNRESOLVED,     Query.filmsByPick(pick:)
+  ARGMAPPING_KEY_COLUMN_UNRESOLVED,     InventoryPick.inventoryId
   """)
 
 # The key columns each unresolved projection could have meant.
 extend schema @expectEquals(relation: "graphitron_entry_defect_key_column", rows: """
   landing_coordinate,                     bound,             position
+  Mutation.rentFilm(input.inventoryId:),  public.inventory,  0
   Query.filmsByEither(ref:),              public.film,       0
   Query.filmsByEither(ref:),              public.film_actor, 0
   Query.filmsByEither(ref:),              public.film_actor, 1
+  Query.filmsByInventoryPick(pick.inventoryId:), public.inventory, 0
   Query.filmsByNope(id:),                 public.film,       0
+  Query.filmsByPick(pick.inventoryId:),   public.inventory,  0
+  Query.greeting(in.inventoryId:),        public.inventory,  0
   """)
 
 # A pair projecting one key column lands the id on its parameter, and states which column the
