@@ -230,11 +230,6 @@ public final class StoreFixture implements AutoCloseable, FixtureView {
             return new Shared(this::ofOtherCatalog);
         }
 
-        /** {@link #ofSchema} captured once for a whole test class; see {@link Shared}. */
-        public Shared sharedSchema(String sdl) {
-            return new Shared(directory -> ofSchema(directory, sdl));
-        }
-
         /** {@link #ofCodeFixtures} captured once for a whole test class; see {@link Shared}. */
         public Shared sharedCodeFixtures() {
             return new Shared(this::ofCodeFixtures);

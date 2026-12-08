@@ -1,12 +1,11 @@
 package no.sikt.graphitron.mcp.rag;
 
-import no.sikt.graphitron.mcp.StoreFixture;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,15 +28,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Tag("slow")
 class CatalogSearchOnnxTest {
 
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
     @Test
-    void naturalLanguageQueriesSurfaceTheExpectedSakilaTables(@TempDir Path tmp) throws Exception {
+    void naturalLanguageQueriesSurfaceTheExpectedSakilaTables() throws Exception {
         var cache = Files.createTempDirectory("catalog-search-onnx");
         var embedderWarm = new AsyncWarm<Embedder>("embedder", BgeEmbedder::new);
         embedderWarm.start();
 
-        try (var fixture = StoreFixture.ofCatalog(tmp);
-             var index = new CatalogSearchIndex(
-                 fixture.reader(), fixture.graphName(), embedderWarm, new RagConfig(cache))) {
+        var view = FACTS.view("scenarios/catalog-columns");
+        try (var index = new CatalogSearchIndex(
+                 view.reader(), view.graphName(), embedderWarm, new RagConfig(cache))) {
             assertThat(index.awaitWarm()).isInstanceOf(WarmState.Ready.class);
 
             // A query naming none of the table's own name tokens, only its columns'.

@@ -108,15 +108,18 @@ class CatalogCorpusTest {
     @Test
     void aGraphsCorpusExcludesAnotherGraphsCatalog() {
         // Two catalogs' graphs in one store is what the pool never holds otherwise, so the store is
-        // lent under a mixed key and each document is captured into it under a graph of its own.
+        // lent under a mixed key and each document is captured into it under a graph of its own. The
+        // lend keys the single-schema catalog, so the store's ballast reads its two tables rather than
+        // the fixture catalog the first document reads anyway.
         var fixtureCatalog = CatalogInput.of("no.sikt.graphitron.rewrite.test.jooq");
-        FACTS.lendMixed("two-catalogs", fixtureCatalog, lent -> {
+        var otherCatalog = CatalogInput.of("no.sikt.graphitron.rewrite.singleschemafixture");
+        FACTS.lendMixed("two-catalogs", otherCatalog, lent -> {
             String own = lent.graphName() + ".fixture";
             String sibling = lent.graphName() + ".sibling";
             CapturedStore.captureDocument(lent.dsl(), lent.directory().resolve(own), FIXTURE_CATALOG, own,
                 fixtureCatalog, List.of());
             CapturedStore.captureDocument(lent.dsl(), lent.directory().resolve(sibling), OTHER_CATALOG,
-                sibling, CatalogInput.of("no.sikt.graphitron.rewrite.singleschemafixture"), List.of());
+                sibling, otherCatalog, List.of());
 
             assertThat(CatalogCorpus.read(new StoreHandle(lent.dsl(), own))).extracting(CorpusTable::id)
                 .contains("public.film")
