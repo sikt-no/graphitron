@@ -1,0 +1,6 @@
+# The fan-out document with the types matching Fi*m excluded from linting: the fan-out finding
+# stays away from an excluded type as the engine's own findings do, so of the two fanning list fields
+# only StintPerson.crews is worded.
+
+extend schema @withConfiguration(lintExcludedTypes: ["Fi*m"])
+extend schema @withFacts(docs: [{path: "scenarios/field-path-fanout"}])

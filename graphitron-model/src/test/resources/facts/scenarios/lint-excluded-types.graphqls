@@ -1,0 +1,12 @@
+# Types excluded from linting by name and by glob: Film by its name and Language by Lang*, so of the
+# three snake_case fields only Actor's is a violation. The exclusion is the engine's, so the classifier
+# advisory at Film.splitContents is still raised, on the build's report rather than in the store.
+
+extend schema @withConfiguration(lintExcludedTypes: ["Film", "Lang*"])
+extend schema @withFacts(docs: [{path: "shapes/lint-advisories"}])
+
+extend schema @expectEquals(relation: "lint_violation",
+    where: "lint_rule = 'field-names-camel-case'", rows: """
+  subject,              subject_kind
+  first_name,           FIELD
+  """)

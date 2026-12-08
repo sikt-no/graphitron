@@ -17,8 +17,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * so the question is declined by name. A path's last step is no intermediate and draws no row.
  * The paths are the {@code field-path-fanout} and {@code field-path-routine-step} fact documents'.
  *
- * <p>Which verdicts word a finding, what it says, and which fields and types it stays away from is
- * witnessed end to end by the generator's pipeline test.
+ * <p>A finding is worded at a list field over a fanning intermediate, and nowhere else: not at a
+ * field reading one value over the same steps, not at a filter path, and not on a type the
+ * configuration excludes from linting. That a finding reaches the build's report is the generator's
+ * pipeline test.
  */
 class ReferencePathFanoutTest {
 
@@ -51,6 +53,32 @@ class ReferencePathFanoutTest {
             "Film.castRecentFilms 0 film_actor COVERED film_actor_pkey",
             "Film.castRecentFilms 1 films_for_actor UNDECIDABLE_NAME_MATCH_HOP null");
         assertThat(intermediates).noneMatch(row -> row.startsWith("Actor.films "));
+    }
+
+    @Test
+    void aFindingIsWordedAtAListFieldOverAFanningIntermediateOnly() {
+        assertThat(findingCoordinates("scenarios/field-path-fanout"))
+            .containsExactlyInAnyOrder("Film.credits", "StintPerson.crews");
+    }
+
+    @Test
+    void aTypeExcludedFromLintingDrawsNoFinding() {
+        assertThat(findingCoordinates("scenarios/field-path-fanout-excluded"))
+            .containsExactly("StintPerson.crews");
+    }
+
+    /** The field each finding is worded at, matched to its intermediate by the written position. */
+    private static List<String> findingCoordinates(String path) {
+        return FACTS.read(path, graph -> {
+            var intermediates = ReferencePathFanout.intermediates(graph.handle());
+            return ReferencePathFanout.findings(graph.handle()).stream()
+                .map(finding -> intermediates.stream()
+                    .filter(row -> finding.location().equals(row.location()))
+                    .map(row -> row.typeName() + "." + row.fieldName())
+                    .findFirst().orElseThrow(() -> new AssertionError("no intermediate at " + finding.location())))
+                .distinct()
+                .toList();
+        });
     }
 
     private static List<String> intermediates(String path) {
