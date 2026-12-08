@@ -641,8 +641,10 @@ consider an sql query a private thing and each emitter should have its own").
     is read (`read`) and how many keys a parent holds (`arity`). A fact document claims a first hop, a
     conditioned first hop and a self-referencing key, and the page's rule changes with it.
   * **L2. One keyed derived table renders every store-side batch** `open`. A plain-value helper, the
-    spike's `KeyedValues`, builds the derived table for `RootReadEmitter`'s lookup, `QueryNodeEmitter`
-    and `LiftEmitter`; `LiftEmitter`'s `FOUND` marker and parent column go. Its index column takes
+    spike's `KeyedValues`, builds the derived table for `RootReadEmitter`'s lookup, `QueryNodeEmitter`,
+    `LiftEmitter` and the split query, `SplitRowsMethodEmitter` and the batched-rows fragments it
+    renders through, whose parent input is the same keyed derived table; `LiftEmitter`'s `FOUND`
+    marker and parent column go. Its index column takes
     the declared `__idx__` alias, and it builds rows without an unchecked generic array cast.
   * **L3. A batched list or single child is loaded from the store** `blocked`, on L1, L2 and "The
     root query fetchers are emitted from the store". It calls whichever `$project` unit the flip
@@ -729,6 +731,18 @@ consider an sql query a private thing and each emitter should have its own").
     move onto `graphitron_occurrence_producer` and its subtypes, and the roster shrinks with each.
     `ServiceEmission`'s read of `graphitron_fetcher` wants every fetched field, readers included,
     which no occurrence relation states yet; that is decided here.
+  * **L14. A lift is the keyed continuation behind every cut, ours or a service's; a split is where
+    graphitron cuts and decides what the parent carries** `done` (`4846ca9b23`). A split query is a
+    split followed by a lift; a record handed over is a lift with no split of graphitron's, the
+    service or write having cut, so the parent carries only its primary key. The lift's key is the
+    first key on the path whose columns the parent carries. The handed lift rule drops its
+    reachability limits: a path off a handed table record takes any first step, written or inferred,
+    with a condition or none, back to the record's own table included, keyed on the record's
+    primary key with source origin; an empty path stays the re-fetch with target origin.
+    `NO_KEY_FROM_PARENT` is raised only where no primary key is held. The classifier parses a
+    handed path as a selected one and keys it on the primary key, through the parent's own row
+    where the first hop does not leave by that key. A lookup is not a lift: its keys are the
+    arguments, conditions on the target.
   * **L15. A cut graphitron decides writes a sentinel in the field's slot, and one fetcher returns
     the value or loads** `open`. Where graphitron cuts, a split, a child connection, a voucher guard
     or a tenant fan-out, the projection writes into the field's own slot a sentinel carrying the
