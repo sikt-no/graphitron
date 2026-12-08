@@ -85,7 +85,7 @@ class DefectReplayTest {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        return Diagnostics.compute(BundledVocabulary.get(), SourceUri.of(file),
+        return Diagnostics.compute(BundledVocabulary.get(FACTS), SourceUri.of(file),
             WorkspaceFileTestSupport.snapshot(source), Optional.of(handle));
     }
 }

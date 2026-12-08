@@ -23,7 +23,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class MethodCompletionsTest {
 
-    private static final LspVocabulary VOCAB = BundledVocabulary.get();
+    private static LspVocabulary vocab() {
+        return BundledVocabulary.get(FACTS);
+    }
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
@@ -101,10 +103,10 @@ class MethodCompletionsTest {
         var tree = parser.parse(source).orElseThrow();
         var directive = Directives.findContaining(tree.getRootNode(), cursor)
             .orElseThrow(() -> new AssertionError("expected directive at cursor"));
-        var locOpt = VOCAB.locateAt(directive, cursor, bytes);
+        var locOpt = vocab().locateAt(directive, cursor, bytes);
         if (locOpt.isEmpty()) return List.of();
         var context = no.sikt.graphitron.lsp.completions.CompletionContext.from(locOpt.get(), bytes);
         return FACTS.read(StoreFixture.CENSUS, graph ->
-            MethodCompletions.generate(VOCAB, graph.handle(), context, directive, cursor, bytes));
+            MethodCompletions.generate(vocab(), graph.handle(), context, directive, cursor, bytes));
     }
 }

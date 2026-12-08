@@ -156,7 +156,7 @@ class DeclarationDefinitionsTest {
     @Test
     void typeNameHoverStatesTheStoreAndNotTheClassDocComment() {
         var file = file("type Actor @table(name: \"actor\") { firstName: String }");
-        String hover = FACTS.read(PARSED, graph -> Hovers.compute(BundledVocabulary.get(), file,
+        String hover = FACTS.read(PARSED, graph -> Hovers.compute(BundledVocabulary.get(FACTS), file,
                 Optional.of(graph.handle()), pointAt(file, 0, "Actor"), true)
             .orElseThrow().getContents().getRight().getValue());
         assertThat(hover)

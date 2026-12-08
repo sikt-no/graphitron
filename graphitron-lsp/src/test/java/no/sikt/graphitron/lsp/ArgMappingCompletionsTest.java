@@ -27,7 +27,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ArgMappingCompletionsTest {
 
-    private static final LspVocabulary VOCAB = BundledVocabulary.get();
+    private static LspVocabulary vocab() {
+        return BundledVocabulary.get(FACTS);
+    }
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
@@ -122,11 +124,11 @@ class ArgMappingCompletionsTest {
         var cursor = new Point(0, col);
         var directive = Directives.findContaining(tree.getRootNode(), cursor)
             .orElseThrow(() -> new AssertionError("expected directive at cursor"));
-        var locOpt = VOCAB.locateAt(directive, cursor, bytes);
+        var locOpt = vocab().locateAt(directive, cursor, bytes);
         if (locOpt.isEmpty()) return List.of();
         var context = CompletionContext.from(locOpt.get(), bytes);
         return ArgMappingCompletions.generate(
-                VOCAB, handle, context, directive, cursor, new Position(0, col), bytes)
+                vocab(), handle, context, directive, cursor, new Position(0, col), bytes)
             .stream().map(CompletionItem::getLabel).toList();
     }
 }

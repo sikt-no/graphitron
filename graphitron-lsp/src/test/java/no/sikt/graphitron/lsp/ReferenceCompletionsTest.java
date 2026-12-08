@@ -35,7 +35,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ReferenceCompletionsTest {
 
-    private static final LspVocabulary VOCAB = BundledVocabulary.get();
+    private static LspVocabulary vocab() {
+        return BundledVocabulary.get(FACTS);
+    }
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
@@ -278,8 +280,8 @@ class ReferenceCompletionsTest {
         var tree = parser.parse(buffer).orElseThrow();
         var directive = Directives.findContaining(tree.getRootNode(), cursor)
             .orElseThrow(() -> new AssertionError("expected directive at cursor"));
-        return VOCAB.locateAt(directive, cursor, bytes)
-            .map(location -> ReferenceCompletions.generate(VOCAB, handle,
+        return vocab().locateAt(directive, cursor, bytes)
+            .map(location -> ReferenceCompletions.generate(vocab(), handle,
                 CompletionContext.from(location, bytes), directive, bytes))
             .orElseGet(List::of);
     }

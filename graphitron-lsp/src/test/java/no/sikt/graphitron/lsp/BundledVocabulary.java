@@ -1,63 +1,44 @@
 package no.sikt.graphitron.lsp;
 
 import no.sikt.graphitron.lsp.parsing.LspVocabulary;
-
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
+import no.sikt.graphitron.model.test.FactGraphs;
 
 /**
- * The directive vocabulary graphitron ships, read back out of a store that captured it.
+ * The directive vocabulary graphitron ships, read off a fact document's graph.
  *
  * <p>For the tests whose subject is something else. A completion or diagnostics case needs a
  * vocabulary in order to have a coordinate at all, but what it is asserting is what happens at that
- * coordinate, and standing up a store per test class for the definitions every graph captures
+ * coordinate, and a store of its own per test class for the definitions every graph captures
  * identically would be scaffolding rather than fixture.
  *
- * <p>The definitions come from real capture, not from a hand-built surface: capture parses
- * graphitron's bundled {@code directives.graphqls} alongside whatever schema it is given, so an empty
- * placeholder schema is enough to make the whole shipped vocabulary rows.
+ * <p>Capture parses graphitron's bundled {@code directives.graphqls} alongside every document, so
+ * the vocabulary of a document that declares no directive of its own is the shipped one. The
+ * document read is the smallest such scenario; any other would answer the same.
  *
  * <p><b>Only for a fixture that declares no directives of its own.</b> A vocabulary is one graph's,
  * and a surface handed this one alongside a handle on some other graph is being told the shipped
  * definitions are all there are. That is true of most fixtures and false of any that declares a
- * directive an author wrote, so those read their vocabulary off their own store with
- * {@link StoreFixture#vocabulary()}. Production cannot get this wrong, both halves coming from the
- * one workspace.
+ * directive an author wrote, so those read their vocabulary off their own graph with
+ * {@link LspVocabulary#load}. Production cannot get this wrong, both halves coming from the one
+ * workspace.
  *
- * <p>Captured once per JVM and never closed, as the classpath census beside it is: the answer does
- * not change between tests, and the store is a few kilobytes of in-memory H2.
- *
- * <p>A store of its own rather than a pool capture: the test-jar carrying this class is read by
- * modules whose test classpath holds no classpath corpus, and the fact population cannot open
- * without one.
+ * <p>Read once per JVM and kept: the vocabulary is plain data, holding nothing of the store it was
+ * read from, and it does not change between tests.
  */
 public final class BundledVocabulary {
 
-    /** A schema with nothing in it, so what capture writes is the bundled definitions alone. */
-    private static final String PLACEHOLDER_SDL = "type Query { placeholder: Int }\n";
-
-    /** Held so the store it owns stays open for the vocabulary's lifetime, which is the JVM's. */
-    private static StoreFixture fixture;
+    /** A document declaring no directive of its own. */
+    private static final String DOCUMENT = "scenarios/outbox-configuration-none";
 
     private static LspVocabulary vocabulary;
 
     private BundledVocabulary() {}
 
-    /** The shipped vocabulary, capturing it on first use. */
-    public static synchronized LspVocabulary get() {
+    /** The shipped vocabulary, read through {@code facts} on first use. */
+    public static synchronized LspVocabulary get(FactGraphs.Reader facts) {
         if (vocabulary == null) {
-            fixture = StoreFixture.held().of(temporaryDirectory(), PLACEHOLDER_SDL);
-            vocabulary = fixture.vocabulary();
+            vocabulary = facts.read(DOCUMENT, graph -> LspVocabulary.load(graph.handle()));
         }
         return vocabulary;
-    }
-
-    private static java.nio.file.Path temporaryDirectory() {
-        try {
-            return Files.createTempDirectory("bundled-vocabulary");
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
     }
 }

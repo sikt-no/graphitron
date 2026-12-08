@@ -44,7 +44,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class CompletionTextEditTest {
 
-    private static final LspVocabulary VOCAB = BundledVocabulary.get();
+    private static LspVocabulary vocab() {
+        return BundledVocabulary.get(FACTS);
+    }
 
     /**
      * Every store-backed arm below reads the census document's graph: the service corpus, the scalar
@@ -92,7 +94,7 @@ class CompletionTextEditTest {
         Point cursor = new Point(0, innerStart + 1);
 
         var items = runValueProvider(source, cursor,
-            (handle, ctx, dir, bytes) -> TableCompletions.generate(VOCAB, handle, ctx));
+            (handle, ctx, dir, bytes) -> TableCompletions.generate(vocab(), handle, ctx));
 
         assertTextEditRange(items, "film",
             new Range(new Position(0, innerStart), new Position(0, innerStart + "fi".length())));
@@ -111,7 +113,7 @@ class CompletionTextEditTest {
         Point cursor = new Point(line, innerStart + 1);
 
         var items = runValueProvider(source, cursor,
-            (handle, ctx, dir, bytes) -> FieldCompletions.generate(VOCAB, handle, ctx, dir, cursor, bytes));
+            (handle, ctx, dir, bytes) -> FieldCompletions.generate(vocab(), handle, ctx, dir, cursor, bytes));
 
         // The candidate is the generated Java field name, which is what the census carries and what
         // an author types; the typed prefix it replaces is their own lowercase "ti".
@@ -133,7 +135,7 @@ class CompletionTextEditTest {
 
         var items = runValueProvider(source, cursor,
             (handle, ctx, dir, bytes) -> ReferenceCompletions.generate(
-                VOCAB, handle, ctx, dir, bytes));
+                vocab(), handle, ctx, dir, bytes));
 
         // The candidate is the SQL constraint name, the namespace key: resolves first and the manual
         // teaches; the edit still covers the whole partial value the author typed.
@@ -148,7 +150,7 @@ class CompletionTextEditTest {
         Point cursor = new Point(0, innerStart + "graphql.scalars".length());
 
         var items = runValueProvider(source, cursor,
-            (handle, ctx, dir, bytes) -> ScalarTypeCompletions.generate(VOCAB, handle, ctx, dir, bytes));
+            (handle, ctx, dir, bytes) -> ScalarTypeCompletions.generate(vocab(), handle, ctx, dir, bytes));
 
         // The scan carries DateTime on graphql.scalars.ExtendedScalars → composed FQN.
         assertTextEditRange(items, "graphql.scalars.ExtendedScalars.DateTime",
@@ -168,7 +170,7 @@ class CompletionTextEditTest {
         Point cursor = new Point(line, innerStart + 1);
 
         var items = runValueProvider(source, cursor,
-            (handle, ctx, dir, bytes) -> NodeTypeCompletions.generate(VOCAB, handle, ctx));
+            (handle, ctx, dir, bytes) -> NodeTypeCompletions.generate(vocab(), handle, ctx));
 
         assertTextEditRange(items, "FilmNode",
             new Range(new Position(line, innerStart), new Position(line, innerStart + "Fi".length())));
@@ -278,7 +280,7 @@ class CompletionTextEditTest {
         var tree = parser.parse(source).orElseThrow();
         var directive = Directives.findContaining(tree.getRootNode(), cursor)
             .orElseThrow(() -> new AssertionError("expected directive at " + cursor));
-        var loc = VOCAB.locateAt(directive, cursor, bytes)
+        var loc = vocab().locateAt(directive, cursor, bytes)
             .orElseThrow(() -> new AssertionError("expected locateAt to land on a leaf at " + cursor));
         var context = CompletionContext.from(loc, bytes);
         return FACTS.read(StoreFixture.CENSUS, graph -> call.run(graph.handle(), context, directive, bytes));
@@ -286,12 +288,12 @@ class CompletionTextEditTest {
 
     private static List<CompletionItem> runClassName(String source, Point cursor) {
         return runValueProvider(source, cursor,
-            (handle, ctx, dir, bytes) -> ClassNameCompletions.generate(VOCAB, handle, ctx));
+            (handle, ctx, dir, bytes) -> ClassNameCompletions.generate(vocab(), handle, ctx));
     }
 
     private static List<CompletionItem> runMethod(String source, Point cursor) {
         return runValueProvider(source, cursor,
-            (handle, ctx, dir, bytes) -> MethodCompletions.generate(VOCAB, handle, ctx, dir, cursor, bytes));
+            (handle, ctx, dir, bytes) -> MethodCompletions.generate(vocab(), handle, ctx, dir, cursor, bytes));
     }
 
     private static List<CompletionItem> runArgName(String source, Point cursor, Position lspPos) {
@@ -302,7 +304,7 @@ class CompletionTextEditTest {
         var directive = Directives.findContaining(tree.getRootNode(), cursor)
             .orElseThrow(() -> new AssertionError("expected directive at " + cursor));
         return FACTS.read(StoreFixture.CENSUS, graph ->
-            ArgNameCompletions.generate(VOCAB, graph.handle(), directive, cursor, lspPos, bytes));
+            ArgNameCompletions.generate(vocab(), graph.handle(), directive, cursor, lspPos, bytes));
     }
 
     private static void assertTextEditRange(List<CompletionItem> items, String label, Range expected) {

@@ -49,7 +49,9 @@ class CompletionStoreWiringTest {
     /** A document whose graph declares one node type, {@code Film}, and no container of one. */
     private static final String ONE_NODE = "defects/node-id-decode-mapped-parameter";
 
-    private static final LspVocabulary VOCAB = BundledVocabulary.get();
+    private static LspVocabulary vocab() {
+        return BundledVocabulary.get(FACTS);
+    }
 
     /** What the corpus's own classes start with, which the library's do not. */
     private static final String CORPUS = "no.sikt.";
@@ -201,8 +203,8 @@ class CompletionStoreWiringTest {
         var bytes = SOURCE.getBytes(StandardCharsets.UTF_8);
         Point cursor = new Point(0, SOURCE.indexOf('"') + 1);
         var directive = directiveAt(bytes, cursor);
-        var location = VOCAB.locateAt(directive, cursor, bytes).orElseThrow();
-        return ClassNameCompletions.generate(VOCAB, handle, CompletionContext.from(location, bytes))
+        var location = vocab().locateAt(directive, cursor, bytes).orElseThrow();
+        return ClassNameCompletions.generate(vocab(), handle, CompletionContext.from(location, bytes))
             .stream().map(CompletionItem::getLabel).toList();
     }
 

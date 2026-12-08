@@ -226,7 +226,7 @@ class DefinitionsTest {
         // language server nobody handed store access to declines once rather than per arm.
         var file = file("type Film @table(name: \"film\") { title: String }");
         var pos = pointAt(file, 0, "film");
-        assertThat(Definitions.compute(BundledVocabulary.get(), file, Optional.empty(), pos)).isEmpty();
+        assertThat(Definitions.compute(BundledVocabulary.get(FACTS), file, Optional.empty(), pos)).isEmpty();
     }
 
     // ---- Service half: class-name / method-name binding directives ----
@@ -452,7 +452,7 @@ class DefinitionsTest {
     }
 
     private static String hoverText(FileSnapshot file, Point pos, StoreHandle store) {
-        return Hovers.compute(BundledVocabulary.get(), file, Optional.of(store), pos, false)
+        return Hovers.compute(BundledVocabulary.get(FACTS), file, Optional.of(store), pos, false)
             .orElseThrow().getContents().getRight().getValue();
     }
 

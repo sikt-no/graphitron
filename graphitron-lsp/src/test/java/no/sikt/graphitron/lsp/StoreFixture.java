@@ -147,8 +147,8 @@ final class StoreFixture implements AutoCloseable {
 
     /**
      * The same arms for a fixture that outlives the case that opened it, each on a store of its
-     * own: a {@code @BeforeAll} or static fixture, {@link BundledVocabulary}, and a case that
-     * issues DDL through {@link #makeRunaway}. Such a fixture pays for a boot, which is the honest
+     * own: a {@code @BeforeAll} or static fixture, and a case that issues DDL through
+     * {@link #makeRunaway}. Such a fixture pays for a boot, which is the honest
      * price of a store nobody else may clear.
      */
     static Held held() {

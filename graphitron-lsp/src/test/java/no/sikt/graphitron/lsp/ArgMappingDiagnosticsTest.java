@@ -42,7 +42,7 @@ class ArgMappingDiagnosticsTest {
             + "@service(service: {className: \"" + className + "\", method: \"compute\", "
             + "argMapping: \"" + argMapping + "\"}) }\n";
         var file = WorkspaceFileTestSupport.snapshot(source);
-        return FACTS.read(StoreFixture.CENSUS, graph -> Diagnostics.compute(BundledVocabulary.get(), "",
+        return FACTS.read(StoreFixture.CENSUS, graph -> Diagnostics.compute(BundledVocabulary.get(FACTS), "",
             file, Optional.of(graph.handle())));
     }
 

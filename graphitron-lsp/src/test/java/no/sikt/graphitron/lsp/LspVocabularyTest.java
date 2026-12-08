@@ -26,7 +26,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class LspVocabularyTest {
 
-    private static final LspVocabulary BUNDLED = BundledVocabulary.get();
+    private static LspVocabulary bundled() {
+        return BundledVocabulary.get(FACTS);
+    }
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
@@ -64,7 +66,7 @@ class LspVocabularyTest {
         String source = "type Foo @table(name: \"film\") { x: Int }\n";
         Point cursor = new Point(0, source.indexOf("name") + 1);
 
-        assertThat(BUNDLED.locateAt(directiveAt(source, cursor), cursor, bytes(source))).isEmpty();
+        assertThat(bundled().locateAt(directiveAt(source, cursor), cursor, bytes(source))).isEmpty();
     }
 
     /** A directive the vocabulary does not know keys no leaf, even when it parses cleanly. */
@@ -73,7 +75,7 @@ class LspVocabularyTest {
         String source = "type Foo @notADirective(name: \"x\") { bar: Int }\n";
         Point cursor = new Point(0, source.indexOf("\"x\"") + 1);
 
-        assertThat(BUNDLED.locateAt(directiveAt(source, cursor), cursor, bytes(source))).isEmpty();
+        assertThat(bundled().locateAt(directiveAt(source, cursor), cursor, bytes(source))).isEmpty();
     }
 
     /** Inside an empty object literal in a list, outside any field, there is no leaf under the cursor. */
@@ -82,7 +84,7 @@ class LspVocabularyTest {
         String source = "type Foo @table(name: \"film\") { bar: Int @reference(path: [{}]) }\n";
         Point cursor = new Point(0, source.indexOf("{}") + 1);
 
-        assertThat(BUNDLED.locateAt(directiveAt(source, cursor), cursor, bytes(source))).isEmpty();
+        assertThat(bundled().locateAt(directiveAt(source, cursor), cursor, bytes(source))).isEmpty();
     }
 
     private static Directives.Directive directiveAt(String source, Point cursor) {

@@ -218,7 +218,7 @@ class ValidatorDiagnosticsTest {
 
     /** {@code doc}'s rendered text, opened at its own URI, replayed against {@code handle}. */
     private static List<Diagnostic> replay(StoreHandle handle, RenderedDocument doc) {
-        return Diagnostics.compute(BundledVocabulary.get(), doc.uri(), file(doc.text()), Optional.of(handle));
+        return Diagnostics.compute(BundledVocabulary.get(FACTS), doc.uri(), file(doc.text()), Optional.of(handle));
     }
 
     /** {@code path}'s text, opened at the URI its source name has, replayed against {@code handle}. */
@@ -231,7 +231,7 @@ class ValidatorDiagnosticsTest {
     }
 
     private static List<Diagnostic> replay(String sourceName, StoreHandle handle, FileSnapshot file) {
-        return Diagnostics.compute(BundledVocabulary.get(), SourceUri.of(sourceName), file,
+        return Diagnostics.compute(BundledVocabulary.get(FACTS), SourceUri.of(sourceName), file,
             Optional.of(handle));
     }
 

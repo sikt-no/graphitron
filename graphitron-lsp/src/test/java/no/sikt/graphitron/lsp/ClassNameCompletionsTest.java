@@ -32,7 +32,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ClassNameCompletionsTest {
 
-    private static final LspVocabulary VOCAB = BundledVocabulary.get();
+    private static LspVocabulary vocab() {
+        return BundledVocabulary.get(FACTS);
+    }
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
@@ -162,10 +164,10 @@ class ClassNameCompletionsTest {
         var tree = parser.parse(source).orElseThrow();
         var directive = Directives.findContaining(tree.getRootNode(), cursor)
             .orElseThrow(() -> new AssertionError("expected directive at cursor"));
-        var locOpt = VOCAB.locateAt(directive, cursor, bytes);
+        var locOpt = vocab().locateAt(directive, cursor, bytes);
         if (locOpt.isEmpty()) return List.of();
         var context = CompletionContext.from(locOpt.get(), bytes);
         return FACTS.read(StoreFixture.CENSUS, graph ->
-            ClassNameCompletions.generate(VOCAB, graph.handle(), context));
+            ClassNameCompletions.generate(vocab(), graph.handle(), context));
     }
 }
