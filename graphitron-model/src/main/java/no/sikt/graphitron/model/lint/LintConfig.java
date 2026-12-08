@@ -40,33 +40,4 @@ public record LintConfig(Set<String> disabledRuleIds, List<String> excludedTypeP
     public boolean isEmpty() {
         return disabledRuleIds.isEmpty() && excludedTypePatterns.isEmpty();
     }
-
-    /**
-     * Checks every disabled rule id, as a graph's configuration states it, against what may be disabled: a lint rule's id or a
-     * warning-severity defect's code, the codes being the store's ({@code graphitron_defect_type}),
-     * so this runs once the store is open. An id naming neither is a typo the build must not silently
-     * ignore, and the failure lists every id it accepts, so a retired id meets its successor there;
-     * an error's code is refused on its own, an error never being silenced (Alf, 2026-11-19).
-     */
-    public static void checkDisabled(Set<String> disabledRuleIds, Set<String> warningCodes,
-                                     Set<String> errorCodes) {
-        var errors = disabledRuleIds.stream().filter(errorCodes::contains).sorted().toList();
-        if (!errors.isEmpty()) {
-            throw new IllegalArgumentException("<disabledRules> names error code(s) "
-                + String.join(", ", errors) + ", which cannot be disabled: an error stops the build"
-                + " whatever the configuration says.");
-        }
-        var lintIds = LintRule.ids();
-        var unknown = disabledRuleIds.stream()
-            .filter(id -> !lintIds.contains(id) && !warningCodes.contains(id))
-            .sorted()
-            .toList();
-        if (!unknown.isEmpty()) {
-            throw new IllegalArgumentException(
-                "Unknown lint rule id(s) in <disabledRules>: " + String.join(", ", unknown)
-                    + ". Valid rule ids are the lint rules " + String.join(", ", lintIds)
-                    + " and the warning codes " + String.join(", ", warningCodes.stream().sorted().toList())
-                    + ".");
-        }
-    }
 }

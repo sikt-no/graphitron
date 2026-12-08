@@ -33,6 +33,12 @@ extend schema @expectEquals(relation: "graphitron_occurrence_row_input",
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'NO_ROUTE_TO_TARGET'", rows: """
-  coordinate,                          code,               detail
-  Query.addressablesByStore(storeId:), NO_ROUTE_TO_TARGET, public.address to public.store
+  coordinate,                          code
+  Query.addressablesByStore(storeId:), NO_ROUTE_TO_TARGET
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NO_ROUTE_TO_TARGET')",
+    rows: """
+  code,               detail
+  NO_ROUTE_TO_TARGET, public.address to public.store
   """)

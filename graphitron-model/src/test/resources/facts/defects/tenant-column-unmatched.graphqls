@@ -1,0 +1,27 @@
+# A tenant column pattern that matches no column of the graph's catalogs scopes no table, so every
+# table would be global: one defect at the configuration parameter, quoting the pattern, and no match
+# for anything to be read off. film_idd is film_id misspelled; tenant-column-pattern is the near
+# miss, whose language_i alternative matches nothing while the others match.
+
+extend schema @withConfiguration(tenantColumn: "film_idd")
+
+type Query { languages: [Language!]! }
+type Language @table(name: "language") { name: String! }
+
+extend schema @assertEmpty(relation: "graphitron_tenant_column_match")
+
+extend schema @expectEquals(relation: "graphitron_configuration_defect", where: "parameter = 'tenantColumn'",
+    rows: """
+  place,          code,                    stage
+  <tenantColumn>, TENANT_COLUMN_UNMATCHED, tenant-columns
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  place,          code,                    stage,          detail
+  <tenantColumn>, TENANT_COLUMN_UNMATCHED, tenant-columns, film_idd
+  """)
+
+extend schema @assertContains(relation: "diagnostic", rows: """
+  source,        severity, lsp_code,                           defect_code
+  configuration, error,    GRAPHITRON_TENANT_COLUMN_UNMATCHED, TENANT_COLUMN_UNMATCHED
+  """)

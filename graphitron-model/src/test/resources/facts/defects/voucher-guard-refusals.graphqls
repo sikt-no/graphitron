@@ -142,27 +142,51 @@ type Query {
 # One mistake may draw more than one defect: a marker the vouchers stage refuses that no split can take
 # draws NOT_SPLITTABLE from the fetchers stage too, each stage stating its own rule.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'VOUCHER_%'", rows: """
-  code,                         type_name, detail
-  VOUCHER_GUARD_WITHOUT_ACCEPT, Unmarked,  Unmarked
-  VOUCHER_GUARD_WITHOUT_ACCEPT, Stranded,  Stranded.name
-  VOUCHER_GUARD_NOT_SPLITTABLE, Stranded,  Stranded.name
-  VOUCHER_GUARD_BOTH_MODES,     Whole,     Whole.description
-  VOUCHER_GUARD_NOT_SPLITTABLE, Whole,     Whole.description
-  VOUCHER_GUARD_ON_KEY_FIELD,   KeyMarked, KeyMarked.filmId
-  VOUCHER_GUARD_NOT_SPLITTABLE, KeyMarked, KeyMarked.filmId
-  VOUCHER_GUARD_ON_KEY_FIELD,   NodeMarked, NodeMarked.id
-  VOUCHER_GUARD_NON_NULL,       NodeMarked, NodeMarked.id
-  VOUCHER_GUARD_NOT_SPLITTABLE, NodeMarked, NodeMarked.id
-  VOUCHER_GUARD_NON_NULL,       NonNull,   NonNull.description
-  VOUCHER_GUARD_NOT_SPLITTABLE, NonNull,   NonNull.description
-  VOUCHER_GUARD_NOT_SPLITTABLE, OwnRow,    OwnRow.description
-  VOUCHER_GUARD_TARGET_UNSUPPORTED, Polymorphic, Polymorphic.occupants
-  VOUCHER_GUARD_TARGET_UNSUPPORTED, Polymorphic, Polymorphic.residents
-  VOUCHER_GUARD_TARGET_UNSUPPORTED, Catalogued,  Catalogued.contents
-  VOUCHER_GUARD_TARGET_UNSUPPORTED, Serviced,    Serviced.details
-  VOUCHER_GUARD_ONLY_KEY_FIELDS,    KeyOnly,     KeyOnly
-  VOUCHER_GUARD_REQUIRES_WRITTEN,   Written,     Written.description
-  VOUCHER_ACCEPT_UNGUARDED,     Unguarded, Unguarded
+  code,                             type_name
+  VOUCHER_GUARD_WITHOUT_ACCEPT,     Unmarked
+  VOUCHER_GUARD_WITHOUT_ACCEPT,     Stranded
+  VOUCHER_GUARD_NOT_SPLITTABLE,     Stranded
+  VOUCHER_GUARD_BOTH_MODES,         Whole
+  VOUCHER_GUARD_NOT_SPLITTABLE,     Whole
+  VOUCHER_GUARD_ON_KEY_FIELD,       KeyMarked
+  VOUCHER_GUARD_NOT_SPLITTABLE,     KeyMarked
+  VOUCHER_GUARD_ON_KEY_FIELD,       NodeMarked
+  VOUCHER_GUARD_NON_NULL,           NodeMarked
+  VOUCHER_GUARD_NOT_SPLITTABLE,     NodeMarked
+  VOUCHER_GUARD_NON_NULL,           NonNull
+  VOUCHER_GUARD_NOT_SPLITTABLE,     NonNull
+  VOUCHER_GUARD_NOT_SPLITTABLE,     OwnRow
+  VOUCHER_GUARD_TARGET_UNSUPPORTED, Polymorphic
+  VOUCHER_GUARD_TARGET_UNSUPPORTED, Catalogued
+  VOUCHER_GUARD_TARGET_UNSUPPORTED, Serviced
+  VOUCHER_GUARD_ONLY_KEY_FIELDS,    KeyOnly
+  VOUCHER_GUARD_REQUIRES_WRITTEN,   Written
+  VOUCHER_ACCEPT_UNGUARDED,         Unguarded
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('VOUCHER_ACCEPT_UNGUARDED', 'VOUCHER_GUARD_BOTH_MODES', 'VOUCHER_GUARD_NON_NULL', 'VOUCHER_GUARD_NOT_SPLITTABLE', 'VOUCHER_GUARD_ONLY_KEY_FIELDS', 'VOUCHER_GUARD_ON_KEY_FIELD', 'VOUCHER_GUARD_REQUIRES_WRITTEN', 'VOUCHER_GUARD_TARGET_UNSUPPORTED', 'VOUCHER_GUARD_WITHOUT_ACCEPT')",
+    rows: """
+  code,                             detail
+  VOUCHER_GUARD_WITHOUT_ACCEPT,     Unmarked
+  VOUCHER_GUARD_WITHOUT_ACCEPT,     Stranded.name
+  VOUCHER_GUARD_NOT_SPLITTABLE,     Stranded.name
+  VOUCHER_GUARD_BOTH_MODES,         Whole.description
+  VOUCHER_GUARD_NOT_SPLITTABLE,     Whole.description
+  VOUCHER_GUARD_ON_KEY_FIELD,       KeyMarked.filmId
+  VOUCHER_GUARD_NOT_SPLITTABLE,     KeyMarked.filmId
+  VOUCHER_GUARD_ON_KEY_FIELD,       NodeMarked.id
+  VOUCHER_GUARD_NON_NULL,           NodeMarked.id
+  VOUCHER_GUARD_NOT_SPLITTABLE,     NodeMarked.id
+  VOUCHER_GUARD_NON_NULL,           NonNull.description
+  VOUCHER_GUARD_NOT_SPLITTABLE,     NonNull.description
+  VOUCHER_GUARD_NOT_SPLITTABLE,     OwnRow.description
+  VOUCHER_GUARD_TARGET_UNSUPPORTED, Polymorphic.occupants
+  VOUCHER_GUARD_TARGET_UNSUPPORTED, Polymorphic.residents
+  VOUCHER_GUARD_TARGET_UNSUPPORTED, Catalogued.contents
+  VOUCHER_GUARD_TARGET_UNSUPPORTED, Serviced.details
+  VOUCHER_GUARD_ONLY_KEY_FIELDS,    KeyOnly
+  VOUCHER_GUARD_REQUIRES_WRITTEN,   Written.description
+  VOUCHER_ACCEPT_UNGUARDED,         Unguarded
   """)
 
 # Each guard is stated where it is written, whatever is refused about it.

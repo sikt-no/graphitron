@@ -1,10 +1,10 @@
--- The $parentKeys entries the occurrence-bindings stage refuses, one row per entry and code, which
--- ArgMappingPairDefects writes before graphitron_occurrence_condition_parent_keys_entry_defect_rule
--- raises each string's defect from them. Where the fill rule wrote a SOURCE fill, the pair is judged
+-- The $parentKeys entries the occurrence-bindings stage refuses, one row per entry and code: the
+-- stage raises the string's defect once per code from these rows, each row's detail a part of that
+-- defect's, at the entry's position. Where the fill rule wrote a SOURCE fill, the pair is judged
 -- off graphitron_condition_parent_keys_fill, which the stage stores first.
 -- One row per entry and code, the detail the least of the code's at the entry.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, d.code,
-       CAST(?2 AS VARCHAR) AS stage, MIN(d.detail) AS detail
+       'occurrence-bindings' AS stage, MIN(d.detail) AS detail
   FROM (
   -- The arms are bracketed as a balanced tree. The first two read each occurrence a $parentKeys pair
   -- under @condition is written for where the fill rule wrote no SOURCE fill for it: no batch keyed on

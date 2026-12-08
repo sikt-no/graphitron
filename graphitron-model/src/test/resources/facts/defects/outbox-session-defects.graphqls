@@ -33,13 +33,23 @@ type Mutation {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
-  code,                                 coordinate,        detail
-  ARGMAPPING_SOURCE_MISFIT,             Mutation.unwritable,
-  ARGMAPPING_SOURCE_MISFIT,             Mutation.whole,
-  SESSION_MEMBER_UNKNOWN,               Mutation.unknown,
+  code,                     coordinate
+  ARGMAPPING_SOURCE_MISFIT, Mutation.unwritable
+  ARGMAPPING_SOURCE_MISFIT, Mutation.whole
+  SESSION_MEMBER_UNKNOWN,   Mutation.unknown
   """)
 
-extend schema @assertContains(relation: "graphitron_argmapping_pair_defect", rows: """
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('ARGMAPPING_SOURCE_MISFIT', 'SESSION_MEMBER_UNKNOWN')",
+    rows: """
+  code,                     detail
+  ARGMAPPING_SOURCE_MISFIT, f: $session.film (no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord)
+  ARGMAPPING_SOURCE_MISFIT, h: $session (no.sikt.graphitron.rewrite.test.services.FilmKeySummary)
+  SESSION_MEMBER_UNKNOWN,   nope
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", where: """
+  code IN ('ARGMAPPING_SOURCE_MISFIT', 'SESSION_MEMBER_UNKNOWN')
+  """, rows: """
   code,                     detail
   SESSION_MEMBER_UNKNOWN,   nope
   ARGMAPPING_SOURCE_MISFIT, "f: $session.film (no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord)"

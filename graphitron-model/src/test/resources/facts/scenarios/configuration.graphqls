@@ -7,7 +7,7 @@
 
 extend schema @withConfiguration(
   supergraph: "catalogue",
-  tenantColumn: "tenant_id",
+  tenantColumn: "film_id",
   outputPackage: "com.example.generated",
   outputJooqPackage: "com.example.jooq",
   outputDirectory: "/build/generated",
@@ -31,7 +31,7 @@ extend schema @expectEquals(relation: "store_graph_output", rows: """
 
 extend schema @expectEquals(relation: "store_graph_tenant_column", rows: """
   column_name
-  tenant_id
+  film_id
   """)
 
 extend schema @expectEquals(relation: "store_graph_max_allowed_page_size", rows: """
@@ -49,3 +49,8 @@ extend schema @expectEquals(relation: "store_graph_session_handle", rows: """
   handle_class
   com.example.Identity
   """)
+
+# Nothing here is wrong: the tenant column names one integer column on each table carrying it, a
+# session is supplied and nothing is disabled, so the configuration has no defect. The
+# configuration-defect documents are this one misconfigured.
+extend schema @assertEmpty(relation: "graphitron_configuration_defect")

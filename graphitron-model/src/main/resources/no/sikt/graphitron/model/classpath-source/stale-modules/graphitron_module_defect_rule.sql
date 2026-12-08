@@ -6,7 +6,18 @@
 -- output is older than its newest source.
 SELECT r.graph_name, r.source_name, r.coordinate,
        CASE WHEN r.own THEN 'MODULE_SOURCES_NEWER' ELSE 'MODULE_NO_OUTPUT' END AS code,
-       'stale-modules' AS stage, s.newest_modified AS sources_modified, r.output_modified
+       'stale-modules' AS stage, s.newest_modified AS sources_modified, r.output_modified,
+       -- The detail its message quotes: the module, what is old with the two times that say so, and
+       -- the command that compiles it.
+       CASE WHEN r.own
+            THEN r.coordinate || ' was last compiled ' || TO_CHAR(r.output_modified, 'YYYY-MM-DD HH24:MI')
+                 || ' but its sources changed ' || TO_CHAR(s.newest_modified, 'YYYY-MM-DD HH24:MI')
+            ELSE r.coordinate || ' has no compiled output, so its installed copy'
+                 || COALESCE(' from ' || TO_CHAR(r.output_modified, 'YYYY-MM-DD HH24:MI'), '')
+                 || ' was read in its place'
+       END
+       || '; compile it from the reactor root: mvn -pl :'
+       || SUBSTRING(r.coordinate, POSITION(':' IN r.coordinate) + 1) || ' compile' AS detail
   FROM (SELECT m.graph_name, m.coordinate, m.base_directory, e.source_name,
                e.source_name = m.classes_directory
                  OR SUBSTRING(e.source_name, 1, CHAR_LENGTH(m.build_directory) + 1) = m.build_directory || '/'

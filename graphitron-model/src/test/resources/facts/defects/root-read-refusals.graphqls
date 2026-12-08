@@ -124,13 +124,26 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
     'LOOKUP_DISCRIMINATED_UNSUPPORTED', 'PARTICIPANT_DETAIL_UNJOINED',
     'PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED')
   """, rows: """
-  coordinate,                code,                                   detail
-  AppAccount,                PARTICIPANT_DETAIL_UNJOINED,            jti_subject
-  Individual,                PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED, id
-  Query.castByKey,           LOOKUP_KEY_ON_UNBOUND_TYPE,             Cast
-  Query.castByLanguage,      SORT_KEY_ACROSS_PARTICIPANTS,           PATH
-  Query.contentByKey,        LOOKUP_DISCRIMINATED_UNSUPPORTED,       Content
-  Query.creditsByKey,        LOOKUP_KEY_ON_UNBOUND_TYPE,             Credit
-  Query.summariesByKey,      LOOKUP_KEY_ON_UNBOUND_TYPE,             Summary
-  Query.translations,        PIVOT_AT_ROOT,                          Query.translations
+  coordinate,           code
+  AppAccount,           PARTICIPANT_DETAIL_UNJOINED
+  Individual,           PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED
+  Query.castByKey,      LOOKUP_KEY_ON_UNBOUND_TYPE
+  Query.castByLanguage, SORT_KEY_ACROSS_PARTICIPANTS
+  Query.contentByKey,   LOOKUP_DISCRIMINATED_UNSUPPORTED
+  Query.creditsByKey,   LOOKUP_KEY_ON_UNBOUND_TYPE
+  Query.summariesByKey, LOOKUP_KEY_ON_UNBOUND_TYPE
+  Query.translations,   PIVOT_AT_ROOT
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('LOOKUP_DISCRIMINATED_UNSUPPORTED', 'LOOKUP_KEY_ON_UNBOUND_TYPE', 'PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED', 'PARTICIPANT_DETAIL_UNJOINED', 'PIVOT_AT_ROOT', 'SORT_KEY_ACROSS_PARTICIPANTS')",
+    rows: """
+  code,                                   detail
+  PARTICIPANT_DETAIL_UNJOINED,            jti_subject
+  PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED, id
+  LOOKUP_KEY_ON_UNBOUND_TYPE,             Cast
+  SORT_KEY_ACROSS_PARTICIPANTS,           PATH
+  LOOKUP_DISCRIMINATED_UNSUPPORTED,       Content
+  LOOKUP_KEY_ON_UNBOUND_TYPE,             Credit
+  LOOKUP_KEY_ON_UNBOUND_TYPE,             Summary
+  PIVOT_AT_ROOT,                          Query.translations
   """)

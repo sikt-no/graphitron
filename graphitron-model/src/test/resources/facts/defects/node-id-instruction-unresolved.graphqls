@@ -127,30 +127,52 @@ type Mutation {
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code LIKE 'NODE_ID_%'
   """, rows: """
-  coordinate,                 code,                             detail
-  CardFilter.id,              NODE_ID_TARGET_AMBIGUOUS,         Query.cardsBy(where.id:)
-  InventoryAssignmentInput.inventory, NODE_ID_TARGET_UNRESOLVED, Query.assignInventory(in.inventory:)
-  Film.titleId,               NODE_ID_NOT_ID_TYPE,              String
-  Film.titleOwnerId,          NODE_ID_NOT_ID_TYPE,              String
-  NodeClaimInput.duration,    NODE_ID_NOT_ID_TYPE,              DurationInput
-  Inventory.filmNode,         NODE_ID_CONTAINING_TYPE_NOT_NODE, Inventory
-  Inventory.nowhere,          NODE_ID_TYPE_NAME_NOT_NODE,       Nope
-  Inventory.storeId,          NODE_ID_TYPE_NAME_NOT_NODE,       Store
-  NopeFilter.ref,             NODE_ID_TYPE_NAME_NOT_NODE,       Nope
-  Query.filmsByPlain(id:),    NODE_ID_TYPE_NAME_NOT_NODE,       Plain
-  Query.filmsByTitle(title:), NODE_ID_NOT_ID_TYPE,              String
-  Reader.filmRef,             NODE_ID_CONTAINING_TYPE_NOT_NODE, Reader
-  Language.id,                NODE_ID_TYPE_NAME_ON_OWN_ID,      Language
-  Mutation.deleteFilmCard,    NODE_ID_TARGET_AMBIGUOUS,         Mutation.deleteFilmCard
-  Mutation.deleteInventory,   NODE_ID_TARGET_UNRESOLVED,        Mutation.deleteInventory
-  PlainFilter.id,             NODE_ID_SHADOWS_COLUMN,           id
-  PlainNode.id,               NODE_ID_SHADOWS_COLUMN,           id
-  Query.plain(id:),           NODE_ID_SHADOWS_COLUMN,           id
-  Query.plainsPaged(id:),     NODE_ID_SHADOWS_COLUMN,           id
-  Query.cards(filmId:),       NODE_ID_TARGET_AMBIGUOUS,         Query.cards(filmId:)
-  Query.inventories(filmId:), NODE_ID_TARGET_UNRESOLVED,        Query.inventories(filmId:)
-  Query.modifyCard(in:),      NODE_ID_TARGET_AMBIGUOUS,         Query.modifyCard(in:)
-  Query.titleOf(id:),         NODE_ID_TARGET_UNRESOLVED,        Query.titleOf(id:)
+  coordinate,                         code
+  CardFilter.id,                      NODE_ID_TARGET_AMBIGUOUS
+  InventoryAssignmentInput.inventory, NODE_ID_TARGET_UNRESOLVED
+  Film.titleId,                       NODE_ID_NOT_ID_TYPE
+  Film.titleOwnerId,                  NODE_ID_NOT_ID_TYPE
+  NodeClaimInput.duration,            NODE_ID_NOT_ID_TYPE
+  Inventory.filmNode,                 NODE_ID_CONTAINING_TYPE_NOT_NODE
+  Inventory.nowhere,                  NODE_ID_TYPE_NAME_NOT_NODE
+  Inventory.storeId,                  NODE_ID_TYPE_NAME_NOT_NODE
+  NopeFilter.ref,                     NODE_ID_TYPE_NAME_NOT_NODE
+  Query.filmsByPlain(id:),            NODE_ID_TYPE_NAME_NOT_NODE
+  Query.filmsByTitle(title:),         NODE_ID_NOT_ID_TYPE
+  Reader.filmRef,                     NODE_ID_CONTAINING_TYPE_NOT_NODE
+  Language.id,                        NODE_ID_TYPE_NAME_ON_OWN_ID
+  Mutation.deleteFilmCard,            NODE_ID_TARGET_AMBIGUOUS
+  Mutation.deleteInventory,           NODE_ID_TARGET_UNRESOLVED
+  PlainFilter.id,                     NODE_ID_SHADOWS_COLUMN
+  PlainNode.id,                       NODE_ID_SHADOWS_COLUMN
+  Query.plain(id:),                   NODE_ID_SHADOWS_COLUMN
+  Query.plainsPaged(id:),             NODE_ID_SHADOWS_COLUMN
+  Query.cards(filmId:),               NODE_ID_TARGET_AMBIGUOUS
+  Query.inventories(filmId:),         NODE_ID_TARGET_UNRESOLVED
+  Query.modifyCard(in:),              NODE_ID_TARGET_AMBIGUOUS
+  Query.titleOf(id:),                 NODE_ID_TARGET_UNRESOLVED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_ID_CONTAINING_TYPE_NOT_NODE', 'NODE_ID_NOT_ID_TYPE', 'NODE_ID_SHADOWS_COLUMN', 'NODE_ID_TARGET_AMBIGUOUS', 'NODE_ID_TARGET_UNRESOLVED', 'NODE_ID_TYPE_NAME_NOT_NODE', 'NODE_ID_TYPE_NAME_ON_OWN_ID')",
+    rows: """
+  code,                             detail
+  NODE_ID_TARGET_AMBIGUOUS,         Query.cardsBy(where.id:)
+  NODE_ID_TARGET_UNRESOLVED,        Query.assignInventory(in.inventory:)
+  NODE_ID_NOT_ID_TYPE,              String
+  NODE_ID_NOT_ID_TYPE,              DurationInput
+  NODE_ID_CONTAINING_TYPE_NOT_NODE, Inventory
+  NODE_ID_TYPE_NAME_NOT_NODE,       Nope
+  NODE_ID_TYPE_NAME_NOT_NODE,       Store
+  NODE_ID_TYPE_NAME_NOT_NODE,       Plain
+  NODE_ID_CONTAINING_TYPE_NOT_NODE, Reader
+  NODE_ID_TYPE_NAME_ON_OWN_ID,      Language
+  NODE_ID_TARGET_AMBIGUOUS,         Mutation.deleteFilmCard
+  NODE_ID_TARGET_UNRESOLVED,        Mutation.deleteInventory
+  NODE_ID_SHADOWS_COLUMN,           id
+  NODE_ID_TARGET_AMBIGUOUS,         Query.cards(filmId:)
+  NODE_ID_TARGET_UNRESOLVED,        Query.inventories(filmId:)
+  NODE_ID_TARGET_AMBIGUOUS,         Query.modifyCard(in:)
+  NODE_ID_TARGET_UNRESOLVED,        Query.titleOf(id:)
   """)
 
 # A record a @service takes decides the node, whatever the field returns.

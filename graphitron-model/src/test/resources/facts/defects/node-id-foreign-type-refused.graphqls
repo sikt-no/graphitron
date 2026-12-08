@@ -32,13 +32,23 @@ type Query {
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code LIKE 'NODE_ID_FOREIGN_%' OR code = 'COLUMN_UNRESOLVED' AND coordinate LIKE 'Inventory.%'
   """, rows: """
-  coordinate,               code,                               detail
-  Film.keysOnly,            NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED, keyColumns without typeId
-  Inventory.local,          NODE_ID_FOREIGN_TYPE_ID_LOCAL,      Film
-  Inventory.misspelt,       COLUMN_UNRESOLVED,                  flim_id
-  Inventory.referenced,     NODE_ID_FOREIGN_NOT_ROW_FIELD,      beside @reference
-  Inventory.typeIdOnly,     NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED, typeId without keyColumns
-  Query.inventories(ref:),  NODE_ID_FOREIGN_NOT_ROW_FIELD,      not an output field
+  coordinate,              code
+  Film.keysOnly,           NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED
+  Inventory.local,         NODE_ID_FOREIGN_TYPE_ID_LOCAL
+  Inventory.misspelt,      COLUMN_UNRESOLVED
+  Inventory.referenced,    NODE_ID_FOREIGN_NOT_ROW_FIELD
+  Inventory.typeIdOnly,    NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED
+  Query.inventories(ref:), NODE_ID_FOREIGN_NOT_ROW_FIELD
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,                               detail
+  NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED, keyColumns without typeId
+  NODE_ID_FOREIGN_TYPE_ID_LOCAL,      Film
+  COLUMN_UNRESOLVED,                  flim_id
+  NODE_ID_FOREIGN_NOT_ROW_FIELD,      beside @reference
+  NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED, typeId without keyColumns
+  NODE_ID_FOREIGN_NOT_ROW_FIELD,      not an output field
   """)
 
 # A key with an element that resolves to nothing binds nothing, since it would pack another id; the

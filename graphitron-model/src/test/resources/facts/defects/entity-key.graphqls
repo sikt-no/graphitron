@@ -111,17 +111,31 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code IN ('KEY_TYPE_NOT_TABLE_BOUND', 'KEY_ON_INTERFACE', 'KEY_SELECTS_NOTHING', 'KEY_FIELD_NOT_A_COLUMN',
            'KEY_FIELD_MISSING')
   """, rows: """
-  code,                     type_name, detail
-  KEY_FIELD_NOT_A_COLUMN,   Film,      language
-  KEY_FIELD_NOT_A_COLUMN,   Film,      languageName
-  KEY_FIELD_NOT_A_COLUMN,   Payment,   rentalId
-  KEY_FIELD_NOT_A_COLUMN,   Staff,     id
-  KEY_FIELD_MISSING,        Course,    id
-  KEY_FIELD_MISSING,        Film,      titel
-  KEY_ON_INTERFACE,         Content,   Content
-  KEY_SELECTS_NOTHING,      Film,      Film
-  KEY_TYPE_NOT_TABLE_BOUND, Mixed,     Mixed
-  KEY_TYPE_NOT_TABLE_BOUND, Plain,     Plain
+  code,                     type_name
+  KEY_FIELD_NOT_A_COLUMN,   Film
+  KEY_FIELD_NOT_A_COLUMN,   Payment
+  KEY_FIELD_NOT_A_COLUMN,   Staff
+  KEY_FIELD_MISSING,        Course
+  KEY_FIELD_MISSING,        Film
+  KEY_ON_INTERFACE,         Content
+  KEY_SELECTS_NOTHING,      Film
+  KEY_TYPE_NOT_TABLE_BOUND, Mixed
+  KEY_TYPE_NOT_TABLE_BOUND, Plain
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('KEY_FIELD_MISSING', 'KEY_FIELD_NOT_A_COLUMN', 'KEY_ON_INTERFACE', 'KEY_SELECTS_NOTHING', 'KEY_TYPE_NOT_TABLE_BOUND')",
+    rows: """
+  code,                     detail
+  KEY_FIELD_NOT_A_COLUMN,   language
+  KEY_FIELD_NOT_A_COLUMN,   languageName
+  KEY_FIELD_NOT_A_COLUMN,   rentalId
+  KEY_FIELD_NOT_A_COLUMN,   id
+  KEY_FIELD_MISSING,        id
+  KEY_FIELD_MISSING,        titel
+  KEY_ON_INTERFACE,         Content
+  KEY_SELECTS_NOTHING,      Film
+  KEY_TYPE_NOT_TABLE_BOUND, Mixed
+  KEY_TYPE_NOT_TABLE_BOUND, Plain
   """)
 
 # A key spelling id stands the node key down whatever the id reads, Actor's node id and Rental's

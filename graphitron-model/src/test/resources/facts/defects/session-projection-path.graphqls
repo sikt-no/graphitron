@@ -115,10 +115,18 @@ extend schema @expectEquals(relation: "graphitron_tabletype_session", rows: """
 # Each path selecting one of them without the connection, and none of the near misses.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'SESSION_PROJECTION_PATH_UNSUPPORTED'", rows: """
-  code,                                coordinate,           detail
-  SESSION_PROJECTION_PATH_UNSUPPORTED, Query.sessionContent, SessionFilmContent
-  SESSION_PROJECTION_PATH_UNSUPPORTED, Query.storesOrFilms,  SessionStore
-  SESSION_PROJECTION_PATH_UNSUPPORTED, SessionNodeStore,     SessionNodeStore
+  code,                                coordinate
+  SESSION_PROJECTION_PATH_UNSUPPORTED, Query.sessionContent
+  SESSION_PROJECTION_PATH_UNSUPPORTED, Query.storesOrFilms
+  SESSION_PROJECTION_PATH_UNSUPPORTED, SessionNodeStore
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('SESSION_PROJECTION_PATH_UNSUPPORTED')",
+    rows: """
+  code,                                detail
+  SESSION_PROJECTION_PATH_UNSUPPORTED, SessionFilmContent
+  SESSION_PROJECTION_PATH_UNSUPPORTED, SessionStore
+  SESSION_PROJECTION_PATH_UNSUPPORTED, SessionNodeStore
   """)
 
 # The occurrences read in SessionShelfOwner's projection: its own fields, and through its nesting field

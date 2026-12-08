@@ -25,6 +25,12 @@ type Mutation {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
-  code,                   coordinate,      detail
-  OUTBOX_PAYLOAD_INVALID, Mutation.create, "operation: $scope.operationName"
+  code,                   coordinate
+  OUTBOX_PAYLOAD_INVALID, Mutation.create
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('OUTBOX_PAYLOAD_INVALID')",
+    rows: """
+  code,                   detail
+  OUTBOX_PAYLOAD_INVALID, "operation: $scope.operationName"
   """)

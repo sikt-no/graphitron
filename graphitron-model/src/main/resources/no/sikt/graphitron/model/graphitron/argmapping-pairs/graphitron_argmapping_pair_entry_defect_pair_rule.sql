@@ -1,5 +1,6 @@
 -- The argMapping entries the argMapping pairs stage refuses for their sigils, one row per entry and
--- code, which ArgMappingPairDefects writes before the stage raises each string's defect from them.
+-- code: the stage raises the string's defect once per code from these rows, each row's detail a
+-- part of that defect's, at the entry's position.
 -- The arms are bracketed as a balanced tree, which nests them about log2 n deep: H2 keeps a parsed
 -- copy of a union at every level of its nesting. The
 -- $session arms read every argMapping entry whose right side reads the session handle, bare or by
@@ -13,7 +14,7 @@ SELECT sp.graph_name,
        sp.source_column,
        sp.position,
        'SESSION_BINDING_WITHOUT_IDENTITY' AS code,
-       CAST(?2 AS VARCHAR) AS stage,
+       'argmapping-pairs' AS stage,
        sp.bound_to AS detail
   FROM graphitron_ast_argmapping_pair_entry sp
  WHERE sp.graph_name = ?1 AND (sp.bound_to = '$session' OR LEFT(sp.bound_to, 9) = '$session.') AND (NOT EXISTS (SELECT 1 FROM store_graph_session_supplied s WHERE s.graph_name = sp.graph_name))
@@ -25,7 +26,7 @@ SELECT sp.graph_name,
        sp.source_column,
        sp.position,
        'SESSION_HANDLE_UNNAMED' AS code,
-       CAST(?2 AS VARCHAR) AS stage,
+       'argmapping-pairs' AS stage,
        sp.bound_to AS detail
   FROM graphitron_ast_argmapping_pair_entry sp
  WHERE sp.graph_name = ?1 AND (sp.bound_to = '$session' OR LEFT(sp.bound_to, 9) = '$session.') AND (EXISTS (SELECT 1 FROM store_graph_session_supplied s WHERE s.graph_name = sp.graph_name)
@@ -42,7 +43,7 @@ SELECT pr.graph_name,
        pr.source_column,
        pr.position,
        'SESSION_MEMBER_UNKNOWN' AS code,
-       CAST(?2 AS VARCHAR) AS stage,
+       'argmapping-pairs' AS stage,
        sm.member_name AS detail
   FROM graphitron_argmapping_pair_session_member sm
   JOIN graphitron_argmapping_pair pr
@@ -61,7 +62,7 @@ SELECT pr.graph_name,
        pr.source_column,
        pr.position,
        'SESSION_MEMBER_AMBIGUOUS' AS code,
-       CAST(?2 AS VARCHAR) AS stage,
+       'argmapping-pairs' AS stage,
        sm.member_name AS detail
   FROM graphitron_argmapping_pair_session_member sm
   JOIN graphitron_argmapping_pair pr
@@ -89,7 +90,7 @@ SELECT t.graph_name,
        t.source_column,
        t.position,
        'SESSION_BINDING_TYPE_MISMATCH' AS code,
-       CAST(?2 AS VARCHAR) AS stage,
+       'argmapping-pairs' AS stage,
        t.bound_to || ': parameter ' || t.parameter_name || ' is ' || t.parameter_type
          || ', expected ' || t.expected AS detail
   FROM (SELECT pr.graph_name, pr.source_name, pr.source_line, pr.source_column, pr.position, pr.bound_to,
@@ -144,7 +145,7 @@ SELECT p.graph_name,
        p.source_column,
        p.position,
        'CONTEXT_SITE_UNSUPPORTED' AS code,
-       CAST(?2 AS VARCHAR) AS stage,
+       'argmapping-pairs' AS stage,
        p.bound_to AS detail
   FROM graphitron_ast_argmapping_pair_entry p
  WHERE p.graph_name = ?1 AND (p.target_kind = 'NAME' AND LEFT(p.bound_to, 9) = '$context.'
@@ -162,7 +163,7 @@ SELECT p.graph_name,
        p.source_column,
        p.position,
        'PARENT_KEYS_SITE_UNSUPPORTED' AS code,
-       CAST(?2 AS VARCHAR) AS stage,
+       'argmapping-pairs' AS stage,
        p.bound_to AS detail
   FROM graphitron_ast_argmapping_pair_entry p
  WHERE p.graph_name = ?1 AND (p.target_kind = 'NAME' AND p.bound_to = '$parentKeys'
@@ -183,7 +184,7 @@ SELECT p.graph_name,
        p.source_column,
        p.position,
        'CONTEXT_KEY_MALFORMED' AS code,
-       CAST(?2 AS VARCHAR) AS stage,
+       'argmapping-pairs' AS stage,
        p.bound_to AS detail
   FROM graphitron_ast_argmapping_pair_entry p
  WHERE p.graph_name = ?1 AND (LEFT(p.bound_to, 9) = '$context.'
@@ -198,7 +199,7 @@ SELECT p.graph_name,
        p.source_column,
        p.position,
        'SCOPE_MEMBER_UNKNOWN' AS code,
-       CAST(?2 AS VARCHAR) AS stage,
+       'argmapping-pairs' AS stage,
        SUBSTRING(p.bound_to, 8) AS detail
   FROM graphitron_ast_argmapping_pair_entry p
  WHERE p.graph_name = ?1 AND (LEFT(p.bound_to, 7) = '$scope.'
@@ -215,7 +216,7 @@ SELECT p.graph_name,
        p.source_column,
        p.position,
        'ARGMAPPING_PARAMETER_UNKNOWN' AS code,
-       CAST(?2 AS VARCHAR) AS stage,
+       'argmapping-pairs' AS stage,
        p.target_name AS detail
   FROM graphitron_ast_argmapping_pair_entry p
   JOIN graphitron_argmapping_site site

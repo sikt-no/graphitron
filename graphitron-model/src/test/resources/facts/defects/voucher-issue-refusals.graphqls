@@ -45,14 +45,26 @@ type Query {
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code LIKE 'VOUCHER_%'
   """, rows: """
-  code,                             type_name,  detail
-  VOUCHER_VOUCHES_FOR_EMPTY,        NoClaims,   NoClaims
-  VOUCHER_VOUCHED_FOR_NOT_A_FIELD,  Stray,      x
-  VOUCHER_VOUCHED_FOR_NOT_A_FIELD,  NotAField,  filmId
-  VOUCHER_VOUCHED_FOR_REPEATED,     Repeated,   categoryId
-  VOUCHER_VOUCHED_FOR_NOT_A_COLUMN, NotColumn,  tags
-  VOUCHER_FIELD_NAME_TAKEN,         Taken,      Taken.internalGraphitronVoucher
-  VOUCHER_TTL_INVALID,              BadTtl,     5 minutes
+  code,                             type_name
+  VOUCHER_VOUCHES_FOR_EMPTY,        NoClaims
+  VOUCHER_VOUCHED_FOR_NOT_A_FIELD,  Stray
+  VOUCHER_VOUCHED_FOR_NOT_A_FIELD,  NotAField
+  VOUCHER_VOUCHED_FOR_REPEATED,     Repeated
+  VOUCHER_VOUCHED_FOR_NOT_A_COLUMN, NotColumn
+  VOUCHER_FIELD_NAME_TAKEN,         Taken
+  VOUCHER_TTL_INVALID,              BadTtl
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('VOUCHER_FIELD_NAME_TAKEN', 'VOUCHER_TTL_INVALID', 'VOUCHER_VOUCHED_FOR_NOT_A_COLUMN', 'VOUCHER_VOUCHED_FOR_NOT_A_FIELD', 'VOUCHER_VOUCHED_FOR_REPEATED', 'VOUCHER_VOUCHES_FOR_EMPTY')",
+    rows: """
+  code,                             detail
+  VOUCHER_VOUCHES_FOR_EMPTY,        NoClaims
+  VOUCHER_VOUCHED_FOR_NOT_A_FIELD,  x
+  VOUCHER_VOUCHED_FOR_NOT_A_FIELD,  filmId
+  VOUCHER_VOUCHED_FOR_REPEATED,     categoryId
+  VOUCHER_VOUCHED_FOR_NOT_A_COLUMN, tags
+  VOUCHER_FIELD_NAME_TAKEN,         Taken.internalGraphitronVoucher
+  VOUCHER_TTL_INVALID,              5 minutes
   """)
 
 extend schema @assertAbsent(relation: "graphitron_voucher_field", rows: """

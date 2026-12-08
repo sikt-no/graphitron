@@ -39,8 +39,10 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_DETAIL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_MODULE_DEFECT;
+import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.inline;
 
 /**
@@ -583,9 +585,13 @@ public final class GraphitronMcpServer implements AutoCloseable {
     private static List<Map<String, Object>> staleModules(StoreHandle storeHandle) {
         var m = GRAPHITRON_MODULE_DEFECT;
         var t = GRAPHITRON_DEFECT_TYPE;
+        var g = GRAPHITRON_DEFECT_DETAIL;
         return storeHandle.dsl()
-            .select(m.COORDINATE, m.CODE, t.STATEMENT.concat(inline(" ("), m.DETAIL, inline(")")))
+            .select(m.COORDINATE, m.CODE, t.STATEMENT.concat(
+                coalesce(inline(" (").concat(g.DETAIL, inline(")")), inline(""))))
             .from(m).join(t).on(t.CODE.eq(m.CODE))
+            .leftJoin(g).on(g.GRAPH_NAME.eq(m.GRAPH_NAME), g.PLACE.eq(m.PLACE), g.CODE.eq(m.CODE),
+                g.STAGE.eq(m.STAGE))
             .where(m.GRAPH_NAME.eq(storeHandle.graphName()))
             .orderBy(m.COORDINATE, m.SOURCE_NAME)
             .fetch(row -> Map.<String, Object>of("coordinate", row.value1(), "code", row.value2(),

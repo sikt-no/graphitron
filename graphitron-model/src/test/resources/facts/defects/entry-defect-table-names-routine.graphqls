@@ -21,6 +21,12 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code <> 'LIST_ORDER_UNDETERMINED'", rows: """
-  code,                type_name, detail
-  TABLE_NAMES_ROUTINE, Tilgang,   tilganger_for_feidebruker_med_fs_fiktivt_fnr
+  code,                type_name
+  TABLE_NAMES_ROUTINE, Tilgang
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('TABLE_NAMES_ROUTINE')",
+    rows: """
+  code,                detail
+  TABLE_NAMES_ROUTINE, tilganger_for_feidebruker_med_fs_fiktivt_fnr
   """)

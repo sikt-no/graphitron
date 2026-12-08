@@ -96,18 +96,33 @@ type Query { films: [Film!]! }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'ERROR_FIELD_UNREADABLE'", rows: """
-  code,                   coordinate,                    detail
-  ERROR_FIELD_UNREADABLE, FilmNotFound.bogus,            no.sikt.graphitron.rewrite.test.services.FilmLookupNotFoundException
-  ERROR_FIELD_UNREADABLE, FilmNotFound.stackTrace,       no.sikt.graphitron.rewrite.test.services.FilmLookupNotFoundException
-  ERROR_FIELD_UNREADABLE, FilmNotFound.detail,           no.sikt.graphitron.rewrite.test.services.FilmLookupNotFoundException
-  ERROR_FIELD_UNREADABLE, FilmCoded.code,                no.sikt.graphitron.rewrite.test.services.FilmLookupCodedException
-  ERROR_FIELD_UNREADABLE, FilmCoded.hint,                no.sikt.graphitron.rewrite.test.services.FilmLookupCodedException
-  ERROR_FIELD_UNREADABLE, FilmRated.bogusRating,        no.sikt.graphitron.rewrite.test.services.FilmLookupRatedException
-  ERROR_FIELD_UNREADABLE, RateOverflow.sqlState,         java.sql.SQLException
-  ERROR_FIELD_UNREADABLE, ClientMistake.bogus,           graphql.GraphqlErrorException
-  ERROR_FIELD_UNREADABLE, FilmInvalid.messageFilm,       "no.sikt.graphitron.rewrite.test.services.FilmLookupInvalidIdException.getLocalizedMessage() returns java.lang.String, and key column film_id of Film is java.lang.Integer"
-  ERROR_FIELD_UNREADABLE, FilmInvalid.attemptedCast,     "no.sikt.graphitron.rewrite.test.services.FilmLookupInvalidIdException: the key of FilmActor has 2 columns, and the field reads one value"
-  ERROR_FIELD_UNREADABLE, FilmInvalid.attemptedEither,   "no.sikt.graphitron.rewrite.test.services.FilmLookupInvalidIdException: FilmOrActor is the id of several node types, each keyed on its own columns, and the field reads one value"
-  ERROR_FIELD_UNREADABLE, FilmInvalid.bogusFilm,         "no.sikt.graphitron.rewrite.test.services.FilmLookupInvalidIdException has no getBogusFilm() or isBogusFilm(), and key column film_id of Film is java.lang.Integer"
-  ERROR_FIELD_UNREADABLE, Invalid.bogus,                 graphql.GraphQLError
+  code,                   coordinate
+  ERROR_FIELD_UNREADABLE, FilmNotFound.bogus
+  ERROR_FIELD_UNREADABLE, FilmNotFound.stackTrace
+  ERROR_FIELD_UNREADABLE, FilmNotFound.detail
+  ERROR_FIELD_UNREADABLE, FilmCoded.code
+  ERROR_FIELD_UNREADABLE, FilmCoded.hint
+  ERROR_FIELD_UNREADABLE, FilmRated.bogusRating
+  ERROR_FIELD_UNREADABLE, RateOverflow.sqlState
+  ERROR_FIELD_UNREADABLE, ClientMistake.bogus
+  ERROR_FIELD_UNREADABLE, FilmInvalid.messageFilm
+  ERROR_FIELD_UNREADABLE, FilmInvalid.attemptedCast
+  ERROR_FIELD_UNREADABLE, FilmInvalid.attemptedEither
+  ERROR_FIELD_UNREADABLE, FilmInvalid.bogusFilm
+  ERROR_FIELD_UNREADABLE, Invalid.bogus
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('ERROR_FIELD_UNREADABLE')",
+    rows: """
+  code,                   detail
+  ERROR_FIELD_UNREADABLE, no.sikt.graphitron.rewrite.test.services.FilmLookupNotFoundException
+  ERROR_FIELD_UNREADABLE, no.sikt.graphitron.rewrite.test.services.FilmLookupCodedException
+  ERROR_FIELD_UNREADABLE, no.sikt.graphitron.rewrite.test.services.FilmLookupRatedException
+  ERROR_FIELD_UNREADABLE, java.sql.SQLException
+  ERROR_FIELD_UNREADABLE, graphql.GraphqlErrorException
+  ERROR_FIELD_UNREADABLE, "no.sikt.graphitron.rewrite.test.services.FilmLookupInvalidIdException.getLocalizedMessage() returns java.lang.String, and key column film_id of Film is java.lang.Integer"
+  ERROR_FIELD_UNREADABLE, "no.sikt.graphitron.rewrite.test.services.FilmLookupInvalidIdException: the key of FilmActor has 2 columns, and the field reads one value"
+  ERROR_FIELD_UNREADABLE, "no.sikt.graphitron.rewrite.test.services.FilmLookupInvalidIdException: FilmOrActor is the id of several node types, each keyed on its own columns, and the field reads one value"
+  ERROR_FIELD_UNREADABLE, "no.sikt.graphitron.rewrite.test.services.FilmLookupInvalidIdException has no getBogusFilm() or isBogusFilm(), and key column film_id of Film is java.lang.Integer"
+  ERROR_FIELD_UNREADABLE, graphql.GraphQLError
   """)

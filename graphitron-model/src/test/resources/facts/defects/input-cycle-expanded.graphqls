@@ -79,9 +79,18 @@ type Mutation {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'INPUT_CYCLE_EXPANDED'", rows: """
-  code,                 coordinate,      detail
-  INPUT_CYCLE_EXPANDED, CycleInput.self, CycleInput
-  INPUT_CYCLE_EXPANDED, CyclicSearchInput.again, CyclicSearchInput
-  INPUT_CYCLE_EXPANDED, FilmCycleB.a, FilmCycleA
-  INPUT_CYCLE_EXPANDED, FilmSelfFilter.self, FilmSelfFilter
+  code,                 coordinate
+  INPUT_CYCLE_EXPANDED, CycleInput.self
+  INPUT_CYCLE_EXPANDED, CyclicSearchInput.again
+  INPUT_CYCLE_EXPANDED, FilmCycleB.a
+  INPUT_CYCLE_EXPANDED, FilmSelfFilter.self
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('INPUT_CYCLE_EXPANDED')",
+    rows: """
+  code,                 detail
+  INPUT_CYCLE_EXPANDED, CycleInput
+  INPUT_CYCLE_EXPANDED, CyclicSearchInput
+  INPUT_CYCLE_EXPANDED, FilmCycleA
+  INPUT_CYCLE_EXPANDED, FilmSelfFilter
   """)

@@ -28,7 +28,13 @@ type Query {
     filmsSorted(order: FilmOrderBy @orderBy): [Film!]!
 }
 
-extend schema @expectEquals(relation: "graphitron_entry_defect", rows: """
-  source_line, code,                     detail
-  17,          ORDER_SORT_FIELD_DEFAULT, TITLE
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  source_line, code
+  17,          ORDER_SORT_FIELD_DEFAULT
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('ORDER_SORT_FIELD_DEFAULT')",
+    rows: """
+  code,                     detail
+  ORDER_SORT_FIELD_DEFAULT, TITLE
   """)

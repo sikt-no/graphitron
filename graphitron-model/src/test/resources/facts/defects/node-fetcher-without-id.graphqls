@@ -19,9 +19,16 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
                             where: "code = 'NODE_FETCHER_WITHOUT_ID'", rows: """
-  coordinate,        detail
-  Query.nodeByKey,   id
-  Query.nodesByKeys, ids
+  coordinate
+  Query.nodeByKey
+  Query.nodesByKeys
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_FETCHER_WITHOUT_ID')",
+    rows: """
+  code,                    detail
+  NODE_FETCHER_WITHOUT_ID, id
+  NODE_FETCHER_WITHOUT_ID, ids
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_node", rows: """

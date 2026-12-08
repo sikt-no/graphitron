@@ -34,8 +34,13 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   AND (graph_name, source_name, source_line, source_column) IN (
     SELECT graph_name, source_name, source_line, source_column FROM graphitron_join_path_claim)
   """, rows: """
-  coordinate,           detail
-  Query.recentFilmRows, FilmRow
+  coordinate
+  Query.recentFilmRows
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,                           detail
+  REFERENCE_WITHOUT_TARGET_TABLE, FilmRow
   """)
 
 extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """

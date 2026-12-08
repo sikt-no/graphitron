@@ -43,7 +43,14 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'SERVICE_PAYLOAD_IN_A_LIST'", rows: """
-  code,                      coordinate,        detail
-  SERVICE_PAYLOAD_IN_A_LIST, Query.filmShelves,       films
-  SERVICE_PAYLOAD_IN_A_LIST, Query.withActorsBatches, results
+  code,                      coordinate
+  SERVICE_PAYLOAD_IN_A_LIST, Query.filmShelves
+  SERVICE_PAYLOAD_IN_A_LIST, Query.withActorsBatches
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('SERVICE_PAYLOAD_IN_A_LIST')",
+    rows: """
+  code,                      detail
+  SERVICE_PAYLOAD_IN_A_LIST, films
+  SERVICE_PAYLOAD_IN_A_LIST, results
   """)

@@ -33,11 +33,20 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code LIKE 'CONDITION_PARENT_KEYS_%'", rows: """
-  code,                                coordinate,             detail
-  CONDITION_PARENT_KEYS_WITHOUT_BATCH, Language.filmsInline,   Language.filmsInline
-  CONDITION_PARENT_KEYS_WITHOUT_BATCH, Language.servicedFilms, Language.servicedFilms
-  CONDITION_PARENT_KEYS_WITHOUT_BATCH, Film.servicedTitle,     Film.servicedTitle
-  CONDITION_PARENT_KEYS_WITHOUT_BATCH, Query.films,            Query.films
+  code,                                coordinate
+  CONDITION_PARENT_KEYS_WITHOUT_BATCH, Language.filmsInline
+  CONDITION_PARENT_KEYS_WITHOUT_BATCH, Language.servicedFilms
+  CONDITION_PARENT_KEYS_WITHOUT_BATCH, Film.servicedTitle
+  CONDITION_PARENT_KEYS_WITHOUT_BATCH, Query.films
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('CONDITION_PARENT_KEYS_WITHOUT_BATCH')",
+    rows: """
+  code,                                detail
+  CONDITION_PARENT_KEYS_WITHOUT_BATCH, Language.filmsInline
+  CONDITION_PARENT_KEYS_WITHOUT_BATCH, Language.servicedFilms
+  CONDITION_PARENT_KEYS_WITHOUT_BATCH, Film.servicedTitle
+  CONDITION_PARENT_KEYS_WITHOUT_BATCH, Query.films
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_call",

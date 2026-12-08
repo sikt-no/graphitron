@@ -44,21 +44,28 @@ type Query {
   filmActors: [FilmActor]
 }
 
-extend schema @expectEquals(relation: "graphitron_entry_defect", where: """
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code = 'REFERENCE_FOR_MISPLACED'
   """, rows: """
-  source_line, source_column, detail
-  21,          5,             Film.language
-  29,          14,            FilmActor.film
-  31,          20,            FilmActor.media
-  43,          24,            Query.search
+  source_line, source_column
+  21,          5
+  29,          14
+  31,          20
+  43,          24
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('REFERENCE_FOR_MISPLACED')",
+    rows: """
+  code,                    detail
+  REFERENCE_FOR_MISPLACED, Film.language
+  REFERENCE_FOR_MISPLACED, FilmActor.film
+  REFERENCE_FOR_MISPLACED, FilmActor.media
+  REFERENCE_FOR_MISPLACED, Query.search
   """)
 
 # The union and the interface with no table of its own below the root are where it belongs.
-extend schema @assertAbsent(relation: "graphitron_entry_defect", where: """
-  code = 'REFERENCE_FOR_MISPLACED'
-  """, rows: """
-  detail
-  FilmActor.credits
-  FilmActor.names
+extend schema @assertAbsent(relation: "graphitron_defect_detail", rows: """
+  code,                    detail
+  REFERENCE_FOR_MISPLACED, FilmActor.credits
+  REFERENCE_FOR_MISPLACED, FilmActor.names
   """)

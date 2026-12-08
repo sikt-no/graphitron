@@ -164,22 +164,32 @@ type Query {
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code LIKE 'NODE_ID_%'
   """, rows: """
-  coordinate,                code,                   detail
-  Film.actorId,              NODE_ID_LANDS_ON_TABLE, public.film
-  Film.languageId,           NODE_ID_LANDS_ON_TABLE, public.film
-  Film.wrongLanding,         NODE_ID_LANDS_ON_TABLE, public.language
-  FilmFilter.languageId,     NODE_ID_LANDS_ON_TABLE, public.film
-  LanguageFilter.languageId, NODE_ID_LANDS_ON_TABLE, public.film
-  Query.customersOrStaff(ids:), NODE_ID_LANDS_ON_TABLE, public.staff
-  Query.unreachable(languageId:), NODE_ID_LANDS_ON_TABLE, public.inventory
-  StockFilter.languageId,    NODE_ID_LANDS_ON_TABLE, public.film
-  FilmRecordLanguageInput.languageId, NODE_ID_LANDS_ON_TABLE, public.film
-  FilmRecordPairInput.pairing,    NODE_ID_LANDS_ON_TABLE, public.film
-  FilmRecordRefsInput.storeId,    NODE_ID_LANDS_ON_TABLE, public.film
-  Query.films(languageId:),  NODE_ID_LANDS_ON_TABLE, public.film
-  Query.filmsByActor(actorId:), NODE_ID_LANDS_ON_TABLE, public.language
-  Query.filmsByActorId(actorId:), NODE_ID_LANDS_ON_TABLE, public.film
-  XlatChildRecordInput.parent,    NODE_ID_LANDS_ON_TABLE, public.xlat_child
+  coordinate,                         code
+  Film.actorId,                       NODE_ID_LANDS_ON_TABLE
+  Film.languageId,                    NODE_ID_LANDS_ON_TABLE
+  Film.wrongLanding,                  NODE_ID_LANDS_ON_TABLE
+  FilmFilter.languageId,              NODE_ID_LANDS_ON_TABLE
+  LanguageFilter.languageId,          NODE_ID_LANDS_ON_TABLE
+  Query.customersOrStaff(ids:),       NODE_ID_LANDS_ON_TABLE
+  Query.unreachable(languageId:),     NODE_ID_LANDS_ON_TABLE
+  StockFilter.languageId,             NODE_ID_LANDS_ON_TABLE
+  FilmRecordLanguageInput.languageId, NODE_ID_LANDS_ON_TABLE
+  FilmRecordPairInput.pairing,        NODE_ID_LANDS_ON_TABLE
+  FilmRecordRefsInput.storeId,        NODE_ID_LANDS_ON_TABLE
+  Query.films(languageId:),           NODE_ID_LANDS_ON_TABLE
+  Query.filmsByActor(actorId:),       NODE_ID_LANDS_ON_TABLE
+  Query.filmsByActorId(actorId:),     NODE_ID_LANDS_ON_TABLE
+  XlatChildRecordInput.parent,        NODE_ID_LANDS_ON_TABLE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_ID_LANDS_ON_TABLE')",
+    rows: """
+  code,                   detail
+  NODE_ID_LANDS_ON_TABLE, public.film
+  NODE_ID_LANDS_ON_TABLE, public.language
+  NODE_ID_LANDS_ON_TABLE, public.staff
+  NODE_ID_LANDS_ON_TABLE, public.inventory
+  NODE_ID_LANDS_ON_TABLE, public.xlat_child
   """)
 
 # No key or several leave the slot's path empty, ending where it starts; one key infers it, ending on

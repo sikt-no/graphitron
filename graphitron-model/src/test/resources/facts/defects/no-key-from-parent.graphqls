@@ -78,11 +78,19 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   """)
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'MEMBER_UNRESOLVED'", rows: """
-  code,              coordinate,             detail
-  MEMBER_UNRESOLVED, FilmBlurb.title,        no.sikt.graphitron.rewrite.test.services.FilmBlurb
-  MEMBER_UNRESOLVED, FilmKeySummary.missing, no.sikt.graphitron.rewrite.test.services.FilmKeySummary
-  MEMBER_UNRESOLVED, FilmTitleView.note,     no.sikt.graphitron.rewrite.test.services.FilmTitleView
-  MEMBER_UNRESOLVED, FilmTitleView.title,    no.sikt.graphitron.rewrite.test.services.FilmTitleView
+  code,              coordinate
+  MEMBER_UNRESOLVED, FilmBlurb.title
+  MEMBER_UNRESOLVED, FilmKeySummary.missing
+  MEMBER_UNRESOLVED, FilmTitleView.note
+  MEMBER_UNRESOLVED, FilmTitleView.title
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('MEMBER_UNRESOLVED')",
+    rows: """
+  code,              detail
+  MEMBER_UNRESOLVED, no.sikt.graphitron.rewrite.test.services.FilmBlurb
+  MEMBER_UNRESOLVED, no.sikt.graphitron.rewrite.test.services.FilmKeySummary
+  MEMBER_UNRESOLVED, no.sikt.graphitron.rewrite.test.services.FilmTitleView
   """)
 
 # Under a parent's table row, a @routine fetched in a query of its own is called once for the whole
@@ -118,9 +126,14 @@ extend type Query { actorPages: [ActorPage!]! }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'NO_KEY_FROM_PARENT' AND coordinate LIKE 'ActorPage.%'", rows: """
-  code,               coordinate,                  detail
-  NO_KEY_FROM_PARENT, ActorPage.filmsUnkeyed,      actor
-  NO_KEY_FROM_PARENT, ActorPage.filmsUnkeyedSplit, actor
+  code,               coordinate
+  NO_KEY_FROM_PARENT, ActorPage.filmsUnkeyed
+  NO_KEY_FROM_PARENT, ActorPage.filmsUnkeyedSplit
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,               detail
+  NO_KEY_FROM_PARENT, actor
   """)
 
 extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """

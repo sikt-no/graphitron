@@ -67,8 +67,16 @@ extend schema @assertContains(relation: "code_class", rows: """
 # defects/external-field-expression and left out here.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code LIKE 'CODE_REFERENCE%' AND code <> 'CODE_REFERENCE_METHOD_UNFIT'", rows: """
-  code,                            type_name, field_name, detail
-  CODE_REFERENCE_CLASS_NOT_READ,   Query,     unread,     no.sikt.graphitron.rewrite.test.services.NotOnTheClasspath
-  CODE_REFERENCE_METHOD_AMBIGUOUS, Query,     topRated,   no.sikt.graphitron.rewrite.test.services.FilmService.topRated
-  CODE_REFERENCE_METHOD_NOT_FOUND, Query,     absent,     no.sikt.graphitron.rewrite.test.services.FilmService.noSuchMethod
+  code,                            type_name, field_name
+  CODE_REFERENCE_CLASS_NOT_READ,   Query,     unread
+  CODE_REFERENCE_METHOD_AMBIGUOUS, Query,     topRated
+  CODE_REFERENCE_METHOD_NOT_FOUND, Query,     absent
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('CODE_REFERENCE_CLASS_NOT_READ', 'CODE_REFERENCE_METHOD_AMBIGUOUS', 'CODE_REFERENCE_METHOD_NOT_FOUND')",
+    rows: """
+  code,                            detail
+  CODE_REFERENCE_CLASS_NOT_READ,   no.sikt.graphitron.rewrite.test.services.NotOnTheClasspath
+  CODE_REFERENCE_METHOD_AMBIGUOUS, no.sikt.graphitron.rewrite.test.services.FilmService.topRated
+  CODE_REFERENCE_METHOD_NOT_FOUND, no.sikt.graphitron.rewrite.test.services.FilmService.noSuchMethod
   """)

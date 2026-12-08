@@ -29,6 +29,12 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'PARTICIPANT_KEYS_DIFFER_IN_TYPE'", rows: """
-  code,                            coordinate,    detail
-  PARTICIPANT_KEYS_DIFFER_IN_TYPE, Query.labels,  StudyLevel
+  code,                            coordinate
+  PARTICIPANT_KEYS_DIFFER_IN_TYPE, Query.labels
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('PARTICIPANT_KEYS_DIFFER_IN_TYPE')",
+    rows: """
+  code,                            detail
+  PARTICIPANT_KEYS_DIFFER_IN_TYPE, StudyLevel
   """)

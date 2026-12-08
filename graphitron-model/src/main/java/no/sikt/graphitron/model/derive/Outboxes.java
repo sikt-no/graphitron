@@ -34,8 +34,8 @@ public final class Outboxes {
     private Outboxes() {}
 
     /**
-     * Writes {@code graph}'s named table, targets and messages, then the argMapping entries whose source misfits
-     * a payload key, then the defects, a string's raised from its entries.
+     * Writes {@code graph}'s named table, targets and messages, then the defects, a string's raised
+     * from the argMapping entries whose source misfits a payload key, each entry a part of its detail.
      */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         copy(dsl, graph, GRAPHITRON_OUTBOX_NAMED_TABLE, "graphitron_outbox_named_table_rule");
@@ -44,8 +44,7 @@ public final class Outboxes {
         messages(dsl, graph);
         writtenKeys(dsl, graph);
         keys(dsl, graph);
-        ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.OUTBOX, EntryDefects.OUTBOX.stage());
-        EntryDefects.derive(dsl, graph, EntryDefects.OUTBOX);
+        EntryDefects.derive(dsl, graph, EntryDefects.OUTBOX_PARTS, EntryDefects.OUTBOX);
     }
 
     private static void messages(DSLContext dsl, String graph) {

@@ -33,10 +33,16 @@ type Mutation {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'FIELD_NAME_SIGIL_UNKNOWN'", rows: """
-  code,                     coordinate,            detail
-  FIELD_NAME_SIGIL_UNKNOWN, FilmListPayload.films, $source
-  FIELD_NAME_SIGIL_UNKNOWN, FilmTitle.label,       $source
-  FIELD_NAME_SIGIL_UNKNOWN, FilmKeySummary.label,  $source
+  code,                     coordinate
+  FIELD_NAME_SIGIL_UNKNOWN, FilmListPayload.films
+  FIELD_NAME_SIGIL_UNKNOWN, FilmTitle.label
+  FIELD_NAME_SIGIL_UNKNOWN, FilmKeySummary.label
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('FIELD_NAME_SIGIL_UNKNOWN')",
+    rows: """
+  code,                     detail
+  FIELD_NAME_SIGIL_UNKNOWN, $source
   """)
 
 extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """

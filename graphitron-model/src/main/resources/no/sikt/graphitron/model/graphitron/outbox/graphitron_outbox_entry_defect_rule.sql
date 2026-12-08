@@ -191,10 +191,3 @@ SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_PAYL
                                            WHERE ek.graph_name = em.graph_name
                                              AND ek.coordinate = em.coordinate
                                              AND ek.ordinal = em.ordinal AND ek.key_name = ec.key_name))))
-UNION ALL
--- Each string one of whose entries the stage refuses, once per code, raised from the entries
--- graphitron_outbox_entry_defect_pair_rule states, which the stage stores first.
-SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column, d.code,
-       CAST(NULL AS VARCHAR), 'outbox'
-  FROM graphitron_argmapping_pair_defect d
- WHERE d.graph_name = ?1 AND d.stage = 'outbox'

@@ -24,9 +24,16 @@ type Query {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'NODE_ID_COLUMN_UNNAMED'", rows: """
-  coordinate,           code,                   detail
-  Query.filmByTenantId,    NODE_ID_COLUMN_UNNAMED, $tenant
-  Query.filmByUnnamedPair, NODE_ID_COLUMN_UNNAMED, id
+  coordinate,              code
+  Query.filmByTenantId,    NODE_ID_COLUMN_UNNAMED
+  Query.filmByUnnamedPair, NODE_ID_COLUMN_UNNAMED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_ID_COLUMN_UNNAMED')",
+    rows: """
+  code,                   detail
+  NODE_ID_COLUMN_UNNAMED, $tenant
+  NODE_ID_COLUMN_UNNAMED, id
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_binding_tenant",

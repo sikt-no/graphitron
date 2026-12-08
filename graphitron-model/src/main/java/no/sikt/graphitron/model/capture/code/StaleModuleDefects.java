@@ -38,15 +38,21 @@ public final class StaleModuleDefects {
     private static final List<Field<?>> IDENTITY = List.of(GRAPHITRON_MODULE_DEFECT.GRAPH_NAME,
         GRAPHITRON_MODULE_DEFECT.SOURCE_NAME, GRAPHITRON_MODULE_DEFECT.COORDINATE, GRAPHITRON_MODULE_DEFECT.CODE);
 
-    /** The stage table's key: the entry, and the place the relation generates, which the supertype reads. */
+    /** The stage table's key: the entry, and the place and kind the relation generates, which the supertype reads. */
     private static final List<Field<?>> STAGE_KEY = List.of(GRAPHITRON_MODULE_DEFECT.GRAPH_NAME,
-        GRAPHITRON_MODULE_DEFECT.SOURCE_NAME, GRAPHITRON_MODULE_DEFECT.PLACE);
+        GRAPHITRON_MODULE_DEFECT.SOURCE_NAME, GRAPHITRON_MODULE_DEFECT.PLACE, GRAPHITRON_MODULE_DEFECT.KIND);
 
-    /** The columns the rule's select list names, in order. */
-    private static final List<Field<?>> COLUMNS = List.of(GRAPHITRON_MODULE_DEFECT.GRAPH_NAME,
+    /** The relation's own written columns, which it is merged on. */
+    private static final List<Field<?>> OWN_COLUMNS = List.of(GRAPHITRON_MODULE_DEFECT.GRAPH_NAME,
         GRAPHITRON_MODULE_DEFECT.SOURCE_NAME, GRAPHITRON_MODULE_DEFECT.COORDINATE, GRAPHITRON_MODULE_DEFECT.CODE,
         GRAPHITRON_MODULE_DEFECT.STAGE, GRAPHITRON_MODULE_DEFECT.SOURCES_MODIFIED,
         GRAPHITRON_MODULE_DEFECT.OUTPUT_MODIFIED);
+
+    /** The columns the rule's select list names, in order: the relation's, and the supertype's detail. */
+    private static final List<Field<?>> COLUMNS = List.of(GRAPHITRON_MODULE_DEFECT.GRAPH_NAME,
+        GRAPHITRON_MODULE_DEFECT.SOURCE_NAME, GRAPHITRON_MODULE_DEFECT.COORDINATE, GRAPHITRON_MODULE_DEFECT.CODE,
+        GRAPHITRON_MODULE_DEFECT.STAGE, GRAPHITRON_MODULE_DEFECT.SOURCES_MODIFIED,
+        GRAPHITRON_MODULE_DEFECT.OUTPUT_MODIFIED, DefectSupertype.DETAIL);
 
     /** The stage at a capture's instant, which it does not read: what it compares carries its own times. */
     static void write(DSLContext dsl, String graph, LocalDateTime readAt) {
@@ -57,7 +63,7 @@ public final class StaleModuleDefects {
     public static void write(DSLContext dsl, String graph) {
         RuleText.fill(dsl, GRAPHITRON_MODULE_DEFECT, STAGE_KEY, COLUMNS, ClasspathSourceCapture.GATHERER, STAGE,
             RULE, graph);
-        DefectSupertype.stage(dsl, graph, STAGE, GRAPHITRON_MODULE_DEFECT, IDENTITY, COLUMNS);
+        DefectSupertype.stage(dsl, graph, STAGE, GRAPHITRON_MODULE_DEFECT, IDENTITY, OWN_COLUMNS);
     }
 
     /**

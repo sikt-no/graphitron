@@ -31,9 +31,17 @@ type Query {
   occupantsChosen(order: OccupantOrder @orderBy): [Occupant!]!
 }
 
-extend schema @expectEquals(relation: "graphitron_entry_defect", where: "code = 'ORDER_POSITIONS_DISAGREE'", rows: """
-  source_line, code,                     detail
-  21,          ORDER_POSITIONS_DISAGREE, Query.occupantsChosen
-  27,          ORDER_POSITIONS_DISAGREE, Query.eventsByIndex
-  29,          ORDER_POSITIONS_DISAGREE, Query.occupantsByActive
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'ORDER_POSITIONS_DISAGREE'", rows: """
+  source_line, code
+  21,          ORDER_POSITIONS_DISAGREE
+  27,          ORDER_POSITIONS_DISAGREE
+  29,          ORDER_POSITIONS_DISAGREE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('ORDER_POSITIONS_DISAGREE')",
+    rows: """
+  code,                     detail
+  ORDER_POSITIONS_DISAGREE, Query.occupantsChosen
+  ORDER_POSITIONS_DISAGREE, Query.eventsByIndex
+  ORDER_POSITIONS_DISAGREE, Query.occupantsByActive
   """)

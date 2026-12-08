@@ -54,19 +54,25 @@ type Query {
 }
 
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
-  code,                         coordinate,             detail
-  ORDERING_ACROSS_PARTICIPANTS, Holder.documents,       defaultOrder
-  ORDERING_ACROSS_PARTICIPANTS, Holder.sorted(order:),  orderBy
-  ORDERING_ACROSS_PARTICIPANTS, Holder.both,            defaultOrder
-  ORDERING_ACROSS_PARTICIPANTS, Holder.both(order:),    orderBy
-  ORDERING_ACROSS_PARTICIPANTS, Holder.twice(a:),       orderBy
-  ORDERING_ACROSS_PARTICIPANTS, Holder.twice(b:),       orderBy
-  ORDERING_ACROSS_PARTICIPANTS, Holder.search,          defaultOrder
-  ORDERING_ACROSS_PARTICIPANTS, Query.document,         defaultOrder
-  ORDERING_ACROSS_PARTICIPANTS, Query.serviced,         defaultOrder
-  ORDERING_ACROSS_PARTICIPANTS, Query.byKey,            defaultOrder
-  ORDERING_ACROSS_PARTICIPANTS, Query.viaRoutine,       defaultOrder
-  ORDERING_ACROSS_PARTICIPANTS, Query.nodes,            defaultOrder
+  code,                         coordinate
+  ORDERING_ACROSS_PARTICIPANTS, Holder.documents
+  ORDERING_ACROSS_PARTICIPANTS, Holder.sorted(order:)
+  ORDERING_ACROSS_PARTICIPANTS, Holder.both
+  ORDERING_ACROSS_PARTICIPANTS, Holder.both(order:)
+  ORDERING_ACROSS_PARTICIPANTS, Holder.twice(a:)
+  ORDERING_ACROSS_PARTICIPANTS, Holder.twice(b:)
+  ORDERING_ACROSS_PARTICIPANTS, Holder.search
+  ORDERING_ACROSS_PARTICIPANTS, Query.document
+  ORDERING_ACROSS_PARTICIPANTS, Query.serviced
+  ORDERING_ACROSS_PARTICIPANTS, Query.byKey
+  ORDERING_ACROSS_PARTICIPANTS, Query.viaRoutine
+  ORDERING_ACROSS_PARTICIPANTS, Query.nodes
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,                         detail
+  ORDERING_ACROSS_PARTICIPANTS, defaultOrder
+  ORDERING_ACROSS_PARTICIPANTS, orderBy
   """)
 
 extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """

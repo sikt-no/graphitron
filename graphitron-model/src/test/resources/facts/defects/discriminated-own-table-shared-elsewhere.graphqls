@@ -26,6 +26,12 @@ type Query { subjects: [Subject!]! persons: [PersonKind!]! }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'DISCRIMINATED_OWN_TABLE_SHARED_ELSEWHERE_UNSUPPORTED'", rows: """
-  coordinate, code,                                                 detail
-  Person,     DISCRIMINATED_OWN_TABLE_SHARED_ELSEWHERE_UNSUPPORTED, displayName
+  coordinate, code
+  Person,     DISCRIMINATED_OWN_TABLE_SHARED_ELSEWHERE_UNSUPPORTED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('DISCRIMINATED_OWN_TABLE_SHARED_ELSEWHERE_UNSUPPORTED')",
+    rows: """
+  code,                                                 detail
+  DISCRIMINATED_OWN_TABLE_SHARED_ELSEWHERE_UNSUPPORTED, displayName
   """)

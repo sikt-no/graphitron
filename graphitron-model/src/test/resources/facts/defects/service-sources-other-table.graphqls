@@ -48,8 +48,14 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'SERVICE_SOURCES_OTHER_TABLE'", rows: """
-  code,                        coordinate,     detail
-  SERVICE_SOURCES_OTHER_TABLE, Language.shape, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
-  SERVICE_SOURCES_OTHER_TABLE, CityNames.shape, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
-  SERVICE_SOURCES_OTHER_TABLE, Actor.countsByFilms, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  code,                        coordinate
+  SERVICE_SOURCES_OTHER_TABLE, Language.shape
+  SERVICE_SOURCES_OTHER_TABLE, CityNames.shape
+  SERVICE_SOURCES_OTHER_TABLE, Actor.countsByFilms
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('SERVICE_SOURCES_OTHER_TABLE')",
+    rows: """
+  code,                        detail
+  SERVICE_SOURCES_OTHER_TABLE, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
   """)

@@ -27,11 +27,19 @@ type Query {
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code IN ('TABLE_UNRESOLVED', 'TABLE_AMBIGUOUS')
   """, rows: """
-  code,             type_name, detail
-  TABLE_UNRESOLVED, Missing,   no_such_table
-  TABLE_UNRESOLVED, MissingMedia, no_such_media
-  TABLE_UNRESOLVED, MissingShort, no_such_media
-  TABLE_AMBIGUOUS,  Event,     event
+  code,             type_name
+  TABLE_UNRESOLVED, Missing
+  TABLE_UNRESOLVED, MissingMedia
+  TABLE_UNRESOLVED, MissingShort
+  TABLE_AMBIGUOUS,  Event
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('TABLE_AMBIGUOUS', 'TABLE_UNRESOLVED')",
+    rows: """
+  code,             detail
+  TABLE_UNRESOLVED, no_such_table
+  TABLE_UNRESOLVED, no_such_media
+  TABLE_AMBIGUOUS,  event
   """)
 
 extend schema @assertContains(relation: "graphitron_spelled_table", rows: """

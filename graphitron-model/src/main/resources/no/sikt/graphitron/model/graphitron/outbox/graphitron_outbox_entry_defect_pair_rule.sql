@@ -1,5 +1,6 @@
--- The @outbox argMapping entries whose source misfits its payload key, which ArgMappingPairDefects
--- writes before the outbox stage raises each string's defect from them.
+-- The @outbox argMapping entries whose source misfits its payload key: the outbox stage raises the
+-- string's defect once per code from these rows, each row's detail a part of that defect's, at the
+-- entry's position.
 -- A source found that cannot fill the place it binds, here a payload key: the whole session handle,
 -- a member whose yield JSON cannot carry, a landed $result path that reads no node id, column or
 -- value the message can take, $result on a message written before or after the call's value
@@ -11,7 +12,7 @@ SELECT u.graph_name,
        u.source_column,
        u.position,
        'ARGMAPPING_SOURCE_MISFIT' AS code,
-       CAST(?2 AS VARCHAR) AS stage,
+       'outbox' AS stage,
        u.key_name || ': ' || u.bound_to || ' ('
          || CASE WHEN u.written_in = 'AFTER_FIELD' AND LEFT(u.bound_to, 7) = '$result'
                    THEN 'an ERROR message is written after the rollback, when nothing the call wrote is left'

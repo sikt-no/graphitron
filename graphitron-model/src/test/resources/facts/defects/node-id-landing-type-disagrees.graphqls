@@ -40,9 +40,15 @@ type Query {
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code LIKE 'NODE_ID_%'
   """, rows: """
-  coordinate,                      code,                           detail
-  ChildFilter.ofOrg,               NODE_ID_LANDING_TYPE_DISAGREES, org_code
-  Query.divergedChildren(ofOrg:),  NODE_ID_LANDING_TYPE_DISAGREES, org_code
-  Query.termRefs(ofTerm:),         NODE_ID_LANDING_TYPE_DISAGREES, org_code
-  Query.unrouted(ofOrg:),          NODE_ID_LANDING_TYPE_DISAGREES, org_code
+  coordinate,                     code
+  ChildFilter.ofOrg,              NODE_ID_LANDING_TYPE_DISAGREES
+  Query.divergedChildren(ofOrg:), NODE_ID_LANDING_TYPE_DISAGREES
+  Query.termRefs(ofTerm:),        NODE_ID_LANDING_TYPE_DISAGREES
+  Query.unrouted(ofOrg:),         NODE_ID_LANDING_TYPE_DISAGREES
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_ID_LANDING_TYPE_DISAGREES')",
+    rows: """
+  code,                           detail
+  NODE_ID_LANDING_TYPE_DISAGREES, org_code
   """)

@@ -16,8 +16,15 @@ type Query { films: [Film!]! }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'SERVICE_BATCH_SHAPE_UNSUPPORTED'", rows: """
-  code,                            coordinate,       detail
-  SERVICE_BATCH_SHAPE_UNSUPPORTED, Film.byKeyResult, keys
-  SERVICE_BATCH_SHAPE_UNSUPPORTED, Film.asSet,       answer
-  SERVICE_BATCH_SHAPE_UNSUPPORTED, Film.inOrder,     answer
+  code,                            coordinate
+  SERVICE_BATCH_SHAPE_UNSUPPORTED, Film.byKeyResult
+  SERVICE_BATCH_SHAPE_UNSUPPORTED, Film.asSet
+  SERVICE_BATCH_SHAPE_UNSUPPORTED, Film.inOrder
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('SERVICE_BATCH_SHAPE_UNSUPPORTED')",
+    rows: """
+  code,                            detail
+  SERVICE_BATCH_SHAPE_UNSUPPORTED, keys
+  SERVICE_BATCH_SHAPE_UNSUPPORTED, answer
   """)

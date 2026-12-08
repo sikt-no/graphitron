@@ -30,9 +30,18 @@ type Mutation {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code LIKE 'ROUTINE_WRITE_%_UNSUPPORTED'", rows: """
-  code,                                        coordinate,       detail
-  ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED, Mutation.lifted,  rental
-  ROUTINE_WRITE_SEVERAL_RE_READS_UNSUPPORTED,  Mutation.twice,   2
-  ROUTINE_WRITE_NODE_ID_FROM_KEYS_UNSUPPORTED, Mutation.withId,  rentalId
-  ROUTINE_WRITE_NON_NULL_RE_READ_UNSUPPORTED,  Mutation.nonNull, rental
+  code,                                        coordinate
+  ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED, Mutation.lifted
+  ROUTINE_WRITE_SEVERAL_RE_READS_UNSUPPORTED,  Mutation.twice
+  ROUTINE_WRITE_NODE_ID_FROM_KEYS_UNSUPPORTED, Mutation.withId
+  ROUTINE_WRITE_NON_NULL_RE_READ_UNSUPPORTED,  Mutation.nonNull
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED', 'ROUTINE_WRITE_NODE_ID_FROM_KEYS_UNSUPPORTED', 'ROUTINE_WRITE_NON_NULL_RE_READ_UNSUPPORTED', 'ROUTINE_WRITE_SEVERAL_RE_READS_UNSUPPORTED')",
+    rows: """
+  code,                                        detail
+  ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED, rental
+  ROUTINE_WRITE_SEVERAL_RE_READS_UNSUPPORTED,  2
+  ROUTINE_WRITE_NODE_ID_FROM_KEYS_UNSUPPORTED, rentalId
+  ROUTINE_WRITE_NON_NULL_RE_READ_UNSUPPORTED,  rental
   """)

@@ -11,7 +11,8 @@ import java.util.List;
 import java.util.Set;
 
 import static no.sikt.graphitron.model.Tables.CODE_CLASS;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR_DEFECT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_DETAIL;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_SITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SESSION_HANDLE_MEMBER;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SESSION_HANDLE;
@@ -26,8 +27,8 @@ import static org.jooq.impl.DSL.selectOne;
  * hold.
  *
  * <p>The first kind is five defect codes, each a stored {@code graphitron_entry_defect} row at the
- * written position of the mapping string, with one {@code graphitron_argmapping_pair_defect} row
- * under it for every entry that offends. Each offending entry is one error. What this class adds
+ * written position of the mapping string, with one {@code graphitron_defect_detail} part under it
+ * for every entry that offends, at the entry's position. Each offending entry is one error. What this class adds
  * is the coordinate the string sits on, from {@code graphitron_argmapping_site}, the members the
  * handle offers where a member is unknown, from {@code graphitron_session_handle_member}, and the
  * message.
@@ -47,7 +48,7 @@ public final class SessionIdentityDefects {
 
     /** Every relation this component's statements name. */
     public static final Set<Table<?>> READS = Set.of(
-        GRAPHITRON_ARGMAPPING_PAIR_DEFECT, GRAPHITRON_ARGMAPPING_SITE, GRAPHITRON_SESSION_HANDLE_MEMBER, STORE_GRAPH_SESSION_HANDLE,
+        GRAPHITRON_ENTRY_DEFECT, GRAPHITRON_DEFECT_DETAIL, GRAPHITRON_ARGMAPPING_SITE, GRAPHITRON_SESSION_HANDLE_MEMBER, STORE_GRAPH_SESSION_HANDLE,
         STORE_GRAPH_SOURCE, CODE_CLASS);
 
     /** One stored defect, with the coordinate its mapping string sits on and what its message needs. */
@@ -84,7 +85,8 @@ public final class SessionIdentityDefects {
 
     /** The defect rows and the unresolved handle over {@code graphName}'s partition. */
     public static Detection detect(DSLContext dsl, String graphName) {
-        var defect = GRAPHITRON_ARGMAPPING_PAIR_DEFECT;
+        var defect = GRAPHITRON_ENTRY_DEFECT;
+        var detail = GRAPHITRON_DEFECT_DETAIL;
         var site = GRAPHITRON_ARGMAPPING_SITE;
         var offered = String.join(", ", dsl
             .selectDistinct(GRAPHITRON_SESSION_HANDLE_MEMBER.MEMBER_NAME)
@@ -93,9 +95,11 @@ public final class SessionIdentityDefects {
             .orderBy(GRAPHITRON_SESSION_HANDLE_MEMBER.MEMBER_NAME)
             .fetch(GRAPHITRON_SESSION_HANDLE_MEMBER.MEMBER_NAME));
         var bindings = dsl
-            .select(defect.CODE, defect.DETAIL, site.COORDINATE, defect.SOURCE_NAME,
-                defect.SOURCE_LINE, defect.SOURCE_COLUMN)
+            .selectDistinct(defect.CODE, detail.DETAIL, site.COORDINATE, defect.SOURCE_NAME,
+                defect.SOURCE_LINE, defect.SOURCE_COLUMN, detail.PART)
             .from(defect)
+            .join(detail).on(detail.GRAPH_NAME.eq(defect.GRAPH_NAME), detail.PLACE.eq(defect.PLACE),
+                detail.CODE.eq(defect.CODE), detail.STAGE.eq(defect.STAGE))
             .join(site).on(site.GRAPH_NAME.eq(defect.GRAPH_NAME),
                 site.SOURCE_NAME.eq(defect.SOURCE_NAME), site.SOURCE_LINE.eq(defect.SOURCE_LINE),
                 site.SOURCE_COLUMN.eq(defect.SOURCE_COLUMN))

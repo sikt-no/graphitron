@@ -122,13 +122,23 @@ extend schema @expectEquals(relation: "graphitron_outbox_key", where: """
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code IN ('ARGMAPPING_SOURCE_MISFIT', 'ARGMAPPING_PATH_UNRESOLVED')
   """, rows: """
-  code,                       coordinate,            detail
-  ARGMAPPING_SOURCE_MISFIT,   Mutation.blurb,
-  ARGMAPPING_PATH_UNRESOLVED, Mutation.blurbMissing,
-  ARGMAPPING_SOURCE_MISFIT,   Mutation.films,
+  code,                       coordinate
+  ARGMAPPING_SOURCE_MISFIT,   Mutation.blurb
+  ARGMAPPING_PATH_UNRESOLVED, Mutation.blurbMissing
+  ARGMAPPING_SOURCE_MISFIT,   Mutation.films
   """)
 
-extend schema @expectEquals(relation: "graphitron_argmapping_pair_defect", rows: """
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('ARGMAPPING_PATH_UNRESOLVED', 'ARGMAPPING_SOURCE_MISFIT')",
+    rows: """
+  code,                       detail
+  ARGMAPPING_SOURCE_MISFIT,   "whole: $result.holder.blurb (no.sikt.graphitron.rewrite.test.services.FilmBlurb)"
+  ARGMAPPING_PATH_UNRESOLVED, $result.nosuch
+  ARGMAPPING_SOURCE_MISFIT,   "first: $result.results.film.id (through a list, where a key holds one value)"
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
+  code IN ('ARGMAPPING_PATH_UNRESOLVED', 'ARGMAPPING_SOURCE_MISFIT')
+  """, rows: """
   code,                       detail
   ARGMAPPING_SOURCE_MISFIT,   "whole: $result.holder.blurb (no.sikt.graphitron.rewrite.test.services.FilmBlurb)"
   ARGMAPPING_PATH_UNRESOLVED, $result.nosuch

@@ -9,6 +9,7 @@ import no.sikt.graphitron.lsp.facts.ClassMemberSlots;
 import no.sikt.graphitron.lsp.facts.TypeBackingClass;
 import no.sikt.graphitron.lsp.facts.TypeMemberScope;
 import no.sikt.graphitron.model.derive.AuthoredClaim;
+import no.sikt.graphitron.model.derive.EntryDefectVerdict;
 import no.sikt.graphitron.model.read.SourceUri;
 import no.sikt.graphitron.model.read.StoreHandle;
 import org.jooq.Condition;
@@ -883,9 +884,14 @@ final class DiagnosticFacts {
                     ps.SOURCE_COLUMN.eq(DIAGNOSTIC.SOURCE_COLUMN),
                     ps.CODE.eq(DIAGNOSTIC.DEFECT_CODE)))
             .convertFrom(rows -> rows.map(r -> r.value1()));
+        // A stored defect's details, which the view leaves to its renderer, joined as the build joins
+        // them, so a defect naming several things is one diagnostic worded as the build words it.
+        var parts = EntryDefectVerdict.diagnosticParts();
+        var statement = EntryDefectVerdict.diagnosticStatement();
+        var dsl = store.dsl();
         return multiset(select(DIAGNOSTIC.FILE, DIAGNOSTIC.SEVERITY, DIAGNOSTIC.MESSAGE,
                 DIAGNOSTIC.LSP_CODE, DIAGNOSTIC.SOURCE_LINE, DIAGNOSTIC.SOURCE_COLUMN, claimDirectives,
-                stepDirectives, DIAGNOSTIC.DEFECT_CODE)
+                stepDirectives, DIAGNOSTIC.DEFECT_CODE, statement, parts)
             .from(DIAGNOSTIC)
             .where(DIAGNOSTIC.GRAPH_NAME.eq(store.graphName()))
             .and(DIAGNOSTIC.SOURCE.eq(SCHEMA_CHANNEL))
@@ -896,8 +902,10 @@ final class DiagnosticFacts {
             .convertFrom(rows -> rows.map(r -> {
                 var named = claimOrder(Stream.concat(r.value7().stream(),
                     r.value8().stream()).toList());
-                return new ReplayRow(r.value1(), r.value2(), named.isEmpty() ? r.value3()
-                    : r.value3() + " (" + String.join(", ", named.stream().map(n -> "@" + n).toList())
+                var message = EntryDefectVerdict.message(dsl, r.value9(), r.value10(), r.value3(),
+                    r.value11());
+                return new ReplayRow(r.value1(), r.value2(), named.isEmpty() ? message
+                    : message + " (" + String.join(", ", named.stream().map(n -> "@" + n).toList())
                         + ")",
                     r.value4(), r.value5(), r.value6(), r.value9());
             }));

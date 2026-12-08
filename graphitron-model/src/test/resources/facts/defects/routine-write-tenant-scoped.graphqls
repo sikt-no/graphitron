@@ -25,6 +25,6 @@ type Mutation {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code IN ('ROUTINE_WRITE_TENANT_SCOPED', 'UNROUTED_SERVICE_CALL')", rows: """
-  code,                        coordinate,                  detail
-  ROUTINE_WRITE_TENANT_SCOPED, Mutation.rentFilmInventory,
+  code,                        coordinate
+  ROUTINE_WRITE_TENANT_SCOPED, Mutation.rentFilmInventory
   """)

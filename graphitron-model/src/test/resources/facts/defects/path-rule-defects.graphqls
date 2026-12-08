@@ -88,20 +88,30 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code IN ('NO_ROUTE_FROM_DEPARTURE', 'ROUTE_AMBIGUOUS', 'NO_ROUTE_TO_TARGET', 'CONDITION_NO_OVERLOAD_FOR_PAIR', 'CONDITION_OVERLOAD_TIE', 'REFERENCE_WITHOUT_TARGET_TABLE', 'ELEMENT_UNRESOLVED')", rows: """
-  code,                           detail,                                                                                     coordinate
-  CONDITION_NO_OVERLOAD_FOR_PAIR, staff to address,                                                                           Person.filteredAddress
-  CONDITION_OVERLOAD_TIE,         "customer to address: tiedAddress(Customer, Table<?>), tiedAddress(Table<?>, Address)",     Customer.tied
-  NO_ROUTE_FROM_DEPARTURE,        "the condition's second parameter takes any table, so the path does not say where it arrives; type the parameter with the table it joins to", Customer.anyTable
-  NO_ROUTE_FROM_DEPARTURE,        ,                                                                                           Customer.brokenCity
-  NO_ROUTE_FROM_DEPARTURE,        ,                                                                                           Film.lang
-  NO_ROUTE_FROM_DEPARTURE,        ,                                                                                           Film.langByOwnKeyFirst
-  NO_ROUTE_FROM_DEPARTURE,        ,                                                                                           Film.selfRows
-  NO_ROUTE_FROM_DEPARTURE,        ,                                                                                           Person.customerAddress
-  NO_ROUTE_FROM_DEPARTURE,        ,                                                                                           Query.people(storeId:)
-  NO_ROUTE_TO_TARGET,             ,                                                                                           Customer.wrongAddress
-  REFERENCE_WITHOUT_TARGET_TABLE, Person,                                                                                     Store.peopleByKey
-  ROUTE_AMBIGUOUS,                public.language to public.film by film_language_id_fkey or film_original_language_id_fkey,  Language.films
-  ROUTE_AMBIGUOUS,                ,                                                                                           Language.filmsByTable
+  code,                           coordinate
+  CONDITION_NO_OVERLOAD_FOR_PAIR, Person.filteredAddress
+  CONDITION_OVERLOAD_TIE,         Customer.tied
+  NO_ROUTE_FROM_DEPARTURE,        Customer.anyTable
+  NO_ROUTE_FROM_DEPARTURE,        Customer.brokenCity
+  NO_ROUTE_FROM_DEPARTURE,        Film.lang
+  NO_ROUTE_FROM_DEPARTURE,        Film.langByOwnKeyFirst
+  NO_ROUTE_FROM_DEPARTURE,        Film.selfRows
+  NO_ROUTE_FROM_DEPARTURE,        Person.customerAddress
+  NO_ROUTE_FROM_DEPARTURE,        Query.people(storeId:)
+  NO_ROUTE_TO_TARGET,             Customer.wrongAddress
+  REFERENCE_WITHOUT_TARGET_TABLE, Store.peopleByKey
+  ROUTE_AMBIGUOUS,                Language.films
+  ROUTE_AMBIGUOUS,                Language.filmsByTable
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('CONDITION_NO_OVERLOAD_FOR_PAIR', 'CONDITION_OVERLOAD_TIE', 'NO_ROUTE_FROM_DEPARTURE', 'REFERENCE_WITHOUT_TARGET_TABLE', 'ROUTE_AMBIGUOUS')",
+    rows: """
+  code,                           detail
+  CONDITION_NO_OVERLOAD_FOR_PAIR, staff to address
+  CONDITION_OVERLOAD_TIE,         "customer to address: tiedAddress(Customer, Table<?>), tiedAddress(Table<?>, Address)"
+  NO_ROUTE_FROM_DEPARTURE,        "the condition's second parameter takes any table, so the path does not say where it arrives; type the parameter with the table it joins to"
+  REFERENCE_WITHOUT_TARGET_TABLE, Person
+  ROUTE_AMBIGUOUS,                public.language to public.film by film_language_id_fkey or film_original_language_id_fkey
   """)
 
 # Where each walk stopped, with the moves it found; the step before a stop is kept.

@@ -65,12 +65,20 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code IN ('NODE_ID_COLUMN_UNNAMED', 'ARGMAPPING_KEY_COLUMN_UNRESOLVED', 'NODE_ID_KEY_ARITY_EXCEEDS_SLOT',
            'NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT')
   """, rows: """
-  coordinate,               code,                   detail
-  Language.filmsByActorRef, NODE_ID_COLUMN_UNNAMED, pActorId
-  Mutation.rentFilmBare,    NODE_ID_COLUMN_UNNAMED, pCustomerId
-  Mutation.rentFilmByPair,  NODE_ID_COLUMN_UNNAMED, pCustomerId
-  Query.filmActorsPicked,   NODE_ID_COLUMN_UNNAMED, filmId
-  Query.filmsByPicked,      NODE_ID_COLUMN_UNNAMED, filmId
+  coordinate,               code
+  Language.filmsByActorRef, NODE_ID_COLUMN_UNNAMED
+  Mutation.rentFilmBare,    NODE_ID_COLUMN_UNNAMED
+  Mutation.rentFilmByPair,  NODE_ID_COLUMN_UNNAMED
+  Query.filmActorsPicked,   NODE_ID_COLUMN_UNNAMED
+  Query.filmsByPicked,      NODE_ID_COLUMN_UNNAMED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_ID_COLUMN_UNNAMED')",
+    rows: """
+  code,                   detail
+  NODE_ID_COLUMN_UNNAMED, pActorId
+  NODE_ID_COLUMN_UNNAMED, pCustomerId
+  NODE_ID_COLUMN_UNNAMED, filmId
   """)
 
 # A path naming nothing past the id hands it over whole, wherever it stops; one naming a column hands

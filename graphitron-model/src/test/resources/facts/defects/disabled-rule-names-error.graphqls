@@ -1,0 +1,20 @@
+# An error stops the build whatever the configuration says, so a disabled id naming an error's code is
+# a defect at the <lint><disabledRules> parameter, its detail naming the code, and silences nothing.
+# NODE_METADATA_UNREADABLE beside it is a warning's code, which the block may silence, and draws no
+# defect; it is a suppressed code instead.
+
+extend schema @withConfiguration(lintDisabledRules: ["COLUMN_UNRESOLVED", "NODE_METADATA_UNREADABLE"])
+
+type Query { languages: [Language!]! }
+type Language @table(name: "language") { name: String! }
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "place = '<lint><disabledRules>'",
+    rows: """
+  place,                  code,                      stage,         detail
+  <lint><disabledRules>,  DISABLED_RULE_NAMES_ERROR, configuration, COLUMN_UNRESOLVED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_suppressed_defect_code", rows: """
+  code
+  NODE_METADATA_UNREADABLE
+  """)

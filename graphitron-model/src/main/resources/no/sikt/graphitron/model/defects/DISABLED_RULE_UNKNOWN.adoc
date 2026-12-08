@@ -1,0 +1,5 @@
+Reported at the `<lint><disabledRules>` parameter, not at a place in the schema, the detail naming each id that is neither a lint rule nor a defect code, then the lint rules and the warning codes that may be disabled. An error: the build stops.
+
+`<disabledRules>` silences a lint rule by its kebab-case id, or a warning-severity defect by its code. An id that names neither silences nothing, so the warning it was written to silence still fires and the line reads as though it worked. A misspelling, or an id a later graphitron renamed or retired, are the usual causes; a retired id's successor is among the ids the detail lists.
+
+*Next step.* Correct the id to one the detail lists, or remove it. xref:mojo-configuration.adoc#silencing-lint-warnings[Silencing lint warnings] describes the block.

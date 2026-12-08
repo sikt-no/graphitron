@@ -22,8 +22,14 @@ type Mutation {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
-  code,                  coordinate,      detail
-  OUTBOX_TARGET_INVALID, Mutation.create, "<table> outbox_debezium's column aggregateid is NOT NULL with no default, and graphitron fills only the type and the payload"
+  code,                  coordinate
+  OUTBOX_TARGET_INVALID, Mutation.create
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('OUTBOX_TARGET_INVALID')",
+    rows: """
+  code,                  detail
+  OUTBOX_TARGET_INVALID, "<table> outbox_debezium's column aggregateid is NOT NULL with no default, and graphitron fills only the type and the payload"
   """)
 
 extend schema @assertEmpty(relation: "graphitron_outbox_target")

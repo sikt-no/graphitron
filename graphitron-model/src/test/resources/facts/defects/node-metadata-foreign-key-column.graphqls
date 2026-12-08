@@ -29,7 +29,14 @@ extend schema @expectEquals(relation: "graphitron_node_keycolumn", rows: """
 
 # The table also has a column named id, which the directive-less id shadows.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
-  code,                     type_name, field_name, detail
-  NODE_METADATA_UNREADABLE, Foreign,   ,           node_metadata_foreign
-  NODE_ID_SHADOWS_COLUMN,   Foreign,  id,          id
+  code,                     type_name, field_name
+  NODE_METADATA_UNREADABLE, Foreign,
+  NODE_ID_SHADOWS_COLUMN,   Foreign,   id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_ID_SHADOWS_COLUMN', 'NODE_METADATA_UNREADABLE')",
+    rows: """
+  code,                     detail
+  NODE_METADATA_UNREADABLE, node_metadata_foreign
+  NODE_ID_SHADOWS_COLUMN,   id
   """)

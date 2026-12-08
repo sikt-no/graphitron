@@ -38,7 +38,14 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code IN ('PARTICIPANT_WITHOUT_PRIMARY_KEY', 'PARTICIPANT_KEYS_DIFFER_IN_ARITY')", rows: """
-  code,                             coordinate,    detail
-  PARTICIPANT_KEYS_DIFFER_IN_ARITY, Film.stock,    Inventory
-  PARTICIPANT_KEYS_DIFFER_IN_ARITY, Query.links,   FilmActor
+  code,                             coordinate
+  PARTICIPANT_KEYS_DIFFER_IN_ARITY, Film.stock
+  PARTICIPANT_KEYS_DIFFER_IN_ARITY, Query.links
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('PARTICIPANT_KEYS_DIFFER_IN_ARITY')",
+    rows: """
+  code,                             detail
+  PARTICIPANT_KEYS_DIFFER_IN_ARITY, Inventory
+  PARTICIPANT_KEYS_DIFFER_IN_ARITY, FilmActor
   """)

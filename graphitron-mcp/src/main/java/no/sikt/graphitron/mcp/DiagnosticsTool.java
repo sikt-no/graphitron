@@ -2,6 +2,7 @@ package no.sikt.graphitron.mcp;
 
 import io.modelcontextprotocol.spec.McpSchema;
 import no.sikt.graphitron.model.derive.AuthoredClaim;
+import no.sikt.graphitron.model.derive.EntryDefectVerdict;
 import no.sikt.graphitron.model.read.StoreHandle;
 import no.sikt.graphitron.model.reference.DefectReferencePage;
 import no.sikt.graphitron.model.tables.records.DiagnosticRecord;
@@ -101,8 +102,10 @@ final class DiagnosticsTool {
             .convertFrom(rows -> rows.map(r -> r.value1()));
         // A stored defect's guidance, by the code the view carries on its written-entry arm.
         var defectType = GRAPHITRON_DEFECT_TYPE.as("defect_type");
+        // A stored defect's details, which the view leaves to its renderer, joined as the build joins them.
+        var parts = EntryDefectVerdict.diagnosticParts();
         var entries = dsl.select(DIAGNOSTIC.asterisk(), claimDirectives, stepDirectives, defectType.GUIDANCE,
-                defectType.GUIDANCE_REVIEWED)
+                defectType.GUIDANCE_REVIEWED, defectType.STATEMENT, parts)
             .from(DIAGNOSTIC)
             .leftJoin(defectType).on(defectType.CODE.eq(DIAGNOSTIC.DEFECT_CODE))
             .where(conditions)
@@ -112,9 +115,14 @@ final class DiagnosticsTool {
                 DIAGNOSTIC.SOURCE_COLUMN.asc().nullsLast(),
                 DIAGNOSTIC.COORDINATE.asc().nullsLast(),
                 DIAGNOSTIC.MESSAGE.asc())
-            .fetch(r -> entry(r.into(DIAGNOSTIC), ordered(Stream.concat(
-                r.get(claimDirectives).stream(), r.get(stepDirectives).stream()).toList()),
-                r.get(defectType.GUIDANCE), r.get(defectType.GUIDANCE_REVIEWED)));
+            .fetch(r -> {
+                var row = r.into(DIAGNOSTIC);
+                return entry(row, EntryDefectVerdict.message(dsl, row.getDefectCode(),
+                        r.get(defectType.STATEMENT), row.getMessage(), r.get(parts)),
+                    ordered(Stream.concat(
+                        r.get(claimDirectives).stream(), r.get(stepDirectives).stream()).toList()),
+                    r.get(defectType.GUIDANCE), r.get(defectType.GUIDANCE_REVIEWED));
+            });
 
         var paged = McpWire.page(entries, args, DEFAULT_LIMIT);
         var fields = new LinkedHashMap<String, Object>();
@@ -151,15 +159,15 @@ final class DiagnosticsTool {
      * in the root locale, where the enum's own transform used the default one: on a Turkish-locale
      * JVM {@code INVALID_SCHEMA} came out with a dotless i.
      */
-    private static Map<String, Object> entry(DiagnosticRecord row, List<String> directives,
+    private static Map<String, Object> entry(DiagnosticRecord row, String message, List<String> directives,
                                              String guidance, String guidanceReviewed) {
         var entry = new LinkedHashMap<String, Object>();
         entry.put("source", row.getSource());
         entry.put("severity", row.getSeverity());
         McpWire.putIfNotNull(entry, "coordinate", row.getCoordinate());
         entry.put("message", directives.isEmpty()
-            ? row.getMessage()
-            : row.getMessage() + " (" + directives.stream().map(n -> "@" + n)
+            ? message
+            : message + " (" + directives.stream().map(n -> "@" + n)
                 .collect(Collectors.joining(", ")) + ")");
         if (row.getKind() != null) {
             entry.put("rejectionKind", row.getKind().toLowerCase(Locale.ROOT).replace('_', '-'));

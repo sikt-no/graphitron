@@ -182,10 +182,12 @@ class SupertypeSignatureGateTest {
         // enum value's choice names is its subtype's, and the other two kinds name nothing more. That
         // subtype carries the kind its foreign key pins and nothing else, since the choice is spelled
         // as the value's coordinate and so names the value by its key.
+        // The defect supertype is one too: its payload is the kind of place its subtype states, and
+        // what each kind says is its subtype's, its details a relation at its key.
         Set.of("graphitron_occurrence_binding", "graphitron_occurrence_node_id_slot_member",
             "graphitron_payload_data_field", "graphitron_producer_candidate",
             "graphitron_ast_generated_scalar_entry", "graphitron_occurrence_ordering_choice",
-            "graphitron_occurrence_ordering_choice_value"),
+            "graphitron_occurrence_ordering_choice_value", "graphitron_defect"),
         // A call and the methods it could make, whose payload is the call's kind alone: a candidate is
         // stated before the pin that decides which call exists, so it cannot key into the call, and
         // the call keeps the kind its subtypes key on. Two grains, not one fact under two keys.

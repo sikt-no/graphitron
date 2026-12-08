@@ -21,7 +21,13 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'ENUM_CONSTANT_MISSING'", rows: """
-  code,                  coordinate,           detail
-  ENUM_CONSTANT_MISSING, Query.moods,          Mood.ANGRY
-  ENUM_CONSTANT_MISSING, FilmSurveyInput.mood, Mood.ANGRY
+  code,                  coordinate
+  ENUM_CONSTANT_MISSING, Query.moods
+  ENUM_CONSTANT_MISSING, FilmSurveyInput.mood
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('ENUM_CONSTANT_MISSING')",
+    rows: """
+  code,                  detail
+  ENUM_CONSTANT_MISSING, Mood.ANGRY
   """)

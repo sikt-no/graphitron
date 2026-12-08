@@ -1,5 +1,6 @@
--- The argMapping entries whose path the argMapping landings stage refuses, which
--- ArgMappingPairDefects writes before the stage raises each string's defect from them.
+-- The argMapping entries whose path the argMapping landings stage refuses: the stage raises the
+-- string's defect once per code from these rows, each row's detail a part of that defect's, at the
+-- entry's position.
 --
 -- An argument path that does not land under some occurrence of its call. Where it stopped at an
 -- input field of an input-object type that opens into nothing, the first-visit guard left it
@@ -22,7 +23,7 @@ SELECT DISTINCT c.graph_name,
                                              WHERE ch.graph_name = r.graph_name
                                                AND ch.parent_coordinate = r.coordinate))
             THEN 'ARGMAPPING_PATH_PAST_CYCLE' ELSE 'ARGMAPPING_PATH_UNRESOLVED' END AS code,
-       CAST(?2 AS VARCHAR) AS stage,
+       'argmapping-landings' AS stage,
        p.bound_to AS detail
   -- Each written entry under each occurrence of its call, read with its pair for the path as written
   -- and where it was written.

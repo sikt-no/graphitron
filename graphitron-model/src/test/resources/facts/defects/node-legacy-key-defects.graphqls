@@ -37,15 +37,27 @@ type Query {
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code LIKE 'NODE_LEGACY%'
   """, rows: """
-  code,                                    type_name,     field_name, detail
-  NODE_LEGACY_KEY_COLUMN_UNRESOLVED,       Unresolved,    ,           nonesuch
-  NODE_LEGACY_KEY_MISSES_KEY_COLUMN,       Misses,        ,           actor_id
-  NODE_LEGACY_KEY_REORDERS_KEY,            Reorders,      ,"category_id, film_id"
-  NODE_LEGACY_KEY_REPEATS_COLUMN,          Repeats,       ,           city_id
-  NODE_LEGACY_KEY_DISAGREES_WITH_METADATA, Disagrees,     ,"era, id"
-  NODE_LEGACY_TYPE_ID_SHARED,              CollideA,      ,           195
-  NODE_LEGACY_TYPE_ID_SHARED,              CollideB,      ,           195
-  NODE_LEGACY_METADATA_UNREADABLE,         ForeignLegacy, ,           node_legacy_foreign
+  code,                                    type_name,     field_name
+  NODE_LEGACY_KEY_COLUMN_UNRESOLVED,       Unresolved,
+  NODE_LEGACY_KEY_MISSES_KEY_COLUMN,       Misses,
+  NODE_LEGACY_KEY_REORDERS_KEY,            Reorders,
+  NODE_LEGACY_KEY_REPEATS_COLUMN,          Repeats,
+  NODE_LEGACY_KEY_DISAGREES_WITH_METADATA, Disagrees,
+  NODE_LEGACY_TYPE_ID_SHARED,              CollideA,
+  NODE_LEGACY_TYPE_ID_SHARED,              CollideB,
+  NODE_LEGACY_METADATA_UNREADABLE,         ForeignLegacy,
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_LEGACY_KEY_COLUMN_UNRESOLVED', 'NODE_LEGACY_KEY_DISAGREES_WITH_METADATA', 'NODE_LEGACY_KEY_MISSES_KEY_COLUMN', 'NODE_LEGACY_KEY_REORDERS_KEY', 'NODE_LEGACY_KEY_REPEATS_COLUMN', 'NODE_LEGACY_METADATA_UNREADABLE', 'NODE_LEGACY_TYPE_ID_SHARED')",
+    rows: """
+  code,                                    detail
+  NODE_LEGACY_KEY_COLUMN_UNRESOLVED,       nonesuch
+  NODE_LEGACY_KEY_MISSES_KEY_COLUMN,       actor_id
+  NODE_LEGACY_KEY_REORDERS_KEY,            "category_id, film_id"
+  NODE_LEGACY_KEY_REPEATS_COLUMN,          city_id
+  NODE_LEGACY_KEY_DISAGREES_WITH_METADATA, "era, id"
+  NODE_LEGACY_TYPE_ID_SHARED,              195
+  NODE_LEGACY_METADATA_UNREADABLE,         node_legacy_foreign
   """)
 
 extend schema @assertContains(relation: "sql_node_legacy_key_unreadable", rows: """

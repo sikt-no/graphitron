@@ -36,7 +36,9 @@ extend schema @expectEquals(relation: "graphitron_outbox_key", rows: """
   Mutation.marker, 0,       marker,   ARGUMENT
   """)
 
-extend schema @expectEquals(relation: "graphitron_argmapping_pair_defect", rows: """
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
+  code IN ('ARGMAPPING_SOURCE_MISFIT')
+  """, rows: """
   code,                     detail
   ARGMAPPING_SOURCE_MISFIT, "value: $result (a message written in each transaction the service commits is written before the service returns, so there is no returned value to read)"
   ARGMAPPING_SOURCE_MISFIT, "text: $result.holder.blurb.description (a message written in each transaction the service commits is written before the service returns, so there is no returned value to read)"

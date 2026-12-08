@@ -62,10 +62,18 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "ty
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code IN ('NODE_WITHOUT_NODE_INTERFACE', 'NODE_KEY_COLUMN_UNRESOLVED', 'NODE_WITHOUT_KEY')
   """, rows: """
-  code,                        type_name,            detail
-  NODE_WITHOUT_NODE_INTERFACE, FilmUnresolved,
-  NODE_WITHOUT_NODE_INTERFACE, FilmWithoutInterface,
-  NODE_KEY_COLUMN_UNRESOLVED,  FilmPinned,           no_such_col
-  NODE_KEY_COLUMN_UNRESOLVED,  FilmPinnedTwice,      zz_missing
-  NODE_WITHOUT_KEY,            FilmList,             film_list
+  code,                        type_name
+  NODE_WITHOUT_NODE_INTERFACE, FilmUnresolved
+  NODE_WITHOUT_NODE_INTERFACE, FilmWithoutInterface
+  NODE_KEY_COLUMN_UNRESOLVED,  FilmPinned
+  NODE_KEY_COLUMN_UNRESOLVED,  FilmPinnedTwice
+  NODE_WITHOUT_KEY,            FilmList
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_KEY_COLUMN_UNRESOLVED', 'NODE_WITHOUT_KEY')",
+    rows: """
+  code,                       detail
+  NODE_KEY_COLUMN_UNRESOLVED, no_such_col
+  NODE_KEY_COLUMN_UNRESOLVED, zz_missing
+  NODE_WITHOUT_KEY,           film_list
   """)

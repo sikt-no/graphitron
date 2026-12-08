@@ -5,7 +5,7 @@
 # it stays is the configuration writer's own tests' to say.
 
 extend schema @withConfiguration(
-  tenantColumn: "tenant_id",
+  tenantColumn: "tenant_key",
   maxAllowedPageSize: 1000,
   sessionState: true,
   sessionHandle: "com.example.Identity",
@@ -18,7 +18,7 @@ extend schema @withFacts(docs: [
 
 extend schema @expectEquals(relation: "store_graph_tenant_column", rows: """
   column_name
-  tenant_id
+  tenant_key
   """)
 
 extend schema @expectEquals(relation: "store_graph_max_allowed_page_size", rows: """
@@ -34,6 +34,13 @@ extend schema @expectEquals(relation: "store_graph_session_handle", rows: """
 extend schema @expectEquals(relation: "store_graph_supergraph", rows: """
   supergraph_name
   checkout
+  """)
+
+# tenant_key names no column of the fixture catalog, so the reading raises the defect at the
+# parameter; the next reading, configuring no tenant column, prunes it with its supertype row.
+extend schema @expectEquals(relation: "graphitron_configuration_defect", rows: """
+  place,          code
+  <tenantColumn>, TENANT_COLUMN_UNMATCHED
   """)
 
 extend schema @tick(ms: 60000)
@@ -52,3 +59,10 @@ extend schema @assertEmpty(relation: "store_graph_max_allowed_page_size")
 extend schema @assertEmpty(relation: "store_graph_session_handle")
 
 extend schema @assertEmpty(relation: "store_graph_supergraph")
+
+extend schema @assertEmpty(relation: "graphitron_configuration_defect")
+
+extend schema @assertAbsent(relation: "graphitron_defect", rows: """
+  place,          code
+  <tenantColumn>, TENANT_COLUMN_UNMATCHED
+  """)

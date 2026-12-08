@@ -44,18 +44,31 @@ type Mutation {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
-  code,                     coordinate,         detail
-  OUTBOX_NOT_A_WRITE,       Query.films,
-  OUTBOX_KEY_CONFLICT,      Mutation.keyTwice,  k
-  OUTBOX_KEY_CONFLICT,      Mutation.collides,  operation
-  ARGMAPPING_PATH_UNRESOLVED, Mutation.unresolved,
-  SCOPE_MEMBER_UNKNOWN,     Mutation.unresolved,
-  OUTBOX_DUPLICATE_EVENT,   Mutation.sameA,     Same
-  OUTBOX_DUPLICATE_EVENT,   Mutation.sameB,     Same
+  code,                       coordinate
+  OUTBOX_NOT_A_WRITE,         Query.films
+  OUTBOX_KEY_CONFLICT,        Mutation.keyTwice
+  OUTBOX_KEY_CONFLICT,        Mutation.collides
+  ARGMAPPING_PATH_UNRESOLVED, Mutation.unresolved
+  SCOPE_MEMBER_UNKNOWN,       Mutation.unresolved
+  OUTBOX_DUPLICATE_EVENT,     Mutation.sameA
+  OUTBOX_DUPLICATE_EVENT,     Mutation.sameB
   """)
 
-extend schema @expectEquals(relation: "graphitron_argmapping_pair_defect", rows: """
-  position, code,                       detail
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('ARGMAPPING_PATH_UNRESOLVED', 'OUTBOX_DUPLICATE_EVENT', 'OUTBOX_KEY_CONFLICT', 'SCOPE_MEMBER_UNKNOWN')",
+    rows: """
+  code,                       detail
+  OUTBOX_KEY_CONFLICT,        k
+  OUTBOX_KEY_CONFLICT,        operation
+  ARGMAPPING_PATH_UNRESOLVED, nosuch
+  ARGMAPPING_PATH_UNRESOLVED, $result.nosuch
+  SCOPE_MEMBER_UNKNOWN,       nope
+  OUTBOX_DUPLICATE_EVENT,     Same
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
+  code IN ('ARGMAPPING_PATH_UNRESOLVED', 'SCOPE_MEMBER_UNKNOWN')
+  """, rows: """
+  part, code,                       detail
   0,        ARGMAPPING_PATH_UNRESOLVED, nosuch
   1,        ARGMAPPING_PATH_UNRESOLVED, $result.nosuch
   2,        SCOPE_MEMBER_UNKNOWN,       nope

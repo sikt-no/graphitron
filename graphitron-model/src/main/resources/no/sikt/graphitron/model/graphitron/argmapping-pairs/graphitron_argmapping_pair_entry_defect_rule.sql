@@ -19,10 +19,3 @@ SELECT u.graph_name, u.source_name, u.source_line, u.source_column, 'ARGMAPPING_
        u.message AS detail, 'argmapping-pairs' AS stage
   FROM graphitron_ast_argmapping_unparsed_entry u
  WHERE u.graph_name = ?1
-UNION ALL
--- Each string one of whose entries the stage refuses, once per code, raised from the entries
--- graphitron_argmapping_pair_entry_defect_pair_rule states, which the stage stores first.
-SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column, d.code,
-       CAST(NULL AS VARCHAR) AS detail, 'argmapping-pairs' AS stage
-  FROM graphitron_argmapping_pair_defect d
- WHERE d.graph_name = ?1 AND d.stage = 'argmapping-pairs'

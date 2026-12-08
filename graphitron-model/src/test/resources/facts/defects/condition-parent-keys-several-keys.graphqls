@@ -33,6 +33,12 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code LIKE 'CONDITION_PARENT_KEYS_%'", rows: """
-  code,                                           coordinate,              detail
-  CONDITION_PARENT_KEYS_SEVERAL_KEYS_UNSUPPORTED, OtherCountsHolder.counts, actor
+  code,                                           coordinate
+  CONDITION_PARENT_KEYS_SEVERAL_KEYS_UNSUPPORTED, OtherCountsHolder.counts
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('CONDITION_PARENT_KEYS_SEVERAL_KEYS_UNSUPPORTED')",
+    rows: """
+  code,                                           detail
+  CONDITION_PARENT_KEYS_SEVERAL_KEYS_UNSUPPORTED, actor
   """)

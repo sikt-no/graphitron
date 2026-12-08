@@ -181,27 +181,46 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code IN ('NODE_ID_SLOT_SHAPE_MISMATCH', 'NODE_ID_KEY_ARITY_EXCEEDS_SLOT', 'NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT',
            'NODE_ID_KEY_TUPLE_TYPE_DISAGREEMENT')
   """, rows: """
-  coordinate,                     code,                                 detail
-  Query.pairByMistypedRow(key:),  NODE_ID_KEY_TUPLE_TYPE_DISAGREEMENT,  key
-  Query.pairByWideTuple(key:),    NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       key
-  Query.filmRecordAsPairing(in:), NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       in
-  Query.film(id:),                NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       id
-  Query.filmImplicit(id:),        NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       id
-  FilmSurveyNoteInput.note,       NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       note
-  FilmActorIntoFilmRecordInput.film, NODE_ID_KEY_ARITY_EXCEEDS_SLOT,    film
-  Query.filmsByIds(ids:),         NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       ids
-  Query.greetings(userId:),       NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       userId
-  Query.pairings(userId:),        NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       userId
-  Query.pairingsByIds(ids:),      NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       ids
-  Query.rateFilms(ratings:),      NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       ratings
-  Query.titleTitlecase(films:),   NODE_ID_SLOT_SHAPE_MISMATCH,          films
-  Query.filmActorByIds(ids:),     NODE_ID_SLOT_SHAPE_MISMATCH,          ids
-  Query.untyped(ids:),            NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       ids
-  Query.untypedPairing(ids:),     NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       ids
-  Mutation.rentFilmByName(pCustomerId:), NODE_ID_KEY_ARITY_EXCEEDS_SLOT, pCustomerId
-  Query.filmsByWholeLanguage(languageId:), NODE_ID_KEY_ARITY_EXCEEDS_SLOT, languageId
-  FilmLanguagePick.languageId,    NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       languageId
-  Query.rateFilmsByProjection,    NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT, "key column film_id is java.lang.Integer, and the parameter it binds to is declared java.util.List<no.sikt.graphitron.rewrite.test.services.FilmRating>: Declare it List<Integer>"
+  coordinate,                              code
+  Query.pairByMistypedRow(key:),           NODE_ID_KEY_TUPLE_TYPE_DISAGREEMENT
+  Query.pairByWideTuple(key:),             NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  Query.filmRecordAsPairing(in:),          NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  Query.film(id:),                         NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  Query.filmImplicit(id:),                 NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  FilmSurveyNoteInput.note,                NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  FilmActorIntoFilmRecordInput.film,       NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  Query.filmsByIds(ids:),                  NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  Query.greetings(userId:),                NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  Query.pairings(userId:),                 NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  Query.pairingsByIds(ids:),               NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  Query.rateFilms(ratings:),               NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  Query.titleTitlecase(films:),            NODE_ID_SLOT_SHAPE_MISMATCH
+  Query.filmActorByIds(ids:),              NODE_ID_SLOT_SHAPE_MISMATCH
+  Query.untyped(ids:),                     NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  Query.untypedPairing(ids:),              NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  Mutation.rentFilmByName(pCustomerId:),   NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  Query.filmsByWholeLanguage(languageId:), NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  FilmLanguagePick.languageId,             NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  Query.rateFilmsByProjection,             NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_ID_KEY_ARITY_EXCEEDS_SLOT', 'NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT', 'NODE_ID_KEY_TUPLE_TYPE_DISAGREEMENT', 'NODE_ID_SLOT_SHAPE_MISMATCH')",
+    rows: """
+  code,                                 detail
+  NODE_ID_KEY_TUPLE_TYPE_DISAGREEMENT,  key
+  NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       key
+  NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       in
+  NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       id
+  NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       note
+  NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       film
+  NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       ids
+  NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       userId
+  NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       ratings
+  NODE_ID_SLOT_SHAPE_MISMATCH,          films
+  NODE_ID_SLOT_SHAPE_MISMATCH,          ids
+  NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       pCustomerId
+  NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       languageId
+  NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT, "key column film_id is java.lang.Integer, and the parameter it binds to is declared java.util.List<no.sikt.graphitron.rewrite.test.services.FilmRating>: Declare it List<Integer>"
   """)
 
 

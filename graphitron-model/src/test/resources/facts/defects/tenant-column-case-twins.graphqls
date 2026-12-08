@@ -1,0 +1,30 @@
+# The configured tenant column is matched against the catalog's column names without regard to case.
+# On case_twins the name code matches both "Code" and "code", so that table resolves neither rather
+# than picking one, while published_elsewhere, with one code column, is a row. A table the pattern
+# names two columns on would be served as global, so it is a defect at the configuration parameter,
+# naming the table and the columns it matched there.
+
+extend schema @withConfiguration(tenantColumn: "code")
+
+type Query { twins: [CaseTwins!]! }
+type CaseTwins @table(name: "nodeidfixture.case_twins") { id: String! }
+
+extend schema @expectEquals(relation: "graphitron_tenant_column", where: "table_schema = 'nodeidfixture'",
+    rows: """
+  table_schema,  table_name,          column_name
+  nodeidfixture, published_elsewhere, code
+  """)
+
+extend schema @expectEquals(relation: "graphitron_tenant_column_match", where: "table_name = 'case_twins'",
+    rows: """
+  table_schema,  table_name, column_name
+  nodeidfixture, case_twins, Code
+  nodeidfixture, case_twins, code
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'TENANT_COLUMN_AMBIGUOUS'",
+    rows: """
+  place,          stage,          detail
+  <tenantColumn>, tenant-columns, nodeidfixture.case_twins.Code
+  <tenantColumn>, tenant-columns, nodeidfixture.case_twins.code
+  """)

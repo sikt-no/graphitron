@@ -7615,18 +7615,47 @@ CREATE TABLE graphitron_defect (
   place      VARCHAR NOT NULL,
   code       VARCHAR NOT NULL,
   stage      VARCHAR NOT NULL,
+  kind       VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, place, code, stage),
+  -- What a subtype references, its kind pinned, so a defect is of exactly the one kind it names.
+  UNIQUE (graph_name, place, code, stage, kind),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
-  FOREIGN KEY (code) REFERENCES graphitron_defect_type (code)
+  FOREIGN KEY (code) REFERENCES graphitron_defect_type (code),
+  CHECK (kind IN ('ENTRY', 'MODULE', 'CONFIGURATION'))
 );
 -- Declared ahead of the key to the stage roster, below, for the reason graphitron_call_parameter_table gives.
 CREATE INDEX graphitron_defect_graph_stage_ix ON graphitron_defect (graph_name, stage);
 COMMENT ON INDEX graphitron_defect_graph_stage_ix IS 'Serves a stage''s prune, which deletes one graph''s defects of the stage: led by the graph, so on any statistics, a table with no rows yet among them, no plan reaches the rows through the stage alone and reads every graph''s.';
 COMMENT ON TABLE graphitron_defect IS 'One defect a graph has, at the place its subtype names, under the rule and the stage that raised it. For example an @orderBy on a @routine mutation field draws one row whose place is the @orderBy''s file, line and column, under READ_SURFACE_ON_WRITE, with the graphitron_entry_defect row that renders that place under it.';
 COMMENT ON COLUMN graphitron_defect.graph_name IS 'the owning graph''s partition, anchored by store_graph';
-COMMENT ON COLUMN graphitron_defect.place IS 'where the defect is, as its subtype renders it from its own key: a written position as file, line and column for graphitron_entry_defect, a workspace module''s coordinate for graphitron_module_defect. A rendering and never parsed back, the subtype holding the columns it is spelled from';
+COMMENT ON COLUMN graphitron_defect.place IS 'where the defect is, as its subtype renders it from its own key: a written position as file, line and column for graphitron_entry_defect, a workspace module''s coordinate for graphitron_module_defect, a configuration parameter such as <tenantColumn> for graphitron_configuration_defect. A rendering and never parsed back, the subtype holding the columns it is spelled from';
 COMMENT ON COLUMN graphitron_defect.code IS 'which defect, a graphitron_defect_type key';
 COMMENT ON COLUMN graphitron_defect.stage IS 'the stage that raised it, a meta_stage key, completing the key: a stage stages, prunes and merges only the rows it raised, of whichever subtype it writes';
+COMMENT ON COLUMN graphitron_defect.kind IS 'which subtype states the place: ENTRY a written position, MODULE a workspace module read stale, CONFIGURATION a configuration parameter. Each subtype pins its own and references this row through it';
+
+-- What a defect's message quotes after its code's statement, at the defect's own key: facts of their
+-- own, one per part of what the defect names, so a defect whose code says everything has no row
+-- rather than a null.
+CREATE TABLE graphitron_defect_detail (
+  graph_name VARCHAR NOT NULL,
+  place      VARCHAR NOT NULL,
+  code       VARCHAR NOT NULL,
+  stage      VARCHAR NOT NULL,
+  part       INT     NOT NULL,
+  detail     VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, place, code, stage, part),
+  CHECK (part >= 0),
+  -- The defect it is the detail of, so a defect its stage prunes takes its detail with it.
+  FOREIGN KEY (graph_name, place, code, stage)
+    REFERENCES graphitron_defect (graph_name, place, code, stage) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_defect_detail IS 'One part of what one defect''s message quotes after its code''s statement, whatever kind of place the defect is at, in the order of what the defect names. For example a COLUMN_UNRESOLVED at a written @field reads title_txt at part 0; a SESSION_MEMBER_UNKNOWN at an argMapping string has a part per refused entry, at the entry''s position, reading the member it names; and a READ_SURFACE_ON_WRITE, whose code says everything, has none.';
+COMMENT ON COLUMN graphitron_defect_detail.graph_name IS 'the owning graph''s partition, carried from the defect';
+COMMENT ON COLUMN graphitron_defect_detail.place IS 'the defect''s place, as its subtype renders it';
+COMMENT ON COLUMN graphitron_defect_detail.code IS 'the defect''s code';
+COMMENT ON COLUMN graphitron_defect_detail.stage IS 'the stage that raised the defect, which writes this row in the same staged merge; with the three columns before it, the defect''s key';
+COMMENT ON COLUMN graphitron_defect_detail.part IS 'which part of what the defect names this is, its order: 0 where the defect names one thing, the refused entry''s 0-based position within its mapping string where an argMapping string''s defect names each entry it refuses, and how many of its kind sort before it where a configuration defect names several ids, columns or types';
+COMMENT ON COLUMN graphitron_defect_detail.detail IS 'the specific itself: the name a written directive got wrong, why one entry of a mapping string is refused, the module read stale with its times, the configuration''s pattern or ids';
 
 CREATE TABLE graphitron_entry_defect (
   graph_name    VARCHAR NOT NULL,
@@ -7635,14 +7664,13 @@ CREATE TABLE graphitron_entry_defect (
   source_column INT     NOT NULL,
   code          VARCHAR NOT NULL,
   stage         VARCHAR NOT NULL,
-  detail        VARCHAR,
   place         VARCHAR GENERATED ALWAYS AS (source_name || ':' || source_line || ':' || source_column) NOT NULL,
   kind          VARCHAR GENERATED ALWAYS AS ('ENTRY') NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, code, stage),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   -- The supertype, so a defect the stage prunes there takes this row and its details with it.
-  FOREIGN KEY (graph_name, place, code, stage)
-    REFERENCES graphitron_defect (graph_name, place, code, stage) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, place, code, stage, kind)
+    REFERENCES graphitron_defect (graph_name, place, code, stage, kind) ON DELETE CASCADE,
   -- The written position, so a defect is always somewhere an editor can point, and goes when the
   -- document stops writing it. What the position concerns is not stored beside it:
   -- graphitron_entry_defect_site reaches the element in fixed hops.
@@ -7666,9 +7694,8 @@ COMMENT ON COLUMN graphitron_entry_defect.source_line IS 'the offending directiv
 COMMENT ON COLUMN graphitron_entry_defect.source_column IS 'the offending directive''s source column; with the two columns above, the entry this defect is about. The key is the entry and not the coordinate, because a coordinate is an aggregate over the sites that declare it and two offending applications at one coordinate are two things to fix';
 COMMENT ON COLUMN graphitron_entry_defect.code IS 'which defect, a graphitron_defect_type key and a foreign key into it: one entry may break two rules and then carries two rows, there being no ranking here and nothing to choose between them';
 COMMENT ON COLUMN graphitron_entry_defect.stage IS 'the stage that raised it, a meta_stage key, completing the key, and the column identifying the subtype: one stage''s defects are a subtype of this relation, a rule two stages raise at one entry is two rows, nobody owning a code, and a stage stages, prunes and merges only the rows it raised';
-COMMENT ON COLUMN graphitron_entry_defect.detail IS 'the specific a rendered message quotes back, null where the code says everything';
 COMMENT ON COLUMN graphitron_entry_defect.place IS 'the place graphitron_defect states, rendered from the position as file, line and column. Generated, so nothing writes it';
-COMMENT ON COLUMN graphitron_entry_defect.kind IS 'always ENTRY, the subtype of graphitron_defect this relation is. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_entry_defect.kind IS 'always ENTRY, the subtype of graphitron_defect this relation is, pinned so the foreign key holds the row to a defect of that kind. Generated, so nothing writes it';
 
 -- A workspace module the run read stale: no SDL document wrote it, so its place is the module's
 -- coordinate, and it goes when the configuration stops naming the entry.
@@ -7682,25 +7709,14 @@ CREATE TABLE graphitron_module_defect (
   output_modified  TIMESTAMP,
   place            VARCHAR GENERATED ALWAYS AS (coordinate) NOT NULL,
   kind             VARCHAR GENERATED ALWAYS AS ('MODULE') NOT NULL,
-  detail           VARCHAR GENERATED ALWAYS AS (
-                     CASE code
-                       WHEN 'MODULE_SOURCES_NEWER' THEN coordinate || ' was last compiled '
-                         || TO_CHAR(output_modified, 'YYYY-MM-DD HH24:MI') || ' but its sources changed '
-                         || TO_CHAR(sources_modified, 'YYYY-MM-DD HH24:MI')
-                       ELSE coordinate || ' has no compiled output, so its installed copy'
-                         || COALESCE(' from ' || TO_CHAR(output_modified, 'YYYY-MM-DD HH24:MI'), '')
-                         || ' was read in its place'
-                     END
-                     || '; compile it from the reactor root: mvn -pl :'
-                     || SUBSTRING(coordinate, POSITION(':' IN coordinate) + 1) || ' compile'),
   PRIMARY KEY (graph_name, source_name),
   -- The entry read, so the defect goes when the configuration stops naming it.
   FOREIGN KEY (graph_name, source_name)
     REFERENCES store_graph_module_entry (graph_name, source_name) ON DELETE CASCADE,
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES store_graph_module (graph_name, coordinate) ON DELETE CASCADE,
-  FOREIGN KEY (graph_name, place, code, stage)
-    REFERENCES graphitron_defect (graph_name, place, code, stage) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, place, code, stage, kind)
+    REFERENCES graphitron_defect (graph_name, place, code, stage, kind) ON DELETE CASCADE,
   CHECK (code IN ('MODULE_SOURCES_NEWER', 'MODULE_NO_OUTPUT'))
 );
 COMMENT ON TABLE graphitron_module_defect IS 'One classpath entry of a graph''s run that is a workspace module read stale, under the rule and the stage that raised it. For example a service module''s target/classes whose sources were saved after it was written is a MODULE_SOURCES_NEWER row, and the installed jar read for a module with no output a MODULE_NO_OUTPUT row.';
@@ -7712,8 +7728,49 @@ COMMENT ON COLUMN graphitron_module_defect.stage IS 'the stage that raised it, s
 COMMENT ON COLUMN graphitron_module_defect.sources_modified IS 'when the newest .java file under the module''s src/main/java was modified; NULL where no source walk has measured it, which only a dev session runs';
 COMMENT ON COLUMN graphitron_module_defect.output_modified IS 'the newest class time in what the run read; NULL where that entry held no class';
 COMMENT ON COLUMN graphitron_module_defect.place IS 'the place graphitron_defect states, the module''s coordinate. Generated, so nothing writes it';
-COMMENT ON COLUMN graphitron_module_defect.kind IS 'always MODULE, the subtype of graphitron_defect this relation is. Generated, so nothing writes it';
-COMMENT ON COLUMN graphitron_module_defect.detail IS 'the specific a rendered message quotes after the code''s statement: the module, what is old with the two times that say so, and the command that compiles it. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_module_defect.kind IS 'always MODULE, the subtype of graphitron_defect this relation is, pinned so the foreign key holds the row to a defect of that kind. Generated, so nothing writes it';
+
+-- A defect in a graph's configuration: no document wrote it, so its place is the configuration
+-- parameter that states it, named under its graph. Every run has that place, where a build file is
+-- one only a Maven run reads from.
+CREATE TABLE graphitron_configuration_defect (
+  graph_name VARCHAR NOT NULL,
+  parameter  VARCHAR NOT NULL,
+  code       VARCHAR NOT NULL,
+  stage      VARCHAR NOT NULL,
+  place      VARCHAR GENERATED ALWAYS AS (
+               CASE parameter WHEN 'disabledRules' THEN '<lint><disabledRules>'
+                              ELSE '<' || parameter || '>' END) NOT NULL,
+  kind       VARCHAR GENERATED ALWAYS AS ('CONFIGURATION') NOT NULL,
+  PRIMARY KEY (graph_name, parameter, code, stage),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
+  FOREIGN KEY (graph_name, place, code, stage, kind)
+    REFERENCES graphitron_defect (graph_name, place, code, stage, kind) ON DELETE CASCADE,
+  FOREIGN KEY (code) REFERENCES graphitron_defect_type (code),
+  CHECK (parameter IN ('tenantColumn', 'disabledRules'))
+);
+COMMENT ON TABLE graphitron_configuration_defect IS 'One defect in a graph''s configuration, at the configuration parameter it is about, under the rule and the stage that raised it. For example <tenantColumn>film_idd</tenantColumn> matching no column of the graph''s catalogs is a TENANT_COLUMN_UNMATCHED row at tenantColumn; a configuration with nothing wrong has no row.';
+COMMENT ON COLUMN graphitron_configuration_defect.graph_name IS 'the graph whose configuration it is';
+COMMENT ON COLUMN graphitron_configuration_defect.parameter IS 'the configuration parameter the defect is about, as the plugin''s reference names it: tenantColumn or disabledRules (the <lint> block''s); with the graph, the code and the stage, the key';
+COMMENT ON COLUMN graphitron_configuration_defect.code IS 'which defect, a graphitron_defect_type key';
+COMMENT ON COLUMN graphitron_configuration_defect.stage IS 'the stage that raised it, tenant-columns for the tenant column''s and configuration for the lint block''s, held to meta_stage through the foreign key into graphitron_defect';
+COMMENT ON COLUMN graphitron_configuration_defect.place IS 'the place graphitron_defect states, the parameter as an author finds it in a build file: <tenantColumn> or <lint><disabledRules>. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_configuration_defect.kind IS 'always CONFIGURATION, the subtype of graphitron_defect this relation is, pinned so the foreign key holds the row to a defect of that kind. Generated, so nothing writes it';
+
+-- The warnings a graph's <lint> block silences by their code, decided once: the entry defects'
+-- site and every reader of a configuration defect read these rows rather than matching the
+-- disabled ids against the severities again.
+CREATE TABLE graphitron_suppressed_defect_code (
+  graph_name VARCHAR NOT NULL,
+  code       VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, code),
+  FOREIGN KEY (graph_name, code)
+    REFERENCES store_graph_lint_disabled_rule (graph_name, rule_id) ON DELETE CASCADE,
+  FOREIGN KEY (code) REFERENCES graphitron_defect_type (code)
+);
+COMMENT ON TABLE graphitron_suppressed_defect_code IS 'One warning-severity defect code a graph''s <lint><disabledRules> silences. For example <disabledRules><rule>NODE_METADATA_UNREADABLE</rule></disabledRules> is one row reading that code, and a disabled lint rule id or an error''s code is none.';
+COMMENT ON COLUMN graphitron_suppressed_defect_code.graph_name IS 'the configuring graph''s partition, anchored by the disabled id, so an id the configuration stops naming takes its row with it';
+COMMENT ON COLUMN graphitron_suppressed_defect_code.code IS 'the silenced code, a graphitron_defect_type key of warning severity; an error is never silenced, a disabled error code being a defect of its own';
 
 -- The claims a claim defect is about, one row per claim the rule weighed and found in conflict: the
 -- defect names the element, and each claim where it was written.
@@ -7859,15 +7916,17 @@ CREATE VIEW graphitron_entry_defect_hint
   (graph_name, source_name, source_line, source_column, code, hint) AS
 WITH candidate (graph_name, source_name, source_line, source_column, code, column_name, distance) AS (
   SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column, d.code, sc.column_name,
-         GRAPHITRON_LEVENSHTEIN(LOWER(d.detail), LOWER(sc.column_name))
+         GRAPHITRON_LEVENSHTEIN(LOWER(g.detail), LOWER(sc.column_name))
     FROM graphitron_entry_defect d
+    JOIN graphitron_defect_detail g
+      ON g.graph_name = d.graph_name AND g.place = d.place AND g.code = d.code AND g.stage = d.stage
     JOIN graphitron_entry_defect_table et
       ON et.graph_name = d.graph_name AND et.source_name = d.source_name
      AND et.source_line = d.source_line AND et.source_column = d.source_column AND et.code = d.code
     JOIN sql_column sc
       ON sc.source_name = et.table_source_name AND sc.table_schema = et.table_schema
      AND sc.table_name = et.table_name
-   WHERE d.code = 'COLUMN_UNRESOLVED' AND d.detail IS NOT NULL
+   WHERE d.code = 'COLUMN_UNRESOLVED' AND g.detail IS NOT NULL
 )
 SELECT DISTINCT c.graph_name, c.source_name, c.source_line, c.source_column, c.code,
        '; did you mean: ' || (SELECT x.column_name FROM candidate x
@@ -7964,33 +8023,34 @@ COMMENT ON COLUMN graphitron_entry_defect_path_step.step_source_line IS 'the @ro
 COMMENT ON COLUMN graphitron_entry_defect_path_step.step_source_column IS 'the @routine''s column, 1-based';
 
 CREATE VIEW graphitron_entry_defect_site
-  (graph_name, source_name, source_line, source_column, code, detail,
+  (graph_name, source_name, source_line, source_column, code,
    coordinate, type_name, field_name, suppressed) AS
 -- The element a defect's position is about, in fixed hops: a declaration is its own element, a
 -- directive application's element is its parent, an applied argument's is its application's, and
 -- a value's is reached through the node holding it. A holder is an applied argument when the value
 -- was written inside a directive, and otherwise the declaration carrying it as a default.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.code, d.detail,
+SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.code,
        el.coordinate,
        CASE WHEN ef.coordinate IS NULL THEN el.coordinate ELSE ef.type_name END,
        ef.field_name,
-       -- A warning the author's <lint> configuration silences, by its code among the disabled rules
-       -- or by its type matching an excluded glob, translated to a LIKE pattern as lint_violation
-       -- translates it (Alf, 2026-11-19). Still a stored fact, so only its readers drop it; an
-       -- error is never silenced.
-       CASE WHEN t.severity = 'warning'
-             AND (EXISTS (SELECT 1 FROM store_graph_lint_disabled_rule dr
-                           WHERE dr.graph_name = d.graph_name AND dr.rule_id = d.code)
-                  OR EXISTS (SELECT 1 FROM store_graph_lint_excluded_type x
+       -- A warning the author's <lint> configuration silences, by its code among the codes the
+       -- graph suppresses or by its type matching an excluded glob, translated to a LIKE pattern as
+       -- lint_violation translates it (Alf, 2026-11-19). Still a stored fact, so only its readers
+       -- drop it; an error is never silenced, and no suppressed code is an error's.
+       CASE WHEN EXISTS (SELECT 1 FROM graphitron_suppressed_defect_code sc
+                          WHERE sc.graph_name = d.graph_name AND sc.code = d.code)
+              OR t.severity = 'warning'
+             AND (EXISTS (SELECT 1 FROM store_graph_lint_excluded_type x
                               WHERE x.graph_name = d.graph_name
                                 AND CASE WHEN ef.coordinate IS NULL THEN el.coordinate ELSE ef.type_name END
                                     LIKE REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(x.type_pattern,
                                       '!', '!!'), '%', '!%'), '_', '!_'), '*', '%'), '?', '_') ESCAPE '!'))
             THEN TRUE ELSE FALSE END
-  -- One finding per position and code however many stages raised it, two stages raising one rule
-  -- wording it alike, so the stage is all that is collapsed.
-  FROM (SELECT DISTINCT graph_name, source_name, source_line, source_column, code, detail
-          FROM graphitron_entry_defect) d
+  -- One finding per position and code however many stages raised it, so the stage is all that is
+  -- collapsed. What the finding names is no column here: its parts are graphitron_defect_detail's
+  -- rows at the defect's key, which a reader joins where it renders them.
+  FROM (SELECT DISTINCT e.graph_name, e.source_name, e.source_line, e.source_column, e.code
+          FROM graphitron_entry_defect e) d
   JOIN graphitron_defect_type t ON t.code = d.code
   JOIN graphql_ast_entry n
     ON n.graph_name = d.graph_name AND n.source_name = d.source_name
@@ -8026,7 +8086,6 @@ COMMENT ON VIEW graphitron_entry_defect_site IS 'One finding an author reads, wi
 -- COMMENT ON COLUMN graphitron_entry_defect_site.source_line IS 'the line of that position, carried from the defect';
 -- COMMENT ON COLUMN graphitron_entry_defect_site.source_column IS 'the column of that position, carried from the defect; with the code, the defect''s own key';
 -- COMMENT ON COLUMN graphitron_entry_defect_site.code IS 'which rule, carried from the defect';
--- COMMENT ON COLUMN graphitron_entry_defect_site.detail IS 'the specific a rendered message quotes back, carried from the defect';
 -- COMMENT ON COLUMN graphitron_entry_defect_site.coordinate IS 'the element the position is about, as graphql_ast_element_entry spells it: a type, a field, an argument or an input field, or $schema for the schema block';
 -- COMMENT ON COLUMN graphitron_entry_defect_site.type_name IS 'the type owning that element, or the element itself where it is a type';
 -- COMMENT ON COLUMN graphitron_entry_defect_site.field_name IS 'the field that element is or belongs to, NULL where it is a type';
@@ -9517,6 +9576,24 @@ COMMENT ON COLUMN graphitron_payload_data_field.type_name IS 'the payload: an ob
 COMMENT ON COLUMN graphitron_payload_data_field.field_name IS 'the data field; with the type, a graphitron_field key';
 COMMENT ON COLUMN graphitron_payload_data_field.kind IS 'how the producer''s values go down to the field, a closed three-value domain: RECORDS where the field''s target is bound to a table and re-reads the records by their keys, OBJECT where its target is an object type no @table is written on, which the payload''s object passes through to, NODE_ID where it is an ID carrying @nodeId, which encodes the records'' keys. A field both RECORDS and OBJECT would describe is RECORDS';
 
+CREATE TABLE graphitron_tenant_column_match (
+  graph_name   VARCHAR   NOT NULL,
+  source_name  VARCHAR   NOT NULL,
+  table_schema VARCHAR   NOT NULL,
+  table_name   VARCHAR   NOT NULL,
+  column_name  VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, source_name, table_schema, table_name, column_name),
+  FOREIGN KEY (graph_name) REFERENCES store_graph_tenant_column (graph_name) ON DELETE CASCADE,
+  FOREIGN KEY (source_name, table_schema, table_name, column_name)
+    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_tenant_column_match IS 'One catalog column of one graph the configured tenant column pattern matches. For example <tenantColumn>film_id</tenantColumn> gives public.film.film_id and public.inventory.film_id a row each, and <tenantColumn>code</tenantColumn> gives both of a table''s columns Code and code a row, while a pattern matching nothing gives no row.';
+COMMENT ON COLUMN graphitron_tenant_column_match.graph_name IS 'the configuring graph''s partition, anchored by store_graph_tenant_column, so a graph whose configuration stops naming a tenant column loses its rows';
+COMMENT ON COLUMN graphitron_tenant_column_match.source_name IS 'the catalog partition the column was read from, one of the graph''s sources';
+COMMENT ON COLUMN graphitron_tenant_column_match.table_schema IS 'the column''s table''s SQL schema';
+COMMENT ON COLUMN graphitron_tenant_column_match.table_name IS 'the column''s table''s SQL name';
+COMMENT ON COLUMN graphitron_tenant_column_match.column_name IS 'the matched column, as the catalog spells it; with the four columns before it, the key';
+
 CREATE TABLE graphitron_tenant_column (
   graph_name   VARCHAR   NOT NULL,
   source_name  VARCHAR   NOT NULL,
@@ -9524,13 +9601,14 @@ CREATE TABLE graphitron_tenant_column (
   table_name   VARCHAR   NOT NULL,
   column_name  VARCHAR   NOT NULL,
   PRIMARY KEY (graph_name, source_name, table_schema, table_name),
-  FOREIGN KEY (graph_name) REFERENCES store_graph_tenant_column (graph_name) ON DELETE CASCADE,
-  FOREIGN KEY (source_name, table_schema, table_name, column_name)
-    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE
+  -- The one match the table has, so a column the pattern stops matching takes the table's row.
+  FOREIGN KEY (graph_name, source_name, table_schema, table_name, column_name)
+    REFERENCES graphitron_tenant_column_match (graph_name, source_name, table_schema, table_name, column_name)
+    ON DELETE CASCADE
 );
 COMMENT ON TABLE graphitron_tenant_column IS 'One catalog table of one graph on which the configured tenant column pattern names exactly one column, naming that column; a table on which it names two has no row. For example <tenantColumn>film_id</tenantColumn> gives public.film and public.film_actor a row each, naming film_id, and public.language none, and <tenantColumn>film\.film_id</tenantColumn> gives public.film alone.';
-COMMENT ON COLUMN graphitron_tenant_column.graph_name IS 'the configuring graph''s partition, anchored by store_graph_tenant_column, so a graph whose configuration stops naming a tenant column loses its rows';
-COMMENT ON COLUMN graphitron_tenant_column.source_name IS 'the catalog partition the table was read from, the first column of the sql_column key this row names';
+COMMENT ON COLUMN graphitron_tenant_column.graph_name IS 'the configuring graph''s partition, carried from the match, so a graph whose configuration stops naming a tenant column loses its rows';
+COMMENT ON COLUMN graphitron_tenant_column.source_name IS 'the catalog partition the table was read from, the first column of the graphitron_tenant_column_match key this row names';
 COMMENT ON COLUMN graphitron_tenant_column.table_schema IS 'the table''s SQL schema';
 COMMENT ON COLUMN graphitron_tenant_column.table_name IS 'the table''s SQL name';
 COMMENT ON COLUMN graphitron_tenant_column.column_name IS 'the column the configured pattern names on the table, as the catalog spells it; its Java type is read off sql_column rather than copied here';
@@ -9786,44 +9864,6 @@ COMMENT ON COLUMN graphitron_session_handle_member.class_name IS 'the handle cla
 COMMENT ON COLUMN graphitron_session_handle_member.method_name IS 'the accessor, with the descriptor the key of the slot it reads through';
 COMMENT ON COLUMN graphitron_session_handle_member.descriptor IS 'the accessor''s descriptor, completing the slot''s key';
 
-CREATE TABLE graphitron_argmapping_pair_defect (
-  graph_name    VARCHAR NOT NULL,
-  source_name   VARCHAR NOT NULL,
-  source_line   INT     NOT NULL,
-  source_column INT     NOT NULL,
-  position      INT     NOT NULL,
-  code          VARCHAR NOT NULL,
-  stage         VARCHAR NOT NULL,
-  detail        VARCHAR,
-  PRIMARY KEY (graph_name, source_name, source_line, source_column, position, code, stage),
-  -- The entry it is about, so an entry the reading no longer writes takes its rows with it. The
-  -- string's defect is raised from these rows, so it names none of them.
-  FOREIGN KEY (graph_name, source_name, source_line, source_column, position)
-    REFERENCES graphitron_ast_argmapping_pair_entry (graph_name, source_name, source_line, source_column, position)
-    ON DELETE CASCADE,
-  -- The codes each stage refuses an entry under, which its defect rule raises at the string.
-  CHECK ((stage = 'argmapping-pairs'
-          AND code IN ('SESSION_BINDING_WITHOUT_IDENTITY', 'SESSION_HANDLE_UNNAMED', 'SESSION_MEMBER_UNKNOWN',
-                       'SESSION_MEMBER_AMBIGUOUS', 'SESSION_BINDING_TYPE_MISMATCH', 'CONTEXT_SITE_UNSUPPORTED',
-                       'PARENT_KEYS_SITE_UNSUPPORTED', 'CONTEXT_KEY_MALFORMED', 'SCOPE_MEMBER_UNKNOWN',
-                       'ARGMAPPING_PARAMETER_UNKNOWN'))
-      OR (stage = 'call-context-keys' AND code IN ('CONTEXT_KEY_DUPLICATE', 'CONTEXT_KEY_TYPE_DISAGREES'))
-      OR (stage = 'argmapping-landings' AND code IN ('ARGMAPPING_PATH_UNRESOLVED', 'ARGMAPPING_PATH_PAST_CYCLE'))
-      OR (stage = 'occurrence-bindings'
-          AND code IN ('CONDITION_PARENT_KEYS_WITHOUT_BATCH', 'CONDITION_PARENT_KEYS_NOT_PARENT_KEY',
-                       'SERVICE_SOURCES_NOT_KEYS', 'SERVICE_SOURCES_OTHER_TABLE',
-                       'CONDITION_PARENT_KEYS_SEVERAL_KEYS_UNSUPPORTED'))
-      OR (stage = 'outbox' AND code = 'ARGMAPPING_SOURCE_MISFIT'))
-);
-COMMENT ON TABLE graphitron_argmapping_pair_defect IS 'One written argMapping entry a rule refuses, under the code that names the rule: the entry-grain detail of the defect graphitron_entry_defect states once for the whole string, which is raised from these rows. For example brukerId: $session.nope on a handle with no such member is one row reading SESSION_MEMBER_UNKNOWN and the member written, and the string''s one row is raised from it.';
-COMMENT ON COLUMN graphitron_argmapping_pair_defect.graph_name IS 'the owning graph''s partition, carried from the entry';
-COMMENT ON COLUMN graphitron_argmapping_pair_defect.source_name IS 'the file the mapping string was written in, the first of the four columns that are the entry''s key in graphitron_ast_argmapping_pair_entry';
-COMMENT ON COLUMN graphitron_argmapping_pair_defect.source_line IS 'source line of the mapping string, part of the entry''s key';
-COMMENT ON COLUMN graphitron_argmapping_pair_defect.source_column IS 'source column of the mapping string, part of the entry''s key and, with the two above, the position of the string''s row in graphitron_entry_defect';
-COMMENT ON COLUMN graphitron_argmapping_pair_defect.position IS 'the entry''s 0-based position within its own argMapping list, completing its key';
-COMMENT ON COLUMN graphitron_argmapping_pair_defect.code IS 'which defect, a graphitron_defect_type key the string''s row raised from this one carries, one of those the stage refuses an entry under; an entry may offend two rules and then carries two rows';
-COMMENT ON COLUMN graphitron_argmapping_pair_defect.stage IS 'the stage that refused the entry, which stages this row and prunes its own and raises the string''s defect from it; with the string''s position and the code, that defect''s key. The column identifying the subtype, as on graphitron_entry_defect';
-COMMENT ON COLUMN graphitron_argmapping_pair_defect.detail IS 'the specific one entry''s message quotes back: the spelling, the member, or the parameter against what it should be';
 
 CREATE TABLE graphitron_outbox_routine_target (
   graph_name             VARCHAR   NOT NULL,
@@ -14466,9 +14506,27 @@ SELECT m.graph_name, 'classpath', t.severity, t.basis <> 'UNSUPPORTED',
        CAST(NULL AS VARCHAR),
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
        CAST(NULL AS VARCHAR),
-       CAST(NULL AS INT), CAST(NULL AS INT), t.statement || ' (' || m.detail || ')'
+       CAST(NULL AS INT), CAST(NULL AS INT), t.statement || COALESCE(' (' || g.detail || ')', '')
   FROM graphitron_module_defect m
+  LEFT JOIN graphitron_defect_detail g
+    ON g.graph_name = m.graph_name AND g.place = m.place AND g.code = m.code AND g.stage = m.stage
   JOIN graphitron_defect_type t ON t.code = m.code
+UNION ALL
+-- The configuration-defect arm: a defect in the graph's configuration, which no document wrote, so
+-- it has no position, and its message names the parameter it is at. Its details are a reader's to
+-- quote, as on the entry arm. A warning the author's <lint> configuration silences by its code is no
+-- diagnostic, as on the entry arm.
+SELECT c.graph_name, 'configuration', t.severity, t.basis <> 'UNSUPPORTED',
+       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), t.lsp_code, c.code,
+       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
+       CAST(NULL AS VARCHAR),
+       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
+       CAST(NULL AS VARCHAR),
+       CAST(NULL AS INT), CAST(NULL AS INT), c.place || ': ' || t.statement
+  FROM graphitron_configuration_defect c
+  JOIN graphitron_defect_type t ON t.code = c.code
+ WHERE NOT EXISTS (SELECT 1 FROM graphitron_suppressed_defect_code sc
+                    WHERE sc.graph_name = c.graph_name AND sc.code = c.code)
 UNION ALL
 SELECT p.graph_name, 'schema', 'error', TRUE,
        CAST(NULL AS VARCHAR), p.error_class, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
@@ -14505,9 +14563,11 @@ UNION ALL
 -- The coordinate is the defect site's, the element its position is about, which for a defect
 -- written on an argument is the argument's own coordinate.
 --
--- The message is the defect type's statement with the entry's detail quoted after it where the
--- code does not say everything on its own, which is that column's whole purpose, and the suggestion
--- graphitron_entry_defect_hint ranks for it, as the build appends it.
+-- The message is the defect type's statement and the suggestion graphitron_entry_defect_hint ranks
+-- for it, as the build appends it. The defect's details are no part of it: a view joins no parts
+-- into one value, so a reader that renders the row reads the defect's graphitron_defect_detail rows
+-- and quotes them after the statement, joined as the build joins them, and the row stays one per
+-- finding.
 SELECT d.graph_name, 'schema', t.severity, t.basis <> 'UNSUPPORTED',
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), t.lsp_code, d.code,
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
@@ -14515,8 +14575,7 @@ SELECT d.graph_name, 'schema', t.severity, t.basis <> 'UNSUPPORTED',
        d.type_name, d.field_name, d.coordinate,
        d.source_name,
        d.source_line, d.source_column,
-       CASE WHEN d.detail IS NULL THEN t.statement
-            ELSE t.statement || ' (' || d.detail || ')' END
+       t.statement
        || COALESCE(dh.hint, '')
        || CASE WHEN t.severity = 'error' THEN COALESCE((SELECT ' (' || COUNT(*) || ' workspace module'
          || CASE WHEN COUNT(*) = 1 THEN ' was' ELSE 's were' END
@@ -14529,15 +14588,15 @@ SELECT d.graph_name, 'schema', t.severity, t.basis <> 'UNSUPPORTED',
    AND dh.source_line = d.source_line AND dh.source_column = d.source_column AND dh.code = d.code
  -- A warning the author's <lint> configuration silences is no diagnostic, as the build logs none.
  WHERE NOT d.suppressed;
-COMMENT ON VIEW diagnostic IS 'The diagnostic relations'' one read surface: the union of all six arms (the rejection residue, the lint arm, the advisory arm, the SDL toolchain''s three reading stages, the compile oracle, the written-entry arm, a claim conflict among the entry defects, the module-defect arm), which the MCP diagnostics tools read and no consumer bypasses. Prefix-less on purpose: a read-side union across vocabularies has no family, and no naming gate says so mechanically, so this comment does. Derived columns live here rather than in the base relations: actionable is the deferred-versus-rest CASE over kind (the same predicate the LSP severity projection documents, pinned by a one-row parity assertion); severity for compile rows mirrors CompileDiagnostic.severity() (ERROR to error, every other javac kind to warning, same parity discipline); coordinate is the rendering of the stored pair, and it is the one composite here because its atoms ride the same row (type_name is a dimension of its own, field_name beside it), so every question the parts answer stays answerable from the row; the compile arm''s sentinels ("(no source)", -1) normalise to the uniform NULL absent bucket by comparing against the sentinel values, never IS NULL. lsp_code carries the producing oracle''s stable machine code in both namespaces (the rejection sub-seals'' lspCode(), javac''s Diagnostic.getCode()), which cannot collide. Two axes are deliberately absent, both for the same reason and neither recoverable from a column that carried them: the claiming directives of a conflict, which are the residue''s own directive child under its key and an entry defect''s claims under the defect''s, so a consumer asks membership by joining rather than set equality against a joined string; and the directory of file, which is one segment of a path kept while the rest are discarded, so a consumer truncates the stored path at whatever depth its own question needs. Every dimension is single-valued at one row per diagnostic, so group counts sum to the row count.';
+COMMENT ON VIEW diagnostic IS 'The diagnostic relations'' one read surface: the union of all six arms (the rejection residue, the lint arm, the advisory arm, the SDL toolchain''s three reading stages, the compile oracle, the written-entry arm, a claim conflict among the entry defects, the module-defect arm, the configuration-defect arm), which the MCP diagnostics tools read and no consumer bypasses. Prefix-less on purpose: a read-side union across vocabularies has no family, and no naming gate says so mechanically, so this comment does. Derived columns live here rather than in the base relations: actionable is the deferred-versus-rest CASE over kind (the same predicate the LSP severity projection documents, pinned by a one-row parity assertion); severity for compile rows mirrors CompileDiagnostic.severity() (ERROR to error, every other javac kind to warning, same parity discipline); coordinate is the rendering of the stored pair, and it is the one composite here because its atoms ride the same row (type_name is a dimension of its own, field_name beside it), so every question the parts answer stays answerable from the row; the compile arm''s sentinels ("(no source)", -1) normalise to the uniform NULL absent bucket by comparing against the sentinel values, never IS NULL. lsp_code carries the producing oracle''s stable machine code in both namespaces (the rejection sub-seals'' lspCode(), javac''s Diagnostic.getCode()), which cannot collide. Two axes are deliberately absent, both for the same reason and neither recoverable from a column that carried them: the claiming directives of a conflict, which are the residue''s own directive child under its key and an entry defect''s claims under the defect''s, so a consumer asks membership by joining rather than set equality against a joined string; and the directory of file, which is one segment of a path kept while the rest are discarded, so a consumer truncates the stored path at whatever depth its own question needs. Every dimension is single-valued at one row per diagnostic, so group counts sum to the row count.';
 -- COMMENT ON COLUMN diagnostic.graph_name IS 'the owning graph''s partition, carried through from every arm; the MCP read site filters to the reading session''s graph';
--- COMMENT ON COLUMN diagnostic.source IS 'the closed channel taxonomy the shipped tool already speaks: schema for the six validator-side arms, compile for the javac arm, classpath for a workspace module the run read stale';
+-- COMMENT ON COLUMN diagnostic.source IS 'the closed channel taxonomy the shipped tool already speaks: schema for the six validator-side arms, compile for the javac arm, classpath for a workspace module the run read stale, configuration for a defect in the graph''s configuration';
 -- COMMENT ON COLUMN diagnostic.severity IS 'error or warning, the wire''s closed pair: the rejection arms are error by the build''s own finality, lint and advisory rows warning by construction, compile rows javac''s verdict projected as the record''s severity() spells it, defect rows their defect type''s';
 -- COMMENT ON COLUMN diagnostic.actionable IS 'the triage headline: FALSE exactly on DEFERRED rows (recognised but not yet generator-supported, a workaround rather than a schema fix), TRUE everywhere else including warnings and compile rows';
 -- COMMENT ON COLUMN diagnostic.kind IS 'RejectionKind.name() on the residue''s rows; NULL on lint, advisory and compile rows, where the three-way fork does not apply';
 -- COMMENT ON COLUMN diagnostic.variant IS 'the producing oracle''s error-class dimension, in whichever of two namespaces minted the row: the rejection leaf''s package-stripped class name on rejection-bearing rows (rejection_validation_error.variant''s spelling rule), and graphql-java''s own error class name on the SDL toolchain''s arm (graphql_schema_problem.error_class, at every one of graphql-java''s three stages it records), and the loading-rewrite refusal''s variant name at its REWRITE stage, a third namespace the stage column tells apart. A PARSE row was rendered here as the literal InvalidSyntaxException while the parser had a relation of its own, on the claim that the stage has exactly one way to refuse. It has several: that name is a base class, and the parser throws subclasses of it (MoreTokensSyntaxException where a document parses and then does not stop). So the column says which, the arm reads it exactly as the two document-wide stages do, and the asymmetry of a literal for one stage and a column for the others is gone with the relation that forced it. The namespaces cannot collide, a rejection leaf keeping its enclosing classes and so always dotted where graphql-java''s are bare, which is the same argument lsp_code makes for carrying two code namespaces in one column. NULL on the lint, advisory and compile arms';
 -- COMMENT ON COLUMN diagnostic.lsp_code IS 'the stable machine code of the row''s producing oracle: the rejection sub-seals'' lspCode() on schema rows that declare one, javac''s Diagnostic.getCode() on compile rows, the defect type''s on the defect arms; NULL where none publishes a code';
--- COMMENT ON COLUMN diagnostic.defect_code IS 'the graphitron_defect_type code on the written-entry and module-defect arms, carried rather than recovered from lsp_code, so a reader reaches the defect''s guidance and reference entry by joining on it; NULL on every other arm';
+-- COMMENT ON COLUMN diagnostic.defect_code IS 'the graphitron_defect_type code on the written-entry, module-defect and configuration-defect arms, carried rather than recovered from lsp_code, so a reader reaches the defect''s guidance and reference entry by joining on it; NULL on every other arm';
 -- COMMENT ON COLUMN diagnostic.attempt_kind IS 'which lookup space a name resolution failed in (AttemptKind.name()), on UnknownName rows only';
 -- COMMENT ON COLUMN diagnostic.attempt IS 'the name the author wrote, on UnknownName rows only';
 -- COMMENT ON COLUMN diagnostic.stub_key IS 'the deferred row''s stubbed-variant anchor; NULL off Deferred rows and on inline-defer sites naming no leaf class';
@@ -14548,7 +14607,7 @@ COMMENT ON VIEW diagnostic IS 'The diagnostic relations'' one read surface: the 
 -- COMMENT ON COLUMN diagnostic.file IS 'path of the row''s source (SDL file on schema rows, generated .java on compile rows), one spelling across both channels and the one every arm stores, so this column derives from its arm rather than converting it; NULL in the stated absent bucket (whole-build findings, unlocated rejections, javac''s no-source sentinel)';
 -- COMMENT ON COLUMN diagnostic.source_line IS 'the location''s line, 1-based in both channels; NULL in the absent bucket (javac''s NOPOS normalised here)';
 -- COMMENT ON COLUMN diagnostic.source_column IS 'the location''s column, on the same terms as source_line';
--- COMMENT ON COLUMN diagnostic.message IS 'the row''s rendered message, whichever oracle authored it; display material, never a dimension, never an agreement anchor. An error a stale workspace module may have caused, a rejection, a claim conflict or an entry defect, ends with a clause counting the modules its graph reads stale while it reads any: a name added to a module since it compiled reads as an author error at every site that names it, and one cause behind many errors is what a developer reading them one at a time cannot see. Per graph and not per error, since which module an error needed is not something the errors record, so the clause counts the stale modules, says may, and points at the warnings that name them';
+-- COMMENT ON COLUMN diagnostic.message IS 'the row''s rendered message, whichever oracle authored it; display material, never a dimension, never an agreement anchor. On the written-entry and configuration-defect arms it holds the statement without the defect''s details, which a renderer quotes after the statement from graphitron_defect_detail through EntryDefectVerdict.message, as the build does, the view joining no parts into one value. An error a stale workspace module may have caused, a rejection, a claim conflict or an entry defect, ends with a clause counting the modules its graph reads stale while it reads any: a name added to a module since it compiled reads as an author error at every site that names it, and one cause behind many errors is what a developer reading them one at a time cannot see. Per graph and not per error, since which module an error needed is not something the errors record, so the clause counts the stale modules, says may, and points at the warnings that name them';
 
 -- ==== Schema self-description (meta_) =============================================
 -- The schema describing itself: the family roster with each family's headline relations and
@@ -14783,7 +14842,8 @@ INSERT INTO meta_stage VALUES
   ('occurrence-values', 'graphitron', 47, 'no.sikt.graphitron.model.derive.OccurrenceValues'),
   ('nodes-served-by-id', 'graphitron', 48, 'no.sikt.graphitron.model.derive.NodesServedById'),
   ('entity-key-alternatives', 'graphitron', 49, 'no.sikt.graphitron.model.derive.EntityKeyAlternatives'),
-  ('outbox', 'graphitron', 50, 'no.sikt.graphitron.model.derive.Outboxes');
+  ('outbox', 'graphitron', 50, 'no.sikt.graphitron.model.derive.Outboxes'),
+  ('configuration', 'graphitron', 51, 'no.sikt.graphitron.model.derive.ConfigurationDefects');
 
 -- The code gatherer's anchor phase, in the order CodeCapture.STAGES runs it: what it reads of the
 -- graph is store_graph_source and store_graph_dependency, which run upstream of it by declared
@@ -14848,14 +14908,17 @@ ALTER TABLE graphitron_claim ADD FOREIGN KEY (stage)
 INSERT INTO meta_stage_write VALUES
   ('stale-modules', 'graphitron_module_defect'),
   ('stale-modules', 'graphitron_defect'),
+  ('stale-modules', 'graphitron_defect_detail'),
   ('assert-types', 'graphitron_assert_type'),
   ('assert-types', 'graphitron_assert_type_condition'),
   ('assert-types', 'graphitron_assert_type_node'),
   ('assert-types', 'graphitron_entry_defect'),
   ('assert-types', 'graphitron_defect'),
+  ('assert-types', 'graphitron_defect_detail'),
   ('anchor', 'graphitron_deprecated'),
   ('anchor', 'graphitron_entry_defect'),
   ('anchor', 'graphitron_defect'),
+  ('anchor', 'graphitron_defect_detail'),
   ('anchor', 'graphitron_session_handle'),
   ('anchor', 'graphitron_session_handle_member'),
   ('anchor', 'graphitron_root_routine_head'),
@@ -14865,35 +14928,40 @@ INSERT INTO meta_stage_write VALUES
   ('code-references', 'graphitron_error_handler_source'),
   ('code-references', 'graphitron_entry_defect'),
   ('code-references', 'graphitron_defect'),
+  ('code-references', 'graphitron_defect_detail'),
   ('argmapping-sites', 'graphitron_argmapping_site'),
   ('argmapping-pairs', 'graphitron_argmapping_pair'),
   ('argmapping-pairs', 'graphitron_argmapping_pair_session_member'),
-  ('argmapping-pairs', 'graphitron_argmapping_pair_defect'),
   ('call-context-keys', 'graphitron_call_context_key'),
   ('call-context-keys', 'graphitron_call_context_key_type'),
   ('call-context-keys', 'graphitron_call_written_parameter'),
   ('call-context-keys', 'graphitron_entry_defect'),
   ('call-context-keys', 'graphitron_defect'),
-  ('call-context-keys', 'graphitron_argmapping_pair_defect'),
+  ('call-context-keys', 'graphitron_defect_detail'),
   ('table-types', 'graphitron_tabletype'),
   ('table-types', 'graphitron_entry_defect'),
   ('table-types', 'graphitron_defect'),
+  ('table-types', 'graphitron_defect_detail'),
   ('table-types', 'graphitron_entry_defect_member'),
   ('nodes', 'graphitron_node'),
   ('nodes', 'graphitron_node_table'),
   ('nodes', 'graphitron_entry_defect'),
   ('nodes', 'graphitron_defect'),
+  ('nodes', 'graphitron_defect_detail'),
   ('minted-keys', 'graphitron_minted_key'),
   ('minted-keys', 'graphitron_entry_defect'),
   ('minted-keys', 'graphitron_defect'),
+  ('minted-keys', 'graphitron_defect_detail'),
   ('voucher-fields', 'graphitron_voucher_field'),
   ('voucher-fields', 'graphitron_voucher_marker'),
   ('vouchers', 'graphitron_voucher_vouched_for'),
   ('vouchers', 'graphitron_voucher_guard'),
   ('vouchers', 'graphitron_entry_defect'),
   ('vouchers', 'graphitron_defect'),
+  ('vouchers', 'graphitron_defect_detail'),
   ('argmapping-pairs', 'graphitron_entry_defect'),
   ('argmapping-pairs', 'graphitron_defect'),
+  ('argmapping-pairs', 'graphitron_defect_detail'),
   ('federation-link', 'graphitron_federation_link'),
   ('federation-link', 'graphitron_federation_link_authored_import'),
   ('macro-expansion', 'graphitron_argument'),
@@ -14917,8 +14985,10 @@ INSERT INTO meta_stage_write VALUES
   ('federation-applications', 'graphitron_directive_application_arg'),
   ('federation-applications', 'graphitron_entry_defect'),
   ('federation-applications', 'graphitron_defect'),
+  ('federation-applications', 'graphitron_defect_detail'),
   ('directive-applications', 'graphitron_entry_defect'),
   ('directive-applications', 'graphitron_defect'),
+  ('directive-applications', 'graphitron_defect_detail'),
   ('macro-expansion', 'graphitron_element'),
   ('macro-expansion', 'graphitron_enum_value'),
   ('macro-expansion', 'graphitron_field'),
@@ -14942,6 +15012,7 @@ INSERT INTO meta_stage_write VALUES
   ('macro-expansion', 'graphitron_field_position'),
   ('macro-expansion', 'graphitron_entry_defect'),
   ('macro-expansion', 'graphitron_defect'),
+  ('macro-expansion', 'graphitron_defect_detail'),
   ('federation-imports', 'graphitron_federation_link_import'),
   ('federation-vocabulary', 'graphitron_directive'),
   ('federation-vocabulary', 'graphitron_directive_federation'),
@@ -14952,6 +15023,7 @@ INSERT INTO meta_stage_write VALUES
   ('federation-vocabulary', 'graphitron_type_federation'),
   ('federation-vocabulary', 'graphitron_entry_defect'),
   ('federation-vocabulary', 'graphitron_defect'),
+  ('federation-vocabulary', 'graphitron_defect_detail'),
   ('argmapping-candidates', 'graphitron_argmapping_candidate'),
   ('node-key-columns', 'graphitron_node_keycolumn'),
   ('node-key-columns', 'graphitron_node_key_is_primary'),
@@ -14959,20 +15031,24 @@ INSERT INTO meta_stage_write VALUES
   ('node-legacy-key-shapes', 'graphitron_node_legacy_keycolumn'),
   ('node-legacy-key-shapes', 'graphitron_entry_defect'),
   ('node-legacy-key-shapes', 'graphitron_defect'),
+  ('node-legacy-key-shapes', 'graphitron_defect_detail'),
   ('field-targets', 'graphitron_field_target'),
   ('field-targets', 'graphitron_field_many'),
   ('field-targets', 'graphitron_entry_defect'),
   ('field-targets', 'graphitron_defect'),
+  ('field-targets', 'graphitron_defect_detail'),
   ('producer-claims', 'graphitron_claim'),
   ('binding-claims', 'graphitron_binding_claim'),
   ('binding-claims', 'graphitron_binding_claim_container'),
   ('binding-claims', 'graphitron_claim'),
   ('binding-claims', 'graphitron_entry_defect'),
   ('binding-claims', 'graphitron_defect'),
+  ('binding-claims', 'graphitron_defect_detail'),
   ('type-claims', 'graphitron_claim'),
   ('spelled-tables', 'graphitron_spelled_table'),
   ('spelled-tables', 'graphitron_entry_defect'),
   ('spelled-tables', 'graphitron_defect'),
+  ('spelled-tables', 'graphitron_defect_detail'),
   ('spelled-tables', 'graphitron_entry_defect_table'),
   ('path-elements', 'graphitron_path_element_key'),
   ('path-elements', 'graphitron_path_element_method'),
@@ -14988,7 +15064,7 @@ INSERT INTO meta_stage_write VALUES
   ('argmapping-landings', 'graphitron_argmapping_step'),
   ('argmapping-landings', 'graphitron_entry_defect'),
   ('argmapping-landings', 'graphitron_defect'),
-  ('argmapping-landings', 'graphitron_argmapping_pair_defect'),
+  ('argmapping-landings', 'graphitron_defect_detail'),
   ('path-claims', 'graphitron_join_path_claim'),
   ('path-claims', 'graphitron_join_path_claim_element'),
   ('path-claims', 'graphitron_join_path_key_move'),
@@ -14996,6 +15072,7 @@ INSERT INTO meta_stage_write VALUES
   ('path-claims', 'graphitron_field_tenant_fan_out'),
   ('path-claims', 'graphitron_entry_defect'),
   ('path-claims', 'graphitron_defect'),
+  ('path-claims', 'graphitron_defect_detail'),
   ('path-claims', 'graphitron_entry_defect_claim'),
   ('path-claims', 'graphitron_entry_defect_path_step'),
   ('path-claims', 'graphitron_claim_contender'),
@@ -15020,18 +15097,22 @@ INSERT INTO meta_stage_write VALUES
   ('fetchers', 'graphitron_type_schema_reach'),
   ('fetchers', 'graphitron_entry_defect'),
   ('fetchers', 'graphitron_defect'),
+  ('fetchers', 'graphitron_defect_detail'),
   ('occurrence-lists', 'graphitron_occurrence_list_element'),
   ('occurrence-lists', 'graphitron_occurrence_optional'),
   ('occurrence-lists', 'graphitron_occurrence_argument_step'),
   ('occurrence-overrides', 'graphitron_occurrence_overridden'),
   ('occurrence-depths', 'graphitron_entry_defect'),
   ('occurrence-depths', 'graphitron_defect'),
+  ('occurrence-depths', 'graphitron_defect_detail'),
   ('occurrence-routes', 'graphitron_entry_defect'),
   ('occurrence-routes', 'graphitron_defect'),
+  ('occurrence-routes', 'graphitron_defect_detail'),
   ('occurrence-routes', 'graphitron_occurrence_connection'),
   ('occurrence-routes', 'graphitron_occurrence_connection_part'),
   ('occurrence-tenants', 'graphitron_entry_defect'),
   ('occurrence-tenants', 'graphitron_defect'),
+  ('occurrence-tenants', 'graphitron_defect_detail'),
   ('occurrence-tenants', 'graphitron_entry_defect_table'),
   ('occurrence-tenants', 'graphitron_occurrence_binding'),
   ('occurrence-tenants', 'graphitron_occurrence_binding_tenant'),
@@ -15043,6 +15124,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-tenants', 'graphitron_occurrence_tenant_slot_column'),
   ('occurrence-builds', 'graphitron_entry_defect'),
   ('occurrence-builds', 'graphitron_defect'),
+  ('occurrence-builds', 'graphitron_defect_detail'),
   ('occurrence-builds', 'graphitron_entry_defect_column'),
   ('occurrence-builds', 'graphitron_entry_defect_member'),
   ('occurrence-producers', 'graphitron_argmapping_landing_deferral'),
@@ -15064,6 +15146,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-builds', 'graphitron_occurrence_node_id_parameter_defect'),
   ('occurrence-depth-defects', 'graphitron_entry_defect'),
   ('occurrence-depth-defects', 'graphitron_defect'),
+  ('occurrence-depth-defects', 'graphitron_defect_detail'),
   ('occurrence-depth-defects', 'graphitron_occurrence_list_element_defect'),
   ('occurrence-depths', 'graphitron_join_path'),
   ('occurrence-depths', 'graphitron_occurrence_lift'),
@@ -15088,11 +15171,13 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-depths', 'graphitron_join_path_stop'),
   ('occurrence-lookup-keys', 'graphitron_entry_defect'),
   ('occurrence-lookup-keys', 'graphitron_defect'),
+  ('occurrence-lookup-keys', 'graphitron_defect_detail'),
   ('occurrence-lookup-keys', 'graphitron_occurrence_lookup_key'),
   ('occurrence-lookup-keys', 'graphitron_occurrence_input_order'),
   ('occurrence-bindings', 'graphitron_occurrence_node_id_carried'),
   ('occurrence-orderings', 'graphitron_entry_defect'),
   ('occurrence-orderings', 'graphitron_defect'),
+  ('occurrence-orderings', 'graphitron_defect_detail'),
   ('occurrence-orderings', 'graphitron_sort_enum'),
   ('occurrence-orderings', 'graphitron_order_input'),
   ('occurrence-orderings', 'graphitron_occurrence_order'),
@@ -15116,7 +15201,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_entry_defect'),
   ('occurrence-bindings', 'graphitron_condition_parent_keys_fill'),
   ('occurrence-bindings', 'graphitron_defect'),
-  ('occurrence-bindings', 'graphitron_argmapping_pair_defect'),
+  ('occurrence-bindings', 'graphitron_defect_detail'),
   ('occurrence-bindings', 'graphitron_occurrence_binding'),
   ('occurrence-bindings', 'graphitron_occurrence_column'),
   ('occurrence-bindings', 'graphitron_occurrence_column_conversion'),
@@ -15145,6 +15230,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-producers', 'graphitron_occurrence_call'),
   ('occurrence-producers', 'graphitron_entry_defect'),
   ('occurrence-producers', 'graphitron_defect'),
+  ('occurrence-producers', 'graphitron_defect_detail'),
   ('occurrence-bindings', 'graphitron_occurrence_call'),
   ('occurrence-producers', 'graphitron_occurrence_call_candidate'),
   ('occurrence-producers', 'graphitron_occurrence_call_parameter_candidate'),
@@ -15217,24 +15303,34 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-values', 'graphitron_occurrence_binding_value'),
   ('occurrence-participants', 'graphitron_entry_defect'),
   ('occurrence-participants', 'graphitron_defect'),
+  ('occurrence-participants', 'graphitron_defect_detail'),
   ('occurrence-participants', 'graphitron_occurrence_participant'),
   ('entity-key-alternatives', 'graphitron_entry_defect'),
   ('entity-key-alternatives', 'graphitron_defect'),
+  ('entity-key-alternatives', 'graphitron_defect_detail'),
   ('entity-key-alternatives', 'graphitron_key_field_binding'),
   ('entity-key-alternatives', 'graphitron_entity_key'),
   ('entity-key-alternatives', 'graphitron_accept_shape'),
   ('nodes-served-by-id', 'graphitron_node_served_by_id'),
   ('outbox', 'graphitron_entry_defect'),
   ('outbox', 'graphitron_defect'),
-  ('outbox', 'graphitron_argmapping_pair_defect'),
+  ('outbox', 'graphitron_defect_detail'),
   ('outbox', 'graphitron_outbox_key'),
   ('outbox', 'graphitron_outbox_message'),
   ('outbox', 'graphitron_outbox_named_table'),
   ('outbox', 'graphitron_outbox_routine_target'),
   ('outbox', 'graphitron_outbox_target'),
   ('outbox', 'graphitron_outbox_written_key'),
+  ('tenant-columns', 'graphitron_tenant_column_match'),
   ('tenant-columns', 'graphitron_tenant_column'),
   ('tenant-columns', 'graphitron_tenant_fan_out_key'),
+  ('tenant-columns', 'graphitron_configuration_defect'),
+  ('tenant-columns', 'graphitron_defect'),
+  ('tenant-columns', 'graphitron_defect_detail'),
+  ('configuration', 'graphitron_suppressed_defect_code'),
+  ('configuration', 'graphitron_configuration_defect'),
+  ('configuration', 'graphitron_defect'),
+  ('configuration', 'graphitron_defect_detail'),
   ('graph-classes', 'code_classpath'),
   ('graph-classes', 'code_classpath_entry'),
   ('graph-classes', 'code_classpath_class'),
@@ -15653,15 +15749,6 @@ INSERT INTO meta_stage_write_kind VALUES
   ('entity-key-alternatives', 'graphitron_entry_defect', 'stage', 'entity-key-alternatives'),
   ('outbox', 'graphitron_entry_defect', 'stage', 'outbox');
 
--- The argMapping entries refused split between the stages refusing them by the stage each row names,
--- which is also how each stage's rows are marked and swept; each stage's defect rule reads its own
--- rows alone, to raise its strings' defects from them.
-INSERT INTO meta_stage_write_kind VALUES
-  ('argmapping-pairs', 'graphitron_argmapping_pair_defect', 'stage', 'argmapping-pairs'),
-  ('call-context-keys', 'graphitron_argmapping_pair_defect', 'stage', 'call-context-keys'),
-  ('argmapping-landings', 'graphitron_argmapping_pair_defect', 'stage', 'argmapping-landings'),
-  ('occurrence-bindings', 'graphitron_argmapping_pair_defect', 'stage', 'occurrence-bindings'),
-  ('outbox', 'graphitron_argmapping_pair_defect', 'stage', 'outbox');
 
 -- The members a per-member defect names split the same way between the two stages naming them.
 INSERT INTO meta_stage_write_kind VALUES
@@ -16100,6 +16187,9 @@ INSERT INTO meta_grain VALUES
   ('graph-tenant-column',
    'one catalog table one graph routes by tenant, with the tenant column it carries',
    'graph_name, source_name, table_schema, table_name', 'catalog'),
+  ('graph-tenant-column-match',
+   'one catalog column one graph''s tenant column pattern matches',
+   'graph_name, source_name, table_schema, table_name, column_name', 'catalog'),
   ('graph-outbox-role',
    'one role one graph''s outbox configuration binds to a column or a parameter',
    'graph_name, kind, role', 'configuration'),
@@ -16124,9 +16214,6 @@ INSERT INTO meta_grain VALUES
   ('session-handle-member',
    'one accessor of the class a graph names as its session handle, under the property name it offers',
    'graph_name, member_name, source_name, class_name, method_name, descriptor', 'classpath'),
-  ('argmapping-pair-defect',
-   'one argMapping entry a rule refuses, under the code that names the rule',
-   'graph_name, source_name, source_line, source_column, position, code, stage', 'sdl'),
   ('facet-binding',
    'one @asFacet application, at the input field it sits on, in one graph',
    'graph_name, type_name, field_name', 'sdl'),
@@ -16184,9 +16271,18 @@ INSERT INTO meta_grain VALUES
   ('defect',
    'one defect one graph has, at the place its subtype renders, under one rule and the stage that raised it',
    'graph_name, place, code, stage', 'sdl'),
+  ('defect-detail',
+   'one part of what one defect''s message quotes, under the defect it details, in the order of what the defect names',
+   'graph_name, place, code, stage, part', 'sdl'),
   ('module-defect',
    'one classpath entry of one graph''s run that is a workspace module read stale',
    'graph_name, source_name', 'classpath'),
+  ('configuration-defect',
+   'one defect one graph''s configuration has at one of its parameters, under one rule and the stage that raised it',
+   'graph_name, parameter, code, stage', 'configuration'),
+  ('graph-suppressed-defect-code',
+   'one warning defect code one graph''s configuration silences',
+   'graph_name, code', 'configuration'),
   ('graph-field',
    'one field one type declares, in one graph',
    'graph_name, type_name, field_name', 'sdl'),
@@ -16775,6 +16871,16 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A workspace module''s sources changed after it was last compiled, so the build read its older classes, and anything added to it since reads as not found: compile the module.'),
   ('MODULE_NO_OUTPUT', 'warning', 'WORKSPACE', 'GRAPHITRON_MODULE_NO_OUTPUT',
    'A workspace module has no compiled output, so the build read the copy last installed in its place, and anything added to it since reads as not found: compile the module.'),
+  ('TENANT_COLUMN_UNMATCHED', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_COLUMN_UNMATCHED',
+   'The configured tenant column pattern matches no column of the graph''s catalogs, so every table would be global and no tenant routed: correct the pattern.'),
+  ('TENANT_COLUMN_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_COLUMN_AMBIGUOUS',
+   'The configured tenant column pattern matches more than one column on a table, so the table has no tenant column and would be served as global: narrow the pattern to one column per table.'),
+  ('TENANT_COLUMN_TYPE_DISAGREEMENT', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_COLUMN_TYPE_DISAGREEMENT',
+   'The columns the configured tenant column pattern names are not all of one type, so no one tenant key type fits every table: narrow the pattern to columns of one type, or make the columns agree.'),
+  ('DISABLED_RULE_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_DISABLED_RULE_UNKNOWN',
+   'The <lint><disabledRules> block names an id that is neither a lint rule nor a defect code, so it silences nothing: correct the id or remove it.'),
+  ('DISABLED_RULE_NAMES_ERROR', 'error', 'GRAPHITRON', 'GRAPHITRON_DISABLED_RULE_NAMES_ERROR',
+   'The <lint><disabledRules> block names an error''s code, and an error stops the build whatever the configuration says: remove the id and fix what the error reports.'),
   ('ASSERT_TYPE_ELEMENT_NOT_GENERATED', 'error', 'GRAPHITRON', 'GRAPHITRON_ASSERT_TYPE_ELEMENT_NOT_GENERATED',
    'An @assertType sits on an argument or input field whose type is no scalar Graphitron generates, so no value is decoded into components for it to judge: put it on an element of a @generatedScalar type, or remove it.'),
   ('ASSERT_TYPE_COMPONENT_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_ASSERT_TYPE_COMPONENT_UNKNOWN',
@@ -17896,7 +18002,7 @@ INSERT INTO meta_relation VALUES
   ('store_graph_lint_disabled_rule', 'graph-lint-disabled-rule', 'store',
    'One id a graph''s build names in <lint><disabledRules>: a lint rule''s id or a warning-severity defect''s code.',
    'For example <disabledRules><rule>NODE_METADATA_UNREADABLE</rule></disabledRules> is one row reading that code, and a build disabling nothing has none.',
-   'Configuration rather than a reading, transcribed as written: the generator checks each id against the lint rules and graphitron_defect_type once the store is open, so an unknown id or an error''s code fails the run rather than landing as a fact a view must doubt. A set, unlike the excluded types, the configured order meaning nothing. graphitron_entry_defect_site reads it to mark a warning suppressed, which the diagnostic view and the build log drop.'),
+   'Configuration rather than a reading, transcribed as written, an id that names no lint rule or defect code included: the configuration stage judges each id against the lint rules and graphitron_defect_type, so an unknown id or an error''s code is a configuration defect at <lint><disabledRules>, stored and reported like any other, and the warning codes it names are graphitron_suppressed_defect_code, which the entry defects'' site and the diagnostic view read to drop a silenced warning. A set, unlike the excluded types, the configured order meaning nothing.'),
   ('store_graph_session_supplied', 'graph-session-supplied', 'store',
    'One graph whose session identity is supplied per request, as its build declared it with a <sessionState> block.',
    'For example a build with <sessionState/> in its POM is one row, and a build with no block has none.',
@@ -17917,10 +18023,6 @@ INSERT INTO meta_relation VALUES
    'One accessor of the class a graph names as its session handle, under the property name an author writes after $session.',
    'For example a handle record with components brukerId and sokerId draws two rows, and a class offering getTitle and isTitle draws two rows under one name.',
    'Derived from the configured handle row and the class the classpath corpus read, so what $session.<member> may name is a row an author''s binding can be checked against rather than a reflection result only the generator holds. The members are the slots the class declares itself, not the ones it inherits: a jOOQ record handle offers the two accessors its generated class declares, not the Record API beneath them. Kept as one row per accessor, so two accessors for one property are visible as such and the binding that names it is the defect, instead of the class being refused for a member nobody reads.'),
-  ('graphitron_argmapping_pair_defect', 'argmapping-pair-defect', 'graphitron',
-   'One written argMapping entry a rule refuses, under the code that names the rule: the entry-grain detail of the defect graphitron_entry_defect states once for the whole string, which is raised from these rows.',
-   'For example brukerId: $session.nope on a handle with no such member is one row reading SESSION_MEMBER_UNKNOWN and the member written, and the string''s one row is raised from it.',
-   'The detail of graphitron_entry_defect at the grain a mapping string is made of. The defect relation is keyed by the written position of a directive, which for an argMapping is the string; a string holds several entries and a message names one, so the specifics of a defect are rows of their own and the string''s row is the verdict. Keeping them apart is what lets every offending entry be reported at once without collapsing a set into one value. The stage writes these rows first and raises the string''s defect from them, so the verdict and its entries are one statement of the rule rather than two kept equal; the foreign key is to the entry the row is about, so an entry the reading no longer writes takes its rows with it, and the stage prunes its own. Named for the grain and not for a rule: the session rules are the first to judge an entry, not the only ones that could.'),
   ('graphql_schema_problem', 'graph-schema-problem', 'graphql-assembly',
    'Reading this graph''s documents and making a schema of them produced this problem: one of the refusals the toolchain this graph is built with raised, whichever of the four stages raised it.',
    'For example a file that will not parse is one row naming that file, a second file declaring a type an earlier file already declares is another, and a second federation @link is a third.',
@@ -18174,6 +18276,10 @@ INSERT INTO meta_relation VALUES
    'What an @enum application says: the external code reference this enum declaration is bound to, as written.',
    'For example enum Rating @enum(enumReference: {className: "com.example.Ratings"}) gives one row.',
    'A decode of one directive application, keyed by the application''s own position, so the type it was written on and the file are one join away rather than columns here. The reference''s three fields are lifted into columns because an object literal is not a value a reader can query, and each is kept exactly as typed: whether the class is on the classpath and whether it declares that method are questions for the classpath census, which is a different relation and a different reading.'),
+  ('graphitron_defect_detail', 'defect-detail', 'graphitron',
+   'One part of what one defect''s message quotes after its code''s statement, whatever kind of place the defect is at, in the order of what the defect names.',
+   'For example a COLUMN_UNRESOLVED at a written @field reads title_txt at part 0; a SESSION_MEMBER_UNKNOWN at an argMapping string has a part per refused entry, at the entry''s position, reading the member it names; and a READ_SURFACE_ON_WRITE, whose code says everything, has none.',
+   'Every kind of defect may have a detail, a written position, a module read stale or a configuration parameter alike, so it is not a subtype''s; and a defect whose code says everything has none, which is the writer''s choice and not an author''s omission, so it is a row absent rather than a null on the supertype. A defect has one or more details in the order of what it names, an argMapping string''s defect one per entry it refuses at the entry''s position, which is why the part is in the key and why the refused entries need no relation of their own. Keyed by the defect and the part, the defect referenced ON DELETE CASCADE, so a defect its stage prunes takes its detail with it; the stage writes it in the same staged merge, after the supertype, from the detail it staged beside its subtype''s rows, and prunes the details its reading no longer states. A reader wanting the detail left joins it.'),
   ('graphitron_defect', 'defect', 'graphitron',
    'One defect a graph has, at the place its subtype names, under the rule and the stage that raised it.',
    'For example an @orderBy on a @routine mutation field draws one row whose place is the @orderBy''s file, line and column, under READ_SURFACE_ON_WRITE, with the graphitron_entry_defect row that renders that place under it.',
@@ -18182,6 +18288,10 @@ INSERT INTO meta_relation VALUES
    'One classpath entry of a graph''s run that is a workspace module read stale, under the rule and the stage that raised it.',
    'For example a service module''s target/classes whose sources were saved after it was written is a MODULE_SOURCES_NEWER row, and the installed jar read for a module with no output a MODULE_NO_OUTPUT row.',
    'The schema is checked against the classes a run reads, so a module read stale makes every name added to it since read as an author error, and one defect naming the module is what turns many errors into one cause. Stored at the classpath gatherer''s last stage rather than evaluated on read, since it is read on every round and the facts it compares are each written by a reading: the configuration says which module each entry is, the classpath reading the output''s class times, and the source walk the sources'' newest, which a dev session''s source refresh moves without a capture, so the stage runs again there. Keyed by the entry, the thing read stale, which goes with the configuration''s entry row. Advisory, so the comparison may be approximate: times rather than content, the walk''s newest file against the output''s newest class.'),
+  ('graphitron_configuration_defect', 'configuration-defect', 'graphitron',
+   'One defect in a graph''s configuration, at the configuration parameter it is about, under the rule and the stage that raised it.',
+   'For example <tenantColumn>film_idd</tenantColumn> matching no column of the graph''s catalogs is a TENANT_COLUMN_UNMATCHED row at tenantColumn; a configuration with nothing wrong has no row.',
+   'A configuration that is wrong is a defect like any other, stored so the build, the editor and the MCP server read one verdict rather than the build alone failing on it. No document wrote it, so its place is the parameter, named under its graph: every run has that place, where a build file is one only a Maven run reads from. Keyed by the parameter and the code rather than by what the defect is about, since several of those (the ids a <disabledRules> cannot disable, the tables a tenant pattern names two columns on) are one thing for the author to fix; what each is about is read off the relations its rule reads, and the detail names it. Written by the stage holding the facts each judges, tenant-columns for the pattern and configuration for the lint block, in the same staged merge as the supertype.'),
   ('graphitron_entry_defect', 'graphitron-entry-defect', 'graphitron',
    'A defect a schema has at the written position an author edits to fix it, under the code naming the rule and the stage raising it: the subtype of graphitron_defect at a written position, which a gatherer extends with detail relations where a defect has more to say than its code and detail.',
    'For example an @orderBy on a @routine mutation field draws one row at the @orderBy''s line, reading READ_SURFACE_ON_WRITE; a detail relation such as graphitron_entry_defect_claim is keyed by this key, with a foreign key to it ON DELETE CASCADE, so a pruned defect takes its details with it.',
@@ -18234,10 +18344,18 @@ INSERT INTO meta_relation VALUES
    'One @outbox message: one application of @outbox on a field, the message the field''s call writes on the outcome the application names, when it succeeds or when it fails.',
    'For example @outbox(event: "FilmCreated") on Mutation.createFilm is the SUCCESS message at ordinal 0 of Mutation.createFilm, with the event FilmCreated, and an @outbox(on: ERROR) beside it the ERROR message at ordinal 1, with the event Mutation.createFilm.failed.',
    'The application stated once as the message it is, so the outbox''s rules and its emitter read a row rather than joining the application, the field element and the decoded entry again, which the outbox views did three times over. Keyed by the application, the field and the repeat, since a message is what was written, so one written on a field no query reaches is still a message and its defects still land at its position; the field''s occurrence is referenced where there is one, the call whose producer writes the message, which is how placement is judged against the occurrence model rather than against a field-keyed producer. Written by the outbox stage from graphitron_outbox_message''s rule, staged.'),
+  ('graphitron_tenant_column_match', 'graph-tenant-column-match', 'graphitron',
+   'One catalog column of one graph the configured tenant column pattern matches.',
+   'For example <tenantColumn>film_id</tenantColumn> gives public.film.film_id and public.inventory.film_id a row each, and <tenantColumn>code</tenantColumn> gives both of a table''s columns Code and code a row, while a pattern matching nothing gives no row.',
+   'What the pattern matched, stated once at the column, so the tables it scopes and the three ways it can be wrong are each a read of these rows rather than a second match: graphitron_tenant_column is the tables with exactly one match, and the tenant-columns stage''s defects are a pattern with no match, a table with two and matched columns of differing types. Matched through the graph''s own sources so a sibling graph''s columns never answer, the configured value a Java regular expression read case-insensitively against each column''s whole name, table-qualified name and schema-qualified name. Written by the tenant-columns stage from its rule, staged, before the tables it scopes.'),
+  ('graphitron_suppressed_defect_code', 'graph-suppressed-defect-code', 'graphitron',
+   'One warning-severity defect code a graph''s <lint><disabledRules> silences.',
+   'For example <disabledRules><rule>NODE_METADATA_UNREADABLE</rule></disabledRules> is one row reading that code, and a disabled lint rule id or an error''s code is none.',
+   'Which stored warnings a graph''s readers drop, decided once: the entry defects'' site and each reader of a configuration defect join these rows rather than matching the disabled ids against the severities again, so the build, the editor and the MCP server cannot disagree on what is silenced. An id naming an error or nothing is a configuration defect instead, so no row here is an error''s. Written by the configuration stage from its rule, staged.'),
   ('graphitron_tenant_column', 'graph-tenant-column', 'graphitron',
    'One catalog table of one graph on which the configured tenant column pattern names exactly one column, naming that column; a table on which it names two has no row.',
    'For example <tenantColumn>film_id</tenantColumn> gives public.film and public.film_actor a row each, naming film_id, and public.language none, and <tenantColumn>film\.film_id</tenantColumn> gives public.film alone.',
-   'Which tables live in the per-tenant databases, stated once so a tenant slot, a call''s route and the entity dispatch each join a row rather than matching the configured name against the catalog again. Derived from the configuration and the catalog, both read before the graphitron gatherer anchors, through the graph''s own sources so a sibling graph''s tables never answer, the configured value matched as a pattern against each column''s whole name, table-qualified name and schema-qualified name. The Java type is not copied: a reader joins sql_column for it. Written by the tenant-columns stage from graphitron_tenant_column''s rule, staged.'),
+   'Which tables live in the per-tenant databases, stated once so a tenant slot, a call''s route and the entity dispatch each join a row rather than matching the configured name against the catalog again. Derived from graphitron_tenant_column_match, the tables on which the pattern matched exactly one column; a table on which it matched two is a defect at the configuration rather than a table silently left global. The Java type is not copied: a reader joins sql_column for it. Written by the tenant-columns stage from graphitron_tenant_column''s rule, staged, after the matches it reads.'),
   ('graphitron_outbox_target', 'graph-outbox', 'graphitron',
    'The outbox table of one graph, resolved: the table the configuration names and the columns its two roles land in, the event''s type and its payload.',
    'For example <outbox><table>outbox</table></outbox> over a table with a primary key, a type and a payload column, and defaults for its other columns gives one row naming it and the two columns; a configuration that resolves to no one such table has no row and is a defect at each @outbox.',

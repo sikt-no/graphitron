@@ -77,36 +77,36 @@ type Query {
     search: [Searchable!]!
 }
 
-extend schema @expectEquals(relation: "graphitron_entry_defect", rows: """
-  source_line, code,                        detail
-  19,          LIST_ORDER_UNDETERMINED,     public.role_assignment
-  20,          ORDER_PRIMARY_KEY_MISSING,   public.role_assignment
-  28,          ORDER_SURFACES,
-  30,          ELEMENT_UNRESOLVED,          idx_no_such_index
-  32,          COLUMN_UNRESOLVED,           no_such_column
-  34,          ORDER_FIELD_SHAPE,
-  36,          ORDER_CHOICE_ON_INLINE_LIST,
-  47,          ORDER_VALUE_UNORDERED,
-  64,          ORDER_INPUT_SHAPE,           ActorUndirectedOrderBy
-  65,          LIST_ORDER_UNDETERMINED,     public.role_assignment
-  66,          LIST_ORDER_UNDETERMINED,     public.role_assignment
-  69,          LIST_ORDER_UNDETERMINED,     public.stint
-  71,          LIST_ORDER_UNDETERMINED,     public.films_for_actor
-  77,          LIST_ORDER_UNDETERMINED,     public.film_list
-  77,          PARTICIPANT_WITHOUT_PRIMARY_KEY, FilmListEntry
-  144,         LIST_ORDER_UNDETERMINED,     public.role_assignment
-  145,         LIST_ORDER_UNDETERMINED,     public.role_assignment
-  155,         LIST_ORDER_UNDETERMINED,     public.films_for_actor
-  171,         ORDER_FIELDS_EMPTY,
-  191,         LIST_ORDER_UNDETERMINED,     public.films_for_actor
-  200,         LIST_ORDER_UNDETERMINED,     public.films_for_actor
-  207,         LIST_ORDER_UNDETERMINED,     public.role_assignment
-  209,         ORDER_INPUT_LIST,            RoleChoiceOrderBy
-  217,         SORT_KEY_METHOD,
-  243,         ORDER_INPUT_SHAPE,           ActorNullableOrderBy
-  300,         LIST_ORDER_UNDETERMINED,     public.stint_single
-  357,         LIST_ORDER_UNDETERMINED,     public.stint_loose
-  359,         LIST_ORDER_UNDETERMINED,     public.stint_ranked
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  source_line, code
+  19,          LIST_ORDER_UNDETERMINED
+  20,          ORDER_PRIMARY_KEY_MISSING
+  28,          ORDER_SURFACES
+  30,          ELEMENT_UNRESOLVED
+  32,          COLUMN_UNRESOLVED
+  34,          ORDER_FIELD_SHAPE
+  36,          ORDER_CHOICE_ON_INLINE_LIST
+  47,          ORDER_VALUE_UNORDERED
+  64,          ORDER_INPUT_SHAPE
+  65,          LIST_ORDER_UNDETERMINED
+  66,          LIST_ORDER_UNDETERMINED
+  69,          LIST_ORDER_UNDETERMINED
+  71,          LIST_ORDER_UNDETERMINED
+  77,          LIST_ORDER_UNDETERMINED
+  77,          PARTICIPANT_WITHOUT_PRIMARY_KEY
+  144,         LIST_ORDER_UNDETERMINED
+  145,         LIST_ORDER_UNDETERMINED
+  155,         LIST_ORDER_UNDETERMINED
+  171,         ORDER_FIELDS_EMPTY
+  191,         LIST_ORDER_UNDETERMINED
+  200,         LIST_ORDER_UNDETERMINED
+  207,         LIST_ORDER_UNDETERMINED
+  209,         ORDER_INPUT_LIST
+  217,         SORT_KEY_METHOD
+  243,         ORDER_INPUT_SHAPE
+  300,         LIST_ORDER_UNDETERMINED
+  357,         LIST_ORDER_UNDETERMINED
+  359,         LIST_ORDER_UNDETERMINED
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_order", where: "kind = 'CHOICE'", rows: """
@@ -378,4 +378,23 @@ extend schema @expectEquals(relation: "graphitron_occurrence_ordering_completion
   coordinate,                 choice,                     bound,                  position, direction, table_name,      column_name
   Query.stintsRankedByDate,   Query.stintsRankedByDate,   public.stint_ranked,    0,        ASC,       stint_ranked,    badge_code
   Query.stintsPkRankedByDate, Query.stintsPkRankedByDate, public.stint_pk_ranked, 0,        ASC,       stint_pk_ranked, person_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('COLUMN_UNRESOLVED', 'ELEMENT_UNRESOLVED', 'LIST_ORDER_UNDETERMINED', 'ORDER_INPUT_LIST', 'ORDER_INPUT_SHAPE', 'ORDER_PRIMARY_KEY_MISSING', 'PARTICIPANT_WITHOUT_PRIMARY_KEY')",
+    rows: """
+  code,                            detail
+  LIST_ORDER_UNDETERMINED,         public.role_assignment
+  ORDER_PRIMARY_KEY_MISSING,       public.role_assignment
+  ELEMENT_UNRESOLVED,              idx_no_such_index
+  COLUMN_UNRESOLVED,               no_such_column
+  ORDER_INPUT_SHAPE,               ActorUndirectedOrderBy
+  LIST_ORDER_UNDETERMINED,         public.stint
+  LIST_ORDER_UNDETERMINED,         public.films_for_actor
+  LIST_ORDER_UNDETERMINED,         public.film_list
+  PARTICIPANT_WITHOUT_PRIMARY_KEY, FilmListEntry
+  ORDER_INPUT_LIST,                RoleChoiceOrderBy
+  ORDER_INPUT_SHAPE,               ActorNullableOrderBy
+  LIST_ORDER_UNDETERMINED,         public.stint_single
+  LIST_ORDER_UNDETERMINED,         public.stint_loose
+  LIST_ORDER_UNDETERMINED,         public.stint_ranked
   """)

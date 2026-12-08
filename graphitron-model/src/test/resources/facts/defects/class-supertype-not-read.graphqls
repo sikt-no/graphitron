@@ -32,8 +32,13 @@ extend schema @assertContains(relation: "code_classpath_class",
   """)
 
 extend schema @assertContains(relation: "graphitron_entry_defect_site", where: "code = 'CLASS_SUPERTYPE_NOT_READ'", rows: """
-  code,                     coordinate,             detail
-  CLASS_SUPERTYPE_NOT_READ, Query.filmDetailsBatch, org.jooq.impl.UpdatableRecordImpl
+  code,                     coordinate
+  CLASS_SUPERTYPE_NOT_READ, Query.filmDetailsBatch
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,                     detail
+  CLASS_SUPERTYPE_NOT_READ, org.jooq.impl.UpdatableRecordImpl
   """)
 
 extend schema @assertAbsent(relation: "graphitron_entry_defect_site", where: "code = 'CLASS_SUPERTYPE_NOT_READ'", rows: """

@@ -34,6 +34,12 @@ extend schema @assertContains(relation: "graphitron_join_path_step_to_one", rows
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'ROUTINE_WRITE_PATH_FANS_OUT'", rows: """
-  code,                        coordinate,               detail
-  ROUTINE_WRITE_PATH_FANS_OUT, Mutation.rentFilmPayment, payment
+  code,                        coordinate
+  ROUTINE_WRITE_PATH_FANS_OUT, Mutation.rentFilmPayment
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('ROUTINE_WRITE_PATH_FANS_OUT')",
+    rows: """
+  code,                        detail
+  ROUTINE_WRITE_PATH_FANS_OUT, payment
   """)

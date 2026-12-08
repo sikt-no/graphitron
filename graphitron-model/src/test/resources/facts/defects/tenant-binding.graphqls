@@ -110,22 +110,33 @@ type Mutation {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code LIKE 'TENANT%' OR code = 'UNROUTED_SERVICE_CALL'", rows: """
-  code,                         coordinate,                   detail
-  UNROUTED_SERVICE_CALL,        Query.filmUnrouted,
-  UNROUTED_SERVICE_CALL,        Query.filmTwice,
-  UNROUTED_SERVICE_CALL,        Query.titlesOnConnection,
-  UNROUTED_SERVICE_CALL,        Query.thingInBean,
-  UNROUTED_SERVICE_CALL,        Query.sessionOnly,
-  UNROUTED_SERVICE_CALL,        Mutation.rateByFilmId,
-  TENANT_SLOTS_OPTIONAL_ONLY,   Query.filmOptional,
-  TENANT_SLOTS_OPTIONAL_ONLY,   Query.filmsOptional,
-  TENANT_NAMED_TWICE,           Query.filmTwice,              Query.filmTwice(id:)
-  TENANT_VALUE_TYPE_DISAGREES,  Query.filmMistyped,           java.lang.String where the tenant column is java.lang.Integer
-  TENANT_VALUE_TYPE_DISAGREES,  Query.filmWhereMarked(where:), the input object FilmWhere where the tenant column is java.lang.Integer
-  TENANT_SITE_UNSUPPORTED,      Query.filmsOnCondition,       condition
-  TENANT_MARKER_BESIDE_NODE_ID, Query.filmByMarkedNodeId(id:),
-  TENANT_SITE_UNSUPPORTED,      Film.rated(org:),             Film.rated
-  TENANT_SITE_UNSUPPORTED,      Query.filmsMarked(filmId:),   Query.filmsMarked
+  code,                         coordinate
+  UNROUTED_SERVICE_CALL,        Query.filmUnrouted
+  UNROUTED_SERVICE_CALL,        Query.filmTwice
+  UNROUTED_SERVICE_CALL,        Query.titlesOnConnection
+  UNROUTED_SERVICE_CALL,        Query.thingInBean
+  UNROUTED_SERVICE_CALL,        Query.sessionOnly
+  UNROUTED_SERVICE_CALL,        Mutation.rateByFilmId
+  TENANT_SLOTS_OPTIONAL_ONLY,   Query.filmOptional
+  TENANT_SLOTS_OPTIONAL_ONLY,   Query.filmsOptional
+  TENANT_NAMED_TWICE,           Query.filmTwice
+  TENANT_VALUE_TYPE_DISAGREES,  Query.filmMistyped
+  TENANT_VALUE_TYPE_DISAGREES,  Query.filmWhereMarked(where:)
+  TENANT_SITE_UNSUPPORTED,      Query.filmsOnCondition
+  TENANT_MARKER_BESIDE_NODE_ID, Query.filmByMarkedNodeId(id:)
+  TENANT_SITE_UNSUPPORTED,      Film.rated(org:)
+  TENANT_SITE_UNSUPPORTED,      Query.filmsMarked(filmId:)
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('TENANT_NAMED_TWICE', 'TENANT_SITE_UNSUPPORTED', 'TENANT_VALUE_TYPE_DISAGREES')",
+    rows: """
+  code,                        detail
+  TENANT_NAMED_TWICE,          Query.filmTwice(id:)
+  TENANT_VALUE_TYPE_DISAGREES, java.lang.String where the tenant column is java.lang.Integer
+  TENANT_VALUE_TYPE_DISAGREES, the input object FilmWhere where the tenant column is java.lang.Integer
+  TENANT_SITE_UNSUPPORTED,     condition
+  TENANT_SITE_UNSUPPORTED,     Film.rated
+  TENANT_SITE_UNSUPPORTED,     Query.filmsMarked
   """)
 
 # The call named twice has no binding, so nothing routes it on a guess: it is refused as unrouted

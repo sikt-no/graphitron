@@ -29,10 +29,3 @@ SELECT k.graph_name, k.source_name, k.origin_line AS source_line, k.origin_colum
  WHERE t.graph_name = ?1 AND (k.origin = 'CONTEXT_ARGUMENTS')
  GROUP BY k.graph_name, k.origin, k.source_name, k.origin_line, k.origin_column,
           k.origin_position, k.context_key, t.parameter_type
-UNION ALL
--- Each string one of whose entries the stage refuses, once per code, raised from the entries
--- graphitron_call_context_key_entry_defect_pair_rule states, which the stage stores first.
-SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column, d.code,
-       CAST(NULL AS VARCHAR) AS detail, 'call-context-keys' AS stage
-  FROM graphitron_argmapping_pair_defect d
- WHERE d.graph_name = ?1 AND d.stage = 'call-context-keys'

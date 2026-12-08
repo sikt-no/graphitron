@@ -33,8 +33,8 @@ import static org.jooq.impl.DSL.table;
  * code the vocabulary declares is raised by some stage.
  *
  * <p>Read off the stages' folders rather than a roster kept here. A stage's defect rules are the
- * {@code *_entry_defect_rule} and {@code *_module_defect_rule} files in its folder, one suffix per
- * subtype of {@code graphitron_defect} a rule raises, read as views for the length of a case so their
+ * {@code *_entry_defect_rule}, {@code *_module_defect_rule} and {@code *_configuration_defect_rule}
+ * files in its folder, one suffix per subtype of {@code graphitron_defect} a rule raises, read as views for the length of a case so their
  * relations are named as H2 states them. The codes a rule emits are its code literals and the
  * {@code CHECK} lists of the tables it reaches that carry a code column, which is how a defect
  * relation of its own feeds a rule. A Java writer states its stage and codes as constants beside the
@@ -170,7 +170,11 @@ class DefectStageGateTest {
      */
     private static final Map<String, String> SUBTYPE_RULE_SUFFIXES = Map.of(
         "_entry_defect_rule", "graphitron_entry_defect",
-        "_module_defect_rule", "graphitron_module_defect");
+        "_module_defect_rule", "graphitron_module_defect",
+        "_configuration_defect_rule", "graphitron_configuration_defect",
+        // An argMapping string's refused entries, from which the stage raises the string's entry
+        // defect once per code, each entry a part of its detail.
+        "_entry_defect_pair_rule", "graphitron_entry_defect");
 
     /** The stages' defect rules kept as files of their own, which raise rows of a defect subtype. */
     static java.util.List<StageRuleFiles.RuleFile> defectFiles() {

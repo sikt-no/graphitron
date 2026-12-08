@@ -35,7 +35,14 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'CHECKED_EXCEPTION_UNHANDLED'", rows: """
-  code,                        coordinate,                detail
-  CHECKED_EXCEPTION_UNHANDLED, Query.sqlBare,             java.sql.SQLException
-  CHECKED_EXCEPTION_UNHANDLED, Query.checkedWrongHandler, no.sikt.graphitron.rewrite.test.services.FilmLookupCheckedException
+  code,                        coordinate
+  CHECKED_EXCEPTION_UNHANDLED, Query.sqlBare
+  CHECKED_EXCEPTION_UNHANDLED, Query.checkedWrongHandler
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('CHECKED_EXCEPTION_UNHANDLED')",
+    rows: """
+  code,                        detail
+  CHECKED_EXCEPTION_UNHANDLED, java.sql.SQLException
+  CHECKED_EXCEPTION_UNHANDLED, no.sikt.graphitron.rewrite.test.services.FilmLookupCheckedException
   """)

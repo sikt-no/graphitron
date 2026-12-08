@@ -593,11 +593,17 @@ class RelationRegistrationGateTest {
         // The supertype over the defect subtypes, on the same terms: its rows are derived from
         // theirs, and the fact documents claim them beside the subtype rows.
         registrations.put("graphitron_defect", Arm.UNSHADOWED);
+        // A defect's detail, at the defect's key, written in the same staged merge, on the same terms.
+        registrations.put("graphitron_defect_detail", Arm.UNSHADOWED);
         // A rule over the configuration, the classpath reading and the source walk, stored by the
         // classpath gatherer's stale-modules stage; StaleModuleTest states it.
         registrations.put("graphitron_module_defect", Arm.DERIVED);
+        // Rules over the configuration and the catalog, stored by the tenant-columns and configuration
+        // stages; the configuration-defect fact documents state them.
+        registrations.put("graphitron_configuration_defect", Arm.DERIVED);
+        registrations.put("graphitron_tenant_column_match", Arm.DERIVED);
+        registrations.put("graphitron_suppressed_defect_code", Arm.DERIVED);
         // The entry-grain detail of the same collapse, on the same terms.
-        registrations.put("graphitron_argmapping_pair_defect", Arm.UNSHADOWED);
         registrations.put("graphitron_entry_defect_claim", Arm.UNSHADOWED);
         registrations.put("graphitron_entry_defect_member", Arm.UNSHADOWED);
         registrations.put("graphitron_entry_defect_key_column", Arm.UNSHADOWED);

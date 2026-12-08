@@ -76,14 +76,25 @@ extend schema @expectEquals(relation: "graphitron_code_reference", rows: """
   """)
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
-  code,                            type_name, field_name, detail
-  CODE_REFERENCE_METHOD_NOT_FOUND, City,      misspelt,   no.sikt.graphitron.rewrite.test.services.CityService.cityUpercase
-  CODE_REFERENCE_CLASS_NOT_READ,   City,      unread,     no.example.Absent
-  CODE_REFERENCE_METHOD_NOT_FOUND, Film,      missing,    no.sikt.graphitron.rewrite.test.extensions.FilmExtensions.missing
-  CODE_REFERENCE_METHOD_AMBIGUOUS, Film,      topRated,   no.sikt.graphitron.rewrite.test.services.FilmService.topRated
-  NO_ROUTE_TO_TARGET,              Film,      overloaded,      public.film to public.city
-  ROUTE_AMBIGUOUS,                 Language,  filmsByPathCondition, public.language to public.film by film_language_id_fkey or film_original_language_id_fkey
-  SORT_KEY_PATH_CONDITION,         Language,  filmsByPathCondition,
+  code,                            type_name, field_name
+  CODE_REFERENCE_METHOD_NOT_FOUND, City,      misspelt
+  CODE_REFERENCE_CLASS_NOT_READ,   City,      unread
+  CODE_REFERENCE_METHOD_NOT_FOUND, Film,      missing
+  CODE_REFERENCE_METHOD_AMBIGUOUS, Film,      topRated
+  NO_ROUTE_TO_TARGET,              Film,      overloaded
+  ROUTE_AMBIGUOUS,                 Language,  filmsByPathCondition
+  SORT_KEY_PATH_CONDITION,         Language,  filmsByPathCondition
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('CODE_REFERENCE_CLASS_NOT_READ', 'CODE_REFERENCE_METHOD_AMBIGUOUS', 'CODE_REFERENCE_METHOD_NOT_FOUND', 'NO_ROUTE_TO_TARGET', 'ROUTE_AMBIGUOUS')",
+    rows: """
+  code,                            detail
+  CODE_REFERENCE_METHOD_NOT_FOUND, no.sikt.graphitron.rewrite.test.services.CityService.cityUpercase
+  CODE_REFERENCE_CLASS_NOT_READ,   no.example.Absent
+  CODE_REFERENCE_METHOD_NOT_FOUND, no.sikt.graphitron.rewrite.test.extensions.FilmExtensions.missing
+  CODE_REFERENCE_METHOD_AMBIGUOUS, no.sikt.graphitron.rewrite.test.services.FilmService.topRated
+  NO_ROUTE_TO_TARGET,              public.film to public.city
+  ROUTE_AMBIGUOUS,                 public.language to public.film by film_language_id_fkey or film_original_language_id_fkey
   """)
 
 extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """

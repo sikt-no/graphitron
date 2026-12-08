@@ -24,9 +24,15 @@ type Mutation {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
-  code,                  coordinate,           detail
-  OUTBOX_TARGET_INVALID, Mutation.create,      "<table> no_such_outbox is not one table of the jOOQ catalog with a type column and a payload column that is JSON, JSONB or text"
-  OUTBOX_TARGET_INVALID, Mutation.createAgain, "<table> no_such_outbox is not one table of the jOOQ catalog with a type column and a payload column that is JSON, JSONB or text"
+  code,                  coordinate
+  OUTBOX_TARGET_INVALID, Mutation.create
+  OUTBOX_TARGET_INVALID, Mutation.createAgain
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('OUTBOX_TARGET_INVALID')",
+    rows: """
+  code,                  detail
+  OUTBOX_TARGET_INVALID, "<table> no_such_outbox is not one table of the jOOQ catalog with a type column and a payload column that is JSON, JSONB or text"
   """)
 
 extend schema @assertEmpty(relation: "graphitron_outbox_target")

@@ -25,8 +25,14 @@ type Query { films: [Film!]! }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code LIKE 'CONDITION_PARENT_KEYS_%'", rows: """
-  code,                                 coordinate,    detail
-  CONDITION_PARENT_KEYS_NOT_PARENT_KEY, Film.language, language
+  code,                                 coordinate
+  CONDITION_PARENT_KEYS_NOT_PARENT_KEY, Film.language
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('CONDITION_PARENT_KEYS_NOT_PARENT_KEY')",
+    rows: """
+  code,                                 detail
+  CONDITION_PARENT_KEYS_NOT_PARENT_KEY, language
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",

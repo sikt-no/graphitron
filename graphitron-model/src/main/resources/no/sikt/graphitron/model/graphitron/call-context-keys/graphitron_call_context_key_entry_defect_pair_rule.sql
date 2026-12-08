@@ -1,5 +1,5 @@
--- The $context entries the call-context-keys stage refuses, which ArgMappingPairDefects writes
--- before the stage raises each string's defect from them.
+-- The $context entries the call-context-keys stage refuses: the stage raises the string's defect
+-- once per code from these rows, each row's detail a part of that defect's, at the entry's position.
 -- A $context pair naming a parameter its call is also given a context key for elsewhere. The
 -- detail is the parameter. The string sits in the file its call's reference does.
 SELECT k.graph_name,
@@ -8,7 +8,7 @@ SELECT k.graph_name,
        k.origin_column AS source_column,
        k.origin_position AS position,
        'CONTEXT_KEY_DUPLICATE' AS code,
-       CAST(?2 AS VARCHAR) AS stage,
+       'call-context-keys' AS stage,
        k.parameter_name AS detail
   FROM graphitron_call_context_key k
  WHERE k.graph_name = ?1 AND (k.origin = 'PAIR' AND NOT k.written_once)
@@ -22,7 +22,7 @@ SELECT k.graph_name,
        k.origin_column AS source_column,
        k.origin_position AS position,
        'CONTEXT_KEY_TYPE_DISAGREES' AS code,
-       CAST(?2 AS VARCHAR) AS stage,
+       'call-context-keys' AS stage,
        k.context_key || ': ' || t.parameter_type || ', elsewhere ' || MIN(o.parameter_type) AS detail
   FROM graphitron_call_context_key_type t
   JOIN graphitron_call_context_key k

@@ -121,24 +121,45 @@ extend type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'SERVICE_RETURN_MISMATCH'", rows: """
-  code,                    coordinate,                 detail
-  SERVICE_RETURN_MISMATCH, Query.anyFilms,           java.util.List<T>
-  SERVICE_RETURN_MISMATCH, Query.rawFilms,           java.util.List
-  SERVICE_RETURN_MISMATCH, Query.filmArray,          FilmRecord[]
-  SERVICE_RETURN_MISMATCH, Query.languagesAsFilms,     org.jooq.Result<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.LanguageRecord>
-  SERVICE_RETURN_MISMATCH, Query.languagesAsFilmIds,   org.jooq.Result<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.LanguageRecord>
-  SERVICE_RETURN_MISMATCH, Query.filmsIntoOneId,       java.util.List<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>
-  SERVICE_RETURN_MISMATCH, Query.oneFilmIntoIds,       no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
-  SERVICE_RETURN_MISMATCH, Query.filmCountText,        java.lang.Integer
-  SERVICE_RETURN_MISMATCH, Film.lengthText,"java.util.Map<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, java.lang.Integer>"
-  SERVICE_RETURN_MISMATCH, Query.filmsAsOne,           java.util.List<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>
-  SERVICE_RETURN_MISMATCH, Film.filmAsLanguage,"java.util.Map<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>"
-  SERVICE_RETURN_MISMATCH, Film.oneLanguageInOrder,    java.util.List<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.LanguageRecord>
-  SERVICE_RETURN_MISMATCH, Film.languagesAsOne,"java.util.Map<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, java.util.List<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.LanguageRecord>>"
-  SERVICE_RETURN_MISMATCH, Film.languageAsPlainRecord,"java.util.Map<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, org.jooq.Record>"
-  SERVICE_RETURN_MISMATCH, Query.filmsWithActorsIntoOne, java.util.List<no.sikt.graphitron.rewrite.test.services.FilmWithActors>
-  SERVICE_RETURN_MISMATCH, Film.ratingRaw,            java.util.Map
-  SERVICE_RETURN_MISMATCH, Query.fanItemsAsFilms,      java.util.List<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>
-  SERVICE_RETURN_MISMATCH, Film.ratingGeneric,"java.util.Map<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, T>"
-  SERVICE_RETURN_MISMATCH, Film.ratingByFilmId,"java.util.Map<java.lang.Integer, no.sikt.graphitron.rewrite.test.jooq.public_.enums.MpaaRating>"
+  code,                    coordinate
+  SERVICE_RETURN_MISMATCH, Query.anyFilms
+  SERVICE_RETURN_MISMATCH, Query.rawFilms
+  SERVICE_RETURN_MISMATCH, Query.filmArray
+  SERVICE_RETURN_MISMATCH, Query.languagesAsFilms
+  SERVICE_RETURN_MISMATCH, Query.languagesAsFilmIds
+  SERVICE_RETURN_MISMATCH, Query.filmsIntoOneId
+  SERVICE_RETURN_MISMATCH, Query.oneFilmIntoIds
+  SERVICE_RETURN_MISMATCH, Query.filmCountText
+  SERVICE_RETURN_MISMATCH, Film.lengthText
+  SERVICE_RETURN_MISMATCH, Query.filmsAsOne
+  SERVICE_RETURN_MISMATCH, Film.filmAsLanguage
+  SERVICE_RETURN_MISMATCH, Film.oneLanguageInOrder
+  SERVICE_RETURN_MISMATCH, Film.languagesAsOne
+  SERVICE_RETURN_MISMATCH, Film.languageAsPlainRecord
+  SERVICE_RETURN_MISMATCH, Query.filmsWithActorsIntoOne
+  SERVICE_RETURN_MISMATCH, Film.ratingRaw
+  SERVICE_RETURN_MISMATCH, Query.fanItemsAsFilms
+  SERVICE_RETURN_MISMATCH, Film.ratingGeneric
+  SERVICE_RETURN_MISMATCH, Film.ratingByFilmId
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('SERVICE_RETURN_MISMATCH')",
+    rows: """
+  code,                    detail
+  SERVICE_RETURN_MISMATCH, java.util.List<T>
+  SERVICE_RETURN_MISMATCH, java.util.List
+  SERVICE_RETURN_MISMATCH, FilmRecord[]
+  SERVICE_RETURN_MISMATCH, org.jooq.Result<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.LanguageRecord>
+  SERVICE_RETURN_MISMATCH, java.util.List<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>
+  SERVICE_RETURN_MISMATCH, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  SERVICE_RETURN_MISMATCH, java.lang.Integer
+  SERVICE_RETURN_MISMATCH, "java.util.Map<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, java.lang.Integer>"
+  SERVICE_RETURN_MISMATCH, "java.util.Map<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>"
+  SERVICE_RETURN_MISMATCH, java.util.List<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.LanguageRecord>
+  SERVICE_RETURN_MISMATCH, "java.util.Map<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, java.util.List<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.LanguageRecord>>"
+  SERVICE_RETURN_MISMATCH, "java.util.Map<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, org.jooq.Record>"
+  SERVICE_RETURN_MISMATCH, java.util.List<no.sikt.graphitron.rewrite.test.services.FilmWithActors>
+  SERVICE_RETURN_MISMATCH, java.util.Map
+  SERVICE_RETURN_MISMATCH, "java.util.Map<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, T>"
+  SERVICE_RETURN_MISMATCH, "java.util.Map<java.lang.Integer, no.sikt.graphitron.rewrite.test.jooq.public_.enums.MpaaRating>"
   """)

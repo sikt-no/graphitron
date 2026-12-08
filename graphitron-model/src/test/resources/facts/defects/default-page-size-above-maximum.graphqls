@@ -16,9 +16,16 @@ type Query {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
-  code,                            coordinate,              detail
-  DEFAULT_PAGE_SIZE_ABOVE_MAXIMUM, Query.directive,         defaultFirstValue: 50 against a maximum of 10
-  DEFAULT_PAGE_SIZE_ABOVE_MAXIMUM, Query.authored(first:),  first = 50 against a maximum of 10
+  code,                            coordinate
+  DEFAULT_PAGE_SIZE_ABOVE_MAXIMUM, Query.directive
+  DEFAULT_PAGE_SIZE_ABOVE_MAXIMUM, Query.authored(first:)
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('DEFAULT_PAGE_SIZE_ABOVE_MAXIMUM')",
+    rows: """
+  code,                            detail
+  DEFAULT_PAGE_SIZE_ABOVE_MAXIMUM, defaultFirstValue: 50 against a maximum of 10
+  DEFAULT_PAGE_SIZE_ABOVE_MAXIMUM, first = 50 against a maximum of 10
   """)
 
 extend schema @expectEquals(relation: "graphitron_argument_minted", rows: """

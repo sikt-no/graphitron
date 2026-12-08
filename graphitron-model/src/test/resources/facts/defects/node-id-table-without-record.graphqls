@@ -20,7 +20,13 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'NODE_ID_TABLE_WITHOUT_RECORD'", rows: """
-  coordinate,               code,                         detail
-  Query.filmByNote(ref:),   NODE_ID_TABLE_WITHOUT_RECORD, public.recordless_note
-  Query.notesById(id:),     NODE_ID_TABLE_WITHOUT_RECORD, public.recordless_note
+  coordinate,             code
+  Query.filmByNote(ref:), NODE_ID_TABLE_WITHOUT_RECORD
+  Query.notesById(id:),   NODE_ID_TABLE_WITHOUT_RECORD
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_ID_TABLE_WITHOUT_RECORD')",
+    rows: """
+  code,                         detail
+  NODE_ID_TABLE_WITHOUT_RECORD, public.recordless_note
   """)

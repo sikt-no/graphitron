@@ -27,7 +27,6 @@
 2 graphitron-model/src/main/java/no/sikt/graphitron/model/capture/code/CodeCapture.java
 1 graphitron-model/src/main/java/no/sikt/graphitron/model/capture/document/MacroExpansion.java
 1 graphitron-model/src/main/java/no/sikt/graphitron/model/derive/TypeSchemaReach.java
-1 graphitron-model/src/main/java/no/sikt/graphitron/model/lint/LintConfig.java
 1 graphitron-model/src/main/resources/no/sikt/graphitron/model/defects/ROOT_OPERATION_TYPE_TABLE_BOUND.adoc
 36 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron-model.sql
 1 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron/occurrence-builds/graphitron_occurrence_binding_extraction_rule.sql

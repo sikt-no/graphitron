@@ -232,9 +232,15 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id", where: "c
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   coordinate LIKE 'Query.inventories%' AND code LIKE 'NODE_ID_%'
   """, rows: """
-  coordinate,               code,                             detail
-  Query.inventories(film:), NODE_ID_LANDS_ON_TABLE,           public.store
-  Query.inventories(item:), NODE_ID_CONTAINER_NOT_AT_A_SLOT, MediaItem
+  coordinate,               code
+  Query.inventories(film:), NODE_ID_LANDS_ON_TABLE
+  Query.inventories(item:), NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,                            detail
+  NODE_ID_LANDS_ON_TABLE,          public.store
+  NODE_ID_CONTAINER_NOT_AT_A_SLOT, MediaItem
   """)
 
 

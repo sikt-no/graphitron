@@ -1,0 +1,5 @@
+Reported at the `<tenantColumn>` parameter, not at a place in the schema, the detail naming each type the tenant columns are bound to, with how many tables carry it and one of them. An error: the build stops.
+
+The tenant is one value per request, carried in the `ConnectionKey` your connection source receives as the tenant column's Java type, and compared against every tenant-scoped table's column. Where the columns the pattern names are bound to different Java types, or declared with different database types, no one key type fits every table, and a tenant read from one table would not compare equal on another.
+
+*Next step.* Narrow the pattern to columns of one type, or change the columns, or the jOOQ forced types that bind them, so they agree. xref:../how-to/tenant-scoping.adoc[How-to: Tenant scoping] describes the tenant key.

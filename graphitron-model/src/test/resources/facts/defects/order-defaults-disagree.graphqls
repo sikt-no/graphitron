@@ -25,7 +25,13 @@ type Query {
     filmsArgumentDefault(order: FilmOrderBy = {field: TITLE} @orderBy): [Film!]!
 }
 
-extend schema @expectEquals(relation: "graphitron_entry_defect", rows: """
-  source_line, code,                    detail
-  22,          ORDER_DEFAULTS_DISAGREE, Query.filmsTwoDefaults(order:)
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  source_line, code
+  22,          ORDER_DEFAULTS_DISAGREE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('ORDER_DEFAULTS_DISAGREE')",
+    rows: """
+  code,                    detail
+  ORDER_DEFAULTS_DISAGREE, Query.filmsTwoDefaults(order:)
   """)

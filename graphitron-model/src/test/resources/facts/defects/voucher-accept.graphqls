@@ -56,7 +56,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_binding", where: ""
   VOUCHER, public.store
   """)
 
-extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+extend schema @assertAbsent(relation: "graphitron_defect_detail", rows: """
   code,              detail
   COLUMN_UNRESOLVED, Film.internalGraphitronVoucher
   """)
@@ -64,9 +64,16 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
 # The two accepting types vouch for fields of different names, so the second by name is held to the
 # first's shape and refused too.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'VOUCHER%'", rows: """
-  code,                               type_name, detail
-  VOUCHER_ACCEPT_UNGUARDED,           Store,     Store
-  VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS, Store,     Store
+  code,                               type_name
+  VOUCHER_ACCEPT_UNGUARDED,           Store
+  VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS, Store
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('VOUCHER_ACCEPT_UNGUARDED', 'VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS')",
+    rows: """
+  code,                               detail
+  VOUCHER_ACCEPT_UNGUARDED,           Store
+  VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS, Store
   """)
 
 # The voucher keys nothing; only the node key is minted.

@@ -11,6 +11,8 @@ SELECT d.graph_name,
        sp.table_schema,
        sp.table_name
   FROM graphitron_entry_defect d
+  JOIN graphitron_defect_detail g
+    ON g.graph_name = d.graph_name AND g.place = d.place AND g.code = d.code AND g.stage = d.stage
   JOIN graphitron_spelled_table sp
-    ON sp.graph_name = d.graph_name AND sp.spelling = d.detail
+    ON sp.graph_name = g.graph_name AND sp.spelling = g.detail
  WHERE d.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = d.source_name AND pd.source_line = d.source_line AND pd.source_column = d.source_column AND pd.code = d.code AND pd.stage = ?2) AND (d.code = 'TABLE_AMBIGUOUS')

@@ -18,6 +18,11 @@ extend schema @expectEquals(relation: "store_graph_lint_disabled_rule", rows: ""
   NODE_METADATA_UNREADABLE
   """)
 
+extend schema @expectEquals(relation: "graphitron_suppressed_defect_code", rows: """
+  code
+  NODE_METADATA_UNREADABLE
+  """)
+
 extend schema @assertAbsent(relation: "diagnostic", rows: """
   lsp_code
   GRAPHITRON_NODE_METADATA_UNREADABLE

@@ -63,12 +63,20 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code IN ('NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT', 'ROUTINE_NODE_ID_LIST_UNSUPPORTED',
            'NODE_ID_KEY_ARITY_EXCEEDS_SLOT', 'NODE_ID_SLOT_SHAPE_MISMATCH')
   """, rows: """
-  coordinate,                            code,                                 detail
-  Language.filmsByActorRefs(actorRefs:), ROUTINE_NODE_ID_LIST_UNSUPPORTED,     pActorId
-  Language.filmsByUnits(units:),         ROUTINE_NODE_ID_LIST_UNSUPPORTED,     pActorId
-  Language.tilgangerByFilm,              NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT, "key column film_id is java.lang.Integer, and the parameter it binds to is declared java.lang.String: Declare it Integer"
-  Mutation.noteByFilm,                   NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT, "key column film_id is java.lang.Integer, and the parameter it binds to is declared java.lang.String: Declare it Integer"
-  Mutation.rentFilmsByIds(customerIds:), ROUTINE_NODE_ID_LIST_UNSUPPORTED,     pCustomerId
+  coordinate,                            code
+  Language.filmsByActorRefs(actorRefs:), ROUTINE_NODE_ID_LIST_UNSUPPORTED
+  Language.filmsByUnits(units:),         ROUTINE_NODE_ID_LIST_UNSUPPORTED
+  Language.tilgangerByFilm,              NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT
+  Mutation.noteByFilm,                   NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT
+  Mutation.rentFilmsByIds(customerIds:), ROUTINE_NODE_ID_LIST_UNSUPPORTED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT', 'ROUTINE_NODE_ID_LIST_UNSUPPORTED')",
+    rows: """
+  code,                                 detail
+  ROUTINE_NODE_ID_LIST_UNSUPPORTED,     pActorId
+  NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT, "key column film_id is java.lang.Integer, and the parameter it binds to is declared java.lang.String: Declare it Integer"
+  ROUTINE_NODE_ID_LIST_UNSUPPORTED,     pCustomerId
   """)
 
 # Where each id lands: the routine parameter, at its binding type, one value or, for the list, in a

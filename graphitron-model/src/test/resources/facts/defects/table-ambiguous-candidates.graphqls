@@ -16,9 +16,16 @@ type Query {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'TABLE_%'", rows: """
-  code,            type_name, source_line, detail
-  TABLE_AMBIGUOUS, Ledger,    8,           ledger
-  TABLE_AMBIGUOUS, Note,      6,           note
+  code,            type_name, source_line
+  TABLE_AMBIGUOUS, Ledger,    8
+  TABLE_AMBIGUOUS, Note,      6
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('TABLE_AMBIGUOUS')",
+    rows: """
+  code,            detail
+  TABLE_AMBIGUOUS, ledger
+  TABLE_AMBIGUOUS, note
   """)
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_table", rows: """

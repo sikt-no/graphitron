@@ -65,7 +65,9 @@ extend schema @expectEquals(relation: "graphitron_argmapping_landing",
   Query.start,     p,           Query.start(path:),          startType,     COMPONENT, SCHEMA_PATH
   """)
 
-extend schema @expectEquals(relation: "graphitron_argmapping_pair_defect", rows: """
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
+  code IN ('ARGMAPPING_PATH_UNRESOLVED')
+  """, rows: """
   code,                       detail
   ARGMAPPING_PATH_UNRESOLVED, path.startTyp
   ARGMAPPING_PATH_UNRESOLVED, route.sti.startTyp

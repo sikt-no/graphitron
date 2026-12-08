@@ -20,8 +20,14 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code LIKE 'TENANT%' OR code = 'UNROUTED_SERVICE_CALL'", rows: """
-  code,                  coordinate,            detail
-  TENANT_ROUTES_NOTHING, Query.languagesPaired, language
+  code,                  coordinate
+  TENANT_ROUTES_NOTHING, Query.languagesPaired
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('TENANT_ROUTES_NOTHING')",
+    rows: """
+  code,                  detail
+  TENANT_ROUTES_NOTHING, language
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot", rows: """

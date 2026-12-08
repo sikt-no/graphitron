@@ -52,14 +52,24 @@ nothing before meets the defect, and fixes the binding, rather than losing the v
 `graphitron_defect` holds one row per defect a graph has: the place, the code and the stage that
 raised it, all four of them the key with the graph. The place is spelled by the subtype from its own
 key, and there is one subtype per kind of place, each keyed into the supertype by a foreign key
-`ON DELETE CASCADE` and carrying a generated constant naming its kind. A defect at a written
+`ON DELETE CASCADE` and carrying a generated constant naming its kind, which the supertype states
+too and the foreign key pins. A defect at a written
 position is a row of `graphitron_entry_defect`, whose place is the file, line and column it was
 written at. A defect no document wrote, a workspace module the build read stale, is a row of
-`graphitron_module_defect`, whose place is the module's coordinate. A new kind of place is a new
-subtype under the same supertype, never a sibling relation a reader would have to union.
+`graphitron_module_defect`, whose place is the module's coordinate. A defect in a graph's
+configuration is a row of `graphitron_configuration_defect`, whose place is the parameter, such as
+`<tenantColumn>` or `<lint><disabledRules>`, keyed by the parameter, the code and the stage; what it
+is about, the tables a tenant pattern names two columns on or the ids a lint block cannot disable,
+is read off the relations its rule reads, and its detail names it. A new kind of place is a new
+subtype under the same supertype, never a sibling relation a reader would have to union; what
+every kind of defect states is the supertype's, and its details a relation at the supertype's key.
 
 `graphitron_entry_defect` holds one row per defect at its written position: the position, the
-code, the stage that raised it, and a detail string a message quotes. Its key is the position, the
+code and the stage that raised it. What a message quotes is the defect's details, facts of their own
+at the defect's key, `graphitron_defect_detail`, since any kind of defect may have them: a stage
+stages them beside its subtype's rows and writes them after the `graphitron_defect` row they
+reference, the module defect's computed in its rule from the module's times, and a defect whose code
+says everything has none rather than a null. A reader wanting them left joins them. Its key is the position, the
 code and the stage (Alf, 2026-11-13), so one directive breaking two rules is two rows, and so is one
 rule raised by two stages. An author sees one finding for each position and code all the same: what reports
 defects reads them collapsed over the stage, so two stages raising one rule word it alike, the
@@ -157,9 +167,10 @@ a polymorphic id's names, and `table-types` the `@discriminate`'s, each from a m
 own stage that writes `graphitron_entry_defect_member` before the stage raises the defect from it;
 `occurrence-bindings` writes the key columns an unresolved projection could have meant into
 `graphitron_entry_defect_key_column` before it raises `ARGMAPPING_KEY_COLUMN_UNRESOLVED` from them. A rule judging the
-entries of an `argMapping` string is a pair rule beside the stage's defect rule: the stage writes
-the entries it refuses into `graphitron_argmapping_pair_defect` first, and its defect rule raises
-the string's defect from those rows. `argmapping-pairs` judges the session, context and scope sigils, `call-context-keys` a
+entries of an `argMapping` string is a pair rule beside the stage's defect rule, naming the entries
+the stage refuses: the stage raises the string's defect once per code from its rows, in the same
+staged pass as its other defects, and each refused entry's reason is a part of that defect's detail,
+at the entry's position. The string's defect is the one finding; the entries are its detail. `argmapping-pairs` judges the session, context and scope sigils, `call-context-keys` a
 `$context` pair's duplicate key, `argmapping-landings` a path that lands nowhere, and `outbox` a
 source that cannot fill a payload key.
 
@@ -185,6 +196,25 @@ fact document's.
 
 == Detail and subtype relations
 
+A defect has one or more details, or none where its code says everything, in the order of what it
+names, and they are facts of their own: rows of `graphitron_defect_detail` at the defect's key and a
+part, the part being that order. A defect naming one thing has one detail at part 0. An `argMapping`
+string's defect names each entry it refuses, one detail per entry at the entry's position, saying
+why that entry is refused, so the refused entries need no relation of their own and the string's
+defect stays the one finding for the mistake. A configuration defect about several ids or columns
+has a detail per id or column, in name order. A stage writes a defect's details in the same staged
+pass as the defect, after the `graphitron_defect` row they reference.
+
+No relation joins a defect's details into one value, `graphitron_entry_defect_site` and the
+`diagnostic` view included: a set belongs in rows under its key. A reader that renders a defect reads
+its details by the defect's key and joins them in their order where it renders them, and every reader
+does so through one renderer, `EntryDefectVerdict`, so the build, the editor and the MCP server word a
+defect alike and show it as one finding however many things it names. The `diagnostic` view keeps a
+row per defect and leaves the details out of its message; the language server and the MCP
+diagnostics tool read them beside the row and quote them after the statement. What a message adds
+beyond the defect's own details is the renderer's too: the ids a `<lint>` block may disable, which
+an unknown id's message lists, are read from the vocabularies when the message is rendered.
+
 A defect often has more to say than a code and a string. Where it does, its owner adds a relation
 keyed by the defect's key plus whatever the detail is about, with a foreign key to
 `graphitron_entry_defect` `ON DELETE CASCADE`, and any code it carries is registered in
@@ -193,8 +223,8 @@ The detail goes in such a relation, not packed into the detail string. Where a r
 from what its details say, the order turns round: the stage writes the detail rows first, from a
 detail rule of its own, and its defect rule raises the defect from the stored rows, so the defect and
 its details are one statement of the rule rather than two kept equal. Such a relation keys into what
-each row is about rather than into the defect, `graphitron_argmapping_pair_defect` into the
-`argMapping` entry, `graphitron_entry_defect_key_column` into the `argMapping` string and
+each row is about rather than into the defect, `graphitron_entry_defect_key_column` into the
+`argMapping` string and
 `graphitron_entry_defect_member` into the directive application, so a thing the reading no longer
 writes takes its rows with it. A detail relation written after its defect would leave the defect rule
 to copy the detail rule, no rule reading another rule, and nothing in the schema would hold the two

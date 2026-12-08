@@ -19,9 +19,16 @@ type Query {
 # The collisions, all of them. The root fields only reach the types, and nothing fetches them, which
 # is a defect of its own.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'TYPE_NAME_CASE_COLLISION'", rows: """
-  code,                     type_name, field_name, detail
-  TYPE_NAME_CASE_COLLISION, FILM,      ,           Film
-  TYPE_NAME_CASE_COLLISION, Film,      ,           FILM
+  code,                     type_name, field_name
+  TYPE_NAME_CASE_COLLISION, FILM,
+  TYPE_NAME_CASE_COLLISION, Film,
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('TYPE_NAME_CASE_COLLISION')",
+    rows: """
+  code,                     detail
+  TYPE_NAME_CASE_COLLISION, Film
+  TYPE_NAME_CASE_COLLISION, FILM
   """)
 
 # The rule finds a collision by the folded name the store keeps on each type, so the names that

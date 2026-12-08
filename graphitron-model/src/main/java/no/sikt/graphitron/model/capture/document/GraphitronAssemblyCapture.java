@@ -3,13 +3,13 @@ package no.sikt.graphitron.model.capture.document;
 import no.sikt.graphitron.model.rules.RuleText;
 import no.sikt.graphitron.model.sink.AnchorStage;
 import no.sikt.graphitron.model.derive.CallParameterTables;
+import no.sikt.graphitron.model.derive.ConfigurationDefects;
 import no.sikt.graphitron.model.derive.TenantColumns;
 import no.sikt.graphitron.model.derive.OccurrenceTenants;
 import no.sikt.graphitron.model.derive.OccurrenceRoutes;
 import no.sikt.graphitron.model.derive.ArgMappingCandidates;
 import no.sikt.graphitron.model.derive.BindingClaims;
 import no.sikt.graphitron.model.derive.ArgMappingLandings;
-import no.sikt.graphitron.model.derive.ArgMappingPairDefects;
 import no.sikt.graphitron.model.derive.EntryDefectTables;
 import no.sikt.graphitron.model.derive.Occurrences;
 import no.sikt.graphitron.model.derive.EntityKeyAlternatives;
@@ -141,9 +141,7 @@ public final class GraphitronAssemblyCapture {
         // defects, raised from them.
         new AnchorStage("argmapping-landings", ArgMappingLandings.class, (dsl, graph, readAt) -> {
             ArgMappingLandings.derive(dsl, graph, readAt);
-            ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.LANDINGS,
-                EntryDefects.ARGMAPPING_LANDINGS.stage());
-            EntryDefects.derive(dsl, graph, EntryDefects.ARGMAPPING_LANDINGS);
+            EntryDefects.derive(dsl, graph, EntryDefects.ARGMAPPING_LANDING_PARTS);
         }),
         // Where each path is written, by the declared element and the type it reaches, off the path
         // entries and the targets above; the paths follow these.
@@ -219,7 +217,10 @@ public final class GraphitronAssemblyCapture {
             EntityKeyAlternatives::derive),
         // The outbox targets the configuration resolves to, and each @outbox as the message its
         // field's call writes, judged against the occurrences' producers above; then their defects.
-        new AnchorStage("outbox", Outboxes.class, Outboxes::derive));
+        new AnchorStage("outbox", Outboxes.class, Outboxes::derive),
+        // The lint block's defects, and the warning codes it silences,
+        // off the configuration and the declared vocabularies alone.
+        new AnchorStage("configuration", ConfigurationDefects.class, ConfigurationDefects::derive));
 
     /**
      * Each field's target type, over the population the generator emits rather than over the

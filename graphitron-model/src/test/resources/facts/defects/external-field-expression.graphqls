@@ -106,12 +106,23 @@ extend schema @expectEquals(relation: "graphitron_occurrence_call_declared_param
   """)
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
-  code, type_name, field_name, detail
-  CODE_REFERENCE_METHOD_UNFIT,    Film,  combine,   takes 2 parameters
-  CODE_REFERENCE_METHOD_UNFIT,    Film,  helper,    returns java.lang.String
-  CODE_REFERENCE_METHOD_UNFIT,    Film,  fromName,  takes no table
-  EXTERNAL_FIELD_PATH_UNSUPPORTED, Film, englishByLanguage, Film.englishByLanguage
-  PARAMETER_MISMATCH, Actor, isEnglish, public.actor
-  PARAMETER_MISMATCH, Film, nameOfActor, public.film
-  PARAMETER_MISMATCH, Film, titleViaImpl, public.film
+  code,                            type_name, field_name
+  CODE_REFERENCE_METHOD_UNFIT,     Film,      combine
+  CODE_REFERENCE_METHOD_UNFIT,     Film,      helper
+  CODE_REFERENCE_METHOD_UNFIT,     Film,      fromName
+  EXTERNAL_FIELD_PATH_UNSUPPORTED, Film,      englishByLanguage
+  PARAMETER_MISMATCH,              Actor,     isEnglish
+  PARAMETER_MISMATCH,              Film,      nameOfActor
+  PARAMETER_MISMATCH,              Film,      titleViaImpl
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('CODE_REFERENCE_METHOD_UNFIT', 'EXTERNAL_FIELD_PATH_UNSUPPORTED', 'PARAMETER_MISMATCH')",
+    rows: """
+  code,                            detail
+  CODE_REFERENCE_METHOD_UNFIT,     takes 2 parameters
+  CODE_REFERENCE_METHOD_UNFIT,     returns java.lang.String
+  CODE_REFERENCE_METHOD_UNFIT,     takes no table
+  EXTERNAL_FIELD_PATH_UNSUPPORTED, Film.englishByLanguage
+  PARAMETER_MISMATCH,              public.actor
+  PARAMETER_MISMATCH,              public.film
   """)

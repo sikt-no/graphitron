@@ -21,6 +21,12 @@ type Mutation {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
-  code,                  coordinate,      detail
-  OUTBOX_TARGET_INVALID, Mutation.create, "<columns> binds aggregatetype, a role graphitron does not fill: a message is its type and its payload, and a target's other columns are the database's"
+  code,                  coordinate
+  OUTBOX_TARGET_INVALID, Mutation.create
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('OUTBOX_TARGET_INVALID')",
+    rows: """
+  code,                  detail
+  OUTBOX_TARGET_INVALID, "<columns> binds aggregatetype, a role graphitron does not fill: a message is its type and its payload, and a target's other columns are the database's"
   """)

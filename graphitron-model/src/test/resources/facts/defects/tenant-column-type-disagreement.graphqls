@@ -1,0 +1,36 @@
+# The columns a tenant column pattern names must be of one type, the tenant key being one value
+# compared against every scoped table. film.film_id is an integer and language.name a fixed-length
+# string, so the two tables the pattern scopes disagree: one defect at the configuration parameter,
+# naming each type with how many tables carry it and one of them. Both tables are still scoped, each
+# having one match. tenant-column-pattern is the near miss, its two scoped tables both integers.
+
+extend schema @withConfiguration(tenantColumn: "film\\.film_id|language\\.name")
+
+type Query { languages: [Language!]! }
+type Language @table(name: "language") { name: String! }
+
+extend schema @expectEquals(relation: "graphitron_tenant_column", rows: """
+  table_schema, table_name, column_name
+  public,       film,       film_id
+  public,       language,   name
+  """)
+
+extend schema @expectEquals(relation: "graphitron_configuration_defect", where: "parameter = 'tenantColumn'",
+    rows: """
+  code,                            stage
+  TENANT_COLUMN_TYPE_DISAGREEMENT, tenant-columns
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", where: """
+  detail LIKE '%on 1 table, public.film.film_id'
+  """, rows: """
+  code
+  TENANT_COLUMN_TYPE_DISAGREEMENT
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", where: """
+  detail LIKE '%on 1 table, public.language.name'
+  """, rows: """
+  code
+  TENANT_COLUMN_TYPE_DISAGREEMENT
+  """)

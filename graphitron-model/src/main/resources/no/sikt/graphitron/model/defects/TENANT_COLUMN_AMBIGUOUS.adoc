@@ -1,0 +1,5 @@
+Reported at the `<tenantColumn>` parameter, not at a place in the schema, the detail naming each table on which the pattern matches more than one column, and the columns it matches there. An error: the build stops.
+
+A tenant-scoped table has one tenant column. Where the pattern matches two columns of one table, `actor_id` and `film_id` under `(actor|film)_id`, or `Code` and `code` under `code` since the match ignores case, graphitron cannot tell which of them names the tenant, so the table has none and would be served as global, its rows read through the connection for global tables whatever tenant asked.
+
+*Next step.* Narrow the pattern so it matches one column on each table, qualifying it by table, `film_actor\.film_id`, or by schema and table where a plain name is not enough. xref:../how-to/tenant-scoping.adoc[How-to: Tenant scoping] describes the matching.

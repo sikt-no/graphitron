@@ -21,11 +21,19 @@ type Query {
 }
 
 # The condition is refused too, pinned where undecided/code-reference-resolution writes one.
-extend schema @expectEquals(relation: "graphitron_entry_defect", where: "code IN ('SORT_KEY_PATH_TO_MANY', 'SORT_KEY_PATH_UNRESOLVED', 'SORT_KEY_COLUMN_OFF_PATH')", rows: """
-  source_line, code,                       detail
-  18,          SORT_KEY_PATH_TO_MANY,       film_language_id_fkey
-  19,          SORT_KEY_PATH_UNRESOLVED,    inventory_store_id_fkey
-  20,          SORT_KEY_COLUMN_OFF_PATH,    public.language
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code IN ('SORT_KEY_PATH_TO_MANY', 'SORT_KEY_PATH_UNRESOLVED', 'SORT_KEY_COLUMN_OFF_PATH')", rows: """
+  source_line, code
+  18,          SORT_KEY_PATH_TO_MANY
+  19,          SORT_KEY_PATH_UNRESOLVED
+  20,          SORT_KEY_COLUMN_OFF_PATH
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('SORT_KEY_COLUMN_OFF_PATH', 'SORT_KEY_PATH_TO_MANY', 'SORT_KEY_PATH_UNRESOLVED')",
+    rows: """
+  code,                     detail
+  SORT_KEY_PATH_TO_MANY,    film_language_id_fkey
+  SORT_KEY_PATH_UNRESOLVED, inventory_store_id_fkey
+  SORT_KEY_COLUMN_OFF_PATH, public.language
   """)
 
 extend schema @expectEquals(relation: "graphitron_order_sort_key_hop", rows: """

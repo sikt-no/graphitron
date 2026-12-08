@@ -29,11 +29,17 @@ type Query {
 }
 
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
-  code,               coordinate,            detail
-  PARAMETER_UNFILLED, Actor.filmsMisnamed,   pActorId
-  PARAMETER_UNFILLED, Actor.filmsBareColumn, pActorId
-  PARAMETER_UNFILLED, Actor.filmsUnmapped,   pMinLength
-  PARAMETER_UNFILLED, Actor.filmsByNobody,   pActorId
+  code,               coordinate
+  PARAMETER_UNFILLED, Actor.filmsMisnamed
+  PARAMETER_UNFILLED, Actor.filmsBareColumn
+  PARAMETER_UNFILLED, Actor.filmsUnmapped
+  PARAMETER_UNFILLED, Actor.filmsByNobody
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,               detail
+  PARAMETER_UNFILLED, pActorId
+  PARAMETER_UNFILLED, pMinLength
   """)
 
 extend schema @expectEquals(relation: "graphitron_join_path_step_parameter", rows: """

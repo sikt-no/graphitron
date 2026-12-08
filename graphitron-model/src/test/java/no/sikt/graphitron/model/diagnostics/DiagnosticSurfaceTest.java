@@ -40,7 +40,8 @@ class DiagnosticSurfaceTest {
      * DDL makes unwritable: what is worth holding is that the arm loses nothing, since an inner
      * join is also how a row would silently vanish if a code were ever added to the view without
      * being added to the vocabulary. A defect the author's lint configuration silences is left out
-     * on purpose, as the build logs none, so it is set aside on both sides.
+     * on purpose, as the build logs none, so it is set aside on both sides. The entry arm's rows are
+     * the schema's; a configuration defect is on an arm of its own.
      */
     @Test
     @DisplayName("every entry defect reaches the surface, the vocabulary join dropping none")
@@ -62,7 +63,8 @@ class DiagnosticSurfaceTest {
                     .forEach(r -> suppressed.add(r.intoList()));
                 dsl.select(DIAGNOSTIC.GRAPH_NAME, DIAGNOSTIC.FILE, DIAGNOSTIC.SOURCE_LINE,
                         DIAGNOSTIC.SOURCE_COLUMN, DIAGNOSTIC.DEFECT_CODE)
-                    .from(DIAGNOSTIC).where(DIAGNOSTIC.GRAPH_NAME.eq(name), DIAGNOSTIC.DEFECT_CODE.isNotNull())
+                    .from(DIAGNOSTIC).where(DIAGNOSTIC.GRAPH_NAME.eq(name), DIAGNOSTIC.DEFECT_CODE.isNotNull(),
+                        DIAGNOSTIC.SOURCE.eq("schema"))
                     .forEach(r -> surfaced.add(r.intoList()));
                 return null;
             });

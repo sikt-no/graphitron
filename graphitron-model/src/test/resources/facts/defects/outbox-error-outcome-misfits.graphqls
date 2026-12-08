@@ -65,8 +65,10 @@ type Mutation {
     @outbox(event: "Mutation.collides.failed")
 }
 
-extend schema @expectEquals(relation: "graphitron_argmapping_pair_defect", rows: """
-  position, code,                     detail
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
+  code IN ('ARGMAPPING_SOURCE_MISFIT')
+  """, rows: """
+  part, code,                     detail
   0,        ARGMAPPING_SOURCE_MISFIT, "t: $result.title (an ERROR message is written after the rollback, when nothing the call wrote is left)"
   0,        ARGMAPPING_SOURCE_MISFIT, "k: $error.__typename (a SUCCESS message is written when the call succeeds, with no error to read)"
   1,        ARGMAPPING_SOURCE_MISFIT, "c: $error.constraint (neither __typename nor a field every error type of FilmInsertPayload.errors declares with one type)"

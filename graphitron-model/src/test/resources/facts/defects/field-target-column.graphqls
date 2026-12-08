@@ -128,16 +128,26 @@ type Query {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
-  code,                    type_name, field_name,   detail
-  COLUMN_AMBIGUOUS,        Twins,     code,         code
-  COLUMN_UNRESOLVED,       Details,   title,        title
-  COLUMN_UNRESOLVED,       Film,      renamed,      no_such_column
-  COLUMN_UNRESOLVED,       Film,      titel,        titel
-  COLUMN_UNRESOLVED,       LangPlain, id,           id
-  ELEMENT_UNRESOLVED,      Film,      nowhere,
-  NO_ROUTE_FROM_DEPARTURE, Film,      twiceBroken,
-  NO_ROUTE_FROM_DEPARTURE, Film,      wrongSide,
-  ROUTE_AMBIGUOUS,         Film,      languageName,
+  code,                    type_name, field_name
+  COLUMN_AMBIGUOUS,        Twins,     code
+  COLUMN_UNRESOLVED,       Details,   title
+  COLUMN_UNRESOLVED,       Film,      renamed
+  COLUMN_UNRESOLVED,       Film,      titel
+  COLUMN_UNRESOLVED,       LangPlain, id
+  ELEMENT_UNRESOLVED,      Film,      nowhere
+  NO_ROUTE_FROM_DEPARTURE, Film,      twiceBroken
+  NO_ROUTE_FROM_DEPARTURE, Film,      wrongSide
+  ROUTE_AMBIGUOUS,         Film,      languageName
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('COLUMN_AMBIGUOUS', 'COLUMN_UNRESOLVED')",
+    rows: """
+  code,              detail
+  COLUMN_AMBIGUOUS,  code
+  COLUMN_UNRESOLVED, title
+  COLUMN_UNRESOLVED, no_such_column
+  COLUMN_UNRESOLVED, titel
+  COLUMN_UNRESOLVED, id
   """)
 
 # Nothing departs from the parent's table through a field producing its own object.

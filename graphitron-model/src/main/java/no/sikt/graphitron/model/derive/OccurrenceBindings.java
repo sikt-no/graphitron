@@ -80,11 +80,9 @@ public final class OccurrenceBindings {
         var pk = GRAPHITRON_CONDITION_PARENT_KEYS_FILL;
         RuleText.stage(dsl, pk, pk.getPrimaryKey().getFields(), pk.getPrimaryKey().getFields(), noCondition(),
             "graphitron", "occurrence-bindings", "graphitron_condition_parent_keys_fill_rule", graph);
-        ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.CONDITION_PARENT_KEYS,
-            EntryDefects.CONDITION_PARENT_KEYS.stage());
         EntryDefectKeyColumns.derive(dsl, graph, EntryDefects.BINDINGS.stage());
-        EntryDefects.derive(dsl, graph, EntryDefects.BINDINGS, EntryDefects.METHOD_BINDINGS, EntryDefects.FIELD_READS,
-            EntryDefects.FILTER_CONDITIONS, EntryDefects.CONDITION_PARENT_KEYS);
+        EntryDefects.derive(dsl, graph, EntryDefects.CONDITION_PARENT_KEY_PARTS, EntryDefects.BINDINGS,
+            EntryDefects.METHOD_BINDINGS, EntryDefects.FIELD_READS, EntryDefects.FILTER_CONDITIONS);
     }
 
     /**

@@ -122,14 +122,25 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code IN ('NO_ROUTE_TO_TARGET', 'ROUTE_AMBIGUOUS', 'INHERITED_PATH_AMBIGUOUS')", rows: """
-  code,                     coordinate,          detail
-  NO_ROUTE_TO_TARGET,       Film.cities,         public.film to public.city
-  NO_ROUTE_TO_TARGET,       RentFilmPayload.customer, "public.rent_film to public.customer, whose result has no column customer_id of the primary key"
-  NO_ROUTE_TO_TARGET,       Film.sameTableById,  "public.film to public.film, which takes a written path: the primary-key self-join {key: ""film_pkey""} or a self-referencing key"
-  NO_ROUTE_TO_TARGET,       Film.sameTablePage,  "public.film to public.film, which takes a written path: the primary-key self-join {key: ""film_pkey""} or a self-referencing key"
-  ROUTE_AMBIGUOUS,          Film.language,       public.film to public.language by film_language_id_fkey or film_original_language_id_fkey
-  ROUTE_AMBIGUOUS,          Employee.boss,       public.employee to public.employee by employee_manager_id_fkey or employee_mentor_id_fkey
-  INHERITED_PATH_AMBIGUOUS, Staff.address,       Addressed and Located
+  code,                     coordinate
+  NO_ROUTE_TO_TARGET,       Film.cities
+  NO_ROUTE_TO_TARGET,       RentFilmPayload.customer
+  NO_ROUTE_TO_TARGET,       Film.sameTableById
+  NO_ROUTE_TO_TARGET,       Film.sameTablePage
+  ROUTE_AMBIGUOUS,          Film.language
+  ROUTE_AMBIGUOUS,          Employee.boss
+  INHERITED_PATH_AMBIGUOUS, Staff.address
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('INHERITED_PATH_AMBIGUOUS', 'NO_ROUTE_TO_TARGET', 'ROUTE_AMBIGUOUS')",
+    rows: """
+  code,                     detail
+  NO_ROUTE_TO_TARGET,       public.film to public.city
+  NO_ROUTE_TO_TARGET,       "public.rent_film to public.customer, whose result has no column customer_id of the primary key"
+  NO_ROUTE_TO_TARGET,       "public.film to public.film, which takes a written path: the primary-key self-join {key: ""film_pkey""} or a self-referencing key"
+  ROUTE_AMBIGUOUS,          public.film to public.language by film_language_id_fkey or film_original_language_id_fkey
+  ROUTE_AMBIGUOUS,          public.employee to public.employee by employee_manager_id_fkey or employee_mentor_id_fkey
+  INHERITED_PATH_AMBIGUOUS, Addressed and Located
   """)
 
 # The defective needs have no path; the needs nothing covers that one key joins are inferred, the

@@ -133,8 +133,13 @@ extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: ""
 # A nameless parameter nothing fills is one defect at the reference, naming the class to recompile,
 # and no unbound name beside it.
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
-  code,                    coordinate,             detail
-  PARAMETER_NAMES_MISSING, Query.namelessUnfilled, no.sikt.graphitron.rewrite.test.nameless.NamelessService
+  code,                    coordinate
+  PARAMETER_NAMES_MISSING, Query.namelessUnfilled
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,                    detail
+  PARAMETER_NAMES_MISSING, no.sikt.graphitron.rewrite.test.nameless.NamelessService
   """)
 
 extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
@@ -157,8 +162,10 @@ extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: ""
   PARAMETER_UNFILLED,           Query.misnamedFilms
   """)
 
-extend schema @assertContains(relation: "graphitron_argmapping_pair_defect", rows: """
-  position, code,                         detail
+extend schema @assertContains(relation: "graphitron_defect_detail", where: """
+  code IN ('ARGMAPPING_PARAMETER_UNKNOWN')
+  """, rows: """
+  part, code,                         detail
   0,        ARGMAPPING_PARAMETER_UNKNOWN, filmIdz
   """)
 
@@ -170,8 +177,13 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
 
 # A root @routine's name no IN parameter carries is refused at its mapping, with the name written.
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
-  code,                         coordinate,            detail
-  ARGMAPPING_PARAMETER_UNKNOWN, Mutation.rentMisnamed, pInventoryIdz
+  code,                         coordinate
+  ARGMAPPING_PARAMETER_UNKNOWN, Mutation.rentMisnamed
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,                         detail
+  ARGMAPPING_PARAMETER_UNKNOWN, pInventoryIdz
   """)
 
 extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """

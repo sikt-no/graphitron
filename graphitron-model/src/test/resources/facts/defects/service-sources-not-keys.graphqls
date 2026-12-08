@@ -53,17 +53,29 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "type_name IN ('Film', 'FilmKeySummary')", rows: """
-  code,                     coordinate,                detail
-  SERVICE_SOURCES_NOT_KEYS, Film.byOwnKey,             no.sikt.graphitron.rewrite.test.services.ParameterShapeService$FilmKey
-  SERVICE_SOURCES_NOT_KEYS, Film.bareRecord,           org.jooq.Record
-  SERVICE_SOURCES_NOT_KEYS, Film.anyKey,               java.util.Set
-  SERVICE_SOURCES_NOT_KEYS, FilmKeySummary.byOwnKey,   no.sikt.graphitron.rewrite.test.services.ParameterShapeService$FilmKey
-  SERVICE_SOURCES_NOT_KEYS, FilmKeySummary.bareRecord, org.jooq.Record
-  SERVICE_SOURCES_NOT_KEYS, FilmKeySummary.anyKey,     java.util.Set
+  code,                     coordinate
+  SERVICE_SOURCES_NOT_KEYS, Film.byOwnKey
+  SERVICE_SOURCES_NOT_KEYS, Film.bareRecord
+  SERVICE_SOURCES_NOT_KEYS, Film.anyKey
+  SERVICE_SOURCES_NOT_KEYS, FilmKeySummary.byOwnKey
+  SERVICE_SOURCES_NOT_KEYS, FilmKeySummary.bareRecord
+  SERVICE_SOURCES_NOT_KEYS, FilmKeySummary.anyKey
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,                     detail
+  SERVICE_SOURCES_NOT_KEYS, no.sikt.graphitron.rewrite.test.services.ParameterShapeService$FilmKey
+  SERVICE_SOURCES_NOT_KEYS, org.jooq.Record
+  SERVICE_SOURCES_NOT_KEYS, java.util.Set
   """)
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "type_name = 'Actor'", rows: """
-  code,                     coordinate,       detail
-  SERVICE_SOURCES_NOT_KEYS, Actor.countsById, java.lang.Integer
+  code,                     coordinate
+  SERVICE_SOURCES_NOT_KEYS, Actor.countsById
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,                     detail
+  SERVICE_SOURCES_NOT_KEYS, java.lang.Integer
   """)

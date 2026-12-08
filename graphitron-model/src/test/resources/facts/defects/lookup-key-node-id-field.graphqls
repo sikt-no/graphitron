@@ -41,9 +41,15 @@ interface Node {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED'", rows: """
-  code,                                 coordinate,                         detail
-  LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED, Store.customersByIdKey(key:),       id
-  LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED, Store.customersByIdKeySplit(key:),  id
+  code,                                 coordinate
+  LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED, Store.customersByIdKey(key:)
+  LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED, Store.customersByIdKeySplit(key:)
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED')",
+    rows: """
+  code,                                 detail
+  LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED, id
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key", where: "coordinate = 'Query.customersByIdKey'", rows: """

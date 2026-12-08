@@ -163,15 +163,25 @@ extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction"
 # Each refusal, at the @routine, the parameter its detail; the near misses draw none.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "coordinate LIKE 'Query.%' AND code IN ('PARAMETER_MISMATCH', 'ROUTINE_ARGUMENT_PATH_UNSUPPORTED', 'ROUTINE_ENUM_ARRAY_UNSUPPORTED', 'ENUM_CONSTANT_MISSING')", rows: """
-  coordinate,                code,                              detail
-  Query.filmsById,           PARAMETER_MISMATCH,                pFilmIds
-  Query.filmsByPicks,        ROUTINE_ARGUMENT_PATH_UNSUPPORTED, pFilmIds
-  Query.filmsByTitles,       PARAMETER_MISMATCH,                pFilmIds
-  Query.filmsForActorByText, PARAMETER_MISMATCH,                pActorId
-  Query.filmsForActors,      PARAMETER_MISMATCH,                pActorId
-  Query.filmsRatedAny,       ROUTINE_ENUM_ARRAY_UNSUPPORTED,    pRatings
-  Query.filmsRatedByText,    PARAMETER_MISMATCH,                pRating
-  Query.filmsRatedLoosely,   ENUM_CONSTANT_MISSING,             LooseRating.LOOSE
+  coordinate,                code
+  Query.filmsById,           PARAMETER_MISMATCH
+  Query.filmsByPicks,        ROUTINE_ARGUMENT_PATH_UNSUPPORTED
+  Query.filmsByTitles,       PARAMETER_MISMATCH
+  Query.filmsForActorByText, PARAMETER_MISMATCH
+  Query.filmsForActors,      PARAMETER_MISMATCH
+  Query.filmsRatedAny,       ROUTINE_ENUM_ARRAY_UNSUPPORTED
+  Query.filmsRatedByText,    PARAMETER_MISMATCH
+  Query.filmsRatedLoosely,   ENUM_CONSTANT_MISSING
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,                              detail
+  PARAMETER_MISMATCH,                pFilmIds
+  ROUTINE_ARGUMENT_PATH_UNSUPPORTED, pFilmIds
+  PARAMETER_MISMATCH,                pActorId
+  ROUTINE_ENUM_ARRAY_UNSUPPORTED,    pRatings
+  PARAMETER_MISMATCH,                pRating
+  ENUM_CONSTANT_MISSING,             LooseRating.LOOSE
   """)
 
 # The rest, each at its field, by code; the near misses and the empty hop draw none of them.
@@ -204,8 +214,14 @@ extend schema @expectEquals(relation: "graphitron_join_path_step",
 # The facet refusal, at the producing field; the facet over the routine's own column draws none.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code LIKE 'FACET%' OR code = 'FACETED_CONNECTION_UNSUPPORTED'", rows: """
-  coordinate,                code,                                     detail
-  Query.filmsForActorByFilm, FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED, filmTitle
+  coordinate,                code
+  Query.filmsForActorByFilm, FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED')",
+    rows: """
+  code,                                     detail
+  FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED, filmTitle
   """)
 
 # The cycle, at the input field reaching its type again, and the title a filter compares, a column of
@@ -213,11 +229,19 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
 # filters the result too, and names no column of it.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code IN ('INPUT_CYCLE_EXPANDED', 'COLUMN_UNRESOLVED')", rows: """
-  code,                 coordinate,                        detail
-  COLUMN_UNRESOLVED,    Query.byUnknownArgument(actorId:), actorId
-  COLUMN_UNRESOLVED,    Query.byUnparseable(actorId:),     actorId
-  COLUMN_UNRESOLVED,    Query.byUnparseable(minLength:),   minLength
-  INPUT_CYCLE_EXPANDED, CycledFilter.again,                CycledFilter
+  code,                 coordinate
+  COLUMN_UNRESOLVED,    Query.byUnknownArgument(actorId:)
+  COLUMN_UNRESOLVED,    Query.byUnparseable(actorId:)
+  COLUMN_UNRESOLVED,    Query.byUnparseable(minLength:)
+  INPUT_CYCLE_EXPANDED, CycledFilter.again
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('COLUMN_UNRESOLVED', 'INPUT_CYCLE_EXPANDED')",
+    rows: """
+  code,                 detail
+  COLUMN_UNRESOLVED,    actorId
+  COLUMN_UNRESOLVED,    minLength
+  INPUT_CYCLE_EXPANDED, CycledFilter
   """)
 
 # Each untaken argument reads the function's result.

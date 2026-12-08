@@ -26,6 +26,12 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id",
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code LIKE 'NODE_ID_%'", rows: """
-  coordinate,                      code,                             detail
-  Query.occupantsAndStores(ids:),  NODE_ID_PARTICIPANT_WITHOUT_NODE, public.store
+  coordinate,                     code
+  Query.occupantsAndStores(ids:), NODE_ID_PARTICIPANT_WITHOUT_NODE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_ID_PARTICIPANT_WITHOUT_NODE')",
+    rows: """
+  code,                             detail
+  NODE_ID_PARTICIPANT_WITHOUT_NODE, public.store
   """)

@@ -72,13 +72,23 @@ extend schema @expectEquals(relation: "graphitron_assert_type_node",
 
 # Every ASSERT_TYPE defect the document draws: none at the tree or at a near miss.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'ASSERT_TYPE_%'", rows: """
-  code,                              coordinate,             detail
-  ASSERT_TYPE_COMPONENT_UNKNOWN,     Query.wrong(path:),     end
-  ASSERT_TYPE_ELEMENT_NOT_GENERATED, Query.plain(path:),     String
-  ASSERT_TYPE_IMPLEMENTS_UNKNOWN,    Query.object(path:),    Sak
-  ASSERT_TYPE_IS_UNKNOWN,            Query.inputType(path:), SokerFilter
-  ASSERT_TYPE_IS_UNKNOWN,            Query.misspelt(path:),  Sokr
-  ASSERT_TYPE_IS_UNKNOWN,            Query.nothing(path:),
+  code,                              coordinate
+  ASSERT_TYPE_COMPONENT_UNKNOWN,     Query.wrong(path:)
+  ASSERT_TYPE_ELEMENT_NOT_GENERATED, Query.plain(path:)
+  ASSERT_TYPE_IMPLEMENTS_UNKNOWN,    Query.object(path:)
+  ASSERT_TYPE_IS_UNKNOWN,            Query.inputType(path:)
+  ASSERT_TYPE_IS_UNKNOWN,            Query.misspelt(path:)
+  ASSERT_TYPE_IS_UNKNOWN,            Query.nothing(path:)
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('ASSERT_TYPE_COMPONENT_UNKNOWN', 'ASSERT_TYPE_ELEMENT_NOT_GENERATED', 'ASSERT_TYPE_IMPLEMENTS_UNKNOWN', 'ASSERT_TYPE_IS_UNKNOWN')",
+    rows: """
+  code,                              detail
+  ASSERT_TYPE_COMPONENT_UNKNOWN,     end
+  ASSERT_TYPE_ELEMENT_NOT_GENERATED, String
+  ASSERT_TYPE_IMPLEMENTS_UNKNOWN,    Sak
+  ASSERT_TYPE_IS_UNKNOWN,            SokerFilter
+  ASSERT_TYPE_IS_UNKNOWN,            Sokr
   """)
 
 extend schema @assertEmpty(relation: "graphql_schema_problem")

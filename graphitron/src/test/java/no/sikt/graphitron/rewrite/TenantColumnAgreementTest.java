@@ -56,6 +56,6 @@ class TenantColumnAgreementTest {
         var classified = classified("code");
         assertThat(classified).contains("nodeidfixture.case_twins");
         classified.remove("nodeidfixture.case_twins");
-        assertThat(stored("scenarios/tenant-column-case-twins")).isEqualTo(classified);
+        assertThat(stored("defects/tenant-column-case-twins")).isEqualTo(classified);
     }
 }

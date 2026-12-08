@@ -43,7 +43,9 @@ extend schema @expectEquals(relation: "graphitron_argmapping_landing", rows: """
   Shelf.titles,            service,        service,   p,              Query.shelfB.titles,     Query.shelfB.titles(ids.ids:),    ,              FALSE
   """)
 
-extend schema @expectEquals(relation: "graphitron_argmapping_pair_defect", rows: """
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
+  code IN ('ARGMAPPING_PATH_PAST_CYCLE', 'ARGMAPPING_PATH_UNRESOLVED')
+  """, rows: """
   code,                       detail
   ARGMAPPING_PATH_UNRESOLVED, input.nope.deeper
   ARGMAPPING_PATH_UNRESOLVED, input.ref.actor_id

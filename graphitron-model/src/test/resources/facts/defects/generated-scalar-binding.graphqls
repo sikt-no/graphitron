@@ -113,12 +113,20 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
 # The deferrals' details: the scalar a list holds, the directive a site is.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code IN ('GENERATED_SCALAR_LIST_UNSUPPORTED', 'GENERATED_SCALAR_SITE_UNSUPPORTED')", rows: """
-  code,                              coordinate,                   detail
-  GENERATED_SCALAR_LIST_UNSUPPORTED, Query.many(paths:),           Path
-  GENERATED_SCALAR_LIST_UNSUPPORTED, PathElement.sti,              Path
-  GENERATED_SCALAR_SITE_UNSUPPORTED, Actor.filmsAlong,             routine
-  GENERATED_SCALAR_SITE_UNSUPPORTED, Query.filteredFilms(filter:), condition
-  GENERATED_SCALAR_SITE_UNSUPPORTED, Query.filmsByRoutine,         routine
+  code,                              coordinate
+  GENERATED_SCALAR_LIST_UNSUPPORTED, Query.many(paths:)
+  GENERATED_SCALAR_LIST_UNSUPPORTED, PathElement.sti
+  GENERATED_SCALAR_SITE_UNSUPPORTED, Actor.filmsAlong
+  GENERATED_SCALAR_SITE_UNSUPPORTED, Query.filteredFilms(filter:)
+  GENERATED_SCALAR_SITE_UNSUPPORTED, Query.filmsByRoutine
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('GENERATED_SCALAR_LIST_UNSUPPORTED', 'GENERATED_SCALAR_SITE_UNSUPPORTED')",
+    rows: """
+  code,                              detail
+  GENERATED_SCALAR_LIST_UNSUPPORTED, Path
+  GENERATED_SCALAR_SITE_UNSUPPORTED, routine
+  GENERATED_SCALAR_SITE_UNSUPPORTED, condition
   """)
 
 # The filter's COLUMN_UNRESOLVED, Query.filmsByPath's sti, read off the table its name was looked

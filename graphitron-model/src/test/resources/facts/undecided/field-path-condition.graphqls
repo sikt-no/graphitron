@@ -94,10 +94,17 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_method", rows: 
   """)
 
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
-  code,                           coordinate,                detail
-  CONDITION_OVERLOAD_TIE,         Customer.addressAmbiguous, "customer to address: ambiguousPair(Customer, Table<?>), ambiguousPair(Table<?>, Address)"
-  CONDITION_NO_OVERLOAD_FOR_PAIR, Staff.addressByPair,       staff to address
-  CONDITION_NO_OVERLOAD_FOR_PAIR, Customer.addressByObject,  customer to address
+  code,                           coordinate
+  CONDITION_OVERLOAD_TIE,         Customer.addressAmbiguous
+  CONDITION_NO_OVERLOAD_FOR_PAIR, Staff.addressByPair
+  CONDITION_NO_OVERLOAD_FOR_PAIR, Customer.addressByObject
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,                           detail
+  CONDITION_OVERLOAD_TIE,         "customer to address: ambiguousPair(Customer, Table<?>), ambiguousPair(Table<?>, Address)"
+  CONDITION_NO_OVERLOAD_FOR_PAIR, staff to address
+  CONDITION_NO_OVERLOAD_FOR_PAIR, customer to address
   """)
 
 # Each step javac resolves to one declaration draws neither, the exact declaration beside a wildcard

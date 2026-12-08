@@ -201,7 +201,8 @@ class FactExpectationTest {
      * A scenario has no defect and a defect document has one, counted from what the store
      * records for the graph rather than from what the document states, so a document cannot pass
      * by forgetting to state what it holds. A scenario holding some names each one, so the report
-     * says what to fix rather than how many things there are to find.
+     * says what to fix rather than how many things there are to find. A defect in the configuration
+     * counts as one at a written position does.
      */
     private static List<String> misplaced(DSLContext dsl, String graph, FactDocuments.Claim claim) {
         if (claim != FactDocuments.Claim.SCENARIO && claim != FactDocuments.Claim.DEFECT) {
@@ -213,9 +214,12 @@ class FactExpectationTest {
         var problem = no.sikt.graphitron.model.Tables.GRAPHQL_SCHEMA_PROBLEM;
         var stored = new ArrayList<String>();
         // One finding per position and code, however many stages raised it.
+        var supertype = no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_DETAIL;
         dsl.selectDistinct(defect.CODE, site.COORDINATE, defect.SOURCE_LINE, defect.SOURCE_COLUMN,
-                defect.DETAIL)
+                supertype.DETAIL)
             .from(defect)
+            .leftJoin(supertype).on(supertype.GRAPH_NAME.eq(defect.GRAPH_NAME), supertype.PLACE.eq(defect.PLACE),
+                supertype.CODE.eq(defect.CODE), supertype.STAGE.eq(defect.STAGE))
             .leftJoin(site).on(site.GRAPH_NAME.eq(defect.GRAPH_NAME),
                 site.SOURCE_NAME.eq(defect.SOURCE_NAME), site.SOURCE_LINE.eq(defect.SOURCE_LINE),
                 site.SOURCE_COLUMN.eq(defect.SOURCE_COLUMN), site.CODE.eq(defect.CODE))
@@ -223,6 +227,17 @@ class FactExpectationTest {
             .orderBy(defect.SOURCE_LINE, defect.SOURCE_COLUMN, defect.CODE)
             .forEach(r -> stored.add(r.value1() + " at " + r.value2() + " (" + r.value3() + ":"
                 + r.value4() + ")" + (r.value5() == null ? "" : ": " + r.value5())));
+        var configuration = no.sikt.graphitron.model.Tables.GRAPHITRON_CONFIGURATION_DEFECT;
+        var type = no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_TYPE;
+        dsl.select(configuration.CODE, configuration.PLACE, supertype.DETAIL)
+            .from(configuration)
+            .leftJoin(supertype).on(supertype.GRAPH_NAME.eq(configuration.GRAPH_NAME),
+                supertype.PLACE.eq(configuration.PLACE), supertype.CODE.eq(configuration.CODE),
+                supertype.STAGE.eq(configuration.STAGE))
+            .join(type).on(type.CODE.eq(configuration.CODE))
+            .where(configuration.GRAPH_NAME.eq(graph), type.SEVERITY.eq("error"))
+            .orderBy(configuration.PLACE, configuration.CODE)
+            .forEach(r -> stored.add(r.value1() + " at " + r.value2() + ": " + r.value3()));
         dsl.select(problem.STAGE, problem.ERROR_CLASS, problem.MESSAGE, problem.SOURCE_LINE)
             .from(problem)
             .where(problem.GRAPH_NAME.eq(graph))
@@ -277,11 +292,14 @@ class FactExpectationTest {
      */
     private static List<String> wordedApart(DSLContext dsl, String graph) {
         var d = no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT;
-        var detail = DSL.coalesce(d.DETAIL, DSL.inline(""));
+        var g = no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_DETAIL;
+        var detail = DSL.coalesce(g.DETAIL, DSL.inline(""));
         return dsl.select(d.CODE, d.SOURCE_NAME, d.SOURCE_LINE, d.SOURCE_COLUMN)
             .from(d)
+            .leftJoin(g).on(g.GRAPH_NAME.eq(d.GRAPH_NAME), g.PLACE.eq(d.PLACE), g.CODE.eq(d.CODE),
+                g.STAGE.eq(d.STAGE))
             .where(d.GRAPH_NAME.eq(graph))
-            .groupBy(d.CODE, d.SOURCE_NAME, d.SOURCE_LINE, d.SOURCE_COLUMN)
+            .groupBy(d.CODE, d.SOURCE_NAME, d.SOURCE_LINE, d.SOURCE_COLUMN, g.PART)
             .having(DSL.countDistinct(detail).gt(1))
             .fetch(r -> r.value1() + " at " + r.value2() + ":" + r.value3() + ":" + r.value4());
     }

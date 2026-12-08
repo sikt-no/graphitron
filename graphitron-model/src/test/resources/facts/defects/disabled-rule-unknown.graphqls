@@ -1,0 +1,29 @@
+# A disabled id naming neither a lint rule nor a defect code silences nothing, so it is a defect at
+# the <lint><disabledRules> parameter, its detail naming the id. A message about it lists the ids
+# that may be disabled, read when it is rendered, so a misspelt or retired id meets its successor
+# there. field-names-camel-case beside it is a lint rule's id and draws nothing;
+# disabled-rule-names-error pins an error's code.
+
+extend schema @withConfiguration(lintDisabledRules: ["no-such-rule", "field-names-camel-case"])
+
+type Query { languages: [Language!]! }
+type Language @table(name: "language") { name: String! }
+
+extend schema @expectEquals(relation: "graphitron_configuration_defect", where: "parameter = 'disabledRules'",
+    rows: """
+  place,                  code,                  stage
+  <lint><disabledRules>,  DISABLED_RULE_UNKNOWN, configuration
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'DISABLED_RULE_UNKNOWN'",
+    rows: """
+  place,                  detail
+  <lint><disabledRules>,  no-such-rule
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_suppressed_defect_code")
+
+extend schema @assertContains(relation: "diagnostic", rows: """
+  source,        severity, defect_code
+  configuration, error,    DISABLED_RULE_UNKNOWN
+  """)

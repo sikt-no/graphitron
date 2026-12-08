@@ -2,11 +2,12 @@
 # Java regular expression, case-insensitive, against the whole of a column's name, its table-qualified
 # name or its schema-qualified name. film\.film_id names film's column by table and not film_actor's,
 # public\.inventory\.film_id names inventory's by schema and table, and language_i is a near miss that
-# names no column, language_id being more than it. On film_actor the last alternative names both
-# actor_id and film_id, so that table resolves neither rather than picking one.
+# names no column, language_id being more than it. The pattern matches something, one column on each
+# table it matches at all, and the two are integers alike, so the configuration has no defect; the
+# tenant-column defects are this document misconfigured.
 
 extend schema @withConfiguration(
-  tenantColumn: "film\\.film_id|public\\.inventory\\.film_id|language_i|public\\.film_actor\\.(actor|film)_id")
+  tenantColumn: "film\\.film_id|public\\.inventory\\.film_id|language_i")
 
 type Query { languages: [Language!]! }
 type Language @table(name: "language") { name: String! }
@@ -17,3 +18,5 @@ extend schema @expectEquals(relation: "graphitron_tenant_column",
   public,       film,       film_id
   public,       inventory,  film_id
   """)
+
+extend schema @assertEmpty(relation: "graphitron_configuration_defect", where: "parameter = 'tenantColumn'")

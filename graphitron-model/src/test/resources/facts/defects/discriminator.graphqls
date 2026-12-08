@@ -64,15 +64,23 @@ type Query {
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code LIKE 'DISCRIMINAT%' OR code = 'TABLE_INTERFACE_PARTICIPANT_UNBOUND'
   """, rows: """
-  coordinate, detail,       code
-  BadColumn,  NOPE,         DISCRIMINATE_UNKNOWN_COLUMN
-  DupA,       Kinds,        DISCRIMINATOR_DUPLICATE
-  DupB,       Kinds,        DISCRIMINATOR_DUPLICATE
-  Kinds,      ,             DISCRIMINATOR_MISSING
-  Kinds,      ,             TABLE_INTERFACE_PARTICIPANT_UNBOUND
-  Loose,      ,             DISCRIMINATOR_WITHOUT_DISCRIMINATE
-  NoTable,    ,             DISCRIMINATE_WITHOUT_TABLE
-  Outside,    content_kind, DISCRIMINATOR_NOT_IN_DOMAIN
+  coordinate, code
+  BadColumn,  DISCRIMINATE_UNKNOWN_COLUMN
+  DupA,       DISCRIMINATOR_DUPLICATE
+  DupB,       DISCRIMINATOR_DUPLICATE
+  Kinds,      DISCRIMINATOR_MISSING
+  Kinds,      TABLE_INTERFACE_PARTICIPANT_UNBOUND
+  Loose,      DISCRIMINATOR_WITHOUT_DISCRIMINATE
+  NoTable,    DISCRIMINATE_WITHOUT_TABLE
+  Outside,    DISCRIMINATOR_NOT_IN_DOMAIN
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('DISCRIMINATE_UNKNOWN_COLUMN', 'DISCRIMINATOR_DUPLICATE', 'DISCRIMINATOR_NOT_IN_DOMAIN')",
+    rows: """
+  code,                        detail
+  DISCRIMINATE_UNKNOWN_COLUMN, NOPE
+  DISCRIMINATOR_DUPLICATE,     Kinds
+  DISCRIMINATOR_NOT_IN_DOMAIN, content_kind
   """)
 
 # The members a defect at Kinds' @discriminate names.

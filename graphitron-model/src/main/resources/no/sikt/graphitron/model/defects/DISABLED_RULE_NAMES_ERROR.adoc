@@ -1,0 +1,5 @@
+Reported at the `<lint><disabledRules>` parameter, not at a place in the schema, the detail naming each error's code the block names. An error: the build stops.
+
+An error is a schema or a configuration graphitron cannot generate correctly from, so it stops the build whatever the configuration says. `<disabledRules>` silences warnings only, and an error's code there would read as though the error were silenced when it is not.
+
+*Next step.* Remove the code from `<disabledRules>` and fix what the error reports; its own entry in this reference says how. xref:mojo-configuration.adoc#silencing-lint-warnings[Silencing lint warnings] describes the block.

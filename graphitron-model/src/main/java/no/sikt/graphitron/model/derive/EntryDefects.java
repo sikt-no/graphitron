@@ -1,8 +1,10 @@
 package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.rules.RuleText;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
+import org.jooq.impl.DSL;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -64,25 +66,59 @@ public final class EntryDefects {
         }
     }
 
+    /**
+     * One stage's parts rule: a file in {@code gatherer}'s folder for {@code stage}, {@code rule},
+     * naming the entries of argMapping strings the stage refuses, one row per entry and code, its
+     * columns the string's position, the entry's, the code, the stage and why the entry is refused.
+     * The stage raises the string's defect once per code from these rows, and each row's detail is a
+     * part of that defect's, at the entry's position.
+     */
+    public record Parts(String stage, String gatherer, String rule) {}
+
+    /** argmapping-pairs' parts: the session, context and scope sigils. */
+    public static final Parts ARGMAPPING_PAIR_PARTS =
+        new Parts("argmapping-pairs", "graphitron", "graphitron_argmapping_pair_entry_defect_pair_rule");
+
+    /** call-context-keys' parts: a {@code $context} pair writing a key written elsewhere too. */
+    public static final Parts CALL_CONTEXT_KEY_PARTS =
+        new Parts("call-context-keys", "graphitron", "graphitron_call_context_key_entry_defect_pair_rule");
+
+    /** argmapping-landings' parts: a path that lands nowhere. */
+    public static final Parts ARGMAPPING_LANDING_PARTS =
+        new Parts("argmapping-landings", "graphitron", "graphitron_argmapping_landing_entry_defect_pair_rule");
+
+    /** occurrence-bindings' parts: a {@code $parentKeys} pair no batch fills, or fills in no key shape. */
+    public static final Parts CONDITION_PARENT_KEY_PARTS = new Parts("occurrence-bindings", "graphitron",
+        "graphitron_occurrence_condition_parent_keys_entry_defect_pair_rule");
+
+    /** The outbox stage's parts: a source found that cannot fill a payload key. */
+    public static final Parts OUTBOX_PARTS =
+        new Parts("outbox", "graphitron", "graphitron_outbox_entry_defect_pair_rule");
+
     /** The relation's key: the position, the code and the stage raising it. */
     static final List<Field<?>> KEY = List.of(GRAPHITRON_ENTRY_DEFECT.GRAPH_NAME,
         GRAPHITRON_ENTRY_DEFECT.SOURCE_NAME, GRAPHITRON_ENTRY_DEFECT.SOURCE_LINE,
         GRAPHITRON_ENTRY_DEFECT.SOURCE_COLUMN, GRAPHITRON_ENTRY_DEFECT.CODE, GRAPHITRON_ENTRY_DEFECT.STAGE);
 
     /**
-     * The stage table's key: the relation's, and the place it generates, so the staged rows carry the
+     * The stage table's key: the relation's, and the place and kind it generates, so the staged rows carry the
      * place the supertype's rows are derived from, spelled by the relation's own expression.
      */
     static final List<Field<?>> STAGE_KEY = List.of(GRAPHITRON_ENTRY_DEFECT.GRAPH_NAME,
         GRAPHITRON_ENTRY_DEFECT.SOURCE_NAME, GRAPHITRON_ENTRY_DEFECT.SOURCE_LINE,
         GRAPHITRON_ENTRY_DEFECT.SOURCE_COLUMN, GRAPHITRON_ENTRY_DEFECT.CODE, GRAPHITRON_ENTRY_DEFECT.STAGE,
-        GRAPHITRON_ENTRY_DEFECT.PLACE);
+        GRAPHITRON_ENTRY_DEFECT.PLACE, GRAPHITRON_ENTRY_DEFECT.KIND);
 
-    /** The columns a rule's select list names, in order. */
+    /** The columns a rule's select list names, in order: the relation's, and the supertype's detail. */
     static final List<Field<?>> DEFECT_COLUMNS = List.of(GRAPHITRON_ENTRY_DEFECT.GRAPH_NAME,
         GRAPHITRON_ENTRY_DEFECT.SOURCE_NAME, GRAPHITRON_ENTRY_DEFECT.SOURCE_LINE,
-        GRAPHITRON_ENTRY_DEFECT.SOURCE_COLUMN, GRAPHITRON_ENTRY_DEFECT.CODE, GRAPHITRON_ENTRY_DEFECT.DETAIL,
+        GRAPHITRON_ENTRY_DEFECT.SOURCE_COLUMN, GRAPHITRON_ENTRY_DEFECT.CODE, DefectSupertype.DETAIL,
         GRAPHITRON_ENTRY_DEFECT.STAGE);
+
+    /** The relation's own columns, which the subtype is merged on and the detail is not among. */
+    static final List<Field<?>> OWN_COLUMNS = List.of(GRAPHITRON_ENTRY_DEFECT.GRAPH_NAME,
+        GRAPHITRON_ENTRY_DEFECT.SOURCE_NAME, GRAPHITRON_ENTRY_DEFECT.SOURCE_LINE,
+        GRAPHITRON_ENTRY_DEFECT.SOURCE_COLUMN, GRAPHITRON_ENTRY_DEFECT.CODE, GRAPHITRON_ENTRY_DEFECT.STAGE);
 
     /** The outbox stage's rule. */
     public static final Rule OUTBOX = Rule.file("graphitron", "outbox", "graphitron_outbox_entry_defect_rule");
@@ -122,13 +158,6 @@ public final class EntryDefects {
     /** An @externalField's or a @condition's method that its binding cannot call. */
     public static final Rule METHOD_BINDINGS =
         Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_method_binding_entry_defect_rule");
-
-    /**
-     * A {@code @condition}'s {@code $parentKeys} pair with no batch keyed on the parent's own key to
-     * fill it, or filling a parameter declared in a shape the keys cannot be handed in.
-     */
-    public static final Rule CONDITION_PARENT_KEYS = Rule.file("graphitron", "occurrence-bindings",
-        "graphitron_occurrence_condition_parent_keys_entry_defect_rule");
 
     /** What a field reads where it is bound that graphitron does not read yet. */
     public static final Rule FIELD_READS =
@@ -316,10 +345,6 @@ public final class EntryDefects {
     public static final Rule CALL_CONTEXT_KEYS =
         Rule.file("graphitron", "call-context-keys", "graphitron_call_context_key_entry_defect_rule");
 
-    /** The argmapping-landings stage's rule, {@link ArgMappingLandings}: a written path that lands nowhere. */
-    public static final Rule ARGMAPPING_LANDINGS =
-        Rule.file("graphitron", "argmapping-landings", "graphitron_argmapping_landing_entry_defect_rule");
-
     /**
      * The anchor stage's rule, {@link no.sikt.graphitron.model.capture.document.GraphitronAnchor}: what the
      * documents and the gatherers ahead of this one decide alone. The stage raises its root field and
@@ -413,8 +438,44 @@ public final class EntryDefects {
         if (rules.length == 0) {
             throw new IllegalArgumentException("a stage raising defects names its rules");
         }
-        String stage = rules[0].stage();
-        String gatherer = rules[0].gatherer();
+        fill(dsl, graphName, rules[0].stage(), rules[0].gatherer(), rules);
+        stage(dsl, graphName, rules[0].stage());
+    }
+
+    /**
+     * {@link #derive(DSLContext, String, Rule...)} for a stage that also refuses entries of argMapping
+     * strings: after its rules' defects, each string {@code parts} names is raised once per code, where
+     * no rule of the stage raised it already, and each refused entry's reason is a part of that
+     * defect's detail, at the entry's position. One finding per mistake: the string's defect is the
+     * finding, and the entries it refuses are its detail.
+     */
+    public static void derive(DSLContext dsl, String graphName, Parts parts, Rule... rules) {
+        String stage = parts.stage();
+        fill(dsl, graphName, stage, parts.gatherer(), rules);
+        var p = RuleText.table(parts.gatherer(), stage, parts.rule(), graphName).as("p");
+        var staged = RuleText.staged(GRAPHITRON_ENTRY_DEFECT);
+        var e = staged.as("e");
+        var key = List.of("GRAPH_NAME", "SOURCE_NAME", "SOURCE_LINE", "SOURCE_COLUMN", "CODE", "STAGE");
+        Condition same = DSL.and(key.stream()
+            .map(k -> DSL.field(DSL.name("e", k)).eq(DSL.field(DSL.name("p", k)))).toList());
+        dsl.insertInto(staged)
+            .columns(key.stream().map(k -> DSL.field(DSL.name(k))).toList())
+            .select(DSL.selectDistinct(key.stream().map(k -> DSL.field(DSL.name("p", k))).toList())
+                .from(p)
+                .whereNotExists(DSL.selectOne().from(e).where(same)))
+            .execute();
+        var partRows = DSL.selectDistinct(DSL.field(DSL.name("e", "GRAPH_NAME")),
+                DSL.field(DSL.name("e", "PLACE")), DSL.field(DSL.name("e", "CODE")),
+                DSL.field(DSL.name("e", "STAGE")), DSL.field(DSL.name("p", "POSITION")),
+                DSL.field(DSL.name("p", "DETAIL")))
+            .from(p)
+            .join(e).on(same)
+            .where(DSL.field(DSL.name("p", "DETAIL")).isNotNull(), DSL.field(DSL.name("e", "DETAIL")).isNull());
+        DefectSupertype.stage(dsl, graphName, stage, GRAPHITRON_ENTRY_DEFECT, KEY, OWN_COLUMNS, partRows);
+    }
+
+    /** Stages the defects {@code rules} raise, every one {@code stage}'s, emptying the stage table first. */
+    private static void fill(DSLContext dsl, String graphName, String stage, String gatherer, Rule... rules) {
         var names = new ArrayList<String>();
         var parameters = new ArrayList<Object[]>();
         for (var rule : rules) {
@@ -425,9 +486,7 @@ public final class EntryDefects {
             names.add(rule.rule());
             parameters.add(new Object[] {graphName});
         }
-        var d = GRAPHITRON_ENTRY_DEFECT;
-        RuleText.fill(dsl, d, STAGE_KEY, DEFECT_COLUMNS, gatherer, stage, names, parameters);
-        stage(dsl, graphName, stage);
+        RuleText.fill(dsl, GRAPHITRON_ENTRY_DEFECT, STAGE_KEY, DEFECT_COLUMNS, gatherer, stage, names, parameters);
     }
 
     /**
@@ -436,6 +495,6 @@ public final class EntryDefects {
      * states: the tail of {@link #derive}, for a writer that fills the stage table itself.
      */
     static void stage(DSLContext dsl, String graphName, String stage) {
-        DefectSupertype.stage(dsl, graphName, stage, GRAPHITRON_ENTRY_DEFECT, KEY, DEFECT_COLUMNS);
+        DefectSupertype.stage(dsl, graphName, stage, GRAPHITRON_ENTRY_DEFECT, KEY, OWN_COLUMNS);
     }
 }

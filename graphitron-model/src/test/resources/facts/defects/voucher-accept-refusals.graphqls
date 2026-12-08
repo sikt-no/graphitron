@@ -39,13 +39,22 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code IN ('VOUCHER_MARKERS_BOTH', 'VOUCHER_FIELD_NAME_TAKEN', 'VOUCHER_VOUCHES_FOR_EMPTY',
            'VOUCHER_VOUCHED_FOR_REPEATED', 'VOUCHER_VOUCHED_FOR_NOT_A_FIELD')
   """, rows: """
-  code,                            type_name, detail
-  VOUCHER_VOUCHES_FOR_EMPTY,       NoClaims,  NoClaims
-  VOUCHER_VOUCHED_FOR_NOT_A_FIELD, NotAField, city
-  VOUCHER_VOUCHED_FOR_REPEATED,    Repeated,  name
-  VOUCHER_MARKERS_BOTH,            Both,      Both
-  VOUCHER_MARKERS_BOTH,            Both,      Both
-  VOUCHER_FIELD_NAME_TAKEN,        Taken,     Taken.internalGraphitronVoucher
+  code,                            type_name
+  VOUCHER_VOUCHES_FOR_EMPTY,       NoClaims
+  VOUCHER_VOUCHED_FOR_NOT_A_FIELD, NotAField
+  VOUCHER_VOUCHED_FOR_REPEATED,    Repeated
+  VOUCHER_MARKERS_BOTH,            Both
+  VOUCHER_FIELD_NAME_TAKEN,        Taken
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('VOUCHER_FIELD_NAME_TAKEN', 'VOUCHER_MARKERS_BOTH', 'VOUCHER_VOUCHED_FOR_NOT_A_FIELD', 'VOUCHER_VOUCHED_FOR_REPEATED', 'VOUCHER_VOUCHES_FOR_EMPTY')",
+    rows: """
+  code,                            detail
+  VOUCHER_VOUCHES_FOR_EMPTY,       NoClaims
+  VOUCHER_VOUCHED_FOR_NOT_A_FIELD, city
+  VOUCHER_VOUCHED_FOR_REPEATED,    name
+  VOUCHER_MARKERS_BOTH,            Both
+  VOUCHER_FIELD_NAME_TAKEN,        Taken.internalGraphitronVoucher
   """)
 
 # A type marked both is given the issuing voucher field; a type whose author took the name keeps the

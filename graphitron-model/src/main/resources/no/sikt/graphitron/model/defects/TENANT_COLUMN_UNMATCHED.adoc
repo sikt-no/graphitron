@@ -1,0 +1,5 @@
+Reported at the `<tenantColumn>` parameter, not at a place in the schema, the detail quoting the pattern. An error: the build stops.
+
+`<tenantColumn>` is a Java regular expression matched without regard to case against the whole of each catalog column's name, its table-qualified name and its schema-qualified name. A pattern that matches no column of the graph's catalogs scopes no table, so every table would be global and every query would run on the connection that serves global tables, tenant data included. A misspelled column, a schema or table prefix the catalog does not have, or a pattern written against another catalog than the one `<jooqPackage>` names are the usual causes.
+
+*Next step.* Correct the pattern so it names the tenant column: its plain name is enough where every tenant-scoped table calls it the same. Omit `<tenantColumn>` for a single-tenant build. xref:mojo-configuration.adoc[`<tenantColumn>`] and xref:../how-to/tenant-scoping.adoc[How-to: Tenant scoping] describe the matching.

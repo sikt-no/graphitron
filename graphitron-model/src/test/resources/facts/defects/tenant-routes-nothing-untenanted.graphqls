@@ -28,8 +28,8 @@ type Mutation {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'TENANT%'", rows: """
-  code,                  coordinate,             detail
-  TENANT_ROUTES_NOTHING, Query.filmMarked(id:),
-  TENANT_ROUTES_NOTHING, Query.filmsOnCondition,
-  TENANT_ROUTES_NOTHING, FilmIdRatingInput.filmId,
+  code,                  coordinate
+  TENANT_ROUTES_NOTHING, Query.filmMarked(id:)
+  TENANT_ROUTES_NOTHING, Query.filmsOnCondition
+  TENANT_ROUTES_NOTHING, FilmIdRatingInput.filmId
   """)

@@ -199,39 +199,68 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
            'MEMBER_FILLED_TWICE', 'MEMBER_UNFILLED', 'COLUMN_UNRESOLVED', 'COLUMN_AMBIGUOUS',
            'NODE_ID_LANDS_ON_TABLE')
   """, rows: """
-  coordinate,                          code,                       detail
-  Query.countAbstractDraft(in:),       BUILT_CLASS_UNBUILDABLE,    no.sikt.graphitron.rewrite.test.services.AbstractFilmDraft
-  Query.countPrivateDraft(in:),        BUILT_CLASS_UNBUILDABLE,    no.sikt.graphitron.rewrite.test.services.PrivateDraftService$PrivateDraft
-  Query.countPlainRecordDraft(in:),    BUILT_CLASS_UNBUILDABLE,    no.sikt.graphitron.rewrite.test.services.PlainRecordDraft
-  Query.filmsByRecord(by:),            CONDITION_PARAMETER_RECORD, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
-  FilmDraftExtraInput.subtitle,        MEMBER_UNKNOWN,             no.sikt.graphitron.rewrite.test.services.FilmDraft
-  FilmSearchMisspeltInput.Length,      MEMBER_UNKNOWN,             no.sikt.graphitron.rewrite.test.conditions.FilmSearchFilter
-  FilmSearchMisspeltInput.subtitle,    MEMBER_UNKNOWN,             no.sikt.graphitron.rewrite.test.conditions.FilmSearchFilter
-  FilmBundleExtrasInput.extras,        GROUPING_LIST,              no.sikt.graphitron.rewrite.test.services.FilmBundleDraft
-  FilmDraftTwiceInput.title,           MEMBER_FILLED_TWICE,        no.sikt.graphitron.rewrite.test.services.FilmDraft#title
-  FilmRecordExtraInput.subtitle,       COLUMN_UNRESOLVED,          subtitle
-  PeriodLeaves.starts,                 COLUMN_UNRESOLVED,          "starts, under period, named like the embeddable period of embedded_period, which an input does not bind to yet"
-  SpanLeaves.starts,                   COLUMN_UNRESOLVED,          starts
-  FilmPlainFilterInput.nope,           COLUMN_UNRESOLVED,          nope
-  FilmTitleCellInput.nope,             COLUMN_UNRESOLVED,          nope
-  FilmInnerFilterInput.nope,           COLUMN_UNRESOLVED,          nope
-  ActorFilmFilter.foo,                 COLUMN_UNRESOLVED,          foo
-  FilmBundleLimitsInput.capacity,      MEMBER_FILLED_TWICE,        no.sikt.graphitron.rewrite.test.services.FilmBundleDraft#capacity
-  FilmBundleQuotaInput.capacity,       MEMBER_FILLED_TWICE,        no.sikt.graphitron.rewrite.test.services.FilmBundleDraft#capacity
-  FilmBundleRenamedGroupInput.limits,  MEMBER_UNKNOWN,             no.sikt.graphitron.rewrite.test.services.FilmBundleDraft
-  FilmBundleLimitsStrayInput.stray,    MEMBER_UNKNOWN,             no.sikt.graphitron.rewrite.test.services.FilmBundleDraft
-  FilmRecordTwiceInput.title,          MEMBER_FILLED_TWICE,        title
-  FilmRecordNestedTwiceInput.title,    MEMBER_FILLED_TWICE,        title
-  FilmRecordAliasTwiceInput.title,     MEMBER_FILLED_TWICE,        title
-  FilmRecordDecodeTwiceInput.key,      MEMBER_FILLED_TWICE,        film_id
-  FilmRecordListGroupInput.extras,     GROUPING_LIST,              no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
-  FilmSurveyTwiceInput.tally,          MEMBER_FILLED_TWICE,        no.sikt.graphitron.rewrite.test.services.FilmSurvey#count
-  FilmDraftBlankNameInput.title,       MEMBER_UNKNOWN,             no.sikt.graphitron.rewrite.test.services.FilmDraft
-  Query.countBundleExtras(in:),        MEMBER_UNFILLED,            no.sikt.graphitron.rewrite.test.services.FilmBundleDraft#capacity
-  Query.countBundleCapacityTwice(in:), MEMBER_UNFILLED,            no.sikt.graphitron.rewrite.test.services.FilmBundleDraft#films
-  Query.countBundleTwoGroups(in:),     MEMBER_UNFILLED,            no.sikt.graphitron.rewrite.test.services.FilmBundleDraft#films
-  Query.countBundleRenamedGroup(in:),  MEMBER_UNFILLED,            no.sikt.graphitron.rewrite.test.services.FilmBundleDraft#capacity
-  Query.countBlankNameDraft(in:),      MEMBER_UNFILLED,            no.sikt.graphitron.rewrite.test.services.FilmDraft#title
-  Query.filmsByUntitledRecord(by:),    MEMBER_UNFILLED,            no.sikt.graphitron.rewrite.test.conditions.FilmTitleFilter#title
-  FilmUntitledInput.note,              MEMBER_UNKNOWN,             no.sikt.graphitron.rewrite.test.conditions.FilmTitleFilter
+  coordinate,                          code
+  Query.countAbstractDraft(in:),       BUILT_CLASS_UNBUILDABLE
+  Query.countPrivateDraft(in:),        BUILT_CLASS_UNBUILDABLE
+  Query.countPlainRecordDraft(in:),    BUILT_CLASS_UNBUILDABLE
+  Query.filmsByRecord(by:),            CONDITION_PARAMETER_RECORD
+  FilmDraftExtraInput.subtitle,        MEMBER_UNKNOWN
+  FilmSearchMisspeltInput.Length,      MEMBER_UNKNOWN
+  FilmSearchMisspeltInput.subtitle,    MEMBER_UNKNOWN
+  FilmBundleExtrasInput.extras,        GROUPING_LIST
+  FilmDraftTwiceInput.title,           MEMBER_FILLED_TWICE
+  FilmRecordExtraInput.subtitle,       COLUMN_UNRESOLVED
+  PeriodLeaves.starts,                 COLUMN_UNRESOLVED
+  SpanLeaves.starts,                   COLUMN_UNRESOLVED
+  FilmPlainFilterInput.nope,           COLUMN_UNRESOLVED
+  FilmTitleCellInput.nope,             COLUMN_UNRESOLVED
+  FilmInnerFilterInput.nope,           COLUMN_UNRESOLVED
+  ActorFilmFilter.foo,                 COLUMN_UNRESOLVED
+  FilmBundleLimitsInput.capacity,      MEMBER_FILLED_TWICE
+  FilmBundleQuotaInput.capacity,       MEMBER_FILLED_TWICE
+  FilmBundleRenamedGroupInput.limits,  MEMBER_UNKNOWN
+  FilmBundleLimitsStrayInput.stray,    MEMBER_UNKNOWN
+  FilmRecordTwiceInput.title,          MEMBER_FILLED_TWICE
+  FilmRecordNestedTwiceInput.title,    MEMBER_FILLED_TWICE
+  FilmRecordAliasTwiceInput.title,     MEMBER_FILLED_TWICE
+  FilmRecordDecodeTwiceInput.key,      MEMBER_FILLED_TWICE
+  FilmRecordListGroupInput.extras,     GROUPING_LIST
+  FilmSurveyTwiceInput.tally,          MEMBER_FILLED_TWICE
+  FilmDraftBlankNameInput.title,       MEMBER_UNKNOWN
+  Query.countBundleExtras(in:),        MEMBER_UNFILLED
+  Query.countBundleCapacityTwice(in:), MEMBER_UNFILLED
+  Query.countBundleTwoGroups(in:),     MEMBER_UNFILLED
+  Query.countBundleRenamedGroup(in:),  MEMBER_UNFILLED
+  Query.countBlankNameDraft(in:),      MEMBER_UNFILLED
+  Query.filmsByUntitledRecord(by:),    MEMBER_UNFILLED
+  FilmUntitledInput.note,              MEMBER_UNKNOWN
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('BUILT_CLASS_UNBUILDABLE', 'COLUMN_UNRESOLVED', 'CONDITION_PARAMETER_RECORD', 'GROUPING_LIST', 'MEMBER_FILLED_TWICE', 'MEMBER_UNFILLED', 'MEMBER_UNKNOWN')",
+    rows: """
+  code,                       detail
+  BUILT_CLASS_UNBUILDABLE,    no.sikt.graphitron.rewrite.test.services.AbstractFilmDraft
+  BUILT_CLASS_UNBUILDABLE,    no.sikt.graphitron.rewrite.test.services.PrivateDraftService$PrivateDraft
+  BUILT_CLASS_UNBUILDABLE,    no.sikt.graphitron.rewrite.test.services.PlainRecordDraft
+  CONDITION_PARAMETER_RECORD, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  MEMBER_UNKNOWN,             no.sikt.graphitron.rewrite.test.services.FilmDraft
+  MEMBER_UNKNOWN,             no.sikt.graphitron.rewrite.test.conditions.FilmSearchFilter
+  GROUPING_LIST,              no.sikt.graphitron.rewrite.test.services.FilmBundleDraft
+  MEMBER_FILLED_TWICE,        no.sikt.graphitron.rewrite.test.services.FilmDraft#title
+  COLUMN_UNRESOLVED,          subtitle
+  COLUMN_UNRESOLVED,          "starts, under period, named like the embeddable period of embedded_period, which an input does not bind to yet"
+  COLUMN_UNRESOLVED,          starts
+  COLUMN_UNRESOLVED,          nope
+  COLUMN_UNRESOLVED,          foo
+  MEMBER_FILLED_TWICE,        no.sikt.graphitron.rewrite.test.services.FilmBundleDraft#capacity
+  MEMBER_UNKNOWN,             no.sikt.graphitron.rewrite.test.services.FilmBundleDraft
+  MEMBER_FILLED_TWICE,        title
+  MEMBER_FILLED_TWICE,        film_id
+  GROUPING_LIST,              no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  MEMBER_FILLED_TWICE,        no.sikt.graphitron.rewrite.test.services.FilmSurvey#count
+  MEMBER_UNFILLED,            no.sikt.graphitron.rewrite.test.services.FilmBundleDraft#capacity
+  MEMBER_UNFILLED,            no.sikt.graphitron.rewrite.test.services.FilmBundleDraft#films
+  MEMBER_UNFILLED,            no.sikt.graphitron.rewrite.test.services.FilmDraft#title
+  MEMBER_UNFILLED,            no.sikt.graphitron.rewrite.test.conditions.FilmTitleFilter#title
+  MEMBER_UNKNOWN,             no.sikt.graphitron.rewrite.test.conditions.FilmTitleFilter
   """)

@@ -33,9 +33,17 @@ type Query {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "coordinate LIKE 'Query.%'", rows: """
-  code,                         coordinate,            detail
-  PARAMETER_MISMATCH,           Query.byWholeFilter,   pActorId
-  ROUTINE_BOUND_INPUT_FILTERED, Query.byRenamedActor,  pActorId
-  ROUTINE_BOUND_INPUT_FILTERED, Query.byRenamedLength, pMinLength
-  ROUTINE_SOURCE_AT_ROOT,       Query.byOwnActor,      pActorId
+  code,                         coordinate
+  PARAMETER_MISMATCH,           Query.byWholeFilter
+  ROUTINE_BOUND_INPUT_FILTERED, Query.byRenamedActor
+  ROUTINE_BOUND_INPUT_FILTERED, Query.byRenamedLength
+  ROUTINE_SOURCE_AT_ROOT,       Query.byOwnActor
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,                         detail
+  PARAMETER_MISMATCH,           pActorId
+  ROUTINE_BOUND_INPUT_FILTERED, pActorId
+  ROUTINE_BOUND_INPUT_FILTERED, pMinLength
+  ROUTINE_SOURCE_AT_ROOT,       pActorId
   """)

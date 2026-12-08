@@ -20,7 +20,14 @@ type Holder @table(name: "store") {
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code = 'VOUCHER_WITHOUT_FEDERATION_LINK'
   """, rows: """
-  code,                            type_name, detail
-  VOUCHER_WITHOUT_FEDERATION_LINK, Accepting, Accepting
-  VOUCHER_WITHOUT_FEDERATION_LINK, Person,    Person
+  code,                            type_name
+  VOUCHER_WITHOUT_FEDERATION_LINK, Accepting
+  VOUCHER_WITHOUT_FEDERATION_LINK, Person
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('VOUCHER_WITHOUT_FEDERATION_LINK')",
+    rows: """
+  code,                            detail
+  VOUCHER_WITHOUT_FEDERATION_LINK, Accepting
+  VOUCHER_WITHOUT_FEDERATION_LINK, Person
   """)

@@ -35,9 +35,16 @@ type Query { film: Film store: Store }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'REFERENCE_WITHOUT_TARGET_TABLE'", rows: """
-  coordinate,    detail
-  Film.summary,  Summary
-  Store.tagged,  Tagged
+  coordinate
+  Film.summary
+  Store.tagged
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('REFERENCE_WITHOUT_TARGET_TABLE')",
+    rows: """
+  code,                           detail
+  REFERENCE_WITHOUT_TARGET_TABLE, Summary
+  REFERENCE_WITHOUT_TARGET_TABLE, Tagged
   """)
 
 # Each at the claim's own written position, the declaration, rather than at an element of its path.
@@ -46,7 +53,13 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   AND (graph_name, source_name, source_line, source_column) IN (
     SELECT graph_name, source_name, source_line, source_column FROM graphitron_join_path_claim)
   """, rows: """
-  coordinate,    detail
-  Film.summary,  Summary
-  Store.tagged,  Tagged
+  coordinate
+  Film.summary
+  Store.tagged
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,                           detail
+  REFERENCE_WITHOUT_TARGET_TABLE, Summary
+  REFERENCE_WITHOUT_TARGET_TABLE, Tagged
   """)

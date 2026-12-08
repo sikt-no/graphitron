@@ -2,7 +2,6 @@ package no.sikt.graphitron.model.capture.document;
 
 import no.sikt.graphitron.model.sink.AnchorStage;
 import no.sikt.graphitron.model.sink.Progress;
-import no.sikt.graphitron.model.derive.ArgMappingPairDefects;
 import no.sikt.graphitron.model.derive.EntryDefectMembers;
 import no.sikt.graphitron.model.derive.EntryDefects;
 import no.sikt.graphitron.model.derive.MintedKeys;
@@ -163,18 +162,14 @@ public final class GraphitronAstCapture {
         // the strings' defects raised from them.
         new AnchorStage("argmapping-pairs", GraphitronArgMappingPairs.class, (dsl, graph, readAt) -> {
             GraphitronArgMappingPairs.write(dsl, graph, readAt);
-            ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.PAIRS,
-                EntryDefects.ARGMAPPING_PAIRS.stage());
-            EntryDefects.derive(dsl, graph, EntryDefects.ARGMAPPING_PAIRS);
+            EntryDefects.derive(dsl, graph, EntryDefects.ARGMAPPING_PAIR_PARTS, EntryDefects.ARGMAPPING_PAIRS);
         }),
         // The context key filling each parameter of each call, which finds a pair's call through
         // the sites just written; then a pair giving a parameter a key twice, and the defects of a
         // parameter given one twice, a string's raised from its pairs.
         new AnchorStage("call-context-keys", GraphitronCallContextKeys.class, (dsl, graph, readAt) -> {
             GraphitronCallContextKeys.write(dsl, graph, readAt);
-            ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.CONTEXT_KEYS,
-                EntryDefects.CALL_CONTEXT_KEYS.stage());
-            EntryDefects.derive(dsl, graph, EntryDefects.CALL_CONTEXT_KEYS);
+            EntryDefects.derive(dsl, graph, EntryDefects.CALL_CONTEXT_KEY_PARTS, EntryDefects.CALL_CONTEXT_KEYS);
         }),
         // Which types are bound to a table and which of those are nodes. Both read the anchors just
         // written and corpora captured before this one, and the mint below reads the second. Each

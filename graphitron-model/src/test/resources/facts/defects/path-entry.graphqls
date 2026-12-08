@@ -77,8 +77,21 @@ extend schema @expectEquals(relation: "graphitron_join_path_claim", rows: """
 extend schema @expectEquals(relation: "graphitron_entry_defect", where: """
   code = 'REFERENCE_FOR_DUPLICATE_TYPE'
   """, rows: """
-  source_line, source_column, detail, stage
-  30,          5,             Staff,  anchor
+  source_line, source_column, stage
+  30,          5,             anchor
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  code = 'REFERENCE_FOR_DUPLICATE_TYPE'
+  """, rows: """
+  source_line, source_column
+  30,          5
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('REFERENCE_FOR_DUPLICATE_TYPE')",
+    rows: """
+  code,                         detail
+  REFERENCE_FOR_DUPLICATE_TYPE, Staff
   """)
 
 extend schema @tick(ms: 60000)

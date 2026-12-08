@@ -20,9 +20,15 @@ type Query {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'CONNECTION_FACETS_DISAGREE'", rows: """
-  code,                       coordinate,         detail
-  CONNECTION_FACETS_DISAGREE, Query.filmsFaceted, SharedFilmsConnection
-  CONNECTION_FACETS_DISAGREE, Query.filmsPlain,   SharedFilmsConnection
+  code,                       coordinate
+  CONNECTION_FACETS_DISAGREE, Query.filmsFaceted
+  CONNECTION_FACETS_DISAGREE, Query.filmsPlain
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('CONNECTION_FACETS_DISAGREE')",
+    rows: """
+  code,                       detail
+  CONNECTION_FACETS_DISAGREE, SharedFilmsConnection
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_facet", rows: """

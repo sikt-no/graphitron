@@ -78,12 +78,20 @@ type Query {
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code LIKE 'NODE_ID_%'
   """, rows: """
-  coordinate,                         code,                           detail
-  Query.divergedChildren(ofOrg:),     NODE_ID_LANDING_TYPE_DISAGREES, org_code
-  Query.holders(ofOrg:),              NODE_ID_LANDING_TYPE_DISAGREES, org_code
-  Query.labels(ofOrg:),               NODE_ID_LANDS_ON_TABLE,         public.diverged_ref_child
-  Query.sameTable(ofOrg:),            NODE_ID_LANDING_TYPE_DISAGREES, org_code
-  Query.shortOfCategory(inCategory:), NODE_ID_LANDS_ON_TABLE,         public.film_category
-  Query.termRefs(ofTerm:),            NODE_ID_LANDING_TYPE_DISAGREES, org_code
-  Query.unrouted(ofOrg:),             NODE_ID_LANDING_TYPE_DISAGREES, org_code
+  coordinate,                         code
+  Query.divergedChildren(ofOrg:),     NODE_ID_LANDING_TYPE_DISAGREES
+  Query.holders(ofOrg:),              NODE_ID_LANDING_TYPE_DISAGREES
+  Query.labels(ofOrg:),               NODE_ID_LANDS_ON_TABLE
+  Query.sameTable(ofOrg:),            NODE_ID_LANDING_TYPE_DISAGREES
+  Query.shortOfCategory(inCategory:), NODE_ID_LANDS_ON_TABLE
+  Query.termRefs(ofTerm:),            NODE_ID_LANDING_TYPE_DISAGREES
+  Query.unrouted(ofOrg:),             NODE_ID_LANDING_TYPE_DISAGREES
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_ID_LANDING_TYPE_DISAGREES', 'NODE_ID_LANDS_ON_TABLE')",
+    rows: """
+  code,                           detail
+  NODE_ID_LANDING_TYPE_DISAGREES, org_code
+  NODE_ID_LANDS_ON_TABLE,         public.diverged_ref_child
+  NODE_ID_LANDS_ON_TABLE,         public.film_category
   """)

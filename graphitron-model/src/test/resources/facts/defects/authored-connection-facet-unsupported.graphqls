@@ -23,6 +23,12 @@ type Query {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code IN ('AUTHORED_CONNECTION_FACET_UNSUPPORTED', 'FACET_SURFACED_NOWHERE')", rows: """
-  code,                                  coordinate,       detail
-  AUTHORED_CONNECTION_FACET_UNSUPPORTED, FilmFilter.title, FilmFilter
+  code,                                  coordinate
+  AUTHORED_CONNECTION_FACET_UNSUPPORTED, FilmFilter.title
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('AUTHORED_CONNECTION_FACET_UNSUPPORTED')",
+    rows: """
+  code,                                  detail
+  AUTHORED_CONNECTION_FACET_UNSUPPORTED, FilmFilter
   """)

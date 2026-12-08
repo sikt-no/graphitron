@@ -38,8 +38,10 @@ extend schema @expectEquals(relation: "graphitron_call_context_key", rows: """
   Query.listedAndPaired, userId,         userId,      CONTEXT_ARGUMENTS, 0,               FALSE
   """)
 
-extend schema @expectEquals(relation: "graphitron_argmapping_pair_defect", rows: """
-  code,                     detail,            position
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
+  code IN ('CONTEXT_KEY_DUPLICATE', 'CONTEXT_KEY_MALFORMED', 'CONTEXT_SITE_UNSUPPORTED')
+  """, rows: """
+  code,                     detail,            part
   CONTEXT_SITE_UNSUPPORTED, $context.viewerId, 0
   CONTEXT_KEY_DUPLICATE,    userId,            0
   CONTEXT_KEY_MALFORMED,    $context.,         0

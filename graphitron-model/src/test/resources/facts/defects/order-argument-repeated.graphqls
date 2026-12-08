@@ -24,7 +24,13 @@ type Query {
     filmsOnce(order: FilmOrderBy @orderBy, title: String): [Film!]!
 }
 
-extend schema @expectEquals(relation: "graphitron_entry_defect", rows: """
-  source_line, code,                    detail
-  22,          ORDER_ARGUMENT_REPEATED, Query.filmsTwice(order:)
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  source_line, code
+  22,          ORDER_ARGUMENT_REPEATED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('ORDER_ARGUMENT_REPEATED')",
+    rows: """
+  code,                    detail
+  ORDER_ARGUMENT_REPEATED, Query.filmsTwice(order:)
   """)

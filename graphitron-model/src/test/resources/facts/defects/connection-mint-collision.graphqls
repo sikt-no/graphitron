@@ -34,7 +34,13 @@ extend schema @expectEquals(relation: "graphitron_field_minted", rows: """
   """)
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'MINTED_NAME_CONTESTED'", rows: """
-  code,                  coordinate,    detail
-  MINTED_NAME_CONTESTED, Query.films,   Shared.nodes
-  MINTED_NAME_CONTESTED, Query.tongues, Shared.nodes
+  code,                  coordinate
+  MINTED_NAME_CONTESTED, Query.films
+  MINTED_NAME_CONTESTED, Query.tongues
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('MINTED_NAME_CONTESTED')",
+    rows: """
+  code,                  detail
+  MINTED_NAME_CONTESTED, Shared.nodes
   """)

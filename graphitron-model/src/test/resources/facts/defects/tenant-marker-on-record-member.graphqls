@@ -29,9 +29,15 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code LIKE 'TENANT%' OR code = 'UNROUTED_SERVICE_CALL'", rows: """
-  code,                           coordinate,          detail
-  TENANT_MARKER_ON_RECORD_MEMBER, FilmMarkedIn.filmId, film
-  TENANT_MARKER_ON_RECORD_MEMBER, Query.modifyPaired,  film
+  code,                           coordinate
+  TENANT_MARKER_ON_RECORD_MEMBER, FilmMarkedIn.filmId
+  TENANT_MARKER_ON_RECORD_MEMBER, Query.modifyPaired
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('TENANT_MARKER_ON_RECORD_MEMBER')",
+    rows: """
+  code,                           detail
+  TENANT_MARKER_ON_RECORD_MEMBER, film
   """)
 
 # Each call reads its tenant from the record's film_id field, which routes it; a marked one also from

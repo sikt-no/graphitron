@@ -63,13 +63,21 @@ type AddressRow @table(name: "address") {
         @reference(path: [{key: "address_city_id_fkey"}, {key: "city_country_id_fkey"}, {key: "city_country_id_fkey"}])
 }
 
-extend schema @expectEquals(relation: "graphitron_entry_defect", rows: """
-  source_line, code,                       detail
-  28,          LOOKUP_KEY_NOT_IDENTIFYING, public.film
-  31,          LOOKUP_KEY_ON_CONNECTION,
-  36,          LOOKUP_KEY_ON_CONNECTION,
-  38,          LOOKUP_KEY_OFF_TABLE,       public.store
-  42,          LOOKUP_KEY_UNBOUND,         public.film
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  source_line, code
+  28,          LOOKUP_KEY_NOT_IDENTIFYING
+  31,          LOOKUP_KEY_ON_CONNECTION
+  36,          LOOKUP_KEY_ON_CONNECTION
+  38,          LOOKUP_KEY_OFF_TABLE
+  42,          LOOKUP_KEY_UNBOUND
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('LOOKUP_KEY_NOT_IDENTIFYING', 'LOOKUP_KEY_OFF_TABLE', 'LOOKUP_KEY_UNBOUND')",
+    rows: """
+  code,                       detail
+  LOOKUP_KEY_NOT_IDENTIFYING, public.film
+  LOOKUP_KEY_OFF_TABLE,       public.store
+  LOOKUP_KEY_UNBOUND,         public.film
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key", rows: """

@@ -30,6 +30,7 @@ import java.util.jar.JarOutputStream;
 
 import static no.sikt.graphitron.model.Tables.DIAGNOSTIC;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_DETAIL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_MODULE_DEFECT;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -87,8 +88,11 @@ class StaleModuleTest {
                         "stale-modules"),
                     List.of("ex:installed", "MODULE_NO_OUTPUT", EARLIER.toString(), EARLIER.toString(),
                         "stale-modules"));
-            assertThat(dsl.select(m.DETAIL).from(m).where(m.GRAPH_NAME.eq(graph.name()))
-                .orderBy(m.COORDINATE).fetch(m.DETAIL))
+            var g = GRAPHITRON_DEFECT_DETAIL;
+            assertThat(dsl.select(g.DETAIL).from(m)
+                .join(g).on(g.GRAPH_NAME.eq(m.GRAPH_NAME), g.PLACE.eq(m.PLACE), g.CODE.eq(m.CODE),
+                    g.STAGE.eq(m.STAGE))
+                .where(m.GRAPH_NAME.eq(graph.name())).orderBy(m.COORDINATE).fetch(g.DETAIL))
                 .as("the module, what is old, and the command that compiles it")
                 .containsExactly(
                     "ex:edited was last compiled 2026-07-23 09:00 but its sources changed 2026-10-05 09:00;"

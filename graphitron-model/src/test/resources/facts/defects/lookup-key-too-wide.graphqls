@@ -62,6 +62,12 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'LOOKUP_KEY_TOO_WIDE_UNSUPPORTED'", rows: """
-  code,                            coordinate,       detail
-  LOOKUP_KEY_TOO_WIDE_UNSUPPORTED, Query.widesByKey, 22
+  code,                            coordinate
+  LOOKUP_KEY_TOO_WIDE_UNSUPPORTED, Query.widesByKey
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('LOOKUP_KEY_TOO_WIDE_UNSUPPORTED')",
+    rows: """
+  code,                            detail
+  LOOKUP_KEY_TOO_WIDE_UNSUPPORTED, 22
   """)

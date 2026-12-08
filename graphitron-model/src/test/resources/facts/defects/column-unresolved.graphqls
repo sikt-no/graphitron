@@ -39,10 +39,20 @@ type Query {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
-  code,                 type_name, field_name,   detail
-  COLUMN_UNRESOLVED,    EventLog,  eventCode,    code
-  COLUMN_UNRESOLVED,    Film,      languageNope, nope
-  COLUMN_UNRESOLVED,    Film,      renamed,      no_such_column
-  COLUMN_UNRESOLVED,    Film,      titel,        titel
-  COLUMN_UNRESOLVED,    Texts,     en,           en
+  code,              type_name, field_name
+  COLUMN_UNRESOLVED, EventLog,  eventCode
+  COLUMN_UNRESOLVED, Film,      languageNope
+  COLUMN_UNRESOLVED, Film,      renamed
+  COLUMN_UNRESOLVED, Film,      titel
+  COLUMN_UNRESOLVED, Texts,     en
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('COLUMN_UNRESOLVED')",
+    rows: """
+  code,              detail
+  COLUMN_UNRESOLVED, code
+  COLUMN_UNRESOLVED, nope
+  COLUMN_UNRESOLVED, no_such_column
+  COLUMN_UNRESOLVED, titel
+  COLUMN_UNRESOLVED, en
   """)

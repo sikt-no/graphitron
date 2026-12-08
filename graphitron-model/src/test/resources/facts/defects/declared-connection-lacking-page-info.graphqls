@@ -24,7 +24,14 @@ type PageInfo {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'MINTED_TYPE_DECLARED_SHORT'", rows: """
-  code,                       coordinate,           detail
-  MINTED_TYPE_DECLARED_SHORT, Query.films,          QueryFilmsConnection lacks pageInfo
-  MINTED_TYPE_DECLARED_SHORT, Query.filmsNamedFilm, Film lacks edges
+  code,                       coordinate
+  MINTED_TYPE_DECLARED_SHORT, Query.films
+  MINTED_TYPE_DECLARED_SHORT, Query.filmsNamedFilm
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('MINTED_TYPE_DECLARED_SHORT')",
+    rows: """
+  code,                       detail
+  MINTED_TYPE_DECLARED_SHORT, QueryFilmsConnection lacks pageInfo
+  MINTED_TYPE_DECLARED_SHORT, Film lacks edges
   """)
