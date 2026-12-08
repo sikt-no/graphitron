@@ -893,7 +893,19 @@ public final class FactGraphs implements AutoCloseable {
      * subject reads what it wrote through the reader a consumer holds. The reader outlives the
      * lend and is the pool's to close.
      */
-    public record LentGraph(DSLContext dsl, String graphName, Path directory, StoreReader reader) {}
+    public record LentGraph(DSLContext dsl, String graphName, Path directory, StoreReader reader) {
+
+        /**
+         * Runs {@code path}'s fact document into the lent store as a further graph, named after the
+         * lent one and {@code name}, as {@link CapturedStore#captureDocument} runs it, and returns the
+         * graph's name: for a test whose subject is several graphs in one store keeping apart.
+         */
+        public String document(String path, String name, CatalogInput fixture, List<ClasspathEntry> classpath) {
+            String graph = graphName + "." + name;
+            CapturedStore.captureDocument(dsl, directory.resolve(name), path, graph, fixture, classpath);
+            return graph;
+        }
+    }
 
     /**
      * An inline schema's graph as a read sees it: the handle scoped to the graph, valid only inside

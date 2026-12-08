@@ -1,17 +1,15 @@
 package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.config.ClasspathEntry;
-import no.sikt.graphitron.model.test.CapturedStore;
 import no.sikt.graphitron.model.test.CatalogInput;
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.test.TestRunContext;
 import org.assertj.core.groups.Tuple;
 import org.jooq.DSLContext;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
@@ -30,46 +28,49 @@ import static org.assertj.core.api.Assertions.tuple;
  */
 class NodeGraphScopeTest {
 
-    @TempDir
-    static Path tmp;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    private static CapturedStore store;
+    /** What each graph holds, read inside the one lend that captured the three. */
+    private record Answers(List<Tuple> inferredKeys, List<Tuple> pinnedKeys, List<String> inferredNodes,
+                           List<String> uncataloguedNodes, List<Tuple> uncataloguedKeys) {}
+
+    private static Answers answers;
 
     @BeforeAll
     static void threeGraphs() {
         var jooq = CatalogInput.of(TestRunContext.of());
         // No classpath: nothing these graphs ask is read off one, and the capture is cheaper without.
         var classpath = List.<ClasspathEntry>of();
-        store = CapturedStore.ownStoreOfDocument(tmp, "scenarios/node-key-published", "inferred", jooq,
-            classpath);
-        store.andDocument("scenarios/node-key-pinned", "pinned", jooq, classpath);
-        // A null fixture is a run that declared no catalog, the document naming none of its own.
-        store.andDocument("scenarios/node-key-pinned", "uncatalogued", null, classpath);
-    }
-
-    @AfterAll
-    static void close() {
-        store.close();
+        answers = FACTS.lend(jooq, classpath, lent -> {
+            String inferred = lent.document("scenarios/node-key-published", "inferred", jooq, classpath);
+            String pinned = lent.document("scenarios/node-key-pinned", "pinned", jooq, classpath);
+            // A null fixture is a run that declared no catalog, the document naming none of its own.
+            String uncatalogued = lent.document("scenarios/node-key-pinned", "uncatalogued", null, classpath);
+            var dsl = lent.dsl();
+            return new Answers(keys(dsl, inferred), keys(dsl, pinned), nodes(dsl, inferred),
+                nodes(dsl, uncatalogued), keys(dsl, uncatalogued));
+        });
     }
 
     @Test
     void aSiblingGraphsPinnedListDoesNotAnswerHere() {
-        assertThat(keys(store.dsl(), "inferred"))
+        assertThat(answers.inferredKeys())
             .as("this graph keeps its own tier rather than borrowing the sibling's pinned list")
             .contains(tuple("code", "JOOQ_METADATA"))
             .allSatisfy(key -> assertThat(key.toList().get(1)).isEqualTo("JOOQ_METADATA"));
-        assertThat(keys(store.dsl(), "pinned"))
+        assertThat(answers.pinnedKeys())
             .contains(tuple("code", "SDL_PINNED"))
             .allSatisfy(key -> assertThat(key.toList().get(1)).isEqualTo("SDL_PINNED"));
     }
 
     @Test
     void aTableInACatalogThisGraphDidNotReadMakesNoNode() {
-        assertThat(nodes(store.dsl(), "inferred")).contains("Keyed");
-        assertThat(nodes(store.dsl(), "uncatalogued"))
+        assertThat(answers.inferredNodes()).contains("Keyed");
+        assertThat(answers.uncataloguedNodes())
             .as("the store holds the table, for the other graphs; this one never read it")
             .isEmpty();
-        assertThat(keys(store.dsl(), "uncatalogued")).isEmpty();
+        assertThat(answers.uncataloguedKeys()).isEmpty();
     }
 
     private static List<String> nodes(DSLContext dsl, String graph) {

@@ -1,16 +1,14 @@
 package no.sikt.graphitron.model.intent;
 
 import no.sikt.graphitron.model.config.ClasspathEntry;
-import no.sikt.graphitron.model.test.CapturedStore;
 import no.sikt.graphitron.model.test.CatalogInput;
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.test.TestRunContext;
 import org.jooq.DSLContext;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION;
@@ -27,38 +25,42 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class FieldGraphScopeTest {
 
-    @TempDir
-    static Path tmp;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    private static CapturedStore store;
+    /** What each graph holds, read inside the one lend that captured the three. */
+    private record Answers(List<String> languageTables, List<String> actorTables,
+                           List<String> languageConnections, List<String> actorConnections,
+                           List<String> otherConnections) {}
+
+    private static Answers answers;
 
     @BeforeAll
     static void threeGraphs() {
         var jooq = CatalogInput.of(TestRunContext.of());
         // No classpath: nothing these graphs ask is read off one, and the capture is cheaper without.
         var classpath = List.<ClasspathEntry>of();
-        store = CapturedStore.ownStoreOfDocument(tmp, "scenarios/field-scope-binding-language", "language",
-            jooq, classpath);
-        store.andDocument("scenarios/field-scope-binding-actor", "actor", jooq, classpath);
-        store.andDocument("layouts/anchor", "other", jooq, classpath);
-    }
-
-    @AfterAll
-    static void close() {
-        store.close();
+        answers = FACTS.lend(jooq, classpath, lent -> {
+            String language = lent.document("scenarios/field-scope-binding-language", "language", jooq, classpath);
+            String actor = lent.document("scenarios/field-scope-binding-actor", "actor", jooq, classpath);
+            String other = lent.document("layouts/anchor", "other", jooq, classpath);
+            var dsl = lent.dsl();
+            return new Answers(columnTables(dsl, language), columnTables(dsl, actor),
+                connections(dsl, language), connections(dsl, actor), connections(dsl, other));
+        });
     }
 
     @Test
     void eachGraphResolvesItsOwnBinding() {
-        assertThat(columnTables(store.dsl(), "language")).containsExactly("language");
-        assertThat(columnTables(store.dsl(), "actor")).containsExactly("actor");
+        assertThat(answers.languageTables()).containsExactly("language");
+        assertThat(answers.actorTables()).containsExactly("actor");
     }
 
     @Test
     void aConnectionShapeIsReadInTheGraphThatDeclaresIt() {
-        assertThat(connections(store.dsl(), "language")).contains("LanguageConnection");
-        assertThat(connections(store.dsl(), "actor")).contains("LanguageConnection");
-        assertThat(connections(store.dsl(), "other")).isEmpty();
+        assertThat(answers.languageConnections()).contains("LanguageConnection");
+        assertThat(answers.actorConnections()).contains("LanguageConnection");
+        assertThat(answers.otherConnections()).isEmpty();
     }
 
     private static List<String> columnTables(DSLContext dsl, String graph) {
