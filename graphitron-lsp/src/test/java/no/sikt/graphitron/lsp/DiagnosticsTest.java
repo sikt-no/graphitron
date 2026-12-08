@@ -710,6 +710,20 @@ class DiagnosticsTest {
     }
 
     @Test
+    void unknownMethodOnKnownConditionClassProducesError() {
+        var file = file("""
+            type Query {
+                x: Int @condition(condition: {className: "%s", method: "missing"})
+            }
+            """.formatted(CARRIERS));
+
+        var diags = compute(file, withClasses);
+
+        assertThat(diags).hasSize(1);
+        assertThat(diags.get(0).getMessage()).contains("missing").contains("FilmCarrierService");
+    }
+
+    @Test
     void knownMethodOnKnownClassProducesNoError() {
         var file = file("""
             type Query {

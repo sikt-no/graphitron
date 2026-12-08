@@ -96,6 +96,16 @@ class MethodCompletionsTest {
         assertThat(items).isEmpty();
     }
 
+    @Test
+    void cursorInArgMappingReturnsEmpty() {
+        String source = "type Query { x: Int @service(service: {className: \"" + SERVICE + "\", method: \"foo\", argMapping: \"\"}) }\n";
+        Point cursor = new Point(0, source.lastIndexOf('"'));
+
+        var items = run(source, cursor, "service");
+
+        assertThat(items).isEmpty();
+    }
+
     /** A corpus service whose methods take parameters. */
     private static final String SERVICE = "no.sikt.graphitron.rewrite.test.services.FilmCarrierService";
 
