@@ -150,29 +150,37 @@ class BindingReferencesTest {
         var doc = RenderedDocument.of(FACTS, KEY_ROW);
         int actor = doc.lineOf("type Actor @table");
         int actors = doc.lineOf("actors: [Actor!]! @splitQuery");
-        int conditioned = doc.lineOf("method: \"filmToFilmActor\"}}, {table: \"actor\"}");
+        String conditionedStep = "method: \"filmToFilmActor\"}}, {table: \"actor\"}";
+        int conditioned = doc.lineAfter("type Film @table", conditionedStep);
+        int handedConditioned = doc.lineAfter("type FilmDetailsCarrier", conditionedStep);
 
         var uses = referencesTo(doc, doc.text(), actor, "\"actor\"");
 
         assertThat(uses).extracting(BindingReferencesTest::line)
-            .as("Film.actors' step, Film.conditionedActors' step on its path's third line, and the"
-                + " @table, never the @reference on " + doc.lineOf("conditionedActors: [Actor!]!"))
-            .containsExactly(actors, conditioned, actor);
+            .as("Film.actors' step, Film.conditionedActors' step on its path's third line, the @table,"
+                + " and the handed twin FilmDetailsCarrier.conditionedActors' step, never the @reference on "
+                + doc.lineAfter("type Film @table", "conditionedActors: [Actor!]!"))
+            .containsExactly(actors, conditioned, actor, handedConditioned);
         assertThat(uses).filteredOn(use -> line(use) != actor)
             .extracting(BindingReferencesTest::character)
             .as("each step at its own string")
-            .containsExactly(doc.column(actors, "\"actor\""), doc.column(conditioned, "\"actor\""));
+            .containsExactly(doc.column(actors, "\"actor\""), doc.column(conditioned, "\"actor\""),
+                doc.column(handedConditioned, "\"actor\""));
 
         int parent = doc.lineOf(" parent: Category @splitQuery");
         int grandparent = doc.lineOf("grandparent: Category @splitQuery");
+        int handedParent = doc.lineAfter("type CategoryCarrier", " parent: Category");
+        int handedChildren = doc.lineAfter("type CategoryCarrier", " children: [Category!]!");
         var keyed = referencesTo(doc, doc.text(), parent, CATEGORY_KEY);
 
         assertThat(keyed).extracting(BindingReferencesTest::line)
-            .as("parent, children, and both steps of grandparent")
+            .as("parent, children, both steps of grandparent, and the handed CategoryCarrier's parent"
+                + " and children")
             .containsExactly(parent, doc.lineOf("children: [Category!]! @splitQuery"), grandparent,
-                grandparent + 1);
-        assertThat(keyed).extracting(BindingReferencesTest::character).last()
-            .isEqualTo(doc.column(grandparent + 1, "\"" + CATEGORY_KEY + "\""));
+                grandparent + 1, handedParent, handedChildren);
+        assertThat(keyed).filteredOn(use -> line(use) == grandparent + 1)
+            .extracting(BindingReferencesTest::character)
+            .containsExactly(doc.column(grandparent + 1, "\"" + CATEGORY_KEY + "\""));
     }
 
     /**
