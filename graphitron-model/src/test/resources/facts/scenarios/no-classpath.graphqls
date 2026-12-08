@@ -1,0 +1,10 @@
+# A graph that read no classpath at all. Its census holds no class, so a class name written in it
+# resolves to nothing, and a reader asked whether such a name is known has nothing to say either way:
+# an editor checking a class name against this graph's census stays silent rather than call it unknown.
+
+extend schema @withConfiguration(classpath: "none")
+
+type Query { films: [Film] }
+type Film @table(name: "film") { title: String }
+
+extend schema @assertEmpty(relation: "code_classpath_class")

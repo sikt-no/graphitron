@@ -1,0 +1,22 @@
+# An extension written above the base declaration it extends, in one file. Merge order puts the base
+# first whatever the document order, so the base holds merge ordinal 0 on the later line and the
+# extension 1 on the earlier one: a reader picking a type's declaration by merge order lands on the
+# base, never on the extension written above it.
+
+type Query {
+  films: [Film!]!
+}
+
+extend type Film {
+  length: Int
+}
+
+type Film @table(name: "film") {
+  title: String
+}
+
+extend schema @expectEquals(relation: "graphql_type_declaration", where: "type_name = 'Film'", rows: """
+  is_extension, merge_ordinal, source_line
+  FALSE,        0,             14
+  TRUE,         1,             10
+  """)

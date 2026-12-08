@@ -965,11 +965,34 @@ public final class FactGraphs implements AutoCloseable {
             if (existing != null) {
                 return existing;
             }
-            population().ensure(path);
-            var shard = population.shardOf(path, population.documents.get(path));
-            var view = new DocumentView(path, shard.reader(), shard.reader());
+            var view = new DocumentView(path, storeReader(path), storeReader(path));
             views.put(path, view);
             return view;
+        }
+
+        /**
+         * A select-only reader of the store {@code path}'s graph is in, capturing the graph first if
+         * no class has yet; the graph's name in it is {@code path}. For a test whose subject is a
+         * consumer that takes readers rather than one read, a session holding its own; the caller
+         * closes it.
+         */
+        public StoreReader storeReader(String path) {
+            population().ensure(path);
+            return population.shardOf(path, population.documents.get(path)).reader();
+        }
+
+        /** What capturing {@code path}'s graph built, capturing it first if no class has yet. */
+        public CapturedSchema schema(String path) {
+            return population().ensure(path);
+        }
+
+        /**
+         * The folder {@code path}'s scenario was rendered into and its graph captured from, capturing
+         * it first if no class has yet: where the files whose names the graph's rows carry are.
+         */
+        public Path folder(String path) {
+            population().ensure(path);
+            return population.directory.resolve(path);
         }
 
         /**

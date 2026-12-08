@@ -1,0 +1,20 @@
+# A directive the document declares itself, with an argument typed by an input object the document
+# also declares, applied validly on a field. Its formal arguments are rows like graphitron's own: one
+# per argument, the input-typed one naming its input type, so a literal written for it is checked
+# against that type's fields exactly as a nested literal under a bundled directive is.
+
+input Policy { scope: String }
+
+directive @auth(role: String!, policy: Policy) on FIELD_DEFINITION
+
+type Query {
+  films: [Film!]! @auth(role: "admin", policy: {scope: "all"})
+}
+
+type Film @table(name: "film") { title: String }
+
+extend schema @expectEquals(relation: "graphql_directive_argument", where: "directive_name = 'auth'", rows: """
+  argument_name, type_sdl, named_type, non_null
+  role,          String!,  String,     TRUE
+  policy,        Policy,   Policy,     FALSE
+  """)

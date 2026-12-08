@@ -1,5 +1,7 @@
 package no.sikt.graphitron.rewrite.test.backing;
 
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord;
+
 import java.util.List;
 
 /** The producers the graph is grounded from, one per shape a returned class can take. */
@@ -36,6 +38,23 @@ public final class FilmService {
     }
 
     public static GroundedDto grounded() {
+        return null;
+    }
+
+    public static TitleRecord titleRecord() {
+        return null;
+    }
+
+    public static TitleBean titleBean() {
+        return null;
+    }
+
+    public static TitleCard titleCard() {
+        return null;
+    }
+
+    /** Grounds a type on the row class jOOQ generated for {@code film}, which resolves against the table's columns. */
+    public static FilmRecord filmRow() {
         return null;
     }
 }

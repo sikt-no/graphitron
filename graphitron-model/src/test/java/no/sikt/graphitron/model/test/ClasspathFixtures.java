@@ -53,6 +53,9 @@ public final class ClasspathFixtures {
         fixtures.put("service-copy", () -> List.of(new ClasspathEntry(
             copyOf("service-copy", "no.sikt.graphitron.rewrite.test.services.FilmService"),
             ClasspathEntry.Origin.REACTOR, "no.sikt:graphitron-sakila-service-copy", null)));
+        // No entry at all: a graph that read no classpath, so no class is in its census and a class
+        // name written in it can be judged neither known nor unknown.
+        fixtures.put("none", List::of);
         // The library compiled with -parameters, as the consumer's own code: a FilmBlurbHolder under
         // the corpus's name holding a lib.Blurb, and lib.HolderService producing it and taking a
         // lib.Assignment by its parameter's name.

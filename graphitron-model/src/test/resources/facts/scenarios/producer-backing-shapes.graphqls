@@ -1,0 +1,50 @@
+# The shapes a producer's returned class can take, and which class then backs the type. A record is
+# read off its components (FilmCard), a bean off its getters (FilmBeanView), and jOOQ's row class for
+# a table resolves against that table (FilmRow). A record with a class-typed component carries a hop
+# onto that class (CardWithDetail.detail), and a type reached by the hop that a producer of its own
+# also grounds (Detail) holds both rows. A type two producers answer with different classes
+# (Contested) holds a row for each. Unbacked is declared and reached by nothing, so nothing backs it.
+
+type Query {
+  card: FilmCard @service(service: {className: "no.sikt.graphitron.rewrite.test.backing.FilmService", method: "titleRecord"})
+  bean: FilmBeanView @service(service: {className: "no.sikt.graphitron.rewrite.test.backing.FilmService", method: "titleBean"})
+  row: FilmRow @service(service: {className: "no.sikt.graphitron.rewrite.test.backing.FilmService", method: "filmRow"})
+  withDetail: CardWithDetail @service(service: {className: "no.sikt.graphitron.rewrite.test.backing.FilmService", method: "titleCard"})
+  detail: Detail @service(service: {className: "no.sikt.graphitron.rewrite.test.backing.FilmService", method: "titleRecord"})
+  asRecord: Contested @service(service: {className: "no.sikt.graphitron.rewrite.test.backing.FilmService", method: "titleRecord"})
+  asBean: Contested @service(service: {className: "no.sikt.graphitron.rewrite.test.backing.FilmService", method: "titleBean"})
+  films: [Film]
+}
+
+type Film @table(name: "film") { title: String }
+type FilmCard { filmId: Int, title: String }
+type FilmBeanView { filmId: Int, title: String }
+type FilmRow { title: String }
+type CardWithDetail { filmId: Int, detail: Detail }
+type Detail { title: String }
+type Contested { title: String }
+type Unbacked { title: String }
+
+extend schema @expectEquals(relation: "graphitron_type_backing", rows: """
+  type_name,      class_name,                                                             declared_via
+  Film,           no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, BOUND_TABLE
+  FilmCard,       no.sikt.graphitron.rewrite.test.backing.TitleRecord,                    PRODUCER
+  FilmBeanView,   no.sikt.graphitron.rewrite.test.backing.TitleBean,                      PRODUCER
+  FilmRow,        no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, PRODUCER
+  CardWithDetail, no.sikt.graphitron.rewrite.test.backing.TitleCard,                      PRODUCER
+  Detail,         no.sikt.graphitron.rewrite.test.backing.TitleRecord,                    PRODUCER
+  Detail,         no.sikt.graphitron.rewrite.test.backing.TitleBean,                      ACCESSOR
+  Contested,      no.sikt.graphitron.rewrite.test.backing.TitleRecord,                    PRODUCER
+  Contested,      no.sikt.graphitron.rewrite.test.backing.TitleBean,                      PRODUCER
+  """)
+
+# A record's members are its components and a bean's its getters, each read under the member's name.
+extend schema @assertContains(relation: "code_read_slot",
+    where: "class_name LIKE 'no.sikt.graphitron.rewrite.test.backing.Title%'", rows: """
+  class_name,                                          slot_name, method_name
+  no.sikt.graphitron.rewrite.test.backing.TitleRecord, filmId,    filmId
+  no.sikt.graphitron.rewrite.test.backing.TitleRecord, title,     title
+  no.sikt.graphitron.rewrite.test.backing.TitleBean,   filmId,    getFilmId
+  no.sikt.graphitron.rewrite.test.backing.TitleBean,   title,     getTitle
+  no.sikt.graphitron.rewrite.test.backing.TitleCard,   detail,    detail
+  """)

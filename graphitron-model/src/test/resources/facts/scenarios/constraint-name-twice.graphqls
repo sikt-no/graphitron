@@ -1,0 +1,21 @@
+# One constraint name declared twice inside one schema. PostgreSQL scopes a constraint name to its
+# table, so multischema_a's dup_one and dup_two may each name their foreign key into gizmo
+# dup_gizmo_fk: two keys no spelling of key: tells apart, schema-qualified or not. Gizmo is bound to
+# the table both keys reference, so the keys touching its table are exactly these two.
+
+type Gizmo @table(name: "gizmo") { label: String }
+
+type Query { gizmos: [Gizmo!]! }
+
+# Both keys are read, each its own row under its declaring table, referencing gizmo's one key.
+extend schema @assertContains(relation: "sql_referential_constraint", where: "constraint_name = 'dup_gizmo_fk'", rows: """
+  table_schema,  table_name, constraint_name, referenced_schema, referenced_table, referenced_constraint_name
+  multischema_a, dup_one,    dup_gizmo_fk,    multischema_a,     gizmo,            gizmo_pkey
+  multischema_a, dup_two,    dup_gizmo_fk,    multischema_a,     gizmo,            gizmo_pkey
+  """)
+
+# Gizmo's field reads gizmo's rows, the table whose keys an editor offers at it.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_table", rows: """
+  coordinate,  table_schema,  table_name
+  Gizmo.label, multischema_a, gizmo
+  """)

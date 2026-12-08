@@ -126,3 +126,20 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   PARAMETER_MISMATCH,              public.actor
   PARAMETER_MISMATCH,              public.film
   """)
+
+# The methods @externalField may name, one per lifter FilmFields declares: a Field out of one table in.
+# helper returns no Field, combine takes two tables and fromName takes no table, so none of the
+# three is one, though fromName has a lifter's arity and return type.
+extend schema @assertContains(relation: "code_external_field_method",
+    where: "class_name = 'no.sikt.graphitron.rewrite.test.extensions.FilmFields'", rows: """
+  class_name,                                          method_name
+  no.sikt.graphitron.rewrite.test.extensions.FilmFields, rentalRate
+  no.sikt.graphitron.rewrite.test.extensions.FilmFields, title
+  """)
+extend schema @assertAbsent(relation: "code_external_field_method",
+    where: "class_name = 'no.sikt.graphitron.rewrite.test.extensions.FilmFields'", rows: """
+  class_name,                                          method_name
+  no.sikt.graphitron.rewrite.test.extensions.FilmFields, helper
+  no.sikt.graphitron.rewrite.test.extensions.FilmFields, combine
+  no.sikt.graphitron.rewrite.test.extensions.FilmFields, fromName
+  """)
