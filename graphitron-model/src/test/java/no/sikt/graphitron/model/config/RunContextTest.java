@@ -1,6 +1,5 @@
-package no.sikt.graphitron.rewrite.maven;
+package no.sikt.graphitron.model.config;
 
-import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.model.schema.input.SchemaInput;
 import org.junit.jupiter.api.Test;
 

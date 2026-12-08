@@ -3,14 +3,16 @@ package no.sikt.graphitron.mcp;
 import io.modelcontextprotocol.spec.McpSchema;
 import no.sikt.graphitron.model.read.SourceUri;
 import no.sikt.graphitron.model.read.StoreHandle;
-import no.sikt.graphitron.model.test.FactStores;
+import no.sikt.graphitron.model.test.CatalogInput;
+import no.sikt.graphitron.model.test.ClasspathCorpus;
+import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.model.test.TestRunContext;
 import no.sikt.graphitron.model.compile.CompileDiagnostic;
 import no.sikt.graphitron.model.capture.compile.CompileFacts;
 import no.sikt.graphitron.model.compile.CompileRound;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -29,8 +31,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class DiagnosticsToolCompileSourceTest {
 
-    private static final String GRAPH = "DiagnosticsToolCompileSourceTest";
-
     /**
      * The path javac hands over, which is the form {@code javac_diagnostic.file} stores. Absolute,
      * as an emitted source's path is: the wire renders it as a URI, and a relative path would
@@ -44,19 +44,21 @@ class DiagnosticsToolCompileSourceTest {
     private static final CompileDiagnostic WARNING = new CompileDiagnostic(
         GENERATED_ROOT + "/Film.java", 3, 1, "WARNING", null, "deprecated API");
 
-    @TempDir
-    Path tmp;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
+    /** The entries of a graph lent from the pool holding exactly {@code compile}'s round. */
     @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> diagnostics(List<CompileDiagnostic> compile, Map<String, Object> args) {
-        try (var store = FactStores.inMemory()) {
-            compileFacts(store.dsl(), GRAPH, tmp)
+    private static List<Map<String, Object>> diagnostics(List<CompileDiagnostic> compile,
+                                                         Map<String, Object> args) {
+        return FACTS.lend(CatalogInput.of(TestRunContext.of()), ClasspathCorpus.entries(), lent -> {
+            compileFacts(lent.dsl(), lent.graphName(), lent.directory())
                 .write(new CompileRound(compile.stream().noneMatch(d -> "ERROR".equals(d.kind())), compile));
             McpSchema.CallToolResult result = DiagnosticsTool.diagnosticsResult(
-                new StoreHandle(store.dsl(), GRAPH), args);
+                new StoreHandle(lent.dsl(), lent.graphName()), args);
             var structured = (Map<String, Object>) result.structuredContent();
             return (List<Map<String, Object>>) structured.get("diagnostics");
-        }
+        });
     }
 
     @Test

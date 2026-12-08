@@ -3,14 +3,12 @@ package no.sikt.graphitron.mcp;
 import graphql.language.SourceLocation;
 import io.modelcontextprotocol.spec.McpSchema;
 import no.sikt.graphitron.model.read.StoreHandle;
-import no.sikt.graphitron.model.test.FactStores;
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 import no.sikt.graphitron.model.diagnostics.Rejection;
-import org.jooq.DSLContext;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -18,51 +16,25 @@ import java.util.List;
 import java.util.Map;
 
 import static no.sikt.graphitron.model.Tables.DIAGNOSTIC;
-import static no.sikt.graphitron.model.test.FactWriters.rejectionFacts;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The {@code diagnostics.aggregate} invariant pins, every one asserted on tool answers rather
  * than on the engine's internals, so a residue family later migrating to its own derivation arm
- * is invisible here. The main fixture is an SDL schema run through the real pipeline into a
- * bootstrapped store ({@link StoreBackedBuild}); the cardinality and canonical-render pins need
- * populations an SDL fixture cannot cheaply produce (hundreds of distinct groups, mirrored
- * directive orders), so those write hand-built errors through the production residue loader
- * into an in-memory store, which is the loader's own contract, and still assert only on what
- * the tools answer.
+ * is invisible here. Each case reads a graph of its own lent from the pool and filled through the
+ * production loaders ({@link DiagnosticsVolume}): the standard population where a case needs every
+ * arm at once, and a population of its own where it needs a shape no schema produces cheaply
+ * (hundreds of distinct groups, mirrored directive orders, nested directories).
  */
 class DiagnosticsAggregateTest {
 
-    /**
-     * Produces, through the real pipeline: the store's three unresolved-column defects, a stack of
-     * lint findings, and the configuration's {@code SESSION_STATE_MISSING} defect, which carries no
-     * location at all.
-     */
-    private static final String SDL = """
-        type Film @table(name: "film") {
-          original_language_id: Int
-          badOne: Int
-          badTwo: Int
-        }
-        type Actor @table(name: "actor") {
-          badOne: Int
-        }
-        input FilmInput @table(name: "film") {
-          film_id: Int
-        }
-        type Query {
-          film(where: FilmInput): Film
-          actor: Actor
-        }
-        """;
-
-    @TempDir
-    Path tmp;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     @Test
     void zeroArgumentCallIsTheTriagePresetAndItsCountsSumToTheTotal() {
-        try (var build = StoreBackedBuild.run(tmp, "aggregate-preset", SDL)) {
-            var result = aggregate(build.handle(), Map.of());
+        DiagnosticsVolume.standard(FACTS, handle -> {
+            var result = aggregate(handle, Map.of());
             var structured = structured(result);
 
             assertThat(structured.get("groupBy")).isEqualTo(List.of("actionable", "kind"));
@@ -80,29 +52,12 @@ class DiagnosticsAggregateTest {
             // The headline is the actionable / deferred binary, stated in the first line.
             assertThat(firstLine(result)).contains("actionable");
             assertThat(structured).containsKeys("snapshotAvailability", "elidedGroups");
-        }
-    }
-
-    /**
-     * The walk's residue is what carries an attempt and a kind, and the pipeline now walks only a
-     * graph the store accepts, so these facets are pinned over residue written through the loader:
-     * three unresolved columns, two sharing the attempt {@code badOne} across two types.
-     */
-    private StoreHandle walkResidue(DSLContext dsl) {
-        var loc = new SourceLocation(1, 1, "/s.graphqls");
-        return volumeHandle(dsl, List.of(
-            ValidationError.forField("Actor.badOne",
-                Rejection.unknownColumn("column could not be resolved", "badOne", List.of()), loc),
-            ValidationError.forField("Film.badOne",
-                Rejection.unknownColumn("column could not be resolved", "badOne", List.of()), loc),
-            ValidationError.forField("Film.badTwo",
-                Rejection.unknownColumn("column could not be resolved", "badTwo", List.of()), loc)));
+        });
     }
 
     @Test
     void aggregateAndDrillDownAgreeOnEveryGroupsCount() {
-        try (var store = FactStores.inMemory()) {
-            var handle = walkResidue(store.dsl());
+        DiagnosticsVolume.of(FACTS, DiagnosticsVolume.standardErrors(), List.of(), handle -> {
             var structured = structured(aggregate(
                 handle, Map.of("groupBy", List.of("attemptKind", "attempt"))));
             var groups = groups(structured);
@@ -125,14 +80,14 @@ class DiagnosticsAggregateTest {
                         + "count; the two tools share one where translation", key(group))
                     .hasSize((Integer) group.get("count"));
             }
-        }
+        });
     }
 
     @Test
     void truncationReportsTheElidedGroupsAndTheirCombinedCount() {
-        try (var build = StoreBackedBuild.run(tmp, "aggregate-truncation", SDL)) {
+        DiagnosticsVolume.standard(FACTS, handle -> {
             var limited = structured(aggregate(
-                build.handle(), Map.of("groupBy", List.of("coordinate"), "limit", 1)));
+                handle, Map.of("groupBy", List.of("coordinate"), "limit", 1)));
             assertThat(groups(limited)).hasSize(1);
             int totalGroups = (Integer) limited.get("totalGroups");
             assertThat(totalGroups).isGreaterThan(1);
@@ -143,20 +98,20 @@ class DiagnosticsAggregateTest {
             // A minCount past every group elides everything, and the accounting still balances:
             // an empty aggregate over a broken schema never reads as a clean one.
             var folded = structured(aggregate(
-                build.handle(), Map.of("groupBy", List.of("coordinate"), "minCount", 999)));
+                handle, Map.of("groupBy", List.of("coordinate"), "minCount", 999)));
             assertThat(groups(folded)).isEmpty();
             assertThat(folded.get("elidedGroups")).isEqualTo(folded.get("totalGroups"));
             assertThat(longOf(folded.get("elidedCount"))).isEqualTo(longOf(folded.get("totalDiagnostics")));
-        }
+        });
     }
 
     @Test
     void rowsWithoutACoordinateOrFileFormAStatedAbsentBucket() {
-        try (var build = StoreBackedBuild.run(tmp, "aggregate-absent", SDL)) {
+        DiagnosticsVolume.standard(FACTS, handle -> {
             // Warnings carry no coordinate: they group into one null-keyed bucket instead of
             // dropping out of the totals.
             var byCoordinate = structured(aggregate(
-                build.handle(), Map.of("groupBy", List.of("coordinate"))));
+                handle, Map.of("groupBy", List.of("coordinate"))));
             assertThat(groups(byCoordinate)).anySatisfy(group -> {
                 var key = key(group);
                 assertThat(key).containsKey("coordinate");
@@ -168,7 +123,7 @@ class DiagnosticsAggregateTest {
 
             // The configuration's SESSION_STATE_MISSING defect carries no location either, so file gets
             // the same stated bucket, and the null-safe where reads it back as a drill-down.
-            var byFile = structured(aggregate(build.handle(), Map.of("groupBy", List.of("file"))));
+            var byFile = structured(aggregate(handle, Map.of("groupBy", List.of("file"))));
             var absent = groups(byFile).stream()
                 .filter(group -> key(group).get("file") == null)
                 .findFirst().orElseThrow();
@@ -176,22 +131,20 @@ class DiagnosticsAggregateTest {
             where.put("file", null);
             var args = new LinkedHashMap<String, Object>();
             args.put("where", where);
-            var drilled = structured(DiagnosticsTool.diagnosticsResult(build.handle(), args));
+            var drilled = structured(DiagnosticsTool.diagnosticsResult(handle, args));
             assertThat(entries(drilled)).hasSize((Integer) absent.get("count"));
-        }
+        });
     }
 
     @Test
     void groupCardinalityStaysUnderTheStatedCapWithHonestElision() {
-        try (var store = FactStores.inMemory()) {
-            var loc = new SourceLocation(1, 1, "/s.graphqls");
-            var errors = new ArrayList<ValidationError>();
-            for (int i = 0; i < 250; i++) {
-                errors.add(ValidationError.forField("T.f" + i,
-                    Rejection.unknownColumn("column could not be resolved", "c" + i, List.of()), loc));
-            }
-            var handle = volumeHandle(store.dsl(), errors);
-
+        var loc = new SourceLocation(1, 1, "/s.graphqls");
+        var errors = new ArrayList<ValidationError>();
+        for (int i = 0; i < 250; i++) {
+            errors.add(ValidationError.forField("T.f" + i,
+                Rejection.unknownColumn("column could not be resolved", "c" + i, List.of()), loc));
+        }
+        DiagnosticsVolume.of(FACTS, errors, List.of(), handle -> {
             var args = Map.<String, Object>of("groupBy", List.of("attempt"), "limit", 10_000);
             var structured = structured(aggregate(handle, args));
             var groups = groups(structured);
@@ -201,7 +154,7 @@ class DiagnosticsAggregateTest {
             assertThat(structured.get("elidedGroups"))
                 .isEqualTo(250 - DiagnosticFacets.MAX_GROUP_LIMIT);
             assertThat(shownSum(groups) + longOf(structured.get("elidedCount"))).isEqualTo(250L);
-        }
+        });
     }
 
     /**
@@ -213,16 +166,14 @@ class DiagnosticsAggregateTest {
      */
     @Test
     void filteringByOneDirectiveAnswersMembershipRatherThanSetEquality() {
-        try (var store = FactStores.inMemory()) {
-            var loc = new SourceLocation(1, 1, "/s.graphqls");
-            var handle = volumeHandle(store.dsl(), List.of(
-                ValidationError.forType("A",
-                    Rejection.directiveConflict(List.of("splitQuery", "routine"), "conflict"), loc),
-                ValidationError.forType("B",
-                    Rejection.directiveConflict(List.of("service", "mutation"), "conflict"), loc),
-                ValidationError.forType("C",
-                    Rejection.directiveConflict(List.of("service", "routine"), "conflict"), loc)));
-
+        var loc = new SourceLocation(1, 1, "/s.graphqls");
+        DiagnosticsVolume.of(FACTS, List.of(
+            ValidationError.forType("A",
+                Rejection.directiveConflict(List.of("splitQuery", "routine"), "conflict"), loc),
+            ValidationError.forType("B",
+                Rejection.directiveConflict(List.of("service", "mutation"), "conflict"), loc),
+            ValidationError.forType("C",
+                Rejection.directiveConflict(List.of("service", "routine"), "conflict"), loc)), List.of(), handle -> {
             assertThat(coordinatesWhere(handle, "directive", "service"))
                 .containsExactlyInAnyOrder("B", "C");
             assertThat(coordinatesWhere(handle, "directive", "routine"))
@@ -230,7 +181,7 @@ class DiagnosticsAggregateTest {
             assertThat(coordinatesWhere(handle, "directive", "table"))
                 .as("a directive no conflict claims is a question with an honest empty answer")
                 .isEmpty();
-        }
+        });
     }
 
     /**
@@ -241,8 +192,7 @@ class DiagnosticsAggregateTest {
      */
     @Test
     void aDirectiveIsAFilterAndNotAGroupBy() {
-        try (var store = FactStores.inMemory()) {
-            var handle = volumeHandle(store.dsl(), List.of());
+        DiagnosticsVolume.of(FACTS, List.of(), List.of(), handle -> {
             var result = DiagnosticFacets.aggregateResult(handle,
                 Map.of("groupBy", List.of("directive")));
             assertThat(result.isError()).isTrue();
@@ -250,13 +200,12 @@ class DiagnosticsAggregateTest {
                 .contains("unknown dimension 'directive'")
                 .as("the refusal names the where-only filters, so the retry needs no second guess")
                 .contains("where-only filters are [directive]");
-        }
+        });
     }
 
     @Test
     void anUnknownDimensionIsRefusedWithTheFullVocabulary() {
-        try (var store = FactStores.inMemory()) {
-            var handle = volumeHandle(store.dsl(), List.of());
+        DiagnosticsVolume.of(FACTS, List.of(), List.of(), handle -> {
             var result = DiagnosticFacets.aggregateResult(handle, Map.of("groupBy", List.of("nope")));
             assertThat(result.isError()).isTrue();
             String message = firstLine(result);
@@ -264,13 +213,12 @@ class DiagnosticsAggregateTest {
             assertThat(message)
                 .as("the refusal carries the closed vocabulary, so the retry needs no second guess")
                 .contains("attemptKind").contains("directory");
-        }
+        });
     }
 
     @Test
     void anUnknownOrderByIsRefusedWithBothOrderings() {
-        try (var store = FactStores.inMemory()) {
-            var handle = volumeHandle(store.dsl(), List.of());
+        DiagnosticsVolume.of(FACTS, List.of(), List.of(), handle -> {
             // A typo, a fuller sort expression, the enum-ish spelling, and a non-string: each one
             // used to mean count, which is an answer to a question the caller did not ask.
             for (Object written : List.<Object>of("cuont", "count desc", "COUNT", 5)) {
@@ -282,15 +230,15 @@ class DiagnosticsAggregateTest {
                     .as("the refusal carries both orderings, so the retry needs no second guess")
                     .contains("count").contains("key");
             }
-        }
+        });
     }
 
     @Test
     void orderByCountIsTheDefaultAndOrderByKeySortsOnTheGroupKey() {
-        try (var build = StoreBackedBuild.run(tmp, "aggregate-ordering", SDL)) {
+        DiagnosticsVolume.standard(FACTS, handle -> {
             var byDefault = groups(structured(aggregate(
-                build.handle(), Map.of("groupBy", List.of("coordinate")))));
-            var byCount = groups(structured(aggregate(build.handle(),
+                handle, Map.of("groupBy", List.of("coordinate")))));
+            var byCount = groups(structured(aggregate(handle,
                 Map.of("groupBy", List.of("coordinate"), "orderBy", "count"))));
             assertThat(byCount)
                 .as("spelling the default out loud answers exactly as omitting it")
@@ -298,7 +246,7 @@ class DiagnosticsAggregateTest {
             assertThat(byDefault.stream().map(group -> (Integer) group.get("count")).toList())
                 .isSortedAccordingTo(Comparator.reverseOrder());
 
-            var byKey = groups(structured(aggregate(build.handle(),
+            var byKey = groups(structured(aggregate(handle,
                 Map.of("groupBy", List.of("coordinate"), "orderBy", "key"))));
             var keys = byKey.stream().map(group -> (String) key(group).get("coordinate")).toList();
             assertThat(keys).containsExactlyInAnyOrderElementsOf(
@@ -311,17 +259,17 @@ class DiagnosticsAggregateTest {
                     .as("the absent bucket keeps its stated place at the tail")
                     .isNull();
             }
-        }
+        });
     }
 
     @Test
     void theSeveritySugarAndTheWhereFilterReadTheSameSpelling() {
-        try (var build = StoreBackedBuild.run(tmp, "aggregate-severity-casing", SDL)) {
+        DiagnosticsVolume.standard(FACTS, handle -> {
             var sugar = entries(structured(DiagnosticsTool.diagnosticsResult(
-                build.handle(), Map.of("severity", "ERROR", "limit", 10_000))));
+                handle, Map.of("severity", "ERROR", "limit", 10_000))));
             assertThat(sugar).isNotEmpty();
             for (String written : List.of("ERROR", "error", "Error")) {
-                assertThat(entries(structured(filtered(build.handle(), "severity", written))))
+                assertThat(entries(structured(filtered(handle, "severity", written))))
                     .as("where reads a closed-taxonomy value into the spelling its column is "
                         + "stored in, so '%s' filters the rows the sugar filters", written)
                     .hasSameSizeAs(sugar);
@@ -329,19 +277,18 @@ class DiagnosticsAggregateTest {
 
             // The aggregate answers the same filter, and its group key comes back in the store's
             // own spelling rather than the caller's, which is what keeps a key a drill-down.
-            var grouped = structured(aggregate(build.handle(), Map.of(
+            var grouped = structured(aggregate(handle, Map.of(
                 "groupBy", List.of("severity"), "where", Map.of("severity", "ERROR"))));
             assertThat(groups(grouped)).singleElement().satisfies(group -> {
                 assertThat(key(group)).containsEntry("severity", "error");
                 assertThat(group.get("count")).isEqualTo(sugar.size());
             });
-        }
+        });
     }
 
     @Test
     void theKindSpellingTheEntriesRenderReadsBackThroughWhere() {
-        try (var store = FactStores.inMemory()) {
-            var handle = walkResidue(store.dsl());
+        DiagnosticsVolume.of(FACTS, DiagnosticsVolume.standardErrors(), List.of(), handle -> {
             var kinds = groups(structured(aggregate(
                 handle, Map.of("groupBy", List.of("kind"))))).stream()
                 .filter(group -> key(group).get("kind") != null)
@@ -361,14 +308,14 @@ class DiagnosticsAggregateTest {
                     .as("the kind spelling the entries render ('%s') reads back as a filter", rendered)
                     .hasSize(count);
             }
-        }
+        });
     }
 
     @Test
     void everyPublishedDimensionValueReadsBackToTheValueTheStoreHolds() {
-        try (var build = StoreBackedBuild.run(tmp, "aggregate-spelling-pin", SDL)) {
+        DiagnosticsVolume.standard(FACTS, handle -> {
             for (var dimension : DiagnosticFacets.Dimension.values()) {
-                var groups = groups(structured(aggregate(build.handle(), Map.of(
+                var groups = groups(structured(aggregate(handle, Map.of(
                     "groupBy", List.of(dimension.wireName()),
                     "limit", DiagnosticFacets.MAX_GROUP_LIMIT))));
                 for (var group : groups) {
@@ -388,18 +335,18 @@ class DiagnosticsAggregateTest {
                         .isEqualTo(wire);
                 }
             }
-        }
+        });
     }
 
     @Test
     void theFileAxisPublishesAUriOverAStoredPathAndBackAgain() {
-        try (var build = StoreBackedBuild.run(tmp, "aggregate-file-axis", SDL)) {
+        DiagnosticsVolume.standard(FACTS, handle -> {
             for (var dimension : List.of(
                     DiagnosticFacets.Dimension.FILE, DiagnosticFacets.Dimension.DIRECTORY)) {
-                var stored = build.handle().dsl()
+                var stored = handle.dsl()
                     .selectDistinct(dimension.column())
                     .from(DIAGNOSTIC)
-                    .where(DIAGNOSTIC.GRAPH_NAME.eq(build.handle().graphName()))
+                    .where(DIAGNOSTIC.GRAPH_NAME.eq(handle.graphName()))
                     .and(dimension.column().isNotNull())
                     .fetch(dimension.column(), String.class);
                 assertThat(stored).isNotEmpty();
@@ -416,13 +363,13 @@ class DiagnosticsAggregateTest {
                         .isEqualTo(path);
                 }
             }
-        }
+        });
     }
 
     @Test
     void thePublishedDirectoryIsThePublishedFileTruncated() {
-        try (var build = StoreBackedBuild.run(tmp, "aggregate-directory-render", SDL)) {
-            var groups = groups(structured(aggregate(build.handle(), Map.of(
+        DiagnosticsVolume.standard(FACTS, handle -> {
+            var groups = groups(structured(aggregate(handle, Map.of(
                 "groupBy", List.of("file", "directory"),
                 "limit", DiagnosticFacets.MAX_GROUP_LIMIT))));
             assertThat(groups).isNotEmpty();
@@ -440,7 +387,7 @@ class DiagnosticsAggregateTest {
                     .isEqualTo(file.substring(0, file.lastIndexOf('/')))
                     .doesNotEndWith("/");
             }
-        }
+        });
     }
 
     /**
@@ -451,30 +398,30 @@ class DiagnosticsAggregateTest {
      */
     @Test
     void groupingByADirectoryDepthOtherThanImmediateParentIsExpressible() {
-        try (var store = FactStores.inMemory()) {
-            var loc = new SourceLocation(1, 1, "/a/b/c/s.graphqls");
-            var other = new SourceLocation(1, 1, "/a/b/d/t.graphqls");
-            var handle = volumeHandle(store.dsl(), List.of(
-                ValidationError.forType("A", Rejection.structural("one"), loc),
-                ValidationError.forType("B", Rejection.structural("two"), other)));
-
+        var loc = new SourceLocation(1, 1, "/a/b/c/s.graphqls");
+        var other = new SourceLocation(1, 1, "/a/b/d/t.graphqls");
+        DiagnosticsVolume.of(FACTS, List.of(
+            ValidationError.forType("A", Rejection.structural("one"), loc),
+            ValidationError.forType("B", Rejection.structural("two"), other)), List.of(), handle -> {
             var parent = DiagnosticFacets.Dimension.parentDirectory(DIAGNOSTIC.FILE);
-            assertThat(store.dsl().selectDistinct(parent).from(DIAGNOSTIC)
-                    .where(DIAGNOSTIC.FILE.isNotNull())
+            assertThat(handle.dsl().selectDistinct(parent).from(DIAGNOSTIC)
+                    .where(DIAGNOSTIC.GRAPH_NAME.eq(handle.graphName()))
+                    .and(DIAGNOSTIC.FILE.isNotNull())
                     .fetch(parent))
                 .as("the axis this server publishes is the immediate parent")
                 .containsExactlyInAnyOrder("/a/b/c", "/a/b/d");
 
             var grandparent = DiagnosticFacets.Dimension.parentDirectory(parent);
             var count = org.jooq.impl.DSL.count();
-            assertThat(store.dsl().select(grandparent, count).from(DIAGNOSTIC)
-                    .where(DIAGNOSTIC.FILE.isNotNull())
+            assertThat(handle.dsl().select(grandparent, count).from(DIAGNOSTIC)
+                    .where(DIAGNOSTIC.GRAPH_NAME.eq(handle.graphName()))
+                    .and(DIAGNOSTIC.FILE.isNotNull())
                     .groupBy(grandparent)
                     .fetch(row -> row.get(grandparent) + "=" + row.get(count)))
                 .as("a consumer asking a coarser depth truncates further, and the two paths that "
                     + "split at the parent group as one here")
                 .containsExactly("/a/b=2");
-        }
+        });
     }
 
     // ---- helpers ----
@@ -488,7 +435,6 @@ class DiagnosticsAggregateTest {
             .toList();
     }
 
-
     /** The {@code diagnostics} answer for one {@code where} dimension, unpaged. */
     private static McpSchema.CallToolResult filtered(
         StoreHandle handle, String dimension, Object value
@@ -501,19 +447,10 @@ class DiagnosticsAggregateTest {
         return DiagnosticsTool.diagnosticsResult(handle, args);
     }
 
-
     private McpSchema.CallToolResult aggregate(StoreHandle handle, Map<String, Object> args) {
         var result = DiagnosticFacets.aggregateResult(handle, args);
         assertThat(result.isError()).isNotEqualTo(Boolean.TRUE);
         return result;
-    }
-
-    /** Writes {@code errors} through the production residue loader and hands back the read handle. */
-    private StoreHandle volumeHandle(
-        DSLContext dsl, List<ValidationError> errors
-    ) {
-        rejectionFacts(dsl, "volume", tmp).write(errors);
-        return new StoreHandle(dsl, "volume");
     }
 
     @SuppressWarnings("unchecked")
