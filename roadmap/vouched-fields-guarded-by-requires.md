@@ -1,13 +1,13 @@
 ---
 id: R1207
 title: "@requiresVoucher marks a type or a field as read with the voucher's access, and a minted @requires carries the voucher to it, so an issuer can be an ordinary entity"
-status: In Review
+status: Ready
 bucket: feature
 priority: 3
 theme: service
 depends-on: []
 created: 2026-11-23
-last-updated: 2026-12-07
+last-updated: 2026-12-08
 ---
 
 # @requiresVoucher marks a type or a field as read with the voucher's access, and a minted @requires carries the voucher to it, so an issuer can be an ordinary entity
@@ -987,3 +987,82 @@ Non-blocking, for the implementer:
   node and entity dispatchers' per-tenant groups call it. In a multi-tenant build, the field-marker
   dispatch's slot and a tenant fan-out between the entity and a nested marker go through that writer.
   It has to carry the voucher as well, or the voucher is dropped there.
+
+### Round 3: In Review → Done, request rework (session_01WkW2JEnVRq5SzzoGez3iUQ, 2026-12-08)
+
+Reviewed at trunk `da8b656a91`; every implementation commit was covered by a green full build at
+`6ff6e034ad`. The model side delivers the contract as the *Implementation notes* amend it: the
+retirement sweep is clean outside migration prose, every new refusal is declared with a fragment and a
+defect document, the guard has an owner, grain, prune and upstream reads, and composition runs in CI and
+fails the build. Both markers behave as specified for a table-bound child, and most behaviours are
+pinned by compiled-engine tests. The item goes back to Ready on one correctness fault, gaps in the
+evidence, and docs that contradict what shipped.
+
+1. **A guarded interface or union field fails open (question 1).** `graphitron_producer_candidate_rule.sql`
+   splits a guarded field only when its target carries `@table`; a union, or an interface with
+   table-bound participants, takes the polymorphic SELECT candidate, passes
+   `VOUCHER_GUARD_NOT_SPLITTABLE` (`graphitron_fetcher_entry_defect_rule.sql`, which refuses only a field
+   with no SELECT or LOOKUP candidate), and `occurrence-routes` routes it `VOUCHED_FOR`. The walk consults
+   the route only on the table-bound object arm and the routine chain (`FieldBuilder` `routedByVoucher`;
+   `DeliveryFactRelation` under `tableAnchoredChild`), and only `ChildField.BatchedTableField` emits the
+   voucher step. The field therefore reads on the caller's own connection (`keyIn` unwraps `Carried`),
+   never verifies the voucher, answers data with a `null` voucher and accepts a tampered one. Nothing
+   checks that every stored vouched route was emitted, and no fixture has a guarded union or interface.
+   *Satisfied by:* either refusing such a marker (NOT_SPLITTABLE and the route on the split arm's
+   predicate) or emitting the step for polymorphic producers; a defect or scenario document for each,
+   and a check that a stored vouched route with no emitted step fails the build rather than reading open.
+2. **Completeness is not evidenced for what lies below a marked field (question 2).** Step 3 hands the
+   vouched key down (`ConnectionKeyHandDown.ofVouchedKey`) so producers below read on it; no test at any
+   tier has a producer below a marked field (`hendelser { title }`, `entries { line }` are leaves), and the
+   spec's "a count below it included" exists only under the type marker. The hand-down also re-asks the
+   carrier (`.localContext(OwnedConnections.of(env).closeVouched())`, evaluated at completion) instead of
+   handing down the key the batch read on; per-level dispatch keeps it safe today, but the key should be
+   captured. *Satisfied by:* a fixture with a child and a count below a marked field, executed, and the
+   hand-down taking the batch's key.
+3. **A issuing from a root-returned keyed entity is not executed (question 2).** The Tests section lists
+   it; `issuing.graphqls` declares `vouchedReports` and no test runs it, no test has A's `_entities`
+   answer `internalGraphitronVoucher` (the `@requires` hop itself), and the field-marker accept tests forge
+   their vouchers with B's codec. *Satisfied by:* an execution test on A's side for both the root field
+   and `_entities`, and at least one accept test using an A-issued token.
+4. **The cap's scope is unstated (question 1).** Since the next-set ruling each set has its own cap and
+   connection, so K aliased `_entities` fields admit up to K times the cap. `voucher-handover.adoc`
+   ("one request admits", "bounds what one request costs") and the generated `VouchedValueLimit` javadoc
+   still promise a per-request bound. *Satisfied by:* a ruling on what the cap bounds, and docs and javadoc
+   saying it.
+5. **Author-facing docs contradict what shipped (gate, user-facing-doc check).**
+   * `accept.adoc` says a value admitted after the set closed fails as past the cap; it starts the next set.
+   * `accept.adoc` says the same field reached outside a vouched subtree runs on the request's own
+     connection; a field-marked field reached from a root of B answers `null`, which no manual page says.
+   * `directives.graphqls`'s `@accept` description says the voucher field is minted `@inaccessible`; only
+     the issuing side's is.
+   * `VOUCHER_GUARD_WITHOUT_ACCEPT.adoc`, `VOUCHER_GUARD_BOTH_MODES.adoc` and `VOUCHER_ACCEPT_UNGUARDED.adoc`
+     advise marking fields an accepting type reaches; following the first draws the same refusal.
+   * `issue.adoc` and `directives.graphqls` require A's key resolvable only where B has a root field; the
+     composition finding makes it unconditional, as `voucher-handover.adoc` says.
+   * The `@issue` and `@accept` reference examples publish `eierId` outside the key without `@shareable`
+     and do not compose together.
+   * The migration sections omit `@shareable` on A's newly published vouched-for fields, A's key being
+     resolvable, and that a field marker forces a nullable field; token version 3 and the Java API break
+     appear only in commit footers.
+   * `docs/security.adoc` § Vouchers across subgraphs exists (the note says the manual has no security
+     guide) and does not mention `@requiresVoucher`, the `null` answers or `LIMIT`.
+   * `ConnectionKeyShape` and the generated `VouchedFor` javadoc still say "in name order".
+6. **The gate's own obligations (workflow).**
+   * The body is not collapsed to what shipped: the Goal's nested example, the reach, nested split prose
+     and nested tests stand, with one blanket note to read them as scoped out.
+   * Work left over has no item: nested markers; a marker on a `@service` field; storing the vouched-for
+     order once (R1208's substance is half delivered: two readers derive "the first accepting type by
+     name" in duplicated SQL, and no test checks `ConnectionKeyShape.read` on `voucher-accept-two-orders`
+     agrees with the dispatch); the resolvable-key-field relation; occurrences per path.
+   * R1119 still says this item "checks its own with one real-router harness" and still owes the
+     composition check and docs move this item delivered; its first-client draft describes the absorbing
+     form.
+   * R876's node on `graphitron_voucher_reach` assumes it exists; it never shipped. The node "A field of
+     an authored key is stated once" still describes the resolvable and minted-`id` misbehaviour as open,
+     which this item fixed.
+
+Non-blocking: a type marker on a type with only key fields mints an unused `@external`
+(`EXTERNAL_UNUSED`), and an authored `@requires` on a transported field gets a second one; neither is
+refused. The comment in `graphitron_fetcher_entry_defect_rule.sql` saying NOT_SPLITTABLE is raised only
+where the vouchers stage refuses nothing else is wrong (the key-field case draws both). The
+`@assertEmpty(graphitron_key_field_binding, kind = 'VOUCHER')` claim is vacuous under the new CHECK.
