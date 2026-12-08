@@ -203,7 +203,8 @@ public final class GraphitronAstCapture {
         // The directives the documents define, and the directives applied across the expanded
         // schema, whose minted applications render the nodes and the keys just written.
         new AnchorStage("directive-applications", DirectiveApplications.class, DirectiveApplications::authored),
-        // What the link imports, which is what the author wrote plus what was just applied.
+        // What the link imports, which is what the author wrote plus what graphitron applies
+        // itself, read from the minted sources above.
         new AnchorStage("federation-imports", FederationLinks.class,
             (dsl, graph, readAt) -> FederationLinks.imports(dsl, graph)),
         // And the vocabulary the composed schema has, which those imports name.

@@ -16,7 +16,7 @@ import static org.jooq.impl.DSL.noCondition;
  *
  * <p>Two steps of the graphitron anchor, either side of the emitted population. The opt-in comes
  * first, the key mint reading it; the imports come after, being the authored ones plus what the mint
- * and the configuration apply. One relation for the two ways a graph opts in, the {@code @link} an
+ * and the configuration apply, read from the minted sources themselves. One relation for the two ways a graph opts in, the {@code @link} an
  * author writes and the one a {@code <schemaInput tag>} asks for, so a reader asks one question
  * rather than two. Staged: a row the reading states again unchanged is not written, and an opt-in
  * that goes takes its imports by cascade.
@@ -41,7 +41,11 @@ final class FederationLinks {
             graph);
     }
 
-    /** What {@code graph}'s link imports, once the applications it adds to are anchored. */
+    /**
+     * What {@code graph}'s link imports, once what graphitron applies itself is stated: the minted
+     * keys, the configured and inherited directives and the vouchers, read as they are rather than
+     * as applications, which resolve to the definitions these imports name and so come after them.
+     */
     static void imports(DSLContext dsl, String graph) {
         var i = GRAPHITRON_FEDERATION_LINK_IMPORT;
         RuleText.stage(dsl, i, i.getPrimaryKey().getFields(),
