@@ -56,3 +56,20 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   RentFilmPayload.rental, NO_ROUTE_TO_TARGET
   NotePayload.rental,     NO_ROUTE_TO_TARGET
   """)
+
+# Each carrier's defect has one part of detail: the routine, the table it cannot route to, and the
+# key column its result lacks. The part holds a comma, which a row cannot, so it is matched in where.
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code = 'NO_ROUTE_TO_TARGET' AND detail = 'public.create_secure_note to public.rental, whose result has no column rental_id of the primary key'",
+    rows: """
+  code,               part
+  NO_ROUTE_TO_TARGET, 0
+  NO_ROUTE_TO_TARGET, 0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'NO_ROUTE_TO_TARGET'",
+    rows: """
+  part
+  0
+  0
+  """)
