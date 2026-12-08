@@ -3,7 +3,6 @@ package no.sikt.graphitron.rewrite;
 import no.sikt.graphitron.model.test.CapturedGraphs;
 import no.sikt.graphitron.model.schema.input.SchemaInput;
 import no.sikt.graphitron.model.schema.input.SchemaSource;
-import no.sikt.graphitron.rewrite.test.conditions.ProjectedKeyConditionFixtures;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -34,66 +33,15 @@ import no.sikt.graphitron.model.diagnostics.ValidationFailedException;
  * <p>Both halves of that wiring matter, so both are asserted: a defective binding throws, and an
  * ordinary one over the same shape does not, which is what keeps the gate from passing because
  * everything fails.
+ *
+ * <p>What a fact document already claims is not repeated here: a path naming no key column
+ * ({@code defects/node-id-column-unnamed}), an unknown key column at a field {@code @condition}
+ * ({@code defects/argmapping-key-column-unresolved}), and a key column a parameter cannot take, at a
+ * root {@code @routine} ({@code defects/routine-node-id-slot}) and at a {@code @condition}
+ * ({@code defects/argmapping-key-column-unresolved}).
  */
 @PipelineTier
 class ArgmappingProjectionRejectionPipelineTest {
-
-    /**
-     * The silence this family closes. Before the detection, this schema compiled and shipped the
-     * base64 wire id to {@code rent_film}'s parameter; now it fails the build at the pair, which
-     * names no key column of the id.
-     */
-    @Test
-    void aBareNodeIdBindingFailsTheBuild(@TempDir Path tmp) throws IOException {
-        assertThatThrownBy(() -> validate(tmp, """
-            interface Node { id: ID! }
-            type Inventory implements Node @table(name: "inventory") @node(keyColumns: ["inventory_id", "store_id"]) {
-                id: ID! @nodeId
-            }
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type Query { rental: Rental, inventory: Inventory }
-            input RentFilmInput { inventoryId: ID! @nodeId(typeName: "Inventory"), customerId: Int! }
-            type Mutation {
-                rentFilm(input: RentFilmInput!): [Rental!]!
-                    @routine(name: "rent_film",
-                             argMapping: "pInventoryId: input.inventoryId, pCustomerId: input.customerId")
-                    @reference(path: [{table: "rental"}])
-            }
-            """))
-            .isInstanceOf(ValidationFailedException.class)
-            .satisfies(e -> assertThat(((ValidationFailedException) e).errors())
-                .extracting(ValidationError::message)
-                .as("the detection's violation reaches the build's verdict")
-                .anyMatch(m -> m.contains("[NODE_ID_COLUMN_UNNAMED]")));
-    }
-
-    /**
-     * The same shape against a one-column key fails the same way: a key column is one the path
-     * names, and nothing infers the only one there is.
-     */
-    @Test
-    void aBareNodeIdAgainstAOneColumnKeyFailsTheBuild(@TempDir Path tmp) throws IOException {
-        assertThatThrownBy(() -> validate(tmp, """
-            interface Node { id: ID! }
-            type Inventory implements Node @table(name: "inventory") @node(keyColumns: ["inventory_id"]) {
-                id: ID! @nodeId
-            }
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type Query { rental: Rental, inventory: Inventory }
-            input RentFilmInput { inventoryId: ID! @nodeId(typeName: "Inventory"), customerId: Int! }
-            type Mutation {
-                rentFilm(input: RentFilmInput!): [Rental!]!
-                    @routine(name: "rent_film",
-                             argMapping: "pInventoryId: input.inventoryId, pCustomerId: input.customerId")
-                    @reference(path: [{table: "rental"}])
-            }
-            """))
-            .isInstanceOf(ValidationFailedException.class)
-            .satisfies(e -> assertThat(((ValidationFailedException) e).errors())
-                .extracting(ValidationError::message)
-                .as("the sole key column is not inferred")
-                .anyMatch(m -> m.contains("[NODE_ID_COLUMN_UNNAMED]")));
-    }
 
     /**
      * The routine parameter's type gate, which stands aside on a {@code @nodeId} leaf, that value being
@@ -157,7 +105,8 @@ class ArgmappingProjectionRejectionPipelineTest {
      * cannot resolve against SDL, so each of these reaches capture and is rejected by a view arm.
      *
      * The sixth site resolves against an empty slot map and so mints no binding at all, which is the
-     * same obligation met one step earlier.
+     * same obligation met one step earlier. The output-field @condition site is the fact document
+     * defects/argmapping-key-column-unresolved's, so it has no case here.
      */
 
     /** The node type every fixture below opens, and the one key column it actually resolves. */
@@ -194,24 +143,6 @@ class ArgmappingProjectionRejectionPipelineTest {
                     className: "no.sikt.graphitron.rewrite.test.services.UserGreetingService",
                     method: "greet",
                     argMapping: "userId: in.inventoryId.inventry_id"
-                })
-            }
-            """);
-    }
-
-    /** The output-field {@code @condition} site. */
-    @Test
-    void anUnknownKeyColumnFailsTheBuildAtTheFieldConditionSite(@TempDir Path tmp)
-            throws IOException {
-        assertUnknownColumn(tmp, INVENTORY_NODE + """
-            type Film @table(name: "film") { title: String }
-            input FilmPick { inventoryId: ID! @nodeId(typeName: "Inventory") }
-            type Query {
-                inventory: Inventory
-                films(in: FilmPick!): [Film!]! @condition(condition: {
-                    className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
-                    method: "filmIdCondition",
-                    argMapping: "filmId: in.inventoryId.inventry_id"
                 })
             }
             """);
@@ -281,116 +212,6 @@ class ArgmappingProjectionRejectionPipelineTest {
     }
 
     /**
-     * A column the node type does have, whose Java type the routine parameter cannot take. The path
-     * resolves, the segment names a real key column, and the only thing wrong is a type comparison
-     * the shared coercion gate cannot make, that gate reading an SDL leaf type a path descending past
-     * a scalar never resolves. It used to reach the consumer as a javac error inside generated code;
-     * it fails the build here, naming both types.
-     *
-     * <p>A root routine's parameters are the occurrence build's to judge, so the refusal is the
-     * stored {@code NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT} at the {@code @routine}, naming both types,
-     * and the projection family's own mismatch stands aside rather than reporting it twice.
-     */
-    @Test
-    void aKeyColumnTheParameterCannotTakeFailsTheBuild(@TempDir Path tmp) throws IOException {
-        assertThatThrownBy(() -> validate(tmp, """
-            interface Node { id: ID! }
-            type Customer implements Node @table(name: "customer") @node(keyColumns: ["first_name"]) {
-                id: ID! @nodeId
-            }
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type Query { rental: Rental, customer: Customer }
-            input RentFilmInput { customerRef: ID! @nodeId(typeName: "Customer"), customerId: Int! }
-            type Mutation {
-                rentFilm(input: RentFilmInput!): [Rental!]!
-                    @routine(name: "rent_film", argMapping: "pInventoryId: input.customerRef.first_name, pCustomerId: input.customerId")
-                    @reference(path: [{table: "rental"}])
-            }
-            """))
-            .isInstanceOf(ValidationFailedException.class)
-            .satisfies(e -> assertThat(((ValidationFailedException) e).errors())
-                .extracting(ValidationError::message)
-                .as("the projected column's type and the parameter's are both named, once")
-                .anyMatch(m -> m.contains("[NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT]")
-                    && m.contains("key column first_name is java.lang.String, and the parameter it"
-                        + " binds to is declared java.lang.Integer"))
-                .noneMatch(m -> m.contains("which jOOQ binds as String")));
-    }
-
-    /**
-     * The shape the two projected-key {@code @condition} cases below share: a {@code @nodeId} input
-     * field whose node type is FK-reachable from the consuming field's own table, so the pair
-     * resolves and the only thing left to decide is the consuming parameter's type. The route is
-     * named because {@code film} reaches {@code language} by two keys; which one is immaterial here,
-     * the projection being what the two cases are about.
-     */
-    private static final String LANGUAGE_NODE_PICK = """
-        interface Node { id: ID! }
-        type Film @table(name: "film") { title: String }
-        type LanguageNode implements Node @table(name: "language") @node(keyColumns: ["language_id"]) {
-            id: ID!
-        }
-        input FilmPick {
-            languageRef: ID @nodeId(typeName: "LanguageNode")
-                @reference(path: [{key: "film_language_id_fkey"}])
-        }
-        """;
-
-    /**
-     * A {@code @condition} method parameter declared as a Java primitive cannot take a projected key
-     * read, whatever the projected path's nullability. The read is a boxed local at every path
-     * shape, because an omitted {@code @nodeId} anywhere along the path projects {@code null} rather
-     * than crashing the request, and {@code int p = <boxed null>} compiles and then fails at the
-     * unboxing, so the compiler is no backstop. This is the type question the projection already
-     * asks finally being asked where it used to stand aside.
-     *
-     * <p>The {@code @condition} half's alone: a {@code @routine} parameter's type is the generated
-     * method's own and is boxed, so no routine binding can present one. The message quotes the
-     * spelling the author wrote and names the type to declare instead, the remedy being one word at
-     * the parameter.
-     */
-    @Test
-    void aPrimitiveConditionParameterCannotTakeAProjectedKeyRead(@TempDir Path tmp)
-            throws IOException {
-        assertThatThrownBy(() -> validate(tmp, LANGUAGE_NODE_PICK + """
-            type Query {
-                language: LanguageNode
-                films(in: FilmPick!): [Film!]! @condition(condition: {
-                    className: "no.sikt.graphitron.rewrite.test.conditions.ProjectedKeyConditionFixtures",
-                    method: "filmsOfOptionalLanguagePrimitive",
-                    argMapping: "languageId: in.languageRef.language_id"
-                })
-            }
-            """, conditionFixtureClasspath()))
-            .isInstanceOf(ValidationFailedException.class)
-            .satisfies(e -> assertThat(((ValidationFailedException) e).errors())
-                .extracting(ValidationError::message)
-                .as("the primitive spelling is quoted and the boxed type is the remedy")
-                .anyMatch(m -> m.contains("the parameter it binds to is declared int")
-                    && m.contains("Declare it Integer")));
-    }
-
-    /**
-     * The same projection against a boxed parameter builds clean, which is what keeps the refusal
-     * above from passing because everything at this shape fails. The nullable leaf is the point:
-     * nothing about the path's nullability is asked on either side of the rule, so the shape the
-     * refusal fires on and the shape it does not differ in the parameter's type alone.
-     */
-    @Test
-    void aBoxedConditionParameterTakesAProjectedKeyRead(@TempDir Path tmp) throws IOException {
-        assertThatCode(() -> validate(tmp, LANGUAGE_NODE_PICK + """
-            type Query {
-                language: LanguageNode
-                films(in: FilmPick!): [Film!]! @condition(condition: {
-                    className: "no.sikt.graphitron.rewrite.test.conditions.ProjectedKeyConditionFixtures",
-                    method: "filmsOfOptionalLanguage",
-                    argMapping: "languageId: in.languageRef.language_id"
-                })
-            }
-            """, conditionFixtureClasspath())).doesNotThrowAnyException();
-    }
-
-    /**
      * That the unknown-key-column verdict reaches the build's own verdict, whatever the site. The
      * walk admits the path and cannot judge the spelling, so this is the store's answer arriving.
      */
@@ -405,19 +226,6 @@ class ArgmappingProjectionRejectionPipelineTest {
 
     /** Runs the build-time validate pass over one SDL fixture, capture and detections included. */
     private static void validate(Path tmp, String sdl) throws IOException {
-        validate(tmp, sdl, List.of());
-    }
-
-    /**
-     * The same with the classpath the census reads spelled out. Every fixture above manages without
-     * one, their verdicts resolving off the SDL and the jOOQ catalog alone; the two that refuse a
-     * {@code @condition} method parameter need the census, because the fact they turn on is the
-     * declared type of a parameter on a class the author named. With no root the census reads
-     * nothing and the parameter resolves no row at all, which is the reference-resolved-no-method
-     * absence rather than the refusal's population.
-     */
-    private static void validate(Path tmp, String sdl, List<Path> classpathRoots)
-            throws IOException {
         Path schema = tmp.resolve("schema.graphqls");
         Files.writeString(schema, sdl);
         var ctx = new RunContext(
@@ -425,26 +233,11 @@ class ArgmappingProjectionRejectionPipelineTest {
             tmp, "ArgmappingProjectionRejectionPipelineTest",
             tmp,
             DEFAULT_OUTPUT_PACKAGE,
-            DEFAULT_JOOQ_PACKAGE,
-            classpathRoots
+            DEFAULT_JOOQ_PACKAGE
         );
         CapturedGraphs.run(ctx, store -> {
             new GraphQLRewriteGenerator(ctx, store.handle(), store.schema())
                 .validate();
         });
-    }
-
-    /**
-     * The classpath root carrying the {@code @condition} fixtures, read off the class itself rather
-     * than assembled from a module layout, so it holds whether the module arrives as a directory or
-     * as a jar.
-     */
-    private static List<Path> conditionFixtureClasspath() {
-        try {
-            return List.of(Path.of(ProjectedKeyConditionFixtures.class.getProtectionDomain()
-                .getCodeSource().getLocation().toURI()));
-        } catch (java.net.URISyntaxException e) {
-            throw new IllegalStateException("the condition fixtures' own classpath entry", e);
-        }
     }
 }

@@ -42,9 +42,10 @@ import no.sikt.graphitron.model.diagnostics.ValidationFailedException;
  *       here.</li>
  * </ul>
  *
- * <p>The build entry points' own verdicts are covered where the verdict is the subject (see
- * {@code ArgmappingProjectionRejectionPipelineTest} and its siblings); what is asserted here is
- * that they still throw the same list the pass reports, which is the claim the merge could break.
+ * <p>The build entry points' own verdicts are claimed where the verdict is the subject, in the fact
+ * documents under {@code defects/}; what is asserted here is that a stored refusal fails both entry
+ * points with the same list the pass reports, which is the claim the merge could break, and one
+ * wiring test serves every defect code.
  */
 @PipelineTier
 class DevPassProjectionPipelineTest {

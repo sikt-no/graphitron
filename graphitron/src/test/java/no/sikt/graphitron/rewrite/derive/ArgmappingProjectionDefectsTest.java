@@ -209,7 +209,8 @@ class ArgmappingProjectionDefectsTest {
      * rather than the arm: CapturedStore captures SDL and no jOOQ catalog, so sql_column is empty and
      * the projected column has no type to compare. That absence is exactly what the candidate
      * relation's outer reach admits, so a projection still resolves here; the arm needs a catalog on
-     * both sides and is pinned where there is one, in ArgmappingProjectionRejectionPipelineTest.
+     * both sides and is pinned where there is one, in the fact documents
+     * defects/routine-node-id-slot and defects/argmapping-key-column-unresolved.
      */
 
     // ===== The site's emitter is the generator's gap, not the author's mistake =====

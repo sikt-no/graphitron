@@ -2,9 +2,8 @@
 # id of several node types, inside an input object built into a jOOQ record, which writes one node's
 # key into its columns.
 #
-# The same list under a mutation whose @outbox the store-emitted fetcher alone writes, as
-# ServiceOutboxRejectionPipelineTest held it inline (modifyFilm): with no fetcher the walk could
-# fall back to, the deferral is what refuses the field.
+# The same list under a mutation whose @outbox the store-emitted fetcher alone writes (modifyFilm):
+# with no fetcher the walk could fall back to, the deferral is what refuses the field.
 
 extend schema @withConfiguration(outboxTable: "outbox")
 
