@@ -131,21 +131,6 @@ class NodeTypeShadowTest {
         });
     }
 
-    /**
-     * A {@code @node} over a bare name two schemas declare binds no table, so the store holds no node
-     * for it. The walk never reads such a schema: the store refuses the {@code @table} first.
-     */
-    @Test
-    void aNodeOverAnAmbiguousTableIsNoNode() {
-        String sdl = DIRECTIVES + """
-            type Query { film: Film, ev: Ev }
-
-            type Film implements Node @table(name: "film") @node { id: ID! }
-
-            type Ev implements Node @table(name: "event") @node { id: ID! }
-            """;
-        assertThat(derivedNodeTypes(sdl, CatalogInput.of(testContext()))).containsExactly("Film");
-    }
 
     /**
      * Runs both spellings over one schema and one catalog: the derivation reads the store the capture

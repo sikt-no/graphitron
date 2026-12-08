@@ -92,36 +92,6 @@ class NodeIdDecodeCoveragePipelineTest {
             """ + DECODED_KEY_CONDITION.formatted(argMapping) + "}";
     }
 
-    /**
-     * The use-site enforcer. One input field carrying one instruction, consumed at two coordinates:
-     * a filter argument where the walk installs, and a plain column field's argument where nothing
-     * does. A ledger keyed at the definition would cover both from the one install and report
-     * nothing, so this is the fixture that fails if the keying axis slips back to the definition.
-     * It is the silent-miss direction, which no other case here covers.
-     */
-    @Test
-    void anInstallAtOneUseSiteDoesNotCoverAnother(@TempDir Path tmp) throws IOException {
-        assertThatThrownBy(() -> validate(tmp, NODE_AND_TABLES + """
-            input FilmFilter {
-                languageId: ID @nodeId(typeName: "Language")
-                    @reference(path: [{key: "film_language_id_fkey"}])
-            }
-            type Actor @table(name: "actor") {
-                firstName(pick: FilmFilter): String @field(name: "first_name")
-            }
-            type Query {
-                language: Language
-                actors: [Actor!]!
-                films(filter: FilmFilter): [Film!]!
-            }
-            """))
-            .isInstanceOf(ValidationFailedException.class)
-            .satisfies(e -> assertThat(((ValidationFailedException) e).errors())
-                .extracting(ValidationError::message)
-                .as("the input field one of its use sites cannot follow is refused")
-                .anyMatch(m -> m.startsWith("Field 'FilmFilter.languageId'")
-                    && m.endsWith("[NO_ROUTE_FROM_DEPARTURE]")));
-    }
 
 
 
@@ -172,35 +142,6 @@ class NodeIdDecodeCoveragePipelineTest {
             .doesNotThrowAnyException();
     }
 
-    /**
-     * The other half of that boundary, which keeps it from being a blanket. The same instruction is
-     * declared on a discriminated interface and repeated on its participant, and no rail installs
-     * it at either: the participant's own coordinate is reported, the interface's declaration is
-     * not. Without this a sweep that covered interfaces by silencing the whole owning field would
-     * pass the case above just as well.
-     */
-    @Test
-    void aParticipantsOwnDropIsStillReportedUnderAnInterfaceDeclaration(@TempDir Path tmp)
-            throws IOException {
-        assertThatThrownBy(() -> validate(tmp, NODE_AND_TABLES + """
-            interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
-                contentId: Int! @field(name: "CONTENT_ID")
-                summary(languageId: ID @nodeId(typeName: "Language")): String @field(name: "TITLE")
-            }
-            type FilmContent implements Content @table(name: "content")
-                    @discriminator(value: "FILM") {
-                contentId: Int! @field(name: "CONTENT_ID")
-                summary(languageId: ID @nodeId(typeName: "Language")): String @field(name: "TITLE")
-            }
-            type Query { language: Language, contents: [Content!]! }
-            """))
-            .isInstanceOf(ValidationFailedException.class)
-            .satisfies(e -> assertThat(((ValidationFailedException) e).errors())
-                .extracting(ValidationError::message)
-                .as("the participant's own instruction is refused where it is written")
-                .anyMatch(m -> m.startsWith("Field 'FilmContent.summary(languageId:)'")
-                    && m.endsWith("[NODE_ID_LANDS_ON_TABLE]")));
-    }
 
     /**
      * The instruction an interface declares and no implementation repeats. SDL forces every

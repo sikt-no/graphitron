@@ -1,7 +1,6 @@
-package no.sikt.graphitron.rewrite.compile;
+package no.sikt.graphitron.model.capture.compile;
 
 import no.sikt.graphitron.model.test.FactStores;
-import no.sikt.graphitron.rewrite.test.tier.UnitTier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -21,7 +20,6 @@ import no.sikt.graphitron.model.compile.CompileRound;
  * graph, graph-scoped statements (the writer-side half of the two-graph property the agreement
  * arm pins on the refresh side), and the natural key's ordinal grain.
  */
-@UnitTier
 class CompileFactsTest {
 
     private static final CompileDiagnostic ERROR = new CompileDiagnostic(

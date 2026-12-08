@@ -14,7 +14,8 @@
 # several leaves it empty, which the rule judges. A self-referencing key is never inferred at an
 # argument: a node on the slot's own table is its own rows. Actor.firstName is a plain column read whose
 # arguments no filter lowers, and each of its two ids is refused at its own coordinate, nothing joining
-# actor to language.
+# actor to language. FilmContent repeats an id its discriminated interface Content declares, and the
+# participant's own coordinate is refused where it is written.
 # Ids built into records whose keys are not the plain case: xlat_child's one key to xlat_parent
 # references its alternate unique column, not the node's key, so a node id has nothing to land in;
 # reordered_fk_child's composite key lists the parent's key columns in another order, and the id's
@@ -64,6 +65,17 @@ union CustomerOrStaff = CustomerRow | StaffPlain
 # A named id over a union is judged per participant, each with no route written: film has two keys to
 # language and inventory and rental none, so every branch here fails to reach it.
 type FilmPlain @table(name: "film") { title: String }
+
+# An instruction a discriminated interface declares and its participant repeats: the participant's
+# own coordinate is refused where it is written, as the declaration is.
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
+  contentId: Int! @field(name: "CONTENT_ID")
+  summary(languageId: ID @nodeId(typeName: "Language")): String @field(name: "TITLE")
+}
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
+  contentId: Int! @field(name: "CONTENT_ID")
+  summary(languageId: ID @nodeId(typeName: "Language")): String @field(name: "TITLE")
+}
 type InventoryPlain @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
 type RentalPlain @table(name: "rental") { rentalId: Int @field(name: "rental_id") }
 union FilmOrInventory = FilmPlain | InventoryPlain
@@ -123,6 +135,7 @@ input StudierettRecordInput {
 type FilmDraftsCountedPayload { count: Int }
 
 type Query {
+  contents: [Content!]!
   films(languageId: ID @nodeId(typeName: "Language")): [Film!]!
   filmsByKey(languageId: ID @nodeId(typeName: "Language")
                @reference(path: [{key: "film_language_id_fkey"}])): [Film!]!
@@ -173,6 +186,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   coordinate,                         code
   Actor.firstName(one:),              NODE_ID_LANDS_ON_TABLE
   Actor.firstName(two:),              NODE_ID_LANDS_ON_TABLE
+  Content.summary(languageId:),       NODE_ID_LANDS_ON_TABLE
+  FilmContent.summary(languageId:),   NODE_ID_LANDS_ON_TABLE
   Film.actorId,                       NODE_ID_LANDS_ON_TABLE
   Film.languageId,                    NODE_ID_LANDS_ON_TABLE
   Film.wrongLanding,                  NODE_ID_LANDS_ON_TABLE
@@ -194,6 +209,7 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
     rows: """
   code,                   detail
   NODE_ID_LANDS_ON_TABLE, public.actor
+  NODE_ID_LANDS_ON_TABLE, public.content
   NODE_ID_LANDS_ON_TABLE, public.film
   NODE_ID_LANDS_ON_TABLE, public.language
   NODE_ID_LANDS_ON_TABLE, public.staff
@@ -281,3 +297,4 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id_slot_record
   Query.describeReorderedChild(in.parent:), nodeidfixture.reordered_pk_parent, 2,            fk_c
   Query.describeStudierett(in.registrar:), idreffixture.studieprogram,       0,            registrar_studieprogram
   """)
+
