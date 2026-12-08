@@ -1,6 +1,7 @@
 package no.sikt.graphitron.lsp;
 
 import no.sikt.graphitron.lsp.diagnostics.Diagnostics;
+import no.sikt.graphitron.lsp.parsing.DirectivePolicy;
 import no.sikt.graphitron.lsp.state.FileSnapshot;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
 import no.sikt.graphitron.model.test.FactGraphs;
@@ -624,6 +625,18 @@ class DiagnosticsTest {
 
         assertThat(diags).hasSize(1);
         assertThat(diags.get(0).getMessage()).contains("missing").contains("FilmCarrierService");
+    }
+
+    /**
+     * Which directives' method slots the method arm validates: those naming a live invocation, and
+     * not {@code @record} / {@code @enum}, whose class reference wraps a type rather than a method.
+     */
+    @Test
+    void onlyDirectivesNamingALiveInvocationHaveTheirMethodValidated() {
+        assertThat(DirectivePolicy.bindsLiveMethod("externalField")).isTrue();
+        assertThat(DirectivePolicy.bindsLiveMethod("reference")).isTrue();
+        assertThat(DirectivePolicy.bindsLiveMethod("record")).isFalse();
+        assertThat(DirectivePolicy.bindsLiveMethod("enum")).isFalse();
     }
 
     @Test

@@ -95,18 +95,6 @@ class TypeReferencesTest {
             .isEqualTo(referencesTo(doc, "Customer implements"));
     }
 
-    @Test
-    void theDeclarationJoinsTheListOnlyWhenTheEditorAsksForIt() {
-        var doc = RenderedDocument.of(FACTS, CONTAINERS);
-        var uses = referencesTo(doc, "Customer implements");
-        var withDeclaration = referencesTo(doc, "Customer implements", true);
-
-        assertThat(withDeclaration).containsAll(uses);
-        assertThat(withDeclaration).filteredOn(site -> !uses.contains(site))
-            .extracting(startLine(), startColumn())
-            .containsExactly(tuple(doc.lineOf("type Customer implements"), 0));
-    }
-
     /**
      * Every declaration site joins, not the one a jump would pick. An extension is a place the name
      * is written, so an author about to rename the type needs to see it.

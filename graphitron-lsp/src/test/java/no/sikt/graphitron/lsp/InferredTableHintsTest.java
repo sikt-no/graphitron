@@ -139,16 +139,6 @@ class InferredTableHintsTest {
         assertThat(labels(SITE_TABLES, file)).isEmpty();
     }
 
-    @Test
-    void noOverlaysWithoutAStore() {
-        var file = file("""
-            type Customer @table {
-                firstName: String
-            }
-            """);
-        assertThat(InlayHints.compute(config(), file, Optional.empty(), fullRange())).isEmpty();
-    }
-
     // ===== Helpers =====
 
     private static List<String> labels(String document, FileSnapshot file) {

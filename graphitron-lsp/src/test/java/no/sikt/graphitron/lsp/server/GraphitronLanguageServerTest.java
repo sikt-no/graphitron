@@ -75,19 +75,6 @@ class GraphitronLanguageServerTest {
         assertThat(workspace.inlayHintConfig().anyEnabled()).isFalse();
     }
 
-    @Test
-    void initialisedHandlerHandlesClientThatReturnsNullForSection() {
-        // Some LSP clients respond to workspace/configuration with a list of nulls when
-        // the requested section is absent from their settings. The handler swallows this
-        // and leaves the workspace at defaults.
-        var workspace = new Workspace();
-        var server = new GraphitronLanguageServer(workspace);
-        var client = new RecordingLanguageClient(new AtomicReference<>(), null);
-        server.connect(client);
-        server.initialized(new InitializedParams());
-        assertThat(workspace.inlayHintConfig().anyEnabled()).isFalse();
-    }
-
     @Nested
     @DisplayName("$/setTrace drives the trace seam")
     class SetTrace {

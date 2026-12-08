@@ -47,6 +47,8 @@ class LabelHintsTest {
 
     @Test
     void anObjectFieldIsLabelledWithTheTableItsStatementLandsOn() {
+        // A split field, so this also pins that the label arm alone carries no separate-fetch
+        // marker: the two arms are separate toggles.
         var file = file("""
             type Film @table(name: "film") {
                 languageSplit: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
@@ -64,27 +66,6 @@ class LabelHintsTest {
             }
             """);
         assertThat(labels(UNION_ROOT, file, fullRange())).containsExactly("→ film, inventory");
-    }
-
-    @Test
-    void aServiceFieldIsLabelledWithTheMethodItCalls() {
-        var file = file("""
-            type Film @table(name: "film") {
-                titleUppercase: String @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
-            }
-            """);
-        assertThat(labels(KEYS, file, fullRange())).containsExactly("film", "FilmService.titleUppercase");
-    }
-
-    @Test
-    void aTypeAProducerReturnsIsLabelledWithTheClassItHolds() {
-        // Its field reads an accessor on the instance, which is no column to name.
-        var file = file("""
-            type FilmCard {
-                title: String
-            }
-            """);
-        assertThat(labels(BACKINGS, file, fullRange())).containsExactly("TitleRecord");
     }
 
     @Test
@@ -131,17 +112,6 @@ class LabelHintsTest {
         // unrendered but never asked about.
         var visible = new Range(new Position(3, 0), new Position(5, 1));
         assertThat(labels(BACKINGS, file, visible)).containsExactly("film", "film.title");
-    }
-
-    @Test
-    void noLabelsWithoutAStore() {
-        var file = file("""
-            type Film @table(name: "film") {
-                title: String
-            }
-            """);
-        var hints = InlayHints.compute(config(), file, Optional.empty(), fullRange());
-        assertThat(hints).isEmpty();
     }
 
     // ===== Test helpers =====

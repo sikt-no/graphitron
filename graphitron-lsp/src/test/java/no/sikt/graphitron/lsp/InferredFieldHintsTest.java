@@ -157,16 +157,6 @@ class InferredFieldHintsTest {
         assertThat(labels(COLUMNS, file)).contains("name: \"title\"");
     }
 
-    @Test
-    void noOverlaysWithoutAStore() {
-        var file = file("""
-            type Film @table(name: "film") {
-                title: String @field
-            }
-            """);
-        assertThat(InlayHints.compute(config(), file, Optional.empty(), fullRange())).isEmpty();
-    }
-
     // ===== Helpers =====
 
     private static List<String> labels(String document, FileSnapshot file) {

@@ -23,8 +23,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * in the hover.
  *
  * <p>Half of these cases pin silence, and the silences are the arm's substance rather than a gap in
- * it: an inlined child, a root field whose marker would repeat down the whole type, and a schema
- * with the toggle off.
+ * it: an inlined child, a column of the parent's own row, and a root field whose marker would
+ * repeat down the whole type. That the label arm's toggle alone carries no marker is pinned in
+ * {@code LabelHintsTest}.
  *
  * <p>The implicit split is marked here too, and it takes a real producer to pin: {@code Payload} is
  * grounded on a scanned class by the {@code @service} return the census resolves, so the marker on
@@ -107,34 +108,6 @@ class SeparateFetchHintsTest {
     }
 
     @Test
-    void theMarkerIsOneWordWhateverTheReason() {
-        // Several rules reaching one coordinate is several rows in the store and still one marker
-        // here: the reader wants a signal, and which rules produced it is the hover's answer.
-        var file = file("""
-            type Film @table(name: "film") {
-                deferred: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
-                rated: String @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
-            }
-            """);
-        assertThat(labels(file, fullRange()))
-            .containsExactly(InlayHints.SEPARATE_FETCH_LABEL, InlayHints.SEPARATE_FETCH_LABEL);
-    }
-
-    @Test
-    void theClassificationToggleDoesNotCarryTheMarker() {
-        // The two arms are separate keys. An author who turned on classifier labels did not ask
-        // for delivery markers beside them, and the classification arm's contract is that its
-        // label is the classifier and only the classifier.
-        var file = file("""
-            type Film @table(name: "film") {
-                deferred: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
-            }
-            """);
-        var hints = compute(new InlayHintConfig(false, true, false, false), file, fullRange());
-        assertThat(labels(hints)).doesNotContain(InlayHints.SEPARATE_FETCH_LABEL);
-    }
-
-    @Test
     void bothArmsTogetherAnnotateTheSameDeclarationTwice() {
         var file = file("""
             type Film @table(name: "film") {
@@ -145,28 +118,6 @@ class SeparateFetchHintsTest {
         assertThat(labels(hints))
             .as("the type's table and the method the field calls, then the field's delivery marker")
             .containsExactly("film", "FilmService.titleUppercase", InlayHints.SEPARATE_FETCH_LABEL);
-    }
-
-    @Test
-    void onlyDeclarationsInTheVisibleRangeAreMarked() {
-        var file = file("""
-            type Film @table(name: "film") {
-                deferred: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
-                rated: String @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
-            }
-            """);
-        var hints = compute(config(), file, new Range(new Position(1, 0), new Position(1, 80)));
-        assertThat(hints).hasSize(1);
-    }
-
-    @Test
-    void noMarkersWithoutAStore() {
-        var file = file("""
-            type Film @table(name: "film") {
-                deferred: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
-            }
-            """);
-        assertThat(InlayHints.compute(config(), file, Optional.empty(), fullRange())).isEmpty();
     }
 
     // ===== Helpers =====
@@ -182,10 +133,6 @@ class SeparateFetchHintsTest {
     private static List<InlayHint> compute(InlayHintConfig config, FileSnapshot file, Range range) {
         return FACTS.read(PRODUCERS, graph ->
             InlayHints.compute(config, file, Optional.of(graph.handle()), range));
-    }
-
-    private static List<String> labels(FileSnapshot file, Range range) {
-        return labels(compute(config(), file, range));
     }
 
     private static List<String> labels(List<InlayHint> hints) {

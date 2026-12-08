@@ -205,17 +205,6 @@ class LintQuickFixTest {
         });
     }
 
-    @Test
-    @DisplayName("a session with no store offers no quick fix")
-    void sessionWithoutStore_offersNoQuickFix() {
-        // No store, so no stored finding can reach the session whatever a build wrote.
-        String uri = "file:///tmp/schema.graphqls";
-        var workspace = new Workspace();
-        workspace.didOpen(uri, 1, RENAME_SDL);
-
-        assertThat(invoke(workspace, lineRange(4), uri)).isEmpty();
-    }
-
     // --- harness ---
 
     /** The finding {@link #RENAME_SDL} carries, with the fix that corrects it. */

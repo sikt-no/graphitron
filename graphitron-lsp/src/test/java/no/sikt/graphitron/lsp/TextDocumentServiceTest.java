@@ -166,6 +166,27 @@ class TextDocumentServiceTest {
     }
 
     /**
+     * A range edit over a value holding a multi-byte character: UTF-16 columns and UTF-8 byte
+     * offsets diverge partway through, so a wrong conversion would splice the source mid-codepoint.
+     */
+    @Test
+    void incrementalDidChangeAccountsForMultiByteUtf8() {
+        var workspace = new Workspace();
+        String uri = "file:///a.graphqls";
+        workspace.didOpen(uri, 1, "type Foo @table(name: \"håndtering\") { bar: Int }\n");
+
+        // UTF-16 columns: 'h' at 23, the closing quote at 33; 'å' is one UTF-16 unit but two bytes.
+        var range = new org.eclipse.lsp4j.Range(new Position(0, 23), new Position(0, 33));
+        workspace.didChange(uri, 2, List.of(new TextDocumentContentChangeEvent(range, "FILM")));
+
+        String content = workspace.withView(uri, null,
+            v -> new String(v.source(), java.nio.charset.StandardCharsets.UTF_8));
+        boolean reparsedWithError = workspace.withView(uri, true, v -> v.tree().getRootNode().hasError());
+        assertThat(content).isEqualTo("type Foo @table(name: \"FILM\") { bar: Int }\n");
+        assertThat(reparsedWithError).isFalse();
+    }
+
+    /**
       * The diagnostic publish end to end, over the wire and through the read transaction the document
       * service opens for it. The table arm answers from the graph's catalog census, so the document is
       * opened under the captured file's URI, which is what resolves an open buffer to the graph whose

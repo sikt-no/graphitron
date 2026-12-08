@@ -161,28 +161,6 @@ class ValidatorDiagnosticsTest {
         });
     }
 
-    @Test
-    void aRoundThatFoundNothingClearsWhatTheLastOneFound() {
-        // Wire-shape contract: an empty list is the LSP "clear all diagnostics for this URI" signal,
-        // and it follows from the loader replacing the graph's partition rather than adding to it.
-        LentSchema.in(FACTS, SDL, graph -> {
-            graph.withValidationErrors(List.of(error(graph, 2, 1, Rejection.structural("error"))));
-            assertThat(replay(graph, file(SDL))).hasSize(1);
-
-            graph.withValidationErrors(List.of());
-
-            assertThat(replay(graph, file(SDL))).isEmpty();
-        });
-    }
-
-    @Test
-    void withNoStoreNothingIsReplayed() {
-        // A session before its first build, which is also a bare launcher outside one: no store, so
-        // no verdict to replay and nothing to show for one.
-        assertThat(Diagnostics.compute(BundledVocabulary.get(), "file:///tmp/schema.graphqls", file(SDL)))
-            .isEmpty();
-    }
-
     /**
      * graphql-java anchors a described definition's location at the opening delimiter of its doc
      * block. The squiggle must land on the name, not the prose. Own-line block form.

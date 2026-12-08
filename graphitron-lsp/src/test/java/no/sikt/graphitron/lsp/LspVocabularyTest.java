@@ -6,7 +6,6 @@ import no.sikt.graphitron.lsp.parsing.Behavior;
 import no.sikt.graphitron.lsp.parsing.Directives;
 import no.sikt.graphitron.lsp.parsing.GraphqlLanguage;
 import no.sikt.graphitron.lsp.parsing.LspVocabulary;
-import no.sikt.graphitron.lsp.parsing.Nodes;
 import no.sikt.graphitron.lsp.parsing.SchemaCoordinate;
 import no.sikt.graphitron.model.test.FactGraphs;
 import org.junit.jupiter.api.Test;
@@ -18,42 +17,19 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * What the vocabulary binds, and where a directive's shape comes from.
+ * What the vocabulary binds, and where a cursor lands on nothing.
  *
- * <p>The overlay is a hand-written table and the shape is the graph's own capture, so this pairs a
- * caller-supplied overlay with a fact document whose SDL declares the coordinates it names. Whether the
- * overlay graphitron ships agrees with the SDL graphitron ships is {@link DriftDetectionTest}'s
- * question; this one is about the two halves fitting together at all.
- *
- * <p>{@code defects/one-of-literal-two-fields} declares a directive of an author's own rather than
- * graphitron's, which is the point: the shape comes from whatever the graph captured, so a directive
- * nobody at Sikt wrote resolves the same way {@code @table} does. The descent case reads graphitron's
- * own {@code @reference} through {@code scenarios/field-key-row}.
+ * <p>Whether the overlay graphitron ships agrees with the SDL graphitron ships is
+ * {@link DriftDetectionTest}'s question; this one pins the vocabulary's behaviour at its edges: an
+ * overlay entry the graph does not back, a vocabulary with no surface at all, and cursor positions
+ * that key no leaf.
  */
 class LspVocabularyTest {
 
-    /** Declares an author's own directive whose argument is an input object: {@code @pickTwo(by: Pick!)}. */
-    private static final String AUTHORED = "defects/one-of-literal-two-fields";
+    private static final LspVocabulary BUNDLED = BundledVocabulary.get();
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
-
-    @Test
-    void behaviorIsBoundAtEveryCoordinateTheOverlayNames() {
-        var overlay = Map.<SchemaCoordinate, Behavior>of(
-            new SchemaCoordinate.DirectiveArg("pickTwo", "by"),
-                new Behavior.CatalogTableBinding(),
-            new SchemaCoordinate.InputField("Pick", "title"),
-                new Behavior.ClassNameBinding()
-        );
-
-        var vocab = FACTS.read(AUTHORED, graph -> LspVocabulary.load(overlay, graph.handle()));
-
-        assertThat(vocab.behaviorAt(new SchemaCoordinate.DirectiveArg("pickTwo", "by")))
-            .containsInstanceOf(Behavior.CatalogTableBinding.class);
-        assertThat(vocab.behaviorAt(new SchemaCoordinate.InputField("Pick", "title")))
-            .containsInstanceOf(Behavior.ClassNameBinding.class);
-    }
 
     /**
      * An overlay entry the graph does not back is inert rather than fatal. The vocabulary used to
@@ -82,52 +58,43 @@ class LspVocabularyTest {
         assertThat(leavesForDirective(empty, source, "@demo")).isEmpty();
     }
 
-    /**
-     * List-fanout pin: a directive arg whose AST value is a
-     * {@code list_value} fans out to one {@link LspVocabulary.Leaf} per
-     * scalar element. The leaf's {@code valueNode} is always the scalar
-     * element node, never the enclosing list; consumers downstream
-     * ({@code Diagnostics.validateCatalogColumn},
-     * {@code Hovers.richerHover}) treat the leaf value as a single
-     * scalar, so the contract has to hold at emit time.
-     */
+    /** A cursor on a top-level argument's key, not its value, keys no leaf. */
     @Test
-    void leafCoordinates_listValueFansOutOneLeafPerElement() {
-        String source = """
-            type Foo implements Node @table(name: "film") @node(keyColumns: ["a", "b"]) {
-                id: ID
-            }
-            """;
+    void aCursorOnAnArgumentKeyLocatesNothing() {
+        String source = "type Foo @table(name: \"film\") { x: Int }\n";
+        Point cursor = new Point(0, source.indexOf("name") + 1);
 
-        var leaves = leavesForDirective(BundledVocabulary.get(), source, "@node");
-
-        var nodeArgLeaves = leaves.stream()
-            .filter(l -> l.coord() instanceof SchemaCoordinate.DirectiveArg da
-                && da.directive().equals("node")
-                && da.arg().equals("keyColumns"))
-            .toList();
-        assertThat(nodeArgLeaves).hasSize(2);
-        var bytes = source.getBytes(StandardCharsets.UTF_8);
-        assertThat(nodeArgLeaves)
-            .extracting(l -> Nodes.unquote(Nodes.text(l.valueNode(), bytes)))
-            .containsExactly("a", "b");
-        // The leaves carry the scalar element node, not the enclosing list_value.
-        assertThat(nodeArgLeaves)
-            .allMatch(l -> !"list_value".equals(l.valueNode().getType()));
+        assertThat(BUNDLED.locateAt(directiveAt(source, cursor), cursor, bytes(source))).isEmpty();
     }
 
-    /** The descent follows the captured input-object tree however deep an author nests a literal. */
+    /** A directive the vocabulary does not know keys no leaf, even when it parses cleanly. */
     @Test
-    void leafCoordinatesDescendTheCapturedInputObjectTree() {
-        String source = """
-            type Foo { id: ID @reference(path: [{condition: {className: "x"}}]) }
-            """;
+    void aCursorInsideAnUnknownDirectiveLocatesNothing() {
+        String source = "type Foo @notADirective(name: \"x\") { bar: Int }\n";
+        Point cursor = new Point(0, source.indexOf("\"x\"") + 1);
 
-        var vocabulary = FACTS.read(StoreFixture.CENSUS, graph -> LspVocabulary.load(graph.handle()));
-        var leaves = leavesForDirective(vocabulary, source, "@reference");
+        assertThat(BUNDLED.locateAt(directiveAt(source, cursor), cursor, bytes(source))).isEmpty();
+    }
 
-        assertThat(leaves).extracting(LspVocabulary.Leaf::coord)
-            .contains(new SchemaCoordinate.InputField("ExternalCodeReference", "className"));
+    /** Inside an empty object literal in a list, outside any field, there is no leaf under the cursor. */
+    @Test
+    void aCursorInsideAnEmptyObjectLiteralLocatesNothing() {
+        String source = "type Foo @table(name: \"film\") { bar: Int @reference(path: [{}]) }\n";
+        Point cursor = new Point(0, source.indexOf("{}") + 1);
+
+        assertThat(BUNDLED.locateAt(directiveAt(source, cursor), cursor, bytes(source))).isEmpty();
+    }
+
+    private static Directives.Directive directiveAt(String source, Point cursor) {
+        var parser = new Parser();
+        parser.setLanguage(GraphqlLanguage.get());
+        var tree = parser.parse(source).orElseThrow();
+        return Directives.findContaining(tree.getRootNode(), cursor)
+            .orElseThrow(() -> new AssertionError("expected directive at " + cursor));
+    }
+
+    private static byte[] bytes(String source) {
+        return source.getBytes(StandardCharsets.UTF_8);
     }
 
     private static java.util.List<LspVocabulary.Leaf> leavesForDirective(

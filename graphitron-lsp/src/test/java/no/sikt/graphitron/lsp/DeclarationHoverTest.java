@@ -13,12 +13,14 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * A field's hover, over fact documents: what the store states about the field, a line per fact,
- * with no classification in it. The cases are the shapes a field's value takes, a column, a column
- * matched by its generated name, no column, a type reached through a path, and the code a field
- * calls, and where its query starts, from its own type's table or one it inherits.
+ * A declaration's hover, over fact documents: what the store states about the type or field the
+ * cursor names, a line per fact, with no classification in it. For a type, the lines a node type
+ * and an error type add, and an extension reading what its base does; where a type is read from is
+ * {@code OccurrenceSourceReadersTest}'s. For a field, the shapes its value takes, a column, a column
+ * matched by its generated name, no column, a type reached through a path, and the code it calls,
+ * and where its query starts, from its own type's table or one it inherits.
  */
-class FieldInformationHoverTest {
+class DeclarationHoverTest {
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
@@ -35,8 +37,74 @@ class FieldInformationHoverTest {
     private static final String ROUTINE_PATH = "scenarios/field-path-routine-step";
     /** Root fields a scanned producer serves. */
     private static final String BACKINGS = "scenarios/producer-backing-shapes";
-    /** A file a configured tag is put on. */
+    /** A file a configured tag is put on, and a table type a file extension adds a field to. */
     private static final String TAGGED = "scenarios/configured-tag";
+    /** A described node type over film. */
+    private static final String DESCRIBED_NODE = "scenarios/generated-scalar-call";
+    /** An error type with a handler of each kind, written out of kind order. */
+    private static final String HANDLERS = "undecided/error-handlers";
+
+    // ===== type declarations =====
+
+    @Test
+    void aNodeTypeNamesItsIdAndKeys() {
+        var file = file("""
+            type Film implements Node @table(name: "film") @node {
+                id: ID!
+            }
+            """);
+        assertThat(hoverAt(DESCRIBED_NODE, file, 0, "type Fi".length()))
+            .contains("A film, read from the film table.")
+            .contains("**Is read from** a row of `public.film`")
+            .contains("**Node** id `Film` · keys `film_id`");
+    }
+
+    @Test
+    void anErrorTypeListsItsHandlersInWrittenOrderAndAClassOnlyWhereOneIsWritten() {
+        var file = file("""
+            type Mixed @error(handlers: [{handler: DATABASE, sqlState: "23503"}]) {
+                message: String
+            }
+            """);
+        var hover = hoverAt(HANDLERS, file, 0, "type Mix".length());
+        assertThat(hover)
+            .contains("**Handles** `DATABASE`")
+            .contains("**Handles** `VALIDATION`")
+            .contains("**Handles** `GENERIC java.lang.IllegalArgumentException`");
+        assertThat(hover.indexOf("`DATABASE`"))
+            .as("the handlers in the order the author wrote them")
+            .isLessThan(hover.indexOf("`VALIDATION`"));
+        assertThat(hover.indexOf("`VALIDATION`"))
+            .isLessThan(hover.indexOf("`GENERIC java.lang.IllegalArgumentException`"));
+    }
+
+    @Test
+    void noBlockWithoutAStore() {
+        var file = file("""
+            type Film @table(name: "film") {
+                title: String
+            }
+            """);
+        assertThat(DeclarationHovers.compute(
+            file, Optional.empty(), new Point(0, "type Fi".length())))
+            .isEmpty();
+    }
+
+    @Test
+    void anExtensionSiteReadsTheTypeItExtends() {
+        // Both grains are name-keyed on the type, so an extension whose base declaration lives in
+        // another file reads what the base does.
+        var file = file("""
+            extend type Film {
+                length: Int
+            }
+            """);
+        assertThat(hoverAt(TAGGED, file, 0, "extend type Fi".length()))
+            .contains("**Is read from** a row of `public.film`");
+        assertThat(hoverAt(TAGGED, file, 1, "    leng".length())).contains("**Column** `film.length`");
+    }
+
+    // ===== field declarations =====
 
     @Test
     void aColumnFieldNamesItsColumnAndWhereItsQueryStarts() {

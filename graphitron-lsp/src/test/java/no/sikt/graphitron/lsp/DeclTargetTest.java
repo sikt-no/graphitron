@@ -1,11 +1,14 @@
 package no.sikt.graphitron.lsp;
 
 import no.sikt.graphitron.lsp.facts.DeclarationFacts;
+import no.sikt.graphitron.lsp.facts.TypeBackingClass;
 import no.sikt.graphitron.lsp.parsing.DeclTarget;
 import no.sikt.graphitron.model.read.StoreHandle;
 import no.sikt.graphitron.model.test.FactGraphs;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+
+import java.util.Optional;
 
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -14,7 +17,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The {@link DeclTarget} resolver go-to-definition jumps through: which declaration an SDL coordinate
  * names, from what the store says it resolves against, per scope. Every case reads a fact document's
  * graph: {@code scenarios/producer-backing-shapes} for the table binding and the types a producer
- * grounds on a record, a bean and a table's row type, {@code scenarios/field-key-row} for a field
+ * grounds on a record, a bean and a table's row type, {@code undecided/type-backing-conflict} for a
+ * table-bound type a producer also grounds on a class, {@code scenarios/field-key-row} for a field
  * whose own {@code @service} names a method, and {@code scenarios/field-path-routine-step} for one
  * whose {@code @routine} names a generated call. Where each target jumps is
  * {@code DeclarationDefinitionsTest}'s.
@@ -25,9 +29,13 @@ class DeclTargetTest {
     private static final String KEY_ROW = "scenarios/field-key-row";
     private static final String ROUTINE_STEP = "scenarios/field-path-routine-step";
     private static final String WITHOUT_CATALOG = "scenarios/result-handed-record";
+    /** Film bound to film and grounded by a producer on a holder class too. */
+    private static final String CONFLICT = "undecided/type-backing-conflict";
 
     private static final String RECORD = "no.sikt.graphitron.rewrite.test.backing.TitleRecord";
     private static final String BEAN = "no.sikt.graphitron.rewrite.test.backing.TitleBean";
+    private static final String CARD = "no.sikt.graphitron.rewrite.test.backing.TitleCard";
+    private static final String HOLDER = "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolder";
     private static final String FILM_SERVICE = "no.sikt.graphitron.rewrite.test.services.FilmService";
     private static final String JOOQ_RECORD =
         "no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord";
@@ -52,6 +60,34 @@ class DeclTargetTest {
         assertThat(target(SHAPES, type("FilmRow"))).isEqualTo(film);
         assertThat(target(SHAPES, type("Query"))).isInstanceOf(DeclTarget.None.class);
         assertThat(target(SHAPES, type("Unknown"))).isInstanceOf(DeclTarget.None.class);
+    }
+
+    /**
+     * A class a producer of the type's own grounds it on beats one an accessor hop reaches:
+     * {@code Detail} is grounded on {@code TitleRecord} and reached as {@code TitleBean} through
+     * {@code CardWithDetail.detail}, and the grounding is what names the declaration.
+     */
+    @Test
+    void aGroundingBeatsAHopOntoAnotherClass() {
+        assertThat(target(SHAPES, type("CardWithDetail")))
+            .isEqualTo(new DeclTarget.SourceClass(CARD));
+        assertThat(target(SHAPES, type("Detail")))
+            .isEqualTo(new DeclTarget.SourceClass(RECORD));
+    }
+
+    /**
+     * A table binding beats the class a producer grounds the type on. The class reader is asked
+     * first, so the disagreement is visible rather than inferred: both answer, differently, and the
+     * binding is what names the declaration.
+     */
+    @Test
+    void aTableBindingBeatsTheClassAProducerGrounds() {
+        Optional<String> backing = FACTS.read(CONFLICT, graph -> TypeBackingClass.of(graph.handle(), "Film"));
+        assertThat(backing)
+            .as("the producer grounds the type on its own return, and the store says so")
+            .contains(HOLDER);
+        assertThat(target(CONFLICT, type("Film")))
+            .isEqualTo(new DeclTarget.CatalogTable("film", tableClassFqn(CONFLICT, "film")));
     }
 
     /**

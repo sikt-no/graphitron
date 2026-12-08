@@ -237,6 +237,18 @@ class CompletionTextEditTest {
     }
 
     @Test
+    void emptyBlockStringRow_classNameItemRangeIsZeroWidthAtInnerCursor() {
+        String source = "type Query { x: Int @service(service: {className: \"\"\"\"\"\", method: \"foo\"}) }\n";
+        int innerCol = source.indexOf("\"\"\"\"\"\"") + 3;
+        Point cursor = new Point(0, innerCol);
+
+        var items = runClassName(source, cursor);
+
+        Range expected = new Range(new Position(0, innerCol), new Position(0, innerCol));
+        assertTextEditRange(items, SERVICE, expected);
+    }
+
+    @Test
     void cursorOnOpeningQuote_resolvesToInnerContentRange() {
         // Boundary case: Nodes.contains is inclusive at the endpoints; cursor
         // on the opening quote still resolves to the string_value leaf, and

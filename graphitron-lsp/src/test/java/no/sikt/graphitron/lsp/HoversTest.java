@@ -706,6 +706,55 @@ class HoversTest {
     }
 
     @Test
+    void aWrittenPathNoJoinPathReachesHoversSilent() {
+        // The path ends on film_actor, short of Actor's own table, so no join path lands and the site
+        // is silent. The column exists on film, film_actor and actor alike, so any table standing in
+        // would have rendered it.
+        var file = file("""
+            type Film @table(name: "film") {
+                credits: Actor @field(name: "last_update") @reference(path: [{table: "film_actor"}])
+            }
+            """);
+        var pos = pointAt(file, 1, "last_update");
+
+        assertThat(hoverIn(SITE_TABLES, file, pos)).isEmpty();
+    }
+
+    @Test
+    void anInputFieldsWrittenPathHoversOnTheTableItsJoinPathLandsOn() {
+        // An input field's written path is read the same way an output field's is: the column renders
+        // on the table the path lands on, not on film, which the filter's field type reaches from.
+        var file = file("""
+            input FilmFilter {
+                languageName: String @field(name: "last_update") @reference(path: [{key: "film_language_id_fkey"}])
+            }
+            """);
+        var pos = pointAt(file, 1, "last_update");
+
+        var md = markdownIn(SITE_TABLES, file, pos);
+
+        assertThat(md).contains("**Column** `last_update`");
+        assertThat(md).contains("on `language`");
+        assertThat(md).doesNotContain("on `film`");
+    }
+
+    @Test
+    void producerClaimsThatDisagreeHoverSilent() {
+        // Two producers claim the field and exclude each other: the site is silent rather than the
+        // parent's film standing in for it.
+        var file = file("""
+            type Film @table(name: "film") {
+                contested: String @field(name: "last_update") @reference(path: [{table: "language"}])
+                    @service(service: {className: "no.example.Svc", method: "get"})
+                    @externalField(reference: {className: "no.example.Fields", method: "rating"})
+            }
+            """);
+        var pos = pointAt(file, 1, "last_update");
+
+        assertThat(hoverIn(SITE_TABLES, file, pos)).isEmpty();
+    }
+
+    @Test
     void participantCrossTableReferenceHoversOnTerminalTableColumn() {
         // The enclosing @table is "content" (the participant table) and the field reaches "rating"
         // across a single-hop path. A participant is a table like any other here: the path decides,
