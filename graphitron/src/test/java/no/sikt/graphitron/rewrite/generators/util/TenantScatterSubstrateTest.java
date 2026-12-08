@@ -56,9 +56,11 @@ class TenantScatterSubstrateTest {
      * The join deadline for a case where one worker is held past it. Every case that holds a worker
      * also needs that worker to have pinned its connection, and enlisted on any active field, before
      * the deadline expires, which a worker started late on a loaded build agent can miss; the held
-     * worker is the only one that waits it out, so a generous deadline costs little.
+     * worker is the only one that waits it out, but the join waits it out too, so every case that
+     * holds a worker pays it in full: a second, twice what the cases timing out a pinned or queued
+     * worker already run at, leaves a late worker room without making each case a five-second wait.
      */
-    private static final Duration STRAGGLER_DEADLINE = Duration.ofSeconds(5);
+    private static final Duration STRAGGLER_DEADLINE = Duration.ofSeconds(1);
 
     private static EmittedCodeHarness harness;
     private static Class<?> runtimeClass;
