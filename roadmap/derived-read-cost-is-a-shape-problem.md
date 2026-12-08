@@ -1293,7 +1293,7 @@ in `meta_stage_write_kind`. Owners write in stage order, so a supertype's rows s
 first reader, and an owner reads upstream only. Alf approved the plan as
 "plankekjøring og enkel rydding" (2026-12-07).
 
-* **The directive applications are a supertype with a subtype per source** `open`. First, being
+* **The directive applications are a supertype with a subtype per source, claimed by C** `open`. First, being
   the deepest and grown by R1207. Today `directive-applications` (12, `MacroExpansion.applications`)
   unions `graphitron_directive_application_authored`, `_configured` and `_minted` into its stage
   table, prunes the graph's rows and merges, and `graphitron_directive_application_arg` the same way
@@ -1328,6 +1328,15 @@ first reader, and an owner reads upstream only. Alf approved the plan as
   `meta_relation` rows and `RelationRegistrationGateTest` registrations, and the unions and merges
   of `MacroExpansion.applications`, the five-arm unions among them. The transport arm's key-field spelling is "A field of an authored key is stated once, and every rule asking reads it"'s, and whichever lands second carries it; the minted ordinals stay counted as
   today until "The emitted applications number their own".
+  Decided at take-up (Alf, 2026-12-08): the definitions are a supertype too, `graphitron_directive`
+  with an authored subtype referencing `graphql_directive` and a federation subtype referencing the
+  `@link` import, `@link` itself defined by a bundled link-specification document; the application
+  supertype references `graphitron_directive`. The authored subtype resolves only the first
+  application of a directive that does not repeat, reading `graphql_directive.repeatable`, so the
+  `ordinal = 0` filters (116 rule lines, 13 Java files) go; a repeat stays in the transcription for
+  graphql-java's refusal. An application of a directive defined nowhere gets no resolved row, its
+  defect at the written position. `CapturedGraphInvariantsTest`'s last check, that applications
+  resolve, is then structural and the class goes.
 * **The fields are a supertype with a subtype per source** `open`. Today `macro-expansion` (2,
   `MacroExpansion.stageFields`, merged in `schema`) unions `graphitron_field_authored`, over
   `graphql_field` (graphql-source capture) less the carriers a mint rewrites, and
