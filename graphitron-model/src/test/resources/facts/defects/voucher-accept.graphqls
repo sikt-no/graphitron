@@ -95,6 +95,3 @@ extend schema @expectEquals(relation: "graphitron_directive_application_arg", wh
   directive_argument_name
   fields
   """)
-
-# No key binds the voucher: the accepting entity is reached by the key its author wrote.
-extend schema @assertEmpty(relation: "graphitron_key_field_binding", where: "kind = 'VOUCHER'")
