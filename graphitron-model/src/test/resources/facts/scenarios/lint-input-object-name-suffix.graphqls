@@ -1,0 +1,18 @@
+# An input object whose name does not end in Input breaks the input-object-name-suffix lint rule,
+# a finding at the position its declaration was written at. A warning, so the scenario stores no
+# defect and generates. WidgetFilter is the offender and filters the films the query reads, so it
+# is an input the schema uses; Film is there to be filtered. The lint-excluded-type scenario reads
+# this file under a configuration excluding the type.
+
+type Film @table(name: "film") { title: String }
+
+input WidgetFilter { title: String }
+
+type Query { films(filter: WidgetFilter): [Film!]! }
+
+extend schema @expectEquals(relation: "lint_violation", where: """
+  lint_rule = 'input-object-name-suffix'
+  """, rows: """
+  subject,      subject_kind
+  WidgetFilter, NAMED_TYPE
+  """)

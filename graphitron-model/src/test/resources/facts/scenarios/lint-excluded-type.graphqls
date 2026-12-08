@@ -1,0 +1,16 @@
+# A type a configured lint exclusion matches draws no finding: the lint-input-object-name-suffix
+# scenario read under lintExcludedTypes naming it by a glob. The exclusion is the variation, so the
+# finding that scenario claims is absent here and the exclusion is a row of the graph's
+# configuration.
+extend schema @withConfiguration(lintExcludedTypes: ["Widget*"])
+
+extend schema @withFacts(docs: [{path: "scenarios/lint-input-object-name-suffix"}])
+
+extend schema @expectEquals(relation: "store_graph_lint_excluded_type", rows: """
+  ordinal, type_pattern
+  0,       Widget*
+  """)
+
+extend schema @assertEmpty(relation: "lint_violation", where: """
+  lint_rule = 'input-object-name-suffix'
+  """)
