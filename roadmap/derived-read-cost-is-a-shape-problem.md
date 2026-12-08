@@ -1113,12 +1113,13 @@ pass and no stratum that clears and recomputes.
   others; one about what was written stays at its position.
 * **Each stratum step moves into its owner's anchor phase, marked and swept** `open`.
 * **Federation-only applications are minted after the occurrences, so the voucher reach dissolves** `open`.
-  `directive-applications` (12) mints the voucher's `@requires` from `graphitron_voucher_reach`, a
-  stepped fixpoint `vouchers` (9) writes because no occurrence exists before 12, and stating which
-  types an accepting type's fields lead to a second time beside `graphitron_occurrence`; minted after
-  `occurrences` (28), the applications only federation reads would take each marked field's entity
-  ancestor off the occurrences and the reach would go (Alf, 2026-12-07). Its first step lists who reads
-  those applications before 28; the reach exists once R1207 lands.
+  The reach this node would dissolve never shipped: R1207 landed without nested markers, which were
+  deferred out of it, so no `graphitron_voucher_reach` exists and the transport mints from the
+  accepting type's own fields. The node stands for the nested markers when they are taken up: a
+  marked field's entity ancestor is read off the occurrences, so the applications only federation
+  reads are minted after `occurrences` (28), resolving against their federation definitions as the
+  directive-applications node places them, rather than from a stepped fixpoint in `vouchers` that
+  states a second time which types an accepting type's fields lead to (Alf, 2026-12-07).
 
 ### The classified model dissolves into the store `open`
 
@@ -1266,17 +1267,18 @@ classified records have no reader left and can go with the walk.
   the `VOUCHER_GUARD_ON_KEY_FIELD` SELECT of `graphitron_voucher_guard_entry_defect_rule.sql`
   (`vouchers`, 9) and the transport branches of `graphitron_directive_application_minted` and
   `_arg_minted` (`directive-applications`, 12), the last three over `graphql_directive_application`,
-  every authored key whether `resolvable: false` or not, and a nested selection's outermost segment
-  (`store { id }` names `store`). The `KEY_FIELD_MISSING` and `KEY_FIELD_NOT_A_COLUMN` SELECTs of
+  a nested selection's outermost segment (`store { id }` names `store`), and since R1207 each
+  spelling "a field of a resolvable authored or minted key" inline. The `KEY_FIELD_MISSING` and `KEY_FIELD_NOT_A_COLUMN` SELECTs of
   `graphitron_entity_key_entry_defect_rule.sql` judge the same selections and stay on the entries.
   One stored relation, one row per field a selection of an authored `@key` names at its outermost
   segment, with the key's ordinal and resolvability and whether the selection nests as columns, is
   written beside `graphitron_field` in `macro-expansion` (2), upstream of every reader (the binding
   being written at 48 cannot serve the three before it), and the five read it (Alf, 2026-12-07). The
-  first step checks whether the spellings misbehave today, any that does being a regression fixed
-  first: under a type marker a field only a `resolvable: false` key names gets no `@requires`
-  though no representation this subgraph resolves carries it, a nested key field's other subfields
-  likewise, and the minted node key's `id` is no key field to the voucher's rules, so it gets one.
+  two misbehaviours the first step was to check, a field only a `resolvable: false` key names drawing
+  no `@requires` and the minted node key's `id` counting as no key field, R1207 fixed, which
+  `scenarios/voucher-accept-key-fields.graphqls` pins. Whether a nested key field's other subfields
+  still draw a `@requires` is the first step's remaining check, a regression fixed first if they do;
+  the rest is the one stored relation the five read in place of their spellings.
 
 ### A relation filled from several sources is a supertype with a subtype per source `open`
 
