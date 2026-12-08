@@ -5,7 +5,6 @@ import graphql.language.AstTransformer;
 import graphql.language.AbstractDescribedNode;
 import graphql.language.Argument;
 import graphql.language.Description;
-import graphql.language.DirectiveDefinition;
 import graphql.language.Directive;
 import graphql.language.FieldDefinition;
 import graphql.language.DirectivesContainer;
@@ -153,12 +152,12 @@ public final class EmittedRegistry {
     private static final String SHAREABLE_DIRECTIVE = "shareable";
 
     /**
-     * The one definition of the directive that publishes a node type's wire id, written once and
-     * parsed where it is added: federation-jvm supplies {@code @key}'s definition and knows nothing
-     * of this one. It must not be declared in graphitron's own {@code directives.graphqls}, whose
-     * directives {@link #derive} strips from the output.
+     * The directive that publishes a node type's wire id, defined once in the bundled
+     * {@link SchemaLoader#NODE_TYPE_SOURCE_NAME} and added from there where it is applied:
+     * federation-jvm supplies {@code @key}'s definition and knows nothing of this one. It is not
+     * declared in graphitron's own {@code directives.graphqls}, whose directives {@link #derive}
+     * strips from the output.
      */
-    private static final String NODE_TYPE_DIRECTIVE_SDL = "directive @nodeType(typeId: String!) on OBJECT";
     private static final String NODE_TYPE_DIRECTIVE = "nodeType";
 
     private EmittedRegistry() {}
@@ -1055,8 +1054,8 @@ public final class EmittedRegistry {
         if (nodeTypes.isEmpty()) {
             return;
         }
-        patched.add(Parser.parse(NODE_TYPE_DIRECTIVE_SDL)
-            .getFirstDefinitionOfType(DirectiveDefinition.class).orElseThrow());
+        patched.add(SchemaLoader.parseSpecification(SchemaLoader.NODE_TYPE_SOURCE_NAME)
+            .getDirectiveDefinition(NODE_TYPE_DIRECTIVE).orElseThrow());
     }
 
     private static ValidationFailedException authoredNodeType(String message, SourceLocation location) {

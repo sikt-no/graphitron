@@ -126,19 +126,22 @@ public final class GraphQLSourceCapture {
         record Dropped(String sourceName) implements SourceDocument {}
 
         /**
-         * The specification's own document: the scalars and directives every schema has, declared
-         * where the specification declares them.
+         * A specification's document: the scalars and directives every schema has, declared
+         * where the specification declares them, and the definitions a schema is given by the
+         * library or the generator rather than by its documents, {@code @link} and
+         * {@code @nodeType}; {@link SchemaLoader#SPECIFICATION_SOURCE_NAMES} names them.
          *
          * <p>Transcribed like a {@link Changed} source, so a built-in has entries, a position and a
          * declaration the anchors rank like any other. Not {@link Stated}, because the schema is
-         * not composed from it: the engine supplies the built-ins itself, and a corpus redeclaring
-         * one would otherwise meet a second declaration no author wrote.
+         * not composed from it: the engine supplies the built-ins itself, federation-jvm supplies
+         * {@code @link}, the emitted registry adds {@code @nodeType} where it applies it, and a
+         * corpus redeclaring one would otherwise meet a second declaration no author wrote.
          */
         record Specification(String sourceName, TypeDefinitionRegistry registry, String stamp)
             implements SourceDocument {}
 
         /**
-         * The specification's document, holding the bytes this graph's rows were already derived
+         * A specification's document, holding the bytes this graph's rows were already derived
          * from: the bundled resource is stamped like a file, so it is transcribed once per build of
          * this module rather than on every reading.
          */
@@ -271,15 +274,17 @@ public final class GraphQLSourceCapture {
         }
         var configured = new LinkedHashSet<String>();
         documents.forEach(document -> configured.add(document.sourceName()));
-        // The specification is claimed like a file, so it is among the held sources and is not one
-        // this graph dropped.
-        configured.add(SchemaLoader.SPECIFICATION_SOURCE_NAME);
+        // The specification documents are claimed like files, so they are among the held sources
+        // and are not ones this graph dropped.
+        configured.addAll(SchemaLoader.SPECIFICATION_SOURCE_NAMES);
         for (String name : held.keySet()) {
             if (!configured.contains(name)) {
                 documents.add(new SourceDocument.Dropped(name));
             }
         }
-        documents.add(readSpecification(dsl, graph.name(), held, readAt));
+        for (String specification : SchemaLoader.SPECIFICATION_SOURCE_NAMES) {
+            documents.add(readSpecification(dsl, graph.name(), specification, held, readAt));
+        }
         dropMembership(dsl, graph.name(), configured);
         writeInputs(dsl, graph.name(), inputs, configured);
         GraphQLSchemaProblems.writeParsed(dsl, graph.name(), parse.failures());
@@ -309,7 +314,7 @@ public final class GraphQLSourceCapture {
 
     /**
      * The order the list comes back in: by modification time, then by name where two files share
-     * one. A source whose time could not be read sorts first; the two bundled documents never do,
+     * one. A source whose time could not be read sorts first; the bundled documents never do,
      * {@link #modifiedAt} giving each the instant that places it.
      */
     private static final Comparator<SourceDocument> OLDEST_FIRST =
@@ -358,21 +363,21 @@ public final class GraphQLSourceCapture {
     }
 
     /**
-     * The specification's document, recorded and claimed on the terms a file gets: it has no file,
+     * One specification document, recorded and claimed on the terms a file gets: it has no file,
      * but its bundled bytes are stamped like one, so a graph that already transcribed them is left
      * alone and the document is parsed only where it has to be transcribed.
      */
-    private static SourceDocument readSpecification(DSLContext dsl, String graph,
+    private static SourceDocument readSpecification(DSLContext dsl, String graph, String sourceName,
                                                     Map<String, String> held,
                                                     LocalDateTime readAt) {
-        String sourceName = SchemaLoader.SPECIFICATION_SOURCE_NAME;
-        String stamp = SourceStamp.of(SchemaLoader.specificationBytes());
+        String stamp = SourceStamp.of(SchemaLoader.specificationBytes(sourceName));
         recordSource(dsl, sourceName, stamp);
         if (stamp.equals(held.get(sourceName))) {
             return new SourceDocument.UnchangedSpecification(sourceName);
         }
         claimMembership(dsl, graph, sourceName, readAt);
-        return new SourceDocument.Specification(sourceName, SchemaLoader.parseSpecification(), stamp);
+        return new SourceDocument.Specification(sourceName, SchemaLoader.parseSpecification(sourceName),
+            stamp);
     }
 
     /**
@@ -503,7 +508,7 @@ public final class GraphQLSourceCapture {
      * provenance out from under rows that had not yet been told to go.
      *
      * <p>Not the sources this reading did not read. The relation is shared and ungraphed, so only
-     * absence from the filesystem says a schema file has stopped being one; the two bundled
+     * absence from the filesystem says a schema file has stopped being one; the bundled
      * documents are sources with a row and no file, and a rule reading the filesystem alone would
      * reclaim them every run.
      *
@@ -537,13 +542,13 @@ public final class GraphQLSourceCapture {
     public static final LocalDateTime BEFORE_EVERY_FILE = LocalDateTime.of(1, 1, 1, 0, 0);
 
     /**
-     * Where the specification's document sorts: after every file, so any declaration an author
+     * Where the specification documents sort: after every file, so any declaration an author
      * writes of a name it declares wins, and the result is the same on every reading.
      */
     public static final LocalDateTime AFTER_EVERY_FILE = LocalDateTime.of(9999, 12, 31, 0, 0);
 
     /**
-     * When the file was last written, or null where that cannot be read. The two bundled documents
+     * When the file was last written, or null where that cannot be read. The bundled documents
      * are no file, and each carries the instant that places it at its end of the order, so a rank
      * reads one column.
      */
@@ -551,7 +556,7 @@ public final class GraphQLSourceCapture {
         if (SchemaLoader.DIRECTIVES_SOURCE_NAME.equals(sourceName)) {
             return BEFORE_EVERY_FILE;
         }
-        if (SchemaLoader.SPECIFICATION_SOURCE_NAME.equals(sourceName)) {
+        if (SchemaLoader.SPECIFICATION_SOURCE_NAMES.contains(sourceName)) {
             return AFTER_EVERY_FILE;
         }
         try {

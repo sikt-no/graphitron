@@ -106,9 +106,9 @@ class ModelCaptureMembershipTest {
         registry.enumTypeExtensions().values().forEach(sites -> sites.forEach(node -> addSourceName(names, node)));
         registry.scalarTypeExtensions().values().forEach(sites -> sites.forEach(node -> addSourceName(names, node)));
         registry.inputObjectTypeExtensions().values().forEach(sites -> sites.forEach(node -> addSourceName(names, node)));
-        // Every capture reads the specification's document too, and no registry holds it, the
-        // schema not being composed from it.
-        names.add(SchemaLoader.SPECIFICATION_SOURCE_NAME);
+        // Every capture reads the specification documents too, and no registry holds them, the
+        // schema not being composed from them.
+        names.addAll(SchemaLoader.SPECIFICATION_SOURCE_NAMES);
         return names;
     }
 

@@ -76,6 +76,30 @@ public final class SchemaLoader {
      */
     public static final String SPECIFICATION_SOURCE_NAME = "specification.graphqls";
 
+    /**
+     * The source name of the bundled {@code link.graphqls}: the {@code @link} directive as the link
+     * specification defines it, so an application of it resolves to a definition like any other.
+     * Transcribed as {@link #SPECIFICATION_SOURCE_NAME} is and never composed: federation-jvm
+     * supplies the definition and its {@code link__Import} and {@code link__Purpose} to a linked
+     * schema itself, and a composed copy would collide with them.
+     */
+    public static final String LINK_SPECIFICATION_SOURCE_NAME = "link.graphqls";
+
+    /**
+     * The source name of the bundled {@code node-type.graphqls}: the {@code @nodeType} directive
+     * graphitron applies to every node type of a schema that composes it. Transcribed as
+     * {@link #SPECIFICATION_SOURCE_NAME} is and never composed, since it must not reach a schema
+     * that does not compose it; the emitted registry adds its definition where it applies it.
+     */
+    public static final String NODE_TYPE_SOURCE_NAME = "node-type.graphqls";
+
+    /**
+     * Every bundled document transcribed and never composed, in the order a reading claims them:
+     * the specification's own, the link specification's, and {@code @nodeType}'s.
+     */
+    public static final List<String> SPECIFICATION_SOURCE_NAMES =
+        List.of(SPECIFICATION_SOURCE_NAME, LINK_SPECIFICATION_SOURCE_NAME, NODE_TYPE_SOURCE_NAME);
+
     /** The lead graphql-java puts on its explained shapes, which our own attribution states. */
     private static final String REDUNDANT_LEAD = "Invalid syntax encountered. ";
 
@@ -473,14 +497,21 @@ public final class SchemaLoader {
      * rather than parsing it: the same bytes for as long as this module is the same build.
      */
     public static byte[] specificationBytes() {
-        try (var stream = SchemaLoader.class.getResourceAsStream(SPECIFICATION_SOURCE_NAME)) {
+        return specificationBytes(SPECIFICATION_SOURCE_NAME);
+    }
+
+    /**
+     * One of the {@link #SPECIFICATION_SOURCE_NAMES} documents as bytes, on
+     * {@link #specificationBytes()}'s terms.
+     */
+    public static byte[] specificationBytes(String sourceName) {
+        try (var stream = SchemaLoader.class.getResourceAsStream(sourceName)) {
             if (stream == null) {
-                throw new IllegalStateException(SPECIFICATION_SOURCE_NAME + " not found on classpath");
+                throw new IllegalStateException(sourceName + " not found on classpath");
             }
             return stream.readAllBytes();
         } catch (java.io.IOException e) {
-            throw new java.io.UncheckedIOException(
-                "bundled " + SPECIFICATION_SOURCE_NAME + " could not be read", e);
+            throw new java.io.UncheckedIOException("bundled " + sourceName + " could not be read", e);
         }
     }
 
@@ -493,16 +524,23 @@ public final class SchemaLoader {
      * write. The store transcribes it so a built-in has a declaration like any other type.
      */
     public static TypeDefinitionRegistry parseSpecification() {
-        var stream = SchemaLoader.class.getResourceAsStream(SPECIFICATION_SOURCE_NAME);
+        return parseSpecification(SPECIFICATION_SOURCE_NAME);
+    }
+
+    /**
+     * Parses one of the {@link #SPECIFICATION_SOURCE_NAMES} documents, on
+     * {@link #parseSpecification()}'s terms.
+     */
+    public static TypeDefinitionRegistry parseSpecification(String sourceName) {
+        var stream = SchemaLoader.class.getResourceAsStream(sourceName);
         if (stream == null) {
-            throw new IllegalStateException(SPECIFICATION_SOURCE_NAME + " not found on classpath");
+            throw new IllegalStateException(sourceName + " not found on classpath");
         }
         try {
-            return new SchemaParser().buildRegistry(parseSource(SPECIFICATION_SOURCE_NAME,
+            return new SchemaParser().buildRegistry(parseSource(sourceName,
                 new InputStreamReader(stream, StandardCharsets.UTF_8)));
         } catch (InvalidSyntaxException | SchemaProblem e) {
-            throw new IllegalStateException(
-                "bundled " + SPECIFICATION_SOURCE_NAME + " does not parse", e);
+            throw new IllegalStateException("bundled " + sourceName + " does not parse", e);
         }
     }
 
