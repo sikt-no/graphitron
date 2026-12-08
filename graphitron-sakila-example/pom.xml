@@ -116,8 +116,8 @@
              that reference graphql.schema.* and org.dataloader.* (via transitive java-dataloader),
              so these must be on the main compile classpath, not just test. -->
         <dependency>
-            <!-- GeneratorDeterminismTest invokes the generator in-process against
-                 the fixture schema to ratchet the three-clause contract. -->
+            <!-- IdempotentWriterTest invokes the generator in-process to pin the
+                 writer's content-idempotent writes and orphan sweep. -->
             <groupId>no.sikt</groupId>
             <artifactId>graphitron</artifactId>
             <version>${project.version}</version>

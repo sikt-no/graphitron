@@ -183,7 +183,6 @@ class ArchitectureDocSymbolGuardTest {
         exempt.put("FederationEntitiesDispatchTest", "module: graphitron-sakila-example");
         exempt.put("GeneratedSourcesLintTest", "module: graphitron-sakila-example");
         exempt.put("GeneratedSourcesSmokeTest", "module: graphitron-sakila-example");
-        exempt.put("GeneratorDeterminismTest", "module: graphitron-sakila-example");
         exempt.put("GraphQLQueryTest", "module: graphitron-sakila-example");
         exempt.put("IdempotentWriterTest", "module: graphitron-sakila-example");
         exempt.put("NoFederationRegressionTest", "module: graphitron-sakila-example");

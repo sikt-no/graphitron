@@ -83,7 +83,7 @@ Every field gets a generated fetcher, and the fetcher is the interface between g
 
 == Write: the idempotency contract (unchanged)
 
-On every run, `IdempotentWriter.write` writes only files whose rendered content differs from disk (byte comparison) and the generator deletes orphans in rewrite-owned sub-packages. Both halves run on every emit, not just full builds; this is what keeps the dev-loop's IDE-recompile times proportional and what stops a delete-a-type cycle from leaving stale files behind. Pinned by `IdempotentWriterTest` and `GeneratorDeterminismTest`.
+On every run, `IdempotentWriter.write` writes only files whose rendered content differs from disk (byte comparison) and the generator deletes orphans in rewrite-owned sub-packages. Both halves run on every emit, not just full builds; this is what keeps the dev-loop's IDE-recompile times proportional and what stops a delete-a-type cycle from leaving stale files behind. Pinned by `IdempotentWriterTest`.
 
 == Consumer compile
 

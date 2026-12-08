@@ -23,10 +23,9 @@ import no.sikt.graphitron.rewrite.test.tier.UnitTier;
  * Writer-level unit tests: tamper-detection (content-idempotent write),
  * orphan sweep inside owned sub-packages, and scope preservation for
  * files outside owned sub-packages. Runs against a trivial two-type SDL
- * because the writer mechanics don't depend on emitter breadth. The
- * cross-cutting determinism and mtime-preservation ratchets live in
- * {@code graphitron-sakila-example/GeneratorDeterminismTest} against the
- * full fixture schema.
+ * because the writer mechanics don't depend on emitter breadth: the sweep
+ * walks the sub-packages it owns whatever the schema emitted, so an orphan
+ * planted in each is swept here as it would be under the full fixture.
  */
 @UnitTier
 class IdempotentWriterTest {
@@ -128,7 +127,7 @@ class IdempotentWriterTest {
     }
 
     @Test
-    void orphanFileInOwnedSubpackageIsDeleted(@TempDir Path root) throws IOException {
+    void orphanFileInEveryOwnedSubpackageIsDeleted(@TempDir Path root) throws IOException {
         Path schemaFile = root.resolve("schema.graphqls");
         Files.writeString(schemaFile, SCHEMA_SDL, StandardCharsets.UTF_8);
         Path outDir = root.resolve("out");
@@ -136,18 +135,31 @@ class IdempotentWriterTest {
 
         var ctx = contextFor(schemaFile, outDir);
         CapturedGenerator.generate(ctx);
-
-        // Plant an orphan in "util" — always created, regardless of schema content
-        Path utilDir = outDir;
-        for (String seg : (DEFAULT_OUTPUT_PACKAGE + ".util").split("\\.")) {
-            utilDir = utilDir.resolve(seg);
+        List<Path> emitted;
+        try (var walk = Files.walk(outDir)) {
+            emitted = walk.filter(Files::isRegularFile).toList();
         }
-        Path orphan = utilDir.resolve("StaleOrphan.java");
-        Files.writeString(orphan, "// orphan", StandardCharsets.UTF_8);
+
+        // Plant an orphan in each sub-package the sweep owns, whether or not this schema emits into
+        // it: the sweep walks its owned list, not what the schema happened to produce.
+        var orphans = new java.util.ArrayList<Path>();
+        for (String subpackage : List.of("util", "schema", "types", "conditions", "fetchers", "inputs")) {
+            Path dir = outDir;
+            for (String seg : (DEFAULT_OUTPUT_PACKAGE + "." + subpackage).split("\\.")) {
+                dir = dir.resolve(seg);
+            }
+            Files.createDirectories(dir);
+            Path orphan = dir.resolve("StaleOrphan.java");
+            Files.writeString(orphan, "// orphan", StandardCharsets.UTF_8);
+            orphans.add(orphan);
+        }
 
         CapturedGenerator.generate(ctx);
 
-        assertThat(orphan).doesNotExist();
+        assertThat(orphans).allSatisfy(orphan -> assertThat(orphan).doesNotExist());
+        assertThat(emitted)
+            .as("the sweep removes the orphans and nothing the run emitted")
+            .allSatisfy(file -> assertThat(file).exists());
     }
 
     @Test
