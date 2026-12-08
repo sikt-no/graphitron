@@ -30,7 +30,7 @@ import no.sikt.graphitron.model.diagnostics.ValidationFailedException;
  * not is a rule nobody is subject to, and this test is the wiring's gate.
  *
  * <p>The ordinary binding over the same shape, which keeps the gate from passing because everything
- * fails, is {@code scenarios/routine-write}'s {@code Mutation.rentFilm}, which the population
+ * fails, is {@code scenarios/routine-write}'s {@code Mutation.rentFilmByInput}, which the population
  * generates clean.
  *
  * <p>What a fact document already claims is not repeated here: a path naming no key column

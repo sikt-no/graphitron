@@ -1,16 +1,23 @@
 # A custom scalar bound to the graphql-java scalar that implements it, here the extended scalars'
-# BigDecimal over payment's numeric amount column.
+# BigDecimal over payment's numeric amount column. Money binds the same scalar under a name of its own,
+# so the schema registers a scalar of that name with the bound scalar's coercing rather than a copy of
+# the bound scalar.
 
 scalar BigDecimal
   @scalarType(scalar: "graphql.scalars.ExtendedScalars.GraphQLBigDecimal")
 
+scalar Money
+  @scalarType(scalar: "graphql.scalars.ExtendedScalars.GraphQLBigDecimal")
+
 type Payment @table(name: "payment") {
     amount: BigDecimal!
+    amountAsMoney: Money! @field(name: "amount")
 }
 
 type Query { payments: [Payment!]! }
 
 extend schema @expectEquals(relation: "graphitron_ast_scalar_type_entry", rows: """
   scalar_ref
+  graphql.scalars.ExtendedScalars.GraphQLBigDecimal
   graphql.scalars.ExtendedScalars.GraphQLBigDecimal
   """)
