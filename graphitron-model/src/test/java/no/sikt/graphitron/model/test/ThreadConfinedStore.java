@@ -381,8 +381,7 @@ public final class ThreadConfinedStore {
     }
 
     /**
-     * One statement returning a row count per base table, in one round trip. {@link CorpusStore}
-     * reads the same census as its unwritten-store check.
+     * One statement returning a row count per base table, in one round trip.
      */
     public static String census(List<String> baseTables) {
         List<String> terms = new ArrayList<>(baseTables.size());

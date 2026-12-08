@@ -6,9 +6,6 @@ import no.sikt.graphitron.model.diagnostics.NodeIdDecodeCoordinate;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
-import no.sikt.graphitron.rewrite.classifieddsl.ClassifiedHarness;
-import no.sikt.graphitron.model.test.CorpusDocuments;
-import no.sikt.graphitron.model.test.CorpusStore;
 import no.sikt.graphitron.rewrite.model.ParamSource;
 import no.sikt.graphitron.rewrite.model.RoutineRef;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
@@ -49,9 +46,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * and no {@code argMapping} entry at all on the store side, and reading that absence as a
  * disagreement would be reading it as a fact about spending rather than about what was written.
  *
- * <p>The corpus sweep carries the population and the targeted fixtures carry the readings: every
- * corpus {@code @routine} binds a flat argument, so the sweep alone would pin only the first
- * reading and pass on a walk that had never heard of the second.
+ * <p>The two fixtures below carry one reading each. The store's half of both readings is claimed by
+ * the fact document {@code undecided/argmapping-match}, so what is pinned here is the walk agreeing
+ * with it.
  */
 @PipelineTier
 class RoutineSpentInputShadowTest {
@@ -59,39 +56,10 @@ class RoutineSpentInputShadowTest {
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    // ===== The corpus sweep =====
-
-    /**
-     * Per corpus example, captured as its own graph in one store: every written {@code @routine}
-     * entry whose path resolves has the same landing on both sides. The floor keeps the sweep from
-     * passing on an accidentally empty population.
-     */
-    @Test
-    void spentCoordinatesAgreeWithBoundPathOverTheCorpus() {
-        int compared = CorpusStore.bare().read(dsl -> {
-            int landings = 0;
-            for (CorpusDocuments.Document example : CorpusDocuments.documents()) {
-                var derived = storeLandings(dsl, example.id());
-                if (derived.isEmpty()) {
-                    continue;
-                }
-                var walked = walkLandings(ClassifiedHarness.classify(example.sdl()).schema());
-                assertThat(walked)
-                    .as("walk-side spent coordinates vs bound_path (%s)", example.id())
-                    .containsAllEntriesOf(derived);
-                landings += derived.size();
-            }
-            return landings;
-        });
-        assertThat(compared)
-            .as("the corpus exercises a non-trivial routine argMapping population")
-            .isGreaterThan(2);
-    }
-
     // ===== Targeted fixtures: the two readings =====
 
     /**
-     * The second reading, which the corpus does not carry. {@code filter.actorId.actor_id} resolves
+     * The second reading. {@code filter.actorId.actor_id} resolves
      * as input elements only as far as {@code filter.actorId}, the trailing name being the key
      * column the {@code @nodeId} element projects, and both sides land there. Beside it, a binding
      * whose whole path resolves lands the first reading, so one fixture shows the two apart.
@@ -127,8 +95,8 @@ class RoutineSpentInputShadowTest {
 
     /**
      * A binding into a flat argument: the path is one segment, it resolves whole, and the landing
-     * is the argument itself. The zero-depth case of the same rule, and the one the corpus covers,
-     * pinned here too so the fixture states both arms of the coordinate the walk carries.
+     * is the argument itself. The zero-depth case of the same rule, pinned so the fixtures state
+     * both arms of the coordinate the walk carries.
      */
     @Test
     void aFlatBindingLandsOnTheArgument() {
