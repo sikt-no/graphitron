@@ -2027,46 +2027,6 @@ class GraphitronSchemaBuilderTest {
             .isEmpty();
     }
 
-    // The cross-parent half of the @externalField parent-table assignability check. A helper typed
-    // on one anchor's concrete generated table classifies clean under that anchor and rejects under
-    // the other, so per-anchor attribution is structural rather than a message convention: the
-    // nesting arm of FieldBuilder.classifyChildFieldOnTableType rewraps the nested UnclassifiedField
-    // onto the embedding field with a "nested type 'X' field 'Y': " prefix (the behaviour
-    // R58TypedRejectionPipelineTest.unknownColumn_throughNestedRewrapPreservesTypedShape pins), so
-    // the observable sits at the OUTER coordinate.
-    //
-    // One consequence asserted deliberately: because the rejecting parent's field is no longer a
-    // NestingField, the shared group drops to one member and compareNestedFieldsShape never runs on
-    // this schema. This proves the per-instance check fires; it does not exercise the interaction
-    // between that check and the new arm.
-    @Test
-    void multiParentSharedNesting_externalFieldTypedOnOneAnchorsTable_rejectsOnTheOther() {
-        var schema = build("""
-            type Concrete {
-              ratingExpr: String @externalField(reference: {className: "no.sikt.graphitron.rewrite.TestExternalFieldStub", method: "rating"})
-            }
-            type Film @table(name: "film") { concrete: Concrete }
-            type Actor @table(name: "actor") { concrete: Concrete }
-            type Query { film: Film actor: Actor }
-            """);
-
-        // Film accepts the Film-typed helper; the nesting field classifies normally.
-        assertThat(schema.field("Film", "concrete")).isInstanceOf(NestingField.class);
-
-        // Actor does not, and the rejection surfaces at Actor.concrete with the nested prefix and
-        // the anchor's own table named.
-        var actorField = schema.field("Actor", "concrete");
-        assertThat(actorField).isInstanceOf(UnclassifiedField.class);
-        assertThat(((UnclassifiedField) actorField).rejection().message())
-            .startsWith("nested type 'Concrete' field 'ratingExpr': ")
-            .contains("does not accept the parent table 'actor'");
-
-        // The shared group is down to one member, so the multi-parent shape check does not run.
-        assertThat(new GraphitronSchemaValidator().validate(schema))
-            .extracting(ValidationError::message)
-            .noneMatch(m -> m.contains("shared across"));
-    }
-
     private static <T extends ChildField> T nestedLeaf(GraphitronSchema schema, String parent, String nesting,
                                                        String leaf, Class<T> leafClass) {
         var nf = (NestingField) schema.field(parent, nesting);
@@ -2196,29 +2156,6 @@ class GraphitronSchemaBuilderTest {
                     .contains("argMapping is not supported on @externalField");
             }),
 
-        PARENT_TABLE_MISMATCH(
-            "@externalField helper typed on another table → UnclassifiedField (AUTHOR_ERROR)",
-            """
-            type Actor @table(name: "actor") {
-                computedRating: String @externalField(reference: {className: "no.sikt.graphitron.rewrite.TestExternalFieldStub", method: "rating"})
-            }
-            type Query { actor: Actor }
-            """,
-            schema -> {
-                // `rating(Film)` reached from an `actor` parent is the two-parents-one-helper case:
-                // without the check, $project(…, Actor table, …) emits `rating(table)` and javac
-                // fails inside generated sources with no line back to this SDL.
-                var field = schema.field("Actor", "computedRating");
-                assertThat(field).isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField.class);
-                var unc = (no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField) field;
-                assertThat(unc.kind()).isEqualTo(no.sikt.graphitron.model.diagnostics.RejectionKind.AUTHOR_ERROR);
-                assertThat(unc.reason())
-                    .contains("parameter type 'Film'")
-                    .contains("does not accept the parent table 'actor'")
-                    .contains("no.sikt.graphitron.rewrite.test.jooq.public_.tables.Actor")
-                    .contains("widen it to org.jooq.Table<?>");
-            }),
-
         PARENT_TABLE_WIDENED(
             "@externalField helper widened to Table<?> → ComputedField (table-identity layer admits)",
             """
@@ -2245,27 +2182,6 @@ class GraphitronSchemaBuilderTest {
                 var field = schema.field("Film", "computedRating");
                 assertThat(field).isInstanceOf(ComputedField.class);
                 assertThat(((ComputedField) field).method().methodName()).isEqualTo("filmRecordTable");
-            }),
-
-        PARENT_TABLE_PARAMETERISED_MISMATCH(
-            "@externalField helper typed Table<ActorRecord> on a film parent → UnclassifiedField (AUTHOR_ERROR)",
-            """
-            type Film @table(name: "film") {
-                computedRating: String @externalField(reference: {className: "no.sikt.graphitron.rewrite.TestExternalFieldStub", method: "actorRecordTable"})
-            }
-            type Query { film: Film }
-            """,
-            schema -> {
-                // Erasure hides this from the table-identity layer: `Table` is not a catalog
-                // entry, so only the record-type comparison sees the divergence.
-                var field = schema.field("Film", "computedRating");
-                assertThat(field).isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField.class);
-                var unc = (no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField) field;
-                assertThat(unc.kind()).isEqualTo(no.sikt.graphitron.model.diagnostics.RejectionKind.AUTHOR_ERROR);
-                assertThat(unc.reason())
-                    .contains("parameter type 'Table<ActorRecord>'")
-                    .contains("does not accept the parent table 'film'")
-                    .contains("no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord");
             });
 
         final String sdl;

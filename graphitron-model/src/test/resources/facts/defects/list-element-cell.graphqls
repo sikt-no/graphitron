@@ -131,6 +131,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_list_element_defect
   LIST_ELEMENT_PATHS_DIFFER,  Query.filmsByLanguageKeyCells(cells.languageName:)
   LIST_ELEMENT_PATHS_DIFFER,  Query.filmsByLanguageKeyCells(cells.originalName:)
   LIST_ELEMENT_NOT_ONE_VALUE, Query.filmsByCellGroups(groups.cells:)
+  LIST_ELEMENT_CONDITION,     Query.filmsByNestedConditionCells(cells.inner:)
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_overridden",
@@ -161,4 +162,21 @@ extend type Query {
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
   code,                   coordinate
   LIST_ELEMENT_CONDITION, FilmLanguageConditionCell.name
+  """)
+
+# A nested input inside an element is no exception: FilmNestedConditionCell.inner, a single input
+# object carrying @condition, is read through the list as one object too, LIST_ELEMENT_CONDITION.
+input FilmNestedConditionCell {
+    inner: FilmNestedCell @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+        method: "filmTitlePrefixCondition"})
+}
+
+extend type Query {
+    filmsByNestedConditionCells(cells: [FilmNestedConditionCell]): [Film!]!
+}
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                   coordinate
+  LIST_ELEMENT_CONDITION, FilmNestedConditionCell.inner
   """)

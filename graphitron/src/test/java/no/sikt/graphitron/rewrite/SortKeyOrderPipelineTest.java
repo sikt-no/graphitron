@@ -268,26 +268,6 @@ class SortKeyOrderPipelineTest {
     }
 
     @Test
-    void methodTakingAnotherTableIsRefused() {
-        var message = rejection(build(FILM + """
-            type Query {
-                films: [Film!]! @defaultOrder(fields: [{method: {className: "%s", method: "fanLabel"}}])
-            }
-            """.formatted(STUB)), "Query", "films");
-        assertThat(message).contains("method: could not be resolved", "does not accept the parent table 'film'");
-    }
-
-    @Test
-    void methodNotReturningAFieldIsRefused() {
-        var message = rejection(build(FILM + """
-            type Query {
-                films: [Film!]! @defaultOrder(fields: [{method: {className: "%s", method: "notAField"}}])
-            }
-            """.formatted(STUB)), "Query", "films");
-        assertThat(message).contains("method: could not be resolved", "must return org.jooq.Field<X>");
-    }
-
-    @Test
     void methodWithArgMappingIsRefused() {
         var message = rejection(build(FILM + """
             type Query {

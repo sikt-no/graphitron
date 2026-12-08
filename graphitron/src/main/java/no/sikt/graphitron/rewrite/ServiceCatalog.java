@@ -564,7 +564,8 @@ class ServiceCatalog {
             boolean pathStep) {
         var argByJavaName = argBindings.byJavaName();
         if (className == null || methodName == null) {
-            return new ServiceReflectionResult(null, Rejection.structural("table method reference is incomplete"));
+            throw new IllegalStateException("a condition reference names no className or no method, which"
+                + " the store refuses as CONDITION_WITHOUT_METHOD before the walk reads it");
         }
         if (ctx.nameability().verdictFor(className)
                 instanceof ClasspathNameability.Verdict.Rejected rejected) {
@@ -788,29 +789,15 @@ class ServiceCatalog {
                 Rejection.structural("method '" + methodName + "' in class '" + className
                 + "' must be public static"));
         }
-        if (javaMethod.getParameterCount() != 1) {
-            return new ServiceReflectionResult(null,
-                Rejection.structural("method '" + methodName + "' in class '" + className
-                + "' must take exactly one Table<?> parameter — got "
-                + javaMethod.getParameterCount() + " parameter(s)"));
+        if (javaMethod.getParameterCount() != 1
+                || !org.jooq.Table.class.isAssignableFrom(javaMethod.getParameterTypes()[0])
+                || !org.jooq.Field.class.equals(javaMethod.getReturnType())) {
+            throw new IllegalStateException("method '" + methodName + "' in class '" + className
+                + "' is not one Table<?> in, Field out, which the store refuses as"
+                + " CODE_REFERENCE_METHOD_UNFIT (under @order, SORT_KEY_METHOD) before the walk reads it");
         }
         var p = javaMethod.getParameters()[0];
-        if (!org.jooq.Table.class.isAssignableFrom(p.getType())) {
-            return new ServiceReflectionResult(null,
-                Rejection.structural("method '" + methodName + "' in class '" + className
-                + "' parameter must be a jOOQ Table<?> subtype — got '"
-                + p.getType().getSimpleName() + "'"));
-        }
-        Rejection parentTableMismatch = checkExternalFieldParentTable(p, parentTable, className, methodName);
-        if (parentTableMismatch != null) {
-            return new ServiceReflectionResult(null, parentTableMismatch);
-        }
-        if (!org.jooq.Field.class.equals(javaMethod.getReturnType())) {
-            return new ServiceReflectionResult(null,
-                Rejection.structural("method '" + methodName + "' in class '" + className
-                + "' must return org.jooq.Field<X> — got '"
-                + javaMethod.getReturnType().getSimpleName() + "'"));
-        }
+        checkExternalFieldParentTable(p, parentTable, className, methodName);
         var genericReturn = javaMethod.getGenericReturnType();
         if (!(genericReturn instanceof java.lang.reflect.ParameterizedType)) {
             return new ServiceReflectionResult(null,
@@ -835,9 +822,10 @@ class ServiceCatalog {
 
     /**
      * The two assignability layers of {@link #reflectExternalField}'s parameter contract,
-     * documented on that method. Returns the rejection for the first layer the sole parameter
-     * fails, or null when both admit. Runs behind the {@code Table}-subtype gate, so
-     * {@code p.getType()} is always a {@code Table} here.
+     * documented on that method. A parameter either layer refuses is one the store refuses as
+     * {@code PARAMETER_MISMATCH} before the walk reads it (no expression is pinned at a table the
+     * parameter does not accept), so failing one here is an invariant breach. Runs behind the
+     * {@code Table}-subtype gate, so {@code p.getType()} is always a {@code Table} here.
      *
      * <p>Neither layer resolves, loads, or re-derives anything: {@code parentTable} already
      * carries both facts ({@code tableClass} via {@link TableRef#denotesSameTableAs},
@@ -845,46 +833,43 @@ class ServiceCatalog {
      * class. The catalog side of layer 1 is class-keyed on the reflected parameter type, which
      * is a live {@code Class} the reflection already holds.
      */
-    private Rejection checkExternalFieldParentTable(java.lang.reflect.Parameter p,
+    private void checkExternalFieldParentTable(java.lang.reflect.Parameter p,
             TableRef parentTable, String className, String methodName) {
         if (parentTable == null) {
-            return null;
+            return;
         }
         // Layer 1: a parameter typed on a *generated* table must be typed on the parent's.
         // Non-catalog classes (org.jooq.Table, TableImpl, a hand-written table base) are not
-        // entries and admit, which is correct — they accept the parent table.
+        // entries and admit, which is correct: they accept the parent table.
         var declaredEntry = ctx.catalog.findTableByClass(p.getType());
         if (declaredEntry.isPresent()) {
             var entry = declaredEntry.get();
             TableRef declared = entry.toTableRef(entry.table().getName());
             if (!declared.denotesSameTableAs(parentTable)) {
-                return Rejection.structural("method '" + methodName + "' in class '" + className
-                    + "' takes parameter type '" + p.getType().getSimpleName()
-                    + "', which does not accept the parent table '" + parentTable.tableName()
-                    + "' (jOOQ class '" + CatalogRefs.tableClass(parentTable) + "'); type the parameter as"
-                    + " the parent's table class or widen it to org.jooq.Table<?>");
+                throw parentTableMismatch(className, methodName, parentTable);
             }
-            return null;
+            return;
         }
         // Layer 2: `X<R>` with a concrete `R` must name the parent's record class. Wildcards,
         // raw `Table`, and type variables carry no concrete `R` and are skipped.
         if (CatalogRefs.recordClass(parentTable) == null
                 || !(p.getParameterizedType() instanceof java.lang.reflect.ParameterizedType pt)) {
-            return null;
+            return;
         }
         var typeArgs = pt.getActualTypeArguments();
         if (typeArgs.length != 1 || !(typeArgs[0] instanceof Class<?> recordArg)) {
-            return null;
+            return;
         }
         if (!ClassName.get(recordArg).equals(CatalogRefs.recordClass(parentTable))) {
-            return Rejection.structural("method '" + methodName + "' in class '" + className
-                + "' takes parameter type '" + p.getType().getSimpleName() + "<"
-                + recordArg.getSimpleName() + ">', which does not accept the parent table '"
-                + parentTable.tableName() + "' (jOOQ record class '" + CatalogRefs.recordClass(parentTable)
-                + "'); parameterise the parameter with the parent's record class or widen it to"
-                + " org.jooq.Table<?>");
+            throw parentTableMismatch(className, methodName, parentTable);
         }
-        return null;
+    }
+
+    private static IllegalStateException parentTableMismatch(String className, String methodName,
+            TableRef parentTable) {
+        return new IllegalStateException("method '" + methodName + "' in class '" + className
+            + "' does not accept the parent table '" + parentTable.tableName() + "', which the store"
+            + " refuses as PARAMETER_MISMATCH before the walk reads it");
     }
 
     /**

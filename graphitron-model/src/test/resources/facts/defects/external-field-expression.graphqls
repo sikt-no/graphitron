@@ -23,6 +23,9 @@ type Film @table(name: "film") {
   "combine(Film, Film) takes two tables."
   combine: String
     @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmFields"})
+  "fromName(String) has a lifter's shape but takes no table."
+  fromName: String
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmFields"})
   "nameOfActor(Table<ActorRecord>) names actor's record, and a film's values are rows of film."
   nameOfActor: String
     @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.TableTypeFits"})
@@ -59,6 +62,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_binding", where: "k
   Actor.isEnglish,        public.actor
   Film.combine,           public.film
   Film.englishByLanguage, public.film
+  Film.fromName,          public.film
   Film.helper,            public.film
   Film.isEnglish,         public.film
   Film.labels.lowerTitle, public.film
@@ -105,6 +109,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   code, type_name, field_name, detail
   CODE_REFERENCE_METHOD_UNFIT,    Film,  combine,   takes 2 parameters
   CODE_REFERENCE_METHOD_UNFIT,    Film,  helper,    returns java.lang.String
+  CODE_REFERENCE_METHOD_UNFIT,    Film,  fromName,  takes no table
   EXTERNAL_FIELD_PATH_UNSUPPORTED, Film, englishByLanguage, Film.englishByLanguage
   PARAMETER_MISMATCH, Actor, isEnglish, public.actor
   PARAMETER_MISMATCH, Film, nameOfActor, public.film

@@ -14,7 +14,6 @@ import no.sikt.graphitron.rewrite.model.BodyParam;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
 import no.sikt.graphitron.rewrite.model.ConditionFilter;
 import no.sikt.graphitron.rewrite.model.GeneratedConditionFilter;
-import no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField;
 import no.sikt.graphitron.rewrite.model.GraphitronType.TableType;
 import no.sikt.graphitron.rewrite.model.JoinStep;
 import no.sikt.graphitron.rewrite.model.ParamSource;
@@ -43,10 +42,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * row-{@code IN} is wrapped in a {@link BodyParam.RemoteColumnPredicate} over that path, compared
  * against the terminal table's columns.
  *
- * <p>An element the row cannot express is a located diagnostic at the offending element field's
- * own coordinate, carrying the occurrence path, and the consuming field keeps one consequence
- * rejection. Assertions are on the classified body params and the located diagnostics, never on
- * emitted code.
+ * <p>An element the row cannot express is a defect the store states, pinned by
+ * {@code defects/list-element-cell.graphqls} and {@code defects/list-condition-below-list.graphqls}.
+ * Assertions are on the classified body params, never on emitted code.
  *
  * <p>Every schema a test builds is also checked against the invariant the dropped list check
  * broke: no {@link CallSiteExtraction.NestedInputField} path descends through a list level,
@@ -397,48 +395,6 @@ class ListOfInputFilterPipelineTest {
     }
 
     @Test
-    void differentReaches_areRejectedAtTheSecondCell() {
-        var schema = build("""
-            input PairInput {
-                lastName: String! @field(name: "last_name") %s
-                title: String! @field(name: "title") @reference(path: [{key: "film_actor_film_id_fkey"}])
-            }
-            input PairFilter { pairs: [PairInput] }
-            """.formatted(ACTOR_KEY) + FILM_ACTOR + """
-            type Query { filmActors(filter: PairFilter): [FilmActor!]! }
-            """);
-        assertLocated(schema, "PairInput.title", "Query.filmActors(filter)/pairs/title");
-        assertThat(diagnosticsAt(schema, "PairInput.lastName")).isEmpty();
-        assertThat(diagnosticsAt(schema, "PairInput.title")).singleElement()
-            .satisfies(d -> assertThat(d.message())
-                .contains("reached through a different @reference path than element field 'lastName'"));
-    }
-
-    @Test
-    void ownTableCellFollowedByReachedCell_isRejectedAtTheReachedCell() {
-        var schema = build("""
-            input PairInput {
-                filmId: Int! @field(name: "film_id")
-                lastName: String! @field(name: "last_name") %s
-            }
-            input PairFilter { pairs: [PairInput] }
-            """.formatted(ACTOR_KEY) + FILM_ACTOR + """
-            type Query { filmActors(filter: PairFilter): [FilmActor!]! }
-            """);
-        assertLocated(schema, "PairInput.lastName", "Query.filmActors(filter)/pairs/lastName");
-        assertThat(diagnosticsAt(schema, "PairInput.filmId")).isEmpty();
-    }
-
-    @Test
-    void reachedCellFollowedByOwnTableCell_isRejectedAtTheOwnTableCell() {
-        var schema = assertRejected(
-            "actorId: String! @field(name: \"first_name\") " + ACTOR_KEY, "PairInput.filmId", "pairs/filmId");
-        assertThat(diagnosticsAt(schema, "PairInput.actorId")).isEmpty();
-        assertThat(diagnosticsAt(schema, "PairInput.filmId")).singleElement()
-            .satisfies(d -> assertThat(d.message()).contains("on the field's own table"));
-    }
-
-    @Test
     void nullableReachedCell_classifiesAsRemotePartialRowIn() {
         var schema = build("""
             input NameInput {
@@ -583,75 +539,6 @@ class ListOfInputFilterPipelineTest {
         assertThat(authored(schema, "filmActors")).hasSize(1);
     }
 
-    // ===== Rejections, one per case =====
-
-    @Test
-    void listTypedElementField_isRejected() {
-        assertRejected("actorId: [Int!]! @field(name: \"actor_id\")", "PairInput.actorId", "pairs/actorId");
-    }
-
-    @Test
-    void listOfInputsInsideAnElement_isRejected() {
-        var schema = build("""
-            input FilmPart { filmId: Int! @field(name: "film_id") }
-            input PairInput {
-                actorId: Int! @field(name: "actor_id")
-                films: [FilmPart!]!
-            }
-            input PairFilter { pairs: [PairInput] }
-            """ + FILM_ACTOR + """
-            type Query { filmActors(filter: PairFilter): [FilmActor!]! }
-            """);
-        assertLocated(schema, "PairInput.films", "Query.filmActors(filter)/pairs/films");
-    }
-
-    @Test
-    void nodeIdElementField_isRejected() {
-        var schema = build("""
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId }
-            input PairInput {
-                actorId: Int! @field(name: "actor_id")
-                film: ID! @nodeId(typeName: "Film")
-            }
-            input PairFilter { pairs: [PairInput] }
-            """ + FILM_ACTOR + """
-            type Query { filmActors(filter: PairFilter): [FilmActor!]! }
-            """);
-        assertLocated(schema, "PairInput.film", "Query.filmActors(filter)/pairs/film");
-    }
-
-    @Test
-    void conditionOnAnElementField_isRejected() {
-        assertRejected(
-            "actorId: Int! @field(name: \"actor_id\") @condition(condition: {className: \"" + STUB
-                + "\", method: \"lifterFieldCondition\"})",
-            "PairInput.actorId", "pairs/actorId");
-    }
-
-    @Test
-    void conditionOwnedElementField_isRejected() {
-        assertRejected(
-            "actorId: Int! @field(name: \"actor_id\") @condition(condition: {className: \"" + STUB
-                + "\", method: \"lifterFieldCondition\"}, override: true)",
-            "PairInput.actorId", "pairs/actorId");
-    }
-
-    @Test
-    void conditionParameterDescendingPastTheList_isRejectedAtTheListField() {
-        var schema = build("""
-            input PairInput {
-                actorId: Int! @field(name: "actor_id")
-                filmId: Int! @field(name: "film_id")
-            }
-            input PairFilter {
-                pairs: [PairInput] @condition(condition: {className: "%s", method: "filmIdArgCondition", argMapping: "filmId: pairs.actorId"})
-            }
-            """.formatted(STUB) + FILM_ACTOR + """
-            type Query { filmActors(filter: PairFilter): [FilmActor!]! }
-            """);
-        assertLocated(schema, "PairFilter.pairs", "Query.filmActors(filter)/pairs");
-    }
-
     // ===== The invariant, over every schema built above =====
 
     @AfterAll
@@ -672,30 +559,6 @@ class ListOfInputFilterPipelineTest {
     }
 
     // ===== Helpers =====
-
-    private static GraphitronSchema assertRejected(String elementField, String coordinate, String path) {
-        var schema = build("""
-            input PairInput {
-                %s
-                filmId: Int! @field(name: "film_id")
-            }
-            input PairFilter { pairs: [PairInput] }
-            """.formatted(elementField) + FILM_ACTOR + """
-            type Query { filmActors(filter: PairFilter): [FilmActor!]! }
-            """);
-        assertLocated(schema, coordinate, "Query.filmActors(filter)/" + path);
-        return schema;
-    }
-
-    private static void assertLocated(GraphitronSchema schema, String coordinate, String occurrence) {
-        var located = diagnosticsAt(schema, coordinate);
-        assertThat(located).as("a located diagnostic at %s", coordinate).isNotEmpty();
-        assertThat(located).anySatisfy(d -> {
-            assertThat(d.location()).isNotNull();
-            assertThat(d.message()).contains(occurrence);
-        });
-        assertThat(schema.field("Query", "filmActors")).isInstanceOf(UnclassifiedField.class);
-    }
 
     private static List<ValidationError> diagnosticsAt(GraphitronSchema schema, String coordinate) {
         return schema.diagnostics().stream().filter(d -> coordinate.equals(d.coordinate())).toList();
