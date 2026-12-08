@@ -1423,29 +1423,23 @@ a stated fact rather than a value `generate` derives or is handed.
   output coordinates) is read from the `store_graph_` relations, and `RunContext` stops carrying it.
   The generator's own reads are the store's: where it writes (`store_graph_output`, which now
   carries the resource root too), the page size its connection helper caps at, the disabled rule ids
-  it checks and filters by, the excluded types the reference fan-out skips, and whether a session is
-  supplied; each reader asks its own row, and on `RunContext` the lint and session settings are read
+  it filters by and the excluded types the reference fan-out skips, a disabled id the store cannot
+  use and a missing session being stored defects at their parameters; each reader asks its own row, and on `RunContext` the lint and session settings are read
   by capture alone. What is left: the walk's own copies (the tenant column, the page size and the
   output package in `BuildContext`, `ConnectionPromoter`, `TypeBuilder` and `FieldBuilder`), which go
   with the walk (R1228); the generator's tenant key type and representative column, which come off
   the walk's tenant scopes, with `requireTenancyAgrees` holding the two tenancies to each other until
   the walk's goes, a store-read representative needing a stated order that picks the table the walk
-  picks; and the unknown-id check and the session advisory becoming stored defects, located as the
-  tenant column's are, at the configuration parameter named under the graph.
+  picks.
   * **The tenant column and the session hook signature are captured** `open`.
     `<tenantColumn>` is one pattern, matched against database names as jOOQ matches them: a Java
     regular expression, case-insensitive, whole-name against `column`, `table.column` or
-    `schema.table.column`, so a plain name matches what it matched before. The fact is per matched
-    column, `graphitron_tenant_column`, anchored from `store_graph_tenant_column` and `sql_column`
-    through the graph's sources; matched columns that disagree on type, and a pattern that matches
-    nothing, are defects located at the configuration parameter named under the graph. The relation is
-    stated, and `TenantColumnAgreementTest` holds it to `TenantScopeClassifier`. The pattern is how the
-    rule matches, a pattern naming two columns of one table resolving neither, and a value that does
-    not compile is refused before capture; the walk still matches the name literally, so a pattern
-    that is not a plain name is refused by it until it goes. What is left is the two defects and a
-    third, a table on which the pattern names two columns, which today stays global with no finding;
-    each sits at the configuration parameter named under the graph, a place every run has, where a
-    programmatic run has no build file (Alf, 2026-12-07). An argument or
+    `schema.table.column`, so a plain name matches what it matched before. The facts are the matches,
+    `graphitron_tenant_column_match`, and the tables with exactly one, `graphitron_tenant_column`,
+    anchored from `store_graph_tenant_column` and `sql_column` through the graph's sources, and
+    `TenantColumnAgreementTest` holds them to `TenantScopeClassifier`. A value that does not compile is
+    refused before capture; the walk still matches the name literally, so a pattern that is not a
+    plain name is refused by it until it goes. An argument or
     input field is a tenant field when its column joins a matched column, which needs the argument
     model; the walk's classifier goes with the walk (R1228) rather than learning the pattern, its tenant fold
     routing a tenant-keyed node's decode with it, resolvable or not. The session hook half, capturing
