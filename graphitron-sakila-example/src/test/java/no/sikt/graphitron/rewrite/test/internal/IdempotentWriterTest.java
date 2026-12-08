@@ -4,6 +4,10 @@ import no.sikt.graphitron.rewrite.GraphQLRewriteGenerator;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.model.schema.input.SchemaInput;
 import no.sikt.graphitron.model.schema.input.SchemaSource;
+import no.sikt.graphitron.model.run.CapturedGraph;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -26,6 +30,11 @@ import no.sikt.graphitron.rewrite.test.tier.UnitTier;
  * because the writer mechanics don't depend on emitter breadth: the sweep
  * walks the sub-packages it owns whatever the schema emitted, so an orphan
  * planted in each is swept here as it would be under the full fixture.
+ *
+ * <p>The schema is captured once for the class: every case reruns the generator over that one
+ * capture, since the writer is the subject and the capture is the same in each. Where a run writes is
+ * the captured configuration's, so the cases share its output directory, emptied before each; the
+ * module runs one class's methods one at a time.
  */
 @UnitTier
 class IdempotentWriterTest {
@@ -35,24 +44,59 @@ class IdempotentWriterTest {
         type Query { films: [Film] }
         """;
 
-    private static RunContext contextFor(Path schemaFile, Path outputDir) {
-        return new RunContext(
+    @TempDir
+    static Path schemaDir;
+
+    private static RunContext context;
+
+    private static CapturedGraph captured;
+
+    /** Where every run writes: the output directory the capture's configuration names. */
+    private static Path outDir;
+
+    @BeforeAll
+    static void captureOnce() throws IOException {
+        Path schemaFile = schemaDir.resolve("schema.graphqls");
+        Files.writeString(schemaFile, SCHEMA_SDL, StandardCharsets.UTF_8);
+        outDir = schemaDir.resolve("out");
+        context = new RunContext(
             List.of(new SchemaInput(SchemaSource.file(schemaFile), Optional.empty(), Optional.empty())),
-            schemaFile.getParent(), "IdempotentWriterTest",
-            outputDir,
+            schemaDir, "IdempotentWriterTest",
+            outDir,
             DEFAULT_OUTPUT_PACKAGE,
             DEFAULT_JOOQ_PACKAGE
         );
+        captured = CapturedGenerator.capture(context);
+    }
+
+    @AfterAll
+    static void closeCapture() {
+        if (captured != null) {
+            captured.close();
+        }
+    }
+
+    /** Each case starts from an empty output directory, as a first run does. */
+    @BeforeEach
+    void emptyOutput() throws IOException {
+        if (Files.exists(outDir)) {
+            try (var walk = Files.walk(outDir)) {
+                for (Path path : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                    Files.delete(path);
+                }
+            }
+        }
+        Files.createDirectories(outDir);
+    }
+
+    private static GraphQLRewriteGenerator generator() {
+        return new GraphQLRewriteGenerator(context, captured);
     }
 
     @Test
-    void firstRunReportsEveryJavaUnitAsChanged(@TempDir Path root) throws IOException {
-        Path schemaFile = root.resolve("schema.graphqls");
-        Files.writeString(schemaFile, SCHEMA_SDL, StandardCharsets.UTF_8);
-        Path outDir = root.resolve("out");
-        Files.createDirectories(outDir);
+    void firstRunReportsEveryJavaUnitAsChanged() throws IOException {
 
-        var result = CapturedGenerator.with(contextFor(schemaFile, outDir), GraphQLRewriteGenerator::generate);
+        var result = generator().generate();
 
         // Fresh output dir: every emitted compilation unit is a first write, so changed == the
         // .java subset of emitted. The SDL resource is emitted but never counted as changed.
@@ -65,15 +109,10 @@ class IdempotentWriterTest {
     }
 
     @Test
-    void identicalRerunReportsEmptyDelta(@TempDir Path root) throws IOException {
-        Path schemaFile = root.resolve("schema.graphqls");
-        Files.writeString(schemaFile, SCHEMA_SDL, StandardCharsets.UTF_8);
-        Path outDir = root.resolve("out");
-        Files.createDirectories(outDir);
+    void identicalRerunReportsEmptyDelta() throws IOException {
 
-        var ctx = contextFor(schemaFile, outDir);
-        var first = CapturedGenerator.with(ctx, GraphQLRewriteGenerator::generate);
-        var second = CapturedGenerator.with(ctx, GraphQLRewriteGenerator::generate);
+        var first = generator().generate();
+        var second = generator().generate();
 
         // Nothing changed on disk between runs: the delta is empty, but the emitted set is stable.
         assertThat(second.changed()).isEmpty();
@@ -81,14 +120,9 @@ class IdempotentWriterTest {
     }
 
     @Test
-    void tamperedFileIsReportedInDelta(@TempDir Path root) throws IOException {
-        Path schemaFile = root.resolve("schema.graphqls");
-        Files.writeString(schemaFile, SCHEMA_SDL, StandardCharsets.UTF_8);
-        Path outDir = root.resolve("out");
-        Files.createDirectories(outDir);
+    void tamperedFileIsReportedInDelta() throws IOException {
 
-        var ctx = contextFor(schemaFile, outDir);
-        CapturedGenerator.generate(ctx);
+        generator().generate();
 
         Path anyFile;
         try (var walk = Files.walk(outDir)) {
@@ -98,21 +132,16 @@ class IdempotentWriterTest {
         }
         Files.writeString(anyFile, "// CORRUPTED\n" + Files.readString(anyFile), StandardCharsets.UTF_8);
 
-        var afterTamper = CapturedGenerator.with(ctx, GraphQLRewriteGenerator::generate);
+        var afterTamper = generator().generate();
 
         // Only the tampered unit differs from disk, so the delta is exactly that file.
         assertThat(afterTamper.changed()).containsExactly(anyFile);
     }
 
     @Test
-    void tamperedFileIsOverwritten(@TempDir Path root) throws IOException {
-        Path schemaFile = root.resolve("schema.graphqls");
-        Files.writeString(schemaFile, SCHEMA_SDL, StandardCharsets.UTF_8);
-        Path outDir = root.resolve("out");
-        Files.createDirectories(outDir);
+    void tamperedFileIsOverwritten() throws IOException {
 
-        var ctx = contextFor(schemaFile, outDir);
-        CapturedGenerator.generate(ctx);
+        generator().generate();
 
         Path anyFile;
         try (var walk = Files.walk(outDir)) {
@@ -121,20 +150,15 @@ class IdempotentWriterTest {
         String original = Files.readString(anyFile, StandardCharsets.UTF_8);
         Files.writeString(anyFile, "// CORRUPTED\n" + original, StandardCharsets.UTF_8);
 
-        CapturedGenerator.generate(ctx);
+        generator().generate();
 
         assertThat(Files.readString(anyFile, StandardCharsets.UTF_8)).isEqualTo(original);
     }
 
     @Test
-    void orphanFileInEveryOwnedSubpackageIsDeleted(@TempDir Path root) throws IOException {
-        Path schemaFile = root.resolve("schema.graphqls");
-        Files.writeString(schemaFile, SCHEMA_SDL, StandardCharsets.UTF_8);
-        Path outDir = root.resolve("out");
-        Files.createDirectories(outDir);
+    void orphanFileInEveryOwnedSubpackageIsDeleted() throws IOException {
 
-        var ctx = contextFor(schemaFile, outDir);
-        CapturedGenerator.generate(ctx);
+        generator().generate();
         List<Path> emitted;
         try (var walk = Files.walk(outDir)) {
             emitted = walk.filter(Files::isRegularFile).toList();
@@ -154,7 +178,7 @@ class IdempotentWriterTest {
             orphans.add(orphan);
         }
 
-        CapturedGenerator.generate(ctx);
+        generator().generate();
 
         assertThat(orphans).allSatisfy(orphan -> assertThat(orphan).doesNotExist());
         assertThat(emitted)
@@ -163,14 +187,9 @@ class IdempotentWriterTest {
     }
 
     @Test
-    void sweepDoesNotDeleteFilesOutsideOwnedSubpackages(@TempDir Path root) throws IOException {
-        Path schemaFile = root.resolve("schema.graphqls");
-        Files.writeString(schemaFile, SCHEMA_SDL, StandardCharsets.UTF_8);
-        Path outDir = root.resolve("out");
-        Files.createDirectories(outDir);
+    void sweepDoesNotDeleteFilesOutsideOwnedSubpackages() throws IOException {
 
-        var ctx = contextFor(schemaFile, outDir);
-        CapturedGenerator.generate(ctx);
+        generator().generate();
 
         // Plant a file in a sub-package the generator does NOT own
         Path foreignDir = outDir;
@@ -181,7 +200,7 @@ class IdempotentWriterTest {
         Path foreign = foreignDir.resolve("LegacyResolver.java");
         Files.writeString(foreign, "// not ours", StandardCharsets.UTF_8);
 
-        CapturedGenerator.generate(ctx);
+        generator().generate();
 
         assertThat(foreign).exists();
     }

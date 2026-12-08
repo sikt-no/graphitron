@@ -50,6 +50,31 @@ class ServerEndedSessionPinTest {
         return connection;
     }
 
+    /**
+     * Waits, from a session of its own, until the server has ended {@code connection}'s backend, so a
+     * case asks the driver only once the session is gone and waits no longer than that takes.
+     */
+    private static void awaitEnded(Connection connection) throws Exception {
+        int pid = connection.unwrap(org.postgresql.PGConnection.class).getBackendPID();
+        try (var watcher = open();
+             var statement = watcher.prepareStatement("select count(*) from pg_stat_activity where pid = ?")) {
+            statement.setInt(1, pid);
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+            while (true) {
+                try (var rs = statement.executeQuery()) {
+                    rs.next();
+                    if (rs.getInt(1) == 0) {
+                        return;
+                    }
+                }
+                if (System.nanoTime() > deadline) {
+                    throw new AssertionError("the server did not end backend " + pid + " within ten seconds");
+                }
+                Thread.sleep(20);
+            }
+        }
+    }
+
     private static SQLException failureOf(ThrowingRunnable call) {
         try {
             call.run();
@@ -67,7 +92,7 @@ class ServerEndedSessionPinTest {
     @Test
     void idleInTransactionTimeout_theRollbackRaises25P03_whichNamesTheTransaction() throws Exception {
         try (var connection = inTransaction("set idle_in_transaction_session_timeout = 200")) {
-            Thread.sleep(1_000);
+            awaitEnded(connection);
             var raised = failureOf(connection::rollback);
 
             assertThat(raised.getSQLState()).isEqualTo("25P03");
@@ -78,7 +103,7 @@ class ServerEndedSessionPinTest {
     @Test
     void idleInTransactionTimeout_theCommitRaises25P03_whichNamesTheTransaction() throws Exception {
         try (var connection = inTransaction("set idle_in_transaction_session_timeout = 200")) {
-            Thread.sleep(1_000);
+            awaitEnded(connection);
             var raised = failureOf(connection::commit);
 
             assertThat(raised.getSQLState()).isEqualTo("25P03");
@@ -98,7 +123,7 @@ class ServerEndedSessionPinTest {
             .as("transaction_timeout exists from PostgreSQL 17; this server is " + version)
             .isGreaterThanOrEqualTo(170000);
         try (var connection = inTransaction("set transaction_timeout = 200")) {
-            Thread.sleep(1_000);
+            awaitEnded(connection);
             var raised = failureOf(connection::rollback);
 
             assertThat(raised.getSQLState()).isEqualTo("25P04");
@@ -118,7 +143,7 @@ class ServerEndedSessionPinTest {
             try (var killer = open()) {
                 execute(killer, "select pg_terminate_backend(" + pid + ")");
             }
-            Thread.sleep(200);
+            awaitEnded(connection);
             var raised = failureOf(connection::rollback);
 
             assertThat(raised.getSQLState()).isEqualTo("57P01");
@@ -136,7 +161,7 @@ class ServerEndedSessionPinTest {
         // Settle probes the transaction before it ends it: that statement is the one that reads the
         // session's end, and the rollback after it finds the connection closed.
         try (var connection = inTransaction("set idle_in_transaction_session_timeout = 200")) {
-            Thread.sleep(1_000);
+            awaitEnded(connection);
             var probed = failureOf(() -> execute(connection, "select 1"));
             var rolledBack = failureOf(connection::rollback);
 
