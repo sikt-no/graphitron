@@ -85,3 +85,40 @@ What changed per class:
 * The NODES-into-SCHEMA merge: no SCHEMA case's assertion depends on the type count or on `actor` being bound by one type only (`Contested` and `Actor` both bind `actor`).
 * CatalogCorpusTest's two-catalog case still exercises the membership semi-join, the two graphs sharing one store.
 * The `SchemaQueries` and `CatalogCorpus` seams: the `StoreReader` forms behave as before.
+
+---
+
+# Review (2026-12-08): sent back, does not land
+
+The reviewer and the project owner declined to harvest this branch as it stands: the measured gain
+is inside the run-to-run noise, and nothing was deleted or turned into claims. Work through every
+point below on this branch, then replace this section with a new handover that answers each one by
+number.
+
+1. **The hands-off list is lifted.** The configuration-defects branch has landed on trunk
+   (f918801f7a). Rebase, then take the plugin's largest suspects: DiagnosticsAggregateTest
+   (8 builds of one schema to one per class), BuildBackedDiagnosticsTest (6 builds to about 3;
+   delete the case duplicating DiagnosticsAggregateTest's preset; its conflict case reads
+   `defects/mutation-upsert` through FactGraphs), both LintSuppressionDiagnosticsParityTest classes
+   (duplicates of LintSuppressionPipelineTest and the editor/MCP replay tests: delete, citing
+   file:line), and GraphitronMcpServerTest's status and diagnostics cases.
+2. **Delete before you speed up.** For each class, first ask what it pins that a document's claims
+   or another test do not already pin; delete what is pinned elsewhere, citing the cover. No test
+   was deleted in this round; that is the first thing to change.
+3. **Build the missing building block rather than keep the stores.** You named it: a long-lived
+   handle and `StoreReader` over a fact document's graph that a running MCP server can be handed.
+   Add it to the FactGraphs test harness (one place, reviewed shape), then move
+   GraphitronMcpServerTest's CATALOG and SCHEMA stores onto documents. CODE keeps its store.
+4. **CatalogCorpusTest got slower** (14.8 s to 19-21 s). Fix that, or say why the slower shape is
+   still right.
+5. **FixtureWarningsGateTest** reruns the whole example build to match warning text. You are right
+   that the advisories are not stored rows. Don't invent a relation; instead state, in the
+   handover, which advisories they are and where each is raised, so the owner can rule on capturing
+   them. Meanwhile, can the module's own generate execution fail on an unexpected warning, so this
+   rerun goes? Answer yes or no with the reason.
+6. **sakila-example has no inline-capture gate** and `CapturedGenerator.capture/with` are uncounted.
+   Add the gate for the module (or count the arms in the existing gate) at today's count.
+7. **ServerEndedSessionPinTest** is marked `@UnitTier` but needs the database: put it in its tier.
+8. **Measure in a full build.** Report each module's time from the reactor summary of a full
+   `mvnd install -Plocal-db -T 1C` before and after, not only the isolated test phase; with the
+   noise you saw, two runs each.
