@@ -3,7 +3,6 @@ package no.sikt.graphitron.model.diagnostics;
 import graphql.language.SourceLocation;
 import no.sikt.graphitron.model.diagnostics.DeleteRowsError;
 import no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError;
-import no.sikt.graphitron.model.diagnostics.MutationTableArgError;
 import no.sikt.graphitron.model.diagnostics.PivotError;
 import no.sikt.graphitron.model.diagnostics.ReflectionError;
 import no.sikt.graphitron.model.diagnostics.Rejection;
@@ -158,7 +157,6 @@ public final class RejectionFacts {
             case ReflectionError e -> coded(e.lspCode());
             case UpdateRowsError e -> coded(e.lspCode());
             case DeleteRowsError e -> coded(e.lspCode());
-            case MutationTableArgError e -> coded(e.lspCode());
             case FailOnMissingError e -> coded(e.lspCode());
             case ErrorChannelWalkerError e -> coded(e.lspCode());
             case WireCoercionError e -> coded(e.lspCode());

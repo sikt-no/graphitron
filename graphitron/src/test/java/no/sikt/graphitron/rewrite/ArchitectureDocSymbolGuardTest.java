@@ -147,7 +147,6 @@ class ArchitectureDocSymbolGuardTest {
         exempt.put("KeyNotPermitted", "emitted: per-app refusal a connection source throws for a key");
         exempt.put("NodeIdStrategy", "emitted: per-app node-id strategy interface");
         exempt.put("OrderByResult", "emitted: per-app order-by result class");
-        exempt.put("Outcome", "emitted: error-channel result type in generated output");
         exempt.put("Outcome.Success", "emitted: the success arm of that generated result type");
         exempt.put("AcquisitionFailedException", "emitted: per-app rejection a throwing connection source becomes");
         exempt.put("RequestRejectedException", "emitted: per-app sealed rejection of a request as a whole");

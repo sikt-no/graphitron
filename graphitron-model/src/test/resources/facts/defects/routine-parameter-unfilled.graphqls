@@ -1,7 +1,7 @@
 # A child @routine's parameter binds an argument of the field, or with $source.<column> a column of
 # the table the path stands on. Actor.filmsMisnamed binds pActorId to $source.actorid, which actor
 # does not have. Actor.filmsBareColumn writes the column bare, which names no argument: a bare name
-# never binds a column. Actor.filmsUnmapped leaves pMinLength unmapped, so it reads its own name,
+# never binds a column. Actor.filmsByNobody names an argument the field does not have. Actor.filmsUnmapped leaves pMinLength unmapped, so it reads its own name,
 # and the field has no argument by that name. Each @routine draws the defect, and the step's
 # parameters are only those that bind.
 
@@ -19,6 +19,9 @@ type Actor @table(name: "actor") {
   filmsUnmapped(shortest: Int!): [ActorFilm!]
     @routine(name: "films_for_actor",
              argMapping: "pActorId: $source.actor_id")
+  filmsByNobody(minLength: Int!): [ActorFilm!]
+    @routine(name: "films_for_actor",
+             argMapping: "pActorId: nobody, pMinLength: minLength")
 }
 
 type Query {
@@ -30,6 +33,7 @@ extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: ""
   PARAMETER_UNFILLED, Actor.filmsMisnamed,   pActorId
   PARAMETER_UNFILLED, Actor.filmsBareColumn, pActorId
   PARAMETER_UNFILLED, Actor.filmsUnmapped,   pMinLength
+  PARAMETER_UNFILLED, Actor.filmsByNobody,   pActorId
   """)
 
 extend schema @expectEquals(relation: "graphitron_join_path_step_parameter", rows: """
@@ -37,5 +41,6 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_parameter", row
   Actor.filmsMisnamed,   0,        pMinLength,     ARGUMENT
   Actor.filmsBareColumn, 0,        pMinLength,     ARGUMENT
   Actor.filmsUnmapped,   0,        pActorId,       COLUMN
+  Actor.filmsByNobody,   0,        pMinLength,     ARGUMENT
   """)
 

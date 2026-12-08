@@ -282,28 +282,6 @@ class FetcherPipelineTest {
     }
 
     @Test
-    void dmlUpsertField_bulkInput_rejectedUnderR144() {
-        // UPSERT generation is retired under the mutation-input cardinality-safety regime.
-        // The classifier surfaces a deferred rejection at MutationInputResolver before any
-        // fetcher is emitted, so the structural pin lives at the rejection message instead of
-        // the SQL chain.
-        var sdl = """
-            type Film @table(name: "film") { title: String }
-            input FilmUpsertInput {
-                filmId: Int! @field(name: "film_id")
-                title: String! @field(name: "title")
-                description: String @field(name: "description")
-            }
-            type Query { dummy: String }
-            type Mutation { upsertFilms(in: [FilmUpsertInput!]!): [Film!]! @mutation(typeName: UPSERT) }
-            """;
-        var spec = findSpec("MutationFetchers", sdl);
-        assertThat(spec.methodSpecs()).extracting(m -> m.name())
-            .as("UPSERT generation is suppressed under R144; no upsertFilms fetcher emitted")
-            .doesNotContain("upsertFilms");
-    }
-
-    @Test
     void dmlUpdateField_bulkInput_emitsValuesJoinWithUniformShapeAndDuplicateKeyAndDialectGuards() {
         var sdl = """
             type Film @table(name: "film") { title: String }
@@ -352,23 +330,6 @@ class FetcherPipelineTest {
             .contains(".where(");
         assertThat(updateFilms.returnType().toString())
             .isEqualTo("graphql.execution.DataFetcherResult<java.util.List<org.jooq.Record>>");
-    }
-
-    @Test
-    void dmlUpsertField_doNothingMode_rejectedUnderR144() {
-        // UPSERT generation is retired: the classifier rejects upstream, so the doNothing /
-        // doUpdate dispatch never reaches the fetcher tier and no fetcher is emitted.
-        var sdl = """
-            type Film @table(name: "film") { title: String }
-            input FilmUpsertNoSetInput {
-                filmId: Int! @field(name: "film_id")
-            }
-            type Query { dummy: String }
-            type Mutation { upsertFilms(in: [FilmUpsertNoSetInput!]!): [Film!]! @mutation(typeName: UPSERT) }
-            """;
-        var spec = findSpec("MutationFetchers", sdl);
-        assertThat(spec.methodSpecs()).extracting(m -> m.name())
-            .doesNotContain("upsertFilms");
     }
 
     @Test

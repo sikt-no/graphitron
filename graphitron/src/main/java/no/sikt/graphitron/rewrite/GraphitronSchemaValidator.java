@@ -63,7 +63,6 @@ public class GraphitronSchemaValidator {
         types.values().forEach(type -> validateType(type, types, errors));
         schema.fields().values().forEach(field -> validateField(field, schema, types, errors));
         validateNestingParentCompat(schema, errors);
-        validateOutcomeTypeShape(schema, errors);
         validateOutcomeChildArmSwitch(schema, errors);
         validateWrapperArmSiblingPosture(schema, errors);
         validateSessionConditionsUnderFanOut(schema, errors);
@@ -1475,40 +1474,6 @@ public class GraphitronSchemaValidator {
      */
     private void validateReferencePath(String fieldName, SourceLocation location, List<JoinStep> path, List<ValidationError> errors) {
         // All elements are resolved and the join-path shape is gated in the builder; nothing to check.
-    }
-
-    /**
-     * Mirror-the-classifier check for the single-errors-field invariant on outcome types.
-     * The binary {@code Outcome} witness ({@code Success | ErrorList}) has one error slot, so a type
-     * carrying two {@link ChildField.ErrorsField} children has no well-defined success/error fork.
-     * This is the validator face of the outcome-type classification's
-     * {@link no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError.MultipleErrorsFields} rejection;
-     * it runs over the classified model so a mis-shaped type fails the build rather than reaching
-     * the walker.
-     *
-     * <p>Pure model check, independent of the errors-field transport: any object type with two or
-     * more errors fields is rejected, regardless of whether it uses the wrapper or the
-     * payload-accessor transport.
-     */
-    private void validateOutcomeTypeShape(GraphitronSchema schema, List<ValidationError> errors) {
-        java.util.Map<String, List<ChildField.ErrorsField>> byParent = new java.util.LinkedHashMap<>();
-        for (var f : schema.fields().values()) {
-            if (f instanceof ChildField.ErrorsField ef) {
-                byParent.computeIfAbsent(ef.parentTypeName(), k -> new ArrayList<>()).add(ef);
-            }
-        }
-        for (var entry : byParent.entrySet()) {
-            var errorsFields = entry.getValue();
-            if (errorsFields.size() < 2) continue;
-            var names = errorsFields.stream().map(ChildField.ErrorsField::name).toList();
-            var first = errorsFields.get(0);
-            errors.add(new ValidationError(
-                first.qualifiedName(),
-                new no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError.MultipleErrorsFields(
-                    entry.getKey(), names),
-                first.location()
-            ));
-        }
     }
 
     /**

@@ -231,28 +231,6 @@ class MutationDmlNodeIdClassificationTest {
     }
 
     @Test
-    void compositePkNodeId_upsert_rejected_underR144() {
-        // UPSERT is refused outright: conflict-target uniqueness and bulk cardinality are
-        // undesigned, so the classifier rejects it as Deferred.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Bar implements Node @table(name: "bar") @node(keyColumns: ["id_1", "id_2"]) {
-                id: ID! @nodeId
-                name: String
-            }
-            input UpsertBarInput {
-                id: ID! @nodeId
-                name: String
-            }
-            type Query { x: String }
-            type Mutation { upsertBar(in: UpsertBarInput!): ID @mutation(typeName: UPSERT) }
-            """, NODEID_CTX);
-
-        var f = (UnclassifiedField) schema.field("Mutation", "upsertBar");
-        assertThat(f.reason())
-            .contains("@mutation(typeName: UPSERT) is not yet supported");
-    }
-
-    @Test
     void compositePkNodeId_insert_rejected() {
         // The same-table carve-out: a composite @nodeId column carrier on
         // @mutation(typeName: INSERT) is not supported.
@@ -674,32 +652,6 @@ class MutationDmlNodeIdClassificationTest {
         assertThat(f.reason())
             .contains("covers no primary key or unique key")
             .contains("id_2");
-    }
-
-    @Test
-    void fkTargetNodeIdRef_upsert_stillRejected_underR144() {
-        // The UPSERT refusal supersedes the FK-target @nodeId admission: UPSERT is rejected on
-        // the kind gate at the top of resolveInput before any per-field admission runs.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Baz implements Node @table(name: "baz") @node(keyColumns: ["id"]) {
-                id: ID! @nodeId
-            }
-            type Bar implements Node @table(name: "bar") @node(keyColumns: ["id_1", "id_2"]) {
-                id: ID! @nodeId
-            }
-            input UpsertBarRefInput {
-                bazRef: ID! @nodeId(typeName: "Baz")
-                id2: String! @field(name: "id_2")
-            }
-            type Query { x: String }
-            type Mutation {
-                upsertBarRef(in: UpsertBarRefInput!): ID @mutation(typeName: UPSERT)
-            }
-            """, NODEID_CTX);
-
-        var f = (UnclassifiedField) schema.field("Mutation", "upsertBarRef");
-        assertThat(f.reason())
-            .contains("@mutation(typeName: UPSERT) is not yet supported");
     }
 
     // ===== self-FK @nodeId @reference on @mutation INSERT inputs =====

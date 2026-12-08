@@ -180,10 +180,7 @@ final class RoutineDirectiveResolver {
                 + parentTypeName + "." + fieldDef.getName());
         }
         String routineName = Optional.ofNullable(dir.getArgument(ARG_NAME))
-            .map(a -> a.getValue()).map(Object::toString).orElse(null);
-        if (routineName == null || routineName.isBlank()) {
-            return new NodeResolved.Rejected(Rejection.structural("@routine requires a non-empty `name`"));
-        }
+            .map(a -> a.getValue()).map(Object::toString).orElse("");
         String rawArgMapping = Optional.ofNullable(dir.getArgument(ARG_ARGMAPPING))
             .map(a -> a.getValue()).map(Object::toString).orElse(null);
         var parsedMapping = ArgBindingMap.parseArgMapping(rawArgMapping, ArgMappingSigil.Site.ROUTINE);
@@ -195,24 +192,27 @@ final class RoutineDirectiveResolver {
         Map<String, ArgMappingSigil.Binding> sigils = parsedOk.sigilBindings();
 
         return switch (ctx.catalog.resolveTableValuedFunction(routineName)) {
-            case JooqCatalog.RoutineResolution.NotInCatalog ignored -> new NodeResolved.Rejected(Rejection.unknownTable(
-                "@routine could not be resolved — no table-valued function named '" + routineName
-                + "' in the jOOQ catalog",
-                routineName, ctx.catalog.allTableSqlNames()));
+            case JooqCatalog.RoutineResolution.NotInCatalog ignored -> throw unresolved(parentTypeName, fieldDef, routineName);
             // The name exists as a database routine but is not table-valued (a procedure or
             // scalar / void function): a capability gap, not a typo, so it signposts the
             // non-table-valued call surface's follow-up item rather than the unknown-name rejection.
             case JooqCatalog.RoutineResolution.NonTableValuedRoutine ntv -> new NodeResolved.Rejected(Rejection.deferred(
                 "@routine " + ntv.detail()
                 + "; the non-table-valued call surface (procedures, scalar and void routines) does not emit yet"));
-            case JooqCatalog.RoutineResolution.NotATableValuedFunction ignored -> new NodeResolved.Rejected(Rejection.structural(
-                "@routine could not be resolved — '" + routineName
-                + "' resolves to a table or view, not a table-valued function"));
+            case JooqCatalog.RoutineResolution.NotATableValuedFunction ignored -> throw unresolved(parentTypeName, fieldDef, routineName);
             case JooqCatalog.RoutineResolution.NoConvenienceMethod nc -> new NodeResolved.Rejected(Rejection.structural(
                 "@routine could not be resolved — " + nc.detail()));
             case JooqCatalog.RoutineResolution.Resolved fn ->
                 bindArgs(parentTypeName, fieldDef, fn, overrides, sigils, isRoot, standingTableSqlName);
         };
+    }
+
+    /** A name no table-valued function answers, which the store refuses at the @routine. */
+    private static IllegalStateException unresolved(String parentTypeName, GraphQLFieldDefinition fieldDef,
+            String routineName) {
+        return new IllegalStateException("@routine(name: \"" + routineName + "\") on " + parentTypeName + "."
+            + fieldDef.getName() + " names no table-valued function, which the store refuses as "
+            + "ELEMENT_UNRESOLVED before the walk reads it");
     }
 
     /**
@@ -261,11 +261,9 @@ final class RoutineDirectiveResolver {
                 }
                 var column = ctx.catalog.resolveColumn(standingTableSqlName, columnName);
                 if (column.isEmpty()) {
-                    return new NodeResolved.Rejected(Rejection.unknownColumn(
-                        "@routine binds parameter '" + param.name() + "' to column '" + columnName
-                        + "', which is not a column of '" + standingTableSqlName + "', the table the"
-                        + " routine is applied to",
-                        columnName, ctx.catalog.columnSqlNamesOf(standingTableSqlName)));
+                    throw new IllegalStateException("@routine on " + parentTypeName + "." + fieldDef.getName()
+                        + " binds parameter '" + param.name() + "' to '" + columnName + "', no column of '"
+                        + standingTableSqlName + "', which the store refuses as PARAMETER_UNFILLED before the walk reads it");
                 }
                 // The emitted call passes the column's Field directly to the routine's Field
                 // overload, so the column's boxed Java type must be the parameter's boxed Java
@@ -284,17 +282,9 @@ final class RoutineDirectiveResolver {
             // A dot-path whose head is no argument is left to ArgBindingMap.of below, which
             // reports it in the wording every argMapping shares.
             if (written.size() == 1 && !slotTypes.containsKey(written.get(0))) {
-                String hint = standingTableSqlName != null
-                    && ctx.catalog.resolveColumn(standingTableSqlName, written.get(0)).isPresent()
-                    ? "; '" + written.get(0) + "' is a column of '" + standingTableSqlName
-                        + "', which an entry binds as " + ArgMappingSigil.SOURCE_PREFIX + written.get(0)
-                    : BuildContext.candidateHint(written.get(0), List.copyOf(slotTypes.keySet()));
-                return new NodeResolved.Rejected(Rejection.structural(
-                    "@routine parameter '" + param.name() + "' has no binding: '" + written.get(0)
-                    + "' is not an argument of this field"
-                    + (overrides.containsKey(param.name()) ? "" : ", and no argMapping entry names the parameter")
-                    + "; available arguments are " + ArgBindingMap.formatNameSet(slotTypes.keySet())
-                    + hint));
+                throw new IllegalStateException("@routine parameter '" + param.name() + "' on " + parentTypeName
+                    + "." + fieldDef.getName() + " reads '" + written.get(0) + "', no argument of the field, which "
+                    + "the store refuses as PARAMETER_UNFILLED or ARGMAPPING_PATH_UNRESOLVED before the walk reads it");
             }
         }
         var argumentOverrides = new LinkedHashMap<>(overrides);

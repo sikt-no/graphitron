@@ -571,7 +571,7 @@ public final class FetcherEmitter {
         if (field instanceof ChildField.ErrorsField) {
             // An outcome's errors read its Outcome's error arm. On the Success arm resolve null
             // (not List.of()) to honour the errors field's SDL nullability on the wire; the
-            // NonNullableErrorsField classify-time rule guarantees the field is nullable.
+            // store's ERRORS_FIELD_NON_NULL guarantees the field is nullable.
             return sourceOnly(field.name(), fetchersClass, outputPackage,
                 CodeBlock.of("return source instanceof $T<?> errorList ? errorList.errors() : null;\n",
                     errorListClass(outputPackage)));

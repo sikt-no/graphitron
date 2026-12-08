@@ -5915,41 +5915,12 @@ class GraphitronSchemaBuilderTest {
                 assertThat(((ErrorsField) field).errorTypes())
                     .extracting(et -> et.name())
                     .containsExactly("DbErr");
-            }),
+            });
 
         // No mixed-union rejection case: under reflection-only binding the payload is produced by
         // a @service field, so a mixed (not-all-@error) union errors field is simply "not an
         // errors field" and routes to accessor resolution. Mixed-union errors-field validation
         // lives in the @service-carrier errors-field rules.
-        NON_NULL_LIST_OF_ERRORS_REJECTS(
-            "errors: [SomeError]! (non-null list) — UnclassifiedField with nullability reason",
-            """
-            type ValidationErr @error(handlers: [{handler: VALIDATION}]) {
-                path: [String!]!
-                message: String!
-            }
-            type DbErr @error(handlers: [{handler: DATABASE}]) {
-                path: [String!]!
-                message: String!
-            }
-            union BehandleSakError = ValidationErr | DbErr
-            type BehandleSakPayload {
-                ok: Boolean
-                errors: [BehandleSakError!]!
-            }
-            type Query {
-                x: String
-                p: BehandleSakPayload @service(service: {className: "no.sikt.graphitron.codereferences.dummyreferences.DummyService", method: "makeDummyRecord"})
-            }
-            """,
-            schema -> {
-                var field = schema.field("BehandleSakPayload", "errors");
-                assertThat(field).isInstanceOf(UnclassifiedField.class);
-                var u = (UnclassifiedField) field;
-                assertThat(u.reason())
-                    .contains("must be nullable");
-                assertThat(u.kind()).isEqualTo(RejectionKind.AUTHOR_ERROR);
-            });
         // The non-error-polymorphic-on-record-parent deferral is covered by
         // RecordParentMultiTablePolymorphicPipelineTest (childUnionField_recordParent_accessorKeyedSingle_deferred).
 
@@ -6269,23 +6240,6 @@ class GraphitronSchemaBuilderTest {
             @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
         },
 
-        UPSERT_MUTATION_REJECTED_UNDER_R144(
-            "@mutation(typeName: UPSERT) → UnclassifiedField (R144 refuses UPSERT pending R145)",
-            """
-            type Film @table(name: "film") { title: String }
-            input FilmInput { filmId: Int! @field(name: "film_id"), title: String }
-            type Query { x: String }
-            type Mutation { upsertFilm(in: FilmInput!): Film @mutation(typeName: UPSERT) }
-            """,
-            schema -> {
-                var field = schema.field("Mutation", "upsertFilm");
-                assertThat(field).isInstanceOf(UnclassifiedField.class);
-                assertThat(((UnclassifiedField) field).reason())
-                    .contains("@mutation(typeName: UPSERT) is not yet supported");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
-        },
-
         // The bare single-record DML payload verdict lives in the spec-by-example corpus
         // (`mutation-roots` example, createFilmPayload: an INSERT returning a plain object carrier
         // wrapping one @table data field; the carrier exposes the RETURNING rows as a record, the
@@ -6371,50 +6325,6 @@ class GraphitronSchemaBuilderTest {
                     .containsExactly("title");
             }) {
             @Override public Set<Class<?>> variants() { return Set.of(MutationField.MutationBulkDmlRecordField.class); }
-        },
-
-        DELETE_PAYLOAD_TABLE_ELEMENT_REJECTS(
-            "R287: @mutation(typeName: DELETE) with a single-record payload whose data field is a "
-                + "@table-element → UnclassifiedField. The row is gone after the statement and RETURNING "
-                + "carries only the PK, so a full @table projection is impossible; the legitimate "
-                + "MutationDmlRecordField shape carries an ID-element data field (see "
-                + "MutationDmlNodeIdClassificationTest under the nodeidfixture catalog).",
-            """
-            type Film @table(name: "film") { title: String }
-            type FilmPayload { film: Film }
-            input FilmDeleteInput { filmId: Int! @field(name: "film_id") }
-            type Query { x: String }
-            type Mutation {
-                deleteFilmPayload(in: FilmDeleteInput!): FilmPayload @mutation(typeName: DELETE, table: "film")
-            }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteFilmPayload");
-                assertThat(f.reason()).contains(
-                    "@table-element data field", "RETURNING carries only the primary key", "ID-typed data field");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
-        },
-
-        DELETE_BULK_PAYLOAD_TABLE_ELEMENT_REJECTS(
-            "R287: @mutation(typeName: DELETE) with a bulk payload whose data field is a list-shaped "
-                + "@table-element → UnclassifiedField. Bulk sibling of DELETE_PAYLOAD_TABLE_ELEMENT_REJECTS; "
-                + "the legitimate MutationBulkDmlRecordField shape carries an ID-element data field.",
-            """
-            type Film @table(name: "film") { title: String }
-            type FilmsPayload { films: [Film!] }
-            input FilmDeleteInput { filmId: Int! @field(name: "film_id") }
-            type Query { x: String }
-            type Mutation {
-                deleteFilmsPayload(in: [FilmDeleteInput!]!): FilmsPayload @mutation(typeName: DELETE, table: "film")
-            }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteFilmsPayload");
-                assertThat(f.reason()).contains(
-                    "@table-element data field", "RETURNING carries only the primary key", "ID-typed data field");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
         };
 
         final String sdl;
@@ -6456,20 +6366,6 @@ class GraphitronSchemaBuilderTest {
             .as("expected a routine-sourced read; the source axis resolved None")
             .isInstanceOf(no.sikt.graphitron.rewrite.model.RoutineResolution.Chain.class);
         return ((no.sikt.graphitron.rewrite.model.RoutineResolution.Chain) f.routine()).chain();
-    }
-
-    @Test
-    void rootChainNotStartingWithRoutineRejectsAsStructural() {
-        var schema = build(TILGANG_TYPE + """
-            type Query {
-              tilganger(env: String!, serviceId: String!, feideId: String!): [Tilgang!]!
-                @reference(path: [{key: "some_fkey"}])
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr", argMapping: "pEnv: env, pServiceId: serviceId, pFeideId: feideId")
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Query", "tilganger");
-        assertThat(f.rejection()).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(f.reason()).contains("must start with @routine");
     }
 
     @Test
@@ -6674,22 +6570,6 @@ class GraphitronSchemaBuilderTest {
         assertThat(f.reason())
             .contains("@routine with @reference requires a @table-annotated return type")
             .contains("the return type must name it");
-    }
-
-    @Test
-    void anUnresolvableRoutineNameStillReportsTheName() {
-        // The reason the return check runs after the node resolves: with the binding derived from
-        // the routine's own result, a wrong name would otherwise reach the author as a complaint
-        // about their return type.
-        var schema = build(TILGANG_TYPE_UNBOUND + """
-            type Query {
-              tilganger(env: String!): [Tilgang!]! @routine(name: "no_such_function", argMapping: "pEnv: env")
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Query", "tilganger");
-        assertThat(f.reason())
-            .contains("no table-valued function named 'no_such_function'")
-            .doesNotContain("return type");
     }
 
     @Test
@@ -6953,30 +6833,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void childChainSourceColumnTheTableLacksListsThePreviousNodesColumns() {
-        // $source resolves against the running source at the routine's position: here the
-        // previous node is film_actor, so the message lists ITS columns, not the implicit head's.
-        var schema = build("""
-            type ActorFilm {
-              filmId: Int @field(name: "FILM_ID")
-            }
-            type Film @table(name: "film") {
-              castFilms(minLength: Int!): [ActorFilm!]
-                @reference(path: [{table: "film_actor"}])
-                @routine(name: "films_for_actor",
-                         argMapping: "pActorId: $source.title, pMinLength: minLength")
-                @defaultOrder(fields: [{name: "film_id"}])
-            }
-            type Query { film: Film }
-            """);
-        var f = (UnclassifiedField) schema.field("Film", "castFilms");
-        assertThat(f.rejection()).isInstanceOf(Rejection.AuthorError.UnknownName.class);
-        assertThat(f.reason())
-            .contains("column 'title', which is not a column of 'film_actor'")
-            .contains("actor_id"); // the previous node's columns are listed
-    }
-
-    @Test
     void childRoutineWithAColumnBoundParameterClassifiesAsLateralTableField() {
         // The correlated single-node chain: pEnv binds to the parent's `title` column
         // (named in argMapping), the remaining params to field arguments. Classifies onto the inline
@@ -7127,24 +6983,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void routineParameterLeftUnboundRejectsListingTheAvailableArguments() {
-        // The other half of the left-hand-side pair: nothing binds pEnv, so the rejection names
-        // the parameter and the arguments that were available to bind it.
-        var schema = build(TILGANG_TYPE + """
-            type Query {
-              tilganger(serviceId: String!, feideId: String!): [Tilgang!]
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
-                         argMapping: "pServiceId: serviceId, pFeideId: feideId")
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Query", "tilganger");
-        assertThat(f.reason())
-            .contains("parameter 'pEnv' has no binding")
-            .contains("available arguments are")
-            .contains("'serviceId'");
-    }
-
-    @Test
     void splitQueryOnCorrelatedRoutineChildClassifiesAsBatchedTableField() {
         // Batched form: @splitQuery forces the keyed re-query anchor, and a routine-headed
         // chain's batch key IS the routine's column-bound inputs — the SourceColumn bindings
@@ -7210,43 +7048,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void childRoutineSourceColumnTheTableLacksRejectsWithCandidates() {
-        var schema = build(TILGANG_TYPE + """
-            type Film @table(name: "film") {
-              title: String
-              tilganger(serviceId: String!, feideId: String!): [Tilgang!]
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
-                         argMapping: "pEnv: $source.no_such_column, pServiceId: serviceId, pFeideId: feideId")
-            }
-            type Query { film: Film }
-            """);
-        var f = (UnclassifiedField) schema.field("Film", "tilganger");
-        assertThat(f.rejection()).isInstanceOf(Rejection.AuthorError.UnknownName.class);
-        assertThat(f.reason())
-            .contains("column 'no_such_column', which is not a column of 'film'")
-            .contains("title"); // the parent table's columns are listed
-        assertThat(f.kind()).isEqualTo(RejectionKind.AUTHOR_ERROR);
-    }
-
-    @Test
-    void rootRoutineParameterNamingAColumnHasNoBinding() {
-        // No table stands at a root, so a name binds an argument or nothing: title, a column of
-        // film elsewhere, is not looked for here.
-        var schema = build(TILGANG_TYPE + """
-            type Query {
-              tilganger(serviceId: String!, feideId: String!): [Tilgang!]!
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
-                         argMapping: "pEnv: title, pServiceId: serviceId, pFeideId: feideId")
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Query", "tilganger");
-        assertThat(f.rejection()).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(f.reason())
-            .contains("'title' is not an argument of this field;")
-            .doesNotContain("column");
-    }
-
-    @Test
     void bareNameBindsTheArgumentEvenWhereAColumnSharesItsName() {
         // title is an argument of the field and a column of film. A bare name never binds a
         // column, so pEnv reads the argument and a new column could not change the call.
@@ -7264,26 +7065,6 @@ class GraphitronSchemaBuilderTest {
         var pEnv = rc.routine().argBindings().stream()
             .filter(b -> b.routineParamName().equals("pEnv")).findFirst().orElseThrow();
         assertThat(pEnv.source()).isInstanceOf(ParamSource.Arg.class);
-    }
-
-    @Test
-    void childRoutineBareColumnNameHasNoBindingAndPointsAtSource() {
-        // title is a column of film and no argument: written bare it binds nothing, and the
-        // message says how a column is bound.
-        var schema = build(TILGANG_TYPE + """
-            type Film @table(name: "film") {
-              title: String
-              tilganger(serviceId: String!, feideId: String!): [Tilgang!]
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
-                         argMapping: "pEnv: title, pServiceId: serviceId, pFeideId: feideId")
-            }
-            type Query { film: Film }
-            """);
-        var f = (UnclassifiedField) schema.field("Film", "tilganger");
-        assertThat(f.rejection()).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(f.reason())
-            .contains("@routine parameter 'pEnv' has no binding: 'title' is not an argument of this field")
-            .contains("which an entry binds as $source.title");
     }
 
     @Test
@@ -7420,25 +7201,6 @@ class GraphitronSchemaBuilderTest {
         var f = (BatchedTableField) schema.field("Actor", "films");
         assertThat(f.returnType().wrapper()).isInstanceOf(FieldWrapper.Connection.class);
         assertThat(f.pagination()).isNotNull();
-    }
-
-    @Test
-    void asConnectionOnARoutineMutationChainDefersOnTheWriteSeat() {
-        // The write's follow-up query is a keyed re-read of the captured routine columns, which
-        // is not a paginable surface. Also seat-gated, also about the seat.
-        var schema = build("""
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type Query { rentals: [Rental!]! }
-            type Mutation {
-              rentFilm(inventoryId: Int!, customerId: Int!): [Rental!]!
-                @asConnection
-                @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
-                @reference(path: [{table: "rental"}])
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "rentFilm");
-        assertThat(f.rejection()).isInstanceOf(Rejection.Deferred.class);
-        assertThat(f.reason()).contains("cannot return a Connection");
     }
 
     @Test
@@ -7793,62 +7555,6 @@ class GraphitronSchemaBuilderTest {
         var f = (UnclassifiedField) schema.field("Mutation", "countRentals");
         assertThat(f.rejection()).isInstanceOf(Rejection.Deferred.class);
         assertThat(f.reason()).contains("not table-valued");
-    }
-
-    @Test
-    void mutationRoutineChainNamingAbsentRoutineKeepsStructuralRejection() {
-        // D2 — the fixture pair's other half: a genuinely absent name stays the structural
-        // not-in-catalog rejection (a typo is an authoring error, never a Deferred). This is the
-        // distinction the NonTableValuedRoutine arm exists to make possible.
-        var schema = build("""
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type Query { rental: Rental }
-            type Mutation {
-              countRentals(customerId: Int!): [Rental!]!
-                @routine(name: "no_such_routine_anywhere", argMapping: "pCustomerId: customerId")
-                @reference(path: [{table: "rental"}])
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "countRentals");
-        assertThat(f.rejection()).isNotInstanceOf(Rejection.Deferred.class);
-        assertThat(f.reason()).contains("no table-valued function named 'no_such_routine_anywhere'");
-    }
-
-    @Test
-    void mutationRoutineChainWithReferenceFirstRejectsWithRootHeadRule() {
-        // D3 — the root-head rule extends to Mutation write chains: directives compose the
-        // chain in written order, and at root only the routine can supply the head.
-        var schema = build("""
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type Query { rental: Rental }
-            type Mutation {
-              rentFilm(inventoryId: Int!, customerId: Int!): [Rental!]!
-                @reference(path: [{table: "rental"}])
-                @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "rentFilm");
-        assertThat(f.rejection()).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(f.reason()).contains("move @routine first");
-    }
-
-    @Test
-    void mutationRoutineChainWithConditionJoinedHopZeroDefers() {
-        // D3 — a condition-joined hop 0 has no derivable post-commit re-read anchor (the
-        // predicate references the routine alias, which must not appear in the follow-up query),
-        // so the classifier's re-read-anchor verdict lands a typed Deferred instead of the leaf.
-        var schema = build("""
-            type Actor @table(name: "actor") { firstName: String }
-            type Query { actor: Actor }
-            type Mutation {
-              rentFilm(inventoryId: Int!, customerId: Int!): [Actor!]!
-                @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
-                @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "join"}}])
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "rentFilm");
-        assertThat(f.rejection()).isInstanceOf(Rejection.Deferred.class);
-        assertThat(f.reason()).contains("no derivable post-commit re-read anchor");
     }
 
     @Test
@@ -8584,22 +8290,6 @@ class GraphitronSchemaBuilderTest {
                     "RETURNING carries only the primary key", "return ID");
             }),
 
-        DML_UPSERT_LIST_LIST_REJECTED_UNDER_R144(
-            "DML UPSERT with listed input + listed @table return → UnclassifiedField (R144 refuses UPSERT pending R145)",
-            """
-            type Film @table(name: "film") { title: String }
-            input FilmInput {
-                filmId: Int! @field(name: "film_id")
-                title: String
-            }
-            type Query { x: String }
-            type Mutation { upsertFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: UPSERT) }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "upsertFilms");
-                assertThat(f.reason()).contains("@mutation(typeName: UPSERT) is not yet supported");
-            }),
-
         DML_INSERT_LIST_SINGLE_T_REJECTED(
             "DML INSERT with listed input + single @table return → UnclassifiedField (Invariant #15)",
             """
@@ -8766,54 +8456,6 @@ class GraphitronSchemaBuilderTest {
             schema -> {
                 var f = (UnclassifiedField) schema.field("Mutation", "updateFilm");
                 assertThat(f.reason()).contains("list-typed input field is not supported");
-            }),
-
-        DML_RECORD_PAYLOAD_TABLE_ELEMENT_WITH_ERRORS_REJECTS(
-            "R287: DELETE returning a record-backed carrier whose data field is a @table-element (film+errors) "
-                + "→ UnclassifiedField. The carrier's record-backed nature does not change the data field's "
-                + "shape: a @table-element projected off a deleted row is impossible (RETURNING carries "
-                + "only the PK). Use an ID-element data field.",
-            """
-            type ValidationErr @error(handlers: [{handler: VALIDATION}]) {
-                path: [String!]!
-                message: String!
-            }
-            type DbErr @error(handlers: [{handler: DATABASE, sqlState: "23503"}]) {
-                path: [String!]!
-                message: String!
-            }
-            union DeleteFilmError = ValidationErr | DbErr
-            type Film @table(name: "film") { title: String }
-            type DeleteFilmPayload {
-                film: Film
-                errors: [DeleteFilmError]
-            }
-            input FilmInput { filmId: Int! @field(name: "film_id") }
-            type Query { x: String }
-            type Mutation { deleteFilm(in: FilmInput!): DeleteFilmPayload @mutation(typeName: DELETE, table: "film") }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteFilm");
-                assertThat(f.reason()).contains(
-                    "@table-element data field", "RETURNING carries only the primary key", "ID-typed data field");
-            }),
-
-        DML_RECORD_PAYLOAD_TABLE_ELEMENT_ROW_ONLY_REJECTS(
-            "R287: DELETE returning a record-backed carrier whose only data field is a @table-element (film) "
-                + "→ UnclassifiedField (same reason as the with-errors sibling).",
-            """
-            type Film @table(name: "film") { title: String }
-            type DeleteFilmPayload {
-                film: Film
-            }
-            input FilmInput { filmId: Int! @field(name: "film_id") }
-            type Query { x: String }
-            type Mutation { deleteFilm(in: FilmInput!): DeleteFilmPayload @mutation(typeName: DELETE, table: "film") }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteFilm");
-                assertThat(f.reason()).contains(
-                    "@table-element data field", "RETURNING carries only the primary key", "ID-typed data field");
             }),
 
         DML_RECORD_PAYLOAD_LIST_REJECTED(
@@ -9118,21 +8760,6 @@ class GraphitronSchemaBuilderTest {
                     .isInstanceOf(no.sikt.graphitron.model.diagnostics.FailOnMissingError.UnsupportedVerb.class);
             }),
 
-        FAIL_ON_MISSING_ON_UPSERT_REJECTED(
-            "failOnMissing: true on UPSERT → UnclassifiedField carrying FailOnMissingError.UnsupportedVerb, "
-                + "ahead of UPSERT's own deferral",
-            """
-            type Film @table(name: "film") { title: String }
-            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
-            type Query { x: String }
-            type Mutation { upsertFilm(in: FilmInput!): Film @mutation(typeName: UPSERT, failOnMissing: true) }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "upsertFilm");
-                assertThat(f.rejection())
-                    .isInstanceOf(no.sikt.graphitron.model.diagnostics.FailOnMissingError.UnsupportedVerb.class);
-            }),
-
         DIRECT_RETURN_DELETE_IDEMPOTENT_BY_DEFAULT(
             "a direct-return DELETE (ID and [ID!]) keyed by the primary key, with no argument → "
                 + "DmlTableField carrying DeleteRows.IdempotentByPrimaryKey",
@@ -9369,40 +8996,6 @@ class GraphitronSchemaBuilderTest {
      */
     enum MutationDeletePayloadCase implements ClassificationCase {
 
-        BULK_DELETE_TABLE_NULLABLE_NON_PK_REJECTS(
-            "R287: bulk DELETE + [Foo!] @table-element carrier → UnclassifiedField (DELETE -> @table is rejected at authoring; the row is gone and RETURNING carries only the PK), pointing at the ID-typed carrier shape",
-            """
-            type Film @table(name: "film") { title: String }
-            input FilmInput { filmId: Int! @field(name: "film_id") }
-            type DeletedFilmsPayload { deleted: [Film!] }
-            type Query { x: String }
-            type Mutation { deleteFilms(in: [FilmInput!]!): DeletedFilmsPayload @mutation(typeName: DELETE, table: "film") }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteFilms");
-                assertThat(f.reason()).contains(
-                    "@table-element data field", "RETURNING carries only the primary key", "ID-typed data field");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
-        },
-
-        BULK_DELETE_TABLE_NON_NULL_NON_PK_REJECTS(
-            "R287: DELETE + [Foo!] @table-element carrier (even with a non-null non-PK column) → UnclassifiedField; DELETE -> @table is rejected wholesale",
-            """
-            type Film @table(name: "film") { title: String! }
-            input FilmInput { filmId: Int! @field(name: "film_id") }
-            type DeletedFilmsPayload { deleted: [Film!] }
-            type Query { x: String }
-            type Mutation { deleteFilms(in: [FilmInput!]!): DeletedFilmsPayload @mutation(typeName: DELETE, table: "film") }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteFilms");
-                assertThat(f.reason()).contains(
-                    "@table-element data field", "RETURNING carries only the primary key", "ID-typed data field");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
-        },
-
         INSERT_ID_PAYLOAD_REJECTS(
             "INSERT + [ID!] carrier → UnclassifiedField (the ID-typed PK-echo shape is admitted only on DELETE)",
             """
@@ -9448,45 +9041,6 @@ class GraphitronSchemaBuilderTest {
             schema -> {
                 var f = (UnclassifiedField) schema.field("Mutation", "updateFilms");
                 assertThat(f.reason()).contains("element type ID", "PK-echo permit", "DELETE", "UPDATE");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
-        },
-
-        UPSERT_ID_PAYLOAD_REJECTS(
-            "UPSERT + [ID!] carrier → UnclassifiedField (the ID-typed shape's verb rule fires before R144's UPSERT-defer)",
-            """
-            type Film @table(name: "film") @node(typeId: "Film", keyColumns: ["film_id"]) { id: ID! @nodeId title: String }
-            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
-            type UpsertedFilmsPayload { upsertedIds: [ID!] }
-            type Query { x: String }
-            type Mutation { upsertFilms(in: [FilmInput!]!): UpsertedFilmsPayload @mutation(typeName: UPSERT) }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "upsertFilms");
-                // The rejection message comes from either the permit-verb gate or
-                // the upstream UPSERT-defer (whichever fires first); both surface as
-                // UnclassifiedField, both name the verb.
-                assertThat(f.reason()).contains("UPSERT");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
-        },
-
-        DELETE_TABLE_SERVICE_FIELD_REJECTS(
-            "R287: DELETE + [Foo!] @table-element carrier (even with a @service-resolved field on the element type) → UnclassifiedField; DELETE -> @table is rejected wholesale",
-            """
-            type Film @table(name: "film") {
-                title: String
-                computedThing: String @service(service: {className: "no.sikt.graphitron.rewrite.TestServiceStub", method: "get"})
-            }
-            input FilmInput { filmId: Int! @field(name: "film_id") }
-            type DeletedFilmsPayload { deleted: [Film!] }
-            type Query { x: String }
-            type Mutation { deleteFilms(in: [FilmInput!]!): DeletedFilmsPayload @mutation(typeName: DELETE, table: "film") }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteFilms");
-                assertThat(f.reason()).contains(
-                    "@table-element data field", "RETURNING carries only the primary key", "ID-typed data field");
             }) {
             @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
         },

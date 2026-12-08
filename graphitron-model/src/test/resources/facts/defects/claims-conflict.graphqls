@@ -3,7 +3,8 @@
 # conflict, of one family or of two: a field runs one producer and binds one way. A @routine below
 # the root is a step of the field's path and no claim, split or not, and still shares a field with
 # none: weighed as the routine it is, it conflicts with a @service and is deferred beside a
-# @lookupKey, as at the root. @routine with @lookupKey alone is deferred rather than refused. A written @service on Query.node
+# @lookupKey, as at the root. @routine with @lookupKey alone is deferred rather than refused, whether
+# or not a path goes on from the routine. A written @service on Query.node
 # is the field's producer and no conflict, the node signature's lookup being no claim, and a
 # @field(name:) beside a @nodeId names where the decoded value goes rather than claiming a column.
 # A claim is what was written, so a @table the catalog lacks conflicts as much as one it answers.
@@ -59,6 +60,7 @@ type Query {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
     @routine(name: "film_fn")
   routineAndKey(id: ID @lookupKey): [Film!]! @routine(name: "film_fn")
+  routineChainAndKey(id: ID @lookupKey): [Film!]! @routine(name: "film_fn") @reference(path: [{table: "film"}])
   serviceAndKey(id: ID @lookupKey): Film
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
   node(id: ID!): Node
@@ -87,6 +89,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   CLAIMS_CONFLICT,         Mutation.upsertAndService
   CLAIMS_CONFLICT,         Mutation.writeAndService
   ROUTINE_LOOKUP_DEFERRED, Query.routineAndKey
+  ROUTINE_LOOKUP_DEFERRED, Query.routineChainAndKey
   CLAIMS_CONFLICT,         Query.serviceAndKey
   CLAIMS_CONFLICT,         Query.serviceAndRoutine
   """)
@@ -117,6 +120,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_claim", rows: """
   CLAIMS_CONFLICT,         Mutation.writeAndService,    SERVICE
   ROUTINE_LOOKUP_DEFERRED, Query.routineAndKey,         LOOKUP
   ROUTINE_LOOKUP_DEFERRED, Query.routineAndKey,         ROUTINE
+  ROUTINE_LOOKUP_DEFERRED, Query.routineChainAndKey,    LOOKUP
+  ROUTINE_LOOKUP_DEFERRED, Query.routineChainAndKey,    ROUTINE
   CLAIMS_CONFLICT,         Query.serviceAndKey,         LOOKUP
   CLAIMS_CONFLICT,         Query.serviceAndKey,         SERVICE
   CLAIMS_CONFLICT,         Query.serviceAndRoutine,     ROUTINE

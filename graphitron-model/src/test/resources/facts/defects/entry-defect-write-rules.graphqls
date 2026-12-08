@@ -1,7 +1,7 @@
 # The write rules, read with no catalog behind the capture. More than one @routine on a write is
-# one defect, and a paginated return on a write is its own beside it rather than displacing it;
-# a write with one @routine and a plain return draws neither. The same arrangement on a query root
-# heads no write, so its only defect is the @reference written before its @routine. Every code a
+# one defect, and a paginated return on a write is its own beside it, as on one @routine whose path
+# goes on; a write with one @routine and a plain return draws neither. The same arrangement on a
+# query root heads no write, so its only defect is the @reference written before its @routine. Every code a
 # rule emits is a declared defect type. With no catalog read, no @table spelling is wrong yet.
 
 extend schema @withConfiguration(jooqPackage: null)
@@ -25,6 +25,7 @@ type Mutation {
     @routine(name: "second_fn")
   insertFilms: [Film] @asConnection @routine(name: "first_fn") @routine(name: "second_fn")
   insertFilmsOnce: [Film] @routine(name: "first_fn")
+  insertFilmsPaged: [Film] @asConnection @routine(name: "first_fn") @reference(path: [{table: "film"}])
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
@@ -37,6 +38,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   READ_SURFACE_ON_WRITE,          Mutation.insertFilm(order:), 23,     orderBy
   CONNECTION_RETURN,              Mutation.insertFilms,    26,
   MULTIPLE_ROUTINE_NODES,         Mutation.insertFilms,    26,
+  CONNECTION_RETURN,              Mutation.insertFilmsPaged, 28,
   """)
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect", where: """
@@ -61,4 +63,5 @@ extend schema @expectEquals(relation: "diagnostic", where: """
   """, rows: """
   coordinate
   Mutation.insertFilms
+  Mutation.insertFilmsPaged
   """)

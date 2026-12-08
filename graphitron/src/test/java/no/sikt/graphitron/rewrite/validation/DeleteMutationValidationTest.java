@@ -97,19 +97,4 @@ class DeleteMutationValidationTest {
                         && m.contains("return ID"));
     }
 
-    @org.junit.jupiter.api.Test
-    void payloadCarrierWithTableElement_yieldsValidationError() {
-        var schema = no.sikt.graphitron.rewrite.TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            input FilmInput { filmId: Int! @field(name: "film_id") }
-            type DeletedFilmsPayload { deleted: [Film!] }
-            type Query { x: String }
-            type Mutation { deleteFilms(in: [FilmInput!]!): DeletedFilmsPayload @mutation(typeName: DELETE, table: "film") }
-            """);
-        assertThat(validate(schema))
-            .extracting(ValidationError::message)
-            .anyMatch(m -> m.contains("@table-element data field")
-                        && m.contains("RETURNING carries only the primary key")
-                        && m.contains("ID-typed data field"));
-    }
 }

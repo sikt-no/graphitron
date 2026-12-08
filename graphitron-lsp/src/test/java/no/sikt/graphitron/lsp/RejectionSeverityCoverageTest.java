@@ -30,7 +30,6 @@ import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.model.diagnostics.DeleteRowsError;
 import no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError;
 import no.sikt.graphitron.model.diagnostics.MatchedKey;
-import no.sikt.graphitron.model.diagnostics.MutationTableArgError;
 import no.sikt.graphitron.model.diagnostics.PivotError;
 import no.sikt.graphitron.model.diagnostics.ReflectionError;
 import no.sikt.graphitron.model.diagnostics.UpdateRowsError;
@@ -391,27 +390,12 @@ class RejectionSeverityCoverageTest {
             return new no.sikt.graphitron.model.diagnostics.FailOnMissingError.UnsupportedVerb(
                 "UPDATE", List.of("DELETE"));
         }
-        // MutationTableArgError sub-seal of AuthorError. One sample per arm; Diagnostics.compute's
-        // switch on Rejection.AuthorError catches the whole sub-family uniformly (Error severity), and
-        // lspCodeOf forwards the stable graphitron.mutation-table-arg.* code.
-        if (permit == no.sikt.graphitron.model.diagnostics.MutationTableArgError.UnsupportedVerb.class) {
-            return new no.sikt.graphitron.model.diagnostics.MutationTableArgError.UnsupportedVerb(
-                "INSERT", List.of("DELETE"));
-        }
         // ErrorChannelWalkerError sub-seal of AuthorError. One sample per arm; Diagnostics.compute's
         // switch on Rejection.AuthorError catches the whole sub-family uniformly (Error severity), and
         // lspCodeOf forwards each arm's stable graphitron.error-channel.* code.
-        if (permit == no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError.MultipleErrorsFields.class) {
-            return new no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError.MultipleErrorsFields(
-                "FilmPayload", List.of("errors", "problems"));
-        }
         if (permit == no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError.NonNullableSuccessProjectionField.class) {
             return new no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError.NonNullableSuccessProjectionField(
                 "FilmPayload", "film");
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError.NonNullableErrorsField.class) {
-            return new no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError.NonNullableErrorsField(
-                "FilmPayload", "errors");
         }
         // WireCoercionError sub-seal of AuthorError. One sample per arm; Diagnostics.compute's
         // switch on Rejection.AuthorError catches them uniformly (Error severity), and lspCodeOf

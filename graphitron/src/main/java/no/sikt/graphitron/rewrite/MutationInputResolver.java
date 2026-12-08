@@ -139,8 +139,8 @@ final class MutationInputResolver {
      * The {@code @mutation} verbs whose {@code @mutation(table:)} argument names a field-relative
      * write target: DELETE (which cannot carry its table on the return, per Invariant #14), plus
      * the encoded-ID / scalar-return INSERT and UPDATE shapes (whose return names no table).
-     * Single-sourced so every consumer agrees on the set: the classifier's unsupported-verb guard
-     * (which rejects the arg on any other verb) and {@link #resolveDmlWriteTableRef}'s verb gate.
+     * Read by {@link #resolveDmlWriteTableRef}'s verb gate; the one verb outside it, UPSERT, the
+     * store refuses whatever its arguments.
      */
     static final Set<DmlKind> TABLE_ARG_SUPPORTED_VERBS = Set.of(DmlKind.DELETE, DmlKind.INSERT, DmlKind.UPDATE);
 

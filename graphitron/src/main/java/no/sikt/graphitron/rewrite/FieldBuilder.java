@@ -159,7 +159,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.locationOf;
 import no.sikt.graphitron.model.grammar.ArgMappingSigil;
 import no.sikt.graphitron.model.grammar.FieldSourceSigilGrammar;
 import no.sikt.graphitron.model.diagnostics.BuildWarning;
-import no.sikt.graphitron.model.diagnostics.MutationTableArgError;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 
 /**
@@ -3815,9 +3814,12 @@ class FieldBuilder {
             // asserts the matching root) applies to Query chains and Mutation write chains alike;
             // Subscription chains fall through to classifyRootField's generic Deferred.
             if ((isQueryRoot || isMutationWriteChain) && !DIR_ROUTINE.equals(chainDirectives.get(0))) {
-                return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                    "a root field's table chain must start with @routine — directives compose the chain in "
-                    + "written order, and at root only a routine can supply the chain's head (move @routine first)"));
+                if (boundAsOperationRoot(parentTypeName)) {
+                    throw new IllegalStateException("root chain on " + parentTypeName + "." + name
+                        + " starting with @reference, which the store refuses as ROOT_REFERENCE_WITHOUT_ROUTINE"
+                        + " before the walk reads it");
+                }
+                return unboundRootField(parentTypeName, name, location);
             }
             // A second routine node needs the multi-lateral emit and stays typed Deferred, at
             // root and child positions alike.
@@ -3861,6 +3863,30 @@ class FieldBuilder {
     }
 
     /**
+     * Whether the schema binds {@code typeName} as its query or mutation root. The walk reads a root
+     * by its type's name and the store by the operation the schema binds; the two differ only for a
+     * type named like a root that a written schema definition leaves unbound, which no root-only
+     * store refusal reaches.
+     */
+    private boolean boundAsOperationRoot(String typeName) {
+        var query = ctx.schema.getQueryType();
+        var mutation = ctx.schema.getMutationType();
+        return (query != null && query.getName().equals(typeName))
+            || (mutation != null && mutation.getName().equals(typeName));
+    }
+
+    /**
+     * A root-only shape on a type named like a root that the schema does not bind as one, which the
+     * store judges as no root field: the walk answers it without restating the store's root rules.
+     */
+    private static UnclassifiedField unboundRootField(String parentTypeName, String name,
+            SourceLocation location) {
+        return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
+            "'" + parentTypeName + "' is named like a root operation type, but the schema definition "
+            + "does not bind it as one, so its fields are not root fields"));
+    }
+
+    /**
      * Classifies a root routine chain: {@code @routine} supplies the chain's head (the
      * FROM source; the root-head rule upstream guarantees it is the first application), each
      * subsequent {@code @reference} application contributes hops in authored order, and the
@@ -3893,8 +3919,11 @@ class FieldBuilder {
             case ChainWalk.Ok walk -> {
                 requireRootRoutineChainLands(parentTypeName, name, walk, RoutineDirectiveResolver.Seat.READ);
                 if (hasLookupKeyAnywhere(fieldDef)) {
-                    yield new UnclassifiedField(parentTypeName, name, location, Rejection.deferred(
-                        "@lookupKey on a routine-backed field classifies but does not emit yet"));
+                    if (!boundAsOperationRoot(parentTypeName)) {
+                        yield unboundRootField(parentTypeName, name, location);
+                    }
+                    throw new IllegalStateException("@lookupKey on the routine chain " + parentTypeName + "."
+                        + name + ", which the store refuses as ROUTINE_LOOKUP_DEFERRED before the walk reads it");
                 }
                 var components = routineChainComponents(parentTypeName, fieldDef, walk);
                 if (components instanceof TableFieldComponents.Rejected rj) {
@@ -3948,12 +3977,12 @@ class FieldBuilder {
      * {@link MutationField.MutationRoutineWriteField} — the routine call is the write and commits
      * before the follow-up query re-reads the terminus.
      *
-     * <p>One write-only verdict on top: hop 0 must join by {@link On.ColumnPairs}, with no
-     * per-hop {@code filter}. The write fetcher's step 2 anchors the post-commit re-read on hop
-     * 0's table keyed by the captured routine columns, so a condition-joined or filtered hop 0
-     * (whose predicate references the routine alias, absent from step 2) has no derivable re-read
-     * anchor; it lands a typed {@code Deferred} rather than reaching the leaf. Hops past 0 keep
-     * their filters; both aliases are in scope in step 2's SELECT.
+     * <p>Hop 0 joins by {@link On.ColumnPairs} with no per-hop {@code filter}, and the return is
+     * no connection: the write fetcher's step 2 anchors the post-commit re-read on hop 0's table
+     * keyed by the captured routine columns, which a predicate on the routine alias, absent from
+     * step 2, or a page cannot follow. The store refuses both before the walk runs
+     * ({@code CONDITION_ON_WRITE_RESULT}, {@code CONNECTION_RETURN}). Hops past 0 keep their
+     * filters; both aliases are in scope in step 2's SELECT.
      *
      * <p>The chain's non-empty {@code hops} is the caller's guarantee
      * ({@code chainDirectives.size() > 1} implies at least one {@code @reference} hop); the leaf's
@@ -3991,23 +4020,19 @@ class FieldBuilder {
                 new UnclassifiedField(parentTypeName, name, location, r.rejection());
             case ChainWalk.Ok walk -> {
                 requireRootRoutineChainLands(parentTypeName, name, walk, RoutineDirectiveResolver.Seat.WRITE);
-                // The write's follow-up query re-reads by the captured keys, which is a
-                // keyed re-read and not a paginable surface; the write seat's shapes are the
-                // routine-write result-shapes item's, not the read surface's.
-                if (walk.tb().returnType().wrapper() instanceof FieldWrapper.Connection) {
-                    yield new UnclassifiedField(parentTypeName, name, location, Rejection.deferred(
-                        "a @routine Mutation field cannot return a Connection: the write's "
-                        + "post-commit re-read is keyed by the captured routine columns, not "
-                        + "paginated; use [T] or T instead"));
-                }
-                if (!walk.steps().isEmpty() && walk.steps().get(0) instanceof JoinStep.Hop hop0
-                        && (!(hop0.on() instanceof On.ColumnPairs) || hop0.filter() != null)) {
-                    yield new UnclassifiedField(parentTypeName, name, location,
-                        Rejection.deferred(
-                            "a Mutation routine chain whose first hop joins by condition or carries "
-                            + "a filter has no derivable post-commit re-read anchor (the predicate "
-                            + "references the routine alias, which must not appear in the follow-up "
-                            + "query) and does not emit yet"));
+                boolean connection = walk.tb().returnType().wrapper() instanceof FieldWrapper.Connection;
+                boolean conditionOnHop0 = !walk.steps().isEmpty()
+                    && walk.steps().get(0) instanceof JoinStep.Hop hop0
+                    && (!(hop0.on() instanceof On.ColumnPairs) || hop0.filter() != null);
+                if (connection || conditionOnHop0) {
+                    if (!boundAsOperationRoot(parentTypeName)) {
+                        yield unboundRootField(parentTypeName, name, location);
+                    }
+                    throw new IllegalStateException("the routine write " + parentTypeName + "." + name
+                        + (connection
+                            ? " returns a connection, which the store refuses as CONNECTION_RETURN"
+                            : " joins its first hop by a condition, which the store refuses as CONDITION_ON_WRITE_RESULT")
+                        + " before the walk reads it");
                 }
                 yield new MutationField.MutationRoutineWriteField(parentTypeName, name, location,
                     walk.tb().returnType(),
@@ -4433,8 +4458,8 @@ class FieldBuilder {
      *       nullability rule is satisfied and the parent is an outcome.</li>
      *   <li>{@link UnclassifiedField} with a precise reason when the shape signals an
      *       errors channel (at least one member is {@code @error}) but a structural rule
-     *       fails: mixed {@code @error} / non-{@code @error} members, a non-list field, or a
-     *       non-null list field.</li>
+     *       fails: mixed {@code @error} / non-{@code @error} members, or a non-list field. A
+     *       non-null list field is the store's {@code ERRORS_FIELD_NON_NULL}.</li>
      *   <li>{@code null} when no member is {@code @error}: the field is not an errors channel and
      *       the caller's own arms classify it.</li>
      * </ul>
@@ -4480,18 +4505,14 @@ class FieldBuilder {
         }
 
         // Field-level nullability: the errors field must be a nullable list. A non-list
-        // shape (single) or a non-null list (`[X]!` / `[X!]!`) is rejected.
+        // shape (single) is rejected; a non-null list (`[X]!` / `[X!]!`) is the store's.
         if (!(returnType.wrapper() instanceof FieldWrapper.List list)) {
             return new UnclassifiedField(parentTypeName, name, location, Rejection.structural("errors-shaped field of @error type(s) must be a list; declared as a single value. "
                     + "Use [" + returnType.returnTypeName() + "] or [" + returnType.returnTypeName() + "!]"));
         }
         if (!list.listNullable()) {
-            // Typed NonNullableErrorsField arm (mirror of NonNullableSuccessProjectionField).
-            // On the Outcome success arm the errors field resolves null, so a non-null list would
-            // raise NonNullableFieldWasNullError and drop the sibling data field; errors fields must
-            // be nullable. Typed so the LSP projects the stable graphitron.error-channel.* code.
-            return new UnclassifiedField(parentTypeName, name, location,
-                new ErrorChannelWalkerError.NonNullableErrorsField(parentTypeName, name));
+            throw new IllegalStateException("the errors field " + parentTypeName + "." + name
+                + " is a non-null list, which the store refuses as ERRORS_FIELD_NON_NULL before the walk reads it");
         }
 
         warnIfErrorsSigil(fieldDef, parentTypeName);
@@ -5073,19 +5094,9 @@ class FieldBuilder {
                 case MutationInputResolver.DmlKindResult.Kind k -> kind = k.kind();
             }
             if (kind != null) {
-                // @mutation(table:) is wired only for the verbs in
-                // MutationInputResolver.TABLE_ARG_SUPPORTED_VERBS. On any other verb (UPSERT) it
-                // is an unimplemented classification; silently ignoring an author-written
-                // directive argument is the green-build-wrong-intent failure mode the axioms
-                // forbid, so reject loudly with a typed, sealed rejection (stable LSP code). The
-                // classifier, the binding grounder, and `mvn graphitron:validate` read the same
-                // set, so a generalisation is a single edit point on that set.
-                if (MutationInputResolver.parseMutationTableArg(fieldDef).isPresent()
-                        && !MutationInputResolver.TABLE_ARG_SUPPORTED_VERBS.contains(kind)) {
-                    return new UnclassifiedField(parentTypeName, name, location,
-                        new no.sikt.graphitron.model.diagnostics.MutationTableArgError.UnsupportedVerb(
-                            kind.name(),
-                            MutationInputResolver.TABLE_ARG_SUPPORTED_VERBS.stream().map(Enum::name).sorted().toList()));
+                if (kind == DmlKind.UPSERT) {
+                    throw new IllegalStateException("@mutation(typeName: UPSERT) on " + parentTypeName
+                        + "." + name + ", which the store refuses as MUTATION_UPSERT before the walk reads it");
                 }
 
                 // @mutation(failOnMissing:) means something only for the verbs in
@@ -5132,14 +5143,6 @@ class FieldBuilder {
                         return classifyDeletePayloadField(fieldDef, parentTypeName, name, location, rrt);
                     }
                     return classifyDeleteTableField(fieldDef, parentTypeName, name, location, deleteReturnType);
-                }
-
-                // @mutation(typeName: UPSERT) is deferred (the conflict-target's uniqueness and the
-                // bulk-UPSERT cardinality story are not designed); refused here at the dispatch.
-                if (kind == DmlKind.UPSERT) {
-                    return new UnclassifiedField(parentTypeName, name, location, Rejection.deferred(
-                        "@mutation(typeName: UPSERT) is not yet supported; the conflict-target's uniqueness "
-                        + "and the bulk-UPSERT cardinality story are not yet designed."));
                 }
 
                 // Every @mutation(typeName: INSERT) classifies through the INSERT write-target
@@ -5554,7 +5557,7 @@ class FieldBuilder {
      * {@link MutationField.MutationBulkDmlRecordField} (bulk), each carrying a Delete write
      * arm. The DELETE analogue of
      * {@link #classifyUpdatePayloadField}, plus DELETE's structural-payload reclassify
-     * (the IdElement PK-echo and Table PK-only RETURNING projection the walkers cannot re-derive);
+     * (the IdElement PK-echo the walkers cannot re-derive);
      * the input-side WHERE source lives in the {@code DeleteRowsWalker}. A pre-check
      * failure or a walker {@code Err} surfaces as an {@link UnclassifiedField}; the walker's typed
      * {@code DeleteRowsError} arm is preserved verbatim for the LSP projector.
@@ -5579,7 +5582,7 @@ class FieldBuilder {
         }
 
         // Structural DML-payload scan, then the DELETE-specific per-field reclassify (IdElement
-        // PK-echo / Table PK-only RETURNING); the WHERE source lives on the DeleteRows carrier.
+        // PK-echo); the WHERE source lives on the DeleteRows carrier.
         var scan = ctx.scanStructuralDmlPayload(returnType.returnTypeName());
         if (scan instanceof BuildContext.DmlPayloadScan.Reject scanReject) {
             return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(scanReject.reason()));
@@ -5643,16 +5646,10 @@ class FieldBuilder {
                 // The @mutation DELETE classifier owns the final carrier; accept any provisional.
                 ctx.fieldRegistry.reclassify(coords, carrier, null);
             }
-            case BuildContext.DmlElementKind.Table tbl -> {
-                return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                    "@mutation(typeName: DELETE) carrier '" + returnType.returnTypeName()
-                    + "': @table-element data field '" + dataField.getName() + "' (element type '"
-                    + tbl.elementTypeName() + "') is not supported. The row is gone after the statement, "
-                    + "and RETURNING carries only the primary key, so a full @table projection is "
-                    + "impossible. Use an ID-typed data field (type ID or [ID!] with @nodeId either "
-                    + "implicit by the input @table's @node registration or explicit on the field), "
-                    + "which echoes the deleted primary keys."));
-            }
+            case BuildContext.DmlElementKind.Table ignored ->
+                throw new IllegalStateException("the delete " + parentTypeName + "." + name + " re-reads its rows through '"
+                    + returnType.returnTypeName() + "." + dataField.getName()
+                    + "', which the store refuses as REREAD_OF_DELETED_ROWS before the walk reads it");
             case BuildContext.DmlElementKind.RecordElement ignored -> {
                 return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
                     "record-element data field on DELETE is not supported; use @service for "
@@ -5704,7 +5701,7 @@ class FieldBuilder {
      * The winning table is the single-producer helper's
      * ({@link MutationInputResolver#resolveDmlWriteTableRef}), so the classified write target and the
      * binding grounder's {@code DmlEmitted} cannot diverge. The must-agree cross-check lives here:
-     * where rung 1 is present, a present rung 2 must agree with it (rejection on disagreement).
+     * where rung 1 is present, a present rung 2 must agree with it (the store refuses a disagreement as {@code WRITE_TABLES_DISAGREE}).
      * Every diagnostic carries the verb name from {@code kind}, so INSERT and UPDATE share this code
      * while reading verb-correct messages.
      *
@@ -5779,15 +5776,10 @@ class FieldBuilder {
             return new ReturnCapableWriteTarget.Rejected(new UnclassifiedField(parentTypeName, name, location,
                 ctx.unknownTableRejection(rung2Named.get())));
         }
-        // Rung 1 vs rung 2: the RETURNING projection reads from the write target, so a @mutation(table:)
-        // naming a different table than the return cannot emit a coherent statement.
         if (rung1.isPresent() && rung2.isPresent() && !rung1.get().equals(rung2.get())) {
-            return new ReturnCapableWriteTarget.Rejected(new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                "@mutation(typeName: " + kind + ") field '" + name + "' derives write target '"
-                + rung1.get().tableName() + "' from its return type, but @mutation(table:) names a "
-                + "different table '" + rung2.get().tableName() + "'; the RETURNING projection reads from "
-                + "the write target, so the two cannot emit a coherent statement. Remove @mutation(table:) "
-                + "(the return names the table) or align them.")));
+            throw new IllegalStateException("@mutation(typeName: " + kind + ") on " + parentTypeName + "." + name
+                + " is read on '" + rung1.get().tableName() + "' but names '" + rung2.get().tableName()
+                + "', which the store refuses as WRITE_TABLES_DISAGREE before the walk reads it");
         }
 
         // 4. Input fields against the write target, mirroring the validator's input-field

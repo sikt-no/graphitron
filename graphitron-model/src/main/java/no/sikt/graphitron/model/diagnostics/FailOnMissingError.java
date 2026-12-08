@@ -4,7 +4,7 @@ import java.util.List;
 
 /**
  * Sealed sub-family of {@link Rejection.AuthorError} for the {@code @mutation(failOnMissing:)}
- * argument. Sibling to {@link MutationTableArgError}: the argument is admitted on one verb, and
+ * argument. The argument is admitted on one verb, and
  * silently ignoring it anywhere else is the green-build-wrong-intent failure the axioms forbid, so
  * each verb it does not apply to rejects loudly. Which inputs a DELETE admits under either reading
  * is the DELETE walker's question and its {@link DeleteRowsError} answers.

@@ -98,15 +98,6 @@ class SingleRecordPayloadPipelineTest {
         assertThat(payloadFetchers.methodSpecs()).extracting(m -> m.name()).contains("film");
     }
 
-    @Test
-    void payload_bulkInput_listDataField_upsertDeferred() {
-        var schema = TestSchemaHelper.buildSchema(payloadDml(DmlKind.UPSERT, "type FilmPayload { films: [Film!] }"));
-        var mutField = schema.field("Mutation", mutationName(DmlKind.UPSERT));
-        assertThat(mutField).isInstanceOf(UnclassifiedField.class);
-        var reason = ((UnclassifiedField) mutField).rejection().message();
-        assertThat(reason).contains("UPSERT", "not yet supported");
-    }
-
     @ParameterizedTest
     @EnumSource(value = DmlKind.class, names = {"INSERT", "UPDATE"})
     void payload_bulkInput_listDataField_dataFieldClassifiesAsBatchedTableField(DmlKind kind) {
@@ -149,22 +140,6 @@ class SingleRecordPayloadPipelineTest {
     }
 
     // ===== DELETE-with-carrier admission =====
-
-    @Test
-    void payload_withDeleteAndTableElement_returnsRejected() {
-        // A payload-returning DELETE whose data field is a @table-element is rejected. The
-        // row is gone after the statement and RETURNING carries only the primary key, so a full
-        // @table projection is impossible; the classifier rejects DELETE -> @table at authoring
-        // time and points the author at the ID-typed carrier shape (which echoes the deleted PKs).
-        // DELETE has no return-derived rung, so the fixture names its write target with
-        // @mutation(table:) (supplied by the helper for DELETE).
-        var schema = TestSchemaHelper.buildSchema(payloadDmlSingleInput(DmlKind.DELETE, "type FilmPayload { film: Film }"));
-        var mutField = schema.field("Mutation", mutationName(DmlKind.DELETE));
-        assertThat(mutField).isInstanceOf(UnclassifiedField.class);
-        var reason = ((UnclassifiedField) mutField).rejection().message();
-        assertThat(reason).contains(
-            "@table-element data field", "RETURNING carries only the primary key", "ID-typed data field");
-    }
 
     // ===== Structural carrier-shape rejection (unrecognized carrier-field shape) =====
 
@@ -384,31 +359,6 @@ class SingleRecordPayloadPipelineTest {
         // registration is structurally safe.
         var dataField = schema.field("FilmPayload", "films");
         assertThat(dataField).isNull();
-    }
-
-    @ParameterizedTest
-    @EnumSource(value = DmlKind.class, names = {"INSERT", "UPDATE"})
-    void payload_dataTableMismatchesMutationTableArg_rejectsAtClassifier(DmlKind kind) {
-        // The payload data field's @table is `film` (rung 1, the return-derived write target),
-        // but @mutation(table:) names `language` (rung 2) — the rung cross-check in
-        // FieldBuilder.resolveReturnCapableWriteTarget rejects the disagreement: the RETURNING
-        // projection reads from the write target, so the two cannot emit a coherent statement.
-        String sdl = """
-            type Film @table(name: "film") { title: String }
-            type FilmPayload { films: [Film!] }
-            input FilmInput { %s }
-            type Query { x: String }
-            type Mutation { %s(in: [FilmInput!]!): FilmPayload @mutation(typeName: %s, table: "language") }
-            """.formatted(inputBody(kind), mutationName(kind), kind.name());
-
-        var schema = TestSchemaHelper.buildSchema(sdl);
-
-        var mutField = schema.field("Mutation", mutationName(kind));
-        assertThat(mutField).isInstanceOf(UnclassifiedField.class);
-        var reason = ((UnclassifiedField) mutField).rejection().message();
-        assertThat(reason).contains(
-            "derives write target 'film'",
-            "@mutation(table:) names a different table 'language'");
     }
 
     // ===== Direct-@table two-step emit pin =====

@@ -5,7 +5,6 @@ import no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField;
 import no.sikt.graphitron.rewrite.model.MutationField.MutationBulkDmlRecordField;
 import no.sikt.graphitron.rewrite.model.MutationField.DmlTableField;
 import no.sikt.graphitron.rewrite.model.MutationField.MutationDmlRecordField;
-import no.sikt.graphitron.model.diagnostics.MutationTableArgError;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
 
@@ -125,23 +124,6 @@ class MutationTableArgClassificationTest {
             .as("@mutation(table:) on UPDATE names the rung-2 write target and classifies")
             .isInstanceOf(no.sikt.graphitron.rewrite.model.MutationField.DmlTableField.class);
         assertThat(schema.diagnostics()).isEmpty();
-    }
-
-    @Test
-    void mutationTableArg_onUpsert_rejectsUnsupportedVerb() {
-        // UPSERT is the one verb outside TABLE_ARG_SUPPORTED_VERBS: @mutation(table:) on it
-        // rejects loudly rather than being silently ignored.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
-            type Query { x: String }
-            type Mutation { upsertFilm(in: FilmInput!): Film @mutation(typeName: UPSERT, table: "film") }
-            """);
-        var field = schema.field("Mutation", "upsertFilm");
-        assertThat(field)
-            .isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField.class);
-        assertThat(((no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField) field).rejection())
-            .isInstanceOf(MutationTableArgError.UnsupportedVerb.class);
     }
 
     @Test
@@ -322,23 +304,6 @@ class MutationTableArgClassificationTest {
     }
 
     @Test
-    void insertPayload_returnTableVsMutationTableMismatch_rejects() {
-        // Rung 1 vs rung 2: the return derives 'film', @mutation(table:) names 'actor'. The RETURNING
-        // projection reads from the write target, so the two cannot emit a coherent statement.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            type FilmPayload { film: Film }
-            input FilmInput { title: String }
-            type Query { x: String }
-            type Mutation { createFilm(in: FilmInput!): FilmPayload @mutation(typeName: INSERT, table: "actor") }
-            """);
-        assertThat(schema.field("Mutation", "createFilm")).isInstanceOf(UnclassifiedField.class);
-        assertThat(validate(schema))
-            .extracting(ValidationError::message)
-            .anyMatch(m -> m.contains("derives write target 'film'") && m.contains("different table 'actor'"));
-    }
-
-    @Test
     void insertPayload_returnDerivedWithUnresolvableMutationTable_rejects() {
         // Rung 1 present (return derives 'film') and @mutation(table:) names a table that does not
         // resolve. The single-producer helper short-circuits at rung 1 and never validates the table:
@@ -475,23 +440,6 @@ class MutationTableArgClassificationTest {
         assertThat(mut.write().listInput()).isTrue();
         assertThat(updateRowsOf(mut)).isNotNull();
         assertThat(schema.diagnostics()).isEmpty();
-    }
-
-    @Test
-    void updateReturnTableVsMutationTableMismatch_rejects() {
-        // Rung 1 vs rung 2 on UPDATE: the payload data field derives 'film', @mutation(table:)
-        // names 'actor'. The cross-check wording is verb-parameterised and identical to INSERT's.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { filmId: Int! @field(name: "film_id") title: String }
-            type FilmPayload { film: Film }
-            input FilmUpdateInput { filmId: Int! @field(name: "film_id") title: String @field(name: "title") }
-            type Query { x: String }
-            type Mutation { updateFilm(in: FilmUpdateInput!): FilmPayload @mutation(typeName: UPDATE, table: "actor") }
-            """);
-        assertThat(schema.field("Mutation", "updateFilm")).isInstanceOf(UnclassifiedField.class);
-        assertThat(validate(schema))
-            .extracting(ValidationError::message)
-            .anyMatch(m -> m.contains("derives write target 'film'") && m.contains("different table 'actor'"));
     }
 
     @Test
