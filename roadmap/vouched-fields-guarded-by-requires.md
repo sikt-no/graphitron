@@ -1066,3 +1066,15 @@ Non-blocking: a type marker on a type with only key fields mints an unused `@ext
 refused. The comment in `graphitron_fetcher_entry_defect_rule.sql` saying NOT_SPLITTABLE is raised only
 where the vouchers stage refuses nothing else is wrong (the key-field case draws both). The
 `@assertEmpty(graphitron_key_field_binding, kind = 'VOUCHER')` claim is vacuous under the new CHECK.
+
+**Rulings on round 3 (Alf, 2026-12-08).**
+
+* *The cap bounds a request.* "Taket gjelder per forespørsel." The vouched-value limit counts every
+  value admitted in one request, across the sets the next-set ruling starts; a value past it fails as
+  past the cap whichever set it would have opened. Finding 4 is settled this way: `admitVouched`, the
+  `VouchedValueLimit` javadoc and `voucher-handover.adoc` state the per-request bound, and a test pins
+  it across two sets (two aliased `_entities` fields, and a type marker with a field marker in one
+  fetch).
+* *The rework is the implementing agent's.* "Det er skyagenten som gjør rework." Finding 1 goes first,
+  since it is on trunk and reads open: a guarded union or interface field is refused or given the
+  voucher step before anything else in this round, and lands on its own.
