@@ -65,6 +65,7 @@ The walk's read path is gone
     │   ├── An inline list is emitted from the store in its stated or chosen order
     │   └── A single child is looked up by its keys
     ├── A narrowed inline list is emitted from the store
+    ├── A pivot is stated at its occurrence and projected inline
     ├── An order is one emitted method, called by the root's helper and by a child's query
     │   ├── A root list in its default order calls its order's method (done)
     │   ├── A child list in its default order calls its order's method
@@ -84,7 +85,7 @@ the node that ends it. No node adds in an area with an open subtract here unless
 subtract's prerequisite, and a node that adds says which line it retires.
 
 * `ProjectionCommands` and `ProjectionUnitRenderer` beside the store-fed projection emitter, and the
-  walk's condition glue beside `ConditionEmitter`, which nothing calls yet. Ends at "The projection units are rendered from the store", which moves the units, the conditions and the root fetchers,
+  walk's condition glue beside `ConditionEmitter`. Ends at "The projection units are rendered from the store", which moves the units, the conditions and the root fetchers,
   each as soon as the store states it whole.
 * A root read the store states whole rendered through the walk's launcher and polymorphic types
   (`storeRootRow`, `storeMultiTableMethods`, `FetcherEdgeCommands.storeRowOf`) beside `RootReadEmitter`.
@@ -329,7 +330,8 @@ consider an sql query a private thing and each emitter should have its own").
     one row its keys match (Alf, 2026-11-15). The store's deferral is gone; keys covering no
     identifying key of the table are `LOOKUP_KEY_NOT_IDENTIFYING`, and the walk refuses the shape
     itself until the flip. A child looked up by column keys is rendered, null where its keys match no
-    row; what is left is a node id key, the child's
+    row; what is left is a key on an input object's field, refused with the node id keys at
+    `ProjectionQuery.singles`, and a node id key, the child's
     own node's decoded through `NodeIdDecodeEmitter` from the projection query's own read, one
     carried back from another table's node read from `graphitron_occurrence_node_id_carried`;
     closes before the flip.
@@ -441,9 +443,17 @@ consider an sql query a private thing and each emitter should have its own").
     bindings that narrow it, the positive facts, rather than the reader's present test of any other
     argument, and the line closes with it. Whether an argument is compared at all is its row in
     `graphitron_occurrence_filter_term`. A child `@routine`'s arguments are what the routine is called
-    with, not a filter narrowing its list, so the census counts the six child routine lists as
+    with, not a filter narrowing its list, so the census counts the seven child routine lists as
     `NARROWED_LIST` only approximately; the node tells the two apart, a narrowing being a filter term
-    and a routine argument a call parameter.
+    and a routine argument a call parameter. The line's other members are lists limited by a `first`
+    argument, lists with a `@lookupKey`, and lists narrowed by a filter or a `@condition`, which
+    `graphitron_occurrence_taken` already tells apart.
+  * **A pivot is stated at its occurrence and projected inline** `open`. A `@pivot` is the census's
+    `PIVOT` line, held back because the only pivot fact is the field-grain `graphitron_result_pivot`,
+    which L12 marks deprecated with nothing at the occurrence to replace it; `Film` and `FilmActor`
+    carry pivots, so every unit that reaches them is held back with them. The pivot is stated at its
+    occurrence and the unit renders it as a SelectField inline, as the load's rulings above state,
+    and the line closes; no pivot is refused.
   * **An input object is read once, by a reader of its own** `open`. One generated typed record per
     input type, built from the argument map with its node ids decoded, enums converted and lists
     walked, so a condition, a lookup's rows and a service's fills read `filter.range().fra()` rather
