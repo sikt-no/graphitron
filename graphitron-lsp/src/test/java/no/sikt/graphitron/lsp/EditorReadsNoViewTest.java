@@ -8,18 +8,16 @@ import no.sikt.graphitron.lsp.inlay.InlayHints;
 import no.sikt.graphitron.lsp.state.InlayHintConfig;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
 import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
 import org.jooq.ExecuteContext;
 import org.jooq.ExecuteListener;
 import org.jooq.impl.DSL;
 import org.jooq.impl.DefaultExecuteListenerProvider;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -37,56 +35,39 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class EditorReadsNoViewTest {
 
-    private static final String SDL = """
-        interface Node { id: ID! }
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-        type Query { films: [Film] }
-
-        type Film @table(name: "film") {
-            title: String
-            titel: String
-            language: Language @reference(path: [{key: "film_language_id_fkey"}])
-            details: FilmDetails
-        }
-
-        type FilmDetails { title: String }
-
-        type Language implements Node @table(name: "language") @node { id: ID! name: String }
-        """;
-
-    @TempDir
-    static Path tmp;
-
-    private static StoreFixture store;
-
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().ofCatalog(tmp, SDL);
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
+    /**
+     * Column fields that match and miss, a field down a path, a nesting type read from two tables and
+     * a node type: every arm of either hover answers somewhere in it.
+     */
+    private static final String COLUMNS = "defects/field-target-column";
 
     @Test
     void noDeclarationHoverStatementNamesAView() {
-        var views = store.handle().dsl()
-            .fetch("SELECT table_name FROM information_schema.views WHERE table_schema = 'PUBLIC'")
-            .getValues(0, String.class);
+        List<String> views = FACTS.read(COLUMNS, graph -> views(graph.handle()));
         assertThat(views).as("the store declares views, so the check can fail").isNotEmpty();
 
         var statements = new ArrayList<String>();
-        var handle = recording(statements);
-        hover(handle, "type Query { films: [Film] }\n", 0, "type Query { fil".length());
-        hover(handle, "type Film @table(name: \"film\") {\n    title: String\n}\n", 1, "    titl".length());
-        hover(handle, "type Film @table(name: \"film\") {\n    titel: String\n}\n", 1, "    tite".length());
-        hover(handle, "type Film @table(name: \"film\") {\n    language: Language\n}\n", 1, "    langu".length());
-        hover(handle, "type FilmDetails {\n    title: String\n}\n", 1, "    titl".length());
-        hover(handle, "type Film @table(name: \"film\") {\n    title: String\n}\n", 0, "type Fi".length());
-        hover(handle, "type Language implements Node @table(name: \"language\") @node {\n    id: ID!\n}\n", 0,
-            "type Langu".length());
-        hover(handle, "type FilmDetails {\n    title: String\n}\n", 0, "type FilmDe".length());
+        FACTS.read(COLUMNS, graph -> {
+            var handle = recording(graph.handle(), statements);
+            hover(handle, "type Query { films: [Film!]! }\n", 0, "type Query { fil".length());
+            hover(handle, "type Film @table(name: \"film\") {\n    title: String\n}\n", 1,
+                "    titl".length());
+            hover(handle, "type Film @table(name: \"film\") {\n    titel: String\n}\n", 1,
+                "    tite".length());
+            hover(handle, "type Film @table(name: \"film\") {\n    plainKey: String\n}\n", 1,
+                "    plain".length());
+            hover(handle, "type Details {\n    title: String\n}\n", 1, "    titl".length());
+            hover(handle, "type Film @table(name: \"film\") {\n    title: String\n}\n", 0,
+                "type Fi".length());
+            hover(handle,
+                "type Lang implements Node @table(name: \"language\") @node {\n    id: ID!\n}\n", 0,
+                "type Lan".length());
+            hover(handle, "type Details {\n    title: String\n}\n", 0, "type Deta".length());
+            return null;
+        });
         assertThat(statements).hasSize(8);
 
         assertThat(viewsNamed(views, statements)).as("views a declaration hover read").isEmpty();
@@ -94,25 +75,23 @@ class EditorReadsNoViewTest {
 
     @Test
     void noInlayHintStatementNamesAView() {
-        var views = store.handle().dsl()
-            .fetch("SELECT table_name FROM information_schema.views WHERE table_schema = 'PUBLIC'")
-            .getValues(0, String.class);
+        List<String> views = FACTS.read(COLUMNS, graph -> views(graph.handle()));
         var statements = new ArrayList<String>();
         var source = """
             type Film @table(name: "film") {
                 title: String @field
                 titel: String
-                language: Language @reference(path: [{key: "film_language_id_fkey"}])
-                details: FilmDetails
+                plainKey: String @field(name: "name") @reference(path: [{key: "film_language_id_fkey"}])
+                details: Details
             }
-            type FilmDetails { title: String }
-            type Language implements Node @table(name: "language") @node { id: ID! name: String }
+            type Details { title: String }
+            type Lang implements Node @table(name: "language") @node { id: ID! }
             """;
         var file = WorkspaceFileTestSupport.snapshot(source);
         var end = file.tree().getRootNode().getEndPoint();
-        var hints = InlayHints.compute(new InlayHintConfig(true, true, true, true), file,
-            Optional.of(recording(statements)),
-            new Range(new Position(0, 0), new Position(end.row(), end.column())));
+        var hints = FACTS.read(COLUMNS, graph -> InlayHints.compute(new InlayHintConfig(true, true, true, true), file,
+            Optional.of(recording(graph.handle(), statements)),
+            new Range(new Position(0, 0), new Position(end.row(), end.column()))));
         assertThat(hints).as("the region renders, so the statement was asked").isNotEmpty();
         assertThat(statements).hasSize(1);
         assertThat(viewsNamed(views, statements)).as("views an inlay request read").isEmpty();
@@ -123,11 +102,9 @@ class EditorReadsNoViewTest {
         // The control: find-references on a type still reads graphql_poly_member, a view, so the
         // same check run over its statements has to find it, or the ones above pass by matching
         // nothing.
-        var views = store.handle().dsl()
-            .fetch("SELECT table_name FROM information_schema.views WHERE table_schema = 'PUBLIC'")
-            .getValues(0, String.class);
+        List<String> views = FACTS.read(COLUMNS, graph -> views(graph.handle()));
         var statements = new ArrayList<String>();
-        SdlTypeUsages.of(recording(statements), "Film", false);
+        FACTS.read(COLUMNS, graph -> SdlTypeUsages.of(recording(graph.handle(), statements), "Film", false));
         assertThat(statements).isNotEmpty();
         assertThat(viewsNamed(views, statements)).isNotEmpty();
     }
@@ -148,15 +125,22 @@ class EditorReadsNoViewTest {
             Optional.of(handle), new Point(line, column))).isPresent();
     }
 
-    /** The fixture's store, seen through a handle that records the SQL of every statement it executes. */
-    private static StoreHandle recording(List<String> statements) {
-        var configuration = store.handle().dsl().configuration()
+    /** The views the store declares. */
+    private static List<String> views(StoreHandle handle) {
+        return handle.dsl()
+            .fetch("SELECT table_name FROM information_schema.views WHERE table_schema = 'PUBLIC'")
+            .getValues(0, String.class);
+    }
+
+    /** The document's store, seen through a handle that records the SQL of every statement it executes. */
+    private static StoreHandle recording(StoreHandle handle, List<String> statements) {
+        var configuration = handle.dsl().configuration()
             .derive(new DefaultExecuteListenerProvider(new ExecuteListener() {
                 @Override
                 public void executeStart(ExecuteContext ctx) {
                     statements.add(ctx.sql());
                 }
             }));
-        return new StoreHandle(DSL.using(configuration), StoreFixture.GRAPH);
+        return new StoreHandle(DSL.using(configuration), handle.graphName());
     }
 }

@@ -7,15 +7,13 @@ import no.sikt.graphitron.lsp.parsing.Directives;
 import no.sikt.graphitron.lsp.parsing.GraphqlLanguage;
 import no.sikt.graphitron.lsp.parsing.LspVocabulary;
 import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.Position;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,43 +23,20 @@ import static org.assertj.core.api.Assertions.assertThat;
  * inside a directive's parens but not on any argument) and nested (cursor inside a nested
  * {@code object_value} but not on any object_field).
  *
- * <p>The fixture captures graphitron's bundled directive vocabulary, which capture reads like any
- * schema file, alongside two directives of the schema's own. Both come back through one relation, so
- * the cases below are the same query with a different name in it, where the incumbent had a bundled
- * arm and a user arm that behaved differently.
+ * <p>Every graph captures graphitron's bundled directive vocabulary, which capture reads like any
+ * schema file, and an author's own directives come back through the same relation, so the cases
+ * below are the same query with a different name in it, where the incumbent had a bundled arm and a
+ * user arm that behaved differently. The bundled cases read the census document; the user-declared
+ * ones read documents declaring directives of their own: {@code @paged}, taking scalars, and
+ * {@code @pickTwo}, taking an input object.
  */
 class ArgNameCompletionsTest {
 
-    /**
-     * Two directives an author declared, one taking a scalar and one an input object, so the nested
-     * descent has a non-bundled type to walk.
-     */
-    private static final String SDL = """
-        directive @auth(role: String!, scope: String) on FIELD_DEFINITION
-        directive @policy(rule: PolicyRule) on FIELD_DEFINITION
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-        input PolicyRule {
-            subject: String
-            effect: String
-        }
-
-        type Query { placeholder: Int }
-        """;
-
-    @TempDir
-    static Path tmp;
-
-    private static StoreFixture store;
-
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().of(tmp, SDL);
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
+    /** Declares {@code @paged(defaultFirstValue: Int, pagedName: String)}. */
+    private static final String PAGED = "scenarios/directive-deprecation";
 
     @Test
     void cursorAfterCommaCompletesRemainingArgNames() {
@@ -151,14 +126,15 @@ class ArgNameCompletionsTest {
     void aUserDeclaredDirectivesArgumentsAreOfferedLikeAnyOthers() {
         String source = """
             type Query {
-                customers: [String!]! @auth(role: "x", )
+                films: [String!]! @paged(defaultFirstValue: 1, )
             }
             """;
         var lines = source.split("\n");
         int line = 1;
         int col = lines[line].indexOf(", ") + 2;
 
-        assertThat(labels(source, new Point(line, col))).containsExactly("role", "scope");
+        assertThat(labels(PAGED, source, new Point(line, col)))
+            .containsExactly("defaultFirstValue", "pagedName");
     }
 
     /**
@@ -170,14 +146,15 @@ class ArgNameCompletionsTest {
     void aUserDeclaredDirectiveNestsIntoItsInputType() {
         String source = """
             type Query {
-                customers: [String!]! @policy(rule: { })
+                both: String @pickTwo(by: { })
             }
             """;
         var lines = source.split("\n");
         int line = 1;
         int col = lines[line].indexOf("{ }") + 2;
 
-        assertThat(labels(source, new Point(line, col))).containsExactly("subject", "effect");
+        assertThat(labels("defects/one-of-literal-two-fields", source, new Point(line, col)))
+            .containsExactly("title", "length");
     }
 
     /**
@@ -189,20 +166,19 @@ class ArgNameCompletionsTest {
     void anObjectLiteralOnAScalarArgumentReturnsEmpty() {
         String source = """
             type Query {
-                customers: [String!]! @auth(role: { })
+                films: [String!]! @paged(defaultFirstValue: { })
             }
             """;
         var lines = source.split("\n");
         int line = 1;
         int col = lines[line].indexOf("{ }") + 2;
 
-        assertThat(labels(source, new Point(line, col))).isEmpty();
+        assertThat(labels(PAGED, source, new Point(line, col))).isEmpty();
     }
 
     /**
-     * The vocabulary is the graph's. A second graph in the same store that captured no SDL of its own
-     * completes nothing, which is the same answer the pre-build state gave when there was no snapshot
-     * to consult.
+     * The vocabulary is the graph's. A graph the store holds nothing for completes nothing, which is
+     * the same answer the pre-build state gave when there was no snapshot to consult.
      */
     @Test
     void aGraphThatCapturedNothingCompletesNothing() {
@@ -215,12 +191,18 @@ class ArgNameCompletionsTest {
         int line = 1;
         int col = lines[line].indexOf(", ") + 2;
 
-        assertThat(labels(store.handleFor("nothing-captured-here"), source, new Point(line, col)))
-            .isEmpty();
+        List<String> labels = FACTS.read(StoreFixture.CENSUS, graph -> labels(
+            new StoreHandle(graph.handle().dsl(), "nothing-captured-here"), source, new Point(line, col)));
+        assertThat(labels).isEmpty();
     }
 
+    /** The labels offered over the census document's graph, which declares no directive of its own. */
     private static List<String> labels(String source, Point cursor) {
-        return labels(store.handle(), source, cursor);
+        return labels(StoreFixture.CENSUS, source, cursor);
+    }
+
+    private static List<String> labels(String path, String source, Point cursor) {
+        return FACTS.read(path, graph -> labels(graph.handle(), source, cursor));
     }
 
     private static List<String> labels(StoreHandle handle, String source, Point cursor) {

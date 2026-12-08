@@ -1,14 +1,13 @@
 package no.sikt.graphitron.lsp;
 
-import no.sikt.graphitron.model.test.ClasspathCorpus;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.lsp.diagnostics.Diagnostics;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
 import no.sikt.graphitron.lsp.parsing.LspVocabulary;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
@@ -31,8 +30,8 @@ class ArgMappingDiagnosticsTest {
      */
     private static final String NAMELESS = "no.sikt.graphitron.rewrite.test.nameless.NamelessService";
 
-    @TempDir
-    Path tmp;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     private List<Diagnostic> diagnose(String argMapping) {
         return diagnose(NAMED, argMapping);
@@ -43,10 +42,8 @@ class ArgMappingDiagnosticsTest {
             + "@service(service: {className: \"" + className + "\", method: \"compute\", "
             + "argMapping: \"" + argMapping + "\"}) }\n";
         var file = WorkspaceFileTestSupport.snapshot(source);
-        try (var store = StoreFixture.ofClasspath(tmp, List.of(ClasspathCorpus.service()))) {
-            return Diagnostics.compute(BundledVocabulary.get(), "", file,
-                Optional.of(store.handle()));
-        }
+        return FACTS.read(StoreFixture.CENSUS, graph -> Diagnostics.compute(BundledVocabulary.get(), "",
+            file, Optional.of(graph.handle())));
     }
 
     @Test

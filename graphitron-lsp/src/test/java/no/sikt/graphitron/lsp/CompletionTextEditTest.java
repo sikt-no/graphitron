@@ -2,7 +2,6 @@ package no.sikt.graphitron.lsp;
 
 import io.github.treesitter.jtreesitter.Parser;
 import io.github.treesitter.jtreesitter.Point;
-import no.sikt.graphitron.model.test.ClasspathCorpus;
 import no.sikt.graphitron.lsp.completions.ArgNameCompletions;
 import no.sikt.graphitron.lsp.completions.ClassNameCompletions;
 import no.sikt.graphitron.lsp.completions.CompletionContext;
@@ -15,17 +14,16 @@ import no.sikt.graphitron.lsp.completions.TableCompletions;
 import no.sikt.graphitron.lsp.parsing.Directives;
 import no.sikt.graphitron.lsp.parsing.GraphqlLanguage;
 import no.sikt.graphitron.lsp.parsing.LspVocabulary;
+import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.TextEdit;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,33 +46,16 @@ class CompletionTextEditTest {
 
     private static final LspVocabulary VOCAB = BundledVocabulary.get();
 
-    @TempDir
-    static Path tmp;
-
     /**
-     * One capture for every store-backed arm below: the service corpus, the scalar library, a @node type,
-     * a table-bound type for the arms that read a binding, and the fixture module's catalog for the
-     * table and column arms.
+     * Every store-backed arm below reads the census document's graph: the service corpus, the scalar
+     * library and the fixture module's catalog, Film bound to film for the arms that read a binding,
+     * and FilmNode, its one node type.
      */
-    private static StoreFixture store;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     /** A corpus service declaring two methods, one of which {@code filmsB} prefixes. */
     private static final String SERVICE = "no.sikt.graphitron.rewrite.test.services.FilmCarrierService";
-
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().ofCatalog(tmp, """
-            type Query { x: Int }
-            type Film @table(name: "film") @node(typeId: "Film", keyColumns: ["film_id"]) { id: ID }
-            type Foo @table(name: "film") { bar: Int }
-            """,
-            ClasspathCorpus.entries());
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
 
     @Test
     void classNameItem_textEditCoversFullDottedValue() {
@@ -106,12 +87,12 @@ class CompletionTextEditTest {
 
     @Test
     void tableItem_textEditCoversFullValue() {
-        String source = "type Foo @table(name: \"fi\") { x: Int }\n";
+        String source = "type Film @table(name: \"fi\") { title: String }\n";
         int innerStart = source.indexOf("\"fi\"") + 1;
         Point cursor = new Point(0, innerStart + 1);
 
         var items = runValueProvider(source, cursor,
-            (ctx, dir, bytes) -> TableCompletions.generate(VOCAB, store.handle(), ctx));
+            (handle, ctx, dir, bytes) -> TableCompletions.generate(VOCAB, handle, ctx));
 
         assertTextEditRange(items, "film",
             new Range(new Position(0, innerStart), new Position(0, innerStart + "fi".length())));
@@ -120,8 +101,8 @@ class CompletionTextEditTest {
     @Test
     void fieldItem_textEditCoversFullValue() {
         String source = """
-            type Foo @table(name: "film") {
-                bar: Int @field(name: "ti")
+            type Film @table(name: "film") {
+                title: String @field(name: "ti")
             }
             """;
         int line = 1;
@@ -130,7 +111,7 @@ class CompletionTextEditTest {
         Point cursor = new Point(line, innerStart + 1);
 
         var items = runValueProvider(source, cursor,
-            (ctx, dir, bytes) -> FieldCompletions.generate(VOCAB, store.handle(), ctx, dir, cursor, bytes));
+            (handle, ctx, dir, bytes) -> FieldCompletions.generate(VOCAB, handle, ctx, dir, cursor, bytes));
 
         // The candidate is the generated Java field name, which is what the census carries and what
         // an author types; the typed prefix it replaces is their own lowercase "ti".
@@ -141,8 +122,8 @@ class CompletionTextEditTest {
     @Test
     void referenceItem_textEditCoversFullValue() {
         String source = """
-            type Foo @table(name: "film") {
-                bar: Int @reference(path: [{key: "film_lang"}])
+            type Film @table(name: "film") {
+                languageSplit: Language @reference(path: [{key: "film_lang"}])
             }
             """;
         int line = 1;
@@ -151,8 +132,8 @@ class CompletionTextEditTest {
         Point cursor = new Point(line, innerStart + 2);
 
         var items = runValueProvider(source, cursor,
-            (ctx, dir, bytes) -> ReferenceCompletions.generate(
-                VOCAB, store.handle(), ctx, dir, bytes));
+            (handle, ctx, dir, bytes) -> ReferenceCompletions.generate(
+                VOCAB, handle, ctx, dir, bytes));
 
         // The candidate is the SQL constraint name, the namespace key: resolves first and the manual
         // teaches; the edit still covers the whole partial value the author typed.
@@ -167,7 +148,7 @@ class CompletionTextEditTest {
         Point cursor = new Point(0, innerStart + "graphql.scalars".length());
 
         var items = runValueProvider(source, cursor,
-            (ctx, dir, bytes) -> ScalarTypeCompletions.generate(VOCAB, store.handle(), ctx, dir, bytes));
+            (handle, ctx, dir, bytes) -> ScalarTypeCompletions.generate(VOCAB, handle, ctx, dir, bytes));
 
         // The scan carries DateTime on graphql.scalars.ExtendedScalars → composed FQN.
         assertTextEditRange(items, "graphql.scalars.ExtendedScalars.DateTime",
@@ -187,9 +168,9 @@ class CompletionTextEditTest {
         Point cursor = new Point(line, innerStart + 1);
 
         var items = runValueProvider(source, cursor,
-            (ctx, dir, bytes) -> NodeTypeCompletions.generate(VOCAB, store.handle(), ctx));
+            (handle, ctx, dir, bytes) -> NodeTypeCompletions.generate(VOCAB, handle, ctx));
 
-        assertTextEditRange(items, "Film",
+        assertTextEditRange(items, "FilmNode",
             new Range(new Position(line, innerStart), new Position(line, innerStart + "Fi".length())));
     }
 
@@ -200,7 +181,7 @@ class CompletionTextEditTest {
         // outer parens), but the cursor is in the key span, not the
         // value. locateAt returns empty (key side); ArgNameCompletions
         // fires with a range covering the full identifier under cursor.
-        String source = "type Foo @table(name: \"x\") { bar: Int }\n";
+        String source = "type Film @table(name: \"x\") { title: String }\n";
         int nameStart = source.indexOf("name");
         Point cursor = new Point(0, nameStart + 2);
         Position lspPos = new Position(0, nameStart + 2);
@@ -215,7 +196,7 @@ class CompletionTextEditTest {
     void argNameItem_zeroWidthRangeWhenNoPartialIdentifier() {
         // @service(service: {...}, <cursor>) — after the comma, on whitespace.
         // No identifier under cursor; range collapses to zero-width at lspPos.
-        String source = "type Foo { bar: Int @service(service: {className: \"x\"}, ) }\n";
+        String source = "type Film { title: String @service(service: {className: \"x\"}, ) }\n";
         int col = source.indexOf(", )") + 2;
         Point cursor = new Point(0, col);
         Position lspPos = new Position(0, col);
@@ -274,7 +255,8 @@ class CompletionTextEditTest {
     // ---- Helpers ----
 
     private interface ValueProviderInvocation {
-        List<CompletionItem> run(CompletionContext context, Directives.Directive directive, byte[] bytes);
+        List<CompletionItem> run(StoreHandle handle, CompletionContext context,
+                                 Directives.Directive directive, byte[] bytes);
     }
 
     private static List<CompletionItem> runValueProvider(String source, Point cursor, ValueProviderInvocation call) {
@@ -287,17 +269,17 @@ class CompletionTextEditTest {
         var loc = VOCAB.locateAt(directive, cursor, bytes)
             .orElseThrow(() -> new AssertionError("expected locateAt to land on a leaf at " + cursor));
         var context = CompletionContext.from(loc, bytes);
-        return call.run(context, directive, bytes);
+        return FACTS.read(StoreFixture.CENSUS, graph -> call.run(graph.handle(), context, directive, bytes));
     }
 
     private static List<CompletionItem> runClassName(String source, Point cursor) {
         return runValueProvider(source, cursor,
-            (ctx, dir, bytes) -> ClassNameCompletions.generate(VOCAB, store.handle(), ctx));
+            (handle, ctx, dir, bytes) -> ClassNameCompletions.generate(VOCAB, handle, ctx));
     }
 
     private static List<CompletionItem> runMethod(String source, Point cursor) {
         return runValueProvider(source, cursor,
-            (ctx, dir, bytes) -> MethodCompletions.generate(VOCAB, store.handle(), ctx, dir, cursor, bytes));
+            (handle, ctx, dir, bytes) -> MethodCompletions.generate(VOCAB, handle, ctx, dir, cursor, bytes));
     }
 
     private static List<CompletionItem> runArgName(String source, Point cursor, Position lspPos) {
@@ -307,7 +289,8 @@ class CompletionTextEditTest {
         var tree = parser.parse(source).orElseThrow();
         var directive = Directives.findContaining(tree.getRootNode(), cursor)
             .orElseThrow(() -> new AssertionError("expected directive at " + cursor));
-        return ArgNameCompletions.generate(VOCAB, store.handle(), directive, cursor, lspPos, bytes);
+        return FACTS.read(StoreFixture.CENSUS, graph ->
+            ArgNameCompletions.generate(VOCAB, graph.handle(), directive, cursor, lspPos, bytes));
     }
 
     private static void assertTextEditRange(List<CompletionItem> items, String label, Range expected) {

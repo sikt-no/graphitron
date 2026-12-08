@@ -4,22 +4,20 @@ import no.sikt.graphitron.lsp.inlay.InlayHints;
 import no.sikt.graphitron.lsp.state.FileSnapshot;
 import no.sikt.graphitron.lsp.state.InlayHintConfig;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.InlayHint;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The inlay hint's separate-fetch arm, over a real capture: one marker at each visible field whose
+ * The inlay hint's separate-fetch arm, over a fact document: one marker at each visible field whose
  * rows come from a statement of its own. The arm exists so an author can scan a type for its query
  * cost without hovering every field in it, which is why the marker is one word and the reason lives
  * in the hover.
@@ -28,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * it: an inlined child, a root field whose marker would repeat down the whole type, and a schema
  * with the toggle off.
  *
- * <p>The implicit split is marked here too, and it takes a real producer to pin: {@code FilmCard} is
+ * <p>The implicit split is marked here too, and it takes a real producer to pin: {@code Payload} is
  * grounded on a scanned class by the {@code @service} return the census resolves, so the marker on
  * its table-typed field comes from the store's own closure rather than from anything authored at the
  * coordinate. That case is the one an author cannot see in the schema text, which is the strongest
@@ -41,47 +39,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class SeparateFetchHintsTest {
 
-    /** The scanned producer whose return grounds {@code FilmCard} on a class. */
-    private static final String FIXTURE_SERVICE = "no.sikt.graphitron.lsp.fixtures.R157Service";
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    private static final String SDL = """
-        type Query {
-            films: [Film!]!
-            filmsBySearch: [Film!]! @service(service: {className: "com.example.FilmService", method: "all"})
-            card: FilmCard @service(service: {className: "%s", method: "makeFilmRecord"})
-        }
-
-        type FilmCard {
-            title: String
-            film: Film
-        }
-
-        type Film @table(name: "film") {
-            title: String
-            language: Language @reference(path: [{key: "film_language_id_fkey"}])
-            languageSplit: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
-            rating: String @service(service: {className: "com.example.FilmService", method: "rating"})
-        }
-
-        type Language @table(name: "language") {
-            name: String
-        }
-        """.formatted(FIXTURE_SERVICE);
-
-    @TempDir
-    static Path tmp;
-
-    private static StoreFixture store;
-
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().ofCatalog(tmp, SDL, StoreFixture.testClasses());
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
+    /** The document whose {@code graphitron_producer} claim states every field this arm marks. */
+    private static final String PRODUCERS = "undecided/producer-out-of-the-parent-statement";
 
     @Test
     void aSplitChildIsMarkedAndItsInlinedSiblingIsNot() {
@@ -89,8 +51,8 @@ class SeparateFetchHintsTest {
         // which costs a round trip. A marker that appeared on both would say nothing.
         var file = file("""
             type Film @table(name: "film") {
-                language: Language @reference(path: [{key: "film_language_id_fkey"}])
-                languageSplit: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+                inlined: Language @reference(path: [{key: "film_language_id_fkey"}])
+                deferred: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
             }
             """);
         assertThat(markedLines(file)).containsExactly(2);
@@ -100,7 +62,7 @@ class SeparateFetchHintsTest {
     void aNonRootServiceFieldIsMarked() {
         var file = file("""
             type Film @table(name: "film") {
-                rating: String @service(service: {className: "com.example.FilmService", method: "rating"})
+                rated: String @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
             }
             """);
         assertThat(markedLines(file)).containsExactly(1);
@@ -112,8 +74,8 @@ class SeparateFetchHintsTest {
         // because its parent arrives as a Java object a producer handed back and there is no
         // enclosing statement for that field's rows to come out of.
         var file = file("""
-            type FilmCard {
-                title: String
+            type Payload {
+                label: String
                 film: Film
             }
             """);
@@ -135,7 +97,8 @@ class SeparateFetchHintsTest {
         var file = file("""
             type Query {
                 films: [Film!]!
-                filmsBySearch: [Film!]! @service(service: {className: "com.example.FilmService", method: "all"})
+                byIds(ids: [Int!]): [Film!]!
+                    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
             }
             """);
         assertThat(markedLines(file))
@@ -149,8 +112,8 @@ class SeparateFetchHintsTest {
         // here: the reader wants a signal, and which rules produced it is the hover's answer.
         var file = file("""
             type Film @table(name: "film") {
-                languageSplit: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
-                rating: String @service(service: {className: "com.example.FilmService", method: "rating"})
+                deferred: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+                rated: String @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
             }
             """);
         assertThat(labels(file, fullRange()))
@@ -164,11 +127,10 @@ class SeparateFetchHintsTest {
         // label is the classifier and only the classifier.
         var file = file("""
             type Film @table(name: "film") {
-                languageSplit: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+                deferred: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
             }
             """);
-        var hints = InlayHints.compute(new InlayHintConfig(false, true, false, false), file,
-            Optional.of(store.handle()), fullRange());
+        var hints = compute(new InlayHintConfig(false, true, false, false), file, fullRange());
         assertThat(labels(hints)).doesNotContain(InlayHints.SEPARATE_FETCH_LABEL);
     }
 
@@ -176,27 +138,24 @@ class SeparateFetchHintsTest {
     void bothArmsTogetherAnnotateTheSameDeclarationTwice() {
         var file = file("""
             type Film @table(name: "film") {
-                rating: String @service(service: {className: "com.example.FilmService", method: "rating"})
+                rated: String @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
             }
             """);
-        var hints = InlayHints.compute(new InlayHintConfig(false, true, true, false), file,
-            Optional.of(store.handle()), fullRange());
+        var hints = compute(new InlayHintConfig(false, true, true, false), file, fullRange());
         assertThat(labels(hints))
-            .as("the type's table, then the field's delivery marker; com.example.FilmService is on no"
-                + " classpath, so no method resolves to label the field with")
-            .containsExactly("film", InlayHints.SEPARATE_FETCH_LABEL);
+            .as("the type's table and the method the field calls, then the field's delivery marker")
+            .containsExactly("film", "FilmService.titleUppercase", InlayHints.SEPARATE_FETCH_LABEL);
     }
 
     @Test
     void onlyDeclarationsInTheVisibleRangeAreMarked() {
         var file = file("""
             type Film @table(name: "film") {
-                languageSplit: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
-                rating: String @service(service: {className: "com.example.FilmService", method: "rating"})
+                deferred: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+                rated: String @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
             }
             """);
-        var hints = InlayHints.compute(config(), file, Optional.of(store.handle()),
-            new Range(new Position(1, 0), new Position(1, 80)));
+        var hints = compute(config(), file, new Range(new Position(1, 0), new Position(1, 80)));
         assertThat(hints).hasSize(1);
     }
 
@@ -204,7 +163,7 @@ class SeparateFetchHintsTest {
     void noMarkersWithoutAStore() {
         var file = file("""
             type Film @table(name: "film") {
-                languageSplit: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+                deferred: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
             }
             """);
         assertThat(InlayHints.compute(config(), file, Optional.empty(), fullRange())).isEmpty();
@@ -214,15 +173,19 @@ class SeparateFetchHintsTest {
 
     /** The 0-based lines carrying a marker, which is how a case names the field it means. */
     private static List<Integer> markedLines(FileSnapshot file) {
-        var hints = InlayHints.compute(config(), file, Optional.of(store.handle()), fullRange());
-        return hints.stream()
+        return compute(config(), file, fullRange()).stream()
             .peek(hint -> assertThat(labelOf(hint)).isEqualTo(InlayHints.SEPARATE_FETCH_LABEL))
             .map(hint -> hint.getPosition().getLine())
             .toList();
     }
 
+    private static List<InlayHint> compute(InlayHintConfig config, FileSnapshot file, Range range) {
+        return FACTS.read(PRODUCERS, graph ->
+            InlayHints.compute(config, file, Optional.of(graph.handle()), range));
+    }
+
     private static List<String> labels(FileSnapshot file, Range range) {
-        return labels(InlayHints.compute(config(), file, Optional.of(store.handle()), range));
+        return labels(compute(config(), file, range));
     }
 
     private static List<String> labels(List<InlayHint> hints) {

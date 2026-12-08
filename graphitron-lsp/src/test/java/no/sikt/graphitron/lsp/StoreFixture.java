@@ -12,6 +12,7 @@ import no.sikt.graphitron.model.read.StoreHandle;
 import no.sikt.graphitron.model.test.RunawayRelation;
 import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.test.CapturedStore;
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.test.FactWriters;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 import no.sikt.graphitron.model.schema.input.SchemaSource;
@@ -63,11 +64,16 @@ final class StoreFixture implements AutoCloseable {
      */
     static final String GRAPH = CapturedStore.GRAPH;
 
+    /**
+     * A fact document read for its classpath census alone. Every document's graph is captured over
+     * the classpath corpus and the generated catalog, so a case whose subject is the classes, their
+     * members or the catalog, and not a schema, reads this one through {@code FactGraphs} rather than
+     * capturing a placeholder schema of its own.
+     */
+    static final String CENSUS = "scenarios/field-key-row";
+
     /** The generated jOOQ model the {@code sql_} arms are captured from. */
     private static final String JOOQ_PACKAGE = "no.sikt.graphitron.rewrite.test.jooq";
-
-    /** The package holding the record and POJO the class-backed member arms resolve against. */
-    private static final String FIXTURE_PACKAGE = "no.sikt.graphitron.lsp.fixtures.";
 
     /** SDL for a fixture whose whole subject is the classpath, so its schema is beside the point. */
     private static final String PLACEHOLDER_SDL = "type Query { placeholder: Int }\n";
@@ -196,6 +202,39 @@ final class StoreFixture implements AutoCloseable {
         }
     }
 
+    /**
+     * A session's read access to {@code path}'s graph, as a {@code Workspace} holds it, unbounded:
+     * three readers of the store the document's graph is in, which the access closes. The graph's
+     * name is {@code path}.
+     */
+    static StoreAccess access(FactGraphs.Reader facts, String path) {
+        return new StoreAccess(facts.storeReader(path), facts.storeReader(path), facts.storeReader(path), path);
+    }
+
+    /**
+     * The schema files {@code path}'s scenario was rendered into, each spelled as the store's
+     * {@code source_name} spells it: what a buffer opened over the document's own text carries.
+     */
+    static List<Path> documentFiles(FactGraphs.Reader facts, String path) {
+        try (var walk = java.nio.file.Files.walk(facts.folder(path))) {
+            return walk.filter(file -> file.toString().endsWith(".graphqls")).sorted().toList();
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    /** {@code handle}, seen through a configuration that counts each statement it executes. */
+    static StoreHandle counting(StoreHandle handle, java.util.concurrent.atomic.AtomicInteger counted) {
+        var configuration = handle.dsl().configuration()
+            .derive(new org.jooq.impl.DefaultExecuteListenerProvider(new org.jooq.ExecuteListener() {
+                @Override
+                public void executeStart(org.jooq.ExecuteContext ctx) {
+                    counted.incrementAndGet();
+                }
+            }));
+        return new StoreHandle(org.jooq.impl.DSL.using(configuration), handle.graphName());
+    }
+
     /** Captures {@code sdl} alone: the shape for arms answered by SDL-derived facts. */
     static StoreFixture of(Path directory, String sdl) {
         return of(directory, GRAPH, sdl, List.of());
@@ -278,8 +317,8 @@ final class StoreFixture implements AutoCloseable {
     }
 
     /**
-     * This module's test classes as the classpath a run would read: its own build output, holding the
-     * backing-class fixtures in {@code no.sikt.graphitron.lsp.fixtures}. The arms that resolve a
+     * This module's test classes as the classpath a run would read: its own build output, then what
+     * it was compiled against. The arms that resolve a
      * member name on a class-backed type read the store's own rule over what the reading found, and
      * that rule reads a class's declared form, so only a real classfile can say it.
      */

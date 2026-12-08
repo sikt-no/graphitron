@@ -3,104 +3,83 @@ package no.sikt.graphitron.lsp;
 import io.github.treesitter.jtreesitter.Point;
 import no.sikt.graphitron.lsp.references.TypeReferences;
 import no.sikt.graphitron.lsp.state.Workspace;
-import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.assertj.core.api.Assertions;
+import org.assertj.core.groups.Tuple;
 import org.eclipse.lsp4j.Location;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * Find-references for an SDL type name: cursor on a type's declaration or on a use of it, answer is
- * every site in the schema that uses it. Drives real capture over real SDL and reads the positions
- * back, so every line asserted below is where a parse found a site rather than a number a fixture
- * declared.
+ * every site in the schema that uses it. Reads fact documents' graphs and opens each document's own
+ * rendered file as the buffer, so every site asserted below is where a parse found it, located by
+ * the text it sits on rather than by a number a fixture declared.
  *
- * <p>One fixture serves most of the arms because the four populations are four ways of writing a
- * type's name and a schema that exercises them all is a schema worth reading once: {@code Film} is
- * used by a field and by a union member, {@code Identifiable} by a field and by an
- * {@code implements}, and {@code FilmFilter} by an argument.
+ * <p>{@code defects/polymorphic-node-id-decode-containers} uses {@code Customer} by fields and by
+ * union members and {@code OccupantFilter} by an argument, and declares unions only a
+ * {@code @nodeId(typeName:)} names, which no type position uses; {@code scenarios/node-served-by-id}
+ * uses {@code Node} by a field and by {@code implements}; {@code scenarios/configured-tag} extends
+ * {@code Film} before declaring it.
  */
 class TypeReferencesTest {
 
-    /**
-     * Line numbers are asserted against this, so the layout is the fixture. Zero-based, the
-     * conversion having already happened by the time a test sees a location:
-     * <pre>
-     *  0 type Query {
-     *  1   films(filter: FilmFilter): [Film!]!
-     *  2   subject: Identifiable
-     *  3 }
-     *  5 input FilmFilter {
-     *  9 interface Identifiable {
-     * 13 type Film implements Identifiable {
-     * 18 union SearchResult = Film
-     * </pre>
-     */
-    private static final String SDL = """
-        type Query {
-          films(filter: FilmFilter): [Film!]!
-          subject: Identifiable
-        }
+    private static final String CONTAINERS = "defects/polymorphic-node-id-decode-containers";
+    private static final String NODES = "scenarios/node-served-by-id";
+    private static final String EXTENDED = "scenarios/configured-tag";
 
-        input FilmFilter {
-          title: String
-        }
-
-        interface Identifiable {
-          id: ID!
-        }
-
-        type Film implements Identifiable {
-          id: ID!
-          title: String
-        }
-
-        union SearchResult = Film
-        """;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     @Test
-    void aFieldAndAUnionMemberUsingTheTypeAreBothListed(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.of(tmp, SDL)) {
-            var uses = referencesTo(fixture, "Film implements");
+    void aFieldAndAUnionMemberUsingTheTypeAreBothListed() {
+        var doc = RenderedDocument.of(FACTS, CONTAINERS);
+        var uses = referencesTo(doc, "Customer implements");
 
-            // The field's own site (`films` on line 1) and the union member token itself
-            // (`Film` at the end of line 18). The two arms position different things, which is
-            // the relations' doing rather than the reader's.
-            assertThat(uses).extracting(startLine(), startColumn())
-                .containsExactly(tuple(1, 2), tuple(18, 21));
-        }
+        // The union member tokens themselves, and the fields' own sites. The two arms position
+        // different things, which is the relations' doing rather than the reader's.
+        var members = Stream.of("AddressOccupant", "SoleOccupant", "WithRental", "MixedOccupant",
+                "KeylessOccupant", "SharedOccupant")
+            .map(union -> doc.at(doc.lineOf("union " + union + " ="), "Customer"));
+        var fields = Stream.of("occupants(occupant:", "filtered(filter:")
+            .map(field -> doc.at(doc.lineOf(field), field));
+        assertThat(uses).extracting(startLine(), startColumn())
+            .containsExactlyElementsOf(sorted(Stream.concat(members, fields)));
     }
 
     @Test
-    void aFieldAndAnImplementsUsingTheInterfaceAreBothListed(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.of(tmp, SDL)) {
-            var uses = referencesTo(fixture, "Identifiable {");
+    void aFieldAndAnImplementsUsingTheInterfaceAreBothListed() {
+        var doc = RenderedDocument.of(FACTS, NODES);
+        var uses = referencesTo(doc, "Node { id");
 
-            // `subject` on line 2, and the `Identifiable` token of the implements on line 13.
-            assertThat(uses).extracting(startLine(), startColumn())
-                .containsExactly(tuple(2, 2), tuple(13, 21));
-        }
+        // `node` on Query, and the `Node` token of each implements.
+        var implementers = Stream.of("Customer", "Film", "Level", "Address")
+            .map(type -> {
+                int line = doc.lineOf("type " + type + " implements Node");
+                return tuple(line, doc.column(line, "implements Node") + "implements ".length());
+            });
+        var field = Stream.of(doc.at(doc.lineOf("node(id: ID!): Node"), "node("));
+        assertThat(uses).extracting(startLine(), startColumn())
+            .containsExactlyElementsOf(sorted(Stream.concat(implementers, field)));
     }
 
     @Test
-    void anArgumentUsingTheInputTypeIsListed(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.of(tmp, SDL)) {
-            var uses = referencesTo(fixture, "FilmFilter {");
+    void anArgumentUsingTheInputTypeIsListed() {
+        var doc = RenderedDocument.of(FACTS, CONTAINERS);
+        var uses = referencesTo(doc, "OccupantFilter {");
 
-            // The argument's own site: `filter` inside the field's argument list on line 1.
-            assertThat(uses).extracting(startLine(), startColumn())
-                .containsExactly(tuple(1, 8));
-        }
+        // The argument's own site: `filter` inside the field's argument list.
+        assertThat(uses).extracting(startLine(), startColumn())
+            .containsExactly(doc.at(doc.lineOf("filtered(filter: OccupantFilter)"), "filter: OccupantFilter"));
     }
 
     /**
@@ -109,20 +88,23 @@ class TypeReferencesTest {
      * resolves both to a name before reading anything.
      */
     @Test
-    void aCursorOnAUseAnswersTheSameAsACursorOnTheDeclaration(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.of(tmp, SDL)) {
-            assertThat(referencesTo(fixture, "Film!"))
-                .isEqualTo(referencesTo(fixture, "Film implements"));
-        }
+    void aCursorOnAUseAnswersTheSameAsACursorOnTheDeclaration() {
+        var doc = RenderedDocument.of(FACTS, CONTAINERS);
+        assertThat(referencesTo(doc, "Customer!"))
+            .isNotEmpty()
+            .isEqualTo(referencesTo(doc, "Customer implements"));
     }
 
     @Test
-    void theDeclarationJoinsTheListOnlyWhenTheEditorAsksForIt(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.of(tmp, SDL)) {
-            assertThat(referencesTo(fixture, "Film implements", true))
-                .extracting(startLine(), startColumn())
-                .containsExactly(tuple(1, 2), tuple(13, 0), tuple(18, 21));
-        }
+    void theDeclarationJoinsTheListOnlyWhenTheEditorAsksForIt() {
+        var doc = RenderedDocument.of(FACTS, CONTAINERS);
+        var uses = referencesTo(doc, "Customer implements");
+        var withDeclaration = referencesTo(doc, "Customer implements", true);
+
+        assertThat(withDeclaration).containsAll(uses);
+        assertThat(withDeclaration).filteredOn(site -> !uses.contains(site))
+            .extracting(startLine(), startColumn())
+            .containsExactly(tuple(doc.lineOf("type Customer implements"), 0));
     }
 
     /**
@@ -130,43 +112,25 @@ class TypeReferencesTest {
      * is written, so an author about to rename the type needs to see it.
      */
     @Test
-    void anExtensionIsADeclarationSiteOfItsOwn(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.of(tmp, """
-            type Query {
-              films: [Film!]!
-            }
+    void anExtensionIsADeclarationSiteOfItsOwn() {
+        var doc = RenderedDocument.of(FACTS, EXTENDED);
+        var uses = referencesTo(doc, "Film!");
+        var withDeclaration = referencesTo(doc, "Film!", true);
 
-            extend type Film {
-              rentalRate: Float
-            }
-
-            type Film {
-              title: String
-            }
-            """)) {
-            assertThat(referencesTo(fixture, "Film!", true))
-                .extracting(startLine())
-                .containsExactly(1, 4, 8);
-        }
+        assertThat(withDeclaration).containsAll(uses);
+        assertThat(withDeclaration).filteredOn(site -> !uses.contains(site))
+            .extracting(startLine())
+            .containsExactly(doc.lineOf("type Film implements"), doc.lineOf("extend type Film"));
     }
 
     /**
      * Nothing uses the type, so the answer is an empty list. Distinct from declining: the surface
-     * understood the question and the schema's answer is that there are no uses.
+     * understood the question and the schema's answer is that there are no uses. A
+     * {@code @nodeId(typeName:)} naming it is a string, not a type position.
      */
     @Test
-    void aTypeNothingUsesAnswersAnEmptyList(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.of(tmp, """
-            type Query {
-              placeholder: Int
-            }
-
-            type Orphan {
-              name: String
-            }
-            """)) {
-            assertThat(referencesTo(fixture, "Orphan {")).isEmpty();
-        }
+    void aTypeNothingUsesAnswersAnEmptyList() {
+        assertThat(referencesTo(RenderedDocument.of(FACTS, CONTAINERS), "Anything =")).isEmpty();
     }
 
     /**
@@ -174,10 +138,8 @@ class TypeReferencesTest {
      * one. Listing them is noise rather than an answer, so the cursor resolves to nothing.
      */
     @Test
-    void aBuiltinScalarIsNotASubject(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.of(tmp, SDL)) {
-            assertThat(referencesTo(fixture, "String")).isEmpty();
-        }
+    void aBuiltinScalarIsNotASubject() {
+        assertThat(referencesTo(RenderedDocument.of(FACTS, CONTAINERS), "String @field")).isEmpty();
     }
 
     /**
@@ -185,10 +147,8 @@ class TypeReferencesTest {
      * what keeps a deferred subject from quietly answering with the enclosing type's population.
      */
     @Test
-    void aCursorOnAFieldDeclarationNameIsNotYetASubject(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.of(tmp, SDL)) {
-            assertThat(referencesTo(fixture, "title: String")).isEmpty();
-        }
+    void aCursorOnAFieldDeclarationNameIsNotYetASubject() {
+        assertThat(referencesTo(RenderedDocument.of(FACTS, CONTAINERS), "firstName: String")).isEmpty();
     }
 
     /**
@@ -201,44 +161,34 @@ class TypeReferencesTest {
     void aSessionWithNoStoreAnswersEmpty() {
         var ws = new Workspace();
         String uri = "file:///schema.graphqls";
-        ws.didOpen(uri, 1, SDL);
+        ws.didOpen(uri, 1, RenderedDocument.of(FACTS, CONTAINERS).text());
 
         var uses = ws.withView(uri, List.<Location>of(), file ->
-            TypeReferences.compute(file, Optional.empty(), cursorOn(ws, uri, "Film implements"), false));
+            TypeReferences.compute(file, Optional.empty(), cursorOn(ws, uri, "Customer implements"), false));
         assertThat(uses).isEmpty();
     }
 
-    private static List<Location> referencesTo(StoreFixture fixture, String token) {
-        return referencesTo(fixture, token, false);
+    private static List<Location> referencesTo(RenderedDocument doc, String token) {
+        return referencesTo(doc, token, false);
     }
 
     /**
-     * Opens the captured file as the buffer the cursor sits in, so the request is the one an editor
-     * makes: a position in a real file, answered from the graph that captured it.
+     * Opens the document's rendered file as the buffer the cursor sits in, so the request is the one
+     * an editor makes: a position in a real file, answered from the graph that captured it.
      */
-    private static List<Location> referencesTo(
-        StoreFixture fixture, String token, boolean includeDeclaration
-    ) {
+    private static List<Location> referencesTo(RenderedDocument doc, String token, boolean includeDeclaration) {
         var ws = new Workspace();
-        String uri = capturedUri(fixture);
-        ws.didOpen(uri, 1, sourceOf(fixture));
-        StoreHandle handle = fixture.handle();
-        var uses = ws.withView(uri, List.<Location>of(), file ->
-            TypeReferences.compute(file, handle, cursorOn(ws, uri, token), includeDeclaration));
-        assertThat(uses).allSatisfy(use -> assertThat(use.getUri()).isEqualTo(uri));
+        ws.didOpen(doc.uri(), 1, doc.text());
+        List<Location> uses = FACTS.read(doc.path(), graph -> ws.withView(doc.uri(), List.<Location>of(),
+            file -> TypeReferences.compute(file, graph.handle(), cursorOn(ws, doc.uri(), token),
+                includeDeclaration)));
+        assertThat(uses).allSatisfy(use -> assertThat(use.getUri()).isEqualTo(doc.uri()));
         return uses;
     }
 
-    private static String sourceOf(StoreFixture fixture) {
-        try {
-            return Files.readString(Path.of(fixture.sourceName()));
-        } catch (IOException e) {
-            throw new AssertionError("the fixture's own schema file is unreadable", e);
-        }
-    }
-
-    private static String capturedUri(StoreFixture fixture) {
-        return Path.of(fixture.sourceName()).toUri().toString();
+    private static List<Tuple> sorted(Stream<Tuple> sites) {
+        return sites.sorted(Comparator.comparing((Tuple t) -> (Integer) t.toList().get(0))
+            .thenComparing(t -> (Integer) t.toList().get(1))).toList();
     }
 
     private static java.util.function.Function<Location, Integer> startLine() {

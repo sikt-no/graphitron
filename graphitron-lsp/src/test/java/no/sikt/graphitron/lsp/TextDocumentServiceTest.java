@@ -5,6 +5,7 @@ import no.sikt.graphitron.lsp.state.FileSnapshot;
 import no.sikt.graphitron.lsp.state.StoreAccess;
 import no.sikt.graphitron.lsp.state.Workspace;
 import no.sikt.graphitron.model.read.SourceUri;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.CompletionParams;
 import org.eclipse.lsp4j.DidChangeTextDocumentParams;
@@ -21,10 +22,14 @@ import org.eclipse.lsp4j.services.LanguageClient;
 import org.eclipse.lsp4j.services.LanguageServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -43,8 +48,17 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>Capability-advertisement coverage stays trivial here; the round-trip
  * confirmation is the bigger value.
+ *
+ * <p>The store-backed requests read the census document's graph, opened under its rendered schema
+ * file's URI, which is what resolves an open buffer to the graph whose facts answer for it.
  */
 class TextDocumentServiceTest {
+
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
+    /** The type whose declaration and one use the references case asks about. */
+    private static final String REFERENCED_TYPE = "FilmSplitDetails";
 
     private ExecutorService serverThread;
     private ExecutorService clientThread;
@@ -61,7 +75,7 @@ class TextDocumentServiceTest {
     }
 
     @Test
-    void completionRequestRoundTripsThroughTableCompletions(@TempDir Path tmp) throws Exception {
+    void completionRequestRoundTripsThroughTableCompletions() throws Exception {
         String source = """
             type Foo @table(name: "") {
               bar: Int
@@ -70,15 +84,13 @@ class TextDocumentServiceTest {
         // Cursor inside the empty quoted argument value.
         var cursor = new Position(0, source.indexOf('"') + 1);
 
-        try (var fixture = StoreFixture.ofCatalog(tmp, "type Query { x: Int }\n");
-             var access = fixture.access()) {
-            assertThat(labelsAt(access, fixture, source, cursor)).contains("film", "actor");
+        try (var access = StoreFixture.access(FACTS, StoreFixture.CENSUS)) {
+            assertThat(labelsAt(access, source, cursor)).contains("film", "actor");
         }
     }
 
     @Test
-    void completionAfterMultiByteDescriptionResolvesCorrectDirective(@TempDir Path tmp)
-        throws Exception {
+    void completionAfterMultiByteDescriptionResolvesCorrectDirective() throws Exception {
         // Description on line 0 contains å (multi-byte UTF-8). The cursor
         // sits inside the @table empty-string argument on line 1; the
         // server must convert the LSP UTF-16 column to a UTF-8 byte
@@ -92,28 +104,26 @@ class TextDocumentServiceTest {
         // Line 1, column 23: just inside the empty @table(name: "") quotes.
         var cursor = new Position(1, 23);
 
-        try (var fixture = StoreFixture.ofCatalog(tmp, "type Query { x: Int }\n");
-             var access = fixture.access()) {
-            assertThat(labelsAt(access, fixture, source, cursor)).contains("film", "actor");
+        try (var access = StoreFixture.access(FACTS, StoreFixture.CENSUS)) {
+            assertThat(labelsAt(access, source, cursor)).contains("film", "actor");
         }
     }
 
     /**
-     * Opens {@code source} as the fixture's own schema file and asks for completions at
+     * Opens {@code source} as the census document's schema file and asks for completions at
      * {@code cursor} over the wire. The document is opened under the captured file's URI because
      * that is how the request boundary resolves an open buffer to the graph whose census answers
      * for it; the buffer's text is the test's own and need not be what was captured, which is the
      * ordinary state of a document being edited.
      */
-    private List<String> labelsAt(
-        StoreAccess access, StoreFixture fixture, String source, Position cursor
-    ) throws Exception {
+    private List<String> labelsAt(StoreAccess access, String source, Position cursor)
+        throws Exception {
         var workspace = new Workspace();
         workspace.setStore(access);
         var proxy = startServer(new GraphitronLanguageServer(workspace));
         HangGuard.answer("initialize", proxy.initialize(new InitializeParams()));
 
-        String uri = SourceUri.of(fixture.sourceName());
+        String uri = SourceUri.of(censusFile().toString());
         proxy.getTextDocumentService()
             .didOpen(new DidOpenTextDocumentParams(new TextDocumentItem(uri, "graphql", 1, source)));
 
@@ -162,15 +172,14 @@ class TextDocumentServiceTest {
       * facts answer for it.
       */
     @Test
-    void didOpenPublishesDiagnosticsForUnknownTable(@TempDir Path tmp) throws Exception {
-        try (var fixture = StoreFixture.ofCatalog(tmp, "type Query { x: Int }\n");
-             var access = fixture.access()) {
+    void didOpenPublishesDiagnosticsForUnknownTable() throws Exception {
+        try (var access = StoreFixture.access(FACTS, StoreFixture.CENSUS)) {
             var workspace = new no.sikt.graphitron.lsp.state.Workspace();
             workspace.setStore(access);
             var proxy = startServer(new GraphitronLanguageServer(workspace));
             HangGuard.answer("initialize", proxy.initialize(new InitializeParams()));
 
-            String uri = SourceUri.of(fixture.sourceName());
+            String uri = SourceUri.of(censusFile().toString());
             String source = """
                 type Foo @table(name: "MISSING") { bar: Int }
                 """;
@@ -185,8 +194,8 @@ class TextDocumentServiceTest {
 
             var diagnostics = clientStub.latestDiagnostics.get(uri);
             assertThat(diagnostics).isNotNull();
-            // The fixture's root field fetches nothing, which is a diagnostic of its own; this
-            // case is about the table.
+            // What the document's last build recorded in the file is replayed beside the walk's
+            // verdicts; this case is about the table.
             assertThat(diagnostics.getDiagnostics())
                 .filteredOn(d -> d.getMessage().contains("MISSING"))
                 .hasSize(1);
@@ -200,19 +209,18 @@ class TextDocumentServiceTest {
      * whose facts answer for it.
      */
     @Test
-    void hoverRequestRoundTripsCatalogMetadata(@TempDir Path tmp) throws Exception {
+    void hoverRequestRoundTripsCatalogMetadata() throws Exception {
         String source = """
             type Foo @table(name: "film") { bar: Int }
             """;
 
-        try (var fixture = StoreFixture.ofCatalog(tmp, "type Query { x: Int }\n");
-             var access = fixture.access()) {
+        try (var access = StoreFixture.access(FACTS, StoreFixture.CENSUS)) {
             var workspace = new no.sikt.graphitron.lsp.state.Workspace();
             workspace.setStore(access);
             var proxy = startServer(new GraphitronLanguageServer(workspace));
             HangGuard.answer("initialize", proxy.initialize(new InitializeParams()));
 
-            String uri = SourceUri.of(fixture.sourceName());
+            String uri = SourceUri.of(censusFile().toString());
             proxy.getTextDocumentService().didOpen(new DidOpenTextDocumentParams(
                 new TextDocumentItem(uri, "graphql", 1, source)));
 
@@ -272,22 +280,17 @@ class TextDocumentServiceTest {
     /**
      * The references request end to end: the capability is advertised at initialize, the handler is
      * reachable over the wire, and the {@code includeDeclaration} flag the editor sets arrives where
-     * it decides something. The schema opened here is the one the fixture captured, so the sites
+     * it decides something. The buffer opened here is the census document's own file, so the sites
      * come back against the file the request named.
      */
     @Test
-    void referencesRequestRoundTripsToTheCapturedUses(@TempDir Path tmp) throws Exception {
-        String sdl = """
-            type Query {
-              films: [Film!]!
-            }
-
-            type Film {
-              title: String
-            }
-            """;
-        try (var fixture = StoreFixture.of(tmp, sdl);
-             var access = fixture.access()) {
+    void referencesRequestRoundTripsToTheCapturedUses() throws Exception {
+        var file = censusFile();
+        String sdl = read(file);
+        var lines = sdl.split("\n", -1);
+        int declaration = lineOf(lines, "type " + REFERENCED_TYPE + " ");
+        int use = lineOf(lines, ": " + REFERENCED_TYPE);
+        try (var access = StoreFixture.access(FACTS, StoreFixture.CENSUS)) {
             var workspace = new no.sikt.graphitron.lsp.state.Workspace();
             workspace.setStore(access);
             var proxy = startServer(new GraphitronLanguageServer(workspace));
@@ -296,22 +299,54 @@ class TextDocumentServiceTest {
                 .as("an editor only sends the request to a server that advertises it")
                 .isNotNull();
 
-            String uri = SourceUri.of(fixture.sourceName());
+            String uri = SourceUri.of(file.toString());
             proxy.getTextDocumentService().didOpen(new DidOpenTextDocumentParams(
                 new TextDocumentItem(uri, "graphql", 1, sdl)));
 
-            // Cursor inside the "Film" of "type Film", the declaration name.
-            var position = new Position(4, 7);
+            // Cursor inside the type's name at its declaration.
+            var position = new Position(declaration, "type ".length() + 2);
             var uses = references(proxy, uri, position, false);
-            assertThat(uses).extracting(use -> use.getRange().getStart().getLine())
-                .as("the one use is the films field on line 1")
-                .containsExactly(1);
+            assertThat(uses).extracting(u -> u.getRange().getStart().getLine())
+                .as("the one use is the field typed by it")
+                .containsExactly(use);
 
             assertThat(references(proxy, uri, position, true))
-                .extracting(use -> use.getRange().getStart().getLine())
+                .extracting(u -> u.getRange().getStart().getLine())
                 .as("with includeDeclaration the type's own site joins")
-                .containsExactly(1, 4);
+                .containsExactly(use, declaration);
         }
+    }
+
+    /**
+     * The census document's rendered schema file declaring {@link #REFERENCED_TYPE}, spelled as the
+     * store's {@code source_name} spells it.
+     */
+    private static Path censusFile() {
+        return StoreFixture.documentFiles(FACTS, StoreFixture.CENSUS).stream()
+            .filter(file -> read(file).contains("type " + REFERENCED_TYPE + " "))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError(StoreFixture.CENSUS + " declares no " + REFERENCED_TYPE));
+    }
+
+    private static String read(Path file) {
+        try {
+            return Files.readString(file);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** The one line holding {@code needle}. */
+    private static int lineOf(String[] lines, String needle) {
+        int found = -1;
+        for (int i = 0; i < lines.length; i++) {
+            if (lines[i].contains(needle)) {
+                assertThat(found).as("'%s' on more than one line", needle).isNegative();
+                found = i;
+            }
+        }
+        assertThat(found).as("'%s' on no line", needle).isNotNegative();
+        return found;
     }
 
     private static java.util.List<? extends org.eclipse.lsp4j.Location> references(

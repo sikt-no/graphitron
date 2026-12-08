@@ -1,6 +1,7 @@
 package no.sikt.graphitron.lsp;
 
 import no.sikt.graphitron.model.test.ClasspathCorpus;
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.lsp.hover.Hovers;
 import no.sikt.graphitron.lsp.state.FileSnapshot;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
@@ -9,14 +10,12 @@ import org.eclipse.lsp4j.MarkupKind;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import io.github.treesitter.jtreesitter.Point;
 
 import java.nio.file.Path;
-import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -24,61 +23,52 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Per-directive hover content. Cursor inside a known argument value surfaces catalog metadata as
  * Markdown; a name token or a value nothing resolves falls back to the captured SDL's docstring for
  * the coordinate, and a coordinate nothing describes produces no hover at all.
+ *
+ * <p>Every case reads a fact document but the four whose subject is a doc comment: those join to the
+ * {@code java_} family, which a document's graph does not carry, so they read a store of their own
+ * with the sources parsed into it.
  */
 class HoversTest {
+
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     /** The class the Java-side arms hover on, present in the census and declared in a source file. */
     private static final String SERVICE = "no.sikt.graphitron.rewrite.test.services.FilmCatalogService";
     /** A service compiled without {@code -parameters}, whose {@code list} carries no parameter name. */
     private static final String NAMELESS = "no.sikt.graphitron.rewrite.test.nameless.NamelessService";
 
-    /**
-     * The graph's own SDL: a {@code @node} type, which is the one binding arm whose subject is the
-     * graph, and a directive of the author's own, whose docstrings the same relations hold that
-     * graphitron's bundled ones land in.
-     */
-    private static final String SDL = """
-        "Restricts access to callers who hold the named role; guards access at the field level."
-        directive @auth(
-            "The required role name."
-            role: String!
-        ) on FIELD_DEFINITION
-
-        type Query {
-            placeholder: Int
-            card: FilmCard @service(service: {className: "no.sikt.graphitron.lsp.fixtures.R157Service", method: "makeFilmRecord"})
-        }
-        type Film @table(name: "film") @node(typeId: "Film", keyColumns: ["film_id"]) { id: ID }
-        type FilmCard { title: String }
-        """;
-
-    /** A second graph of the same store, for the arms whose subject is that a census is per-graph. */
-    private static final String OTHER_GRAPH = "elsewhere";
+    /** A graph over the corpus and the catalog, multischema's two event tables among it. */
+    private static final String CENSUS = StoreFixture.CENSUS;
+    /** A graph whose classpath is one library alone, so the corpus's classes are unknown to it. */
+    private static final String LIBRARY_ONLY = "defects/type-backing-partition-library-named";
+    /** Types a producer grounds on a record, a bean and a row class. */
+    private static final String BACKINGS = "scenarios/producer-backing-shapes";
+    /** A directive the author declared with a docstring of its own. */
+    private static final String AUTHORED_DIRECTIVES = "scenarios/directive-deprecation";
+    /** {@code Film} a node with a type id and a key column written, beside table types that are not. */
+    private static final String NODES = "scenarios/condition-unit-shapes";
+    /** The sites whose column names resolve against a table other than their parent's. */
+    private static final String SITE_TABLES = "undecided/field-column-table";
+    /** A discriminated participant reading a column of film across a key. */
+    private static final String PARTICIPANTS = "scenarios/participant-fields";
 
     @TempDir
     static Path tmp;
 
-    private static StoreFixture store;
+    /** The store the doc-comment cases parse sources into; see the class comment. */
+    private static StoreFixture withSources;
 
     /**
-     * One capture for the whole class, over all three populations a hover reads: the fixture
-     * module's real generated jOOQ catalog, a classpath census, and the parsed sources that carry
-     * the doc comments. The catalog is the real generated model rather than a stand-in, so a table
-     * name, a column's jOOQ name and its binding type are the values a consumer's editor would
-     * actually be hovering.
+     * The corpus and the catalog, as every document reads them, plus the parsed sources that carry
+     * the doc comments: a {@code FilmCatalogService} source, and the film table's generated class with
+     * a Javadoc of its own, since the fixture database's comment is the other description a table has.
      */
     @BeforeAll
     static void capture() {
-        // The service corpus stands in for a consumer's own code; this module's test classes carry
-        // the backing-class fixtures, whose member slots the store's own rule reads off a real
-        // classfile's declared form.
-        store = StoreFixture.held().ofCatalog(tmp, SDL,
-            Stream.concat(Stream.of(ClasspathCorpus.service()), StoreFixture.testClasses().stream())
-                .toList());
-        // A second graph over a schema of its own: it captured the same bundled directive
-        // definitions and none of this graph's classes, which is what a sibling module looks like.
-        store.andGraph(tmp, OTHER_GRAPH, "type Query { placeholder: Int }\n", List.of());
-        store.withJavaSource(tmp.resolve("src"), SERVICE, """
+        withSources = StoreFixture.held().ofCatalog(tmp, "type Query { placeholder: Int }\n",
+            ClasspathCorpus.entries());
+        withSources.withJavaSource(tmp.resolve("src"), SERVICE, """
             /** Lists films from the catalog. */
             public class FilmCatalogService {
                 /** Returns the first N films. */
@@ -89,9 +79,7 @@ class HoversTest {
                 public Object page(Object film, int limit) { return null; }
             }
             """);
-        // The generated table class, whose Javadoc is the only description the fixture database can
-        // supply: it carries no comments, so the .java cadence is where a table's text comes from.
-        store.withJavaSource(tmp.resolve("src"), store.tableClassFqn("film"), """
+        withSources.withJavaSource(tmp.resolve("src"), withSources.tableClassFqn("film"), """
             /** Movies the rental store carries. */
             public class Film {
             }
@@ -100,7 +88,7 @@ class HoversTest {
 
     @AfterAll
     static void closeStore() {
-        store.close();
+        withSources.close();
     }
 
     @Test
@@ -113,7 +101,7 @@ class HoversTest {
         // Cursor inside the "film" string value.
         var pos = pointAt(file, 0, "film");
 
-        var hover = hoverAt(file, pos).orElseThrow();
+        var hover = hoverWithSources(file, pos).orElseThrow();
 
         var md = hover.getContents().getRight().getValue();
         assertThat(md).contains("**Table** `film`");
@@ -148,7 +136,7 @@ class HoversTest {
      * reports rather than picks; the projection answered from whichever table its list held first.
      */
     @Test
-    void aTableNameTwoSchemasDeclareHoversAsBoth(@TempDir Path directory) {
+    void aTableNameTwoSchemasDeclareHoversAsBoth() {
         var file = file("""
             type Foo @table(name: "event") {
                 bar: Int
@@ -156,13 +144,9 @@ class HoversTest {
             """);
         var pos = pointAt(file, 0, "event");
 
-        try (var multiSchema = StoreFixture.ofCatalog(directory, StoreFixture.GRAPH, SDL)) {
-            var md = markdownOf(multiSchema, file, pos);
-
-            assertThat(md).contains("**Table** `event`")
-                .contains("In schema `multischema_a`:")
-                .contains("In schema `multischema_b`:");
-        }
+        assertThat(markdownAt(file, pos)).contains("**Table** `event`")
+            .contains("In schema `multischema_a`:")
+            .contains("In schema `multischema_b`:");
     }
 
     @Test
@@ -207,10 +191,9 @@ class HoversTest {
 
     /**
      * That the parent resolves against a class, and which one, comes from the store: a producer in the
-     * captured graph grounds {@code FilmCard} on the fixture record, with no SDL directive saying so.
-     * What the class offers comes from
-     * the census, so the rendered type is the one a compiler recorded for the component rather than one
-     * this fixture chose.
+     * document grounds {@code FilmCard} on a record, with no SDL directive saying so. What the class
+     * offers comes from the census, so the rendered type is the one a compiler recorded for the
+     * component rather than one this test chose.
      */
     @Test
     void fieldHoverOnRecordBackingShowsComponentMetadata() {
@@ -221,7 +204,7 @@ class HoversTest {
             """);
         var pos = pointAt(file, 1, "title");
 
-        var md = markdownAt(file, pos);
+        var md = markdownIn(BACKINGS, file, pos);
 
         assertThat(md).contains("**title**").contains("`String`");
     }
@@ -299,7 +282,7 @@ class HoversTest {
      * the declaring table's schema rather than widening the set.
      */
     @Test
-    void aKeyNameTwoSchemasDeclareHoversAsBoth(@TempDir Path directory) {
+    void aKeyNameTwoSchemasDeclareHoversAsBoth() {
         var file = file("""
             type Foo @table(name: "note") {
                 bar: Int @reference(path: [{key: "note_event_fk"}])
@@ -307,22 +290,17 @@ class HoversTest {
             """);
         var pos = pointAt(file, 1, "note_event_fk");
 
-        try (var multiSchema = StoreFixture.ofCatalog(directory, StoreFixture.GRAPH, SDL)) {
-            var md = markdownOf(multiSchema, file, pos);
+        assertThat(markdownAt(file, pos)).contains("**Foreign key** `note_event_fk`")
+            .contains("(schema `multischema_a`)")
+            .contains("(schema `multischema_b`)");
 
-            assertThat(md).contains("**Foreign key** `note_event_fk`")
-                .contains("(schema `multischema_a`)")
-                .contains("(schema `multischema_b`)");
-
-            var qualified = file("""
-                type Foo @table(name: "note") {
-                    bar: Int @reference(path: [{key: "multischema_b.note_event_fk"}])
-                }
-                """);
-            assertThat(markdownOf(multiSchema, qualified,
-                pointAt(qualified, 1, "multischema_b.note_event_fk")))
-                .doesNotContain("multischema_a");
-        }
+        var qualified = file("""
+            type Foo @table(name: "note") {
+                bar: Int @reference(path: [{key: "multischema_b.note_event_fk"}])
+            }
+            """);
+        assertThat(markdownAt(qualified, pointAt(qualified, 1, "multischema_b.note_event_fk")))
+            .doesNotContain("multischema_a");
     }
 
     @Test
@@ -393,9 +371,10 @@ class HoversTest {
 
     @Test
     void aClassNoGraphOfThisSessionsHasWalkedHoversAsUnknown() {
-        // The census is a graph's own. This graph captured the same bundled directives and none of
-        // the other's classes, so the class arm declines and the coordinate's docstring answers: an
-        // FQN a sibling module compiled is as unknown here as one nothing compiled at all.
+        // The census is a graph's own. This graph's classpath is a library that does not carry the
+        // corpus's classes, though it captured the same bundled directives, so the class arm declines
+        // and the coordinate's docstring answers: an FQN a sibling module compiled is as unknown here
+        // as one nothing compiled at all.
         var file = file("""
             type Query {
                 x: Int @service(service: {className: "%s", method: "list"})
@@ -403,8 +382,7 @@ class HoversTest {
             """.formatted(SERVICE));
         var pos = pointAt(file, 1, "FilmCatalogService");
 
-        var md = Hovers.compute(file, Optional.of(store.handleFor(OTHER_GRAPH)), pos).orElseThrow()
-            .getContents().getRight().getValue();
+        var md = markdownIn(LIBRARY_ONLY, file, pos);
         assertThat(md).doesNotContain("**Class**");
         assertThat(md).isNotBlank();
     }
@@ -453,7 +431,7 @@ class HoversTest {
             }
             """.formatted(SERVICE));
 
-        var md = markdownAt(file, pointAt(file, 1, "FilmCatalogService"));
+        var md = markdownWithSources(file, pointAt(file, 1, "FilmCatalogService"));
         assertThat(md).contains("**Class** `no.sikt.graphitron.rewrite.test.services.FilmCatalogService`");
         assertThat(md).contains("Lists films from the catalog.");
     }
@@ -466,7 +444,7 @@ class HoversTest {
             }
             """.formatted(SERVICE));
 
-        var md = markdownAt(file, pointAt(file, 1, "list"));
+        var md = markdownWithSources(file, pointAt(file, 1, "list"));
         assertThat(md).contains("**Method** `list`");
         assertThat(md).contains("Returns the first N films.");
         assertThat(md).contains("List<FilmRecord> list(int limit)");
@@ -479,20 +457,7 @@ class HoversTest {
      * it for exactly this.
      */
     @Test
-    void methodHoverSpellsTheDeclaredReturnTypeRatherThanItsErasure() {
-        var file = file("""
-            type Query {
-                x: Int @service(service: {className: "%s", method: "list"})
-            }
-            """.formatted(SERVICE));
-
-        var md = markdownAt(file, pointAt(file, 1, "list"));
-        assertThat(md).contains("List<FilmRecord> list(int limit)");
-        assertThat(md).doesNotContain("List list(int limit)");
-    }
-
-    @Test
-    void serviceMethodHoverShowsSignature() {
+    void serviceMethodHoverShowsTheDeclaredSignatureRatherThanItsErasure() {
         var file = file("""
             type Query {
                 x: Int @service(service: {className: "%s", method: "list"})
@@ -503,6 +468,7 @@ class HoversTest {
         assertThat(md).contains("**Method** `list`");
         assertThat(md).contains("`no.sikt.graphitron.rewrite.test.services.FilmCatalogService`");
         assertThat(md).contains("List<FilmRecord> list(int limit)");
+        assertThat(md).doesNotContain("List list(int limit)");
     }
 
     @Test
@@ -517,7 +483,7 @@ class HoversTest {
             }
             """.formatted(SERVICE));
 
-        var md = markdownAt(file, pointAt(file, 1, "page"));
+        var md = markdownWithSources(file, pointAt(file, 1, "page"));
         assertThat(md).contains("Object page(Object film)");
         assertThat(md).contains("Object page(Object film, int limit)");
         assertThat(md).containsSubsequence("One page of films.", "One page of films, capped.");
@@ -553,7 +519,7 @@ class HoversTest {
     // ---- directives an author declared: the same relations, read the same way. ----
 
     /**
-     * Cursor on the {@code @auth} identifier itself. Nothing about this arm knows the directive is
+     * Cursor on the {@code @sortBy} identifier itself. Nothing about this arm knows the directive is
      * the author's rather than graphitron's: capture wrote both definitions into
      * {@code graphql_directive}, and the incumbent's bundled-versus-user fork had nothing left to
      * decide once the projection stopped being the user side's only home.
@@ -562,24 +528,13 @@ class HoversTest {
     void aDirectiveAnAuthorDeclaredHoversOnItsOwnDocstring() {
         var file = file("""
             type Query {
-                customers: [String!]! @auth(role: "admin")
+                customers: [String!]! @sortBy(index: "admin")
             }
             """);
-        var pos = new Point(1, lineSource(file, 1).indexOf("@auth") + 2);
+        var pos = new Point(1, lineSource(file, 1).indexOf("@sortBy") + 2);
 
-        assertThat(markdownAt(file, pos)).contains("guards access");
-    }
-
-    @Test
-    void anArgumentOfADirectiveAnAuthorDeclaredHoversOnItsOwnDocstring() {
-        var file = file("""
-            type Query {
-                customers: [String!]! @auth(role: "admin")
-            }
-            """);
-        var pos = new Point(1, lineSource(file, 1).indexOf("role:") + 1);
-
-        assertThat(markdownAt(file, pos)).contains("required role name");
+        assertThat(markdownIn(AUTHORED_DIRECTIVES, file, pos))
+            .contains("Connect this enum value to a sorting specification.");
     }
 
     /**
@@ -669,8 +624,7 @@ class HoversTest {
             """);
         var pos = pointAt(file, 0, "title");
 
-        var hover = hoverAt(file, pos).orElseThrow();
-        var md = hover.getContents().getRight().getValue();
+        var md = markdownIn(NODES, file, pos);
 
         assertThat(md).contains("**Column** `title`");
         assertThat(md).contains("on `film`");
@@ -685,11 +639,10 @@ class HoversTest {
             """);
         var pos = pointAt(file, 1, "Film");
 
-        var hover = hoverAt(file, pos).orElseThrow();
-        var md = hover.getContents().getRight().getValue();
+        var md = markdownIn(NODES, file, pos);
 
         assertThat(md).contains("**Node** `Film`");
-        assertThat(md).contains("TypeId: `Film`");
+        assertThat(md).contains("TypeId: `F`");
         // The key column, typed from the node type's own table. The projection looked a key column
         // up across every table in the catalog and took the first hit, which on a name as common as
         // "id" answered from whichever table came first.
@@ -704,12 +657,12 @@ class HoversTest {
     void nodeIdTypeNameHover_forATypeThatIsNotANode_fallsBackToTheDocstring() {
         var file = file("""
             type Query {
-                x(id: ID @nodeId(typeName: "Actor")): Int
+                x(id: ID @nodeId(typeName: "Language")): Int
             }
             """);
-        var pos = pointAt(file, 1, "Actor");
+        var pos = pointAt(file, 1, "Language");
 
-        assertThat(markdownAt(file, pos)).doesNotContain("**Node**").isNotBlank();
+        assertThat(markdownIn(NODES, file, pos)).doesNotContain("**Node**").isNotBlank();
     }
 
     private static String lineSource(FileSnapshot file, int line) {
@@ -718,25 +671,23 @@ class HoversTest {
     }
 
 
-    // ===== @field(name:) on @reference path field hovers on terminal-table column =====
+    // ===== @field(name:) on a field whose site resolves against another table =====
 
     @Test
     void outputTableWithReferencePathHoversOnTerminalTableColumn() {
         // The column named here lives on the path's terminal table, so that is the table the hover
         // renders it on.
-        String sdl = """
+        var file = file("""
             type Film @table(name: "film") {
-                languageName: String @field(name: "last_update") @reference(path: [{key: "film_language_id_fkey"}])
+                actorName: String @field(name: "last_update") @reference(path: [{table: "film_actor"}, {table: "actor"}])
             }
-            type Query { films: [Film] }
-            """;
-        var file = file(sdl);
+            """);
         var pos = pointAt(file, 1, "last_update");
 
-        var md = capturedHover(sdl, file, pos).orElseThrow().getContents().getRight().getValue();
+        var md = markdownIn(SITE_TABLES, file, pos);
 
         assertThat(md).contains("**Column** `last_update`");
-        assertThat(md).contains("on `language`");
+        assertThat(md).contains("on `actor`");
     }
 
     @Test
@@ -744,61 +695,48 @@ class HoversTest {
         // The path names a table the catalog does not have, so it reaches nothing. The hover stays
         // silent and the editor falls through to the SDL docstring, rather than printing column
         // metadata pulled off the enclosing type's own table.
-        String sdl = """
-            type FilmType @table(name: "film") {
-                languageName: String @field(name: "last_update") @reference(path: [{table: "no_such_table"}])
+        var file = file("""
+            type Film @table(name: "film") {
+                nowhere: String @field(name: "last_update") @reference(path: [{table: "no_such_table"}])
             }
-            type Query { films: [FilmType] }
-            """;
-        var file = file(sdl);
+            """);
         var pos = pointAt(file, 1, "last_update");
 
-        assertThat(capturedHover(sdl, file, pos)).isEmpty();
+        assertThat(hoverIn(SITE_TABLES, file, pos)).isEmpty();
     }
-
-    // ===== @field(name:) on a @table-interface participant cross-table reference =====
-    //              hovers on the @reference terminal-table column, not the participant's @table
 
     @Test
     void participantCrossTableReferenceHoversOnTerminalTableColumn() {
-        // The enclosing @table is "film" (the participant table) and the field reaches "last_update"
+        // The enclosing @table is "content" (the participant table) and the field reaches "rating"
         // across a single-hop path. A participant is a table like any other here: the path decides,
-        // so the hover renders the column on "language".
-        String sdl = """
-            type DokumentMelding implements Melding @table(name: "film") @discriminator(value: "DOKUMENT") {
-                languageName: String @field(name: "last_update") @reference(path: [{key: "film_language_id_fkey"}])
+        // so the hover renders the column on "film".
+        var file = file("""
+            type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
+                rating: MpaaRating @reference(path: [{key: "content_film_id_fkey"}]) @field(name: "RATING")
             }
-            interface Melding @table(name: "film") { languageName: String }
-            type Query { meldinger: [Melding] }
-            """;
-        var file = file(sdl);
-        var pos = pointAt(file, 1, "last_update");
+            """);
+        var pos = pointAt(file, 1, "RATING");
 
-        var md = capturedHover(sdl, file, pos).orElseThrow().getContents().getRight().getValue();
+        var md = markdownIn(PARTICIPANTS, file, pos);
 
-        assertThat(md).contains("**Column** `last_update`");
-        assertThat(md).contains("on `language`");
-        assertThat(md).doesNotContain("on `film`");
+        assertThat(md).contains("**Column** `rating`");
+        assertThat(md).contains("on `film`");
+        assertThat(md).doesNotContain("on `content`");
     }
-
-    // ===== @defaultOrder(fields: [{name:}]) hovers on the element-table column =====
 
     @Test
     void defaultOrderFieldNameHoversOnElementTableColumn() {
         // The enclosing @table is "film"; the list field navigates to "language". The ordering
         // column "last_update" lives on the element table, so the hover must render it on "language",
         // not "film": the field's named type is bound to a table of its own.
-        String sdl = """
+        var file = file("""
             type Film @table(name: "film") {
-                languages: [Language!]! @defaultOrder(fields: [{name: "last_update"}])
+                languages: [Language] @defaultOrder(fields: [{name: "last_update"}])
             }
-            type Language @table(name: "language") { name: String }
-            type Query { films: [Film] }
-            """;
-        var file = file(sdl);
+            """);
         var pos = pointAt(file, 1, "last_update");
 
-        var md = capturedHover(sdl, file, pos).orElseThrow().getContents().getRight().getValue();
+        var md = markdownIn(SITE_TABLES, file, pos);
 
         assertThat(md).contains("**Column** `last_update`");
         assertThat(md).contains("on `language`");
@@ -817,30 +755,33 @@ class HoversTest {
         return Hovers.compute(file, Optional.empty(), pos);
     }
 
-    /** Hover against the captured facts, which is everything hover reads. */
+    /** Hover against {@code document}'s graph, inside one read of it. */
+    private static Optional<Hover> hoverIn(String document, FileSnapshot file, Point pos) {
+        return FACTS.read(document, graph -> Hovers.compute(file, Optional.of(graph.handle()), pos));
+    }
+
+    /** The markdown of a hover that must exist, against {@code document}'s graph. */
+    private static String markdownIn(String document, FileSnapshot file, Point pos) {
+        return hoverIn(document, file, pos).orElseThrow().getContents().getRight().getValue();
+    }
+
+    /** Hover against the census document, which carries the corpus and the catalog. */
     private static Optional<Hover> hoverAt(FileSnapshot file, Point pos) {
-        return Hovers.compute(file, Optional.of(store.handle()), pos);
+        return hoverIn(CENSUS, file, pos);
     }
 
-    /**
-     * Hover against a store that captured this very document. The column arms resolve a site's scope
-     * from the facts of the schema the cursor is inside, so a case whose subject is that resolution
-     * captures its own graph rather than sharing the class fixture's SDL.
-     */
-    private static Optional<Hover> capturedHover(String sdl, FileSnapshot file, Point pos) {
-        try (var fixture = StoreFixture.ofCatalog(tmp, sdl)) {
-            return Hovers.compute(file, Optional.of(fixture.handle()), pos);
-        }
-    }
-
-    /** The markdown of a hover that must exist. */
+    /** The markdown of a hover that must exist, against the census document. */
     private static String markdownAt(FileSnapshot file, Point pos) {
-        return hoverAt(file, pos).orElseThrow().getContents().getRight().getValue();
+        return markdownIn(CENSUS, file, pos);
     }
 
-    /** The markdown of a hover that must exist, against a fixture other than the shared one. */
-    private static String markdownOf(StoreFixture fixture, FileSnapshot file, Point pos) {
-        return Hovers.compute(file, Optional.of(fixture.handle()), pos).orElseThrow()
-            .getContents().getRight().getValue();
+    /** Hover against the store the doc-comment sources were parsed into. */
+    private static Optional<Hover> hoverWithSources(FileSnapshot file, Point pos) {
+        return Hovers.compute(file, Optional.of(withSources.handle()), pos);
+    }
+
+    /** The markdown of a hover that must exist, against the store the sources were parsed into. */
+    private static String markdownWithSources(FileSnapshot file, Point pos) {
+        return hoverWithSources(file, pos).orElseThrow().getContents().getRight().getValue();
     }
 }

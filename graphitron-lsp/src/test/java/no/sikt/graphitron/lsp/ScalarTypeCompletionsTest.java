@@ -1,20 +1,17 @@
 package no.sikt.graphitron.lsp;
 
+import no.sikt.graphitron.model.test.FactGraphs;
 import io.github.treesitter.jtreesitter.Parser;
 import io.github.treesitter.jtreesitter.Point;
-import no.sikt.graphitron.model.test.ClasspathCorpus;
 import no.sikt.graphitron.lsp.completions.ScalarTypeCompletions;
 import no.sikt.graphitron.lsp.parsing.Directives;
 import no.sikt.graphitron.lsp.parsing.GraphqlLanguage;
 import no.sikt.graphitron.lsp.parsing.LspVocabulary;
 import org.eclipse.lsp4j.CompletionItem;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,22 +26,10 @@ class ScalarTypeCompletionsTest {
 
     private static final LspVocabulary VOCAB = BundledVocabulary.get();
 
-    @TempDir
-    static Path tmp;
-
-    private static StoreFixture store;
-
     // Source of truth is the store, not a static table: two entries on the graph's classpath, the
     // extended-scalars library and the consumer's own code, each declaring scalar constants.
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().ofClasspath(tmp, ClasspathCorpus.entries());
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     @Test
     void offersScannedConstantsAsClassDotFieldItems() {
@@ -105,6 +90,7 @@ class ScalarTypeCompletionsTest {
         var locOpt = VOCAB.locateAt(directive, cursor, bytes);
         if (locOpt.isEmpty()) return List.of();
         var context = no.sikt.graphitron.lsp.completions.CompletionContext.from(locOpt.get(), bytes);
-        return ScalarTypeCompletions.generate(VOCAB, store.handle(), context, directive, bytes);
+        return FACTS.read(StoreFixture.CENSUS, graph ->
+            ScalarTypeCompletions.generate(VOCAB, graph.handle(), context, directive, bytes));
     }
 }

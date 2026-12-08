@@ -4,97 +4,50 @@ import io.github.treesitter.jtreesitter.Point;
 import no.sikt.graphitron.lsp.hover.DeclarationHovers;
 import no.sikt.graphitron.lsp.state.FileSnapshot;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * A field's hover, over a real capture: what the store states about the field, a line per fact,
+ * A field's hover, over fact documents: what the store states about the field, a line per fact,
  * with no classification in it. The cases are the shapes a field's value takes, a column, a column
  * matched by its generated name, no column, a type reached through a path, and the code a field
  * calls, and where its query starts, from its own type's table or one it inherits.
  */
 class FieldInformationHoverTest {
 
-    private static final String FIXTURE_SERVICE = "no.sikt.graphitron.lsp.fixtures.R157Service";
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    private static final String SDL = """
-        interface Node { id: ID! }
-
-        type Query {
-            films: [Film]
-            mixed: [Mixed]
-            twins: [Twins]
-            card: FilmCard @service(service: {className: "%s", method: "makeFilmRecord"})
-            hopped(actorId: Int!, minLength: Int!): [Film!]!
-                @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
-                @reference(path: [{table: "film"}])
-        }
-
-        type Film @table(name: "film") {
-            "The film's title."
-            title: String
-            titel: String
-            language: Language @reference(path: [{key: "film_language_id_fkey"}])
-            details: FilmDetails
-            actors: [Actor!]! @reference(path: [{key: "film_actor_actor_id_fkey"}])
-        }
-
-        type Actor @table(name: "actor") {
-            firstName: String @field(name: "first_name")
-        }
-
-        type FilmDetails {
-            title: String
-        }
-
-        union Mixed = Film | Language | FilmDetails
-
-        type Language implements Node @table(name: "language") @node {
-            id: ID!
-            name: String
-        }
-
-        type Twins @table(name: "case_twins") {
-            capital: String @field(name: "CAPITAL_CODE")
-        }
-
-        type FilmCard {
-            title: String
-        }
-        """.formatted(FIXTURE_SERVICE);
-
-    @TempDir
-    static Path tmp;
-
-    private static StoreFixture store;
-
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().ofCatalog(tmp, SDL, StoreFixture.testClasses());
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
+    /** A described field binding a column by {@code @field(name:)}. */
+    private static final String BINDINGS = "scenarios/binding-claim";
+    /** The column a scalar field reads at each occurrence, and the defects where it reads none. */
+    private static final String COLUMNS = "defects/field-target-column";
+    /** Split paths onto a table, and a node type over film. */
+    private static final String KEYS = StoreFixture.CENSUS;
+    /** A root field returning a union of table types. */
+    private static final String UNION_ROOT = "scenarios/condition-participant";
+    /** A path composing references around a routine. */
+    private static final String ROUTINE_PATH = "scenarios/field-path-routine-step";
+    /** Root fields a scanned producer serves. */
+    private static final String BACKINGS = "scenarios/producer-backing-shapes";
+    /** A file a configured tag is put on. */
+    private static final String TAGGED = "scenarios/configured-tag";
 
     @Test
     void aColumnFieldNamesItsColumnAndWhereItsQueryStarts() {
         var file = file("""
             type Film @table(name: "film") {
-                title: String
+                name: String @field(name: "title")
             }
             """);
-        assertThat(hoverAt(file, 1, "    titl".length()))
-            .contains("`Film.title: String`")
-            .contains("The film's title.")
+        assertThat(hoverAt(BINDINGS, file, 1, "    nam".length()))
+            .contains("`Film.name: String`")
+            .contains("A column written: a claim naming it.")
             .contains("**Fetch** reads a column of its parent's row")
             .contains("**Column** `film.title` varchar")
             .contains("not null")
@@ -110,7 +63,7 @@ class FieldInformationHoverTest {
                 capital: String @field(name: "CAPITAL_CODE")
             }
             """);
-        assertThat(hoverAt(file, 1, "    capi".length()))
+        assertThat(hoverAt(COLUMNS, file, 1, "    capi".length()))
             .contains("**Column** `case_twins.Code`")
             .contains("matched by jOOQ name");
     }
@@ -122,24 +75,31 @@ class FieldInformationHoverTest {
                 titel: String
             }
             """);
-        assertThat(hoverAt(file, 1, "    tite".length()))
+        assertThat(hoverAt(COLUMNS, file, 1, "    tite".length()))
             .contains("**Column** no column")
             .contains("**Defects** `COLUMN_UNRESOLVED`");
     }
 
     @Test
     void aFieldThroughAPathNamesItsTargetItsNodeAndItsPath() {
-        var file = file("""
+        var split = file("""
             type Film @table(name: "film") {
-                language: Language @reference(path: [{key: "film_language_id_fkey"}])
+                languageSplit: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
             }
             """);
-        assertThat(hoverAt(file, 1, "    langu".length()))
-            .contains("`Film.language: Language`")
+        assertThat(hoverAt(KEYS, split, 1, "    langu".length()))
+            .contains("`Film.languageSplit: Language`")
             .contains("**Target** `Language` → `public.language`")
-            .contains("**Node** `Language` · id `Language` · keys `language_id`")
             .contains("**Path** 1 element")
             .doesNotContain("**Column**");
+        // The node line belongs to the target, and KEYS' node type is reached from the root.
+        var nodes = file("""
+            type Query {
+                filmNodes: [FilmNode!]!
+            }
+            """);
+        assertThat(hoverAt(KEYS, nodes, 1, "    filmN".length()))
+            .contains("**Node** `FilmNode` · id `FilmNode` · keys `film_id`");
     }
 
     @Test
@@ -147,35 +107,36 @@ class FieldInformationHoverTest {
         // The producer lifts records of several tables, so the members binding one answer.
         var file = file("""
             type Query {
-                mixed: [Mixed]
+                stockByLanguage(filter: LanguageStockFilter): [LanguageStock!]!
             }
             """);
-        assertThat(hoverAt(file, 1, "    mix".length()))
-            .contains("**Target** `Mixed` → `Film` `public.film`, `Language` `public.language`");
+        assertThat(hoverAt(UNION_ROOT, file, 1, "    stockBy".length()))
+            .contains("**Target** `LanguageStock` → `StockFilm` `public.film`, `StockInventory` `public.inventory`");
     }
 
     @Test
-    void aRoutineAndTheElementAfterItAreTwoElementsOfThePath() {
+    void aRoutineAndTheElementsAroundItAreElementsOfThePath() {
         var file = file("""
-            extend type Query {
-                hopped(actorId: Int!, minLength: Int!): [Film!]!
-                    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+            type Film @table(name: "film") {
+                castRecentFilms(minLength: Int!): [Film!]
+                    @reference(path: [{table: "film_actor"}])
+                    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
                     @reference(path: [{table: "film"}])
             }
             """);
-        assertThat(hoverAt(file, 1, "    hopp".length()))
-            .contains("**Path** 2 elements");
+        assertThat(hoverAt(ROUTINE_PATH, file, 1, "    castR".length()))
+            .contains("**Path** 3 elements");
     }
 
     @Test
     void aDefectAtAPathElementIsTheFields() {
         var file = file("""
             type Film @table(name: "film") {
-                actors: [Actor!]! @reference(path: [{key: "film_actor_actor_id_fkey"}])
+                wrongSide: String @field(name: "first_name") @reference(path: [{key: "film_actor_actor_id_fkey"}])
             }
             """);
         // Reported at the element, which departs film_actor rather than film.
-        assertThat(hoverAt(file, 1, "    acto".length()))
+        assertThat(hoverAt(COLUMNS, file, 1, "    wrong".length()))
             .contains("**Path** 1 element")
             .contains("**Defects** `NO_ROUTE_FROM_DEPARTURE`");
     }
@@ -183,11 +144,11 @@ class FieldInformationHoverTest {
     @Test
     void aNestingTypesFieldReadsTheTableItsParentIsReachedFrom() {
         var file = file("""
-            type FilmDetails {
+            type Details {
                 title: String
             }
             """);
-        assertThat(hoverAt(file, 1, "    titl".length()))
+        assertThat(hoverAt(COLUMNS, file, 1, "    titl".length()))
             .contains("**Column** `film.title`")
             .contains("**Source** `film`");
     }
@@ -196,11 +157,11 @@ class FieldInformationHoverTest {
     void aServiceFieldNamesTheMethodItCalls() {
         var file = file("""
             type Query {
-                card: FilmCard @service(service: {className: "%s", method: "makeFilmRecord"})
+                card: FilmCard @service(service: {className: "no.sikt.graphitron.rewrite.test.backing.FilmService", method: "titleRecord"})
             }
-            """.formatted(FIXTURE_SERVICE));
-        assertThat(hoverAt(file, 1, "    car".length()))
-            .contains("**Calls** `@service` `R157Service.makeFilmRecord(")
+            """);
+        assertThat(hoverAt(BACKINGS, file, 1, "    car".length()))
+            .contains("**Calls** `@service` `FilmService.titleRecord(")
             .contains("**Fetch** calls a Java method")
             .doesNotContain("**Source**");
     }
@@ -209,26 +170,24 @@ class FieldInformationHoverTest {
     void aScalarWithNoSourceTableNamesNoColumn() {
         // Read off the object its producer returns, which is no column to report missing.
         var file = file("""
-            type FilmCard {
-                title: String
+            type SharedTranslations {
+                nb: String
             }
             """);
-        assertThat(hoverAt(file, 1, "    titl".length()))
-            .contains("`FilmCard.title: String`")
+        assertThat(hoverAt(COLUMNS, file, 1, "    n".length()))
+            .contains("`SharedTranslations.nb: String`")
             .doesNotContain("**Column**");
     }
 
     @Test
-    void aConfiguredTagIsWhatGraphitronAdds(@TempDir Path dir) {
-        try (var tagged = StoreFixture.tagged(dir, "type Query { ping: String }\n", "catalog")) {
-            var file = file("""
-                type Query { ping: String }
-                """);
-            assertThat(DeclarationHovers.compute(file, Optional.of(tagged.handle()),
-                    new Point(0, "type Query { pin".length()))
-                .map(h -> h.getContents().getRight().getValue()).orElseThrow())
-                .contains("**Added** `@tag(name: \"catalog\")` (configured)");
-        }
+    void aConfiguredTagIsWhatGraphitronAdds() {
+        var file = file("""
+            type Film {
+                title: String
+            }
+            """);
+        assertThat(hoverAt(TAGGED, file, 1, "    titl".length()))
+            .contains("**Added** `@tag(name: \"catalog\")` (configured)");
     }
 
     @Test
@@ -238,19 +197,19 @@ class FieldInformationHoverTest {
                 mystery: String
             }
             """);
-        assertThat(hover(file, 1, "    myster".length())).isEmpty();
+        assertThat(hover(KEYS, file, 1, "    myster".length())).isEmpty();
     }
 
     // ===== Helpers =====
 
-    private static String hoverAt(FileSnapshot file, int line, int column) {
-        return hover(file, line, column).orElseThrow();
+    private static String hoverAt(String document, FileSnapshot file, int line, int column) {
+        return hover(document, file, line, column).orElseThrow();
     }
 
-    private static Optional<String> hover(FileSnapshot file, int line, int column) {
-        return DeclarationHovers.compute(
-                file, Optional.of(store.handle()), new Point(line, column))
-            .map(h -> h.getContents().getRight().getValue());
+    private static Optional<String> hover(String document, FileSnapshot file, int line, int column) {
+        return FACTS.read(document, graph -> DeclarationHovers.compute(
+                file, Optional.of(graph.handle()), new Point(line, column))
+            .map(h -> h.getContents().getRight().getValue()));
     }
 
     private static FileSnapshot file(String source) {

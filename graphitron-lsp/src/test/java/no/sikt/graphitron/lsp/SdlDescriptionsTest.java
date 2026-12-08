@@ -2,13 +2,11 @@ package no.sikt.graphitron.lsp;
 
 import no.sikt.graphitron.lsp.facts.SdlDescriptions;
 import no.sikt.graphitron.lsp.parsing.SchemaCoordinate;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
-import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -17,58 +15,30 @@ import static org.assertj.core.api.Assertions.assertThat;
  * pins all four against a capture, including the input-type arm no cursor position produces today
  * (the vocabulary's coordinate walk keys a cursor as a directive argument or an input field, never as
  * the input type itself), and the graph scoping every arm shares.
+ *
+ * <p>Reads {@code scenarios/directive-deprecation}, whose {@code @sortBy} is an author's documented
+ * directive, beside graphitron's bundled definitions, which every graph declares; and
+ * {@code scenarios/field-key-row} as the graph that declares no {@code @sortBy}.
  */
 class SdlDescriptionsTest {
 
-    /**
-     * A directive, an argument, an input type and an input field, each with a docstring of its own, so
-     * every arm has a positive case that could only have come from its own relation.
-     */
-    private static final String SDL = """
-        "Restricts access to callers who hold the named role."
-        directive @auth(
-            "The required role name."
-            role: String!
-        ) on FIELD_DEFINITION
+    private static final String AUTHORED = "scenarios/directive-deprecation";
+    private static final String ELSEWHERE = StoreFixture.CENSUS;
 
-        "How to narrow a listing."
-        input Filter {
-            "Match titles containing this."
-            title: String
-        }
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-        type Query { placeholder: Int }
-        """;
-
-    /** A graph that declares none of the above, but captured the same bundled directives. */
-    private static final String OTHER_SDL = "type Query { placeholder: Int }\n";
-
-    @TempDir
-    static Path tmp;
-
-    private static StoreFixture store;
-
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().of(tmp, SDL);
-        store.andGraph(tmp, "elsewhere", OTHER_SDL, List.of());
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
-
+    /** Each arm has a positive case that could only have come from its own relation. */
     @Test
     void everyCoordinateArmReadsItsOwnRelation() {
-        assertThat(SdlDescriptions.of(store.handle(), new SchemaCoordinate.Directive("auth")))
-            .hasValueSatisfying(d -> assertThat(d).contains("hold the named role"));
-        assertThat(SdlDescriptions.of(store.handle(), new SchemaCoordinate.DirectiveArg("auth", "role")))
-            .hasValueSatisfying(d -> assertThat(d).contains("required role name"));
-        assertThat(SdlDescriptions.of(store.handle(), new SchemaCoordinate.InputType("Filter")))
-            .hasValueSatisfying(d -> assertThat(d).contains("narrow a listing"));
-        assertThat(SdlDescriptions.of(store.handle(), new SchemaCoordinate.InputField("Filter", "title")))
-            .hasValueSatisfying(d -> assertThat(d).contains("titles containing"));
+        assertThat(description(AUTHORED, new SchemaCoordinate.Directive("sortBy")))
+            .hasValueSatisfying(d -> assertThat(d).contains("sorting specification"));
+        assertThat(description(AUTHORED, new SchemaCoordinate.DirectiveArg("reference", "path")))
+            .hasValueSatisfying(d -> assertThat(d).contains("ordered list of reference elements"));
+        assertThat(description(AUTHORED, new SchemaCoordinate.InputType("TypeCondition")))
+            .hasValueSatisfying(d -> assertThat(d).contains("condition on a type"));
+        assertThat(description(AUTHORED, new SchemaCoordinate.InputField("ReferenceElement", "table")))
+            .hasValueSatisfying(d -> assertThat(d).contains("jOOQ table to connect to"));
     }
 
     /**
@@ -77,9 +47,9 @@ class SdlDescriptionsTest {
      */
     @Test
     void aBundledDirectiveIsReadTheSameWay() {
-        assertThat(SdlDescriptions.of(store.handle(), new SchemaCoordinate.Directive("table")))
+        assertThat(description(ELSEWHERE, new SchemaCoordinate.Directive("table")))
             .isPresent();
-        assertThat(SdlDescriptions.of(store.handle(),
+        assertThat(description(ELSEWHERE,
             new SchemaCoordinate.InputField("ExternalCodeReference", "className")))
             .isPresent();
     }
@@ -87,22 +57,24 @@ class SdlDescriptionsTest {
     /** No row, and no description on a row that has none, are the same absence to a reader. */
     @Test
     void aCoordinateNothingDescribesIsEmpty() {
-        assertThat(SdlDescriptions.of(store.handle(), new SchemaCoordinate.Directive("missing")))
+        assertThat(description(ELSEWHERE, new SchemaCoordinate.Directive("missing")))
             .isEmpty();
-        assertThat(SdlDescriptions.of(store.handle(), new SchemaCoordinate.DirectiveArg("auth", "missing")))
+        assertThat(description(ELSEWHERE, new SchemaCoordinate.DirectiveArg("reference", "missing")))
             .isEmpty();
         // Declared, and deliberately undocumented: the row exists and its description column is null.
-        assertThat(SdlDescriptions.of(store.handle(), new SchemaCoordinate.InputType("Query")))
+        assertThat(description(ELSEWHERE, new SchemaCoordinate.InputType("Query")))
             .isEmpty();
     }
 
     @Test
     void anotherGraphsDeclarationsAreInvisible() {
-        var other = store.handleFor("elsewhere");
-
-        assertThat(SdlDescriptions.of(other, new SchemaCoordinate.Directive("auth"))).isEmpty();
-        assertThat(SdlDescriptions.of(other, new SchemaCoordinate.InputType("Filter"))).isEmpty();
+        assertThat(description(ELSEWHERE, new SchemaCoordinate.Directive("sortBy"))).isEmpty();
+        assertThat(description(ELSEWHERE, new SchemaCoordinate.Directive("legacySort"))).isEmpty();
         // The bundled definitions are that graph's own too, so scoping costs it nothing it read.
-        assertThat(SdlDescriptions.of(other, new SchemaCoordinate.Directive("table"))).isPresent();
+        assertThat(description(ELSEWHERE, new SchemaCoordinate.Directive("table"))).isPresent();
+    }
+
+    private static Optional<String> description(String document, SchemaCoordinate coord) {
+        return FACTS.read(document, graph -> SdlDescriptions.of(graph.handle(), coord));
     }
 }

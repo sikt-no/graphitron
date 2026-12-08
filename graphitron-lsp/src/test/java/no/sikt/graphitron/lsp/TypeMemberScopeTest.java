@@ -2,10 +2,11 @@ package no.sikt.graphitron.lsp;
 
 import no.sikt.graphitron.lsp.facts.TypeBackingClass;
 import no.sikt.graphitron.lsp.facts.TypeMemberScope;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -15,31 +16,29 @@ import static org.assertj.core.api.Assertions.assertThat;
  * test here is that ordering, plus the one case where the two meet in the middle: a class that
  * turns out to be a table's row type.
  *
- * <p>Each case captures its own graph over the generated catalog and the fixture classes, so both
- * arms answer from a real capture rather than from a shape a hand-built store could have.
+ * <p>Reads {@code scenarios/producer-backing-shapes}, whose types are a table binding nothing
+ * produces (Film), one a producer grounds on a record (FilmCard), one grounded on a table's row type (FilmRow), and one nothing reaches
+ * (Unbacked); and {@code undecided/type-backing-conflict}, whose Film a table binds and a producer
+ * also grounds on a class.
  */
 class TypeMemberScopeTest {
 
-    private static final String SERVICE = "no.sikt.graphitron.lsp.fixtures.R157Service";
-    private static final String RECORD = "no.sikt.graphitron.lsp.fixtures.R157FilmRecord";
+    private static final String DOCUMENT = "scenarios/producer-backing-shapes";
+    private static final String RECORD = "no.sikt.graphitron.rewrite.test.backing.TitleRecord";
+    /** Film bound to film and grounded by a producer on a holder class too. */
+    private static final String CONTESTED = "undecided/type-backing-conflict";
+    private static final String HOLDER = "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolder";
 
-    @TempDir
-    Path tmp;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     @Test
     void aTableBindingScopesTheTypeToItsTable() {
-        String sdl = """
-            type Query { film: Film }
-            type Film @table(name: "film") { title: String }
-            """;
-
-        try (var fixture = capture(sdl)) {
-            assertThat(TypeMemberScope.of(fixture.handle(), "Film"))
-                .get()
-                .isInstanceOfSatisfying(TypeMemberScope.Scope.Tables.class, tables ->
-                    assertThat(tables.candidates()).singleElement()
-                        .extracting(t -> t.tableName()).isEqualTo("film"));
-        }
+        assertThat(scope("Film"))
+            .get()
+            .isInstanceOfSatisfying(TypeMemberScope.Scope.Tables.class, tables ->
+                assertThat(tables.candidates()).singleElement()
+                    .extracting(t -> t.tableName()).isEqualTo("film"));
     }
 
     /**
@@ -49,36 +48,21 @@ class TypeMemberScopeTest {
      */
     @Test
     void aTableBindingBeatsTheClassAProducerGrounds() {
-        String sdl = """
-            type Query {
-                film: Film @service(service: {className: "%s", method: "makeFilmRecord"})
-            }
-            type Film @table(name: "film") { title: String }
-            """.formatted(SERVICE);
-
-        try (var fixture = capture(sdl)) {
-            assertThat(TypeBackingClass.of(fixture.handle(), "Film"))
-                .as("the producer grounds the type on its own return, and the store says so")
-                .contains(RECORD);
-            assertThat(TypeMemberScope.of(fixture.handle(), "Film"))
-                .get()
-                .isInstanceOf(TypeMemberScope.Scope.Tables.class);
-        }
+        Optional<String> backing = FACTS.read(CONTESTED,
+            graph -> TypeBackingClass.of(graph.handle(), "Film"));
+        assertThat(backing)
+            .as("the producer grounds the type on its own return, and the store says so")
+            .contains(HOLDER);
+        Optional<TypeMemberScope.Scope> scope = FACTS.read(CONTESTED, graph -> TypeMemberScope.of(graph.handle(), "Film"));
+        assertThat(scope)
+            .get()
+            .isInstanceOf(TypeMemberScope.Scope.Tables.class);
     }
 
     @Test
     void aProducerGroundsTheTypeToItsClass() {
-        String sdl = """
-            type Query {
-                card: FilmCard @service(service: {className: "%s", method: "makeFilmRecord"})
-            }
-            type FilmCard { title: String }
-            """.formatted(SERVICE);
-
-        try (var fixture = capture(sdl)) {
-            assertThat(TypeMemberScope.of(fixture.handle(), "FilmCard"))
-                .contains(new TypeMemberScope.Scope.Members(RECORD));
-        }
+        assertThat(scope("FilmCard"))
+            .contains(new TypeMemberScope.Scope.Members(RECORD));
     }
 
     /**
@@ -89,36 +73,20 @@ class TypeMemberScopeTest {
      */
     @Test
     void aClassThatIsATablesRecordScopesToTheTable() {
-        String sdl = """
-            type Query {
-                row: FilmRow @service(service: {className: "%s", method: "makeFilmRow"})
-            }
-            type FilmRow { title: String }
-            """.formatted(SERVICE);
-
-        try (var fixture = capture(sdl)) {
-            assertThat(TypeMemberScope.of(fixture.handle(), "FilmRow"))
-                .get()
-                .isInstanceOfSatisfying(TypeMemberScope.Scope.Tables.class, tables ->
-                    assertThat(tables.candidates()).singleElement()
-                        .extracting(t -> t.tableName()).isEqualTo("film"));
-        }
+        assertThat(scope("FilmRow"))
+            .get()
+            .isInstanceOfSatisfying(TypeMemberScope.Scope.Tables.class, tables ->
+                assertThat(tables.candidates()).singleElement()
+                    .extracting(t -> t.tableName()).isEqualTo("film"));
     }
 
     @Test
     void aTypeNothingBindsAndNoClassStandsForHasNoScope() {
-        String sdl = """
-            type Query { unbacked: Unbacked }
-            type Unbacked { title: String }
-            """;
-
-        try (var fixture = capture(sdl)) {
-            assertThat(TypeMemberScope.of(fixture.handle(), "Unbacked")).isEmpty();
-            assertThat(TypeMemberScope.of(fixture.handle(), "NoSuchType")).isEmpty();
-        }
+        assertThat(scope("Unbacked")).isEmpty();
+        assertThat(scope("NoSuchType")).isEmpty();
     }
 
-    private StoreFixture capture(String sdl) {
-        return StoreFixture.ofCatalog(tmp, sdl, StoreFixture.testClasses());
+    private static Optional<TypeMemberScope.Scope> scope(String typeName) {
+        return FACTS.read(DOCUMENT, graph -> TypeMemberScope.of(graph.handle(), typeName));
     }
 }

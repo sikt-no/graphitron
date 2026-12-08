@@ -5,16 +5,10 @@ import no.sikt.graphitron.lsp.hover.DeclarationHovers;
 import no.sikt.graphitron.lsp.state.FileSnapshot;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
 import no.sikt.graphitron.model.read.StoreHandle;
-import org.jooq.ExecuteContext;
-import org.jooq.ExecuteListener;
-import org.jooq.impl.DSL;
-import org.jooq.impl.DefaultExecuteListenerProvider;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -35,57 +29,17 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class DeclarationHoverStatementCountTest {
 
-    private static final String FIXTURE_SERVICE = "no.sikt.graphitron.lsp.fixtures.R157Service";
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    /**
-     * One coordinate per shape the count must hold for: a plain column match, a coordinate two
-     * directives meet at, a split child field with a path, a field whose {@code @routine} names a
-     * generated call, a table type, a type a producer returns, and a type two producers return
-     * differently.
-     */
-    private static final String SDL = """
-        type Query {
-            films: [Film] @service(service: {className: "%1$s", method: "makeFilmRecord"})
-            card: FilmCard @service(service: {className: "%1$s", method: "makeFilmRecord"})
-            left: Contested @service(service: {className: "%1$s", method: "makeFilmRecord"})
-            right: Contested @service(service: {className: "%1$s", method: "makeFilmPojo"})
-            called: [Film] @routine(name: "films_for_actor")
-        }
+    /** Plain column matches, split paths, a routine-backed field, table types and producer-backed types. */
+    private static final String KEYS = StoreFixture.CENSUS;
 
-        type FilmCard {
-            title: String
-        }
+    /** A field two directives claim. */
+    private static final String CONFLICT = "defects/claims-conflict";
 
-        type Contested {
-            title: String
-        }
-
-        type Film @table(name: "film") {
-            title: String
-            rating: String @service(service: {className: "com.example.FilmService", method: "rating"})
-            filmId: ID @nodeId(typeName: "Film") @service(service: {className: "com.example.FilmService", method: "id"})
-            language: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
-        }
-
-        type Language @table(name: "language") {
-            name: String
-        }
-        """.formatted(FIXTURE_SERVICE);
-
-    @TempDir
-    static Path tmp;
-
-    private static StoreFixture store;
-
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().ofCatalog(tmp, SDL, StoreFixture.testClasses());
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
+    /** A type two producers back with different classes. */
+    private static final String BACKINGS = "scenarios/producer-backing-shapes";
 
     @Test
     void aColumnMatchedFieldCostsOneStatement() {
@@ -94,7 +48,7 @@ class DeclarationHoverStatementCountTest {
                 title: String
             }
             """);
-        assertThat(statementsForHoverAt(file, 1, "    titl".length())).isEqualTo(1);
+        assertThat(statementsForHoverAt(KEYS, file, 1, "    titl".length())).isEqualTo(1);
     }
 
     @Test
@@ -104,13 +58,13 @@ class DeclarationHoverStatementCountTest {
         // A field's hover reads no claim now, and the coordinate two directives meet at is still one.
         var file = file("""
             type Film @table(name: "film") {
-                filmId: ID @nodeId(typeName: "Film") @service(service: {className: "com.example.FilmService", method: "id"})
+                serviceAndNodeId: ID @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"}) @nodeId
             }
             """);
-        var hover = hover(file, 1, "    filmI".length());
+        var hover = hover(CONFLICT, file, 1, "    serviceAndN".length());
         assertThat(hover).isPresent();
-        assertThat(hover.get()).contains("`Film.filmId: ID`");
-        assertThat(statementsForHoverAt(file, 1, "    filmI".length())).isEqualTo(1);
+        assertThat(hover.get()).contains("`Film.serviceAndNodeId: ID`");
+        assertThat(statementsForHoverAt(CONFLICT, file, 1, "    serviceAndN".length())).isEqualTo(1);
     }
 
     @Test
@@ -118,10 +72,10 @@ class DeclarationHoverStatementCountTest {
         // A split child reaching another table through a path pays the same one statement.
         var file = file("""
             type Film @table(name: "film") {
-                language: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+                languageSplit: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
             }
             """);
-        assertThat(statementsForHoverAt(file, 1, "    langua".length())).isEqualTo(1);
+        assertThat(statementsForHoverAt(KEYS, file, 1, "    langua".length())).isEqualTo(1);
     }
 
     @Test
@@ -129,11 +83,11 @@ class DeclarationHoverStatementCountTest {
         // The coordinate whose resolution used to arrive from outside the statement: it is a subquery
         // in the same select now, so the overlay describing a generated call still costs one.
         var file = file("""
-            type Query {
-                called: [Film]
+            type Mutation {
+                rentFilmPayload(inventoryId: Int!, customerId: Int!): RentFilmPayload
             }
             """);
-        assertThat(statementsForHoverAt(file, 1, "    calle".length())).isEqualTo(1);
+        assertThat(statementsForHoverAt(KEYS, file, 1, "    rentFi".length())).isEqualTo(1);
     }
 
     @Test
@@ -146,7 +100,7 @@ class DeclarationHoverStatementCountTest {
             }
             """);
         var counted = new AtomicInteger();
-        assertThat(hover(counting(counted), file, 1, "    myster".length())).isEmpty();
+        assertThat(countedHover(KEYS, counted, file, 1, "    myster".length())).isEmpty();
         assertThat(counted.get()).isEqualTo(1);
     }
 
@@ -159,10 +113,10 @@ class DeclarationHoverStatementCountTest {
             """);
         // Asserted to carry the overlay as well as the claim, so the count below cannot quietly stop
         // covering the second block: a hover that rendered only the classification would also cost one.
-        var hover = hover(file, 0, "type Fi".length());
+        var hover = hover(KEYS, file, 0, "type Fi".length());
         assertThat(hover).isPresent();
         assertThat(hover.get()).contains("**Is read from** a row of").contains("rental catalogue");
-        assertThat(statementsForHoverAt(file, 0, "type Fi".length())).isEqualTo(1);
+        assertThat(statementsForHoverAt(KEYS, file, 0, "type Fi".length())).isEqualTo(1);
     }
 
     @Test
@@ -170,14 +124,14 @@ class DeclarationHoverStatementCountTest {
         // The backing is an arm beside the claims rather than a fallback read after them, so the
         // block that answers with a class alone costs what the block that answers with a claim does.
         var file = file("""
-            type FilmCard {
-                title: String
+            type NestedFilmsPayload {
+                films: [Film!]!
             }
             """);
-        var hover = hover(file, 0, "type FilmCa".length());
+        var hover = hover(KEYS, file, 0, "type NestedFi".length());
         assertThat(hover).isPresent();
         assertThat(hover.get()).contains("**Is read from** an instance of");
-        assertThat(statementsForHoverAt(file, 0, "type FilmCa".length())).isEqualTo(1);
+        assertThat(statementsForHoverAt(KEYS, file, 0, "type NestedFi".length())).isEqualTo(1);
     }
 
     @Test
@@ -189,10 +143,10 @@ class DeclarationHoverStatementCountTest {
                 title: String
             }
             """);
-        var hover = hover(file, 0, "type Conte".length());
+        var hover = hover(BACKINGS, file, 0, "type Conte".length());
         assertThat(hover).isPresent();
-        assertThat(hover.get()).contains("R157FilmPojo").contains("R157FilmRecord");
-        assertThat(statementsForHoverAt(file, 0, "type Conte".length())).isEqualTo(1);
+        assertThat(hover.get()).contains("TitleRecord").contains("TitleBean");
+        assertThat(statementsForHoverAt(BACKINGS, file, 0, "type Conte".length())).isEqualTo(1);
     }
 
     @Test
@@ -203,32 +157,27 @@ class DeclarationHoverStatementCountTest {
             }
             """);
         var counted = new AtomicInteger();
-        assertThat(hover(counting(counted), file, 0, "type Unkn".length())).isEmpty();
+        assertThat(countedHover(KEYS, counted, file, 0, "type Unkn".length())).isEmpty();
         assertThat(counted.get()).isEqualTo(1);
     }
 
     // ===== Helpers =====
 
-    private static int statementsForHoverAt(FileSnapshot file, int line, int column) {
+    private static int statementsForHoverAt(String path, FileSnapshot file, int line, int column) {
         var counted = new AtomicInteger();
-        assertThat(hover(counting(counted), file, line, column)).isPresent();
+        assertThat(countedHover(path, counted, file, line, column)).isPresent();
         return counted.get();
     }
 
-    /** The fixture's own store, seen through a handle that counts the statements it executes. */
-    private static StoreHandle counting(AtomicInteger counted) {
-        var configuration = store.handle().dsl().configuration()
-            .derive(new DefaultExecuteListenerProvider(new ExecuteListener() {
-                @Override
-                public void executeStart(ExecuteContext ctx) {
-                    counted.incrementAndGet();
-                }
-            }));
-        return new StoreHandle(DSL.using(configuration), StoreFixture.GRAPH);
+    private static Optional<String> hover(String path, FileSnapshot file, int line, int column) {
+        return FACTS.read(path, graph -> hover(graph.handle(), file, line, column));
     }
 
-    private static Optional<String> hover(FileSnapshot file, int line, int column) {
-        return hover(store.handle(), file, line, column);
+    /** The hover, read through a handle that counts its statements into {@code counted}. */
+    private static Optional<String> countedHover(String path, AtomicInteger counted, FileSnapshot file,
+                                                 int line, int column) {
+        return FACTS.read(path, graph ->
+            hover(StoreFixture.counting(graph.handle(), counted), file, line, column));
     }
 
     private static Optional<String> hover(StoreHandle handle, FileSnapshot file, int line, int column) {

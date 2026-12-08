@@ -2,10 +2,10 @@ package no.sikt.graphitron.lsp;
 
 import graphql.language.SourceLocation;
 import no.sikt.graphitron.lsp.server.GraphitronTextDocumentService;
-import no.sikt.graphitron.lsp.state.StoreAccess;
 import no.sikt.graphitron.lsp.state.Workspace;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 import no.sikt.graphitron.model.diagnostics.Rejection;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.MessageActionItem;
 import org.eclipse.lsp4j.MessageParams;
 import org.eclipse.lsp4j.PublishDiagnosticsParams;
@@ -13,7 +13,7 @@ import org.eclipse.lsp4j.ShowMessageRequestParams;
 import org.eclipse.lsp4j.TextDocumentContentChangeEvent;
 import org.eclipse.lsp4j.services.LanguageClient;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -35,20 +35,25 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>The second case pins the other half of the same cadence: between rounds, an edit publishes
  * nothing. The two together are what "diagnostics ride the capture cadence" means on the wire.
+ *
+ * <p>The findings are graph-scoped rows, so each case captures its file into a graph of its own in a
+ * store the pool lends, and the session reads it through the pool's reader of that store.
  */
 class BuildTriggerPublishesDiagnosticsTest {
 
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
     private static final String SDL = "type Foo { x: Int }\n";
 
-    @TempDir
-    Path tmp;
+    /** The schema file's name in the lent graph's directory. */
 
     @Test
     void aBuildPublishesDiagnosticsForOpenFiles() {
-        try (var fixture = StoreFixture.of(tmp, SDL)) {
-            String uri = Path.of(fixture.sourceName()).toUri().toString();
+        LentSchema.in(FACTS, SDL, graph -> {
+            String uri = Path.of(graph.sourceName()).toUri().toString();
             var workspace = new Workspace();
-            workspace.setStore(fixture.access());
+            workspace.setStore(graph.access());
             // Same-thread drain executor: the publish completes before the mutator returns, which
             // is the happens-before every assertion below leans on.
             var service = new GraphitronTextDocumentService(workspace, ignored -> {}, Runnable::run);
@@ -64,9 +69,9 @@ class BuildTriggerPublishesDiagnosticsTest {
             // 2. A round that refused the open file, then the swap. The listener fires from
             //    markAllForRecalculation drains the queue and ships the finding
             //    to the client without waiting for another keystroke.
-            fixture.withValidationErrors(List.of(new ValidationError("Foo.x",
+            graph.withValidationErrors(List.of(new ValidationError("Foo.x",
                 Rejection.structural("invalid type"),
-                new SourceLocation(1, 1, fixture.sourceName()))));
+                new SourceLocation(1, 1, graph.sourceName()))));
             workspace.markAllForRecalculation();
 
             assertThat(client.published).hasSize(2);
@@ -79,7 +84,7 @@ class BuildTriggerPublishesDiagnosticsTest {
 
             // 3. A round that found nothing. The wire-level "clear" signal arrives as an empty
             //    diagnostic list for the same URI; the squiggle goes away on save with no keystroke.
-            fixture.withValidationErrors(List.of());
+            graph.withValidationErrors(List.of());
             workspace.markAllForRecalculation();
 
             assertThat(client.published).hasSize(3);
@@ -88,24 +93,24 @@ class BuildTriggerPublishesDiagnosticsTest {
             assertThat(afterClear.getDiagnostics())
                 .as("a round that found nothing ships an empty list, clearing the previous error")
                 .isEmpty();
-        }
+        });
     }
 
     @Test
     void anEditPublishesNothingAndTheNextRoundClearsWithoutOne() {
-        try (var fixture = StoreFixture.of(tmp, SDL)) {
-            String uri = Path.of(fixture.sourceName()).toUri().toString();
+        LentSchema.in(FACTS, SDL, graph -> {
+            String uri = Path.of(graph.sourceName()).toUri().toString();
             var workspace = new Workspace();
-            workspace.setStore(fixture.access());
+            workspace.setStore(graph.access());
             // Same-thread drain executor: the publish completes before the mutator returns, which
             // is the happens-before every assertion below leans on.
             var service = new GraphitronTextDocumentService(workspace, ignored -> {}, Runnable::run);
             var client = new RecordingClient();
             service.setClient(client);
 
-            fixture.withValidationErrors(List.of(new ValidationError("Foo.x",
+            graph.withValidationErrors(List.of(new ValidationError("Foo.x",
                 Rejection.structural("invalid type"),
-                new SourceLocation(1, 1, fixture.sourceName()))));
+                new SourceLocation(1, 1, graph.sourceName()))));
             workspace.didOpen(uri, 1, SDL);
             assertThat(client.published).hasSize(1);
             assertThat(client.published.getFirst().getDiagnostics()).isNotEmpty();
@@ -120,12 +125,12 @@ class BuildTriggerPublishesDiagnosticsTest {
                 .hasSize(1);
 
             // The save's round finds nothing, and the swap clears the squiggle, still with no keystroke.
-            fixture.withValidationErrors(List.of());
+            graph.withValidationErrors(List.of());
             workspace.markAllForRecalculation();
 
             assertThat(client.published).hasSize(2);
             assertThat(client.published.get(1).getDiagnostics()).isEmpty();
-        }
+        });
     }
 
     private static final class RecordingClient implements LanguageClient {

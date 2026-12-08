@@ -13,14 +13,17 @@ import no.sikt.graphitron.lsp.state.StoreAccess;
 import no.sikt.graphitron.lsp.state.Workspace;
 import no.sikt.graphitron.model.read.SourceUri;
 import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.schema.input.SchemaSource;
+import no.sikt.graphitron.model.test.CapturedStore;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -34,8 +37,17 @@ import static org.assertj.core.api.Assertions.assertThat;
  * completes nothing at all, the argument-name fallback included: every arm reads facts now, and the
  * directive vocabulary is rows a capture writes rather than a second source read off the bundled
  * definitions. The pre-capture state is what that costs.
+ *
+ * <p>The two modules are two graphs of different classpaths in one store, which is the pool's mixed
+ * store: no document's graph is captured over a classpath of its own beside another's.
  */
 class CompletionStoreWiringTest {
+
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
+    /** A document whose graph declares one node type, {@code Film}, and no container of one. */
+    private static final String ONE_NODE = "defects/node-id-decode-mapped-parameter";
 
     private static final LspVocabulary VOCAB = BundledVocabulary.get();
 
@@ -49,41 +61,38 @@ class CompletionStoreWiringTest {
         "type Query { x: Int @service(service: {className: \"\", method: \"foo\"}) }\n";
 
     @Test
-    void oneGraphsPopupDoesNotOfferAnothersClasses(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.of(tmp, "api", "type Query { x: Int }\n",
-                List.of(ClasspathCorpus.service()))
-                .andGraph(tmp, "billing", "type Query { y: Int }\n",
-                    List.of(ClasspathCorpus.scalars()))) {
-
-            var api = classNames(fixture.handleFor("api"));
-            var billing = classNames(fixture.handleFor("billing"));
+    void oneGraphsPopupDoesNotOfferAnothersClasses() {
+        inTwoModules(modules -> {
+            var api = classNames(modules.handle(modules.api()));
+            var billing = classNames(modules.handle(modules.billing()));
             assertThat(api).contains(FILM_SERVICE).allMatch(name -> name.startsWith(CORPUS));
             assertThat(billing)
                 .as("the sibling module's classes are in the same store and are not candidates here")
                 .contains(EXTENDED_SCALARS).noneMatch(name -> name.startsWith(CORPUS));
-        }
+        });
     }
 
     @Test
-    void theOpenDocumentsOwnGraphAnswersForIt(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.of(tmp, StoreFixture.GRAPH, "type Query { x: Int }\n",
-                List.of(ClasspathCorpus.service()));
-             var access = fixture.access()) {
-
+    void theOpenDocumentsOwnGraphAnswersForIt() {
+        inTwoModules(modules -> {
+            // Never closed: the reader is the pool's, which closes it with the store.
+            var access = new StoreAccess(modules.lent().reader(), modules.lent().reader(),
+                modules.lent().reader(), modules.api());
             var workspace = new Workspace();
             workspace.setStore(access);
-            String uri = SourceUri.of(fixture.sourceName());
+            String uri = SourceUri.of(modules.sourceName(modules.api()));
             workspace.didOpen(uri, 1, SOURCE);
 
             assertThat(completionAt(workspace, uri)).extracting(CompletionItem::getLabel)
+                .as("the open document's graph answers, not the other module's in the same store")
                 .contains(FILM_SERVICE).allMatch(name -> name.startsWith(CORPUS));
-        }
+        });
     }
 
     @Test
-    void aSessionWithNoStoreOffersNothingForAStoreBackedArm(@TempDir Path tmp) {
+    void aSessionWithNoStoreOffersNothingForAStoreBackedArm() {
         var workspace = new Workspace();
-        String uri = tmp.resolve("unstored.graphqls").toUri().toString();
+        String uri = "file:///tmp/unstored.graphqls";
         workspace.didOpen(uri, 1, SOURCE);
 
         assertThat(completionAt(workspace, uri))
@@ -99,9 +108,9 @@ class CompletionStoreWiringTest {
      * trade is a second reader of one question against arg-name completion before the first capture.
      */
     @Test
-    void aSessionWithNoStoreDoesNotCompleteArgumentNamesEither(@TempDir Path tmp) {
+    void aSessionWithNoStoreDoesNotCompleteArgumentNamesEither() {
         var workspace = new Workspace();
-        String uri = tmp.resolve("unstored.graphqls").toUri().toString();
+        String uri = "file:///tmp/unstored.graphqls";
         String source = "type Query { x: Int @service(service: {className: \"x\"}, ) }\n";
         workspace.didOpen(uri, 1, source);
 
@@ -113,20 +122,16 @@ class CompletionStoreWiringTest {
     /**
      * A buffer that will not parse is not an obstacle to answering. Tree-sitter names the coordinate
      * under the cursor out of a tree carrying an error, and the store supplies the list, whose one
-     * candidate is declared by a sibling file the author has not touched. Nothing about the open
-     * document's syntax reaches the query, which is the whole of the division of labour: the invalid
-     * buffer is the question rather than a reason to decline it.
+     * candidate is declared by what the graph captured, which this buffer never mentions. Nothing
+     * about the open document's syntax reaches the query, which is the whole of the division of
+     * labour: the invalid buffer is the question rather than a reason to decline it.
      */
     @Test
-    void aBufferThatWillNotParseCompletesAgainstWhatTheOtherFileDeclares(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.ofCatalogFiles(tmp,
-                "queries", "type Query { x(id: ID): Int }\n",
-                "nodes", "type Film @table(name: \"film\") @node(typeId: \"Film\") { id: ID }\n");
-             var access = fixture.access()) {
-
+    void aBufferThatWillNotParseCompletesAgainstWhatTheGraphDeclares() {
+        try (var access = StoreFixture.access(FACTS, ONE_NODE)) {
             var workspace = new Workspace();
             workspace.setStore(access);
-            String uri = SourceUri.of(fixture.sourceName());
+            String uri = SourceUri.of(StoreFixture.documentFiles(FACTS, ONE_NODE).getFirst().toString());
             String broken = """
                 extend type
                 type Query {
@@ -143,8 +148,46 @@ class CompletionStoreWiringTest {
             var cursor = new Point(line, broken.split("\n")[line].indexOf("\"\"") + 1);
 
             assertThat(completionAt(workspace, uri, broken, cursor)).extracting(CompletionItem::getLabel)
-                .as("the candidate is the sibling file's node, which this buffer never mentions")
+                .as("the candidate is the graph's one node, which this buffer never mentions")
                 .containsExactly("Film");
+        }
+    }
+
+    /**
+     * Runs {@code body} over two modules' graphs in the pool's mixed store, each its own schema file
+     * over a classpath of its own: {@code api} the service corpus, {@code billing} the scalars.
+     */
+    private static void inTwoModules(Consumer<Modules> body) {
+        FACTS.lendMixed("completion-store-wiring", null, lent -> {
+            var modules = new Modules(lent);
+            CapturedStore.captureInline(lent.dsl(), lent.directory(), "api", modules.api(),
+                "type Query { x: Int }\n", null, List.of(ClasspathCorpus.service()));
+            CapturedStore.captureInline(lent.dsl(), lent.directory(), "billing", modules.billing(),
+                "type Query { y: Int }\n", null, List.of(ClasspathCorpus.scalars()));
+            body.accept(modules);
+            return null;
+        });
+    }
+
+    /** The two modules' graphs, named after the lent one, each schema file named for its module. */
+    private record Modules(FactGraphs.LentGraph lent) {
+
+        String api() {
+            return lent.graphName() + ".api";
+        }
+
+        String billing() {
+            return lent.graphName() + ".billing";
+        }
+
+        StoreHandle handle(String graph) {
+            return new StoreHandle(lent.dsl(), graph);
+        }
+
+        /** The module's schema file, which is stemmed by the part of its graph name after the lent one. */
+        String sourceName(String graph) {
+            String stem = graph.substring(lent.graphName().length() + 1);
+            return SchemaSource.file(CapturedStore.fixtureFile(lent.directory(), stem)).sourceName();
         }
     }
 

@@ -4,17 +4,23 @@ import no.sikt.graphitron.model.test.ClasspathCorpus;
 import no.sikt.graphitron.lsp.definition.DefinitionTarget;
 import no.sikt.graphitron.lsp.definition.Definitions;
 import no.sikt.graphitron.lsp.facts.ClasspathMethods;
-import no.sikt.graphitron.lsp.parsing.LspVocabulary;
+import no.sikt.graphitron.lsp.hover.Hovers;
 import no.sikt.graphitron.lsp.state.FileSnapshot;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
+import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.Location;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import io.github.treesitter.jtreesitter.Point;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -36,17 +42,29 @@ import static org.assertj.core.api.Assertions.assertThat;
  * are written to disk and parsed for real, so every line number asserted here is a parse's answer.
  * What the two have in common is only a name, which is the join the whole provider stands on and the
  * one thing a fixture must not fake.
+ *
+ * <p>The store holding the parsed sources is this class's own, since it writes the {@code java_}
+ * family, which no graph scopes. The cases that need no parsed source, the fall-throughs and the
+ * source-absent arms, read {@code scenarios/field-key-row}, whose graph is captured over the same
+ * catalog and corpus and whose store holds no parse.
+ *
+ * <p>The source cadence is a subject here too: a {@code .java} edit moves the doc comment hover
+ * renders and the position definition jumps to, together and with no catalog rebuild in between,
+ * because one walk writes the family both surfaces read.
  */
 class DefinitionsTest {
 
-    /** The sources' root, and a second store whose catalog was captured but whose sources never were. */
+    /** The sources' root. */
     @TempDir
     static Path sourceRoot;
-    @TempDir
-    static Path bareRoot;
 
     private static StoreFixture store;
-    private static StoreFixture bare;
+
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
+    /** A document read for its catalog and corpus, with no parsed source beside them. */
+    private static final String UNPARSED = StoreFixture.CENSUS;
 
     /**
      * The captured schema. Mostly beside the point, the subject here being the {@code .java} files,
@@ -61,6 +79,8 @@ class DefinitionsTest {
         """;
 
     private static final String SVC_FQN = "no.sikt.graphitron.rewrite.test.services.PriceService";
+    /** The service whose source the cadence case edits, which no other case reads. */
+    private static final String EDITED_FQN = "no.sikt.graphitron.rewrite.test.services.NamedMemberService";
 
     /**
      * The one foreign key the {@code @reference(key:)} cases name, in both spellings the resolver
@@ -83,7 +103,6 @@ class DefinitionsTest {
     @BeforeAll
     static void parseSources() {
         store = StoreFixture.held().ofCatalog(sourceRoot, CAPTURED_SDL, ClasspathCorpus.entries());
-        bare = StoreFixture.held().ofCatalog(bareRoot, CAPTURED_SDL, ClasspathCorpus.entries());
         // The generated classes the census points at, standing in for the real generated sources: the
         // join between the two populations is by name across two cadences, so a source that agrees on
         // the name is all it takes, and the column constants are the census's own spelling of them.
@@ -95,6 +114,12 @@ class DefinitionsTest {
             """);
         store.withJavaSource(sourceRoot, store.tableClassFqn("language"), """
             public class Language {
+            }
+            """);
+        store.withJavaSource(sourceRoot, store.tableClassFqn("actor"), """
+            /** The actor table. */
+            public class Actor {
+                public final Object ACTOR_ID = null;
             }
             """);
         store.withJavaSource(sourceRoot, store.keysClassFqn("film"), """
@@ -117,7 +142,6 @@ class DefinitionsTest {
     @AfterAll
     static void closeStores() {
         store.close();
-        bare.close();
     }
 
     @Test
@@ -132,9 +156,22 @@ class DefinitionsTest {
 
     @Test
     void unknownTableReturnsEmpty() {
-        var file = file("type Foo @table(name: \"MISSING\") { bar: Int }");
+        var file = file("type Film @table(name: \"MISSING\") { title: String }");
         var pos = pointAt(file, 0, "MISSING");
-        assertThat(compute(file, pos)).isEmpty();
+        assertThat(unparsed(file, pos)).isEmpty();
+    }
+
+    /**
+     * Asserted on {@code actor}, which the fixture database declares no comment on, and that is the
+     * subject rather than an arbitrary table: at the table grain the database comment wins over the
+     * generated class's Javadoc, so on a commented table hover reports the comment and reads nothing
+     * the source cadence produced. A commentless table is what leaves the parse as the only thing
+     * that can have supplied the text.
+     */
+    @Test
+    void tableHoverReadsTheWalkedGeneratedSource() {
+        var file = file("type Foo @table(name: \"actor\") { bar: Int }");
+        assertThat(hoverText(file, pointAt(file, 0, "actor"))).contains("The actor table.");
     }
 
     @Test
@@ -183,21 +220,21 @@ class DefinitionsTest {
 
     @Test
     void cursorOnDirectiveNameReturnsEmpty() {
-        var file = file("type Foo @table(name: \"film\") { bar: Int }");
+        var file = file("type Film @table(name: \"film\") { title: String }");
         // Cursor on the @table directive name token, not on its argument.
-        int col = "type Foo @t".length();
-        assertThat(compute(file, new Point(0, col))).isEmpty();
+        int col = "type Film @t".length();
+        assertThat(unparsed(file, new Point(0, col))).isEmpty();
     }
 
     @Test
     void unknownColumnReturnsEmpty() {
         var file = file("""
-            type Foo @table(name: "film") {
-                bar: Int @field(name: "MISSING")
+            type Film @table(name: "film") {
+                title: String @field(name: "MISSING")
             }
             """);
         var pos = pointAt(file, 1, "MISSING");
-        assertThat(compute(file, pos)).isEmpty();
+        assertThat(unparsed(file, pos)).isEmpty();
     }
 
     @Test
@@ -205,9 +242,9 @@ class DefinitionsTest {
         // A known table whose generated source no walk has parsed: the jOOQ half lands on the
         // SourceAbsent arm (a non-jump), the same way the service half does, rather than
         // synthesising a file-head jump.
-        var file = file("type Foo @table(name: \"film\") { bar: Int }");
+        var file = file("type Film @table(name: \"film\") { title: String }");
         var pos = pointAt(file, 0, "film");
-        assertThat(Definitions.compute(file, bare.handle(), pos)).isEmpty();
+        assertThat(unparsed(file, pos)).isEmpty();
     }
 
     @Test
@@ -288,7 +325,7 @@ class DefinitionsTest {
             type Foo @record(record: {className: "no.sikt.graphitron.rewrite.test.services.PriceService"}) { bar: Int }
             """);
         var pos = pointAt(file, 0, "no.sikt.graphitron.rewrite.test.services.PriceService");
-        assertThat(compute(file, pos)).isEmpty();
+        assertThat(unparsed(file, pos)).isEmpty();
     }
 
     @Test
@@ -299,7 +336,7 @@ class DefinitionsTest {
             }
             """);
         var pos = pointAt(file, 1, "com.example.Missing");
-        assertThat(compute(file, pos)).isEmpty();
+        assertThat(unparsed(file, pos)).isEmpty();
     }
 
     @Test
@@ -316,6 +353,50 @@ class DefinitionsTest {
         assertThat(loc.getRange().getStart().getLine()).isEqualTo(SHIFTED_LINE);
     }
 
+    @Test
+    void aSourceEditMovesHoverAndGotoTogetherWithoutAGeneratorPass() throws IOException {
+        store.withJavaSource(sourceRoot, EDITED_FQN, """
+            public class NamedMemberService {
+                /** First doc. */
+                public Object price(Object table) { return null; }
+            }
+            """);
+        var file = file("""
+            type Query {
+                films: Int @service(service: {className: "%s", method: "price"})
+            }
+            """.formatted(EDITED_FQN));
+        var methodPos = pointAt(file, 1, "price");
+
+        int lineBefore = compute(file, methodPos).orElseThrow().getRange().getStart().getLine();
+        assertThat(hoverText(file, methodPos)).contains("First doc.");
+
+        // Edit the source: new Javadoc, and the method shifts down two lines.
+        Path source = sourceRoot.resolve(EDITED_FQN.replace('.', '/') + ".java");
+        Files.writeString(source, """
+            package no.sikt.graphitron.rewrite.test.services;
+            public class NamedMemberService {
+
+
+                /** Second doc, moved down. */
+                public Object price(Object table) { return null; }
+            }
+            """);
+        Files.setLastModifiedTime(source,
+            FileTime.fromMillis(Files.getLastModifiedTime(source).toMillis() + 5000));
+
+        // The edited file is re-read and nothing else is. No generator pass runs here and none
+        // could: this test holds a store and a parse, and every surface it exercises reads them.
+        store.refreshJavaSources(sourceRoot);
+
+        int lineAfter = compute(file, methodPos).orElseThrow().getRange().getStart().getLine();
+
+        // Hover and goto move together off one edit: the new doc comment and the new line come
+        // out of one re-read of the file, so the two cannot disagree about the declaration.
+        assertThat(lineAfter).isGreaterThan(lineBefore);
+        assertThat(hoverText(file, methodPos)).contains("Second doc, moved down.");
+    }
+
     // ---- Typed outcome (DefinitionTarget): each arm reachable ----
 
     @Test
@@ -328,13 +409,14 @@ class DefinitionsTest {
     void classTargetSourceAbsentWhenNotParsed() {
         // Known reference (caller guards that), but no source parsed for it: the recoverable "source
         // exists but isn't on a watched root" case lands here.
-        assertThat(Definitions.classTarget(SVC_FQN, bare.handle()))
+        DefinitionTarget target = FACTS.read(UNPARSED, graph -> Definitions.classTarget(SVC_FQN, graph.handle()));
+        assertThat(target)
             .isInstanceOf(DefinitionTarget.SourceAbsent.class);
     }
 
     @Test
     void methodTargetLocatedWhenSourceParsed() {
-        assertThat(methodTarget("price", store))
+        assertThat(methodTarget("price", store.handle()))
             .isInstanceOf(DefinitionTarget.Located.class);
     }
 
@@ -343,7 +425,7 @@ class DefinitionsTest {
         // The census carries "pick" at no arguments and at two; the source declares one and two. A
         // fallback consulted per census arity would answer the first (no-argument) entry with the
         // one-argument declaration, so the arities are all tried before any fallback.
-        var target = methodTarget("pick", store);
+        var target = methodTarget("pick", store.handle());
         assertThat(target).isInstanceOf(DefinitionTarget.Located.class);
         assertThat(((DefinitionTarget.Located) target).location().getRange().getStart().getLine())
             .isEqualTo(PICK_TWO_ARG_LINE);
@@ -351,16 +433,16 @@ class DefinitionsTest {
 
     @Test
     void methodTargetSourceAbsentWhenNotParsed() {
-        assertThat(methodTarget("price", bare))
+        DefinitionTarget target = FACTS.read(UNPARSED, graph -> methodTarget("price", graph.handle()));
+        assertThat(target)
             .isInstanceOf(DefinitionTarget.SourceAbsent.class);
     }
 
     /** The arm as its caller reaches it: the overload set read once, then joined to the sources. */
-    private static DefinitionTarget methodTarget(String methodName, StoreFixture from) {
-        List<ClasspathMethods.Method> overloads =
-            ClasspathMethods.named(from.handle(), SVC_FQN, methodName);
+    private static DefinitionTarget methodTarget(String methodName, StoreHandle from) {
+        List<ClasspathMethods.Method> overloads = ClasspathMethods.named(from, SVC_FQN, methodName);
         assertThat(overloads).as("census carries %s", methodName).isNotEmpty();
-        return Definitions.methodTarget(SVC_FQN, methodName, overloads, from.handle());
+        return Definitions.methodTarget(SVC_FQN, methodName, overloads, from);
     }
 
     private static Optional<Location> keyDefinition(String spelling) {
@@ -374,6 +456,16 @@ class DefinitionsTest {
 
     private static Optional<Location> compute(FileSnapshot file, Point pos) {
         return Definitions.compute(file, store.handle(), pos);
+    }
+
+    /** The jump over a document's graph, which holds the catalog and corpus and no parsed source. */
+    private static Optional<Location> unparsed(FileSnapshot file, Point pos) {
+        return FACTS.read(UNPARSED, graph -> Definitions.compute(file, graph.handle(), pos));
+    }
+
+    private static String hoverText(FileSnapshot file, Point pos) {
+        return Hovers.compute(BundledVocabulary.get(), file, Optional.of(store.handle()), pos, false)
+            .orElseThrow().getContents().getRight().getValue();
     }
 
     private static Point pointAt(FileSnapshot file, int line, String token) {

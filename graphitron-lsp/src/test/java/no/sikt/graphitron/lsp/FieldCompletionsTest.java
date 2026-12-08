@@ -6,10 +6,10 @@ import no.sikt.graphitron.lsp.parsing.Directives;
 import no.sikt.graphitron.lsp.parsing.GraphqlLanguage;
 import no.sikt.graphitron.lsp.parsing.LspVocabulary;
 import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.CompletionItem;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import io.github.treesitter.jtreesitter.Parser;
 import io.github.treesitter.jtreesitter.Point;
@@ -25,39 +25,34 @@ import static org.assertj.core.api.Assertions.assertThat;
  * site's members resolve against, which is one read of the store's own relations, and what that table
  * or class then offers, which is a read of the graph's {@code sql_column} or classpath census.
  *
- * <p>The census is the fixture module's real generated jOOQ model, captured once for the class. A
- * hand-built column list could state a table the catalog does not have, or state a jOOQ field name
- * the generator would not have produced; the point of most cases here is the dispatch, so the
- * candidate set they are checked against had better be the real one.
+ * <p>Each case reads a fact document whose graph declares the type and field the buffer names: the
+ * arm keys its reads on those names, so the buffer only has to place the cursor. The census is the
+ * fixture module's real generated jOOQ model, so the candidate set is the one a consumer would see.
  */
 class FieldCompletionsTest {
 
     private static final LspVocabulary VOCAB = BundledVocabulary.get();
 
-    /** The census's producer, whose return types ground the class-backed cases' own SDL. */
-    private static final String SERVICE_FIXTURE = "no.sikt.graphitron.lsp.fixtures.R157Service";
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    @TempDir
-    static Path sharedDirectory;
-
-    private static StoreFixture STORE;
-
-    @BeforeAll
-    static void captureTheCatalog() {
-        STORE = StoreFixture.held().ofCatalog(sharedDirectory, "type Query { placeholder: Int }\n",
-            StoreFixture.testClasses());
-    }
-
-    @AfterAll
-    static void closeTheStore() {
-        STORE.close();
-    }
+    /**
+     * Film bound to film with nothing but its own columns read, FilmCard, FilmBeanView and Contested
+     * grounded by producers rather than bound, and Unbacked reached by nothing.
+     */
+    private static final String BACKING = "scenarios/producer-backing-shapes";
+    /** MediaItem, an interface bound to film, and Film, a node over film. */
+    private static final String POLYMORPHIC = "scenarios/node-id-instruction-polymorphic";
+    /** Missing, bound to no table, and UpperFilm, spelling film in capitals. */
+    private static final String SPELLING = "defects/entry-defect-table-spelling";
+    /** Film's object fields with no written path, and a written path that arrives nowhere. */
+    private static final String COLUMN_TABLE = "undecided/field-column-table";
 
     @Test
     void columnNameCompletionReturnsTableColumns() {
         String source = """
-            type Foo @table(name: "film") {
-                bar: Int @field(name: "")
+            type Film @table(name: "film") {
+                title: String @field(name: "")
             }
             """;
         // Cursor inside the empty quoted argument value.
@@ -65,7 +60,7 @@ class FieldCompletionsTest {
         int col = source.split("\n")[line].indexOf('"') + 1;
         Point cursor = new Point(line, col);
 
-        var items = runCaptured(source, cursor);
+        var items = read(BACKING, source, cursor);
 
         assertThat(items).extracting(c -> c.getLabel())
             .startsWith("FILM_ID", "TITLE", "DESCRIPTION")
@@ -77,15 +72,15 @@ class FieldCompletionsTest {
         // The type binds no table and no producer grounds it, so the store scopes it to neither a
         // table nor a class and the arm has nothing to offer.
         String source = """
-            type Foo {
-                bar: Int @field(name: "")
+            type Unbacked {
+                title: String @field(name: "")
             }
             """;
         int line = 1;
         int col = source.split("\n")[line].indexOf('"') + 1;
         Point cursor = new Point(line, col);
 
-        var items = runCaptured(source, cursor);
+        var items = read(BACKING, source, cursor);
 
         assertThat(items).isEmpty();
     }
@@ -96,15 +91,15 @@ class FieldCompletionsTest {
         // to nothing and the type is scoped to nothing; an empty answer here is the store agreeing
         // there is nothing to say.
         String source = """
-            type Foo @table(name: "MISSING") {
-                bar: Int @field(name: "")
+            type Missing @table(name: "no_such_table") {
+                title: String @field(name: "")
             }
             """;
         int line = 1;
         int col = source.split("\n")[line].indexOf('"') + 1;
         Point cursor = new Point(line, col);
 
-        var items = runCaptured(source, cursor);
+        var items = read(SPELLING, source, cursor);
 
         assertThat(items).isEmpty();
     }
@@ -112,8 +107,8 @@ class FieldCompletionsTest {
     @Test
     void cursorOutsideNameArgReturnsEmpty() {
         String source = """
-            type Foo @table(name: "film") {
-                bar: Int @field(name: "title")
+            type Film @table(name: "film") {
+                title: String @field(name: "title")
             }
             """;
         // Cursor on the @field directive name, not inside the argument.
@@ -121,7 +116,7 @@ class FieldCompletionsTest {
         int col = source.split("\n")[line].indexOf("@field") + 1;
         Point cursor = new Point(line, col);
 
-        var items = run(STORE.handle(), source, cursor);
+        var items = read(BACKING, source, cursor);
 
         assertThat(items).isEmpty();
     }
@@ -130,15 +125,15 @@ class FieldCompletionsTest {
     void interfaceTypeWithTableDirectiveAlsoResolvesColumns() {
         // @table binds an interface as it binds an object, so the same read answers both.
         String source = """
-            interface Movie @table(name: "film") {
-                bar: Int @field(name: "")
+            interface MediaItem @table(name: "film") {
+                title: String @field(name: "")
             }
             """;
         int line = 1;
         int col = source.split("\n")[line].indexOf('"') + 1;
         Point cursor = new Point(line, col);
 
-        var items = runCaptured(source, cursor);
+        var items = read(POLYMORPHIC, source, cursor);
 
         assertThat(items).extracting(c -> c.getLabel())
             .contains("FILM_ID", "TITLE");
@@ -154,8 +149,8 @@ class FieldCompletionsTest {
     @Test
     void nodeKeyColumnsCompletionInsideListLiteralReturnsTableColumns() {
         String source = """
-            type Foo implements Node @table(name: "film") @node(keyColumns: [""]) {
-                id: ID
+            type Film implements Node @table(name: "film") @node(keyColumns: [""]) {
+                id: ID!
             }
             """;
         // Cursor inside the empty quoted element of the list.
@@ -163,7 +158,7 @@ class FieldCompletionsTest {
         int col = source.split("\n")[line].indexOf("[\"") + 2;
         Point cursor = new Point(line, col);
 
-        var items = runCaptured(source, cursor);
+        var items = read(POLYMORPHIC, source, cursor);
 
         assertThat(items).extracting(c -> c.getLabel())
             .startsWith("FILM_ID", "TITLE", "DESCRIPTION")
@@ -172,25 +167,21 @@ class FieldCompletionsTest {
 
     /**
      * The store says the parent resolves against a class and which class, and the census says what
-     * that class offers. So the document itself has to be the captured one: the class is the store's
-     * answer for a type this SDL declares, grounded by a producer of its own, and the candidates are
-     * the components a compiler recorded for it.
+     * that class offers: the class is the store's answer for a type a producer of its own grounds,
+     * and the candidates are the components a compiler recorded for it.
      */
     @Test
     void recordBackingCompletionReturnsRecordComponents() {
         String source = """
-            type Query {
-                card: FilmCard @service(service: {className: "%s", method: "makeFilmRecord"})
-            }
             type FilmCard {
-                bar: Int @field(name: "")
+                title: String @field(name: "")
             }
-            """.formatted(SERVICE_FIXTURE);
-        int line = 4;
+            """;
+        int line = 1;
         int col = source.split("\n")[line].indexOf('"') + 1;
         Point cursor = new Point(line, col);
 
-        var items = runBacked(source, cursor);
+        var items = read(BACKING, source, cursor);
 
         assertThat(items).extracting(c -> c.getLabel())
             .containsExactly("filmId", "title");
@@ -199,18 +190,15 @@ class FieldCompletionsTest {
     @Test
     void pojoBackingCompletionReturnsBeanAccessors() {
         String source = """
-            type Query {
-                view: FilmPojoView @service(service: {className: "%s", method: "makeFilmPojo"})
+            type FilmBeanView {
+                title: String @field(name: "")
             }
-            type FilmPojoView {
-                bar: Int @field(name: "")
-            }
-            """.formatted(SERVICE_FIXTURE);
-        int line = 4;
+            """;
+        int line = 1;
         int col = source.split("\n")[line].indexOf('"') + 1;
         Point cursor = new Point(line, col);
 
-        var items = runBacked(source, cursor);
+        var items = read(BACKING, source, cursor);
 
         assertThat(items).extracting(c -> c.getLabel())
             .containsExactly("filmId", "title");
@@ -224,19 +212,15 @@ class FieldCompletionsTest {
     @Test
     void contestedBackingCompletionReturnsEmpty() {
         String source = """
-            type Query {
-                asRecord: Contested @service(service: {className: "%s", method: "makeFilmRecord"})
-                asPojo: Contested @service(service: {className: "%s", method: "makeFilmPojo"})
-            }
             type Contested {
-                bar: Int @field(name: "")
+                title: String @field(name: "")
             }
-            """.formatted(SERVICE_FIXTURE, SERVICE_FIXTURE);
-        int line = 5;
+            """;
+        int line = 1;
         int col = source.split("\n")[line].indexOf('"') + 1;
         Point cursor = new Point(line, col);
 
-        var items = runBacked(source, cursor);
+        var items = read(BACKING, source, cursor);
 
         assertThat(items).isEmpty();
     }
@@ -251,13 +235,12 @@ class FieldCompletionsTest {
             type Film @table(name: "film") {
                 languageName: String @field(name: "") @reference(path: [{key: "film_language_id_fkey"}])
             }
-            type Query { films: [Film] }
             """;
         int line = 1;
         int col = source.split("\n")[line].indexOf("@field(name: \"") + "@field(name: \"".length();
         Point cursor = new Point(line, col);
 
-        var items = runCaptured(source, cursor);
+        var items = read("scenarios/projection-unit", source, cursor);
 
         assertThat(items).extracting(c -> c.getLabel())
             .contains("LANGUAGE_ID", "NAME")
@@ -270,16 +253,15 @@ class FieldCompletionsTest {
         // the enclosing type's own table would point the author at the wrong end of the join they
         // are still writing, so the arm offers nothing at all.
         String source = """
-            type FilmType @table(name: "film") {
-                languageName: String @field(name: "") @reference(path: [{table: "no_such_table"}])
+            type Film @table(name: "film") {
+                nowhere: String @field(name: "") @reference(path: [{table: "no_such_table"}])
             }
-            type Query { films: [FilmType] }
             """;
         int line = 1;
         int col = source.split("\n")[line].indexOf("@field(name: \"") + "@field(name: \"".length();
         Point cursor = new Point(line, col);
 
-        var items = runCaptured(source, cursor);
+        var items = read("defects/field-target-column", source, cursor);
 
         assertThat(items).isEmpty();
     }
@@ -289,25 +271,23 @@ class FieldCompletionsTest {
 
     @Test
     void participantCrossTableReferenceCompletesTerminalTableColumns() {
-        // The enclosing @table is "film" (the participant table) and the field reaches "language"
+        // The enclosing @table is "content" (the participant table) and the field reaches "film"
         // across a single-hop path. A participant is a table like any other here: the path decides,
-        // so the dropdown lists LANGUAGE's columns rather than FILM's.
+        // so the dropdown lists FILM's columns rather than CONTENT's.
         String source = """
-            type DokumentMelding implements Melding @table(name: "film") @discriminator(value: "DOKUMENT") {
-                languageName: String @field(name: "") @reference(path: [{key: "film_language_id_fkey"}])
+            type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
+                rating: MpaaRating @field(name: "") @reference(path: [{key: "content_film_id_fkey"}])
             }
-            interface Melding @table(name: "film") { languageName: String }
-            type Query { meldinger: [Melding] }
             """;
         int line = 1;
         int col = source.split("\n")[line].indexOf("@field(name: \"") + "@field(name: \"".length();
         Point cursor = new Point(line, col);
 
-        var items = runCaptured(source, cursor);
+        var items = read("scenarios/participant-fields", source, cursor);
 
         assertThat(items).extracting(c -> c.getLabel())
-            .contains("LANGUAGE_ID", "NAME")
-            .doesNotContain("FILM_ID", "TITLE");
+            .contains("FILM_ID", "RATING")
+            .doesNotContain("CONTENT_ID", "CONTENT_TYPE");
     }
 
     // ===== @defaultOrder(fields: [{name:}]) completes the element-table columns =====
@@ -320,16 +300,14 @@ class FieldCompletionsTest {
         // columns, never FILM's: the field's named type is bound to a table of its own.
         String source = """
             type Film @table(name: "film") {
-                languages: [Language!]! @defaultOrder(fields: [{name: ""}])
+                languages: [Language] @defaultOrder(fields: [{name: ""}])
             }
-            type Language @table(name: "language") { name: String }
-            type Query { films: [Film] }
             """;
         int line = 1;
         int col = source.split("\n")[line].indexOf("{name: \"") + "{name: \"".length();
         Point cursor = new Point(line, col);
 
-        var items = runCaptured(source, cursor);
+        var items = read(COLUMN_TABLE, source, cursor);
 
         assertThat(items).extracting(c -> c.getLabel())
             .contains("LANGUAGE_ID", "NAME")
@@ -342,16 +320,14 @@ class FieldCompletionsTest {
         // @defaultOrder(fields: [{name:}]) site to FieldSort.name through the stacked directives.
         String source = """
             type Film @table(name: "film") {
-                languages: [Language!]! @asConnection @defaultOrder(fields: [{name: ""}])
+                pagedLanguages: [Language] @asConnection @defaultOrder(fields: [{name: ""}])
             }
-            type Language @table(name: "language") { name: String }
-            type Query { films: [Film] }
             """;
         int line = 1;
         int col = source.split("\n")[line].indexOf("{name: \"") + "{name: \"".length();
         Point cursor = new Point(line, col);
 
-        var items = runCaptured(source, cursor);
+        var items = read(COLUMN_TABLE, source, cursor);
 
         assertThat(items).extracting(c -> c.getLabel())
             .contains("LANGUAGE_ID", "NAME")
@@ -361,25 +337,24 @@ class FieldCompletionsTest {
     @Test
     void defaultOrderFieldsOnReferenceSplitQueryCompletesElementTableColumns() {
         // The motivating shape: a @reference + @splitQuery list field. The authored path's terminal
-        // element is LANGUAGE and so is the named type's own table, so both rules agree; the extra
+        // element is FILM and so is the named type's own table, so both rules agree; the extra
         // directives must not derail the cursor walk to FieldSort.name.
         String source = """
-            type Film @table(name: "film") {
-                languages: [Language!]! @reference(path: [{key: "film_language_id_fkey"}]) @splitQuery @defaultOrder(fields: [{name: ""}])
+            type Language @table(name: "language") {
+                films: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}]) @defaultOrder(fields: [{name: ""}])
             }
-            type Language @table(name: "language") { name: String }
-            type Query { films: [Film] }
             """;
         int line = 1;
         int col = source.split("\n")[line].indexOf("@defaultOrder(fields: [{name: \"")
             + "@defaultOrder(fields: [{name: \"".length();
         Point cursor = new Point(line, col);
 
-        var items = runCaptured(source, cursor);
+        var items = read(StoreFixture.CENSUS, source, cursor);
 
+        // film carries language_id too, so only language's own NAME tells the two tables apart.
         assertThat(items).extracting(c -> c.getLabel())
-            .contains("LANGUAGE_ID", "NAME")
-            .doesNotContain("FILM_ID", "TITLE");
+            .contains("FILM_ID", "TITLE")
+            .doesNotContain("NAME");
     }
 
     @Test
@@ -388,14 +363,14 @@ class FieldCompletionsTest {
         // so FieldSort.name is never reached; the boolean-arg site must not leak column candidates.
         String source = """
             type Film @table(name: "film") {
-                languages: [Language!]! @defaultOrder(primaryKey: )
+                languages: [Language] @defaultOrder(primaryKey: )
             }
             """;
         int line = 1;
         int col = source.split("\n")[line].indexOf("primaryKey: ") + "primaryKey: ".length();
         Point cursor = new Point(line, col);
 
-        var items = run(STORE.handle(), source, cursor);
+        var items = read(COLUMN_TABLE, source, cursor);
 
         assertThat(items).isEmpty();
     }
@@ -407,14 +382,14 @@ class FieldCompletionsTest {
     @Test
     void theTableNameMatchesCaseInsensitively() {
         String source = """
-            type Foo @table(name: "FILM") {
-                bar: Int @field(name: "")
+            type UpperFilm @table(name: "FILM") {
+                title: String @field(name: "")
             }
             """;
         int line = 1;
         Point cursor = new Point(line, source.split("\n")[line].indexOf('"') + 1);
 
-        var items = runCaptured(source, cursor);
+        var items = read(SPELLING, source, cursor);
 
         assertThat(items).extracting(CompletionItem::getLabel).contains("FILM_ID", "TITLE");
     }
@@ -427,14 +402,14 @@ class FieldCompletionsTest {
     @Test
     void theDetailIsTheBindingTypeAndNullability() {
         String source = """
-            type Foo @table(name: "film") {
-                bar: Int @field(name: "")
+            type Film @table(name: "film") {
+                title: String @field(name: "")
             }
             """;
         int line = 1;
         Point cursor = new Point(line, source.split("\n")[line].indexOf('"') + 1);
 
-        var items = runCaptured(source, cursor);
+        var items = read(BACKING, source, cursor);
 
         assertThat(detailOf(items, "FILM_ID")).isEqualTo("java.lang.Integer");
         assertThat(detailOf(items, "DESCRIPTION")).isEqualTo("java.lang.String (nullable)");
@@ -522,26 +497,9 @@ class FieldCompletionsTest {
             .orElseThrow(() -> new AssertionError("no candidate labelled " + label));
     }
 
-    /**
-     * Runs the arm against a store that captured this very document. The cases that read a site's
-     * resolved scope need the facts of the schema they are completing inside, so each captures its
-     * own graph rather than sharing the class fixture's placeholder.
-     */
-    private List<CompletionItem> runCaptured(String source, Point cursor) {
-        try (var store = StoreFixture.ofCatalog(sharedDirectory, source)) {
-            return run(store.handle(), source, cursor);
-        }
-    }
-
-    /**
-     * Runs the arm against a store that captured this very document over the backing-class census,
-     * which is what a class-backed case needs: the class the arm resolves is the store's answer for
-     * a type the document declares, so the document and the capture have to be the same schema.
-     */
-    private List<CompletionItem> runBacked(String source, Point cursor) {
-        try (var store = StoreFixture.of(sharedDirectory, source, StoreFixture.testClasses())) {
-            return run(store.handle(), source, cursor);
-        }
+    /** Runs the arm over {@code path}'s graph, the buffer naming a type and field it declares. */
+    private static List<CompletionItem> read(String path, String source, Point cursor) {
+        return FACTS.read(path, graph -> run(graph.handle(), source, cursor));
     }
 
     private static List<CompletionItem> run(StoreHandle store, String source, Point cursor) {

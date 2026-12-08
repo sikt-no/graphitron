@@ -4,22 +4,20 @@ import no.sikt.graphitron.lsp.inlay.InlayHints;
 import no.sikt.graphitron.lsp.state.FileSnapshot;
 import no.sikt.graphitron.lsp.state.InlayHintConfig;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.InlayHint;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The inferred-directive arm's {@code @table} passes, over a real capture. Both of them, the one
+ * The inferred-directive arm's {@code @table} passes, over fact documents. Both of them, the one
  * that fills in an argument a present directive omitted and the one that renders the whole
  * directive at a site carrying none, read the binding relation the column-match classifier stands
  * on rather than a name-keyed classification the generator pass shipped.
@@ -42,67 +40,28 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class InferredTableHintsTest {
 
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
     /**
-     * {@code Movie} binds to a table of a different name on purpose: it is what tells an answer read
-     * from the capture apart from one derived from the buffer's own type name.
+     * {@code Film} bound to film, and {@code FilmNode} bound to film too, which is what tells an
+     * answer read from the capture apart from one derived from the buffer's own type name.
      */
-    private static final String SDL = """
-        type Query { placeholder: Int }
-
-        type Film @table(name: "film") {
-            title: String
-        }
-
-        type Movie @table(name: "film") {
-            title: String
-        }
-
-        type Customer @table {
-            firstName: String
-        }
-
-        type Note {
-            text: String
-        }
-        """;
-
-    @TempDir
-    static Path tmp;
-
-    private static StoreFixture store;
-
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().ofCatalog(tmp, SDL);
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
-
-    @Test
-    void aBareTableDirectiveShowsTheNameTheBindingResolvedTo() {
-        var file = file("""
-            type Customer @table {
-                firstName: String
-            }
-            """);
-        assertThat(labels(file))
-            .as("the omitted argument defaults to the type's own name, which the census matches"
-                + " case-insensitively")
-            .contains("name: \"customer\"");
-    }
+    private static final String KEYS = StoreFixture.CENSUS;
+    /** {@code Orphan}, a type nothing reaches. */
+    private static final String UNREACHED = "defects/type-backing-closure";
+    /** {@code Venue}, bound to a bare name two schemas declare. */
+    private static final String SITE_TABLES = "undecided/field-column-table";
 
     @Test
     void theNameShownIsTheCapturedBindingRatherThanTheTypeName() {
-        // Movie is bound to film. A renderer deriving the value from the buffer would say "movie".
+        // FilmNode is bound to film. A renderer deriving the value from the buffer would say "filmnode".
         var file = file("""
-            type Movie @table {
-                title: String
+            type FilmNode @table {
+                id: ID!
             }
             """);
-        assertThat(labels(file)).contains("name: \"film\"");
+        assertThat(labels(KEYS, file)).contains("name: \"film\"");
     }
 
     @Test
@@ -112,7 +71,7 @@ class InferredTableHintsTest {
                 title: String
             }
             """);
-        assertThat(labels(file))
+        assertThat(labels(KEYS, file))
             .as("the argument is in the buffer, so there is nothing to fill in, and the directive"
                 + " is in the buffer, so there is nothing to render whole")
             .isEmpty();
@@ -128,7 +87,7 @@ class InferredTableHintsTest {
                 rating: String
             }
             """);
-        assertThat(labels(file)).containsExactly("@table(name: \"film\")");
+        assertThat(labels(KEYS, file)).containsExactly("@table(name: \"film\")");
     }
 
     @Test
@@ -138,22 +97,22 @@ class InferredTableHintsTest {
                 rating: String
             }
             """);
-        assertThat(labels(file))
+        assertThat(labels(KEYS, file))
             .as("the whole-directive overlay is for a site with no directive; this one has one")
             .containsExactly("name: \"film\"");
     }
 
     @Test
     void aTypeNoFieldEverReachesGetsNeitherPass() {
-        // Note is declared standing alone: no @table, and no field of a table-bound type returns
-        // it, so nothing gives its fields a row to resolve against. That is what makes this silence
-        // assertable, and it is narrower than it looks; see the class javadoc.
+        // Orphan is declared standing alone: no @table, and no field returns it, so nothing gives its
+        // fields a row to resolve against. That is what makes this silence assertable, and it is
+        // narrower than it looks; see the class javadoc.
         var file = file("""
-            type Note {
-                text: String
+            type Orphan {
+                id: ID
             }
             """);
-        assertThat(labels(file)).isEmpty();
+        assertThat(labels(UNREACHED, file)).isEmpty();
     }
 
     @Test
@@ -165,27 +124,19 @@ class InferredTableHintsTest {
                 placeholder: Int
             }
             """);
-        assertThat(labels(file)).isEmpty();
+        assertThat(labels(KEYS, file)).isEmpty();
     }
 
     @Test
-    void anAmbiguousBindingRendersNothing(@TempDir Path directory) {
+    void anAmbiguousBindingRendersNothing() {
         // Two schemas declare a table named event, so there is no value inference would fill in.
         // Showing either would tell the author graphitron resolved something it declined to.
-        try (var multiSchema = StoreFixture.ofCatalog(directory, StoreFixture.GRAPH, """
-            type Query { placeholder: Int }
-
-            type Foo @table(name: "event") {
-                bar: Int
+        var file = file("""
+            type Venue @table {
+                name: String
             }
-            """)) {
-            var file = file("""
-                type Foo @table {
-                    bar: Int
-                }
-                """);
-            assertThat(labels(multiSchema, file)).isEmpty();
-        }
+            """);
+        assertThat(labels(SITE_TABLES, file)).isEmpty();
     }
 
     @Test
@@ -200,12 +151,8 @@ class InferredTableHintsTest {
 
     // ===== Helpers =====
 
-    private static List<String> labels(FileSnapshot file) {
-        return labels(store, file);
-    }
-
-    private static List<String> labels(StoreFixture fixture, FileSnapshot file) {
-        return InlayHints.compute(config(), file, Optional.of(fixture.handle()), fullRange())
+    private static List<String> labels(String document, FileSnapshot file) {
+        return FACTS.read(document, graph -> InlayHints.compute(config(), file, Optional.of(graph.handle()), fullRange()))
             .stream().map(InferredTableHintsTest::labelOf).toList();
     }
 

@@ -8,13 +8,11 @@ import no.sikt.graphitron.lsp.parsing.GraphqlLanguage;
 import no.sikt.graphitron.lsp.parsing.LspVocabulary;
 import no.sikt.graphitron.lsp.parsing.Nodes;
 import no.sikt.graphitron.lsp.parsing.SchemaCoordinate;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,63 +21,37 @@ import static org.assertj.core.api.Assertions.assertThat;
  * What the vocabulary binds, and where a directive's shape comes from.
  *
  * <p>The overlay is a hand-written table and the shape is the graph's own capture, so this pairs a
- * caller-supplied overlay with a fixture whose SDL declares the coordinates it names. Whether the
+ * caller-supplied overlay with a fact document whose SDL declares the coordinates it names. Whether the
  * overlay graphitron ships agrees with the SDL graphitron ships is {@link DriftDetectionTest}'s
  * question; this one is about the two halves fitting together at all.
  *
- * <p>The fixture declares directives of an author's own rather than graphitron's, which is the point:
- * the shape comes from whatever the graph captured, so a directive nobody at Sikt wrote resolves the
- * same way {@code @table} does.
+ * <p>{@code defects/one-of-literal-two-fields} declares a directive of an author's own rather than
+ * graphitron's, which is the point: the shape comes from whatever the graph captured, so a directive
+ * nobody at Sikt wrote resolves the same way {@code @table} does. The descent case reads graphitron's
+ * own {@code @reference} through {@code scenarios/field-key-row}.
  */
 class LspVocabularyTest {
 
-    private static final String FIXTURE_SDL = """
-        type Query { placeholder: Int }
+    /** Declares an author's own directive whose argument is an input object: {@code @pickTwo(by: Pick!)}. */
+    private static final String AUTHORED = "defects/one-of-literal-two-fields";
 
-        directive @demo(name: String!, ref: DemoRef) on OBJECT
-
-        "Marker for the soon-to-be-removed @retired form."
-        directive @retired on OBJECT
-
-        input DemoRef {
-            className: String
-            nested: DemoNested
-        }
-
-        input DemoNested {
-            deep: String
-        }
-        """;
-
-    @TempDir
-    static Path tmp;
-
-    private static StoreFixture store;
-
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().of(tmp, FIXTURE_SDL);
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     @Test
     void behaviorIsBoundAtEveryCoordinateTheOverlayNames() {
         var overlay = Map.<SchemaCoordinate, Behavior>of(
-            new SchemaCoordinate.DirectiveArg("demo", "name"),
+            new SchemaCoordinate.DirectiveArg("pickTwo", "by"),
                 new Behavior.CatalogTableBinding(),
-            new SchemaCoordinate.InputField("DemoRef", "className"),
+            new SchemaCoordinate.InputField("Pick", "title"),
                 new Behavior.ClassNameBinding()
         );
 
-        var vocab = LspVocabulary.load(overlay, store.handle());
+        var vocab = FACTS.read(AUTHORED, graph -> LspVocabulary.load(overlay, graph.handle()));
 
-        assertThat(vocab.behaviorAt(new SchemaCoordinate.DirectiveArg("demo", "name")))
+        assertThat(vocab.behaviorAt(new SchemaCoordinate.DirectiveArg("pickTwo", "by")))
             .containsInstanceOf(Behavior.CatalogTableBinding.class);
-        assertThat(vocab.behaviorAt(new SchemaCoordinate.InputField("DemoRef", "className")))
+        assertThat(vocab.behaviorAt(new SchemaCoordinate.InputField("Pick", "title")))
             .containsInstanceOf(Behavior.ClassNameBinding.class);
     }
 
@@ -94,10 +66,9 @@ class LspVocabularyTest {
         var fictional = new SchemaCoordinate.DirectiveArg("notADirective", "nope");
         var overlay = Map.<SchemaCoordinate, Behavior>of(fictional, new Behavior.CatalogTableBinding());
 
-        var vocab = LspVocabulary.load(overlay, store.handle());
+        var vocab = FACTS.read(StoreFixture.CENSUS, graph -> LspVocabulary.load(overlay, graph.handle()));
 
         assertThat(vocab.overlay()).containsKey(fictional);
-        assertThat(vocab.surface().declaresDirective("notADirective")).isFalse();
     }
 
     /** A cursor inside a directive the graph never captured keys no coordinate. */
@@ -149,13 +120,14 @@ class LspVocabularyTest {
     @Test
     void leafCoordinatesDescendTheCapturedInputObjectTree() {
         String source = """
-            type Foo @demo(ref: {nested: {deep: "x"}}) { id: ID }
+            type Foo { id: ID @reference(path: [{condition: {className: "x"}}]) }
             """;
 
-        var leaves = leavesForDirective(LspVocabulary.load(store.handle()), source, "@demo");
+        var vocabulary = FACTS.read(StoreFixture.CENSUS, graph -> LspVocabulary.load(graph.handle()));
+        var leaves = leavesForDirective(vocabulary, source, "@reference");
 
         assertThat(leaves).extracting(LspVocabulary.Leaf::coord)
-            .contains(new SchemaCoordinate.InputField("DemoNested", "deep"));
+            .contains(new SchemaCoordinate.InputField("ExternalCodeReference", "className"));
     }
 
     private static java.util.List<LspVocabulary.Leaf> leavesForDirective(

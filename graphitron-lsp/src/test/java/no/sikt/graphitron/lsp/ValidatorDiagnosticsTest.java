@@ -2,7 +2,6 @@ package no.sikt.graphitron.lsp;
 
 import graphql.language.SourceLocation;
 import no.sikt.graphitron.lsp.diagnostics.Diagnostics;
-import no.sikt.graphitron.lsp.parsing.LspVocabulary;
 import no.sikt.graphitron.lsp.state.FileSnapshot;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
 import no.sikt.graphitron.model.read.SourceUri;
@@ -10,9 +9,12 @@ import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 import no.sikt.graphitron.model.lint.LintRule;
 import no.sikt.graphitron.model.diagnostics.Rejection;
+import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.Diagnostic;
 import org.eclipse.lsp4j.DiagnosticSeverity;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
@@ -27,12 +29,18 @@ import static org.assertj.core.api.Assertions.assertThat;
  * build reached, written to the store's diagnostic relations by the loaders a dev round runs and read
  * back through the {@code diagnostic} view.
  *
- * <p>Every fixture writes through the real loaders, so a case cannot pin a row shape a build does not
+ * <p>Every case writes through the real loaders, so a case cannot pin a row shape a build does not
  * produce, and severity is the view's rather than a switch this module owns: the rejection arms are
- * errors by the build's own finality, the lint and advisory arms warnings by construction.
+ * errors by the build's own finality, the lint and advisory arms warnings by construction. The rows
+ * are graph-scoped, so each case writes them into a graph of its own in a store the pool lends,
+ * captured from the case's buffer so the finding's file is one the graph read.
  */
 class ValidatorDiagnosticsTest {
 
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
+    /** For the refused parse alone, whose store holds the parser's own verdict. */
     @TempDir
     Path tmp;
 
@@ -40,11 +48,11 @@ class ValidatorDiagnosticsTest {
 
     @Test
     void rejectionReplaysAsAnErrorAtItsLocation() {
-        try (var fixture = StoreFixture.of(tmp, SDL)) {
-            fixture.withValidationErrors(List.of(error(fixture, 7, 3,
+        LentSchema.in(FACTS, SDL, graph -> {
+            graph.withValidationErrors(List.of(error(graph, 7, 3,
                 Rejection.structural("Field 'Foo.bar': lookup fields must not return a connection"))));
 
-            var diags = replay(fixture, file(SDL));
+            var diags = replay(graph, file(SDL));
 
             assertThat(diags).singleElement().satisfies(d -> {
                 assertThat(d.getSeverity()).isEqualTo(DiagnosticSeverity.Error);
@@ -55,35 +63,35 @@ class ValidatorDiagnosticsTest {
                 assertThat(d.getRange().getEnd().getLine()).isEqualTo(6);
                 assertThat(d.getRange().getEnd().getCharacter()).isEqualTo(Integer.MAX_VALUE);
             });
-        }
+        });
     }
 
     @Test
     void aDeferredRejectionReplaysAsAnErrorToo() {
         // Every rejection arm fails the build, the deferred one included, so the editor shows the same
         // finality the console does. What an author acts on is the message, not a softer colour.
-        try (var fixture = StoreFixture.of(tmp, SDL)) {
-            fixture.withValidationErrors(List.of(error(fixture, 5, 1,
+        LentSchema.in(FACTS, SDL, graph -> {
+            graph.withValidationErrors(List.of(error(graph, 5, 1,
                 Rejection.deferred("variant not yet implemented"))));
 
-            assertThat(replay(fixture, file(SDL))).singleElement().satisfies(d ->
+            assertThat(replay(graph, file(SDL))).singleElement().satisfies(d ->
                 assertThat(d.getSeverity()).isEqualTo(DiagnosticSeverity.Error));
-        }
+        });
     }
 
     @Test
     void anAdvisoryWarningReplaysAsAWarning() {
-        try (var fixture = StoreFixture.of(tmp, SDL)) {
-            fixture.withBuildWarnings(List.of(new BuildWarning.NoRule(
+        LentSchema.in(FACTS, SDL, graph -> {
+            graph.withBuildWarnings(List.of(new BuildWarning.NoRule(
                 "compiled without -parameters; parameter names unavailable",
-                new SourceLocation(10, 5, fixture.sourceName()))));
+                new SourceLocation(10, 5, graph.sourceName()))));
 
-            assertThat(replay(fixture, file(SDL))).singleElement().satisfies(d -> {
+            assertThat(replay(graph, file(SDL))).singleElement().satisfies(d -> {
                 assertThat(d.getSeverity()).isEqualTo(DiagnosticSeverity.Warning);
                 assertThat(d.getSource()).isEqualTo("graphitron-validator");
                 assertThat(d.getMessage()).contains("parameters");
             });
-        }
+        });
     }
 
     @Test
@@ -95,19 +103,19 @@ class ValidatorDiagnosticsTest {
               created_at: String
             }
             """;
-        try (var fixture = StoreFixture.of(tmp, source)) {
-            fixture.withBuildWarnings(List.of(BuildWarning.LintFinding.of(
+        LentSchema.in(FACTS, source, graph -> {
+            graph.withBuildWarnings(List.of(BuildWarning.LintFinding.of(
                 "Field name 'created_at' should be camelCase.",
-                new SourceLocation(2, 3, fixture.sourceName()),
+                new SourceLocation(2, 3, graph.sourceName()),
                 LintRule.FIELD_NAMES_CAMEL_CASE)));
 
-            assertThat(replay(fixture, file(source))).singleElement().satisfies(d -> {
+            assertThat(replay(graph, file(source))).singleElement().satisfies(d -> {
                 assertThat(d.getSeverity()).isEqualTo(DiagnosticSeverity.Warning);
                 assertThat(d.getMessage()).contains("camelCase");
                 assertThat(d.getRange().getStart().getLine()).isEqualTo(1);
                 assertThat(d.getRange().getStart().getCharacter()).isEqualTo(2);
             });
-        }
+        });
     }
 
     @Test
@@ -117,7 +125,8 @@ class ValidatorDiagnosticsTest {
         // the SDL toolchain writes its refusal like any other verdict, and it replays like one.
         var broken = "type Foo { x: }\n";
         try (var fixture = StoreFixture.ofRefusedSchema(tmp, broken)) {
-            assertThat(replay(fixture, file(broken))).singleElement().satisfies(d -> {
+            var diags = replay(fixture.sourceName(), fixture.handle(), file(broken));
+            assertThat(diags).singleElement().satisfies(d -> {
                 assertThat(d.getSeverity()).isEqualTo(DiagnosticSeverity.Error);
                 assertThat(d.getSource()).isEqualTo("graphitron-validator");
             });
@@ -126,43 +135,44 @@ class ValidatorDiagnosticsTest {
 
     @Test
     void findingsAboutOtherFilesAreNotReplayedHere() {
-        try (var fixture = StoreFixture.of(tmp, SDL)) {
-            fixture.withValidationErrors(List.of(
-                error(fixture, 2, 1, Rejection.structural("error on the open file")),
+        LentSchema.in(FACTS, SDL, graph -> {
+            graph.withValidationErrors(List.of(
+                error(graph, 2, 1, Rejection.structural("error on the open file")),
                 new ValidationError("Baz.qux", Rejection.structural("error on a different file"),
-                    new SourceLocation(4, 1, tmp.resolve("other.graphqls").toString()))));
+                    new SourceLocation(4, 1,
+                        graph.lent().directory().resolve("other.graphqls").toString()))));
 
-            assertThat(replay(fixture, file(SDL))).singleElement().satisfies(d ->
+            assertThat(replay(graph, file(SDL))).singleElement().satisfies(d ->
                 assertThat(d.getMessage()).isEqualTo("error on the open file"));
-        }
+        });
     }
 
     @Test
     void anUnlocatedFindingIsNotReplayed() {
         // A finding the build could not place is real and is the console's to report; there is no
         // span in a buffer to squiggle for it, so the row carries no line and the replay skips it.
-        try (var fixture = StoreFixture.of(tmp, SDL)) {
-            fixture.withValidationErrors(List.of(
-                error(fixture, 2, 1, Rejection.structural("has location")),
+        LentSchema.in(FACTS, SDL, graph -> {
+            graph.withValidationErrors(List.of(
+                error(graph, 2, 1, Rejection.structural("has location")),
                 new ValidationError(null, Rejection.structural("schema-wide"), null)));
 
-            assertThat(replay(fixture, file(SDL))).singleElement().satisfies(d ->
+            assertThat(replay(graph, file(SDL))).singleElement().satisfies(d ->
                 assertThat(d.getMessage()).isEqualTo("has location"));
-        }
+        });
     }
 
     @Test
     void aRoundThatFoundNothingClearsWhatTheLastOneFound() {
         // Wire-shape contract: an empty list is the LSP "clear all diagnostics for this URI" signal,
         // and it follows from the loader replacing the graph's partition rather than adding to it.
-        try (var fixture = StoreFixture.of(tmp, SDL)) {
-            fixture.withValidationErrors(List.of(error(fixture, 2, 1, Rejection.structural("error"))));
-            assertThat(replay(fixture, file(SDL))).hasSize(1);
+        LentSchema.in(FACTS, SDL, graph -> {
+            graph.withValidationErrors(List.of(error(graph, 2, 1, Rejection.structural("error"))));
+            assertThat(replay(graph, file(SDL))).hasSize(1);
 
-            fixture.withValidationErrors(List.of());
+            graph.withValidationErrors(List.of());
 
-            assertThat(replay(fixture, file(SDL))).isEmpty();
-        }
+            assertThat(replay(graph, file(SDL))).isEmpty();
+        });
     }
 
     @Test
@@ -187,19 +197,19 @@ class ValidatorDiagnosticsTest {
               bar: Int
             }
             """;
-        try (var fixture = StoreFixture.of(tmp, source)) {
+        LentSchema.in(FACTS, source, graph -> {
             // Type Foo's graphql-java location is the description start: line 1, col 1.
-            fixture.withValidationErrors(List.of(error(fixture, 1, 1,
+            graph.withValidationErrors(List.of(error(graph, 1, 1,
                 Rejection.structural("error on a documented type"))));
 
             // "type Foo {" is line index 3; "Foo" spans characters 5..8.
-            assertThat(replay(fixture, file(source))).singleElement().satisfies(d -> {
+            assertThat(replay(graph, file(source))).singleElement().satisfies(d -> {
                 assertThat(d.getRange().getStart().getLine()).isEqualTo(3);
                 assertThat(d.getRange().getStart().getCharacter()).isEqualTo(5);
                 assertThat(d.getRange().getEnd().getLine()).isEqualTo(3);
                 assertThat(d.getRange().getEnd().getCharacter()).isEqualTo(8);
             });
-        }
+        });
     }
 
     /**
@@ -215,19 +225,19 @@ class ValidatorDiagnosticsTest {
               bar: Int
             }
             """;
-        try (var fixture = StoreFixture.of(tmp, source)) {
+        LentSchema.in(FACTS, source, graph -> {
             // Field bar's graphql-java location is the inline description start: line 2, col 3.
-            fixture.withValidationErrors(List.of(error(fixture, 2, 3,
+            graph.withValidationErrors(List.of(error(graph, 2, 3,
                 Rejection.structural("error on a documented field"))));
 
             // "  bar: Int" is line index 2; "bar" spans characters 2..5.
-            assertThat(replay(fixture, file(source))).singleElement().satisfies(d -> {
+            assertThat(replay(graph, file(source))).singleElement().satisfies(d -> {
                 assertThat(d.getRange().getStart().getLine()).isEqualTo(2);
                 assertThat(d.getRange().getStart().getCharacter()).isEqualTo(2);
                 assertThat(d.getRange().getEnd().getLine()).isEqualTo(2);
                 assertThat(d.getRange().getEnd().getCharacter()).isEqualTo(5);
             });
-        }
+        });
     }
 
     /** Single-line {@code "..."} description form. */
@@ -239,19 +249,19 @@ class ValidatorDiagnosticsTest {
               bar: Int
             }
             """;
-        try (var fixture = StoreFixture.of(tmp, source)) {
+        LentSchema.in(FACTS, source, graph -> {
             // Type Foo's graphql-java location is the description start: line 1, col 1.
-            fixture.withValidationErrors(List.of(error(fixture, 1, 1,
+            graph.withValidationErrors(List.of(error(graph, 1, 1,
                 Rejection.structural("error on a documented type"))));
 
             // "type Foo {" is line index 1; "Foo" spans characters 5..8.
-            assertThat(replay(fixture, file(source))).singleElement().satisfies(d -> {
+            assertThat(replay(graph, file(source))).singleElement().satisfies(d -> {
                 assertThat(d.getRange().getStart().getLine()).isEqualTo(1);
                 assertThat(d.getRange().getStart().getCharacter()).isEqualTo(5);
                 assertThat(d.getRange().getEnd().getLine()).isEqualTo(1);
                 assertThat(d.getRange().getEnd().getCharacter()).isEqualTo(8);
             });
-        }
+        });
     }
 
     /**
@@ -266,35 +276,40 @@ class ValidatorDiagnosticsTest {
               bar: Int
             }
             """;
-        try (var fixture = StoreFixture.of(tmp, source)) {
+        LentSchema.in(FACTS, source, graph -> {
             // Field bar with no doc block: graphql-java reports the name line: line 2, col 3.
-            fixture.withValidationErrors(List.of(error(fixture, 2, 3,
+            graph.withValidationErrors(List.of(error(graph, 2, 3,
                 Rejection.structural("error on an undocumented field"))));
 
-            assertThat(replay(fixture, file(source))).singleElement().satisfies(d -> {
+            assertThat(replay(graph, file(source))).singleElement().satisfies(d -> {
                 assertThat(d.getRange().getStart().getLine()).isEqualTo(1);
                 assertThat(d.getRange().getStart().getCharacter()).isEqualTo(2);
                 assertThat(d.getRange().getEnd().getLine()).isEqualTo(1);
                 assertThat(d.getRange().getEnd().getCharacter()).isEqualTo(Integer.MAX_VALUE);
             });
-        }
+        });
     }
 
-    /** The buffer under test, opened at the URI the fixture's own schema file has. */
-    private static List<Diagnostic> replay(StoreFixture fixture, FileSnapshot file) {
-        return Diagnostics.compute(BundledVocabulary.get(),
-            SourceUri.of(fixture.sourceName()), file, Optional.of(fixture.handle()));
+    /** The buffer under test, opened at the URI the graph's own schema file has. */
+    private static List<Diagnostic> replay(LentSchema graph, FileSnapshot file) {
+        return replay(graph.sourceName(), graph.handle(), file);
     }
 
-    /** One walk error at a location in the fixture's own schema file. */
-    private static ValidationError error(
-        StoreFixture fixture, int line, int column, Rejection rejection
-    ) {
+    private static List<Diagnostic> replay(String sourceName, StoreHandle handle, FileSnapshot file) {
+        return Diagnostics.compute(BundledVocabulary.get(), SourceUri.of(sourceName), file,
+            Optional.of(handle));
+    }
+
+    /** One walk error at a location in the graph's own schema file. */
+    private static ValidationError error(LentSchema graph, int line, int column, Rejection rejection) {
         return new ValidationError("Foo.bar", rejection,
-            new SourceLocation(line, column, fixture.sourceName()));
+            new SourceLocation(line, column, graph.sourceName()));
     }
 
     private static FileSnapshot file(String source) {
         return WorkspaceFileTestSupport.snapshot(source);
     }
+
+    /** The schema file's name in the lent graph's directory. */
+
 }

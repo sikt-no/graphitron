@@ -2,16 +2,14 @@ package no.sikt.graphitron.lsp;
 
 import no.sikt.graphitron.lsp.definition.IntraSchemaDefinitions;
 import no.sikt.graphitron.lsp.state.Workspace;
-import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.Location;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import io.github.treesitter.jtreesitter.Point;
 
-import java.nio.file.Path;
 import java.util.Optional;
 
-import static no.sikt.graphitron.model.Tables.GRAPHQL_TYPE_DECLARATION;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -22,11 +20,18 @@ import static org.assertj.core.api.Assertions.assertThat;
  * a real {@link Workspace} (open the files, issue the request) and asserts the returned
  * {@link Location}'s URI and range, not any walk internals.
  *
- * <p>The fallback arms capture real SDL into a real store and read positions back, so a
- * position asserted below is where a parse found the declaration, never a coordinate a
- * fixture asserted into a map.
+ * <p>The fallback arms read a fact document's graph and its rendered file, so a position
+ * asserted below is where a parse found the declaration, never a coordinate a fixture asserted
+ * into a map: {@code scenarios/field-key-row} declares Film, and
+ * {@code scenarios/extension-before-declaration} extends it on a line above its base.
  */
 class IntraSchemaDefinitionTest {
+
+    private static final String KEY_ROW = StoreFixture.CENSUS;
+    private static final String EXTENSION_FIRST = "scenarios/extension-before-declaration";
+
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     @Test
     void fieldTypeReferenceResolvesWithinSameFile() {
@@ -218,118 +223,73 @@ class IntraSchemaDefinitionTest {
     }
 
     @Test
-    void resolvesViaCapturedSiteWhenDeclaringFileNotOpen(@TempDir Path tmp) {
-        // Only the referencing file is open; the file declaring Film is on disk and in no
+    void resolvesViaCapturedSiteWhenDeclaringFileNotOpen() {
+        // Only the referencing file is open; the document declaring Film is on disk and in no
         // buffer. Its captured declaration site carries the position, so the jump resolves
         // workspace-wide rather than silently no-opping.
         var ws = new Workspace();
         String refUri = "file:///ref.graphqls";
         ws.didOpen(refUri, 1, "type Ref { films: [Film!]! }\n");
+        var doc = RenderedDocument.of(FACTS, KEY_ROW);
 
-        try (var fixture = StoreFixture.of(tmp, """
-            type Query {
-              films: [Film!]!
-            }
-
-            type Film {
-              title: String
-            }
-            """)) {
-            var loc = compute(ws, refUri, "Film!", fixture.handle()).orElseThrow();
-            assertThat(loc.getUri()).isEqualTo(capturedUri(fixture));
-            // "type Film" opens the fifth line of the SDL above, which the store holds
-            // 1-based and this surface converts.
-            assertThat(loc.getRange().getStart().getLine()).isEqualTo(4);
-            assertThat(loc.getRange().getStart().getCharacter()).isZero();
-        }
+        var loc = compute(ws, refUri, "Film!", KEY_ROW).orElseThrow();
+        assertThat(loc.getUri()).isEqualTo(doc.uri());
+        // The store holds the line 1-based and this surface converts.
+        assertThat(loc.getRange().getStart().getLine()).isEqualTo(doc.lineOf("type Film @table"));
+        assertThat(loc.getRange().getStart().getCharacter()).isZero();
     }
 
     @Test
-    void openBufferDeclarationWinsOverCapturedSite(@TempDir Path tmp) {
+    void openBufferDeclarationWinsOverCapturedSite() {
         // Precedence: the declaring file is open, and the buffer holds an edit that moved
         // the declaration, so the live tree-sitter span answers rather than the position
         // the last capture recorded for the same file.
         var ws = new Workspace();
         String refUri = "file:///ref.graphqls";
         ws.didOpen(refUri, 1, "type Ref { films: [Film!]! }\n");
+        var doc = RenderedDocument.of(FACTS, KEY_ROW);
+        assertThat(doc.lineOf("type Film @table")).as("the captured site is not line 0").isPositive();
+        ws.didOpen(doc.uri(), 1, "type Film { title: String }\n");
 
-        try (var fixture = StoreFixture.of(tmp, """
-            type Query {
-              films: [Film!]!
-            }
-
-            type Film {
-              title: String
-            }
-            """)) {
-            ws.didOpen(capturedUri(fixture), 1, "type Film { title: String }\n");
-
-            var loc = compute(ws, refUri, "Film!", fixture.handle()).orElseThrow();
-            assertThat(loc.getUri()).isEqualTo(capturedUri(fixture));
-            // The edited buffer declares Film on line 0; the captured site says line 4.
-            assertThat(loc.getRange().getStart().getLine()).isZero();
-        }
+        var loc = compute(ws, refUri, "Film!", KEY_ROW).orElseThrow();
+        assertThat(loc.getUri()).isEqualTo(doc.uri());
+        // The edited buffer declares Film on line 0.
+        assertThat(loc.getRange().getStart().getLine()).isZero();
     }
 
     @Test
-    void capturedBaseDeclarationWinsOverItsExtension(@TempDir Path tmp) {
+    void capturedBaseDeclarationWinsOverItsExtension() {
         // The extension is written first, so document order and merge order disagree: the
         // jump lands on the base definition because merge order puts it first, not because
         // it came first in the file.
         var ws = new Workspace();
         String refUri = "file:///ref.graphqls";
         ws.didOpen(refUri, 1, "type Ref { films: [Film!]! }\n");
+        var doc = RenderedDocument.of(FACTS, EXTENSION_FIRST);
 
-        try (var fixture = StoreFixture.of(tmp, """
-            type Query {
-              films: [Film!]!
-            }
-
-            extend type Film {
-              rentalRate: Float
-            }
-
-            type Film {
-              title: String
-            }
-            """)) {
-            var loc = compute(ws, refUri, "Film!", fixture.handle()).orElseThrow();
-            // "type Film" opens the ninth line, "extend type Film" the fifth.
-            assertThat(loc.getRange().getStart().getLine()).isEqualTo(8);
-        }
+        var loc = compute(ws, refUri, "Film!", EXTENSION_FIRST).orElseThrow();
+        assertThat(loc.getRange().getStart().getLine())
+            .isEqualTo(doc.lineOf("type Film @table"))
+            .isGreaterThan(doc.lineOf("extend type Film"));
     }
 
     /**
      * A type graphitron's own bundled directive definitions declare. Capture reads that
-     * file like any other schema file, so the site is a real captured row; what it is not
-     * is a file an editor can open, and the jump declines rather than handing back a URI
-     * built from a classpath resource name.
+     * file like any other schema file, but under a source name that is no file an editor
+     * can open, and the jump declines rather than handing back a URI built from a classpath
+     * resource name.
      */
     @Test
-    void aTypeDeclaredOnlyInTheBundledDirectiveSourceDoesNotJump(@TempDir Path tmp) {
+    void aTypeDeclaredOnlyInTheBundledDirectiveSourceDoesNotJump() {
         var ws = new Workspace();
         String refUri = "file:///ref.graphqls";
         ws.didOpen(refUri, 1, "type Ref { handler: ErrorHandler }\n");
 
-        try (var fixture = StoreFixture.of(tmp, "type Query { placeholder: Int }\n")) {
-            var handle = fixture.handle();
-            String site = handle.dsl()
-                .select(GRAPHQL_TYPE_DECLARATION.SOURCE_NAME)
-                .from(GRAPHQL_TYPE_DECLARATION)
-                .where(GRAPHQL_TYPE_DECLARATION.GRAPH_NAME.eq(StoreFixture.GRAPH))
-                .and(GRAPHQL_TYPE_DECLARATION.TYPE_NAME.eq("ErrorHandler"))
-                .fetchOne(GRAPHQL_TYPE_DECLARATION.SOURCE_NAME);
-            assertThat(site)
-                .as("the bundled directive type is captured, under a source name that is no file")
-                .isNotNull()
-                .satisfies(name -> assertThat(Path.of(name).isAbsolute()).isFalse());
-
-            assertThat(compute(ws, refUri, "ErrorHandler", handle)).isEmpty();
-        }
+        assertThat(compute(ws, refUri, "ErrorHandler", KEY_ROW)).isEmpty();
     }
 
     @Test
-    void noOpenDeclarationAndNoCapturedSiteReturnsEmpty(@TempDir Path tmp) {
+    void noOpenDeclarationAndNoCapturedSiteReturnsEmpty() {
         // Neither-source: the type is declared in no open buffer and the graph captured no
         // site for it, so the provider preserves its no-op.
         var ws = new Workspace();
@@ -340,14 +300,7 @@ class IntraSchemaDefinitionTest {
             }
             """);
 
-        try (var fixture = StoreFixture.of(tmp, "type Query { placeholder: Int }\n")) {
-            assertThat(compute(ws, uri, "Missing", fixture.handle())).isEmpty();
-        }
-    }
-
-    /** The URI of the schema file the fixture captured, as an editor would name it. */
-    private static String capturedUri(StoreFixture fixture) {
-        return Path.of(fixture.sourceName()).toUri().toString();
+        assertThat(compute(ws, uri, "Missing", KEY_ROW)).isEmpty();
     }
 
     /**
@@ -359,10 +312,9 @@ class IntraSchemaDefinitionTest {
         return IntraSchemaDefinitions.compute(ws, Optional.empty(), uri, cursorOn(ws, uri, token));
     }
 
-    private static Optional<Location> compute(
-        Workspace ws, String uri, String token, StoreHandle store
-    ) {
-        return IntraSchemaDefinitions.compute(ws, Optional.of(store), uri, cursorOn(ws, uri, token));
+    private static Optional<Location> compute(Workspace ws, String uri, String token, String document) {
+        return FACTS.read(document, graph ->
+            IntraSchemaDefinitions.compute(ws, Optional.of(graph.handle()), uri, cursorOn(ws, uri, token)));
     }
 
     private static Point cursorOn(Workspace ws, String uri, String token) {

@@ -4,96 +4,37 @@ import io.github.treesitter.jtreesitter.Point;
 import no.sikt.graphitron.lsp.hover.DeclarationHovers;
 import no.sikt.graphitron.lsp.state.FileSnapshot;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * A type declaration's hover, over a real capture: what the store states about the type, a line per
+ * A type declaration's hover, over fact documents: what the store states about the type, a line per
  * fact, with no classification in it. The cases are the results a type can hold, a row of a table,
  * an instance of the class a producer returns, two classes at once, and nothing at all, and the
  * lines a node type and an error type add.
  */
 class TypeInformationHoverTest {
 
-    /**
-     * A schema covering each result a type can hold: a table type, a node over one, an error type,
-     * types a producer returns once and twice over, and a type nothing reaches.
-     */
-    private static final String FIXTURE_SERVICE = "no.sikt.graphitron.lsp.fixtures.R157Service";
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    private static final String SDL = """
-        interface Node { id: ID! }
-
-        type Query {
-            films: [Film] @service(service: {className: "com.example.FilmService", method: "all"})
-            card: FilmCard @service(service: {className: "%1$s", method: "makeFilmRecord"})
-            left: Contested @service(service: {className: "%1$s", method: "makeFilmRecord"})
-            right: Contested @service(service: {className: "%1$s", method: "makeFilmPojo"})
-        }
-
-        type Mutation {
-            deleteFilm(filmId: ID): ID @mutation(typeName: DELETE, table: "film")
-        }
-
-        type Film @table(name: "film") {
-            title: String
-            filmTitle: String @field(name: "title")
-            rating: String @service(service: {className: "com.example.FilmService", method: "rating"})
-            filmId: ID @nodeId(typeName: "Film") @service(service: {className: "com.example.FilmService", method: "id"})
-            language: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
-        }
-
-        "A language a film is spoken in."
-        type Language implements Node @table(name: "language") @node {
-            id: ID!
-            name: String
-        }
-
-        type Note {
-            text: String
-        }
-
-        type FilmCard {
-            title: String
-        }
-
-        type Contested {
-            title: String
-        }
-
-        type FilmError @error(handlers: [{handler: GENERIC, className: "java.lang.RuntimeException"}]) {
-            message: String
-        }
-
-        type FilmConflict @error(handlers: [
-            {handler: DATABASE, sqlState: "23503"},
-            {handler: GENERIC, className: "java.lang.IllegalStateException"}
-        ]) {
-            message: String
-        }
-        """.formatted(FIXTURE_SERVICE);
-
-    @TempDir
-    static Path tmp;
-
-    private static StoreFixture store;
-
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().ofCatalog(tmp, SDL, StoreFixture.testClasses());
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
+    /** A table type that is no node. */
+    private static final String KEYS = StoreFixture.CENSUS;
+    /** A described node type over film. */
+    private static final String DESCRIBED_NODE = "scenarios/generated-scalar-call";
+    /** An error type with a handler of each kind, written out of kind order. */
+    private static final String HANDLERS = "undecided/error-handlers";
+    /** Types a producer grounds once and twice over. */
+    private static final String BACKINGS = "scenarios/producer-backing-shapes";
+    /** {@code Orphan}, a type nothing reaches. */
+    private static final String UNREACHED = "defects/type-backing-closure";
+    /** A table type a file extension adds a field to. */
+    private static final String EXTENDED = "scenarios/configured-tag";
 
     @Test
     void aTableTypeHoldsARowOfItsTable() {
@@ -102,7 +43,7 @@ class TypeInformationHoverTest {
                 title: String
             }
             """);
-        assertThat(hoverAt(file, 0, "type Fi".length()))
+        assertThat(hoverAt(KEYS, file, 0, "type Fi".length()))
             .contains("`type Film`")
             .contains("**Is read from** a row of `public.film`")
             .doesNotContain("TABLE**")
@@ -112,41 +53,33 @@ class TypeInformationHoverTest {
     @Test
     void aNodeTypeNamesItsIdAndKeys() {
         var file = file("""
-            type Language implements Node @table(name: "language") @node {
+            type Film implements Node @table(name: "film") @node {
                 id: ID!
             }
             """);
-        assertThat(hoverAt(file, 0, "type Langu".length()))
-            .contains("A language a film is spoken in.")
-            .contains("**Is read from** a row of `public.language`")
-            .contains("**Node** id `Language` · keys `language_id`");
-    }
-
-    @Test
-    void anErrorTypeListsItsHandlers() {
-        var file = file("""
-            type FilmError @error(handlers: [{handler: GENERIC, className: "java.lang.RuntimeException"}]) {
-                message: String
-            }
-            """);
-        assertThat(hoverAt(file, 0, "type FilmEr".length()))
-            .contains("**Handles** `GENERIC java.lang.RuntimeException`");
+        assertThat(hoverAt(DESCRIBED_NODE, file, 0, "type Fi".length()))
+            .contains("A film, read from the film table.")
+            .contains("**Is read from** a row of `public.film`")
+            .contains("**Node** id `Film` · keys `film_id`");
     }
 
     @Test
     void anErrorTypeListsItsHandlersInWrittenOrderAndAClassOnlyWhereOneIsWritten() {
         var file = file("""
-            type FilmConflict @error(handlers: [{handler: DATABASE, sqlState: "23503"}]) {
+            type Mixed @error(handlers: [{handler: DATABASE, sqlState: "23503"}]) {
                 message: String
             }
             """);
-        var hover = hoverAt(file, 0, "type FilmCon".length());
+        var hover = hoverAt(HANDLERS, file, 0, "type Mix".length());
         assertThat(hover)
             .contains("**Handles** `DATABASE`")
-            .contains("**Handles** `GENERIC java.lang.IllegalStateException`");
+            .contains("**Handles** `VALIDATION`")
+            .contains("**Handles** `GENERIC java.lang.IllegalArgumentException`");
         assertThat(hover.indexOf("`DATABASE`"))
             .as("the handlers in the order the author wrote them")
-            .isLessThan(hover.indexOf("`GENERIC java.lang.IllegalStateException`"));
+            .isLessThan(hover.indexOf("`VALIDATION`"));
+        assertThat(hover.indexOf("`VALIDATION`"))
+            .isLessThan(hover.indexOf("`GENERIC java.lang.IllegalArgumentException`"));
     }
 
     @Test
@@ -156,9 +89,9 @@ class TypeInformationHoverTest {
                 title: String
             }
             """);
-        assertThat(hoverAt(file, 0, "type FilmCa".length()))
+        assertThat(hoverAt(BACKINGS, file, 0, "type FilmCa".length()))
             .contains("`type FilmCard`")
-            .contains("**Is read from** an instance of `no.sikt.graphitron.lsp.fixtures.R157FilmRecord`");
+            .contains("**Is read from** an instance of `no.sikt.graphitron.rewrite.test.backing.TitleRecord`");
     }
 
     @Test
@@ -168,20 +101,20 @@ class TypeInformationHoverTest {
                 title: String
             }
             """);
-        assertThat(hoverAt(file, 0, "type Conte".length()))
-            .contains("**Is read from** an instance of `no.sikt.graphitron.lsp.fixtures.R157FilmPojo`")
-            .contains("**Is read from** an instance of `no.sikt.graphitron.lsp.fixtures.R157FilmRecord`");
+        assertThat(hoverAt(BACKINGS, file, 0, "type Conte".length()))
+            .contains("**Is read from** an instance of `no.sikt.graphitron.rewrite.test.backing.TitleBean`")
+            .contains("**Is read from** an instance of `no.sikt.graphitron.rewrite.test.backing.TitleRecord`");
     }
 
     @Test
     void aTypeNothingReachesHoldsNothing() {
         var file = file("""
-            type Note {
-                text: String
+            type Orphan {
+                id: ID
             }
             """);
-        assertThat(hoverAt(file, 0, "type No".length()))
-            .contains("`type Note`")
+        assertThat(hoverAt(UNREACHED, file, 0, "type Orp".length()))
+            .contains("`type Orphan`")
             .doesNotContain("**Is read from**");
     }
 
@@ -192,7 +125,7 @@ class TypeInformationHoverTest {
                 title: String
             }
             """);
-        assertThat(hover(file, 0, "type Film @table(na".length())).isEmpty();
+        assertThat(hover(KEYS, file, 0, "type Film @table(na".length())).isEmpty();
     }
 
     @Test
@@ -215,23 +148,24 @@ class TypeInformationHoverTest {
         // another file reads what the base does.
         var file = file("""
             extend type Film {
-                title: String
+                length: Int
             }
             """);
-        assertThat(hoverAt(file, 0, "extend type Fi".length())).contains("**Is read from** a row of `public.film`");
-        assertThat(hoverAt(file, 1, "    titl".length())).contains("**Column** `film.title`");
+        assertThat(hoverAt(EXTENDED, file, 0, "extend type Fi".length()))
+            .contains("**Is read from** a row of `public.film`");
+        assertThat(hoverAt(EXTENDED, file, 1, "    leng".length())).contains("**Column** `film.length`");
     }
 
     // ===== Helpers =====
 
-    private static String hoverAt(FileSnapshot file, int line, int column) {
-        return hover(file, line, column).orElseThrow();
+    private static String hoverAt(String document, FileSnapshot file, int line, int column) {
+        return hover(document, file, line, column).orElseThrow();
     }
 
-    private static Optional<String> hover(FileSnapshot file, int line, int column) {
-        return DeclarationHovers.compute(
-                file, Optional.of(store.handle()), new Point(line, column))
-            .map(h -> h.getContents().getRight().getValue());
+    private static Optional<String> hover(String document, FileSnapshot file, int line, int column) {
+        return FACTS.read(document, graph -> DeclarationHovers.compute(
+                file, Optional.of(graph.handle()), new Point(line, column))
+            .map(h -> h.getContents().getRight().getValue()));
     }
 
     private static FileSnapshot file(String source) {

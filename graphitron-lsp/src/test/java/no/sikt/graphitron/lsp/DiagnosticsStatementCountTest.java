@@ -10,9 +10,9 @@ import org.jooq.ExecuteContext;
 import org.jooq.ExecuteListener;
 import org.jooq.impl.DSL;
 import org.jooq.impl.DefaultExecuteListenerProvider;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
@@ -53,44 +53,41 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class DiagnosticsStatementCountTest {
 
-    private static final String SERVICE = "no.sikt.graphitron.lsp.fixtures.R157Service";
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     /**
-     * A graph with a table-bound type, a type a producer's return backs, a {@code @node} declaration
-     * and a reference between two bound tables: every census a document's values are resolved against
-     * has something in it, so a count here is the cost of answering rather than of finding nothing.
+     * A document over the census graph naming a table-bound type, a type a producer's return backs, a
+     * {@code @node} type and a reference between two bound tables: every census a document's values
+     * are resolved against has something in it, so a count here is the cost of answering rather than
+     * of finding nothing.
      */
     private static final String GRAPH_SDL = """
         type Query {
-            films: [Film]
-            card: FilmCard @service(service: {className: "%1$s", method: "makeFilmRecord"})
+            films: [Film!]!
+            filmNodes: [FilmNode!]!
+            nestedRecentlyCreatedFilms: [NestedFilmsPayload!]!
+                @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NestedFilmsPayloadService", method: "nestedRecentlyCreatedFilms"})
         }
 
-        type FilmCard { title: String }
+        type NestedFilmsPayload { films: [Film!]! }
 
-        type Film @table(name: "film") @node {
+        interface Node { id: ID! }
+
+        type FilmNode implements Node @table(name: "film") @node { id: ID! }
+
+        type Film @table(name: "film") {
             title: String
-            filmId: ID @nodeId(typeName: "Film")
-            language: Language @reference(path: [{key: "film_language_id_fkey"}])
+            filmId: ID @nodeId(typeName: "FilmNode")
+            languageSplit: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
         }
 
         type Language @table(name: "language") { name: String }
-        """.formatted(SERVICE);
+        """;
 
+    /** The drain-scan case's own store, which the case alone owns. */
     @TempDir
     static Path tmp;
-
-    private static StoreFixture store;
-
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().ofCatalog(tmp, GRAPH_SDL, StoreFixture.testClasses());
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
 
     @Test
     void aTableNameCostsOneStatement() {
@@ -119,8 +116,8 @@ class DiagnosticsStatementCountTest {
         // which is two populations and a grounding rule between them, and the class turns out to be a
         // record whose slots are what a name here resolves against.
         assertThat(statementsFor("""
-            type FilmCard {
-                title: String @field(name: "title")
+            type NestedFilmsPayload {
+                films: [Film!]! @field(name: "films")
             }
             """)).isEqualTo(1);
     }
@@ -171,15 +168,13 @@ class DiagnosticsStatementCountTest {
     }
 
     @Test
-    void aSessionWithNoStoreCostsNoStatementAndSaysNothingAboutAnyValue() {
+    void aSessionWithNoStoreSaysNothingAboutAnyValue() {
         // What a consumer sees before their first build. Every value arm defers, and the two checks
         // that need no census still speak: a scalar reference with no dot in it cannot resolve
-        // whatever the classpath holds.
-        var counted = new AtomicInteger();
+        // whatever the classpath holds. With no handle there is nothing to issue a statement on.
         var out = Diagnostics.compute(
             BundledVocabulary.get(), "file:///x.graphqls", file(WRONG_SDL), Optional.empty());
         assertThat(out).isEmpty();
-        assertThat(counted.get()).isZero();
     }
 
     @Test
@@ -192,8 +187,10 @@ class DiagnosticsStatementCountTest {
             batch.add("file:///f" + i + ".graphqls", file(fields(5)));
         }
         var counted = new AtomicInteger();
-        var handle = counting(counted);
-        var byUri = batch.judgeAll(uri -> Optional.of(handle));
+        var byUri = FACTS.read(StoreFixture.CENSUS, graph -> {
+            var handle = StoreFixture.counting(graph.handle(), counted);
+            return batch.judgeAll(uri -> Optional.of(handle));
+        });
         assertThat(byUri).hasSize(20);
         assertThat(counted.get()).isEqualTo(1);
     }
@@ -206,35 +203,36 @@ class DiagnosticsStatementCountTest {
         batch.add("file:///a.graphqls", file(fields(5)));
         batch.add("file:///b.graphqls", file(fields(5)));
         var counted = new AtomicInteger();
-        var dsl = counting(counted).dsl();
-        var byUri = batch.judgeAll(uri -> Optional.of(new StoreHandle(dsl,
-            uri.endsWith("a.graphqls") ? StoreFixture.GRAPH : "other")));
+        var byUri = FACTS.read(StoreFixture.CENSUS, graph -> {
+            var handle = StoreFixture.counting(graph.handle(), counted);
+            return batch.judgeAll(uri -> Optional.of(
+                new StoreHandle(handle.dsl(), uri.endsWith("a.graphqls") ? handle.graphName() : "no-such-graph")));
+        });
         assertThat(byUri).hasSize(2);
         assertThat(counted.get()).isEqualTo(2);
     }
 
     @Test
-    void aDrainOfFilesTheStoreAnswersForNoneOfCostsNoStatement() {
+    void aDrainOfFilesTheStoreAnswersForNoneOfSaysNothing() {
+        // No file has a handle, so there is nothing to issue a statement on; what is pinned is that
+        // the drain still answers every file it was given, and answers it with silence.
         var batch = new Diagnostics.Batch(BundledVocabulary.get());
         batch.add("file:///a.graphqls", file(fields(5)));
-        var counted = new AtomicInteger();
-        counting(counted);
-        var byUri = batch.judgeAll(uri -> Optional.empty());
+        var byUri = batch.judgeAll(uri -> Optional.<StoreHandle>empty());
         assertThat(byUri).hasSize(1);
         assertThat(byUri.get("file:///a.graphqls")).isEmpty();
-        assertThat(counted.get()).isZero();
     }
 
     /**
      * How many table-bound types {@link #theDrainsStatementStaysCollapsed} stands up, and the reason
-     * it stands up its own graph rather than reusing {@link #GRAPH_SDL}. The separation between the
+     * it stands up its own graph rather than reading the census document. The separation between the
      * collapsed shape and the shape below it is a property of how many rows the statement drives, so
-     * it is invisible on a small graph: at the four types {@code GRAPH_SDL} carries, the two shapes
+     * it is invisible on a small graph: at four types the two shapes
      * measure 658 scans and 1291, so a ceiling between them has a factor of two to live in and no
      * room for the fixture to grow. The ratio settles near 3.4x once the driving side is big enough
-     * to show it, and forty types is where that leaves a ceiling both margins it needs. Growing
-     * {@code GRAPH_SDL} instead would make every other case in this class pay for one case's
-     * driving side, and those cases assert statement counts that this one's scale cannot help.
+     * to show it, and forty types is where that leaves a ceiling both margins it needs. Growing a
+     * shared document instead would make every reader of it pay for one case's driving side, and
+     * this count depends on the rows the graph holds, which a document's growth would move.
      */
     private static final int DRAIN_FIXTURE_TYPES = 40;
 
@@ -253,8 +251,8 @@ class DiagnosticsStatementCountTest {
      * <p>This ceiling was seen to fail before it was trusted: with the two stored tables it reads
      * replaced by their rules in the model's DDL and nothing else changed, this case fails on 23983.
      * That is the discipline {@code SurfaceScanCountTest} states for the same currency, and it is
-     * what this ceiling did not have when it first landed. It was then 20000 over the four-type
-     * graph above, explained by a hundreds-of-thousands figure that belonged to a sakila-scale
+     * what this ceiling did not have when it first landed. It was then 20000 over a four-type
+     * graph, explained by a hundreds-of-thousands figure that belonged to a sakila-scale
      * catalog this tier does not stand up. On the fixture the case actually ran, the regression
      * totalled 1291 against a collapsed 658, so the ceiling sat fifteen times above the very shape
      * it named and the guard passed on a tree with the fix entirely removed.
@@ -335,29 +333,19 @@ class DiagnosticsStatementCountTest {
 
     private static int statementsFor(String source) {
         var counted = new AtomicInteger();
-        assertThat(diagnose(counting(counted), source)).isNotNull();
+        List<Diagnostic> diagnostics = FACTS.read(StoreFixture.CENSUS,
+            graph -> diagnose(StoreFixture.counting(graph.handle(), counted), source));
+        assertThat(diagnostics).isNotNull();
         return counted.get();
     }
 
     private static List<Diagnostic> diagnose(String source) {
-        return diagnose(store.handle(), source);
+        return FACTS.read(StoreFixture.CENSUS, graph -> diagnose(graph.handle(), source));
     }
 
     private static List<Diagnostic> diagnose(StoreHandle handle, String source) {
         return Diagnostics.compute(
             BundledVocabulary.get(), "file:///x.graphqls", file(source), Optional.of(handle));
-    }
-
-    /** The fixture's own store, seen through a handle that counts the statements it executes. */
-    private static StoreHandle counting(AtomicInteger counted) {
-        var configuration = store.handle().dsl().configuration()
-            .derive(new DefaultExecuteListenerProvider(new ExecuteListener() {
-                @Override
-                public void executeStart(ExecuteContext ctx) {
-                    counted.incrementAndGet();
-                }
-            }));
-        return new StoreHandle(DSL.using(configuration), StoreFixture.GRAPH);
     }
 
     private static FileSnapshot file(String source) {

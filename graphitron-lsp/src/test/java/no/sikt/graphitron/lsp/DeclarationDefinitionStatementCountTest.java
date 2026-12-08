@@ -5,10 +5,7 @@ import no.sikt.graphitron.lsp.definition.DeclarationDefinitions;
 import no.sikt.graphitron.lsp.state.FileSnapshot;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
 import no.sikt.graphitron.model.read.StoreHandle;
-import org.jooq.ExecuteContext;
-import org.jooq.ExecuteListener;
-import org.jooq.impl.DSL;
-import org.jooq.impl.DefaultExecuteListenerProvider;
+import no.sikt.graphitron.model.test.ClasspathCorpus;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -35,10 +32,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>Every jump runs under an unavailable snapshot, which is the session the count matters most in: a
  * workspace that has captured its schema and never run a build navigates on the store alone, and it is
  * the gate this number replaced.
+ *
+ * <p>The store is this class's own: a jump needs a positioned declaration, which only a parse written
+ * into the {@code java_} family supplies, and that family is scoped to no graph.
  */
 class DeclarationDefinitionStatementCountTest {
 
-    private static final String FIXTURE_SERVICE = "no.sikt.graphitron.lsp.fixtures.R157Service";
+    private static final String BACKING_SERVICE = "no.sikt.graphitron.rewrite.test.backing.FilmService";
 
     /**
      * One coordinate per shape the count must hold for: a type bound to a table, a column on it, a type
@@ -49,31 +49,31 @@ class DeclarationDefinitionStatementCountTest {
     private static final String SDL = """
         type Query {
             films: [Film]
-            card: FilmCard @service(service: {className: "%1$s", method: "makeFilmRecord"})
+            card: FilmCard @service(service: {className: "%1$s", method: "titleRecord"})
             called: [Film] @routine(name: "films_for_actor")
         }
 
         type Film @table(name: "film") {
             title: String
-            rating: String @service(service: {className: "%1$s", method: "makeFilmRecord"})
+            rating: String @service(service: {className: "%1$s", method: "titleRecord"})
         }
 
         type FilmCard {
             title: String
         }
-        """.formatted(FIXTURE_SERVICE);
+        """.formatted(BACKING_SERVICE);
 
     @TempDir
     static Path tmp;
 
     private static StoreFixture store;
 
-    private static final String FIXTURE_RECORD = "no.sikt.graphitron.lsp.fixtures.R157FilmRecord";
+    private static final String BACKING_RECORD = "no.sikt.graphitron.rewrite.test.backing.TitleRecord";
     private static final String ROUTINES_FQN = "no.sikt.graphitron.rewrite.test.jooq.public_.Routines";
 
     @BeforeAll
     static void capture() {
-        store = StoreFixture.held().ofCatalog(tmp, SDL, StoreFixture.testClasses());
+        store = StoreFixture.held().ofCatalog(tmp, SDL, ClasspathCorpus.entries());
         // A jump needs a positioned declaration, so every target below has a source on disk. Their
         // contents are beside the point here: what is counted is how many statements it takes to get
         // from a coordinate to one of them.
@@ -82,13 +82,13 @@ class DeclarationDefinitionStatementCountTest {
                 public final Object TITLE = null;
             }
             """);
-        store.withJavaSource(tmp, FIXTURE_RECORD, """
-            public record R157FilmRecord(String title) {
+        store.withJavaSource(tmp, BACKING_RECORD, """
+            public record TitleRecord(Integer filmId, String title) {
             }
             """);
-        store.withJavaSource(tmp, FIXTURE_SERVICE, """
-            public class R157Service {
-                public Object makeFilmRecord() { return null; }
+        store.withJavaSource(tmp, BACKING_SERVICE, """
+            public final class FilmService {
+                public static TitleRecord titleRecord() { return null; }
             }
             """);
         store.withJavaSource(tmp, ROUTINES_FQN, """
@@ -190,14 +190,7 @@ class DeclarationDefinitionStatementCountTest {
 
     /** The fixture's own store, seen through a handle that counts the statements it executes. */
     private static StoreHandle counting(AtomicInteger counted) {
-        var configuration = store.handle().dsl().configuration()
-            .derive(new DefaultExecuteListenerProvider(new ExecuteListener() {
-                @Override
-                public void executeStart(ExecuteContext ctx) {
-                    counted.incrementAndGet();
-                }
-            }));
-        return new StoreHandle(DSL.using(configuration), StoreFixture.GRAPH);
+        return StoreFixture.counting(store.handle(), counted);
     }
 
     private static java.util.Optional<org.eclipse.lsp4j.Location> jump(

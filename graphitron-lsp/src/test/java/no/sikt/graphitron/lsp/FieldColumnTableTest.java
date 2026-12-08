@@ -2,12 +2,10 @@ package no.sikt.graphitron.lsp;
 
 import no.sikt.graphitron.lsp.facts.FieldColumnTable;
 import no.sikt.graphitron.lsp.facts.FieldColumnTable.Scope;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,46 +14,18 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Which table a column name written at a field's site resolves against, read off the field's join
  * paths, their stops, its path claim and its producer claims over one captured graph: a table where
  * one answers, a silence where the parent must not stand in, and nothing where the parent's own
- * binding is the answer.
+ * binding is the answer. Reads {@code undecided/field-column-table}, whose claims are the rows each
+ * case resolves from.
  */
 class FieldColumnTableTest {
 
-    private static final String SDL = """
-        type Film @table(name: "film") {
-          title: String
-          actorName: String @reference(path: [{table: "film_actor"}, {table: "actor"}])
-          languageName: String @reference(path: [{table: "language"}])
-          nowhere: String @reference(path: [{table: "no_such_table"}])
-          credits: Actor @reference(path: [{table: "film_actor"}])
-          languages: [Language]
-          pagedLanguages: [Language] @asConnection
-          doubled: [Language]
-            @service(service: {className: "no.example.Svc", method: "langs"})
-            @routine(name: "films_for_actor")
-        }
-        type Language @table(name: "language") { name: String }
-        type Actor @table(name: "actor") { name: String @field(name: "first_name") }
-        input FilmFilter { languageName: String @reference(path: [{key: "film_language_id_fkey"}]) }
-        type Query { films(filter: FilmFilter): [Film] }
-        """;
+    private static final String DOCUMENT = "undecided/field-column-table";
 
-    @TempDir
-    static Path tmp;
-
-    private static StoreFixture store;
-
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().ofCatalog(tmp, SDL);
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     private static Optional<Scope> scope(String type, String field) {
-        return FieldColumnTable.of(store.handle(), type, field);
+        return FACTS.read(DOCUMENT, graph -> FieldColumnTable.of(graph.handle(), type, field));
     }
 
     @Test
@@ -96,6 +66,6 @@ class FieldColumnTableTest {
 
     @Test
     void producerClaimsThatDisagreeAreSilent() {
-        assertThat(scope("Film", "doubled")).containsInstanceOf(Scope.Silent.class);
+        assertThat(scope("Film", "contested")).containsInstanceOf(Scope.Silent.class);
     }
 }

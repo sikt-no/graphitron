@@ -4,13 +4,16 @@ import io.github.treesitter.jtreesitter.Point;
 import no.sikt.graphitron.model.test.ClasspathCorpus;
 import no.sikt.graphitron.lsp.definition.DeclarationDefinitions;
 import no.sikt.graphitron.lsp.facts.DeclarationFacts;
+import no.sikt.graphitron.lsp.hover.Hovers;
 import no.sikt.graphitron.lsp.state.FileSnapshot;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
 import no.sikt.graphitron.lsp.parsing.DeclTarget;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.Location;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
@@ -33,17 +36,22 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The census is captured for the same reason, the fixture module's real generated catalog for the
  * table arms and a real class list for the rest: it says which names are references, and the parse
  * says where they are declared, and the join between the two is only ever a name.
+ *
+ * <p>The store holding the parsed sources is this class's own, since it writes the {@code java_}
+ * family, which no graph scopes. The source-absent arms read {@code scenarios/field-key-row}, whose
+ * store holds no parse: its {@code FilmKeySummary} is grounded on a class and its
+ * {@code Film.titleUppercase} names a {@code @service} method.
  */
 class DeclarationDefinitionsTest {
 
-    /** The sources' root, and a second store whose catalog was captured but whose sources never were. */
+    /** The sources' root. */
     @TempDir
     static Path sourceRoot;
-    @TempDir
-    static Path bareRoot;
 
     private static StoreFixture store;
-    private static StoreFixture bare;
+
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     private static final String RECORD_FQN = "no.sikt.graphitron.rewrite.test.services.NamedRecord";
     private static final String POJO_FQN = "no.sikt.graphitron.rewrite.test.services.NamedBean";
@@ -113,12 +121,12 @@ class DeclarationDefinitionsTest {
     @BeforeAll
     static void parseSources() {
         store = StoreFixture.held().ofCatalog(sourceRoot, CAPTURED_SDL, ClasspathCorpus.entries());
-        bare = StoreFixture.held().ofCatalog(bareRoot, CAPTURED_SDL, ClasspathCorpus.entries());
         filmFqn = store.tableClassFqn("film");
         // The column constant is the census's own spelling of it, which is what the class declares
         // and what the resolution keys the position lookup by.
+        // The class's doc comment shares its declaration's line, so the line asserted is the class's.
         store.withJavaSource(sourceRoot, filmFqn, """
-            public class Film {
+            /** The film table. */ public class Film {
                 public final Object TITLE = null;
             }
             """);
@@ -163,7 +171,6 @@ class DeclarationDefinitionsTest {
     @AfterAll
     static void closeStores() {
         store.close();
-        bare.close();
     }
 
     // ---- Type name -> backing class ----
@@ -174,6 +181,21 @@ class DeclarationDefinitionsTest {
         var loc = compute(file, pointAt(file, 0, "FilmTable")).orElseThrow();
         assertThat(loc.getUri()).endsWith("Film.java");
         assertThat(loc.getRange().getStart().getLine()).isEqualTo(TABLE_CLASS_LINE);
+    }
+
+    /**
+     * The same declaration name, hovered: the hover states what the store holds about the type, which
+     * a parsed doc comment is no part of, a class's doc comment being no key lookup.
+     */
+    @Test
+    void typeNameHoverStatesTheStoreAndNotTheClassDocComment() {
+        var file = file("type FilmTable @table(name: \"film\") { title: String }");
+        var hover = Hovers.compute(BundledVocabulary.get(), file, Optional.of(store.handle()),
+                pointAt(file, 0, "FilmTable"), true)
+            .orElseThrow().getContents().getRight().getValue();
+        assertThat(hover)
+            .contains("**Is read from** a row of `public.film`")
+            .doesNotContain("The film table.");
     }
 
     @Test
@@ -201,10 +223,10 @@ class DeclarationDefinitionsTest {
     void typeNameKnownButSourceNotParsedReturnsEmpty() {
         // A reflection-bound type whose backing class no walk has parsed: the SourceAbsent arm is a
         // non-jump, the same contract as the jOOQ half.
-        var file = file("type FilmRecord { firstName: String }");
-        assertThat(DeclarationDefinitions.compute(
-            file, bare.handle(), pointAt(file, 0, "FilmRecord")))
-            .isEmpty();
+        var file = file("type FilmKeySummary { label: String }");
+        Optional<Location> location = FACTS.read(StoreFixture.CENSUS, graph ->
+            DeclarationDefinitions.compute(file, graph.handle(), pointAt(file, 0, "FilmKeySummary")));
+        assertThat(location).isEmpty();
     }
 
     // ---- Field name -> backing member ----
@@ -360,10 +382,10 @@ class DeclarationDefinitionsTest {
     void methodBackedFieldKnownButSourceNotParsedReturnsEmpty() {
         // The classification names a method, but nothing has parsed a declaration for it: a non-jump,
         // the same contract as the other backing arms.
-        var file = file("type Query { price: Int }");
-        assertThat(DeclarationDefinitions.compute(
-            file, bare.handle(), pointAt(file, 0, "price")))
-            .isEmpty();
+        var file = file("type Film @table(name: \"film\") { titleUppercase: String }");
+        Optional<Location> location = FACTS.read(StoreFixture.CENSUS, graph ->
+            DeclarationDefinitions.compute(file, graph.handle(), pointAt(file, 0, "titleUppercase")));
+        assertThat(location).isEmpty();
     }
 
     // ---- No backing / no trigger ----

@@ -5,10 +5,7 @@ import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.test.FactStores;
 import no.sikt.graphitron.model.test.SeededStore;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
-
-import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -20,7 +17,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * DDL-issuing fixture is, counted as {@link CapturedStore#ownedStores()};
  * {@link SdlDeprecations#stores()}; and the fact-document stores a run shares,
  * {@link FactGraphs#boots()}. So every boot {@link FactStores} counted is one of those or
- * one per booting thread, and a helper that starts booting per case again fails the equality.
+ * one per booting thread, and a helper that starts booting per case again fails the equality. It
+ * borrows nothing itself, so it holds whether or not any case still borrows a thread store.
  *
  * <p>An equality against the booting threads rather than the literal four: the fixed pool adds
  * compensation threads when a task blocks, so the thread count is the run's rather than the
@@ -31,11 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class StoreBootCountTest {
 
     @Test
-    void everyBootIsAThreadStoreOrANamedOwner(@TempDir Path tmp) {
-        // One borrow of its own, so the equality is over at least one thread store.
-        try (var fixture = StoreFixture.of(tmp, "type Query { x: Int }\n")) {
-            assertThat(fixture.sourceName()).isNotBlank();
-        }
+    void everyBootIsAThreadStoreOrANamedOwner() {
         assertThat(SeededStore.threadStoreBoots())
             .as("one funnel boot per thread that borrowed")
             .isEqualTo(SeededStore.threadStoreBootingThreads());

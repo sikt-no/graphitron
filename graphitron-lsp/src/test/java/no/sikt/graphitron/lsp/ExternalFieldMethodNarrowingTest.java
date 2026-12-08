@@ -1,21 +1,18 @@
 package no.sikt.graphitron.lsp;
 
-import no.sikt.graphitron.model.test.ClasspathCorpus;
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.lsp.completions.CompletionContext;
 import no.sikt.graphitron.lsp.completions.MethodCompletions;
 import no.sikt.graphitron.lsp.parsing.Directives;
 import no.sikt.graphitron.lsp.parsing.GraphqlLanguage;
 import no.sikt.graphitron.lsp.parsing.LspVocabulary;
 import org.eclipse.lsp4j.CompletionItem;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import io.github.treesitter.jtreesitter.Parser;
 import io.github.treesitter.jtreesitter.Point;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,15 +23,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * census, different answer.
  *
  * <p>Which methods those are is the lifter arm's answer rather than a shape this provider reads off
- * the census, and {@link #aFieldReturningOneArgMethodIsNotOfferedWhenItsArgumentIsNoTable} is the
- * case that distinguishes the two. It is the shape a lifter has, and it is not a lifter: its
- * argument is not a table, so the generator refuses it and the arm never admitted it. The reading
- * this replaces offered it, because an arity and a return type's simple name is the whole of what a
- * census can be asked.
- *
- * <p>The capture writes both halves, as a run does: the census rows say what each class declares,
- * and the arm rows say which of them the arm admitted. A method declared and not admitted is the
- * interesting row, and every non-lifter here is one.
+ * the census, and {@code fromName} is the method that distinguishes the two. It is the shape a lifter
+ * has, and it is not a lifter: its argument is not a table, so the generator refuses it and the arm
+ * never admitted it. The reading this replaces offered it, because an arity and a return type's
+ * simple name is the whole of what a census can be asked. Which methods the arm admits is the
+ * model's statement, claimed by the {@code defects/external-field-expression} fact document; what
+ * is pinned here is that the popup offers those and no others.
  */
 class ExternalFieldMethodNarrowingTest {
 
@@ -50,37 +44,18 @@ class ExternalFieldMethodNarrowingTest {
     /** A class declaring one method and no lifter. */
     private static final String NO_LIFTERS = "no.sikt.graphitron.rewrite.test.services.FilmShelfService";
 
-    @TempDir
-    static Path tmp;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    private static StoreFixture store;
-
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().ofClasspath(tmp, List.of(ClasspathCorpus.service(),
-            ClasspathCorpus.catalog(), ClasspathCorpus.jooqRuntime()));
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
-
+    /**
+     * Exactly the two lifters, so not {@code fromName}: one argument in and a {@code Field} out is a
+     * lifter's whole observable shape, and offering it would suggest a method that fails to bind at
+     * build.
+     */
     @Test
     void externalFieldNarrowsToTheMethodsTheArmAdmitted() {
         assertThat(completeMethodsOn(FIELDS_CLASS, "externalField", "reference"))
             .containsExactlyInAnyOrder("rentalRate", "title");
-    }
-
-    /**
-     * The clause a census cannot reach. One argument in and a {@code Field} out is a lifter's whole
-     * observable shape, so the reading this replaces offered {@code fromName} and the author got a
-     * suggestion that fails to bind at build.
-     */
-    @Test
-    void aFieldReturningOneArgMethodIsNotOfferedWhenItsArgumentIsNoTable() {
-        assertThat(completeMethodsOn(FIELDS_CLASS, "externalField", "reference"))
-            .doesNotContain("fromName");
     }
 
     @Test
@@ -116,6 +91,7 @@ class ExternalFieldMethodNarrowingTest {
         var locOpt = VOCAB.locateAt(directive, cursor, bytes);
         if (locOpt.isEmpty()) return List.of();
         var context = CompletionContext.from(locOpt.get(), bytes);
-        return MethodCompletions.generate(VOCAB, store.handle(), context, directive, cursor, bytes);
+        return FACTS.read(StoreFixture.CENSUS, graph ->
+            MethodCompletions.generate(VOCAB, graph.handle(), context, directive, cursor, bytes));
     }
 }

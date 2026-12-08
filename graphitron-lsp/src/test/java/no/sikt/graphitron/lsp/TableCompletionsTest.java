@@ -8,8 +8,10 @@ import no.sikt.graphitron.lsp.parsing.Directives;
 import no.sikt.graphitron.lsp.parsing.GraphqlLanguage;
 import no.sikt.graphitron.lsp.parsing.LspVocabulary;
 import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.CompletionItem;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
@@ -24,64 +26,63 @@ import static org.assertj.core.api.Assertions.assertThat;
  * and nothing a sibling module wrote.
  *
  * <p>The census is captured from the fixture module's real generated jOOQ model, which is what makes
- * the class FQN the description arm joins on a real one.
+ * the class FQN the description arm joins on a real one. The cases that parse a generated class into
+ * the {@code java_} family hold a store of their own, that family not being partitioned by graph.
  */
 class TableCompletionsTest {
 
     private static final LspVocabulary VOCAB = BundledVocabulary.get();
 
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
+    /** The schema the two cases parsing sources into a store of their own capture. */
     private static final String SDL = "type Query { placeholder: Int }\n";
 
     @Test
-    void tableNameCompletionReturnsTheCatalogsTables(@TempDir Path tmp) {
+    void tableNameCompletionReturnsTheCatalogsTables() {
         // Cursor sits inside the empty quoted string after `name: `.
         String source = """
-            type Foo @table(name: "") {
-                bar: Int
+            type Film @table(name: "") {
+                title: String
             }
             """;
         Point cursor = new Point(0, source.indexOf('"') + 1);
 
-        try (var fixture = StoreFixture.ofCatalog(tmp, SDL)) {
-            assertThat(labels(fixture.handle(), source, cursor))
-                .contains("film", "actor", "language")
-                // Ordered by name, which the census can state and the incumbent projection could
-                // not: its order was the generated Tables class's field order.
-                .containsSubsequence("actor", "film", "language");
-        }
+        assertThat(labels(source, cursor))
+            .contains("film", "actor", "language")
+            // Ordered by name, which the census can state and the incumbent projection could
+            // not: its order was the generated Tables class's field order.
+            .containsSubsequence("actor", "film", "language");
     }
 
     @Test
-    void referenceElementTableNestedFieldAlsoCompletesCatalogTables(@TempDir Path tmp) {
+    void referenceElementTableNestedFieldAlsoCompletesCatalogTables() {
         // ReferenceElement.table is a CatalogTableBinding in the canonical overlay. The same
-        // provider that fires on @table(name:) also fires on @reference(path: [{table:}]) — the
+        // provider that fires on @table(name:) also fires on @reference(path: [{table:}]): the
         // directive-name switch dropped, dispatch goes through the coordinate's behavior arm.
         String source = """
-            type Foo {
-                bar: Int @reference(path: [{table: ""}])
+            type Film @table(name: "film") {
+                actors: [Actor!]! @reference(path: [{table: ""}])
             }
             """;
         int line = 1;
         Point cursor = new Point(line, source.split("\n")[line].indexOf("\"\"") + 1);
 
-        try (var fixture = StoreFixture.ofCatalog(tmp, SDL)) {
-            assertThat(labels(fixture.handle(), source, cursor)).contains("film", "language");
-        }
+        assertThat(labels(source, cursor)).contains("film", "language");
     }
 
     @Test
-    void cursorOutsideArgumentReturnsEmpty(@TempDir Path tmp) {
+    void cursorOutsideArgumentReturnsEmpty() {
         String source = """
-            type Foo @table(name: "film") {
-                bar: Int
+            type Film @table(name: "film") {
+                title: String
             }
             """;
         // Cursor on the directive name, not inside an argument.
         Point cursor = new Point(0, source.indexOf("@table") + 1);
 
-        try (var fixture = StoreFixture.ofCatalog(tmp, SDL)) {
-            assertThat(labels(fixture.handle(), source, cursor)).isEmpty();
-        }
+        assertThat(labels(source, cursor)).isEmpty();
     }
 
     /**
@@ -155,25 +156,22 @@ class TableCompletionsTest {
     }
 
     /**
-     * The census is the graph's, not the store's. A second graph in the same store that read no
-     * catalog completes nothing here, which is the partition doing its job rather than a degraded
-     * answer: absence of a census is an answer.
+     * The census is the graph's, not the store's. A graph that read no catalog completes nothing
+     * here, which is the partition doing its job rather than a degraded answer: absence of a census
+     * is an answer.
      */
     @Test
-    void aGraphThatReadNoCatalogHasNoTablesToOffer(@TempDir Path tmp) {
+    void aGraphThatReadNoCatalogHasNoTablesToOffer() {
         String source = """
-            type Foo @table(name: "") {
-                bar: Int
+            type Film @table(name: "") {
+                title: String
             }
             """;
         Point cursor = new Point(0, source.indexOf('"') + 1);
 
-        try (var fixture = StoreFixture.ofCatalog(tmp, SDL)) {
-            fixture.andGraph(tmp, "billing", "type Query { y: Int }\n", List.of());
-
-            assertThat(labels(fixture.handle(), source, cursor)).contains("film");
-            assertThat(labels(fixture.handleFor("billing"), source, cursor)).isEmpty();
-        }
+        assertThat(labels(source, cursor)).contains("film");
+        List<String> noCatalog = FACTS.read("scenarios/result-handed-record", graph -> labels(graph.handle(), source, cursor));
+        assertThat(noCatalog).isEmpty();
     }
 
     private static String documentationOf(List<CompletionItem> items, String label) {
@@ -181,6 +179,11 @@ class TableCompletionsTest {
             .orElseThrow(() -> new AssertionError("no candidate labelled " + label));
         var documentation = item.getDocumentation();
         return documentation == null ? "" : documentation.getRight().getValue();
+    }
+
+    /** The labels offered over the census document's graph. */
+    private static List<String> labels(String source, Point cursor) {
+        return FACTS.read(StoreFixture.CENSUS, graph -> labels(graph.handle(), source, cursor));
     }
 
     private static List<String> labels(StoreHandle handle, String source, Point cursor) {

@@ -31,7 +31,9 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
@@ -205,6 +207,7 @@ class SurfaceScanCountTest {
 
     private static StoreFixture store;
     private static FileSnapshot file;
+    private static final Map<Integer, StoreFixture> SCALED = new HashMap<>();
 
     @BeforeAll
     static void capture() {
@@ -215,6 +218,7 @@ class SurfaceScanCountTest {
     @AfterAll
     static void closeStore() {
         store.close();
+        SCALED.values().forEach(StoreFixture::close);
     }
 
     @Test
@@ -308,15 +312,22 @@ class SurfaceScanCountTest {
      * schema's and not the request's.
      */
     private static long inlayScansPerDeclaration(int types) {
-        Path directory = tmp.resolve("inlay-scale-" + types);
-        String sdl = scaledSdl(types, SITES_PER_TYPE);
-        try (var scaled = StoreFixture.held().ofCatalog(directory, sdl,
-                StoreFixture.testClasses())) {
-            var snapshot = WorkspaceFileTestSupport.snapshot(sdl);
-            long total = scansFor(scaled, handle -> InlayHints.compute(
-                everyHintEnabled(), snapshot, Optional.of(handle), firstDeclarations()));
-            return total / declarations(types, SITES_PER_TYPE);
-        }
+        var scaled = scaled(types);
+        var snapshot = WorkspaceFileTestSupport.snapshot(scaledSdl(types, SITES_PER_TYPE));
+        long total = scansFor(scaled, handle -> InlayHints.compute(
+            everyHintEnabled(), snapshot, Optional.of(handle), firstDeclarations()));
+        return total / declarations(types, SITES_PER_TYPE);
+    }
+
+    /**
+     * The store of {@code types} scaled types, captured once and read by every measurement at that
+     * size: a scan count follows the row counts, so each size is a store of its own, and the
+     * {@code @field} sites the inlay measurement needs are rows the census lookup's two relations
+     * do not read.
+     */
+    private static synchronized StoreFixture scaled(int types) {
+        return SCALED.computeIfAbsent(types, size -> StoreFixture.held().ofCatalog(
+            tmp.resolve("scale-" + size), scaledSdl(size, SITES_PER_TYPE), StoreFixture.testClasses()));
     }
 
     /** A region small enough to be the same request at every schema size, and not empty at any. */
@@ -331,33 +342,25 @@ class SurfaceScanCountTest {
      * predicates, which is what the arm would cost if it asked the census nothing at all.
      */
     private static long censusLookupCost(int types) {
-        Path directory = tmp.resolve("scale-" + types);
-        try (var scaled = StoreFixture.held().ofCatalog(directory, scaledSdl(types),
-                StoreFixture.testClasses())) {
-            var handle = scaled.handle();
-            var arms = DeclarationFacts.arms(handle, new DeclarationFacts.Coord.Type("T0"));
-            Field<?> redirects = arms.fields().stream()
-                .filter(arm -> "redirects".equals(arm.getName()))
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("no arm named redirects in the statement"));
+        var handle = scaled(types).handle();
+        var arms = DeclarationFacts.arms(handle, new DeclarationFacts.Coord.Type("T0"));
+        Field<?> redirects = arms.fields().stream()
+            .filter(arm -> "redirects".equals(arm.getName()))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("no arm named redirects in the statement"));
 
-            var drivingRelation = multiset(select(GRAPHITRON_TYPE_BACKING.CLASS_NAME)
-                .from(GRAPHITRON_TYPE_BACKING)
-                .where(GRAPHITRON_TYPE_BACKING.GRAPH_NAME.eq(handle.graphName()))
-                .and(GRAPHITRON_TYPE_BACKING.TYPE_NAME.eq("T0")));
+        var drivingRelation = multiset(select(GRAPHITRON_TYPE_BACKING.CLASS_NAME)
+            .from(GRAPHITRON_TYPE_BACKING)
+            .where(GRAPHITRON_TYPE_BACKING.GRAPH_NAME.eq(handle.graphName()))
+            .and(GRAPHITRON_TYPE_BACKING.TYPE_NAME.eq("T0")));
 
-            return scans(handle, handle.dsl().select(redirects))
-                - scans(handle, handle.dsl().select(drivingRelation));
-        }
-    }
-
-    /** {@code types} types each bound to a real catalog table, so every census row it reads exists. */
-    private static String scaledSdl(int types) {
-        return scaledSdl(types, 0);
+        return scans(handle, handle.dsl().select(redirects))
+            - scans(handle, handle.dsl().select(drivingRelation));
     }
 
     /**
-     * The same schema with {@code sites} leaf fields per type, each carrying a {@code @field} whose
+     * {@code types} types each bound to a real catalog table, so every census row it reads exists,
+     * with {@code sites} leaf fields per type, each carrying a {@code @field} whose
      * name argument was omitted. A dimension of its own rather than a fixed count, because the cost
      * tracks sites and types separately and a schema of one field per type is not the shape an
      * author writes. The thirteen tables are the same thirteen at every size, which is what holds

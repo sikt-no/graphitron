@@ -77,6 +77,7 @@ class StoreClientBoundaryTest {
     private static final List<String> GENERATED_FIXTURE_PACKAGES = List.of(
         "no.sikt.graphitron.rewrite.test.jooq",
         "no.sikt.graphitron.rewrite.test.services",
+        "no.sikt.graphitron.rewrite.test.backing",
         "no.sikt.graphitron.rewrite.test.conditions",
         "no.sikt.graphitron.rewrite.test.extensions",
         "no.sikt.graphitron.rewrite.test.nameless",

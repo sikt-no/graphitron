@@ -27,6 +27,10 @@ import java.nio.file.Files;
  *
  * <p>Captured once per JVM and never closed, as the classpath census beside it is: the answer does
  * not change between tests, and the store is a few kilobytes of in-memory H2.
+ *
+ * <p>A store of its own rather than a pool capture: the test-jar carrying this class is read by
+ * modules whose test classpath holds no classpath corpus, and the fact population cannot open
+ * without one.
  */
 public final class BundledVocabulary {
 

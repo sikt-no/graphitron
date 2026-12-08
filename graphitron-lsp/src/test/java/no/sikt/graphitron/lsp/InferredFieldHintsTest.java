@@ -4,22 +4,20 @@ import no.sikt.graphitron.lsp.inlay.InlayHints;
 import no.sikt.graphitron.lsp.state.FileSnapshot;
 import no.sikt.graphitron.lsp.state.InlayHintConfig;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.InlayHint;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The inferred-directive arm's {@code @field} pass, over a real capture. What it fills in is the
+ * The inferred-directive arm's {@code @field} pass, over fact documents. What it fills in is the
  * member the field's own name reaches, which the store answers in two relations: the column-match
  * classifier where the site resolves against a table, and the class member-slot rule where it
  * resolves against a class. Neither has a generator pass behind it, so every case here runs against
@@ -31,62 +29,18 @@ import static org.assertj.core.api.Assertions.assertThat;
  * carry more than presence. The path case renders a column the parent's own table does not have, so
  * the text is evidence of where the resolution ran. The masked case has a column under it and shows
  * nothing, which is what makes the arm a reader of the reduction rather than of the raw classifier.
- *
- * <p>One silence here is a gap rather than a verdict, and it is asserted as one:
- * {@code FilmRow} resolves its member names against the columns of the table whose row type backs it,
- * and no relation derives that match. The overlay's own projection carries the same statement where it
- * outlives this test.
  */
 class InferredFieldHintsTest {
 
-    private static final String FIXTURE_SERVICE = "no.sikt.graphitron.lsp.fixtures.R157Service";
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    /**
-     * One schema covering every shape the pass answers: a table-bound parent with a matching field, a
-     * non-matching one and one an authored claim masks; a field whose authored path moves its
-     * resolution to another table; a parent backed by a POJO; and a parent backed by a generated row
-     * type, which is the population no relation reaches. No field returns {@code Film}: its fields'
-     * paths are walked from its binding, so the editor answers on a type the schema does not reach
-     * yet, which is where an author starts writing one.
-     */
-    private static final String SDL = """
-        type Query {
-            placeholder: Int
-            pojo: FilmPojoView @service(service: {className: "%1$s", method: "makeFilmPojo"})
-            row: FilmRow @service(service: {className: "%1$s", method: "makeFilmRow"})
-        }
-
-        type Film @table(name: "film") {
-            title: String
-            rating: String @service(service: {className: "com.example.FilmService", method: "rating"})
-            name: String @reference(path: [{key: "film_language_id_fkey"}])
-            unmatched: String
-        }
-
-        type FilmPojoView {
-            title: String
-            unmatched: String
-        }
-
-        type FilmRow {
-            title: String
-        }
-        """.formatted(FIXTURE_SERVICE);
-
-    @TempDir
-    static Path tmp;
-
-    private static StoreFixture store;
-
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().ofCatalog(tmp, SDL, StoreFixture.testClasses());
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
+    /** A table-bound parent with a matching field, a field naming no column and one with a path. */
+    private static final String COLUMNS = "defects/field-target-column";
+    /** A field a {@code @service} claims over a column of its parent's table. */
+    private static final String CLAIMED = "defects/column-match-claim-bound-table";
+    /** Types a producer grounds on a bean and on a generated row class. */
+    private static final String BACKINGS = "scenarios/producer-backing-shapes";
 
     @Test
     void aBareFieldDirectiveShowsTheColumnItsNameResolvedTo() {
@@ -95,19 +49,19 @@ class InferredFieldHintsTest {
                 title: String @field
             }
             """);
-        assertThat(labels(file)).containsExactly("name: \"title\"");
+        assertThat(labels(COLUMNS, file)).containsExactly("name: \"title\"");
     }
 
     @Test
     void aNameNoColumnAnswersRendersNothing() {
-        // The whole value of the overlay's absence: `unmatched` names no column of `film`, so
+        // The whole value of the overlay's absence: `titel` names no column of `film`, so
         // graphitron reads nothing here and the arm says nothing rather than echoing the field name.
         var file = file("""
             type Film @table(name: "film") {
-                unmatched: String @field
+                titel: String @field
             }
             """);
-        assertThat(labels(file)).isEmpty();
+        assertThat(labels(COLUMNS, file)).isEmpty();
     }
 
     @Test
@@ -117,11 +71,11 @@ class InferredFieldHintsTest {
                 title: String @field(name: "title")
             }
             """);
-        assertThat(labels(file)).isEmpty();
+        assertThat(labels(COLUMNS, file)).isEmpty();
     }
 
     /**
-     * The reduction is what the arm reads, and this is the case that shows it. {@code rating} is a
+     * The reduction is what the arm reads, and this is the case that shows it. {@code title} is a
      * column of {@code film}, so the structural classifier reaches the coordinate and its raw reading
      * survives; {@code @service} claims the field, so the generator reads no column at all, and an
      * overlay naming one would tell the author graphitron resolved something it does not use.
@@ -129,11 +83,11 @@ class InferredFieldHintsTest {
     @Test
     void anAuthoredClaimSilencesTheOverlayOverItsOwnColumn() {
         var file = file("""
-            type Film @table(name: "film") {
-                rating: String @field
+            type Served @table(name: "film") {
+                title: String @field
             }
             """);
-        assertThat(labels(file)).isEmpty();
+        assertThat(labels(CLAIMED, file)).isEmpty();
     }
 
     /**
@@ -145,34 +99,34 @@ class InferredFieldHintsTest {
     void anAuthoredPathResolvesTheNameAtItsTerminalTable() {
         var file = file("""
             type Film @table(name: "film") {
-                name: String @field @reference(path: [{key: "film_language_id_fkey"}])
+                plainKey: String @field @reference(path: [{key: "film_language_id_fkey"}])
             }
             """);
-        assertThat(labels(file))
+        assertThat(labels(COLUMNS, file))
             .as("the parent's own table has no such column, so this overlay is the terminal's")
             .containsExactly("name: \"name\"");
     }
 
     @Test
     void aClassBackedParentResolvesAMemberRatherThanAColumn() {
-        // Nothing binds FilmPojoView to a table; a producer grounds it on a POJO, and `title` is a
-        // slot that POJO offers through its bean accessor.
+        // Nothing binds FilmBeanView to a table; a producer grounds it on a bean, and `title` is a
+        // slot that bean offers through its accessor.
         var file = file("""
-            type FilmPojoView {
+            type FilmBeanView {
                 title: String @field
             }
             """);
-        assertThat(labels(file)).containsExactly("name: \"title\"");
+        assertThat(labels(BACKINGS, file)).containsExactly("name: \"title\"");
     }
 
     @Test
     void aNameTheBackingClassDoesNotOfferRendersNothing() {
         var file = file("""
-            type FilmPojoView {
+            type FilmBeanView {
                 unmatched: String @field
             }
             """);
-        assertThat(labels(file)).isEmpty();
+        assertThat(labels(BACKINGS, file)).isEmpty();
     }
 
     /**
@@ -187,7 +141,7 @@ class InferredFieldHintsTest {
                 title: String @field
             }
             """);
-        assertThat(labels(file)).containsExactly("name: \"title\"");
+        assertThat(labels(BACKINGS, file)).containsExactly("name: \"title\"");
     }
 
     @Test
@@ -200,7 +154,7 @@ class InferredFieldHintsTest {
                 title: String @field
             }
             """);
-        assertThat(labels(file)).contains("name: \"title\"");
+        assertThat(labels(COLUMNS, file)).contains("name: \"title\"");
     }
 
     @Test
@@ -215,8 +169,8 @@ class InferredFieldHintsTest {
 
     // ===== Helpers =====
 
-    private static List<String> labels(FileSnapshot file) {
-        return InlayHints.compute(config(), file, Optional.of(store.handle()), fullRange())
+    private static List<String> labels(String document, FileSnapshot file) {
+        return FACTS.read(document, graph -> InlayHints.compute(config(), file, Optional.of(graph.handle()), fullRange()))
             .stream().map(InferredFieldHintsTest::labelOf).toList();
     }
 

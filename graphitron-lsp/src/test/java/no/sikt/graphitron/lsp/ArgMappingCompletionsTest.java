@@ -1,8 +1,9 @@
 package no.sikt.graphitron.lsp;
 
+import org.junit.jupiter.api.extension.RegisterExtension;
+import no.sikt.graphitron.model.test.FactGraphs;
 import io.github.treesitter.jtreesitter.Parser;
 import io.github.treesitter.jtreesitter.Point;
-import no.sikt.graphitron.model.test.ClasspathCorpus;
 import no.sikt.graphitron.lsp.completions.ArgMappingCompletions;
 import no.sikt.graphitron.lsp.completions.CompletionContext;
 import no.sikt.graphitron.lsp.parsing.Directives;
@@ -12,10 +13,8 @@ import no.sikt.graphitron.model.read.StoreHandle;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,18 +29,22 @@ class ArgMappingCompletionsTest {
 
     private static final LspVocabulary VOCAB = BundledVocabulary.get();
 
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
     private static final String CLASS = "no.sikt.graphitron.rewrite.test.services.ArgMappedService";
     private static final String NAMELESS = "no.sikt.graphitron.rewrite.test.nameless.NamelessService";
 
+    /** A document captured over a classpath that lacks the classpath corpus's service classes. */
+    private static final String LIBRARY_ONLY = "defects/type-backing-partition-library-named";
+
     @Test
-    void leftSideOffersMethodParameterNames(@TempDir Path tmp) {
+    void leftSideOffersMethodParameterNames() {
         String source = field("argMapping: \"\"");
         int col = source.indexOf("argMapping: \"") + "argMapping: \"".length();
 
-        try (var fixture = corpus(tmp)) {
-            // Declaration order, which is the order an author reads the parameter list in.
-            assertThat(labels(fixture.handle(), source, col)).containsExactly("film", "limit");
-        }
+        // Declaration order, which is the order an author reads the parameter list in.
+        assertThat(corpus(source, col)).containsExactly("film", "limit");
     }
 
     /**
@@ -50,59 +53,51 @@ class ArgMappingCompletionsTest {
      * which quietly hid the other one's names.
      */
     @Test
-    void leftSideOffersEveryOverloadsParameterNames(@TempDir Path tmp) {
+    void leftSideOffersEveryOverloadsParameterNames() {
         String source = field(CLASS, "pick", "argMapping: \"\"");
         int col = source.indexOf("argMapping: \"") + "argMapping: \"".length();
 
-        try (var fixture = corpus(tmp)) {
-            assertThat(labels(fixture.handle(), source, col)).containsExactly("film", "limit");
-        }
+        assertThat(corpus(source, col)).containsExactly("film", "limit");
     }
 
     @Test
-    void leftSideSuppressedWhenParameterNamesAbsent(@TempDir Path tmp) {
+    void leftSideSuppressedWhenParameterNamesAbsent() {
         String source = field(NAMELESS, "compute", "argMapping: \"\"");
         int col = source.indexOf("argMapping: \"") + "argMapping: \"".length();
 
-        try (var fixture = corpus(tmp)) {
-            assertThat(labels(fixture.handle(), source, col)).isEmpty();
-        }
+        assertThat(corpus(source, col)).isEmpty();
     }
 
     @Test
-    void leftSideSuppressedWhenTheClassWasNeverWalked(@TempDir Path tmp) {
+    void leftSideSuppressedWhenTheClassWasNeverWalked() {
         String source = field("argMapping: \"\"");
         int col = source.indexOf("argMapping: \"") + "argMapping: \"".length();
 
-        try (var fixture = StoreFixture.ofClasspath(tmp, List.of())) {
-            assertThat(labels(fixture.handle(), source, col)).isEmpty();
-        }
+        // A graph read over the classpath-fixture library alone, which does not hold the class.
+        List<String> labels = FACTS.read(LIBRARY_ONLY, graph -> labels(graph.handle(), source, col));
+        assertThat(labels).isEmpty();
     }
 
     @Test
-    void rightSideOffersEnclosingFieldArguments(@TempDir Path tmp) {
+    void rightSideOffersEnclosingFieldArguments() {
         String source = field("argMapping: \"film: \"");
         int col = source.indexOf("film: ") + "film: ".length();
 
-        try (var fixture = corpus(tmp)) {
-            assertThat(labels(fixture.handle(), source, col))
-                .containsExactlyInAnyOrder("first", "after");
-        }
+        assertThat(corpus(source, col))
+            .containsExactlyInAnyOrder("first", "after");
     }
 
     @Test
-    void rightSideDefersOnDotPath(@TempDir Path tmp) {
+    void rightSideDefersOnDotPath() {
         String source = field("argMapping: \"film: after.\"");
         int col = source.indexOf("after.") + "after.".length();
 
-        try (var fixture = corpus(tmp)) {
-            assertThat(labels(fixture.handle(), source, col)).isEmpty();
-        }
+        assertThat(corpus(source, col)).isEmpty();
     }
 
-    /** The service corpus, read the way a run reads it. */
-    private static StoreFixture corpus(Path directory) {
-        return StoreFixture.ofClasspath(directory, List.of(ClasspathCorpus.service()));
+    /** The labels at {@code col} against the classpath corpus, read the way a run reads it. */
+    private static List<String> corpus(String source, int col) {
+        return FACTS.read(StoreFixture.CENSUS, graph -> labels(graph.handle(), source, col));
     }
 
     /**

@@ -4,17 +4,15 @@ import no.sikt.graphitron.lsp.completions.NodeTypeCompletions;
 import no.sikt.graphitron.lsp.parsing.Directives;
 import no.sikt.graphitron.lsp.parsing.GraphqlLanguage;
 import no.sikt.graphitron.lsp.parsing.LspVocabulary;
-import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.CompletionItem;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
+import org.eclipse.lsp4j.CompletionItemKind;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import io.github.treesitter.jtreesitter.Parser;
 import io.github.treesitter.jtreesitter.Point;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,46 +34,17 @@ class NodeTypeCompletionsTest {
 
     private static final LspVocabulary VOCAB = BundledVocabulary.get();
 
-    @TempDir
-    static Path tmp;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    private static StoreFixture nodes;
-    private static StoreFixture noNodes;
-    private static StoreFixture containers;
-
-    @BeforeAll
-    static void capture() {
-        // One @node with both arguments filled in and one with neither, each over a table of the
-        // fixture catalog: both are nodes, and a @node over no table would be none.
-        nodes = StoreFixture.held().ofCatalog(tmp, "nodes", """
-            type Query { x: Int }
-            type Film @table(name: "film") @node(typeId: "Film", keyColumns: ["film_id"]) { id: ID }
-            type Actor @table(name: "actor") @node { id: ID }
-            """);
-        noNodes = StoreFixture.held().of(tmp, "unnoded", "type Query { x: Int }\n", List.of());
-        // A union whose two members are node types over tables of their own, plus one whose members
-        // are neither: the first is a legal typeName: value and the second is not, which is what the
-        // two flags on the membership relation decide.
-        // Captured with the fixture catalog, because the membership relation reads a member's
-        // resolved table binding rather than the directive: a container is a legal typeName: value
-        // when at least one member is a node type over a table the catalog holds.
-        containers = StoreFixture.held().ofCatalog(tmp, "containers", """
-            type Query { x: Int }
-            type Customer @table(name: "customer") @node(keyColumns: ["customer_id"]) { id: ID }
-            type Staff @table(name: "staff") @node(keyColumns: ["staff_id"]) { id: ID }
-            union AddressOccupant = Customer | Staff
-            type Plain { name: String }
-            type Other { name: String }
-            union Anything = Plain | Other
-            """);
-    }
-
-    @AfterAll
-    static void closeStores() {
-        nodes.close();
-        noNodes.close();
-        containers.close();
-    }
+    /**
+     * Five {@code @node} types, among them FilmListing over a table with no primary key and
+     * CustomerAlias sharing Customer's table, beside Rental and Inventory bound to tables with no
+     * {@code @node}, and containers over them: AddressOccupant, SoleOccupant, WithRental,
+     * MixedOccupant, KeylessOccupant, SharedOccupant and the interface Occupant have node members,
+     * Anything and MediaItem none.
+     */
+    private static final String CONTAINERS = "defects/polymorphic-node-id-decode-containers";
 
     @Test
     void typeNameCompletionReturnsNodeBearingTypes() {
@@ -88,10 +57,31 @@ class NodeTypeCompletionsTest {
         int col = source.split("\n")[line].indexOf("\"\"") + 1;
         Point cursor = new Point(line, col);
 
-        var items = run(nodes.handle(), source, cursor);
+        var items = run(CONTAINERS, source, cursor);
 
-        assertThat(items).extracting(CompletionItem::getLabel)
-            .containsExactlyInAnyOrder("Film", "Actor");
+        // Every @node, whether or not it fills in keyColumns:, and no table type without one.
+        assertThat(items).filteredOn(item -> item.getKind() == CompletionItemKind.Class)
+            .extracting(CompletionItem::getLabel)
+            .containsExactlyInAnyOrder("Customer", "Staff", "FilmListing", "CustomerAlias", "Film");
+    }
+
+    @Test
+    void aNodeIsOfferedWhetherOrNotItWritesItsTypeId() {
+        String source = """
+            type Query {
+                x(id: ID @nodeId(typeName: "")): Int
+            }
+            """;
+        int line = 1;
+        int col = source.split("\n")[line].indexOf("\"\"") + 1;
+
+        // Film writes typeId: and Customer does not, and Pairing writes no @node at all but
+        // implements Node over its table: all three are nodes.
+        var items = run("scenarios/node-type-directive", source, new Point(line, col));
+
+        assertThat(items).filteredOn(item -> item.getKind() == CompletionItemKind.Class)
+            .extracting(CompletionItem::getLabel)
+            .containsExactlyInAnyOrder("Film", "Customer", "Pairing");
     }
 
     @Test
@@ -106,14 +96,14 @@ class NodeTypeCompletionsTest {
         int col = source.split("\n")[line].indexOf("@nodeId") + 1;
         Point cursor = new Point(line, col);
 
-        var items = run(nodes.handle(), source, cursor);
+        var items = run(CONTAINERS, source, cursor);
 
         assertThat(items).isEmpty();
     }
 
     @Test
     void noNodeDeclarationsReturnsEmptyList() {
-        // A graph whose SDL declares no @node at all. The provider offers no candidates rather than
+        // A graph whose SDL declares no @node at all, its types bound to tables. The provider offers no candidates rather than
         // failing, which is also what a graph captured before the author wrote one looks like.
         String source = """
             type Query {
@@ -124,15 +114,17 @@ class NodeTypeCompletionsTest {
         int col = source.split("\n")[line].indexOf("\"\"") + 1;
         Point cursor = new Point(line, col);
 
-        var items = run(noNodes.handle(), source, cursor);
+        var items = run("scenarios/table-type-binding", source, cursor);
 
         assertThat(items).isEmpty();
     }
 
     @Test
     void typeNameCompletionAlsoOffersContainersWithNodeMembers() {
-        // The container is a candidate beside its own members, and the union with no node members is
-        // not: a value the build would refuse is a value completion must not offer.
+        // A container is a candidate beside its own members, and one with no node members is not
+        // (Anything, and MediaItem, which nothing implements here): a value the build would refuse
+        // is a value completion must not offer. A member that is no node type is left out of the
+        // detail rather than the container dropped (WithRental).
         String source = """
             type Query {
                 x(id: ID @nodeId(typeName: "")): Int
@@ -142,10 +134,13 @@ class NodeTypeCompletionsTest {
         int col = source.split("\n")[line].indexOf("\"\"") + 1;
         Point cursor = new Point(line, col);
 
-        var items = run(containers.handle(), source, cursor);
+        var items = run(CONTAINERS, source, cursor);
 
-        assertThat(items).extracting(CompletionItem::getLabel)
-            .containsExactlyInAnyOrder("Customer", "Staff", "AddressOccupant");
+        assertThat(items).filteredOn(item -> item.getKind() == CompletionItemKind.Interface)
+            .extracting(CompletionItem::getLabel)
+            .containsExactlyInAnyOrder("AddressOccupant", "SoleOccupant", "WithRental", "MixedOccupant",
+                "KeylessOccupant", "SharedOccupant", "Occupant");
+        assertThat(detailOf(items, "AddressOccupant")).isEqualTo("any of: Customer, Staff");
     }
 
     @Test
@@ -162,12 +157,17 @@ class NodeTypeCompletionsTest {
         int col = source.split("\n")[line].indexOf("\"\"") + 1;
         Point cursor = new Point(line, col);
 
-        assertThat(run(containers.handle(), source, cursor))
+        assertThat(run(CONTAINERS, source, cursor))
             .extracting(CompletionItem::getLabel)
             .contains("AddressOccupant");
     }
 
-    private static List<CompletionItem> run(StoreHandle store, String source, Point cursor) {
+    private static String detailOf(List<CompletionItem> items, String label) {
+        return items.stream().filter(item -> label.equals(item.getLabel())).findFirst()
+            .orElseThrow(() -> new AssertionError("no candidate labelled " + label)).getDetail();
+    }
+
+    private static List<CompletionItem> run(String path, String source, Point cursor) {
         var parser = new Parser();
         parser.setLanguage(GraphqlLanguage.get());
         var bytes = source.getBytes(StandardCharsets.UTF_8);
@@ -177,6 +177,6 @@ class NodeTypeCompletionsTest {
         var locOpt = VOCAB.locateAt(directive, cursor, bytes);
         if (locOpt.isEmpty()) return List.of();
         var context = no.sikt.graphitron.lsp.completions.CompletionContext.from(locOpt.get(), bytes);
-        return NodeTypeCompletions.generate(VOCAB, store, context);
+        return FACTS.read(path, graph -> NodeTypeCompletions.generate(VOCAB, graph.handle(), context));
     }
 }

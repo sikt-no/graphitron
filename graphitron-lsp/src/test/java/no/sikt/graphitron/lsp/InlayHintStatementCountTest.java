@@ -8,16 +8,10 @@ import no.sikt.graphitron.model.read.StoreHandle;
 import org.eclipse.lsp4j.InlayHint;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
-import org.jooq.ExecuteContext;
-import org.jooq.ExecuteListener;
-import org.jooq.impl.DSL;
-import org.jooq.impl.DefaultExecuteListenerProvider;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -43,55 +37,40 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class InlayHintStatementCountTest {
 
-    private static final String SERVICE = "no.sikt.graphitron.lsp.fixtures.R157Service";
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     /**
-     * Every arm with something to render in one region: a table-bound type whose {@code @field} sites
-     * omit the name, a type a producer's return backs whose sites resolve against class members
-     * instead, a type bound to a table but carrying no {@code @table} at all, and claims and
-     * round-trip rules over all of them.
+     * Every arm with something to render in one region, over the types the census document declares:
+     * a table-bound type whose {@code @field} sites omit the name, a type a producer's return backs
+     * whose sites resolve against class members instead, a type bound to a table but carrying no
+     * {@code @table} argument in the buffer at all, and claims and round-trip rules over all of them.
      */
     private static final String SDL = """
         type Query {
-            films: [Film]
-            card: FilmCard @service(service: {className: "%1$s", method: "makeFilmRecord"})
+            films: [Film!]!
+            nestedRecentlyCreatedFilms: [NestedFilmsPayload!]!
+                @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NestedFilmsPayloadService", method: "nestedRecentlyCreatedFilms"})
         }
 
-        type FilmCard {
-            title: String @field
+        type NestedFilmsPayload {
+            films: [Film!]! @field
         }
 
         type Film @table {
             title: String @field
-            rating: String @field
-            content: Content @reference
-            language: Language @splitQuery @reference
+            languageSplit: Language @splitQuery @reference
+            actors: [Actor!]! @splitQuery @reference
         }
 
-        type Content @table(name: "content") {
-            content_id: ID
+        type Actor @table(name: "actor") {
+            firstName: String @field(name: "first_name")
         }
 
         type Language @table(name: "language") {
             name: String @field
         }
-        """.formatted(SERVICE);
-
-    @TempDir
-    static Path tmp;
-
-    private static StoreFixture store;
-
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().ofCatalog(tmp, SDL.replace("@table\n", "@table(name: \"film\")\n"),
-            StoreFixture.testClasses());
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
+        """;
 
     @Test
     void aRegionSpanningEveryArmCostsOneStatement() {
@@ -110,8 +89,8 @@ class InlayHintStatementCountTest {
     @Test
     void anOmittedFieldNameOnAClassBackedTypeCostsOneStatement() {
         assertThat(statementsFor("""
-            type FilmCard {
-                title: String @field
+            type NestedFilmsPayload {
+                films: [Film!]! @field
             }
             """)).isEqualTo(1);
     }
@@ -141,9 +120,10 @@ class InlayHintStatementCountTest {
     void everyToggleOffCostsNoStatement() {
         var counted = new AtomicInteger();
         var file = file(SDL);
-        assertThat(InlayHints.compute(InlayHintConfig.defaults(), file,
-            Optional.of(counting(counted)), fullRange(file)))
-            .isEmpty();
+        List<InlayHint> hints = FACTS.read(StoreFixture.CENSUS, graph -> InlayHints.compute(
+            InlayHintConfig.defaults(), file,
+            Optional.of(StoreFixture.counting(graph.handle(), counted)), fullRange(file)));
+        assertThat(hints).isEmpty();
         assertThat(counted.get()).isZero();
     }
 
@@ -160,7 +140,9 @@ class InlayHintStatementCountTest {
 
     private static int statementsFor(String source) {
         var counted = new AtomicInteger();
-        assertThat(hints(counting(counted), source)).isNotNull();
+        List<InlayHint> hints = FACTS.read(StoreFixture.CENSUS,
+            graph -> hints(StoreFixture.counting(graph.handle(), counted), source));
+        assertThat(hints).isNotNull();
         return counted.get();
     }
 
@@ -171,18 +153,6 @@ class InlayHintStatementCountTest {
 
     private static InlayHintConfig all() {
         return new InlayHintConfig(true, true, true, true);
-    }
-
-    /** The fixture's own store, seen through a handle that counts the statements it executes. */
-    private static StoreHandle counting(AtomicInteger counted) {
-        var configuration = store.handle().dsl().configuration()
-            .derive(new DefaultExecuteListenerProvider(new ExecuteListener() {
-                @Override
-                public void executeStart(ExecuteContext ctx) {
-                    counted.incrementAndGet();
-                }
-            }));
-        return new StoreHandle(DSL.using(configuration), StoreFixture.GRAPH);
     }
 
     private static Range fullRange(FileSnapshot file) {
