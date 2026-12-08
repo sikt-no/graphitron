@@ -346,7 +346,7 @@ class EmissionCensusTest {
             "PagedA", "PagedB", "Party", "PaymentLegacyProbe", "Person", "PresenceDetail",
             "PresenceDetailNode", "PresenceHost", "PresenceHostRefs", "PresenceItem", "Project",
             "ProjectEvent", "ProjectNote", "Rental", "RoleAssignment", "RoleHolder", "SecureNote",
-            "SessionCustomer", "ShortContent", "SplitFilterParent", "SplitFilterTarget", "SplitKeyChild",
+            "SessionCustomer", "ShortContent", "SplitFilterTarget", "SplitKeyChild",
             "SplitKeyParent", "SplitParent", "SplitParentTag", "SquadMember", "Staff", "StockFilm",
             "StockInventory", "StorageBin", "StoreLocation", "StoreManager", "StudyLevel", "Subject",
             "ValidityPeriod", "XlatChild", "XlatCompChild", "XlatCompParent", "XlatParent");
@@ -368,7 +368,7 @@ class EmissionCensusTest {
                 "Language.filmsInlineByOriginalLanguage",
                 "Language.filmsInlineByOriginalLanguageDesc", "PivotNestingHost.labelsComputedRow",
                 "PivotNestingHost.labelsWithFilms", "PivotNestingHost.languageNames",
-                "PivotNestingHost.origin.language", "Store.customers"))
+                "PivotNestingHost.origin.language", "SplitFilterParent.targetInline", "Store.customers"))
             .containsEntry("NARROWED_LIST", List.of("Actor.filmCards", "Actor.films", "Actor.filmsNested", "Actor.recentFilms",
                 "Actor.recentFilmsInferred",
                 "FanAlpha.details", "FanAlpha.marks", "FanBeta.details", "FanBeta.marks", "FanItem.details",

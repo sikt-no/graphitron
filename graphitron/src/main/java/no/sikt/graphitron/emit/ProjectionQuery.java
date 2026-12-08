@@ -92,11 +92,11 @@ public final class ProjectionQuery {
 
     /**
      * One step of a join path, in path order: the table it steps from, the table it reaches with
-     * the constants class and field that reach it, and the column pairs it joins on, none for a
-     * step joining otherwise.
+     * the constants class and field that reach it, the column pairs it joins on, none for a step
+     * joining otherwise, and whether a condition method joins it or, beside its pairs, filters it.
      */
     public record Step(int position, TableKey from, TableKey to, String constantsClassName, String javaFieldName,
-                       List<Pair> pairs) {
+                       List<Pair> pairs, boolean conditioned) {
         public Step {
             pairs = List.copyOf(pairs);
         }
@@ -565,7 +565,10 @@ public final class ProjectionQuery {
         return singles;
     }
 
-    /** The occurrence's join path steps in path order, each with the column pairs it joins on. */
+    /**
+     * The occurrence's join path steps in path order, each with the column pairs it joins on and
+     * whether a condition method is stated for it.
+     */
     private static Field<List<Step>> steps(Field<String> graph, Field<String> coordinate) {
         var js = GRAPHITRON_JOIN_PATH_STEP;
         var sc = GRAPHITRON_JOIN_PATH_STEP_COLUMN;
@@ -573,6 +576,7 @@ public final class ProjectionQuery {
         var ss = SQL_SCHEMA;
         var fc = SQL_COLUMN.as("fc");
         var tc = SQL_COLUMN.as("tc");
+        var sm = GRAPHITRON_JOIN_PATH_STEP_METHOD;
         return multiset(
             select(js.POSITION, js.FROM_SOURCE_NAME, js.FROM_SCHEMA, js.FROM_TABLE, js.TO_SOURCE_NAME, js.TO_SCHEMA,
                     js.TO_TABLE, ss.TABLES_CLASS_FQN, st.JOOQ_NAME,
@@ -585,7 +589,10 @@ public final class ProjectionQuery {
                         .where(sc.GRAPH_NAME.eq(js.GRAPH_NAME), sc.COORDINATE.eq(js.COORDINATE),
                             sc.TARGET_TYPE.eq(js.TARGET_TYPE), sc.POSITION.eq(js.POSITION))
                         .orderBy(sc.ORDINAL))
-                        .convertFrom(rs -> rs.map(Records.mapping(Pair::new))))
+                        .convertFrom(rs -> rs.map(Records.mapping(Pair::new))),
+                    exists(selectOne().from(sm).where(sm.GRAPH_NAME.eq(js.GRAPH_NAME),
+                        sm.COORDINATE.eq(js.COORDINATE), sm.TARGET_TYPE.eq(js.TARGET_TYPE),
+                        sm.POSITION.eq(js.POSITION))))
                 .from(js)
                 .join(st).on(st.SOURCE_NAME.eq(js.TO_SOURCE_NAME), st.TABLE_SCHEMA.eq(js.TO_SCHEMA),
                     st.TABLE_NAME.eq(js.TO_TABLE))
@@ -594,7 +601,7 @@ public final class ProjectionQuery {
                 .orderBy(js.POSITION))
             .convertFrom(rs -> rs.map(r -> new Step(r.value1(),
                 new TableKey(r.value2(), r.value3(), r.value4()), new TableKey(r.value5(), r.value6(), r.value7()),
-                r.value8(), r.value9(), r.value10())));
+                r.value8(), r.value9(), r.value10(), Boolean.TRUE.equals(r.value11()))));
     }
 
     /**

@@ -1,4 +1,4 @@
-"A table-bound type's projection unit is its fields' occurrences and, inline beneath a nesting field, the nesting type's: Film projects its title's column, the key column its node id packs, its language's name down a path and, through the non-null nesting field facts, the length and release_year columns of the same film row and the language's name again. The participants of a discriminated interface write an interface field under the interface's name. Language.spoken is a nullable nesting field, present wherever the language row is. Category lists its films inline, by title or by a column down a path, a film lists the films sharing a category with it the same way, and AddressRow reads its one city inline."
+"A table-bound type's projection unit is its fields' occurrences and, inline beneath a nesting field, the nesting type's: Film projects its title's column, the key column its node id packs, its language's name down a path and, through the non-null nesting field facts, the length and release_year columns of the same film row and the language's name again. The participants of a discriminated interface write an interface field under the interface's name. Language.spoken is a nullable nesting field, present wherever the language row is. Category lists its films inline, by title or by a column down a path, a film lists the films sharing a category with it the same way, and AddressRow reads its one city inline. SplitFilterParent reads a column and its one target down a key a condition narrows."
 
 interface Node { id: ID! }
 
@@ -74,12 +74,28 @@ type Category @table(name: "category") {
     @defaultOrder(fields: [{name: "name", path: [{key: "film_original_language_id_fkey"}]}])
 }
 
+"A key a condition narrows: the hop filters the target rows by the parent's include flag."
+type SplitFilterParent @table(name: "split_filter_parent") {
+  parentId: Int! @field(name: "parent_id")
+  "A column down the narrowed hop, its target's label where the parent is included."
+  targetLabel: String @field(name: "label") @reference(path: [{key: "split_filter_parent_target_id_fkey", condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+      method: "splitFilterParentIncluded"}}])
+  "The one target down the narrowed hop, read inline, none where the parent is not included."
+  target: SplitFilterTarget @reference(path: [{key: "split_filter_parent_target_id_fkey", condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+      method: "splitFilterParentIncluded"}}])
+}
+
+type SplitFilterTarget @table(name: "split_filter_target") { label: String! }
+
 type Query {
   films: [Film!]!
   languages: [Language!]!
   items: [Item!]!
   categories: [Category!]!
   addresses: [AddressRow!]!
+  splitFilterParents: [SplitFilterParent!]!
 }
 
 # The columns each occurrence binds on its unit's table, nested ones on the same row.
@@ -90,6 +106,13 @@ extend schema @expectEquals(relation: "graphitron_occurrence_column", where: "co
   Film.facts.length,        film,       length
   Film.facts.releaseYear,   film,       release_year
   Film.facts.languageName,  language,   name
+  """)
+
+# The narrowed hop is one step on the key, with the condition method beside its column pair.
+extend schema @expectEquals(relation: "graphitron_join_path_step_method", where: "coordinate LIKE 'SplitFilterParent.%'", rows: """
+  coordinate,                     position, method_name
+  SplitFilterParent.target,       0,        splitFilterParentIncluded
+  SplitFilterParent.targetLabel,  0,        splitFilterParentIncluded
   """)
 
 # The node id packs the film's key column.

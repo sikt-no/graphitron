@@ -58,7 +58,8 @@ public final class ProjectionEmitter {
         CHILD_PRODUCER_COLUMNS,
         /**
          * A child read inline down a path not rendered yet: one whose path is not one chain of
-         * column-pair joins from the unit's row to its type's table, whose type's unit is not
+         * column-pair joins from the unit's row to its type's table, none joined or filtered by a
+         * condition method, whose type's unit is not
          * emitted, a list with an order read against a table other than the one it lands on, or a
          * single child looked up by a key the read does not render, a node id or an input object's
          * field.
@@ -71,14 +72,11 @@ public final class ProjectionEmitter {
         NARROWED_LIST,
         /**
          * A scalar whose column lies down a path that is not one subselect of column-pair joins
-         * from the unit's row: a step joining by a condition method or a routine, or a node id down
-         * a path.
+         * from the unit's row: a step joining by a condition method or a routine, a step a condition
+         * method filters beside its column pairs, or a node id down a path.
          */
         SCALAR_PATH,
-        /**
-         * A {@code @pivot}: deferred past the flip, where it becomes the stored defect
-         * {@code PIVOT_UNSUPPORTED} of basis {@code UNSUPPORTED}, raised by the stage holding its facts.
-         */
+        /** A {@code @pivot}: held back until the store states the pivot at its occurrence. */
         PIVOT,
         /** A field the store states no way of reading on the unit's row. */
         UNSTATED
@@ -313,15 +311,16 @@ public final class ProjectionEmitter {
 
     /**
      * The column a scalar down a path reads where its steps land, or null where they cannot be
-     * rendered as one correlated subselect: no steps, a step joining on no column pair, steps not
-     * chained from the unit's table, a node id, or not one column on the last step's table.
+     * rendered as one correlated subselect: no steps, a step joining on no column pair or carrying
+     * a condition method, steps not chained from the unit's table, a node id, or not one column on
+     * the last step's table.
      */
     private static ProjectionQuery.Column terminal(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable) {
         var steps = arm.steps();
         if (steps.isEmpty() || !arm.nodeKeys().isEmpty()) return null;
         var from = unitTable;
         for (var step : steps) {
-            if (step.pairs().isEmpty() || !step.from().equals(from)) return null;
+            if (!pairsOnly(step) || !step.from().equals(from)) return null;
             from = step.to();
         }
         var landing = from;
@@ -337,10 +336,18 @@ public final class ProjectionEmitter {
         if (arm.steps().isEmpty()) return null;
         var from = unitTable;
         for (var step : arm.steps()) {
-            if (step.pairs().isEmpty() || !step.from().equals(from)) return null;
+            if (!pairsOnly(step) || !step.from().equals(from)) return null;
             from = step.to();
         }
         return from;
+    }
+
+    /**
+     * A step joined on its column pairs alone: one a condition method joins, or filters beside its
+     * pairs, is not rendered yet, so the hop is refused rather than rendered without its condition.
+     */
+    private static boolean pairsOnly(ProjectionQuery.Step step) {
+        return !step.pairs().isEmpty() && !step.conditioned();
     }
 
     /** Why a child read inline down a path is not rendered, or null where it is. */
