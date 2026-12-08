@@ -1,7 +1,7 @@
 package no.sikt.graphitron.generated.schema;
 
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
-import no.sikt.graphitron.rewrite.test.tier.UnitTier;
+import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.SQLDialect;
 import org.junit.jupiter.api.Test;
 
@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assumptions.assumeThat;
  * to ask, it also pins that the driver then reports the connection no longer valid, which is what
  * {@code PinnedConnection.release} reads to evict such a connection without failing the operation.
  */
-@UnitTier
+@ExecutionTier
 class ServerEndedSessionPinTest {
 
     private static Connection open() throws SQLException {
