@@ -123,6 +123,16 @@
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- InlineCaptures, which this module's InlineCaptureGateTest counts its capture call sites
+             with. Its two autodetected extensions are off unless their property is set, and this
+             module's own junit-platform.properties precedes the test-jar's on the test classpath. -->
+        <dependency>
+            <groupId>no.sikt</groupId>
+            <artifactId>graphitron-model</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
         <!-- Tier annotations (@UnitTier / @PipelineTier / @CompilationTier / @ExecutionTier)
              live in graphitron's test source root and are republished as a test-jar. -->
         <dependency>

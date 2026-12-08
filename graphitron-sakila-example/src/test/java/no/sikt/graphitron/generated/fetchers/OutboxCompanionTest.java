@@ -9,7 +9,7 @@ import graphql.schema.DataFetchingEnvironmentImpl;
 import no.sikt.graphitron.generated.schema.ErrorRouter;
 import no.sikt.graphitron.generated.util.NodeIdEncoder;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
-import no.sikt.graphitron.rewrite.test.tier.UnitTier;
+import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.exception.DataAccessException;
@@ -33,7 +33,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>Lives in the generated fetchers' package because the companion is package-private; it is the
  * fetcher's own call and nothing else is meant to reach it.
  */
-@UnitTier
+@ExecutionTier
 class OutboxCompanionTest {
 
     private static final String ROLLBACK = "rollback";

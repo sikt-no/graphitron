@@ -9,7 +9,7 @@ import graphql.schema.DataFetchingEnvironmentImpl;
 import no.sikt.graphitron.generated.outboxfunction.schema.ErrorRouter;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import no.sikt.graphitron.rewrite.test.jooq.public_.Tables;
-import no.sikt.graphitron.rewrite.test.tier.UnitTier;
+import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.exception.DataAccessException;
@@ -31,7 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * of it. Each case runs in a transaction it rolls back. In the generated fetchers' package because
  * the companion is package-private.
  */
-@UnitTier
+@ExecutionTier
 class OutboxRoutineCompanionTest {
 
     private static final String ROLLBACK = "rollback";

@@ -7,7 +7,7 @@ import graphql.schema.DataFetchingEnvironmentImpl;
 import no.sikt.graphitron.generated.schema.ErrorRouter;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import no.sikt.graphitron.rewrite.test.jooq.public_.udt.records.SessionHandleRecord;
-import no.sikt.graphitron.rewrite.test.tier.UnitTier;
+import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.CloseableDSLContext;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AutoClose;
@@ -31,7 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * <p>Lives in the generated fetchers' package because the companion is package-private.
  */
-@UnitTier
+@ExecutionTier
 class OutboxFailureCompanionTest {
 
     private static final String EVENT = "Mutation.insertFilmReportingFailure.failed";

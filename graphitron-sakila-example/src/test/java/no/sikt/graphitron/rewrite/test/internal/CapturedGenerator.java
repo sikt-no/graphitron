@@ -41,12 +41,4 @@ public final class CapturedGenerator {
     public static no.sikt.graphitron.model.run.CapturedGraph capture(RunContext ctx) {
         return GraphitronStore.captured(ctx);
     }
-
-    /** {@link #with} for the common pass, which is to emit. */
-    public static void generate(RunContext ctx) {
-        with(ctx, generator -> {
-            generator.generate();
-            return null;
-        });
-    }
 }
