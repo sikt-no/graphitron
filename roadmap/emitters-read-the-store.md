@@ -711,10 +711,12 @@ consider an sql query a private thing and each emitter should have its own").
   * **L17. Each table-bound type has a `$lift` beside `$project`, and every lift calls it**
     `blocked`, on L15. `<Type>.$lift(...)` builds, without running it, the statement from a batch of
     keys `VALUES (idx, key...)` joined to the type's table, `$project` for what it selects, ordered by
-    `idx`; the loader runs it. Its overloads take the type's primary keys, its table records, which a
-    handed record reduces to by its primary key, and a foreign key of its table, which answers many
-    rows per key; the hops before the last are walked where the sentinel is written, so no lift
-    walks a path, and a write's returned keys, `Query.node` and a lookup by primary key call it too.
+    `idx`; the loader runs it. A target lift is keyed on the type's own primary key, from keys or
+    from table records, which a handed record reduces to; a source lift is keyed on the key a
+    foreign key of the type's table references, and answers many rows per key. The two are the
+    lift's origin, `TARGET` and `SOURCE`. The hops before the last are walked where the sentinel is
+    written, so no lift walks a path, and a write's returned keys, `Query.node` and a lookup by
+    primary key call it too.
   * Not tested by the spike, each owed by the node it lands in: tenant fan-out and handed-down
     connection keys, a `@condition` or a `@routine` as the first hop, composite, converter-bound and
     enum keys, nested loads, `BatchSizeLimit` splitting, cursors from the `LATERAL`'s columns, a
@@ -1035,7 +1037,6 @@ day it is given.
 
 Recorded as each node lands.
 
-* _target lift_, _source lift_: the lift's origin, `TARGET` or `SOURCE`.
 * _lookup_ for a re-read of a handed record or a payload's keys: a lift.
 * _load_ for restarting a child's query from its parents' keys: that is a lift; the load is the
   batching before it.
