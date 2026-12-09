@@ -318,9 +318,10 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
      * through a command row is exactly that case.
      *
      * <p>Reachability is asked as row presence rather than re-derived: the coordinate has a launcher
-     * row whose source is a routine chain, or a condition row whose glue renders the projected read.
-     * A routine write reads its node ids off the store's fills rather than off a projection, so its
-     * coordinates carry none here. Wiring a further shape means adding its relation here, and until
+     * row whose source is a routine chain, a condition row whose glue renders the projected read, or a
+     * routine read the store renders whole. A routine write, and a routine read the store renders, read
+     * their node ids off the store's fills ({@link no.sikt.graphitron.emit.RoutineArgumentEmitter})
+     * rather than off a projection, so a write's coordinates carry none here and a read's is reached. Wiring a further shape means adding its relation here, and until
      * then the shape fails the build naming its coordinate.
      */
     private static void requireEveryProjectionIsReachable(KeyProjectionRelation keyProjections,
@@ -331,6 +332,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
             boolean reached = launchers.rowFor(type, field)
                     .filter(row -> row.source() instanceof LaunchSource.RoutineChain)
                     .isPresent()
+                || launchers.rootReadFor(type, field).filter(root -> root.routine() != null).isPresent()
                 || !conditions.rowsFor(type, field).isEmpty();
             if (!reached) {
                 throw new IllegalStateException(
@@ -338,7 +340,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                     + field + "' projects key column '" + projection.column().sqlName() + "' of node"
                     + " type '" + projection.nodeTypeName() + "', but no emitter at that coordinate"
                     + " reads a projection: the coordinate holds no launcher row sourced from a"
-                    + " routine chain and no condition row. Emitting it as an ordinary"
+                    + " routine chain, no routine read the store renders and no condition row. Emitting it as an ordinary"
                     + " nested read would hand the consumer the base64 node id verbatim, so the build"
                     + " stops here instead");
             }

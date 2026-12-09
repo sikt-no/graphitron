@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION;
@@ -33,11 +34,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TABLE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN_CONVERSION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
@@ -67,7 +64,6 @@ import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.SQL_REFERENTIAL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_ROUTINE;
-import static no.sikt.graphitron.model.Tables.SQL_ROUTINE_PARAMETER;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE;
@@ -125,8 +121,6 @@ public final class RootQuery {
         NOT_ONE_TABLE,
         /** It reads a routine's rows as a connection, or in an order a client chooses. */
         ROUTINE_SHAPE,
-        /** A routine parameter it fills takes a node id's key column or a generated scalar's component. */
-        ROUTINE_ARGUMENT,
         /** A step out of its routine's result joins by no columns. */
         ROUTINE_HOP
     }
@@ -470,32 +464,31 @@ public final class RootQuery {
 
     /**
      * The table-valued routine a root read calls: its {@code Routines} class and method, the table its
-     * result is, the value each parameter takes in declaration order, and the steps from the result on
-     * to the table the rows are read off, none where the rows are the result's own.
+     * result is, the store's fill of each parameter in declaration order, from
+     * {@link RoutineArgumentQuery}, each node id argument's decode by its parameter's name, and the
+     * steps from the result on to the table the rows are read off, none where the rows are the
+     * result's own.
      */
-    public record Routine(String routinesClass, String method, TableRef result, List<RoutineArgument> arguments,
+    public record Routine(String routinesClass, String method, TableRef result,
+                          List<RoutineArgumentQuery.Argument> arguments, Map<String, NodeIdDecodeQuery.Decode> decodes,
                           List<RoutineHop> hops) {
         public Routine {
             Objects.requireNonNull(routinesClass, "routinesClass");
             Objects.requireNonNull(method, "method");
             Objects.requireNonNull(result, "result");
             arguments = List.copyOf(arguments);
+            decodes = Map.copyOf(decodes);
             hops = List.copyOf(hops);
         }
-    }
 
-    /**
-     * One routine parameter as its argument fills it: the parameter's name and the class it takes as
-     * the catalog spells it, the argument and input field names its value sits at, and how the value
-     * reaches it, as {@code graphitron_occurrence_binding_extraction} states: {@code AS_SENT},
-     * {@code ENUM_CONSTANT} or {@code LIST_TO_ARRAY}.
-     */
-    public record RoutineArgument(String parameter, String bindingType, List<String> path, String extraction) {
-        public RoutineArgument {
-            Objects.requireNonNull(parameter, "parameter");
-            Objects.requireNonNull(bindingType, "bindingType");
-            path = List.copyOf(path);
-            Objects.requireNonNull(extraction, "extraction");
+        /** The decode of {@code argument}'s node id, which the read resolved for every argument that has one. */
+        public NodeIdDecodeQuery.Decode decodeOf(RoutineArgumentQuery.Argument argument) {
+            var decode = decodes.get(argument.parameterName());
+            if (decode == null) {
+                throw new IllegalArgumentException("the argument " + argument.parameterName() + " of "
+                    + routinesClass + "." + method + " decodes nothing");
+            }
+            return decode;
         }
     }
 
@@ -597,6 +590,11 @@ public final class RootQuery {
         var choices = choices(store);
         var maxPageSize = maxPageSize(store);
         var discriminated = discriminated(store);
+        // What fills each query root routine's parameters, the routine write's own reader, and the graph's
+        // node id decodes, read only where a routine argument decodes one.
+        var routineArguments = RoutineArgumentQuery.read(store, producers.stream()
+            .filter(row -> "ROUTINE".equals(row.value2())).map(row -> row.value1()).toList());
+        Supplier<NodeIdDecodeQuery> nodeIdDecodes = memoized(() -> NodeIdDecodeQuery.read(store));
         // The types whose projection reads the session, which a root reading one hands its dsl.
         var ts = GRAPHITRON_TABLETYPE_SESSION;
         var sessionTypes = java.util.Set.copyOf(store.dsl().select(ts.TYPE_NAME).from(ts)
@@ -620,8 +618,8 @@ public final class RootQuery {
                 continue;
             }
             boolean routineRead = "ROUTINE".equals(at.kind());
-            RoutineRead routine = routineRead ? routine(store, at, connection || choices.containsKey(at.coordinate()))
-                : null;
+            RoutineRead routine = routineRead ? routine(store, at, connection || choices.containsKey(at.coordinate()),
+                routineArguments, nodeIdDecodes) : null;
             if (routine != null && routine.reason() != null) reason = routine.reason();
             else if (told != null && told.reason() != null) reason = told.reason();
             // A discriminated lookup would join its keys' rows on the shared table, which the store
@@ -722,11 +720,14 @@ public final class RootQuery {
 
     /**
      * The routine a query root's routine producer calls, read off the store: its call surface, what
-     * fills each parameter and how, and the steps from its result on to the table the rows are read
-     * off. Held back where it reads a connection or a chosen order ({@code shaped}), a parameter takes
-     * a value no plain read hands over, or a step joins by no columns.
+     * fills each parameter and how, as {@code routineArguments} states it, each node id argument's
+     * decode resolved against {@code nodeIdDecodes}, and the steps from its result on to the table the
+     * rows are read off. Held back where it reads a connection or a chosen order ({@code shaped}), or a
+     * step joins by no columns.
      */
-    private static RoutineRead routine(StoreHandle store, Producer at, boolean shaped) {
+    private static RoutineRead routine(StoreHandle store, Producer at, boolean shaped,
+                                       Map<String, List<RoutineArgumentQuery.Argument>> routineArguments,
+                                       Supplier<NodeIdDecodeQuery> nodeIdDecodes) {
         if (shaped) {
             return RoutineRead.held(Reason.ROUTINE_SHAPE);
         }
@@ -748,9 +749,13 @@ public final class RootQuery {
         if (result == null) {
             return RoutineRead.held(Reason.NOT_ONE_TABLE);
         }
-        var arguments = routineArguments(store, at.coordinate(), call.value1(), call.value2(), call.value3());
-        if (arguments == null) {
-            return RoutineRead.held(Reason.ROUTINE_ARGUMENT);
+        var arguments = routineArguments.getOrDefault(at.coordinate(), List.of());
+        var decodes = new LinkedHashMap<String, NodeIdDecodeQuery.Decode>();
+        for (var argument : arguments) {
+            if (argument.decode().isPresent()) {
+                decodes.put(argument.parameterName(),
+                    RoutineArgumentQuery.decodeFor(nodeIdDecodes.get(), at.coordinate(), argument));
+            }
         }
         // The steps on from the result, as the field's path states them toward the type it returns.
         var js = GRAPHITRON_JOIN_PATH_STEP;
@@ -793,53 +798,26 @@ public final class RootQuery {
             left = target;
             bound = step.value3() + "." + step.value4();
         }
-        return new RoutineRead(new Routine(call.value4(), call.value5(), result, arguments, hops), left, bound, null);
+        return new RoutineRead(new Routine(call.value4(), call.value5(), result, arguments, decodes, hops), left,
+            bound, null);
+    }
+
+    /** {@code read}'s value, read the first time it is asked for and kept. */
+    private static <T> Supplier<T> memoized(Supplier<T> read) {
+        var kept = new Object() {
+            T value;
+        };
+        return () -> {
+            if (kept.value == null) {
+                kept.value = read.get();
+            }
+            return kept.value;
+        };
     }
 
     /** The column of {@code table} of the given SQL name, {@code null} where it has none. */
     private static ColumnRef columnOf(TableRef table, String sqlName) {
         return table.allColumns().stream().filter(c -> c.sqlName().equals(sqlName)).findFirst().orElse(null);
-    }
-
-    /**
-     * Each parameter of the routine a query root's routine producer calls, in declaration order, with
-     * the argument that fills it and how its value reaches it; {@code null} where a parameter is filled
-     * otherwise than by an argument read as sent, as an enum's constant or as an array of a list.
-     */
-    private static List<RoutineArgument> routineArguments(StoreHandle store, String coordinate, String source,
-                                                          String schema, String routine) {
-        var graph = store.graphName();
-        var sp = SQL_ROUTINE_PARAMETER;
-        var cp = GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
-        var b = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
-        var e = GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION;
-        var parameters = store.dsl()
-            .select(sp.POSITION, sp.JOOQ_NAME, sp.BINDING_TYPE, cp.FILL, b.COORDINATE, e.EXTRACTION)
-            .from(sp)
-            .leftJoin(cp).on(cp.GRAPH_NAME.eq(graph), cp.COORDINATE.eq(coordinate), cp.CALL_KIND.eq("ROUTINE"),
-                cp.POSITION.eq(sp.POSITION))
-            .leftJoin(b).on(b.GRAPH_NAME.eq(cp.GRAPH_NAME), b.CALL_COORDINATE.eq(cp.COORDINATE), b.CALL.eq(cp.CALL),
-                b.POSITION.eq(cp.POSITION))
-            .leftJoin(e).on(e.GRAPH_NAME.eq(b.GRAPH_NAME), e.COORDINATE.eq(b.COORDINATE), e.BOUND.eq(b.BOUND))
-            .where(sp.SOURCE_NAME.eq(source), sp.TABLE_SCHEMA.eq(schema), sp.ROUTINE_NAME.eq(routine))
-            .orderBy(sp.POSITION)
-            .fetch();
-        var st = GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
-        var out = new ArrayList<RoutineArgument>();
-        for (var parameter : parameters) {
-            if (!"ARGUMENT".equals(parameter.value4())
-                    || !List.of("AS_SENT", "ENUM_CONSTANT", "LIST_TO_ARRAY").contains(parameter.value6())) {
-                return null;
-            }
-            var path = store.dsl()
-                .select(st.NAME)
-                .from(st)
-                .where(st.GRAPH_NAME.eq(graph), st.COORDINATE.eq(parameter.value5()))
-                .orderBy(st.DEPTH)
-                .fetch(st.NAME);
-            out.add(new RoutineArgument(parameter.value2(), parameter.value3(), path, parameter.value6()));
-        }
-        return out;
     }
 
     /**

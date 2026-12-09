@@ -60,12 +60,12 @@ class RoutineWriteAdmissionTest {
             graph -> RoutineWriteQuery.read(graph.handle()).rowFor("Mutation", "rentFilmProjected")
                 .orElseThrow().call().arguments());
         assertThat(arguments)
-            .extracting(RoutineWriteQuery.Argument::parameterName, RoutineWriteQuery.Argument::pathNames,
-                RoutineWriteQuery.Argument::nodeId, RoutineWriteQuery.Argument::decode)
+            .extracting(RoutineArgumentQuery.Argument::parameterName, RoutineArgumentQuery.Argument::pathNames,
+                RoutineArgumentQuery.Argument::nodeId, RoutineArgumentQuery.Argument::decode)
             .containsExactly(
                 tuple("pInventoryId", List.of("inventoryId"), false, java.util.Optional.empty()),
                 tuple("pCustomerId", List.of("customerId"), true, java.util.Optional.of(
-                    new RoutineWriteQuery.KeyValue("Mutation.rentFilmProjected(customerId:)", "public.customer",
+                    new RoutineArgumentQuery.KeyValue("Mutation.rentFilmProjected(customerId:)", "public.customer",
                         "CUSTOMER_ID"))));
     }
 

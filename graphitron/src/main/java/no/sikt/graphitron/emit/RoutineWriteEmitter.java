@@ -1,6 +1,5 @@
 package no.sikt.graphitron.emit;
 
-import no.sikt.graphitron.emit.RoutineWriteQuery.Argument;
 import no.sikt.graphitron.emit.RoutineWriteQuery.Column;
 import no.sikt.graphitron.emit.RoutineWriteQuery.ObjectResult;
 import no.sikt.graphitron.emit.RoutineWriteQuery.OrderKey;
@@ -9,7 +8,6 @@ import no.sikt.graphitron.emit.RoutineWriteQuery.RecordsResult;
 import no.sikt.graphitron.emit.RoutineWriteQuery.Row;
 import no.sikt.graphitron.emit.RoutineWriteQuery.Rows;
 import no.sikt.graphitron.emit.RoutineWriteQuery.Table;
-import com.palantir.javapoet.ArrayTypeName;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.MethodSpec;
@@ -43,11 +41,9 @@ import java.util.Set;
  * An error in the routine rolls back at the {@code transactionResult} boundary; an error in the
  * follow-up cannot undo the committed write.
  *
- * <p>The routine's arguments are the store's fills, {@link RoutineWriteQuery.Argument}: each read
- * off the request along the path the store states, null-safe through the input objects on the way, a
- * list into an array where the parameter takes one, a node id decoded into the one key column the
- * parameter takes, and a generated scalar decoded and checked once into the components its parameters
- * take, all ahead of the call and the write's transaction.
+ * <p>The routine's arguments are the store's fills, {@link RoutineArgumentQuery.Argument}, read off
+ * the request by {@link RoutineArgumentEmitter}, which a routine read on the query root shares, all
+ * ahead of the call and the write's transaction.
  *
  * <p>Generated names (the body, the lift, the transaction provider) are the caller's, minted where
  * every other reference to them is.
@@ -155,84 +151,18 @@ public final class RoutineWriteEmitter {
     /**
      * {@code Routines.<method>(<args>)}, the value overload: a routine write is a mutation root's,
      * so every parameter binds a request value and none a previous node's column. Each argument is
-     * read into a local first, added to {@code reads}, and a node id's decode helper to
-     * {@code helpers}; the call names the locals.
+     * read into a local first by {@link RoutineArgumentEmitter}, added to {@code reads}, and a node
+     * id's decode helper to {@code helpers}; the call names the locals.
      */
     private static CodeBlock routineCall(Row row, Rows rows, NodeIdDecodeEmitter.Runtime decode,
             List<CodeBlock> reads, List<MethodSpec> helpers) {
         var call = row.call();
-        var args = new ArrayList<CodeBlock>();
-        // The generated scalar arguments decoded so far: each once per call, however many of its
-        // components the routine takes.
-        var decodedScalars = new java.util.HashSet<String>();
-        for (int position = 0; position < call.arguments().size(); position++) {
-            var argument = call.arguments().get(position);
-            var local = TAKEN.contains(argument.parameterName())
-                ? argument.parameterName() + "Parameter" : argument.parameterName();
-            reads.addAll(argumentRead(row, rows, argument, position, local, decode, helpers, decodedScalars));
-            args.add(CodeBlock.of("$L", local));
-        }
+        var arguments = RoutineArgumentEmitter.render(row.typeName() + "." + row.fieldName(), call.arguments(),
+            TAKEN, argument -> rows.decodeFor(row, argument), decode);
+        reads.addAll(arguments.reads());
+        helpers.addAll(arguments.helpers());
         return CodeBlock.of("$T.$L($L)", CatalogRefs.className(call.routinesClassName()),
-            call.methodName(), CodeBlock.join(args, ", "));
-    }
-
-    /**
-     * The statements reading one argument into {@code local}: the value at the end of the stored path,
-     * null wherever an input object on the way is absent; a list copied into an array of the
-     * parameter's component type, in the list's order, graphql-java handing a list over as a
-     * {@code java.util.List}, which the routine's array parameter does not take; or a node id read as
-     * it arrives and decoded into the key column the parameter takes, a malformed id a client error;
-     * or a generated scalar's component, the scalar's value decoded and checked once per call
-     * ({@link GeneratedScalarDecodeEmitter}), its argument added to {@code decodedScalars}, and the component
-     * read off the record. A path read through a list above its last step, or a node id with no
-     * {@code KEY_VALUE} shape, is a shape the store refuses, so meeting one is a generator bug.
-     */
-    private static List<CodeBlock> argumentRead(Row row, Rows rows, Argument argument, int position, String local,
-            NodeIdDecodeEmitter.Runtime decode, List<MethodSpec> helpers, Set<String> decodedScalars) {
-        var coordinate = row.typeName() + "." + row.fieldName();
-        var path = argument.pathNames();
-        if (path.isEmpty()) {
-            throw new IllegalStateException("Graphitron generator bug (routine-write arguments): parameter "
-                + argument.parameterName() + " of " + coordinate + " has no fill, which the build refuses");
-        }
-        if (argument.lists().stream().anyMatch(i -> i < path.size() - 1)) {
-            throw new IllegalStateException("Graphitron generator bug (routine-write arguments): parameter "
-                + argument.parameterName() + " of " + coordinate + " is read through a list along "
-                + String.join(".", path) + ", which the build defers");
-        }
-        var type = CatalogRefs.decodeBindingType(argument.javaTypeName());
-        if (argument.component().isPresent()) {
-            var scalar = argument.scalar().orElseThrow(() -> new IllegalStateException(
-                "Graphitron generator bug (routine-write arguments): parameter " + argument.parameterName() + " of "
-                    + coordinate + " takes component " + argument.component().get() + " of " + String.join(".", path)
-                    + ", which the store states no decode for"));
-            var record = GeneratedScalarDecodeEmitter.local(scalar);
-            var out = new ArrayList<CodeBlock>();
-            if (decodedScalars.add(scalar.coordinate())) {
-                out.addAll(GeneratedScalarDecodeEmitter.statements(scalar, record,
-                    GeneratedScalarEmitter.className(decode.outputPackage())));
-            }
-            out.add(CodeBlock.of("$T $L = $L", type, local,
-                GeneratedScalarDecodeEmitter.component(record, argument.component().get())));
-            return out;
-        }
-        if (argument.nodeId()) {
-            if (argument.decode().isEmpty()) {
-                throw new IllegalStateException("Graphitron generator bug (routine-write arguments): parameter "
-                    + argument.parameterName() + " of " + coordinate + " takes a node id the store states no"
-                    + " KEY_VALUE shape for, which the build refuses");
-            }
-            var keyValue = argument.decode().get();
-            var decoded = new BuildQuery.Result.Decoded(List.of(rows.decodeFor(row, argument)), "KEY_VALUE",
-                Optional.of(keyValue.columnJavaName()), argument.javaTypeName());
-            var helper = "decode" + coordinate.replaceAll("[^A-Za-z0-9]", "_") + "_" + position;
-            helpers.add(NodeIdDecodeEmitter.parameterHelper(helper, type, decoded, decode));
-            return ArgumentReads.decoded(type, local, path, helper);
-        }
-        if (argument.listToArray() && type instanceof ArrayTypeName array) {
-            return ArgumentReads.array(array, local, path);
-        }
-        return List.of(ArgumentReads.value(type, local, path));
+            call.methodName(), CodeBlock.join(arguments.arguments(), ", "));
     }
 
     /** {@code public static <valueType> <bodyName>(DataFetchingEnvironment env, DSLContext dsl)}. */

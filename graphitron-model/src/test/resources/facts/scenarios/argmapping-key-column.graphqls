@@ -12,6 +12,11 @@
 # A Query-root @routine read projects the same way: actorFilmsFiltered descends through its filter
 # onto an Actor id and names actor_id past it into films_for_actor's pActorId, the filter's minLength
 # feeding pMinLength and its title, spent by no parameter, filtering the function's result.
+# filmsForOptionalActor and filmsForOptionalActorFilter project the same column where the id may be
+# absent: the first's id is nullable inside a required filter, the second's is required inside a
+# nullable filter. Neither changes what the store states for the parameter, which is the id's
+# key column wherever the id sits; absence is the read's to carry, as null, into
+# films_for_actor_or_all.
 
 interface Node { id: ID! }
 
@@ -40,6 +45,10 @@ input ActorFilmLeafFilter {
   minLength: Int!
   title: String
 }
+
+input OptionalActorFilter { actorRef: ID @nodeId(typeName: "Actor") }
+
+input RequiredActorFilter { actorRef: ID! @nodeId(typeName: "Actor") }
 
 input FilmPick { film: ID @nodeId(typeName: "Film") }
 
@@ -71,6 +80,12 @@ type Query {
   actorFilmsFiltered(filter: ActorFilmLeafFilter!): [ActorFilm!]!
     @routine(name: "films_for_actor", argMapping: "pActorId: filter.actorRef.actor_id, pMinLength: filter.minLength")
     @defaultOrder(fields: [{name: "film_id"}])
+  filmsForOptionalActor(filter: OptionalActorFilter!, minLength: Int!): [Film!]!
+    @routine(name: "films_for_actor_or_all", argMapping: "pActorId: filter.actorRef.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+  filmsForOptionalActorFilter(filter: RequiredActorFilter, minLength: Int!): [Film!]!
+    @routine(name: "films_for_actor_or_all", argMapping: "pActorId: filter.actorRef.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
 }
 
 type Mutation {
@@ -113,6 +128,10 @@ extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter_pair
   Query.filmsByIdList, condition:public.film, 1,        filmIds
   Query.filmsByPickedList, condition:public.film, 1,    filmIds
   Query.filmsByKeyList(ids:), condition:public.film, 1, filmIds
+  Query.filmsForOptionalActor, producer,           0,        pActorId
+  Query.filmsForOptionalActor, producer,           1,        pMinLength
+  Query.filmsForOptionalActorFilter, producer,     0,        pActorId
+  Query.filmsForOptionalActorFilter, producer,     1,        pMinLength
   """)
 
 # A pair naming a key column past the node id at a routine parameter takes that column; the plain
@@ -125,6 +144,10 @@ extend schema @expectEquals(relation: "graphitron_argmapping_landing",
   pCustomerId,  Mutation.rentFilmProjected(customerId:),  customer_id,    FALSE,    COLUMN
   pActorId,     Query.actorFilmsFiltered(filter.actorRef:),  actor_id,   TRUE,     COLUMN
   pMinLength,   Query.actorFilmsFiltered(filter.minLength:), ,           TRUE,     WHOLE
+  pActorId,     Query.filmsForOptionalActor(filter.actorRef:), actor_id,  TRUE,     COLUMN
+  pMinLength,   Query.filmsForOptionalActor(minLength:),       ,          FALSE,    WHOLE
+  pActorId,     Query.filmsForOptionalActorFilter(filter.actorRef:), actor_id, TRUE, COLUMN
+  pMinLength,   Query.filmsForOptionalActorFilter(minLength:), ,          FALSE,    WHOLE
   """)
 
 # Customer's and Actor's key column, as each path names it.
@@ -133,6 +156,8 @@ extend schema @expectEquals(relation: "graphitron_argmapping_landing_key_column"
   target_name, landing_coordinate,                 bound,           position
   pCustomerId, Mutation.rentFilmProjected(customerId:), public.customer, 0
   pActorId,    Query.actorFilmsFiltered(filter.actorRef:), public.actor, 0
+  pActorId,    Query.filmsForOptionalActor(filter.actorRef:), public.actor, 0
+  pActorId,    Query.filmsForOptionalActorFilter(filter.actorRef:), public.actor, 0
   """)
 
 # The routine parameter is the id's slot, at the binding type the catalog states, and takes the
@@ -207,4 +232,29 @@ extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction"
   coordinate,                                  extraction,     component
   Query.actorFilmsFiltered(filter.actorRef:),  NODE_ID_RECORD, actor_id
   Query.actorFilmsFiltered(filter.minLength:), AS_SENT,
+  """)
+
+# An optional id projects as a required one does: whether the id or the filter holding it may be
+# absent, the routine's first parameter is the id's slot, Actor's key column projected into it, and
+# the id reaches it decoded into the actor's record, the column read off it.
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_slot_projection",
+    where: "call_coordinate LIKE 'Query.filmsForOptionalActor%'", rows: """
+  call_coordinate,                   call,     position, coordinate,                                         bound,        key_position
+  Query.filmsForOptionalActor,       producer, 0,        Query.filmsForOptionalActor(filter.actorRef:),       public.actor, 0
+  Query.filmsForOptionalActorFilter, producer, 0,        Query.filmsForOptionalActorFilter(filter.actorRef:), public.actor, 0
+  """)
+
+extend schema @assertContains(relation: "graphitron_occurrence_node_id_shape", rows: """
+  coordinate,                                         bound,        decode_shape
+  Query.filmsForOptionalActor(filter.actorRef:),       public.actor, KEY_VALUE
+  Query.filmsForOptionalActorFilter(filter.actorRef:), public.actor, KEY_VALUE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction",
+    where: "coordinate LIKE 'Query.filmsForOptionalActor%'", rows: """
+  coordinate,                                         extraction,     component
+  Query.filmsForOptionalActor(filter.actorRef:),       NODE_ID_RECORD, actor_id
+  Query.filmsForOptionalActor(minLength:),             AS_SENT,
+  Query.filmsForOptionalActorFilter(filter.actorRef:), NODE_ID_RECORD, actor_id
+  Query.filmsForOptionalActorFilter(minLength:),       AS_SENT,
   """)

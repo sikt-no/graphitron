@@ -1411,7 +1411,9 @@ public class TypeFetcherGenerator {
         builder.addMethod(buildRootReadFetcher(ctx, field, root, names,
             connection, rootFrames.frameFor(field.parentTypeName(), field.name()), rootFrames.tenantType(),
             outputPackage));
-        builder.addMethod(no.sikt.graphitron.emit.RootReadEmitter.render(root, names, connection));
+        var rendered = no.sikt.graphitron.emit.RootReadEmitter.render(root, names, connection);
+        builder.addMethod(rendered.body());
+        rendered.helpers().forEach(builder::addMethod);
         return true;
     }
 

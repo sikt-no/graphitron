@@ -129,7 +129,7 @@ class RootReadEmitterConnectionTest {
         var host = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
         for (var field : List.of("filmsPage", "filmsPicked", "filmsByOriginalLanguage")) {
             var root = (RootQuery.Emitted) read.roots().get("Query." + field);
-            host.addMethod(RootReadEmitter.render(root, NAMES, read.byField().at("Query", field)));
+            host.addMethod(RootReadEmitter.render(root, NAMES, read.byField().at("Query", field)).body());
             if (root.choice() != null) {
                 host.addMethod(OrderByHelperEmitter.render(root, HELPER_NAMES));
             }

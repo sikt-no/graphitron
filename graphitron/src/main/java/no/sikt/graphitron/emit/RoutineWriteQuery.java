@@ -3,10 +3,8 @@ package no.sikt.graphitron.emit;
 import no.sikt.graphitron.model.read.StoreHandle;
 import no.sikt.graphitron.model.tables.GraphitronOccurrenceProducerRoutine;
 import org.jooq.Field;
-import org.jooq.Records;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,19 +18,11 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_INPUT_ORDER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
@@ -43,7 +33,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_ROUTINE;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_NAME_MATCHED_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_ROUTINE;
-import static no.sikt.graphitron.model.Tables.SQL_ROUTINE_PARAMETER;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static org.jooq.impl.DSL.exists;
@@ -52,7 +41,6 @@ import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.row;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
-import static org.jooq.impl.DSL.when;
 
 /**
  * {@link RoutineWriteEmitter}'s query: every {@code @routine}-writing mutation coordinate whose
@@ -85,16 +73,17 @@ import static org.jooq.impl.DSL.when;
  * <p>Five statements at their grains, which is the rule and not a tuning. The occurrence statement
  * reads every routine-write occurrence with its call, its join path's anchor and its re-reading
  * children, the list as a correlated {@code MULTISET}, which is what admission is decided from. The
- * anchor's captured pairing, a re-reading child's, a plural identifying write's stated order and the
- * routine's parameters with the store's fills for them are their own statements, paired back on keys
- * the store declares and narrowed to the admitted coordinates, read once here instead of once per
- * coordinate. Every catalog name is captured rather than derived
+ * anchor's captured pairing, a re-reading child's and a plural identifying write's stated order are
+ * their own statements, and the routine's parameters with the store's fills for them are
+ * {@link RoutineArgumentQuery}'s, which a routine read on the query root shares; each is paired back
+ * on keys the store declares and narrowed to the admitted coordinates, read once here instead of once
+ * per coordinate. Every catalog name is captured rather than derived
  * ({@code sql_table.class_fqn}, {@code sql_schema.tables_class_fqn} and {@code keys_class_fqn},
  * {@code sql_constraint.jooq_name}), so a row is built with no live catalog.
  *
  * <p><b>Cost.</b> The {@code MULTISET}s correlate stored rows read on their key, the occurrences
- * directly under the field once per routine-write occurrence on the mutation root, and a fill's path
- * steps once per routine parameter. That population is the graph's routine-writing mutation fields, which is small by
+ * directly under the field once per routine-write occurrence on the mutation root, and in
+ * {@link RoutineArgumentQuery} a fill's path steps once per routine parameter. That population is the graph's routine-writing mutation fields, which is small by
  * construction.
  */
 public final class RoutineWriteQuery {
@@ -140,49 +129,11 @@ public final class RoutineWriteQuery {
     }
 
     /**
-     * One IN parameter of the routine, in declaration order, and what the store fills it with.
-     * {@code javaTypeName} is the parameter's binding type as captured, in {@code Class.getName()}'s
-     * spelling ({@code [Ljava.lang.Integer;} for an array). {@code pathNames} is where the value is
-     * read from the request, the names from the argument down to the argument or input field the fill
-     * lands on, and {@code lists} the positions on it whose value is a list; a parameter nothing
-     * fills has no names. {@code nodeId} says the landing is a node id and {@code listToArray} that a
-     * list is copied into the array the parameter takes, each as the binding's stored extraction
-     * states it, and {@code decode} how
-     * it is decoded into the one key column the parameter takes, where the store states a
-     * {@code KEY_VALUE} shape at its slot. {@code component} is the component of a generated scalar
-     * the fill's pair names past its landing, read through the pair's landing, and {@code scalar}
-     * what the call decodes that scalar's value as.
+     * The routine call: the generated {@code Routines} class and method, its result table, and the
+     * store's fill of each of its parameters, from {@link RoutineArgumentQuery}.
      */
-    public record Argument(String parameterName, String javaTypeName, List<String> pathNames, Set<Integer> lists,
-                           boolean nodeId, boolean listToArray, Optional<KeyValue> decode, Optional<String> component,
-                           Optional<GeneratedScalarQuery.Decode> scalar) {
-        public Argument {
-            Objects.requireNonNull(parameterName, "parameterName");
-            Objects.requireNonNull(javaTypeName, "javaTypeName");
-            pathNames = List.copyOf(pathNames);
-            lists = Set.copyOf(lists);
-            Objects.requireNonNull(decode, "decode");
-            Objects.requireNonNull(component, "component");
-            Objects.requireNonNull(scalar, "scalar");
-        }
-    }
-
-    /**
-     * A node id decoded into its node's key and one column of it taken: the node id occurrence, the
-     * node table it is decoded as ({@link NodeIdDecodeQuery#resolve}'s {@code bound}), and the
-     * generated name of the key column the parameter takes.
-     */
-    public record KeyValue(String coordinate, String bound, String columnJavaName) {
-        public KeyValue {
-            Objects.requireNonNull(coordinate, "coordinate");
-            Objects.requireNonNull(bound, "bound");
-            Objects.requireNonNull(columnJavaName, "columnJavaName");
-        }
-    }
-
-    /** The routine call: the generated {@code Routines} class and method, and its result table. */
     public record Call(String routinesClassName, String methodName, Table resultTable,
-                       List<Argument> arguments) {
+                       List<RoutineArgumentQuery.Argument> arguments) {
         public Call {
             arguments = List.copyOf(arguments);
         }
@@ -355,7 +306,7 @@ public final class RoutineWriteQuery {
         /**
          * These rows with each one's frame out of {@code graphFrames}, connection out of
          * {@code graphConnections} and lift out of {@code graphLifts}, the rest dropped, and the
-         * graph's node id decodes, which an argument's {@link KeyValue} is resolved against, and the
+         * graph's node id decodes, which an argument's {@link RoutineArgumentQuery.KeyValue} is resolved against, and the
          * graph's types whose projection reads the session, {@code graphSessionProjections}. Every row has
          * a frame: a routine write is a root occurrence, which {@link FrameQuery} frames by
          * construction, so a row with none is drift between the two queries. Every records result has
@@ -411,23 +362,14 @@ public final class RoutineWriteQuery {
 
         /**
          * The decode of {@code argument}'s node id into its node's own record, whose key column the
-         * parameter takes. A {@code KEY_VALUE} shape the store states at the slot always resolves, the
-         * shape being stated only where the id binds one node over a table with a generated record,
-         * so a refusal here is the store and this reader disagreeing.
+         * parameter takes, as {@link RoutineArgumentQuery#decodeFor} resolves it against the graph's
+         * decodes read beside these rows.
          */
-        public NodeIdDecodeQuery.Decode decodeFor(Row row, Argument argument) {
-            var keyValue = argument.decode().orElseThrow(() -> new IllegalArgumentException(
-                "the argument " + argument.parameterName() + " of " + coordinate(row) + " decodes nothing"));
+        public NodeIdDecodeQuery.Decode decodeFor(Row row, RoutineArgumentQuery.Argument argument) {
             var graphDecodes = decodes.orElseThrow(() -> new IllegalStateException(
                 "Graphitron generator bug (routine-write decode): " + coordinate(row) + " decodes a node id"
                 + " and its rows were read with no decodes beside them"));
-            return switch (graphDecodes.resolve(keyValue.coordinate(), keyValue.bound(), Optional.empty())) {
-                case NodeIdDecodeQuery.Resolution.Resolved resolved -> resolved.decode();
-                case NodeIdDecodeQuery.Resolution.Refused refused -> throw new IllegalStateException(
-                    "Graphitron generator bug (routine-write decode): the store states a KEY_VALUE shape for "
-                    + argument.parameterName() + " of " + coordinate(row) + ", and its decode is refused: "
-                    + refused.reason());
-            };
+            return RoutineArgumentQuery.decodeFor(graphDecodes, coordinate(row), argument);
         }
 
         /** Whether {@code typeName}'s projection reads the session, so a lift onto it hands over the connection. */
@@ -467,7 +409,8 @@ public final class RoutineWriteQuery {
         var reReadPairs = reReadPairs(store, objects);
         var admitted = new ArrayList<Occurrence>(records);
         admitted.addAll(objects);
-        var arguments = arguments(store, admitted);
+        var arguments = RoutineArgumentQuery.read(store,
+            admitted.stream().map(o -> o.typeName() + "." + o.fieldName()).toList());
         var rows = new ArrayList<Row>();
         for (var o : occurrences) {
             var coordinate = o.typeName() + "." + o.fieldName();
@@ -577,7 +520,7 @@ public final class RoutineWriteQuery {
      * <p>The producer's routine, its result, the call surface the generated model publishes, the
      * routine's result table and its constants class are inner joins: an occurrence missing one
      * states no call to render. The lift table and the anchor are left joins because only a records
-     * result has them. The call's arguments are their own statement's, {@link #arguments}, read
+     * result has them. The call's arguments are their own statement's, {@link RoutineArgumentQuery#read}, read
      * for the admitted coordinates.
      */
     private static List<Occurrence> occurrences(StoreHandle store) {
@@ -663,102 +606,6 @@ public final class RoutineWriteQuery {
                     r.get(at.CLASS_FQN), r.get(anchorSchema.TABLES_CLASS_FQN)),
                 r.get(reReads),
                 Boolean.TRUE.equals(r.get(nodeIdChild))));
-    }
-
-    // -------------------------------------------------------------------------------------
-    // Statement five: the routine's parameters and what the store fills each with.
-    // -------------------------------------------------------------------------------------
-
-    /** One step of a fill's path: the name and whether the value there is a list. */
-    private record Step(String name, boolean list) {}
-
-    /**
-     * Each admitted coordinate's routine parameters, keyed by its {@code Type.field} coordinate, in
-     * declaration order: one row per parameter of the routine its producer calls, with the
-     * {@code ROUTINE} fill the store states for it ({@code graphitron_occurrence_call_parameter}), the
-     * path from the argument down to the fill's landing ({@code graphitron_occurrence_argument_step}),
-     * and, where the landing is a node id, the slot's {@code KEY_VALUE} shape and the key column a
-     * pair projects into it, and how its value reaches it, the binding's stored extraction. The fill
-     * is the store's, a pair's landing or the argument named as the
-     * parameter, so a path is never read off what the author wrote; a parameter with no fill has a
-     * path of no names, which the build refuses before anything is emitted.
-     *
-     * <p>Driven from the routine's parameters rather than from the fills, so a parameter with no fill
-     * is a row and not an absence. The path is a correlated {@code MULTISET} on the landing's own key.
-     * A node id at a routine parameter lands on one node table's key column or nowhere, so the shape
-     * and the projection are at most one row per parameter, joined at the slot and the bound. A
-     * generated scalar's component is the binding's extraction's, and what the call decodes that
-     * scalar as is
-     * {@link GeneratedScalarQuery#decodeAt} on the landing, a correlated {@code MULTISET} in the
-     * same row, so a graph with generated scalars costs this statement rows, not statements.
-     */
-    private static Map<String, List<Argument>> arguments(StoreHandle store, List<Occurrence> admitted) {
-        var pr = GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
-        var p = SQL_ROUTINE_PARAMETER;
-        var c = GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
-        var st = GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
-        var sp = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
-        var sh = GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE;
-        var pj = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
-        var kp = GRAPHITRON_OCCURRENCE_NODE_ID;
-        var col = SQL_COLUMN;
-        var b = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
-        var e = GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION;
-        var coordinates = admitted.stream().map(o -> o.typeName() + "." + o.fieldName()).toList();
-        var scalar = GeneratedScalarQuery.decodeAt(b.GRAPH_NAME, b.COORDINATE);
-        var path = multiset(select(st.NAME, st.IS_LIST)
-                .from(st)
-                .where(st.GRAPH_NAME.eq(b.GRAPH_NAME), st.COORDINATE.eq(b.COORDINATE))
-                .orderBy(st.DEPTH))
-            .convertFrom(r -> r.map(Records.mapping(Step::new)));
-        var byKey = new LinkedHashMap<String, List<Argument>>();
-        store.dsl()
-            .select(pr.COORDINATE, p.POSITION, p.JOOQ_NAME, p.BINDING_TYPE, path, sp.COORDINATE,
-                sh.DECODE_SHAPE, sh.BOUND, col.JOOQ_NAME,
-                when(e.EXTRACTION.eq("SCALAR_COMPONENT"), e.COMPONENT), scalar, e.EXTRACTION)
-            .from(pr)
-            .join(p).on(p.SOURCE_NAME.eq(pr.ROUTINE_SOURCE_NAME), p.TABLE_SCHEMA.eq(pr.TABLE_SCHEMA),
-                p.ROUTINE_NAME.eq(pr.ROUTINE_NAME))
-            .leftJoin(c).on(c.GRAPH_NAME.eq(pr.GRAPH_NAME), c.COORDINATE.eq(pr.COORDINATE),
-                c.CALL_KIND.eq("ROUTINE"), c.POSITION.eq(p.POSITION), c.FILL.eq("ARGUMENT"))
-            // How the value reaches the parameter, as the store states it for the binding.
-            .leftJoin(b).on(b.GRAPH_NAME.eq(c.GRAPH_NAME), b.CALL_COORDINATE.eq(c.COORDINATE),
-                b.CALL.eq(c.CALL), b.POSITION.eq(c.POSITION))
-            .leftJoin(e).on(e.GRAPH_NAME.eq(b.GRAPH_NAME), e.COORDINATE.eq(b.COORDINATE), e.BOUND.eq(b.BOUND))
-            .leftJoin(sp).on(sp.GRAPH_NAME.eq(c.GRAPH_NAME), sp.CALL_COORDINATE.eq(c.COORDINATE),
-                sp.CALL.eq(c.CALL), sp.POSITION.eq(c.POSITION))
-            .leftJoin(sh).on(sh.GRAPH_NAME.eq(sp.GRAPH_NAME), sh.COORDINATE.eq(sp.COORDINATE),
-                sh.SLOT.eq(sp.SLOT), sh.DECODE_SHAPE.eq("KEY_VALUE"))
-            .leftJoin(pj).on(pj.GRAPH_NAME.eq(sp.GRAPH_NAME), pj.CALL_COORDINATE.eq(sp.CALL_COORDINATE),
-                pj.CALL.eq(sp.CALL), pj.POSITION.eq(sp.POSITION), pj.BOUND.eq(sh.BOUND))
-            .leftJoin(kp).on(kp.GRAPH_NAME.eq(pj.GRAPH_NAME), kp.COORDINATE.eq(pj.COORDINATE),
-                kp.BOUND.eq(pj.BOUND), kp.POSITION.eq(pj.KEY_POSITION))
-            .leftJoin(col).on(col.SOURCE_NAME.eq(kp.TABLE_SOURCE_NAME), col.TABLE_SCHEMA.eq(kp.TABLE_SCHEMA),
-                col.TABLE_NAME.eq(kp.TABLE_NAME), col.COLUMN_NAME.eq(kp.COLUMN_NAME))
-            .where(pr.GRAPH_NAME.eq(store.graphName()), pr.COORDINATE.in(coordinates))
-            .orderBy(pr.COORDINATE, p.POSITION)
-            .forEach(r -> {
-                var arguments = byKey.computeIfAbsent(r.value1(), key -> new ArrayList<>());
-                if (arguments.size() != r.value2()) {
-                    throw new IllegalStateException("Graphitron generator bug (routine-write arguments): "
-                        + r.value1() + " reads parameter " + r.value3() + " at position " + r.value2()
-                        + " after " + arguments.size() + " others; a parameter's node id lands at most once");
-                }
-                var steps = r.value5();
-                var lists = new HashSet<Integer>();
-                for (int i = 0; i < steps.size(); i++) {
-                    if (steps.get(i).list()) {
-                        lists.add(i);
-                    }
-                }
-                Optional<KeyValue> decode = r.value7() == null || r.value9() == null ? Optional.empty()
-                    : Optional.of(new KeyValue(r.value6(), r.value8(), r.value9()));
-                Optional<String> named = Optional.ofNullable(r.value10());
-                arguments.add(new Argument(r.value3(), r.value4(), steps.stream().map(Step::name).toList(),
-                    lists, "NODE_ID_RECORD".equals(r.value12()), "LIST_TO_ARRAY".equals(r.value12()), decode, named,
-                    named.flatMap(n -> r.value11())));
-            });
-        return byKey;
     }
 
     /**

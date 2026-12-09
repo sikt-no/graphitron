@@ -470,8 +470,8 @@ class EmissionCensusTest {
                 "Query.pagedItemsByName", "Query.search", "Query.searchConnection", "Query.stockByLanguage",
                 "Query.stockByLanguageOverride");
             soft.assertThat(emitted).as("the roots the store emits").containsExactly(
-                "Query.actorsByFilmFilter", "Query.actorsByFilmFilterConnection", "Query.actorsByFilmIds",
-                "Query.addressesByCountryName", "Query.addressesByCustomerIds",
+                "Query.actorFilmsFiltered", "Query.actorsByFilmFilter", "Query.actorsByFilmFilterConnection",
+                "Query.actorsByFilmIds", "Query.addressesByCountryName", "Query.addressesByCustomerIds",
                 "Query.addressesByCustomerIdsInferred", "Query.allActors", "Query.allContent",
                 "Query.allContentByFilmTitle", "Query.allContentConnection",
                 "Query.allContentConnectionByFilmTitle", "Query.allFanItems", "Query.allFanLabelled",
@@ -508,7 +508,8 @@ class EmissionCensusTest {
                 "Query.filmsBySameTableNodeId", "Query.filmsBySearchBean", "Query.filmsByTitleBean",
                 "Query.filmsByTitleBeans", "Query.filmsByTitlePrefix", "Query.filmsConnection",
                 "Query.filmsConnectionByOptionalIds", "Query.filmsConnectionByRequiredIds",
-                "Query.filmsConnectionDesc", "Query.filmsFaceted", "Query.filmsNestedInput",
+                "Query.filmsConnectionDesc", "Query.filmsFaceted", "Query.filmsForOptionalActor",
+                "Query.filmsForOptionalActorFilter", "Query.filmsNestedInput",
                 "Query.filmsOfLanguageIds", "Query.filmsOfLanguageIdsFilter",
                 "Query.filmsOfLanguageIdsWithOriginal", "Query.filmsOfPickedLanguageIds", "Query.filmsOrdered",
                 "Query.filmsOrderedByOneKeyConnection",
@@ -534,8 +535,6 @@ class EmissionCensusTest {
             // Each line goes as its shape is stated; a root moving between lines is a change to look at,
             // not to re-pin.
             soft.assertThat(held).as("the roots the walk keeps").containsExactly(
-                Map.entry("ROUTINE_ARGUMENT", List.of("Query.actorFilmsFiltered", "Query.filmsForOptionalActor",
-                    "Query.filmsForOptionalActorFilter")),
                 Map.entry("ROUTINE_SHAPE", List.of("Query.recentFilmsForActorConnection", "Query.tilgangerConnection",
                     "Query.tilgangerSortert")));
         });
@@ -706,7 +705,7 @@ class EmissionCensusTest {
                 "public_.XlatCompChildOrders#primaryKey", "public_.XlatCompParentOrders#primaryKey",
                 "public_.XlatParentOrders#primaryKey");
             soft.assertThat(calling).as("the root reads that call their default order's method").containsExactly(
-                "Query.actorsByFilmFilter primaryKey",
+                "Query.actorFilmsFiltered query$actorFilmsFiltered", "Query.actorsByFilmFilter primaryKey",
                 "Query.actorsByFilmFilterConnection query$actorsByFilmFilterConnection",
                 "Query.actorsByFilmIds primaryKey", "Query.addressesByCountryName primaryKey",
                 "Query.addressesByCustomerIds primaryKey", "Query.addressesByCustomerIdsInferred primaryKey",
@@ -752,7 +751,9 @@ class EmissionCensusTest {
                 "Query.filmsByTitlePrefix query$filmsByTitlePrefix", "Query.filmsConnection query$filmsConnection",
                 "Query.filmsConnectionByOptionalIds query$filmsConnectionByOptionalIds",
                 "Query.filmsConnectionByRequiredIds query$filmsConnectionByRequiredIds",
-                "Query.filmsConnectionDesc query$filmsConnectionDesc", "Query.filmsNestedInput primaryKey",
+                "Query.filmsConnectionDesc query$filmsConnectionDesc",
+                "Query.filmsForOptionalActor primaryKey", "Query.filmsForOptionalActorFilter primaryKey",
+                "Query.filmsNestedInput primaryKey",
                 "Query.filmsOfLanguageIds query$filmsOfLanguageIds",
                 "Query.filmsOfLanguageIdsFilter query$filmsOfLanguageIdsFilter",
                 "Query.filmsOfLanguageIdsWithOriginal query$filmsOfLanguageIdsWithOriginal",

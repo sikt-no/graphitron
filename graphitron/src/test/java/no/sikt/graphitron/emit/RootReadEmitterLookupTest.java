@@ -116,7 +116,7 @@ class RootReadEmitterLookupTest {
         var host = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
         for (var field : LOOKUPS) {
             var root = (RootQuery.Emitted) roots.get("Query." + field);
-            host.addMethod(RootReadEmitter.render(root, NAMES, null));
+            host.addMethod(RootReadEmitter.render(root, NAMES, null).body());
         }
 
         var units = new ArrayList<JavaFile>();

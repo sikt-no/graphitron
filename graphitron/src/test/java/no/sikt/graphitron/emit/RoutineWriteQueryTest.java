@@ -107,8 +107,8 @@ class RoutineWriteQueryTest {
         assertThat(row.call().arguments())
             .as("the routine's IN parameters in declaration order, each filled with the argument the"
                 + " author's argMapping lands on, a plain value with no decode")
-            .extracting(RoutineWriteQuery.Argument::parameterName, RoutineWriteQuery.Argument::pathNames,
-                RoutineWriteQuery.Argument::nodeId)
+            .extracting(RoutineArgumentQuery.Argument::parameterName, RoutineArgumentQuery.Argument::pathNames,
+                RoutineArgumentQuery.Argument::nodeId)
             .containsExactly(tuple("pInventoryId", List.of("inventoryId"), false),
                 tuple("pCustomerId", List.of("customerId"), false));
         assertThat(row.returnTypeName()).isEqualTo("Rental");

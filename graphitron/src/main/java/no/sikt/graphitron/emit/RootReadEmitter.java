@@ -13,7 +13,6 @@ import no.sikt.graphitron.emit.RootQuery.Key;
 import no.sikt.graphitron.emit.RootQuery.LookupArg;
 import no.sikt.graphitron.emit.RootQuery.NodeDecode;
 import no.sikt.graphitron.emit.RootQuery.Routine;
-import no.sikt.graphitron.emit.RootQuery.RoutineArgument;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.model.jooq.TableRef;
 import no.sikt.graphitron.render.CatalogRefs;
@@ -136,10 +135,14 @@ public final class RootReadEmitter {
 
     /**
      * Whether {@code root}'s keys carry a node id, as an argument or as a field of the input object
-     * an argument takes: the body then decodes it through the generated node-id encoder, which the
-     * fetchers class the body sits in must reach.
+     * an argument takes, or a parameter of the routine it calls takes one's key column: the body then
+     * decodes it through the generated node-id encoder, which the fetchers class the body sits in must
+     * reach.
      */
     public static boolean decodesNodeId(Emitted root) {
+        if (root.routine() != null && root.routine().arguments().stream().anyMatch(RoutineArgumentQuery.Argument::nodeId)) {
+            return true;
+        }
         return root.keys().stream().anyMatch(key -> switch (key) {
             case LookupArg.NodeId ignored -> true;
             case LookupArg.Scalar ignored -> false;
@@ -148,11 +151,21 @@ public final class RootReadEmitter {
     }
 
     /**
-     * The body. {@code connection} is the store's answer for the root's field where it is a connection.
-     * Where the type's projection reads the session its {@code $project} takes the executing
-     * {@code DSLContext}, a session-reading condition inside it reading the handle off it.
+     * The body and the helpers it calls, each routine argument's node id decode, which the caller adds
+     * to the class beside the body.
      */
-    public static MethodSpec render(Emitted root, Names names, ConnectionsQuery.FieldConnection connection) {
+    public record Rendered(MethodSpec body, List<MethodSpec> helpers) {
+        public Rendered {
+            helpers = List.copyOf(helpers);
+        }
+    }
+
+    /**
+     * The body and its helpers. {@code connection} is the store's answer for the root's field where it
+     * is a connection. Where the type's projection reads the session its {@code $project} takes the
+     * executing {@code DSLContext}, a session-reading condition inside it reading the handle off it.
+     */
+    public static Rendered render(Emitted root, Names names, ConnectionsQuery.FieldConnection connection) {
         if (!renders(root)) {
             throw new IllegalStateException("Graphitron generator bug (root read): " + root.coordinate()
                 + " is no read this emitter renders; its caller dispatched it here regardless");
@@ -168,7 +181,7 @@ public final class RootReadEmitter {
             .addParameter(DSL_CONTEXT, "dsl")
             .addParameter(ENV, "env");
         var source = !root.keys().isEmpty() ? lookupRows(root, names)
-            : root.routine() == null ? table(root.table()) : routine(root.routine());
+            : root.routine() == null ? table(root.table()) : routine(root, names);
         method.addCode(source.declarations());
 
         var condition = root.condition() == null
@@ -185,12 +198,12 @@ public final class RootReadEmitter {
         if (page) {
             method.addCode(order(root, names, source.terminal(), true));
             method.addCode(connectionPage(root, names, connection, source, projection));
-            return method.build();
+            return new Rendered(method.build(), source.helpers());
         }
 
         if (source.shape() instanceof Shape.KeyedList keyed) {
             method.addCode(keyedList(source, keyed, projection));
-            return method.build();
+            return new Rendered(method.build(), source.helpers());
         }
         boolean ordered = root.list() && (root.choice() != null || !root.order().isEmpty());
         if (ordered) {
@@ -206,7 +219,7 @@ public final class RootReadEmitter {
         }
         fetch.add(root.list() ? ".fetch()" : ".fetchOne()").unindent();
         method.addStatement("return $L", fetch.build());
-        return method.build();
+        return new Rendered(method.build(), source.helpers());
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -332,14 +345,20 @@ public final class RootReadEmitter {
     /**
      * Where a read's rows come from: the statements it opens the body with, a return that answers
      * before any row is read among them, the table local the condition, projection and order read the
-     * rows off, what the select runs over, the filters its steps add, and the shape its answer takes.
+     * rows off, what the select runs over, the filters its steps add, the shape its answer takes, and
+     * the helpers its declarations call, which go into the class beside the body.
      */
     private record Source(CodeBlock declarations, String terminal, CodeBlock from, List<CodeBlock> filters,
-                          Shape shape) {
+                          Shape shape, List<MethodSpec> helpers) {
 
-        /** A source whose answer is the shape the root states. */
+        /** A source whose answer is the shape the root states, calling no helper. */
         Source(CodeBlock declarations, String terminal, CodeBlock from, List<CodeBlock> filters) {
-            this(declarations, terminal, from, filters, new Shape.Stated());
+            this(declarations, terminal, from, filters, new Shape.Stated(), List.of());
+        }
+
+        /** A source whose answer takes {@code shape}, calling no helper. */
+        Source(CodeBlock declarations, String terminal, CodeBlock from, List<CodeBlock> filters, Shape shape) {
+            this(declarations, terminal, from, filters, shape, List.of());
         }
     }
 
@@ -375,22 +394,23 @@ public final class RootReadEmitter {
     }
 
     /**
-     * A table-valued routine called with its arguments, each read into a local first, then joined on to
-     * each table a step reaches, by the columns the step pairs, its condition methods filtering it.
+     * A table-valued routine called with its arguments, each read into a local first by
+     * {@link RoutineArgumentEmitter}, which the routine write shares, its node id decodes the helpers
+     * the source carries, then joined on to each table a step reaches, by the columns the step pairs,
+     * its condition methods filtering it.
      */
-    private static Source routine(Routine routine) {
+    private static Source routine(Emitted root, Names names) {
+        var routine = root.routine();
         var code = CodeBlock.builder();
-        var args = new ArrayList<CodeBlock>();
-        for (var argument : routine.arguments()) {
-            String local = TAKEN.contains(argument.parameter()) ? argument.parameter() + "Parameter" : argument.parameter();
-            argumentReads(argument, local).forEach(code::addStatement);
-            args.add(CodeBlock.of("$L", local));
-        }
+        var arguments = RoutineArgumentEmitter.render(root.coordinate(), routine.arguments(), TAKEN, routine::decodeOf,
+            runtime(names));
+        arguments.reads().forEach(code::addStatement);
         var locals = new HashSet<String>();
         String resultLocal = localOf(routine.result());
         locals.add(resultLocal);
         code.addStatement("$T $L = $T.$L($L)", CatalogRefs.tableClass(routine.result()), resultLocal,
-            CatalogRefs.className(routine.routinesClass()), routine.method(), CodeBlock.join(args, ", "));
+            CatalogRefs.className(routine.routinesClass()), routine.method(),
+            CodeBlock.join(arguments.arguments(), ", "));
         var from = CodeBlock.builder().add("$L", resultLocal);
         var filters = new ArrayList<CodeBlock>();
         String left = resultLocal;
@@ -419,30 +439,17 @@ public final class RootReadEmitter {
             }
             left = local;
         }
-        return new Source(code.build(), left, from.build(), filters);
+        return new Source(code.build(), left, from.build(), filters, new Shape.Stated(), arguments.helpers());
     }
 
-    /**
-     * The statements reading one argument into {@code local}, as the store states its value reaches the
-     * parameter: as it arrives, as the parameter's enum's constant of its name, or a list copied into the
-     * array the parameter takes.
-     */
-    private static List<CodeBlock> argumentReads(RoutineArgument argument, String local) {
-        var type = CatalogRefs.decodeBindingType(argument.bindingType());
-        return switch (argument.extraction()) {
-            case "AS_SENT" -> List.of(ArgumentReads.value(type, local, argument.path()));
-            case "ENUM_CONSTANT" -> ArgumentReads.enumConstant(type, local, argument.path());
-            case "LIST_TO_ARRAY" -> {
-                if (!(type instanceof ArrayTypeName array)) {
-                    throw new IllegalStateException("Graphitron generator bug (root read): parameter "
-                        + argument.parameter() + " takes a list copied into an array, and its class "
-                        + argument.bindingType() + " is no array");
-                }
-                yield ArgumentReads.array(array, local, argument.path());
-            }
-            default -> throw new IllegalStateException("Graphitron generator bug (root read): parameter "
-                + argument.parameter() + " is read " + argument.extraction() + ", which RootQuery holds back");
-        };
+    /** The generated runtime a node id argument is decoded through, placed by the run's output package. */
+    private static NodeIdDecodeEmitter.Runtime runtime(Names names) {
+        return new NodeIdDecodeEmitter.Runtime(nodeIdEncoder(names.outputPackage()), names.outputPackage());
+    }
+
+    /** The generated node-id encoder, which the run places under its output package. */
+    private static ClassName nodeIdEncoder(String outputPackage) {
+        return ClassName.get(outputPackage + ".util", "NodeIdEncoder");
     }
 
     /**
@@ -498,7 +505,7 @@ public final class RootReadEmitter {
         var outputPackage = names.outputPackage();
         var columnValues = ColumnValuesRef.of(outputPackage);
         boolean decodes = decodesNodeId(root);
-        var encoder = decodes ? ClassName.get(outputPackage + ".util", "NodeIdEncoder") : null;
+        var encoder = decodes ? nodeIdEncoder(outputPackage) : null;
         var clientException = decodes ? NodeIdDecodeFailure.clientException(outputPackage) : null;
         var decoded = CodeBlock.builder();
         var cells = new ArrayList<KeyCell>();
