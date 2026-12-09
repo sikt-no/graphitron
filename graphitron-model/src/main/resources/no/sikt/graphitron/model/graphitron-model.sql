@@ -17252,6 +17252,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A connection with @asFacet filter fields is generated only as a root Query field over a @table-bound object type: a faceted connection under another type, fetched in a batch over its parents, or one over an interface or a union, is not generated yet. Move the connection to the root, or remove @asFacet from its filter.'),
   ('FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED',
    'A @routine connection surfaces an @asFacet field carrying @reference, whose counts join its path onto the connection''s table and count distinct rows by that table''s primary key, and a routine''s result has none: remove @reference or @asFacet.'),
+  ('FACETED_ROUTINE_CONNECTION_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_FACETED_ROUTINE_CONNECTION_UNSUPPORTED',
+   'A root Query @routine connection surfaces @asFacet filter fields, and graphitron does not count facets over a routine''s rows yet, the facet queries reading a table where a routine''s rows come from its call: remove @asFacet, or read the connection from a @table type.'),
   ('FACET_SURFACED_NOWHERE', 'error', 'GRAPHITRON', 'GRAPHITRON_FACET_SURFACED_NOWHERE',
    'An @asFacet filter field counts its values for the connections that take its input type as an argument, and no field returning a connection takes it: the counts would surface nowhere. Use the input as the filter of an @asConnection field, or remove @asFacet.'),
   ('AUTHORED_CONNECTION_FACET_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_AUTHORED_CONNECTION_FACET_UNSUPPORTED',

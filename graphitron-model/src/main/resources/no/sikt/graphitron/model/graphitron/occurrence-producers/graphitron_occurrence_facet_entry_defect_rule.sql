@@ -47,8 +47,8 @@ SELECT DISTINCT pc.graph_name,
 UNION ALL
 -- A faceted connection graphitron does not generate facets for yet, at the producing field: facets
 -- are bucketed by the root Query launcher over the rows of one table, so a faceted child connection,
--- batched over its parents, and one over an interface or a union are refused until then. A routine's
--- rows are its own table's.
+-- batched over its parents, and one over an interface or a union are refused until then. A root
+-- routine's connection is the deferral of its own below.
 SELECT DISTINCT pc.graph_name,
        el.source_name,
        el.source_line,
@@ -75,6 +75,27 @@ SELECT DISTINCT pc.graph_name,
                 OR EXISTS (SELECT 1 FROM graphitron_occurrence_producer rp
                             WHERE rp.graph_name = pc.graph_name AND rp.coordinate = pc.coordinate
                               AND rp.kind = 'ROUTINE')))
+UNION ALL
+-- A root Query routine's connection surfacing facets, at the producing field: its page reads the
+-- routine's call, and the facet counts group over a table's rows, which a routine's call is not, so
+-- it is refused until a faceted root connection is rendered from its own query.
+SELECT DISTINCT pc.graph_name,
+       el.source_name,
+       el.source_line,
+       el.source_column,
+       'FACETED_ROUTINE_CONNECTION_UNSUPPORTED',
+       CAST(NULL AS VARCHAR),
+       'occurrence-producers'
+  FROM graphitron_occurrence_producer_connection pc
+  JOIN graphitron_occurrence_producer rp
+    ON rp.graph_name = pc.graph_name AND rp.coordinate = pc.coordinate AND rp.kind = 'ROUTINE'
+  JOIN graphitron_occurrence o ON o.graph_name = pc.graph_name AND o.coordinate = pc.coordinate
+  JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+  JOIN graphql_root_operation ro
+    ON ro.graph_name = f.graph_name AND ro.type_name = f.type_name AND ro.operation = 'QUERY'
+  JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
+ WHERE pc.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer_facet pf
+                WHERE pf.graph_name = pc.graph_name AND pf.coordinate = pc.coordinate)
 UNION ALL
 -- A routine's connection surfacing a facet a @reference binds, at the producing field: the facet's
 -- counts join its path onto the connection's table and count distinct rows by its primary key, and a

@@ -1,0 +1,18 @@
+Reported at the connection field. The schema is valid; the build stops until graphitron generates the shape.
+
+A root `Query` connection whose rows a `@routine` reads may take a filter with `@asFacet` fields:
+
+[source,graphql]
+----
+input TitleFacetFilter { title: [String!] @field(name: "title") @asFacet }
+
+type Query {
+  filmsForActorFaceted(actorId: Int!, minLength: Int!, filter: TitleFacetFilter): [ActorFilm!]! @asConnection
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+}
+----
+
+The connection's page reads the routine's call, its arguments bound, and the facet counts are grouped over the rows of a table the connection reads. A routine's rows come from its call rather than from a table, and graphitron does not group facet counts over that call yet.
+
+*Instead.* Remove `@asFacet` from the filter's fields, or read the connection from a `@table` type and filter it there. See xref:directives/asFacet.adoc#constraints[`@asFacet` constraints].

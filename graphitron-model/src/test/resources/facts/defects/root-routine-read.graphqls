@@ -17,10 +17,12 @@
 # the Java enum has no constant for throws when sent: Query.filmsRatedLoosely, whose LOOSE names no
 # MpaaRating, is ENUM_CONSTANT_MISSING.
 #
-# A routine's connection may surface facets over its own result's columns, as
-# Query.filmsForActorFaceted does on title, the near miss. A facet a @reference binds counts
+# A root routine's connection surfacing facets is valid and not generated yet: its page reads the
+# routine's call, and facet counts group over a table's rows. Query.filmsForActorFaceted, a facet on
+# its result's own title, is FACETED_ROUTINE_CONNECTION_UNSUPPORTED. A facet a @reference binds counts
 # distinct rows of the connection's table by its primary key, which a routine's result has none of:
-# Query.filmsForActorByFilm is FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED, naming the facet.
+# Query.filmsForActorByFilm is FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED, naming the facet, beside the
+# deferral, which it would still draw once the deferral is lifted.
 #
 # The rest of what a root routine read can get wrong, each refused at a root Query field as at any
 # other: a name resolving to no callable, blank (Query.byBlankName) or a scalar function
@@ -211,11 +213,14 @@ extend schema @expectEquals(relation: "graphitron_join_path_step",
   Query.filmsForActorEmptyHop, FilmRow,     0,        ,              films_for_actor, film
   """)
 
-# The facet refusal, at the producing field; the facet over the routine's own column draws none.
+# The facet refusals, at the producing field: each faceted routine connection is deferred, and the
+# facet a @reference binds is refused beside it.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
-    where: "code LIKE 'FACET%' OR code = 'FACETED_CONNECTION_UNSUPPORTED'", rows: """
-  coordinate,                code
-  Query.filmsForActorByFilm, FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED
+    where: "code LIKE 'FACET%'", rows: """
+  coordinate,                 code
+  Query.filmsForActorByFilm,  FACETED_ROUTINE_CONNECTION_UNSUPPORTED
+  Query.filmsForActorByFilm,  FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED
+  Query.filmsForActorFaceted, FACETED_ROUTINE_CONNECTION_UNSUPPORTED
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED')",
