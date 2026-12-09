@@ -7,7 +7,7 @@ priority: 1
 theme: model-cleanup
 depends-on: []
 created: 2026-12-01
-last-updated: 2026-12-07
+last-updated: 2026-12-09
 ---
 
 # Generated code is emitted from the store, each emitter owning its query and its side of every seam
@@ -1002,11 +1002,21 @@ the store is not, each emitter's query being its own.
     id or a list, is `NODE_ID_CONTAINER_NOT_AT_A_SLOT` at the `@nodeId`, both deferrals yielding to it
     (`defects/routine-node-id-container`); a pair projecting a key column out of one draws the pair's
     `ARGMAPPING_KEY_COLUMN_UNRESOLVED` alone, as at a `@service`.
-  * **Node-id decode coverage reads the store** `open`. `NodeIdDecodeCoverageFacts`
-    drops its intent half and reads the store for every call kind.
-  * **The generator's key-projection route goes** `blocked`, on "Node-id decode coverage reads the
-    store", "A root routine read as a connection or in a chosen order is the store's" and "A root
-    routine read filtered on another table is the store's". A root routine the walk keeps would carry
+  * **Node-id decode coverage reads the store** `done`. `NodeIdDecodeCoverageFacts`
+    counts a decode as installed wherever `graphitron_occurrence_node_id_slot_projection` states one
+    at a `SERVICE`, `CONDITION` or `ROUTINE` call's parameter, at a bound
+    `graphitron_occurrence_node_id_shape` gives a shape; a projection at a `WRITE` or `EXPRESSION`
+    call's parameter installs nothing, no emitter reading one there. Its intent half and its read of
+    `intent_resolved_node_key_projection` are gone, so its detection read reach is empty, and the
+    ledger's second rail is `Rail.STORE_PROJECTION`. On every valid fact document carrying an
+    `argMapping` the store's installs covered the intent half's when it went, and
+    `NodeIdDecodeStoreInstallsTest` pins them per call kind and element kind. A root routine the walk still
+    emits, held as `ROUTINE_SHAPE` or `ROUTINE_HOP`, keeps its `ROUTINE` projection row, so a node id
+    projected there counts as installed while `ProjectedKeyReads` renders it; no example has one.
+  * **The generator's key-projection route goes** `blocked`, on "A root routine read as a connection
+    or in a chosen order is the store's" and "A root routine read filtered on another table is the
+    store's", and on nothing else: the walk's held roots, `ROUTINE_SHAPE` and `ROUTINE_HOP`, are the
+    last emitters this route renders a projected node id for. A root routine the walk keeps would carry
     its node id through this route, so none is kept rather than a held root being deferred.
     `KeyProjectionRelation`, `KeyProjection`, `KeyProjectionCommands`, `ProjectedKeyReads`,
     `ProjectedKeyHost`, `EmitPlan`'s key projections and `requireEveryProjectionIsReachable`, their
@@ -1142,6 +1152,9 @@ Recorded as each node lands.
   `RootReadEmitter.argumentReads`, `RoutineWriteQuery.Argument`, `RoutineWriteQuery.KeyValue`,
   `RoutineWriteEmitter.argumentRead`: a routine's arguments are read by `RoutineArgumentQuery` and
   rendered by `RoutineArgumentEmitter`, for a root read and a write alike.
+* `NodeIdDecodeDisposition.Rail.PROJECTED_KEY`, `NodeIdDecodeLedger.recordProjectedKeyInstall`, the
+  _projected-key rail_ and _rail two_: the coverage rule's second install is the store's slot
+  projection, `Rail.STORE_PROJECTION` and `recordStoreProjectionInstall`.
 
 ## Reviewer findings
 
