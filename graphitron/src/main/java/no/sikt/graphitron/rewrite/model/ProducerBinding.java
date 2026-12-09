@@ -5,14 +5,13 @@ import graphql.language.SourceLocation;
 import java.util.Objects;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.model.diagnostics.Arity;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.jooq.TableRef;
 
 /**
  * One observed binding from a producer site that reaches an SDL type. Carries the reflected
  * {@link Class} the producer names and a structured description of where the binding came
- * from. Surfaces in {@link Rejection.AuthorError.RecordBindingMultiProducer} when
- * two or more producers reach the same SDL type with disagreeing classes.
+ * from. Two or more producers reaching the same SDL type with disagreeing classes bind it nothing;
+ * the store refuses that type as {@code TYPE_BACKING_CONTESTED}.
  *
  * <p>The arms correspond to the producer sources the reflection walk visits:
  * {@link RootService} for an {@code @service} method's return type, {@link RootTable} for an

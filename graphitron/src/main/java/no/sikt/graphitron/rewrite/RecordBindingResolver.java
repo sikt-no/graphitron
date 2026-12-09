@@ -20,7 +20,6 @@ import no.sikt.graphitron.rewrite.model.AccessorProbe;
 import no.sikt.graphitron.model.diagnostics.Arity;
 import no.sikt.graphitron.rewrite.model.DmlKind;
 import no.sikt.graphitron.rewrite.model.ProducerBinding;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.jooq.TableRef;
 
 import java.lang.reflect.Method;
@@ -60,14 +59,14 @@ import no.sikt.graphitron.model.jooq.JooqCatalog;
  * ({@code @service} method returns, {@code @table} resolutions) and
  * extends through parent-accessor return types. Bindings accumulate into a per-SDL-type collection
  * set on each axis (result + input); after the walk, each per-type set folds into a single agreed
- * {@link Class}, an empty resolution, or a
- * {@link Rejection.AuthorError.RecordBindingMultiProducer} diagnostic.
+ * {@link Class} or an empty resolution. A type its producers back with more than one class folds to
+ * the empty resolution: the store refuses it as {@code TYPE_BACKING_CONTESTED}, or
+ * {@code TYPE_BACKING_TABLE_DISAGREES} where a table binds it, before the walk classifies anything.
  *
  * <p>The {@code @record} directive is read only to surface a directive-ignored warning; it does
  * not contribute to the binding.
  *
- * <p>The per-SDL-type fold is the producer-side rejection point for backing-class disagreement.
- * The consumer is {@link FieldBuilder} (via {@code resolveRecordAccessor}), which assumes the
+ * <p>The consumer is {@link FieldBuilder} (via {@code resolveRecordAccessor}), which assumes the
  * resolved {@code Class} is the class field accessors are emitted against.
  */
 final class RecordBindingResolver {
@@ -85,10 +84,6 @@ final class RecordBindingResolver {
     /** Post-fold memoization. Maps SDL type → agreed binding, or {@code null} for empty / failed. */
     private final Map<String, Class<?>> resultMemo = new LinkedHashMap<>();
     private final Map<String, Class<?>> inputMemo = new LinkedHashMap<>();
-
-    /** Multi-producer rejections, keyed by SDL type, on either axis. */
-    private final Map<String, Rejection.AuthorError.RecordBindingMultiProducer> rejections =
-        new LinkedHashMap<>();
 
     /**
      * DML mutation payload bindings, observed for the payload SDL type of every DML
@@ -147,8 +142,7 @@ final class RecordBindingResolver {
 
     /**
      * Grounds at every root producer, propagates through parent-accessor chains to a fixed point,
-     * then folds each per-type collection set into a single agreed binding (or a multi-producer
-     * rejection).
+     * then folds each per-type collection set into a single agreed binding, or none.
      */
     void resolveAll() {
         groundRootProducers();
@@ -214,11 +208,6 @@ final class RecordBindingResolver {
         return Optional.ofNullable(routineReturnMemo.get(sdlTypeName));
     }
 
-    /** Multi-producer rejection for the SDL type, or empty when none. */
-    Optional<Rejection.AuthorError.RecordBindingMultiProducer> rejection(String sdlTypeName) {
-        return Optional.ofNullable(rejections.get(sdlTypeName));
-    }
-
     /**
      * The gated accessor near-miss recorded for an SDL type the walk could not ground through a
      * parent accessor (a member name-matched but failed a walk tightening's gate). Empty when the
@@ -253,9 +242,8 @@ final class RecordBindingResolver {
             // No input-axis sibling arm: @table on an INPUT_OBJECT is deprecated and inert, so it
             // grounds nothing. Registering an input observation off it would honor the directive
             // rather than ignore it (the declared table's record class would decide the input's
-            // backing carrier), and a second observation from a @service param would fold into a
-            // RecordBindingMultiProducer rejection. An input's backing class comes from its
-            // consumers alone.
+            // backing carrier), and a second observation from a @service param would contest it.
+            // An input's backing class comes from its consumers alone.
         });
 
         // @service and @externalField (ComputedField) on field definitions. The DML @mutation
@@ -986,19 +974,8 @@ final class RecordBindingResolver {
         // Distinct classes by identity.
         var distinct = new LinkedHashSet<Class<?>>();
         for (var b : observed) distinct.add(b.reflectedClass());
-        if (distinct.size() == 1) {
-            memo.put(sdlType, distinct.iterator().next());
-            return;
-        }
-        // Disagreement: record a typed rejection. The first observed binding's location is used
-        // for the rejection's surfacing site; the full list is in the typed payload.
-        rejections.computeIfAbsent(sdlType, k ->
-            new Rejection.AuthorError.RecordBindingMultiProducer(sdlType,
-                observed.stream()
-                    .map(b -> new Rejection.AuthorError.RecordBindingMultiProducer.Binding(
-                        b.describe(), b.reflectedClass().getName()))
-                    .toList()));
-        memo.put(sdlType, null);
+        // Disagreement binds nothing: the store refuses the type before the walk reads this.
+        memo.put(sdlType, distinct.size() == 1 ? distinct.iterator().next() : null);
     }
 
     // ===== Observation bookkeeping =====

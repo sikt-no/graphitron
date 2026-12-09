@@ -954,10 +954,8 @@ public class GraphitronSchemaBuilder {
      * {@link DomainReturnType.TableRecord} against {@link DomainReturnType.Plain}, the
      * projection-vs-typed-record-vs-domain-object axis the arms exist to separate. Class identity
      * <em>within</em> the {@code Plain} arm for a class-backed SDL type is not this reduction's
-     * job and never was reliably: it is enforced upstream by
-     * {@link no.sikt.graphitron.rewrite.RecordBindingResolver}'s per-type binding fold, which
-     * compares reflected {@code Class} identity and surfaces disagreement as
-     * {@link Rejection.AuthorError.RecordBindingMultiProducer}.
+     * job and never was reliably: the store refuses a type its producers back with more than one
+     * class, as {@code TYPE_BACKING_CONTESTED}, before the walk classifies anything.
      *
      * <p>Registers one {@link Rejection.AuthorError.MultiProducerDomainTypeDisagreement} per
      * conflict group on the schema's diagnostic channel ({@code ctx.addDiagnostic}), each naming

@@ -9,7 +9,6 @@ import java.util.Optional;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.model.diagnostics.Arity;
 import no.sikt.graphitron.model.jooq.ColumnRef;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.jooq.TableRef;
 
 /**
@@ -417,8 +416,8 @@ public sealed interface MutationField extends RootField, WithErrorChannel
      * constructor backstops that refusal). The data table / input table agreement is structurally pinned by
      * the {@link ProducerBinding.DmlEmitted} compact constructor's
      * {@code reflectedClass.getName().equals(CatalogRefs.recordClass(tableRef).reflectionName())}
-     * invariant, surfaced via {@link Rejection.AuthorError.RecordBindingMultiProducer} when
-     * disagreeing producers fold against the same SDL payload type.
+     * invariant; disagreeing producers of the same SDL payload type are refused by the store as
+     * {@code TYPE_BACKING_CONTESTED}.
      *
      * <p><b>Order preservation invariant.</b> {@code output.data[i]} corresponds to
      * {@code input[i]} for all {@code i ∈ [0, N)}. The emitter satisfies this via batched per-row

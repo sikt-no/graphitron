@@ -1,7 +1,6 @@
 package no.sikt.graphitron.rewrite;
 
 import no.sikt.graphitron.rewrite.model.GraphitronType;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
 
@@ -121,35 +120,6 @@ class RecordDirectiveIgnoredWarningTest {
             """);
 
         assertThat(schema.type("Conflicted")).isNotInstanceOf(GraphitronType.UnclassifiedType.class);
-    }
-
-    @Test
-    void multiProducerRejection_suppressesWarning() {
-        // Two @externalField producers reach FilmDetails returning different records: the
-        // producer-agreement check surfaces RecordBindingMultiProducer and the typed error supersedes
-        // the directive-ignored warning at the same site.
-        var schema = TestSchemaHelper.buildSchema("""
-            type FilmDetails @record(record: {className: "no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord"}) {
-                title: String
-            }
-            type Inventory @table(name: "inventory") {
-                viaFilm: FilmDetails
-                    @externalField(reference: {className: "%1$s", method: "filmRef"})
-                viaCard: FilmDetails
-                    @externalField(reference: {className: "%1$s", method: "filmCardData"})
-            }
-            type Query { inventories: [Inventory!]! }
-            """.formatted(EXTENSIONS));
-
-        var t = schema.type("FilmDetails");
-        assertThat(t).isInstanceOf(GraphitronType.UnclassifiedType.class);
-        assertThat(((GraphitronType.UnclassifiedType) t).rejection())
-            .isInstanceOf(Rejection.AuthorError.RecordBindingMultiProducer.class);
-
-        assertThat(schema.warnings())
-            .extracting(BuildWarning::message)
-            .noneMatch(m -> m.contains("FilmDetails") && m.contains("the @record directive is ignored")
-                || m.contains("FilmDetails") && m.contains("The directive is redundant"));
     }
 
     @Test

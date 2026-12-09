@@ -241,10 +241,6 @@ class TypeBuilder {
             if (namedType.getName().startsWith("__")) continue;
             emitDirectiveIgnoredWarning(namedType);
         }
-        // Surface multi-producer rejections as UnclassifiedType before the walk. When the walk
-        // reaches a rejected type, classifyAndRegister's rejection-first guard reconstructs the
-        // same payload, so the register is an equals-idempotent no-op, never a re-demote.
-        surfaceMultiProducerRejections();
         // The grounding passes probe the structural payload scan (and through it lookAheadVerdict)
         // while the binding fold is still forming; verdicts computed then predate the fixed point
         // and must not stick. Opening the memo for writes here, rather than clearing it, is what
@@ -257,15 +253,10 @@ class TypeBuilder {
      * Classifies one reached type and registers its verdict, the per-type work the single walk
      * drives on enter (see {@link GraphitronSchemaBuilder}'s {@code ClassifyingVisitor}). The
      * verdict is {@link #lookAheadVerdict}'s, so the registry entry and every mid-walk read of
-     * the same type are two materializations of one (memoized) computation: the rejection-first
-     * guard, the {@link #classifyType} verdict and the carrier fallback cannot drift between the
-     * registering visit and a reading edge, and classification side effects (the id-reference
-     * shim WARN, participant diagnostics) fire once per type however many edges read it. In
-     * particular a binding-rejected type re-registers the exact {@link UnclassifiedType} that
-     * {@link #surfaceMultiProducerRejections} seeded, so {@code TypeRegistry.register}'s
-     * equals-idempotent arm fires; classifying it live instead would hit the
-     * incompatible-classes demote arm and clobber the typed payload with a generic structural
-     * one.
+     * the same type are two materializations of one (memoized) computation: the
+     * {@link #classifyType} verdict and the carrier fallback cannot drift between the registering
+     * visit and a reading edge, and classification side effects (the id-reference shim WARN,
+     * participant diagnostics) fire once per type however many edges read it.
      *
      * <p>A {@code null} verdict (a directiveless nesting target or orphan) registers nothing
      * here; the nesting verdict lands at the embedding edge during field classification, or
@@ -277,33 +268,6 @@ class TypeBuilder {
             ctx.typeRegistry.register(namedType.getName(), gType);
         }
         return gType;
-    }
-
-    /**
-     * The reproduced multi-producer demotion for a binding-rejected type, or {@code null} when
-     * the type carries no rejection. The single producer of the rejection-first precedence,
-     * shared by {@link #lookAheadVerdict} (which {@link #classifyAndRegister} routes through)
-     * and {@link #participantClassification}: because every consumer constructs the demotion
-     * here, the {@link UnclassifiedType} the walk re-registers is {@code equals}-identical to
-     * the one {@link #surfaceMultiProducerRejections} seeded, and {@code TypeRegistry.register}'s
-     * idempotent arm fires by construction rather than by mirrored bodies staying in sync.
-     *
-     * <p>Scoped to the kinds the record-binding fold governs, exactly like
-     * {@link #surfaceMultiProducerRejections}: objects and input objects. The fold's accessor
-     * probes can accrue observations against a <em>scalar</em> SDL child (an {@code ID} input
-     * field whose Java accessor returns a record class), and such a "rejection" on a built-in
-     * scalar is fold noise, not an authoring error; a scalar or enum never takes its verdict from
-     * a backing class, so it classifies live regardless of the fold.
-     */
-    private UnclassifiedType bindingRejectionVerdict(String typeName, GraphQLNamedType named) {
-        if (!(named instanceof GraphQLObjectType || named instanceof GraphQLInputObjectType)) {
-            return null;
-        }
-        var rejection = bindings.rejection(typeName).orElse(null);
-        if (rejection == null) {
-            return null;
-        }
-        return new UnclassifiedType(typeName, locationOf(named), rejection);
     }
 
     /**
@@ -462,13 +426,11 @@ class TypeBuilder {
      * registry, so an embedding edge decides nesting independently of whether a sibling edge
      * already registered the same {@code NestingType} (an edge never reads a sibling edge's
      * classification). True iff the type is a {@link GraphQLObjectType} that {@link #classifyType}
-     * leaves unclassified, is not a multi-producer rejection (those classify as
-     * {@link UnclassifiedType}), and is not a producer-bound single-record carrier
+     * leaves unclassified, and is not a producer-bound single-record carrier
      * ({@link #carrierBinding}).
      */
     boolean isDirectivelessNestingTarget(String name) {
         if (!(ctx.schema.getType(name) instanceof GraphQLObjectType obj)) return false;
-        if (bindings.rejection(name).isPresent()) return false;
         if (classifyType(obj) != null) return false;
         // A routine's return type is table-backed from its producing edge, so it is no more a
         // nesting target than a @table type is; excluding it here is the same exclusion the
@@ -520,12 +482,7 @@ class TypeBuilder {
      * {@link FieldBuilder} is decided separately by {@link #isDirectivelessNestingTarget}, not by
      * this verdict.
      *
-     * <p>The multi-producer rejection guard ({@link #bindingRejectionVerdict}) runs first:
-     * {@link #surfaceMultiProducerRejections} demotes every
-     * binding-rejected type (result <em>and</em> input) to {@link UnclassifiedType} before the
-     * field pass reads it, so the look-ahead reproduces that demotion rather than the live verdict
-     * {@link #classifyType} would compute. The other post-walk demotions do not change any arm
-     * this look-ahead is read for: a typeId-collided node is read through the {@code NodeIndex}
+     * <p>The post-walk demotions do not change any arm this look-ahead is read for: a typeId-collided node is read through the {@code NodeIndex}
      * (and is table-backed, never one of these arms), and the case-fold collision pass runs after
      * the field walk.
      *
@@ -551,10 +508,6 @@ class TypeBuilder {
 
     private GraphitronType computeLookAheadVerdict(String typeName) {
         if (!(ctx.schema.getType(typeName) instanceof GraphQLNamedType named)) return null;
-        var demoted = bindingRejectionVerdict(typeName, named);
-        if (demoted != null) {
-            return demoted;
-        }
         var verdict = classifyType(named);
         if (verdict != null) return verdict;
         var carrier = carrierVerdict(typeName);
@@ -720,14 +673,11 @@ class TypeBuilder {
      *     Reflection's class is used; the directive's claim is informational only.</li>
      * </ul>
      *
-     * <p>A type whose reflection walk produced a multi-producer rejection emits no warning; the
-     * error supersedes the warning at the same site.
      */
     private void emitDirectiveIgnoredWarning(graphql.schema.GraphQLNamedType named) {
         if (!(named instanceof graphql.schema.GraphQLDirectiveContainer container)) return;
         if (!container.hasAppliedDirective(DIR_RECORD)) return;
         String name = named.getName();
-        if (bindings.rejection(name).isPresent()) return;
 
         boolean isInput = named instanceof GraphQLInputObjectType;
         boolean reachable = isInput
@@ -808,30 +758,6 @@ class TypeBuilder {
             : "@record(record: { className: \"" + className + "\" })";
     }
 
-    /**
-     * For every multi-producer disagreement the resolver reported, demote the SDL type to
-     * {@link UnclassifiedType} carrying the typed
-     * {@link Rejection.AuthorError.RecordBindingMultiProducer} payload. The validator picks the
-     * demotion up through its standard {@link UnclassifiedType} pass.
-     */
-    private void surfaceMultiProducerRejections() {
-        for (var named : ctx.schema.getAllTypesAsList()) {
-            if (named.getName().startsWith("__")) continue;
-            String name = named.getName();
-            var rejection = bindings.rejection(name).orElse(null);
-            if (rejection == null) continue;
-            SourceLocation loc;
-            if (named instanceof GraphQLObjectType obj) loc = locationOf(obj);
-            else if (named instanceof GraphQLInputObjectType inp) loc = locationOf(inp);
-            else continue;
-            var unclassified = new UnclassifiedType(name, loc, rejection);
-            // The reconciling register entry stores when the type is absent (a directiveless
-            // object with no single agreed producer was never registered) and demotes when a prior
-            // verdict is present.
-            ctx.typeRegistry.register(name, unclassified);
-        }
-    }
-
     private List<String> implementorNames(String interfaceName) {
         var iface = (GraphQLInterfaceType) ctx.schema.getType(interfaceName);
         return ctx.schema.getImplementations(iface).stream().map(obj -> obj.getName()).toList();
@@ -840,10 +766,8 @@ class TypeBuilder {
     /**
      * The participant's classification verdict, computed as a pure function of SDL plus the
      * already-resolved reflection bindings, with <em>no</em> read of the type registry, so
-     * {@link #buildParticipantList} can run before the registry is populated. A multi-producer
-     * rejection ({@link #bindingRejectionVerdict}) is reproduced first, as an
-     * {@link UnclassifiedType} (routing to {@link #buildParticipantList}'s error arm); otherwise
-     * the verdict is {@link #classifyType}'s, which is {@code null} for a directiveless object (a
+     * {@link #buildParticipantList} can run before the registry is populated. The verdict is
+     * {@link #classifyType}'s, which is {@code null} for a directiveless object (a
      * directiveless single-record carrier classifies only at the producing edge via
      * {@link #carrierVerdict}, so it is {@code null} here too).
      *
@@ -856,10 +780,6 @@ class TypeBuilder {
      */
     private GraphitronType participantClassification(String typeName) {
         var named = (GraphQLNamedType) ctx.schema.getType(typeName);
-        var demoted = bindingRejectionVerdict(typeName, named);
-        if (demoted != null) {
-            return demoted;
-        }
         return named == null ? null : classifyType(named);
     }
 
