@@ -346,10 +346,6 @@ class EmissionCensusTest {
         // Each line goes as its fact lands; an occurrence moving between lines is a change to look at,
         // not to re-pin.
         assertThat(refused)
-            .containsEntry("EXPRESSION_ABSENCE", List.of("Customer.location.occupantAddressId",
-                "Film.projected.inner.isEnglish", "Film.projected.isEnglish", "PivotNestingHost.labelsComputed.nb",
-                "PivotNestingHost.labelsComputed.nn", "PivotNestingHost.labelsMixed.nb",
-                "Store.location.occupantAddressId"))
             .containsEntry("INLINE_CHILD", List.of("Customer.addressByCondition",
                 "Film.castActorsViaChain", "Film.filmDetails.language",
                 "Film.inlineBundle.language", "Film.inlineBundle.languageFiltered", "Film.original.language",
@@ -370,7 +366,7 @@ class EmissionCensusTest {
                 "Film.titleTranslations", "Film.titleTranslationsSplit", "FilmActor.noteTranslations"))
             .containsEntry("SCALAR_PATH", List.of("Customer.addressNodeId", "Customer.districtByCondition",
                 "Film.soleActorFirstName"))
-            .containsOnlyKeys("EXPRESSION_ABSENCE", "INLINE_CHILD", "NARROWED_LIST", "PIVOT", "SCALAR_PATH");
+            .containsOnlyKeys("INLINE_CHILD", "NARROWED_LIST", "PIVOT", "SCALAR_PATH");
     }
 
     /**

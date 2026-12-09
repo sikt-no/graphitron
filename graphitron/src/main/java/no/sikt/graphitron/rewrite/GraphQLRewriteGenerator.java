@@ -601,7 +601,7 @@ public class GraphQLRewriteGenerator {
         // registerFetchers bodies render from the schema-shape rows' registersFetchers flag,
         // the same fact the per-type emitter and the schema-class assembler read.
         var fetcherBodies  = FetcherRegistrationsEmitter.emit(schema, outputPackage, plan.typeUnits().schemaShapes(),
-            FetcherOwnership.of(services));
+            FetcherOwnership.of(services), plan.projections().flip());
 
         EmissionLog emittedThisRun = new EmissionLog(written.sources());
         // The representative tenant column, rendered beside the key type: its DataType and

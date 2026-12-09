@@ -3,6 +3,7 @@ package no.sikt.graphitron.rewrite.generators.schema;
 import no.sikt.graphitron.command.TypeUnitCommand;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
+import no.sikt.graphitron.emit.ProjectionFlip;
 import no.sikt.graphitron.rewrite.FetcherOwnership;
 import no.sikt.graphitron.rewrite.NestingReach;
 import no.sikt.graphitron.rewrite.GraphitronSchema;
@@ -80,6 +81,16 @@ public final class FetcherRegistrationsEmitter {
      */
     public static Map<String, CodeBlock> emit(GraphitronSchema schema, String outputPackage,
             List<TypeUnitCommand.SchemaShapeUnit> rows, FetcherOwnership ownership) {
+        return emit(schema, outputPackage, rows, ownership, ProjectionFlip.none());
+    }
+
+    /**
+     * {@link #emit(GraphitronSchema, String, List, FetcherOwnership)}, a nesting field whose fetcher
+     * the store emits ({@code flip}) registered as that fetcher reads: by bare reference where it reads
+     * the selection, light where it reads its source alone.
+     */
+    public static Map<String, CodeBlock> emit(GraphitronSchema schema, String outputPackage,
+            List<TypeUnitCommand.SchemaShapeUnit> rows, FetcherOwnership ownership, ProjectionFlip flip) {
         var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
 
         var nestedTypeMap = new LinkedHashMap<String, NestedTypeWiring>();
@@ -109,7 +120,7 @@ public final class FetcherRegistrationsEmitter {
                     // is a mixed-source type whose merged body (dual-shape coordinates as a
                     // run-time source-shape dispatch) is rendered here, never as a nested body.
                     || type instanceof GraphitronType.ResultType) {
-                body = typeBody(schema, name, units, outputPackage, nestedTypeMap.get(name), ownership)
+                body = typeBody(schema, name, units, outputPackage, nestedTypeMap.get(name), ownership, flip)
                     .orElseThrow(() -> new IllegalStateException(
                         "schema-shape row for '" + name + "' is flagged registersFetchers but its"
                         + " hosting-classification body is empty; the producer's flag rule and the"
@@ -141,7 +152,7 @@ public final class FetcherRegistrationsEmitter {
 
     private static Optional<CodeBlock> typeBody(GraphitronSchema schema, String typeName,
             no.sikt.graphitron.plan.GeneratedUnits units, String outputPackage, NestedTypeWiring dualWiring,
-            FetcherOwnership ownership) {
+            FetcherOwnership ownership, ProjectionFlip flip) {
         var type = schema.type(typeName);
         var fields = schema.fieldsOf(typeName).stream()
             .filter(ownership::hasFetcher)
@@ -154,7 +165,7 @@ public final class FetcherRegistrationsEmitter {
         GraphitronType.ResultType resultType = type instanceof GraphitronType.ResultType rt ? rt : null;
         ClassName fetchersClass = fetchersClass(units, typeName);
         return Optional.of(buildBody(schema, typeName, fields, fetchersClass, parentTable, resultType,
-            outputPackage, dualWiring));
+            outputPackage, dualWiring, flip));
     }
 
     private static Optional<CodeBlock> nestedBody(GraphitronSchema schema, NestedTypeWiring ntw,
@@ -181,7 +192,8 @@ public final class FetcherRegistrationsEmitter {
             // path in registrationEntry short-circuits. The schema still reaches FetcherEmitter.bind,
             // which reads a single table child's null contract off it.
             body.add(registrationEntry(schema, ntw.nestedTypeName(), field,
-                nestedFetchersClass, ntw.representativeParentTable(), null, outputPackage, parentSource, null));
+                nestedFetchersClass, ntw.representativeParentTable(), null, outputPackage, parentSource, null,
+                ProjectionFlip.none()));
         }
         body.add(";\n").unindent();
         return Optional.of(body.build());
@@ -227,12 +239,12 @@ public final class FetcherRegistrationsEmitter {
 
     private static CodeBlock buildBody(GraphitronSchema schema, String typeName, List<GraphitronField> fields,
             ClassName fetchersClass, TableRef parentTable, GraphitronType.ResultType resultType,
-            String outputPackage, NestedTypeWiring dualWiring) {
+            String outputPackage, NestedTypeWiring dualWiring, ProjectionFlip flip) {
         var parentSource = parentSourceBinding(parentTable, fields, outputPackage);
         var body = CodeBlock.builder().add("codeRegistry").indent();
         for (var field : fields) {
             body.add(registrationEntry(schema, typeName, field, fetchersClass, parentTable, resultType,
-                outputPackage, parentSource, dualWiring));
+                outputPackage, parentSource, dualWiring, flip));
         }
         body.add(";\n").unindent();
         return body.build();
@@ -255,9 +267,13 @@ public final class FetcherRegistrationsEmitter {
 
     private static CodeBlock registrationEntry(GraphitronSchema schema, String typeName, GraphitronField field,
             ClassName fetchersClass, TableRef parentTable, GraphitronType.ResultType resultType,
-            String outputPackage, ParentSourceBinding parentSource, NestedTypeWiring dualWiring) {
-        var registrationValue = dispatchRegistrationValue(schema, typeName, field, fetchersClass,
-            resultType, outputPackage, dualWiring);
+            String outputPackage, ParentSourceBinding parentSource, NestedTypeWiring dualWiring,
+            ProjectionFlip flip) {
+        // A nesting fetcher the store emits is registered as the store's emitter renders it.
+        var storeNesting = flip.nesting(field.qualifiedName());
+        var registrationValue = storeNesting.isPresent()
+            ? no.sikt.graphitron.emit.ProjectionEmitter.nestingRegistration(outputPackage, fetchersClass, storeNesting.get())
+            : dispatchRegistrationValue(schema, typeName, field, fetchersClass, resultType, outputPackage, dualWiring);
         if (registrationValue == null) {
             registrationValue = FetcherEmitter.bind(schema, field, fetchersClass, parentTable, resultType,
                 outputPackage, parentSource).registrationValue();

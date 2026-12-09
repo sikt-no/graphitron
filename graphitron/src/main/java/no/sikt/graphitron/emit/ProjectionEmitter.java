@@ -75,13 +75,6 @@ public final class ProjectionEmitter {
          * method filters beside its column pairs, or a node id down a path.
          */
         SCALAR_PATH,
-        /**
-         * An {@code @externalField} beneath a nesting field that can be null: the walk counts a
-         * scalar expression toward whether the object is null, as the manual states, and the
-         * store's absence of the nesting occurrence does not count it, so the unit is held back
-         * until it does rather than answer an object where the walk answers null.
-         */
-        EXPRESSION_ABSENCE,
         /** A {@code @pivot}: held back until the store states the pivot at its occurrence. */
         PIVOT,
         /**
@@ -197,7 +190,7 @@ public final class ProjectionEmitter {
 
     private static List<Refusal> refusals(ProjectionQuery.Unit unit, Map<String, ProjectionQuery.Unit> callable) {
         var refusals = new ArrayList<Refusal>();
-        refuse(unit, unit.arms(), callable, refusals, false);
+        refuse(unit, unit.arms(), callable, refusals);
         return refusals;
     }
 
@@ -235,21 +228,49 @@ public final class ProjectionEmitter {
     }
 
     /**
-     * The fetcher of a nesting field whose unit the store emits, {@code public static Object
-     * <field>(Object source)}: the row it is projected on, or null where its unit projects its
-     * absence and the row states it absent. One the store states no absence for is never absent.
+     * The fetcher of a nesting field whose unit the store emits: the row it is projected on, or null
+     * where its unit projects its absence, the row states it absent and the selection beneath it asks
+     * for no field taking no part in that absence ({@link ProjectionFlip.Nesting#keeps}). One the
+     * store states no absence for is never absent. It reads {@code (Object source)} where the
+     * selection cannot keep the object, and {@code (DataFetchingEnvironment env)} where it can
+     * ({@link ProjectionFlip.Nesting#readsSelection}).
      */
     public static MethodSpec nestingFetcher(String outputPackage, ProjectionFlip.Nesting nesting) {
         var method = MethodSpec.methodBuilder(nesting.field())
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(Object.class)
-            .addParameter(Object.class, "source");
+            .returns(Object.class);
         if (!nesting.absent()) {
-            return method.addStatement("return source").build();
+            return method.addParameter(Object.class, "source").addStatement("return source").build();
         }
-        return method.addStatement("return $T.TRUE.equals((($T) source).get($T.$L, $T.class)) ? null : source",
-            Boolean.class, RECORD, unitClass(outputPackage, nesting.unitType()), absenceConstant(nesting.chain()),
-            Boolean.class).build();
+        var absent = CodeBlock.of("$T.TRUE.equals((($T) source).get($T.$L, $T.class))", Boolean.class, RECORD,
+            unitClass(outputPackage, nesting.unitType()), absenceConstant(nesting.chain()), Boolean.class);
+        if (!nesting.readsSelection()) {
+            return method.addParameter(Object.class, "source")
+                .addStatement("return $L ? null : source", absent).build();
+        }
+        var paths = CodeBlock.join(nesting.keeps().stream().map(p -> CodeBlock.of("$S", p)).toList(), ", ");
+        return method.addParameter(ENV, "env")
+            .addStatement("$T source = env.getSource()", Object.class)
+            .beginControlFlow("if (!$L)", absent)
+            .addStatement("return source")
+            .endControlFlow()
+            // A field taking no part in the absence keeps the object where it is asked for.
+            .addStatement("return env.getSelectionSet().containsAnyOf($L) ? source : null", paths)
+            .build();
+    }
+
+    /**
+     * What registers {@link #nestingFetcher}'s method on {@code fetchersClass}, as that method reads:
+     * the bare reference where it takes the environment, the light read in {@code <outputPackage>.util}
+     * where it takes its source alone.
+     */
+    public static CodeBlock nestingRegistration(String outputPackage, ClassName fetchersClass,
+                                                ProjectionFlip.Nesting nesting) {
+        if (nesting.readsSelection()) {
+            return CodeBlock.of("$T::$L", fetchersClass, nesting.field());
+        }
+        return CodeBlock.of("new $T<>($T::$L)", ClassName.get(outputPackage + ".util", "LightFetcher"),
+            fetchersClass, nesting.field());
     }
 
     /** The nesting arms among {@code arms} and beneath them that can be absent, each before those it nests. */
@@ -290,34 +311,27 @@ public final class ProjectionEmitter {
         return CodeBlock.of("$T.$L($L)", DSL, absence.any() ? "or" : "and", CodeBlock.join(members, ", "));
     }
 
-    /**
-     * Each arm beneath {@code arms} not yet rendered, with its reason, in the arms' order;
-     * {@code nullable} where a nesting field above them can be null.
-     */
+    /** Each arm beneath {@code arms} not yet rendered, with its reason, in the arms' order. */
     private static void refuse(ProjectionQuery.Unit unit, List<ProjectionQuery.Arm> arms,
-                               Map<String, ProjectionQuery.Unit> callable, List<Refusal> refusals, boolean nullable) {
+                               Map<String, ProjectionQuery.Unit> callable, List<Refusal> refusals) {
         for (var arm : arms) {
-            var reason = reasonFor(arm, unit.key(), callable, nullable);
+            var reason = reasonFor(arm, unit.key(), callable);
             if (reason != null) {
                 refusals.add(new Refusal(arm.coordinate(), reason));
             } else if (nesting(arm)) {
-                refuse(unit, arm.nested(), callable, refusals, nullable || !arm.nonNull());
+                refuse(unit, arm.nested(), callable, refusals);
             }
         }
     }
 
-    /**
-     * Why {@code arm} is not rendered, or null where it is; {@code nullable} where a nesting field
-     * above it can be null.
-     */
+    /** Why {@code arm} is not rendered, or null where it is. */
     private static Reason reasonFor(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable,
-                                    Map<String, ProjectionQuery.Unit> callable, boolean nullable) {
+                                    Map<String, ProjectionQuery.Unit> callable) {
         if (arm.pivot()) return Reason.PIVOT;
         if ("PRODUCER".equals(arm.side())) return handed(arm, unitTable) ? null : Reason.CHILD_PRODUCER_COLUMNS;
         if (arm.reads() == null) return Reason.UNSTATED;
         return switch (arm.reads()) {
-            case "EXPRESSION" -> nullable ? Reason.EXPRESSION_ABSENCE
-                : expression(arm, unitTable) != null ? null : Reason.UNSTATED;
+            case "EXPRESSION" -> expression(arm, unitTable) != null ? null : Reason.UNSTATED;
             case "NESTED" -> nesting(arm) ? null : inlineReason(arm, unitTable, callable);
             case "COLUMN" -> sameRow(arm) && !projected(arm, unitTable).isEmpty() || terminal(arm, unitTable) != null
                 ? null : Reason.SCALAR_PATH;

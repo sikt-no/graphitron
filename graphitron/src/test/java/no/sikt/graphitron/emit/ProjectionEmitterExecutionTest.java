@@ -293,14 +293,13 @@ class ProjectionEmitterExecutionTest {
     }
 
     @Test
-    @DisplayName("a node's nullable nesting field named like a daterange column waits on its bounds' expressions taking part in its absence")
+    @DisplayName("a node's nullable nesting field named like a daterange column is rendered, never absent, its bounds' expressions taking no part")
     void aNodesNestingFieldNamedLikeARange() {
         var region = FACTS.read("scenarios/node-nesting-field-named-like-a-range",
             graph -> ProjectionQuery.read(graph.handle()).get("Region"));
-        assertThat(ProjectionEmitter.emit(region, PACKAGE))
-            .isEqualTo(new ProjectionEmitter.Result.NotYet(List.of(
-                new ProjectionEmitter.Refusal("Region.validPeriod.validFrom", ProjectionEmitter.Reason.EXPRESSION_ABSENCE),
-                new ProjectionEmitter.Refusal("Region.validPeriod.validTo", ProjectionEmitter.Reason.EXPRESSION_ABSENCE))));
+        assertThat(ProjectionEmitter.emit(region, PACKAGE)).isInstanceOf(ProjectionEmitter.Result.Emitted.class);
+        var validPeriod = region.arms().stream().filter(ProjectionQuery.Arm::nesting).findFirst().orElseThrow();
+        assertThat(validPeriod.absence()).as("Region.validPeriod's stated absence").isNull();
     }
 
     @Test

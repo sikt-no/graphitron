@@ -1,4 +1,4 @@
-"When a nesting field is absent, stated per occurrence from its column-mapped fields: a column field is absent where its column is null, a keyed reference where a column of its first step's key on the parent's side is, and an inner nesting field by the same rule. Film.facts has non-null column fields, so it is absent where any of those is (ANY); Film.extras has only nullable ones, a reference and an inner nesting field among them, so it is absent where all are (ALL). ProjectNote.about's reference steps on a two-column key, each column its own row. Customer.contact's condition-only reference takes no part, and Language.names, with no column-mapped field at all, is never absent."
+"When a nesting field is absent, stated per occurrence from its column-mapped fields: a column field is absent where its column is null, a keyed reference where a column of its first step's key on the parent's side is, and an inner nesting field by the same rule. Film.facts has non-null column fields, so it is absent where any of those is (ANY); Film.extras has only nullable ones, a reference and an inner nesting field among them, so it is absent where all are (ALL). ProjectNote.about's reference steps on a two-column key, each column its own row. Customer.contact's condition-only reference takes no part, nor do FilmFacts's and FilmRated's @externalField or CityPlace's @service, and Language.names, with no column-mapped field at all, is never absent."
 
 type Film @table(name: "film") {
   title: String!
@@ -13,6 +13,8 @@ type FilmFacts {
   releaseYear: Int! @field(name: "release_year")
   "Nullable, so it is column-mapped but does not make the object absent."
   description: String
+  "An @externalField takes no part: no absence column."
+  lowerTitle: String @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmExtensions"})
 }
 
 type FilmExtras {
@@ -25,6 +27,8 @@ type FilmExtras {
 
 type FilmRated {
   textRating: String @field(name: "text_rating")
+  "An @externalField in an inner nesting field takes no part either."
+  lowerTitle: String @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmExtensions"})
 }
 
 type ProjectNote @table(name: "project_note") {
@@ -53,6 +57,18 @@ type CustomerContact {
 
 type Address @table(name: "address") { address: String }
 
+type City @table(name: "city") {
+  "Absent where its one column-mapped field is."
+  place: CityPlace
+}
+
+type CityPlace {
+  name: String @field(name: "CITY")
+  "A @service takes no part: no absence column."
+  lowercase: String @service(service: {
+    className: "no.sikt.graphitron.rewrite.test.services.CityService", method: "cityLowercase"})
+}
+
 type Language @table(name: "language") {
   name: String
   "No column-mapped field: never absent."
@@ -69,6 +85,7 @@ type Query {
   notes: [ProjectNote!]!
   customers: [Customer!]!
   languages: [Language!]!
+  cities: [City!]!
 }
 
 # Each column-mapped field's parent-row columns, a key's columns each their own row.
@@ -84,6 +101,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_absence_column", ro
   ProjectNote.about.project,     ProjectNote.about,  project_note, project_id
   ProjectNote.about.body,        ProjectNote.about,  project_note, body
   Customer.contact.email,        Customer.contact,   customer,     email
+  City.place.name,               City.place,         city,         city
   """)
 
 # Each nesting occurrence that can be absent; Language.names cannot.
@@ -94,4 +112,5 @@ extend schema @expectEquals(relation: "graphitron_occurrence_nesting_absence", r
   Film.extras.rated,  ALL
   ProjectNote.about,  ANY
   Customer.contact,   ALL
+  City.place,         ALL
   """)

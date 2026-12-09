@@ -36,7 +36,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * non-null fields read length and release_year, is absent where either is null and present where only
  * its nullable description is; Film.extras, all of whose fields are nullable, is absent only where its
  * description, its original language's key and its inner nesting field rated all are; rated is absent
- * where its text_rating is null. The flags are projected whatever the selection.
+ * where its text_rating is null. The flags are projected whatever the selection. Facts's fetcher answers
+ * null where its flag is set, unless the selection asks for its {@code @externalField} lowerTitle, which
+ * takes no part in the absence and so keeps the object, its value computed off the row.
  */
 @ExecutionTier
 class ProjectionAbsenceExecutionTest {
@@ -49,6 +51,7 @@ class ProjectionAbsenceExecutionTest {
 
     private static EmittedCodeHarness harness;
     private static Method project;
+    private static Method factsFetcher;
     private static String facts;
     private static String extras;
     private static String rated;
@@ -62,6 +65,11 @@ class ProjectionAbsenceExecutionTest {
         }
         var compiled = new HashMap<String, TypeSpec>();
         compiled.put(PACKAGE + ".types.Film", film.unit());
+        var arm = units.get("Film").arms().stream().filter(a -> a.field().equals("facts")).findFirst().orElseThrow();
+        compiled.put(PACKAGE + ".fetchers.FilmFetchers", TypeSpec.classBuilder("FilmFetchers")
+            .addModifiers(javax.lang.model.element.Modifier.PUBLIC)
+            .addMethod(ProjectionEmitter.nestingFetcher(PACKAGE, ProjectionFlip.Nesting.of("Film", arm)))
+            .build());
         for (TypeSpec spec : SelectionOccurrencesClassGenerator.generate(PACKAGE)) {
             compiled.put(PACKAGE + ".util." + spec.name(), spec);
         }
@@ -75,6 +83,7 @@ class ProjectionAbsenceExecutionTest {
         var unit = harness.load(PACKAGE + ".types.Film");
         project = unit.getMethod("$project", Map.class, FILM.getClass(), DataFetchingEnvironment.class);
         facts = (String) unit.getField("ABSENT$facts").get(null);
+        factsFetcher = harness.load(PACKAGE + ".fetchers.FilmFetchers").getMethod("facts", DataFetchingEnvironment.class);
         extras = (String) unit.getField("ABSENT$extras").get(null);
         rated = (String) unit.getField("ABSENT$extras$rated").get(null);
     }
@@ -129,6 +138,64 @@ class ProjectionAbsenceExecutionTest {
             .containsExactly("__absent_Film$facts", "__absent_Film$extras", "__absent_Film$extras/rated");
     }
 
+    @Test
+    @DisplayName("facts absent, only fields taking part asked for: null, though its @externalField would compute a value")
+    void absentWhereOnlyFieldsTakingPartAreAsked() throws Exception {
+        var answer = facts(field("facts", field("length"), field("releaseYear")));
+        assertThat(answer.flag()).as("facts's flag").isTrue();
+        assertThat(answer.fetched()).as("what facts's fetcher answers").isNull();
+        assertThat(facts(field("facts", field("lowerTitle"))).row().get("__rk_facts/lowerTitle"))
+            .as("lowerTitle on the same row").isEqualTo("absence");
+    }
+
+    @Test
+    @DisplayName("facts absent, its @externalField asked for: the object, holding the expression's value")
+    void keptWhereItsExternalFieldIsAsked() throws Exception {
+        var answer = facts(field("facts", field("length"), field("lowerTitle")));
+        assertThat(answer.flag()).as("facts's flag").isTrue();
+        assertThat(answer.fetched()).as("what facts's fetcher answers").isSameAs(answer.row());
+        assertThat(answer.row().get("__rk_facts/lowerTitle")).as("lowerTitle").isEqualTo("absence");
+    }
+
+    /** A film row's facts flag, what facts's fetcher answers for {@code selected}, and the row it reads. */
+    private record Answer(Boolean flag, Object fetched, org.jooq.Record row) {}
+
+    /**
+     * Facts's fetcher over a film row whose length and release year are null and whose title is set,
+     * projected for {@code selected}, the row written in a transaction rolled back once it is read.
+     */
+    private static Answer facts(SelectedField selected) throws Exception {
+        var read = new java.util.concurrent.atomic.AtomicReference<Answer>();
+        try {
+            TestDatabase.dsl().transaction(configuration -> {
+                DSLContext dsl = DSL.using(configuration);
+                int id = 990002;
+                dsl.insertInto(FILM).set(FILM.FILM_ID, id).set(FILM.TITLE, "ABSENCE").set(FILM.LANGUAGE_ID, 1).execute();
+                @SuppressWarnings("unchecked")
+                var fields = (List<Field<?>>) project.invoke(null, grouped(selected), FILM, null);
+                var row = dsl.select(fields).from(FILM).where(FILM.FILM_ID.eq(id)).fetchOne();
+                read.set(new Answer(row.get(facts, Boolean.class), factsFetcher.invoke(null, env(row, selected)), row));
+                throw new RolledBack();
+            });
+        } catch (RolledBack expected) {
+            // The row is gone with the transaction.
+        } catch (org.jooq.exception.DataAccessException e) {
+            if (!(e.getCause() instanceof RolledBack)) throw e;
+        }
+        return read.get();
+    }
+
+    /** The environment facts's fetcher is called with: the row as its source, the selection beneath {@code selected}. */
+    private static DataFetchingEnvironment env(Object source, SelectedField selected) {
+        return (DataFetchingEnvironment) Proxy.newProxyInstance(ProjectionAbsenceExecutionTest.class.getClassLoader(),
+            new Class<?>[] {DataFetchingEnvironment.class},
+            (proxy, method, args) -> switch (method.getName()) {
+                case "getSource" -> source;
+                case "getSelectionSet" -> selected.getSelectionSet();
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
+    }
+
     /** What a film row writes besides its title and language. */
     private interface Written {
         org.jooq.InsertSetMoreStep<?> on(org.jooq.InsertSetMoreStep<?> film);
@@ -170,17 +237,32 @@ class ProjectionAbsenceExecutionTest {
         }
     }
 
+    private static void qualify(String prefix, List<SelectedField> fields, java.util.Set<String> qualified) {
+        for (var f : fields) {
+            qualified.add(prefix + f.getName());
+            qualify(prefix + f.getName() + "/", f.getSelectionSet().getImmediateFields(), qualified);
+        }
+    }
+
     private static Map<String, List<SelectedField>> grouped(SelectedField... fields) {
         var grouped = new LinkedHashMap<String, List<SelectedField>>();
         for (var f : fields) grouped.computeIfAbsent(f.getResultKey(), k -> new java.util.ArrayList<>()).add(f);
         return grouped;
     }
 
-    private static SelectedField field(String name) {
+    /**
+     * A selected field with its immediate children. Its selection set answers {@code containsAnyOf}
+     * by the qualified names beneath it, as graphql-java matches a pattern naming no glob.
+     */
+    private static SelectedField field(String name, SelectedField... children) {
+        var qualified = new java.util.HashSet<String>();
+        qualify("", List.of(children), qualified);
         var selectionSet = (DataFetchingFieldSelectionSet) Proxy.newProxyInstance(
             ProjectionAbsenceExecutionTest.class.getClassLoader(), new Class<?>[] {DataFetchingFieldSelectionSet.class},
             (proxy, method, args) -> switch (method.getName()) {
-                case "getImmediateFields" -> List.of();
+                case "getImmediateFields" -> List.of(children);
+                case "containsAnyOf" -> qualified.contains((String) args[0])
+                    || java.util.Arrays.stream((String[]) args[1]).anyMatch(qualified::contains);
                 default -> throw new UnsupportedOperationException(method.getName());
             });
         return (SelectedField) Proxy.newProxyInstance(ProjectionAbsenceExecutionTest.class.getClassLoader(),
