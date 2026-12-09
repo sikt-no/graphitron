@@ -9,11 +9,15 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -574,6 +578,56 @@ public final class RuleText {
         }
         String name = STAGE_PREFIX + target.getName().toUpperCase(Locale.ROOT);
         String staged = dsl.render(DSL.name(name));
+        // Two stages staging for one target declare the same columns, so the first declaration
+        // stands for the name, as the first open in a session always has.
+        var signature = signature(key, columns);
+        var declaration = DECLARED.get(name);
+        if (declaration == null || !declaration.signature().equals(signature)) {
+            var stated = new Declaration(signature, declaration(dsl, target, key, columns, name, staged));
+            var first = DECLARED.putIfAbsent(name, stated);
+            declaration = first == null ? stated : first;
+        }
+        create(dsl, name, declaration.ddl());
+        dsl.execute("delete from " + staged);
+        return staged;
+    }
+
+    /** A stage table's columns and key as a stage states them, and the statement creating it. */
+    private record Declaration(List<Object> signature, String ddl) {}
+
+    /**
+     * Every stage table this JVM has declared, by name: what a session that has none of them yet
+     * creates all at once ({@link #create}).
+     */
+    private static final ConcurrentHashMap<String, Declaration> DECLARED = new ConcurrentHashMap<>();
+
+    /**
+     * The stage tables each connection's session holds, so a stage table is created once in a
+     * session rather than asked for at every open. A session's local temporary tables outlive a
+     * rollback and are never dropped, so the set only grows. Weak on the connection, so a closed
+     * one's set goes with it.
+     */
+    private static final Map<Connection, Set<String>> CREATED =
+        Collections.synchronizedMap(new WeakHashMap<>());
+
+    /** What a stage table's statement is made from: each column's name and type, then the key's names. */
+    private static List<Object> signature(List<? extends Field<?>> key, List<? extends Field<?>> columns) {
+        var signature = new ArrayList<Object>(2 * columns.size() + key.size() + 1);
+        for (Field<?> c : columns) {
+            signature.add(c.getName());
+            signature.add(c.getDataType());
+        }
+        signature.add("key");
+        for (Field<?> k : key) {
+            signature.add(k.getName());
+            signature.add(k.getDataType());
+        }
+        return signature;
+    }
+
+    /** The statement creating {@code name}, the stage table {@code staged} for {@code target}. */
+    private static String declaration(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                                      List<? extends Field<?>> columns, String name, String staged) {
         var declared = new ArrayList<String>();
         for (Field<?> c : columns) {
             declared.add(dsl.render(DSL.name(c.getName())) + " "
@@ -587,13 +641,53 @@ public final class RuleText {
             }
         }
         // The key named, since a name the database picks may be one a store relation's key holds.
-        dsl.execute("create local temporary table if not exists " + staged + " ("
+        return "create local temporary table if not exists " + staged + " ("
             + String.join(", ", declared)
             + (key.isEmpty() ? "" : ", constraint " + dsl.render(DSL.name(name + "_PK"))
                 + " primary key (" + quoted(dsl, key) + ")")
-            + ") not persistent transactional");
-        dsl.execute("delete from " + staged);
-        return staged;
+            + ") not persistent transactional";
+    }
+
+    /**
+     * Creates {@code name} in {@code dsl}'s session where the session has not got it, and with it
+     * every other stage table declared so far that the session lacks. Creating a table with a key
+     * moves H2's schema modification id, which empties the statement cache of every session on the
+     * database, so a session that created its stage tables one at a time, as its stages first
+     * reached each, planned everything it had cached again after each one; creating them together
+     * empties the caches once.
+     */
+    private static void create(DSLContext dsl, String name, String ddl) {
+        Connection connection = connection(dsl);
+        if (connection == null) {
+            dsl.execute(ddl);
+            return;
+        }
+        Set<String> created;
+        synchronized (CREATED) {
+            created = CREATED.computeIfAbsent(connection, c -> new HashSet<>());
+        }
+        synchronized (created) {
+            if (created.contains(name)) {
+                return;
+            }
+            dsl.execute(ddl);
+            created.add(name);
+            for (var declared : DECLARED.entrySet()) {
+                if (!created.contains(declared.getKey())) {
+                    dsl.execute(declared.getValue().ddl());
+                    created.add(declared.getKey());
+                }
+            }
+        }
+    }
+
+    /** The JDBC connection behind {@code dsl}, unwrapped, or null where it cannot be had. */
+    private static Connection connection(DSLContext dsl) {
+        try {
+            return dsl.connectionResult(c -> c.unwrap(Connection.class));
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** {@code column}'s generation expression on {@code target}, as the store's DDL declares it. */
