@@ -520,7 +520,9 @@ consider an sql query a private thing and each emitter should have its own").
     * **A faceted root connection is rendered from its own query** `blocked`, on "An order is one emitted method, called by the root's helper and by a child's query". Its
       facets and the steps each one groups across are read by a query of its own, so
       `storeFacetPlanOf` and its `hopOf` go, and with them `RootQuery.facets`, which the walk's
-      `rootCatalogRow` reads today as a second reader.
+      `rootCatalogRow` reads today as a second reader. With it the store lifts
+      `FACETED_ROUTINE_CONNECTION_UNSUPPORTED`, a faceted routine connection grouping over its call,
+      and `defects/root-routine-read`'s `filmsForActorFaceted` returns to a near miss.
     * **A root's condition call and its compile edges read the store's rows** `open`. The callers'
       condition signatures and `PlanCompileGraph`'s edges to the conditions classes still come off the
       walk's `ConditionCommand` rows while the classes are rendered from the store; until they move, the
@@ -545,13 +547,13 @@ consider an sql query a private thing and each emitter should have its own").
       `FetcherEmitter`, `FetcherQuery` and `FetcherConnections`, in a `refactor` commit of their own now;
       `RootFrame` is not renamed but goes with `RootQuery`.
 
-* **The walk's root read arm retires, but for the fan-out** `open`. Every root `Query` read is rendered by the emitter whose own query admits it, the walk keeping only a `@tenantFanOut` read, and each reason `RootQuery` holds a root back for that the store already refuses becomes a generator-bug throw naming the coordinate, as the lookup arms did at `c78fff42`. The example schemas hold back six routine reads and one tenanted read (the root censuses in `EmissionCensusTest`), and seven reasons no example reaches (`POLYMORPHIC`, `JOINED_DETAIL`, `NO_ORDER`, `PIVOT`, `SORT_KEY_NOT_A_COLUMN`, `NOT_ONE_TABLE`, `ROUTINE_HOP`) are each a store refusal or a shape still to state; the walk's refusals at a root are stored at `d797ae1860`. Refused by the store already, so a throw now: `PIVOT` (`PIVOT_AT_ROOT`) and `SORT_KEY_NOT_A_COLUMN` on a root over several tables (`SORT_KEY_ACROSS_PARTICIPANTS`). Shapes still to state: `SORT_KEY_NOT_A_COLUMN` on one table, through "A path key joins through the generated path class", and `ROUTINE_HOP` filtered on another table. `JOINED_DETAIL`, `NO_ORDER` and `POLYMORPHIC` are decided each by a fact document of its case, and `NOT_ONE_TABLE`, which seven sites raise, is split before any of it throws.
+* **The walk's root read arm retires, but for the fan-out** `open`. Every root `Query` read is rendered by the emitter whose own query admits it, the walk keeping only a `@tenantFanOut` read, and each reason `RootQuery` holds a root back for that the store already refuses becomes a generator-bug throw naming the coordinate, as the lookup arms did at `c78fff42`. The example schemas hold back one tenanted read (the root censuses in `EmissionCensusTest`), and six reasons no example reaches (`POLYMORPHIC`, `JOINED_DETAIL`, `NO_ORDER`, `PIVOT`, `SORT_KEY_NOT_A_COLUMN`, `NOT_ONE_TABLE`) are each a store refusal or a shape still to state; the walk's refusals at a root are stored at `d797ae1860`. Refused by the store already, so a throw now: `PIVOT` (`PIVOT_AT_ROOT`) and `SORT_KEY_NOT_A_COLUMN` on a root over several tables (`SORT_KEY_ACROSS_PARTICIPANTS`). Shape still to state: `SORT_KEY_NOT_A_COLUMN` on one table, through "A path key joins through the generated path class". `JOINED_DETAIL`, `NO_ORDER` and `POLYMORPHIC` are decided each by a fact document of its case, and `NOT_ONE_TABLE`, which seven sites raise, is split before any of it throws.
     * **A root read of a query type not named Query gets its fetcher** `open`. With `schema { query: Api }` the store states `Api.allFilms` as an emitted root read, framed, and the walk classifies no field there (`FieldBuilder` reads the query root as the type named `Query`), so no fetcher is rendered for it and the field answers nothing. Rendering each root its emitter's query admits closes it; the closure check in `TypeFetcherGenerator` skips such a root until then.
     * **A type named like a root that the schema does not bind generates as an ordinary type** `open`. With `schema { query: Query }` beside `type Mutation @table(name: "film")`, the store states no mutation root (`graphql_root_operation` reads the written definition alone), and the walk still takes `Mutation` for the mutation root by its name (`TypeBuilder`'s root names, `FieldBuilder`, `RecordBindingResolver`, `GraphitronSchemaClassGenerator`), so a field returning it is refused as returning no Graphitron type and its fields as mutation fields without `@mutation`. Alf, 2026-12-01: "If we specify the root operation type name for Query then we must specify all root operation types." Dispatching by what the store states closes it; the scenario pinning such a schema waits for it.
-    * **A root routine read as a connection or in a chosen order is the store's** `open`. `recentFilmsForActorConnection`, `tilgangerConnection` and `tilgangerSortert` are held back as `ROUTINE_SHAPE`; a routine's rows are paged, or ordered by the client's choice, as a table's are.
+    * **A root routine read as a connection or in a chosen order is the store's** `done`. `recentFilmsForActorConnection`, `tilgangerConnection` and `tilgangerSortert` are rendered by the store's root read through the same connection and order code a table's read takes, the routine's call its FROM and the table its rows are read off what the order, seek and count read; `ROUTINE_SHAPE` is gone. `scenarios/root-routine-page` pins a page over the routine's own rows, one over the films a step reaches and an `@orderBy` read, and `RootReadEmitterRoutineTest` runs each, the catalog terminus counted over the joined chain. A faceted routine connection, whose facets the faceted fetcher would group over the bare result table, is deferred in the store as `FACETED_ROUTINE_CONNECTION_UNSUPPORTED` (Alf, 2026-12-09) and is a generator-bug throw in `RootQuery`.
     * **A root routine parameter filled from a node id's key column is the store's** `done`. `actorFilmsFiltered`, `filmsForOptionalActor` and `filmsForOptionalActorFilter` are rendered by the store's root read, through one routine-argument query and renderer (`RoutineArgumentQuery`, `RoutineArgumentEmitter`) that the routine write shares; `ROUTINE_ARGUMENT` is gone, and a parameter the reader does not take (a built input, no fill) is a generator-bug throw, the store refusing both (`PARAMETER_MISMATCH`, `PARAMETER_UNFILLED`). The optional ids are pinned in `scenarios/argmapping-key-column`, and `RootReadEmitterRoutineTest` runs the emitted read.
-    * **A root routine parameter filled from a generated scalar's component is the store's** `open`. The shared renderer takes `SCALAR_COMPONENT` already; the store defers it at a Query root as `GENERATED_SCALAR_SITE_UNSUPPORTED` (`defects/generated-scalar-binding`, `Query.filmsByRoutine`), and `generatedScalar.adoc` and `routine.adoc` say components reach mutation-root routines only. Narrowing the deferral to the roots still held as `ROUTINE_SHAPE`, a Query-root case in `scenarios/generated-scalar-call` and a component case in `RootReadEmitterRoutineTest`, with both manual pages, closes it.
-    * **A root routine read filtered on another table is the store's** `open`. `RootQuery` holds such a read back as `ROUTINE_HOP`; no example reaches it.
+    * **A root routine parameter filled from a generated scalar's component is the store's** `open`. The shared renderer takes `SCALAR_COMPONENT` already; the store defers it at a Query root as `GENERATED_SCALAR_SITE_UNSUPPORTED` (`defects/generated-scalar-binding`, `Query.filmsByRoutine`), and `generatedScalar.adoc` and `routine.adoc` say components reach mutation-root routines only. Lifting the deferral at a Query root, a Query-root case in `scenarios/generated-scalar-call` and a component case in `RootReadEmitterRoutineTest`, with both manual pages, closes it.
+    * **A root routine read filtered on another table is the store's** `done`. A routine's path step is a join, never a filter, its conditions going in its ON (Alf, 2026-12-09): `RootReadEmitter` renders each step's condition methods there beside its column pairs, so a step written as a condition alone is a join on its condition, and `ROUTINE_HOP` is gone. A condition method stated off the rows' table is a generator-bug throw: the store states a root's signature on the table its field binds, which `scenarios/root-routine-page` pins for a routine read filtered on film, on a `@reference` to language and by a `@condition`.
     * **A root read across a tenant's tables and global ones is emitted from the store** `blocked`, on "A read across a tenant's tables and global ones is decided in the store". The multi-tenant example's `filmHoldings` is held back as `TENANTED` until then.
 
 * **A connection's producer returns the connection, and its fields read it** `open`.
@@ -1010,14 +1012,12 @@ the store is not, each emitter's query being its own.
     `intent_resolved_node_key_projection` are gone, so its detection read reach is empty, and the
     ledger's second rail is `Rail.STORE_PROJECTION`. On every valid fact document carrying an
     `argMapping` the store's installs covered the intent half's when it went, and
-    `NodeIdDecodeStoreInstallsTest` pins them per call kind and element kind. A root routine the walk still
-    emits, held as `ROUTINE_SHAPE` or `ROUTINE_HOP`, keeps its `ROUTINE` projection row, so a node id
-    projected there counts as installed while `ProjectedKeyReads` renders it; no example has one.
-  * **The generator's key-projection route goes** `blocked`, on "A root routine read as a connection
-    or in a chosen order is the store's" and "A root routine read filtered on another table is the
-    store's", and on nothing else: the walk's held roots, `ROUTINE_SHAPE` and `ROUTINE_HOP`, are the
-    last emitters this route renders a projected node id for. A root routine the walk keeps would carry
-    its node id through this route, so none is kept rather than a held root being deferred.
+    `NodeIdDecodeStoreInstallsTest` pins them per call kind and element kind. The walk emits no root routine
+    since `ROUTINE_SHAPE` and `ROUTINE_HOP` went, so every `ROUTINE` projection row is the store's
+    root read's.
+  * **The generator's key-projection route goes** `open`. The walk's held routine roots, the last
+    emitters this route rendered a projected node id for, are the store's since `ROUTINE_SHAPE` and
+    `ROUTINE_HOP` went, so no root the walk keeps carries a node id through it.
     `KeyProjectionRelation`, `KeyProjection`, `KeyProjectionCommands`, `ProjectedKeyReads`,
     `ProjectedKeyHost`, `EmitPlan`'s key projections and `requireEveryProjectionIsReachable`, their
     threading through `TypeFetcherGenerator`, the launchers and `GraphQLRewriteGenerator`, and
@@ -1155,6 +1155,11 @@ Recorded as each node lands.
 * `NodeIdDecodeDisposition.Rail.PROJECTED_KEY`, `NodeIdDecodeLedger.recordProjectedKeyInstall`, the
   _projected-key rail_ and _rail two_: the coverage rule's second install is the store's slot
   projection, `Rail.STORE_PROJECTION` and `recordStoreProjectionInstall`.
+* `RootQuery.Reason.ROUTINE_SHAPE`: a root routine read as a connection or in a chosen order is the
+  store's root read, through the table path.
+* `RootQuery.Reason.ROUTINE_HOP`, `RootQuery.RoutineHop.filters` and a routine step's condition as a
+  filter in the read's `WHERE`: a step is a join, its condition methods `RoutineHop.methods` in its
+  `ON`.
 
 ## Reviewer findings
 
