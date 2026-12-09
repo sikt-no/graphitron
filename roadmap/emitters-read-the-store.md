@@ -282,7 +282,8 @@ consider an sql query a private thing and each emitter should have its own").
     `graphitron_occurrence_call_method` under its call for the method, and calls the method on the
     unit's row under today's result-key formula. Left (`EXPRESSION_ABSENCE`): an `@externalField`
     beneath a nullable nesting field, which the walk counts toward whether the object is null and
-    the stored absence does not, utdanningsregisteret's shape among them.
+    the stored absence does not, utdanningsregisteret's shape among them. The stored nesting absence
+    counts the expression as the manual does, and the hold goes.
   * **A child read inline is emitted from the store** `blocked`, on "An inline list is emitted from the store in its stated or chosen order" and "A single child is looked up by its keys". A
     `NESTED` occurrence read down a path rather than off its parent's row, a table-bound type joined
     or listed, or a plain type over a routine's rows, is rendered by `ProjectionEmitter` as a single
@@ -547,7 +548,8 @@ consider an sql query a private thing and each emitter should have its own").
     * **A root read of a query type not named Query gets its fetcher** `open`. With `schema { query: Api }` the store states `Api.allFilms` as an emitted root read, framed, and the walk classifies no field there (`FieldBuilder` reads the query root as the type named `Query`), so no fetcher is rendered for it and the field answers nothing. Rendering each root its emitter's query admits closes it; the closure check in `TypeFetcherGenerator` skips such a root until then.
     * **A type named like a root that the schema does not bind generates as an ordinary type** `open`. With `schema { query: Query }` beside `type Mutation @table(name: "film")`, the store states no mutation root (`graphql_root_operation` reads the written definition alone), and the walk still takes `Mutation` for the mutation root by its name (`TypeBuilder`'s root names, `FieldBuilder`, `RecordBindingResolver`, `GraphitronSchemaClassGenerator`), so a field returning it is refused as returning no Graphitron type and its fields as mutation fields without `@mutation`. Alf, 2026-12-01: "If we specify the root operation type name for Query then we must specify all root operation types." Dispatching by what the store states closes it; the scenario pinning such a schema waits for it.
     * **A root routine read as a connection or in a chosen order is the store's** `open`. `recentFilmsForActorConnection`, `tilgangerConnection` and `tilgangerSortert` are held back as `ROUTINE_SHAPE`; a routine's rows are paged, or ordered by the client's choice, as a table's are.
-    * **A root routine parameter filled from a node id's key column or a generated scalar's component is the store's** `open`. `actorFilmsFiltered`, `filmsForOptionalActor` and `filmsForOptionalActorFilter` are held back as `ROUTINE_ARGUMENT`.
+    * **A root routine parameter filled from a node id's key column or a generated scalar's component is the store's** `blocked`, on "The store refuses what only the intent route refuses". `actorFilmsFiltered`, `filmsForOptionalActor` and `filmsForOptionalActorFilter` are held back as `ROUTINE_ARGUMENT`, and their node ids are the intent route's last emission. The root query admits `NODE_ID_RECORD` and `KEY_VALUE` arguments as the routine write's query joins them, and the root read renders them through the routine write's node-id argument read.
+    * **A root routine read filtered on another table is the store's** `open`. `RootQuery` holds such a read back as `ROUTINE_HOP`; no example reaches it.
     * **A root read across a tenant's tables and global ones is emitted from the store** `blocked`, on "A read across a tenant's tables and global ones is decided in the store". The multi-tenant example's `filmHoldings` is held back as `TENANTED` until then.
 
 * **A connection's producer returns the connection, and its fields read it** `open`.
@@ -986,26 +988,25 @@ the store is not, each emitter's query being its own.
   `ROUTINE_ARGUMENT` (`EmissionCensusTest`); everything else it reaches is judged by the store too.
   Nothing it refuses today may be accepted silently once it goes, so the store's gaps close first:
   * **The store refuses what only the intent route refuses** `open`. `NODE_ID_TARGET_UNRESOLVED`'s
-    "nothing to take the node from" arm covers an untyped `@nodeId` at a routine and at a condition,
-    not only at a service; a child routine's step parameter taking a key column is deferred beside
-    `ROUTINE_NODE_ID_LIST_UNSUPPORTED`; a Query-root routine held back for another reason that also
-    projects a node id is deferred at its fill. A node type with no key is the type's
+    "nothing to take the node from" arm holds at a slot any call takes, not only a service's. A node
+    id slot on a child routine's step is deferred, one deferral by the slot's kind that takes in the
+    step half of `ROUTINE_NODE_ID_LIST_UNSUPPORTED`. A node type with no key is the type's
     `NODE_WITHOUT_KEY` or `NODE_WITHOUT_TABLE` and owes nothing at the pair. A scenario in
-    `argmapping-key-column` pins the three roots' shape: the slot projection, `KEY_VALUE` and
+    `argmapping-key-column` pins the three routine roots' shape: the slot projection, `KEY_VALUE` and
     `NODE_ID_RECORD`.
-  * **The three routine roots read the store** `blocked`, on "The store refuses what only the intent
-    route refuses". The root query admits `NODE_ID_RECORD` and `KEY_VALUE` arguments as the routine
-    write's query joins them, and the root read renders them through the routine write's node-id
-    argument read; with "A root `@routine`'s call is emitted from the store, as a service call's is".
-  * **Node-id decode coverage reads the store** `blocked`, on "The three routine roots read the
-    store". `NodeIdDecodeCoverageFacts` drops its intent half and reads the store for every call kind.
+  * **Node-id decode coverage reads the store** `blocked`, on "A root routine parameter filled from a
+    node id's key column or a generated scalar's component is the store's". `NodeIdDecodeCoverageFacts`
+    drops its intent half and reads the store for every call kind.
   * **The generator's key-projection route goes** `blocked`, on "Node-id decode coverage reads the
-    store". `KeyProjectionRelation`, `KeyProjection`, `KeyProjectionCommands`, `ProjectedKeyReads`,
+    store", "A root routine read as a connection or in a chosen order is the store's" and "A root
+    routine read filtered on another table is the store's". A root routine the walk keeps would carry
+    its node id through this route, so none is kept rather than a held root being deferred.
+    `KeyProjectionRelation`, `KeyProjection`, `KeyProjectionCommands`, `ProjectedKeyReads`,
     `ProjectedKeyHost`, `EmitPlan`'s key projections and `requireEveryProjectionIsReachable`, their
     threading through `TypeFetcherGenerator`, the launchers and `GraphQLRewriteGenerator`, and
     `CommandRelationFragment`.
   * **The intent node-key relations go** `blocked`, on "The generator's key-projection route goes".
-    `ResolvedKeyProjections`, `ArgmappingProjectionDefects` and their detections, the three
+    `ResolvedKeyProjections` with the throw in its `projectionOf`, `ArgmappingProjectionDefects` and its detections, the three
     `intent_argmapping_` projection views, `intent_resolved_node_key_shape` and
     `intent_argmapping_bound_parameter_type`, with their gate entries and fact documents. R876 keeps
     `graphitron_argmapping_candidate` and `graphitron_argmapping_match`.
