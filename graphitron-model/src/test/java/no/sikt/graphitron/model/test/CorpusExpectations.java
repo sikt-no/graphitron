@@ -17,8 +17,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The corpus's fact expectations: what each document says its own graph's rows are, read out of the
@@ -348,12 +350,21 @@ public final class CorpusExpectations {
      * the document's graph resolves, and it is compared on those rows alone.
      */
     public static boolean partitioned(DSLContext dsl, String relation) {
-        return dsl.fetchCount(
+        return PARTITIONED.computeIfAbsent(relation.toUpperCase(Locale.ROOT), ignored -> dsl.fetchCount(
             DSL.table(id("INFORMATION_SCHEMA", "COLUMNS")),
             DSL.field(id("TABLE_NAME"), String.class).equalIgnoreCase(relation)
                 .and(DSL.field(id("COLUMN_NAME"), String.class).equalIgnoreCase(GRAPH_COLUMN))) > 0
-            || throughClasspath(relation);
+            || throughClasspath(relation));
     }
+
+    /**
+     * {@link #partitioned} and {@link #timestampColumns} by upper-cased relation, asked of the catalog
+     * once a JVM: every store is booted from the one fact schema, and the case-blind match on a
+     * catalog view scans every column the schema has, once per claim when asked each time.
+     */
+    private static final Map<String, Boolean> PARTITIONED = new ConcurrentHashMap<>();
+
+    private static final Map<String, Set<String>> TIMESTAMP_COLUMNS = new ConcurrentHashMap<>();
 
     /**
      * Whether {@code relation} is keyed by an ordered classpath and carries no graph of its own, so
@@ -578,11 +589,12 @@ public final class CorpusExpectations {
      * carries and the instant its reading ran at, so a mark column reads as the step that wrote it.
      */
     private static Set<String> timestampColumns(DSLContext dsl, String relation) {
-        return Set.copyOf(dsl.select(DSL.field(id("COLUMN_NAME"), String.class))
-            .from(DSL.table(id("INFORMATION_SCHEMA", "COLUMNS")))
-            .where(DSL.field(id("TABLE_NAME"), String.class).equalIgnoreCase(relation))
-            .and(DSL.field(id("DATA_TYPE"), String.class).eq("TIMESTAMP"))
-            .fetch(DSL.field(id("COLUMN_NAME"), String.class)));
+        return TIMESTAMP_COLUMNS.computeIfAbsent(relation.toUpperCase(Locale.ROOT), ignored ->
+            Set.copyOf(dsl.select(DSL.field(id("COLUMN_NAME"), String.class))
+                .from(DSL.table(id("INFORMATION_SCHEMA", "COLUMNS")))
+                .where(DSL.field(id("TABLE_NAME"), String.class).equalIgnoreCase(relation))
+                .and(DSL.field(id("DATA_TYPE"), String.class).eq("TIMESTAMP"))
+                .fetch(DSL.field(id("COLUMN_NAME"), String.class))));
     }
 
     /** An instant as whole epoch seconds, its wall time read as UTC, which is how a step writes one. */
