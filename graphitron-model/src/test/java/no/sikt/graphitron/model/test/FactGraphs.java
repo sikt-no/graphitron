@@ -694,7 +694,13 @@ public final class FactGraphs implements AutoCloseable {
                             FactDocuments.StatedConfiguration.of(texts),
                             FactDocuments.StatedConfiguration.fileAnnotations(texts), at, !first);
                     },
-                    claim -> verification.check(dsl, claim));
+                    // On a reader, which sees what each capture committed: the writer's session
+                    // keeps only what a capture runs, and every write a capture makes walks the
+                    // writer's cached queries, so a claim's queries cached there cost every capture.
+                    claim -> lending(reader -> Reader.answer(reader.readStoreWide(read -> {
+                        verification.check(read, claim);
+                        return Boolean.TRUE;
+                    }))));
                 if (built[0] == null) {
                     throw new IllegalStateException(path + " renders nothing to capture");
                 }
