@@ -24,7 +24,7 @@ SELECT bm.graph_name,
   JOIN graphitron_occurrence lo ON lo.graph_name = bm.graph_name AND lo.coordinate = bm.coordinate
   JOIN graphitron_occurrence_input_type it ON it.graph_name = lo.graph_name AND it.coordinate = lo.coordinate
  WHERE bm.graph_name = ?1 AND bm.stated_by = 'CONDITION'
-   AND ws.slot_type NOT LIKE '%[]'
+   AND RIGHT(ws.slot_type, 2) <> '[]'
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = lo.graph_name AND x.coordinate = lo.element_coordinate
                       AND x.kind = 'NODE_ID')

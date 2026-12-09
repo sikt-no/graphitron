@@ -40,4 +40,4 @@ SELECT DISTINCT cp.graph_name,
   JOIN graphitron_occurrence_call_declared_parameter_class d
     ON d.graph_name = cp.graph_name AND d.coordinate = cp.coordinate AND d.call = cp.call
    AND d.position = cp.position
- WHERE cp.graph_name = ?1 AND (cp.call_kind = 'CONDITION' AND (d.declared_class LIKE '%>$%' OR d.declared_class LIKE '%>.%'))
+ WHERE cp.graph_name = ?1 AND (cp.call_kind = 'CONDITION' AND (POSITION('>$' IN d.declared_class) > 0 OR POSITION('>.' IN d.declared_class) > 0))

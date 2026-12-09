@@ -59,7 +59,7 @@ SELECT p.graph_name,
                    AND kt.table_schema = COALESCE(dtt.table_schema, pst.table_schema, st.table_schema)
                    AND kt.table_name = COALESCE(dtt.table_name, pst.table_name, st.table_name))
         OR ((dtt.type_name IS NOT NULL OR pn.coordinate IS NOT NULL)
-            AND (mp.element_class LIKE 'org.jooq.Record%' OR mp.element_class LIKE 'org.jooq.Row%')))
+            AND (LEFT(mp.element_class, 15) = 'org.jooq.Record' OR LEFT(mp.element_class, 12) = 'org.jooq.Row')))
    -- Under a row of a table-bound type or a nesting field reading one, or a record its parent
    -- handed over.
    AND (dtt.type_name IS NOT NULL OR pn.coordinate IS NOT NULL

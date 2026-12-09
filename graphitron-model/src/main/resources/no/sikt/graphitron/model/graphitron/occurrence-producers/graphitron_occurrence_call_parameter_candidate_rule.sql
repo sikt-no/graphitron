@@ -61,7 +61,7 @@ SELECT s.graph_name,
                         AND ar.arrival_class = COALESCE(p.element_class, p.erased_class, p.parameter_type)
                         OR ar.arrival_kind = 'ANY_NON_JDK'
                            AND POSITION('.' IN COALESCE(p.element_class, p.erased_class, p.parameter_type)) > 0
-                           AND COALESCE(p.element_class, p.erased_class, p.parameter_type) NOT LIKE 'java.%'))
+                           AND LEFT(COALESCE(p.element_class, p.erased_class, p.parameter_type), 5) <> 'java.'))
         OR (p.parameter_name IS NOT NULL
             AND (i.type_kind = 'INPUT_OBJECT'
                  OR (i.type_kind = 'SCALAR' AND i.java_class IS NULL))

@@ -20,7 +20,7 @@ SELECT m.graph_name,
    AND w.directive_name = oc.application_directive AND w.ordinal = oc.application_ordinal
    AND w.owner = oc.application_owner AND w.parameter_name = p.parameter_name
  WHERE m.graph_name = ?1 AND m.call_kind = 'SERVICE' AND w.context_key IS NOT NULL
-   AND (w.bound_to = '$session' OR w.bound_to LIKE '$session.%'
+   AND (w.bound_to = '$session' OR LEFT(w.bound_to, 9) = '$session.'
         OR EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
                     WHERE l.graph_name = oc.graph_name AND l.coordinate = oc.application_coordinate
                       AND l.directive_name = oc.application_directive AND l.ordinal = oc.application_ordinal

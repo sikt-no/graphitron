@@ -629,11 +629,20 @@ public final class RuleText {
     }
 
     /**
-     * The text, once each arm of it is seen to name {@code ?1}: an arm that does not reads every
-     * graph's rows.
+     * The text, once each arm of it is seen to name {@code ?1}, an arm that does not reading every
+     * graph's rows, and to hold no {@code LIKE}, {@code ILIKE} or {@code REGEXP}: H2 marks a
+     * statement holding one to be planned again at every execution, cached or not, so a rule
+     * spelling a prefix or suffix test that way pays its whole plan each time its stage runs.
+     * {@code LEFT}, {@code RIGHT} and {@code POSITION} say the same and plan once.
      */
     private static String filtered(String path, String text) {
         if (FILTERED.add(path)) {
+            var replanned = replanning(text);
+            if (replanned != null) {
+                FILTERED.remove(path);
+                throw new IllegalStateException("rule " + path + " holds " + replanned + ", which H2 plans"
+                    + " again at every execution; spell the test with LEFT, RIGHT or POSITION");
+            }
             var arms = arms(text);
             for (int i = 0; i < arms.size(); i++) {
                 if (!templated(arms.get(i)).contains("{0}")) {
@@ -645,6 +654,39 @@ public final class RuleText {
         }
         return text;
     }
+
+    /**
+     * The first of {@code LIKE}, {@code ILIKE} or {@code REGEXP} the text holds as a word outside a
+     * string literal or a comment, or null where it holds none.
+     */
+    static String replanning(String text) {
+        var upper = text.toUpperCase(Locale.ROOT);
+        int i = 0;
+        while (i < text.length()) {
+            char c = text.charAt(i);
+            if (c == '\'') {
+                i = text.indexOf('\'', i + 1);
+                i = i < 0 ? text.length() : i + 1;
+                continue;
+            }
+            if (c == '-' && text.startsWith("--", i)) {
+                int end = text.indexOf('\n', i);
+                i = end < 0 ? text.length() : end;
+                continue;
+            }
+            if (boundary(text, i - 1)) {
+                for (String word : REPLANNING) {
+                    if (upper.startsWith(word, i) && boundary(text, i + word.length())) {
+                        return word;
+                    }
+                }
+            }
+            i++;
+        }
+        return null;
+    }
+
+    private static final List<String> REPLANNING = List.of("LIKE", "ILIKE", "REGEXP");
 
     /** The rule's output columns against the stage's list, read off a run that yields no row. */
     private static void verify(DSLContext dsl, String path, String text, List<? extends Field<?>> columns,

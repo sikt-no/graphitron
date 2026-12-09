@@ -30,7 +30,7 @@ SELECT pl.graph_name,
             WHEN EXISTS (SELECT 1 FROM graphitron_type_arrival ar
                           WHERE ar.graph_name = it.graph_name AND ar.type_name = it.type_name
                             AND ar.arrival_kind = 'UNTYPED' AND ar.arrival_class = pl.element_class) THEN 'UNTYPED'
-            WHEN POSITION('.' IN pl.element_class) > 0 AND pl.element_class NOT LIKE 'java.%'
+            WHEN POSITION('.' IN pl.element_class) > 0 AND LEFT(pl.element_class, 5) <> 'java.'
              AND EXISTS (SELECT 1 FROM graphitron_type_arrival ar
                           WHERE ar.graph_name = it.graph_name AND ar.type_name = it.type_name
                             AND ar.arrival_kind = 'ANY_NON_JDK') THEN 'ANY_NON_JDK' END AS arrival_kind

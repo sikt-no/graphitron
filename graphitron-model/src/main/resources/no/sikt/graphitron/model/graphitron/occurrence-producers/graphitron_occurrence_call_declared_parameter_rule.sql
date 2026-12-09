@@ -16,7 +16,7 @@ SELECT m.graph_name,
        p.parameter_type AS declared_class,
        COALESCE(p.element_class, p.erased_class, p.parameter_type) AS element_class,
        COALESCE(p.delivery, '') = 'MANY' AS takes_many,
-       p.parameter_type NOT LIKE '%[]' AS element_stated,
+       RIGHT(p.parameter_type, 2) <> '[]' AS element_stated,
        TRUE AS takes_input_object,
        p.extraction,
        EXISTS (SELECT 1 FROM graphitron_call_parameter_table pt

@@ -37,7 +37,7 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name) AS source_name,
    AND jp.target_type = n.target_type
  WHERE o.graph_name = ?1 AND o.kind = 'FIELD' AND COALESCE(jp.target_table, n.landing_table) IS NOT NULL
    -- A name starting with $ that is no sigil is FIELD_NAME_SIGIL_UNKNOWN's, raised at federation-vocabulary.
-   AND NOT (f.bound_name LIKE '$%' AND f.bound_name <> '$errors')
+   AND NOT (LEFT(f.bound_name, 1) = '$' AND f.bound_name <> '$errors')
    AND COALESCE(da.source_line, gf.source_line) IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate
@@ -115,7 +115,7 @@ SELECT n.graph_name, COALESCE(da.source_name, gf.source_name),
    AND NOT EXISTS (SELECT 1 FROM code_tuple_class t WHERE t.class_name = n.start_class)
    AND gs.is_jooq_record = FALSE
    -- A name starting with $ that is no sigil is FIELD_NAME_SIGIL_UNKNOWN's, raised at federation-vocabulary.
-   AND NOT (f.bound_name LIKE '$%' AND f.bound_name <> '$errors')
+   AND NOT (LEFT(f.bound_name, 1) = '$' AND f.bound_name <> '$errors')
    AND NOT (EXISTS (SELECT 1 FROM graphitron_result rr
                      WHERE rr.graph_name = f.graph_name AND rr.type_name = f.type_name
                        AND rr.shape = 'ROW')

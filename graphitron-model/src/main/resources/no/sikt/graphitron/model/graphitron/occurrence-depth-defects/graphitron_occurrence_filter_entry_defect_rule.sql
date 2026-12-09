@@ -45,7 +45,7 @@ SELECT DISTINCT ft.graph_name, el.source_name, el.source_line, el.source_column,
   LEFT JOIN graphitron_argument a ON a.graph_name = o.graph_name AND a.coordinate = o.element_coordinate
   LEFT JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
- WHERE ft.graph_name = ?1 AND sc.binding_type LIKE '[%' AND sc.binding_type <> '[B'
+ WHERE ft.graph_name = ?1 AND LEFT(sc.binding_type, 1) = '[' AND sc.binding_type <> '[B'
    AND COALESCE(a.is_list, f.is_list) = FALSE
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_overridden ov
                     WHERE ov.graph_name = ft.graph_name AND ov.coordinate = ft.coordinate)

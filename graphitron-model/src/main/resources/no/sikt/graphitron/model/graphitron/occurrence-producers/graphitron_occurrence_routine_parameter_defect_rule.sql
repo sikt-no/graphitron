@@ -43,7 +43,7 @@ SELECT DISTINCT oc.graph_name,
    AND pp.directive_name = oc.application_directive AND pp.ordinal = oc.application_ordinal
    AND pp.target_kind = 'NAME' AND pp.target_name = d.parameter_name
  WHERE oc.graph_name = ?1 AND oc.call_kind = 'ROUTINE'
-   AND (pp.bound_to = '$source' OR pp.bound_to LIKE '$source.%')
+   AND (pp.bound_to = '$source' OR LEFT(pp.bound_to, 8) = '$source.')
 UNION ALL
 -- A root routine call's parameter an argument fills, by name or by a pair's path, that what the
 -- argument delivers does not fit, as graphitron_occurrence_value_slot states it: one value where the
