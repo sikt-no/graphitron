@@ -1314,6 +1314,17 @@ parallelises a module's tests is priced against that before it is tried.
     what each case still checks that a document's own claims and the schema's keys do not, and drop
     what is covered; then make a case cost one document's capture, taken from the pool, so no case
     waits on another document's. The measure is the class's wall time and the module's, quiet.
+    First cut 2026-12-09, six `perf` commits making one capture cheaper rather than fewer cases:
+    no rule holds `LIKE`, so H2 plans a rule once rather than at every execution; a session creates
+    its stage tables once; `ANALYZE` runs on a connection of its own, out of the writer's statement
+    cache; the claims are checked on a reader; the catalog lookup is made once a JVM; a rule's text
+    is cut at its parameters once. A typical document's capture went from 1.15 s to 0.43 s. Full
+    builds back to back on base `1a103b5bc8`, load 4 to 12 from the builds themselves and no other
+    build running: `FactExpectationTest` 412 s to 256 s, graphitron-model 10:43 to 7:30, graphitron
+    8:57 to 7:34, graphitron-mcp 4:23 to 2:33, graphitron-lsp 4:58 to 3:25, the whole build 25:32
+    to 20:30. Still open: the class sets the model's test phase, and what is left of a capture is
+    led by each new store planning its statements cold (18% of capture samples), `ANALYZE`
+    sampling (10%) and jOOQ rendering the remaining plain SQL twice (7 to 8%).
 45. **RulePlanGateTest does not grow with every rule.** Open, filed 2026-12-08. Five tests, 132 s on
     2026-12-07 and 178 s on 2026-12-08, about 36 s a test and rising as rules land, since each test
     sweeps every rule's plan. First ask which of its five checks a rule's own capture or a cheaper
