@@ -1,19 +1,21 @@
-# A polymorphic id at a routine's parameter, root or child step, is refused at the @nodeId as
-# NODE_ID_CONTAINER_NOT_AT_A_SLOT and draws no other code there. A routine parameter holds one value of
-# one key column, which only one node type's id names; an id of an interface or union is decoded per
-# member, into a record only a @service slot can take. AddressOccupant is a union of Customer and
-# Staff, both node types over tables of their own.
+# A polymorphic id handed whole to a routine's parameter, root or child step, is refused at the
+# @nodeId as NODE_ID_CONTAINER_NOT_AT_A_SLOT and draws no other code there. A routine parameter holds
+# one value of one key column, which only one node type's id names; an id of an interface or union is
+# decoded per member, into a record only a @service slot can take. AddressOccupant is a union of
+# Customer and Staff, both node types over tables of their own.
 #
 # Mutation.rentFilmByWholeOccupant hands the polymorphic id whole to rent_film's pCustomerId at the
 # root, and Language.filmsByWholeOccupant to films_for_actor's pActorId at a child field's step.
-# Mutation.rentFilmByOccupant projects customer_id out of it at the root, and Language.tilgangerByOccupant
-# into the String pFeideId at a step, a step with a trailing column, where a single node's id would
-# draw the key column's type disagreement. Mutation.rentFilmsByOccupants and Language.filmsByOccupants
-# hand a list of them to a root's and a step's parameter: neither defers, the deferral yielding to the
-# author's error, so each @nodeId draws one code. A pair projecting a key column out of a polymorphic id
-# is also refused where the pair is written, ARGMAPPING_KEY_COLUMN_UNRESOLVED at the @routine, the id
-# having a key per member. Mutation.rentFilmByCustomer, the same root call with one node type's id, is
-# the near miss and draws nothing.
+#
+# A pair projecting a key column out of a polymorphic id is refused where the pair is written instead,
+# ARGMAPPING_KEY_COLUMN_UNRESOLVED at the @routine, the id having a key per member, and the @nodeId
+# stays quiet, as it does under a @service's projecting pair, so the one mistake draws one finding.
+# Mutation.rentFilmByOccupant projects customer_id out of it at the root, and
+# Language.tilgangerByOccupant into the String pFeideId at a step, a step with a trailing column, where
+# a single node's id would draw the key column's type disagreement. Mutation.rentFilmsByOccupants and
+# Language.filmsByOccupants project it out of a list of them at a root's and a step's parameter, and
+# neither defers, the deferral yielding to the author's error. Mutation.rentFilmByCustomer, the same
+# root call with one node type's id, is the near miss and draws nothing.
 
 interface Node { id: ID! }
 
@@ -56,22 +58,18 @@ type Mutation {
 }
 
 # Every defect the document draws but the session's and the plural write's, which say nothing about
-# node ids: one at each polymorphic @nodeId, the pair's at each @routine projecting a column out of one,
-# and none at the near miss.
+# node ids: one at each polymorphic @nodeId handed whole, the pair's alone at each @routine projecting
+# a column out of one, and none at the near miss.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code NOT IN ('SESSION_STATE_MISSING', 'ROUTINE_WRITE_PLURAL_UNORDERED')
   """, rows: """
   coordinate,                                   code
   Language.filmsByOccupants,                    ARGMAPPING_KEY_COLUMN_UNRESOLVED
-  Language.filmsByOccupants(occupants:),        NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Language.filmsByWholeOccupant(occupant:),     NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Language.tilgangerByOccupant,                 ARGMAPPING_KEY_COLUMN_UNRESOLVED
-  Language.tilgangerByOccupant(occupant:),      NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Mutation.rentFilmByOccupant,                  ARGMAPPING_KEY_COLUMN_UNRESOLVED
-  Mutation.rentFilmByOccupant(occupant:),       NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Mutation.rentFilmByWholeOccupant(occupant:),  NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Mutation.rentFilmsByOccupants,                ARGMAPPING_KEY_COLUMN_UNRESOLVED
-  Mutation.rentFilmsByOccupants(occupants:),    NODE_ID_CONTAINER_NOT_AT_A_SLOT
   """)
 
 # The refusal names the union.

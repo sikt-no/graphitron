@@ -147,7 +147,9 @@ UNION ALL
 -- parameter, a root's or a child's step, holds one key column's value, which names one node type, so
 -- it is no slot for a polymorphic id either. Quiet where the field runs an @externalField, whose
 -- parameters are not stated here, and where its @service resolved to no method, whose own defect
--- says why.
+-- says why. Quiet too where a @routine's argMapping projects a key column out of the id, as a
+-- @service's projecting pair is: the pair is ARGMAPPING_KEY_COLUMN_UNRESOLVED where it is written, the
+-- id having a key per member, so the one mistake draws one finding.
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_CONTAINER_NOT_AT_A_SLOT', cl.named, 'occurrence-builds'
   FROM graphitron_binding_claim_container k
@@ -167,6 +169,9 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
                     WHERE p.graph_name = fo.graph_name AND p.coordinate = fo.element_coordinate
                       AND p.directive_name = 'externalField')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+                    WHERE l.graph_name = o.graph_name AND l.landing_coordinate = o.coordinate
+                      AND l.directive_name = 'routine' AND l.receives = 'COLUMN')
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
                     WHERE p.graph_name = fo.graph_name AND p.coordinate = fo.element_coordinate
                       AND p.directive_name = 'service'
