@@ -73,9 +73,9 @@ public final class StoreNodeTables {
 
     /**
      * One node type's emission facts. Absent from {@link Tables#byNodeTypeName} exactly when the
-     * store cannot assemble them, which for a node type means its table binding is ambiguous or its
-     * schema publishes no {@code Tables} class; the consumer decides what that is worth, and for the
-     * key projection it is a build failure naming both sides.
+     * store cannot assemble them, which for a node type means its table binding is ambiguous or it
+     * resolves no key column; the consumer decides what that is worth, and for the key projection
+     * it is a build failure naming both sides.
      */
     public record NodeTable(String nodeTypeName, String typeId, TableRef table,
                             List<ColumnRef> keyColumns) {
@@ -149,8 +149,7 @@ public final class StoreNodeTables {
     /**
      * A catalog table as a {@link TableRef}: its SQL name, its generated field name, the three
      * generated classes, its primary key in key order and its columns in declaration order. Absent
-     * when the schema publishes no {@code Tables} class, since a ref without a constants class cannot
-     * emit a column reference and a partial one is a trap for whoever reads it next.
+     * when the store holds no such table.
      *
      * <p>Reads {@code sql_table}, {@code sql_schema}, {@code sql_column}, {@code sql_primary_key} and
      * {@code sql_constraint_column}, which a caller outside this class folds into its own reads.
@@ -167,7 +166,7 @@ public final class StoreNodeTables {
                 t.TABLE_SCHEMA.eq(tableSchema),
                 t.TABLE_NAME.eq(tableName))
             .fetchOne();
-        if (row == null || row.value5() == null) {
+        if (row == null) {
             return Optional.empty();
         }
         return Optional.of(new TableRef(

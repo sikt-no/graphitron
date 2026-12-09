@@ -27,9 +27,7 @@ import static org.jooq.impl.DSL.select;
  * the whole of what the helpers bake in, so it is the whole of what this reads.
  *
  * <p>Every node in {@code graphitron_node} draws a row, a federation stub included: a stub's id binds,
- * encodes and decodes like any node's, only {@code Query.node} passing it by. A node whose table's
- * schema publishes no {@code Tables} class draws none, since no helper can name its columns. A node
- * whose key resolved to no column is a defect the store states ({@code NODE_WITHOUT_KEY},
+ * encodes and decodes like any node's, only {@code Query.node} passing it by. A node whose key resolved to no column is a defect the store states ({@code NODE_WITHOUT_KEY},
  * {@code NODE_KEY_COLUMN_UNRESOLVED}), so no graph that generates has one.
  */
 public final class NodeIdEncoderQuery {
@@ -81,7 +79,7 @@ public final class NodeIdEncoderQuery {
             .join(t).on(t.SOURCE_NAME.eq(tt.TABLE_SOURCE_NAME), t.TABLE_SCHEMA.eq(tt.TABLE_SCHEMA),
                 t.TABLE_NAME.eq(tt.TABLE_NAME))
             .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
-            .where(n.GRAPH_NAME.eq(store.graphName()), s.TABLES_CLASS_FQN.isNotNull())
+            .where(n.GRAPH_NAME.eq(store.graphName()))
             .orderBy(n.TYPE_NAME)
             .fetch(r -> new Node(r.value1(), r.value2(), r.value3(), r.value4(), r.value5()));
     }

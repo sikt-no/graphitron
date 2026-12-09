@@ -302,10 +302,11 @@ public final class JooqFactCapture {
     /**
      * One table of the generated model, with the parts every row about it repeats. Its source is
      * the schema package it was generated into, {@link JooqCatalog#schemaPackageOf}, in the entry
-     * the catalog was read from, as {@link #sourceName} spells the two.
+     * the catalog was read from, as {@link #sourceName} spells the two. Its schema's {@code Tables}
+     * class is the one it was enumerated through, which {@code sql_schema} records.
      */
     private record TableAt(String source, String schema, String name, Table<?> table,
-                           String jooqName) {}
+                           String jooqName, String tablesClassFqn) {}
 
     /** One constraint of one table, and the columns it names in key order. */
     private record ConstraintAt(TableAt at, String name, String type, String jooqName,
@@ -359,7 +360,7 @@ public final class JooqFactCapture {
         for (TableAt at : schemasOf(tables)) {
             rows.add(new Object[] {at.source(), at.schema(),
                 jooq.keysClassFqn(at.table().getSchema()).orElse(null),
-                jooq.tablesClassFqn(at.table().getSchema()).orElse(null),
+                at.tablesClassFqn(),
                 JooqCatalog.schemaPackageOf(at.table().getSchema()).orElseThrow(),
                 catalogPackageOf(at.table().getSchema())});
         }
@@ -1153,11 +1154,14 @@ public final class JooqFactCapture {
 
     private static List<TableAt> tablesOf(JooqCatalog jooq, String entryName) {
         List<TableAt> tables = new ArrayList<>();
-        for (JooqCatalog.TableEntry entry : jooq.allTableEntries()) {
-            Table<?> table = entry.table();
-            tables.add(new TableAt(
-                sourceName(entryName, JooqCatalog.schemaPackageOf(table.getSchema()).orElse("")),
-                schemaOf(table), table.getName(), table, entry.javaFieldName()));
+        for (JooqCatalog.TablesClassEntries tablesClass : jooq.tablesClassEntries()) {
+            for (JooqCatalog.TableEntry entry : tablesClass.entries()) {
+                Table<?> table = entry.table();
+                tables.add(new TableAt(
+                    sourceName(entryName, JooqCatalog.schemaPackageOf(table.getSchema()).orElse("")),
+                    schemaOf(table), table.getName(), table, entry.javaFieldName(),
+                    tablesClass.tablesClassFqn()));
+            }
         }
         return tables;
     }

@@ -1884,8 +1884,7 @@ public final class RootQuery {
 
     /**
      * The catalog table as a {@link TableRef}: its names and generated classes, its primary key in key
-     * order and its columns in declaration order. {@code null} where its schema publishes no
-     * {@code Tables} class, there being no constant to reach it through.
+     * order and its columns in declaration order. {@code null} where the store holds no such table.
      */
     private static TableRef tableRef(StoreHandle store, String source, String schema, String name) {
         var t = SQL_TABLE;
@@ -1899,7 +1898,7 @@ public final class RootQuery {
             .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
             .where(t.SOURCE_NAME.eq(source), t.TABLE_SCHEMA.eq(schema), t.TABLE_NAME.eq(name))
             .fetchOne();
-        if (row == null || row.value5() == null) {
+        if (row == null) {
             return null;
         }
         var keys = store.dsl()

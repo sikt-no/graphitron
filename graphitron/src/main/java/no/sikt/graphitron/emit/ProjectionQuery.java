@@ -460,7 +460,7 @@ public final class ProjectionQuery {
             .leftJoin(ao).on(ao.GRAPH_NAME.eq(r.GRAPH_NAME), ao.COORDINATE.eq(r.ARGUMENT_COORDINATE))
             .leftJoin(ga).on(ga.GRAPH_NAME.eq(ao.GRAPH_NAME), ga.COORDINATE.eq(ao.ELEMENT_COORDINATE))
             .leftJoin(oi).on(oi.GRAPH_NAME.eq(ga.GRAPH_NAME), oi.TYPE_NAME.eq(ga.NAMED_TYPE))
-            .where(r.GRAPH_NAME.eq(store.graphName()), sch.TABLES_CLASS_FQN.isNotNull())
+            .where(r.GRAPH_NAME.eq(store.graphName()))
             .orderBy(r.COORDINATE, r.BOUND, r.KIND, ev.ORDINAL)
             .forEach(row -> {
                 String coordinate = row.value1();

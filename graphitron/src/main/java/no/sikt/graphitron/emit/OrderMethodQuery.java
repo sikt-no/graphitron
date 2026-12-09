@@ -221,8 +221,8 @@ public final class OrderMethodQuery {
 
     /**
      * The catalog's table, its generated classes, its primary key in key order and its columns in
-     * declaration order, {@code null} where its schema publishes no {@code Tables} class. At most one
-     * row, the table's key; {@code alias} keeps each place it is read apart.
+     * declaration order, {@code null} where the store holds no such table. At most one row, the
+     * table's key; {@code alias} keeps each place it is read apart.
      */
     private static Field<TableRef> table(Field<String> source, Field<String> schema, Field<String> name,
                                          String alias) {
@@ -253,8 +253,7 @@ public final class OrderMethodQuery {
             select(t.TABLE_NAME, t.JOOQ_NAME, t.CLASS_FQN, t.RECORD_CLASS_FQN, s.TABLES_CLASS_FQN, keys, columns)
                 .from(t)
                 .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
-                .where(t.SOURCE_NAME.eq(source), t.TABLE_SCHEMA.eq(schema), t.TABLE_NAME.eq(name),
-                    s.TABLES_CLASS_FQN.isNotNull()))
+                .where(t.SOURCE_NAME.eq(source), t.TABLE_SCHEMA.eq(schema), t.TABLE_NAME.eq(name)))
             .convertFrom(rs -> rs.isEmpty() ? null : rs.map(r -> new TableRef(r.value1(), r.value2(), r.value3(),
                 r.value4(), r.value5(), r.value6(), r.value7())).getFirst());
     }

@@ -254,7 +254,7 @@ final class HandleMethodBody {
 
     /** {@code Tables.<TABLE>.<COLUMN>} for one of the entity table's columns. */
     static CodeBlock columnRef(EntityKeyQuery.Entity entity, ColumnRef column) {
-        return CodeBlock.of("$T.$L.$L", CatalogRefs.className(EntityKeys.tablesClass(entity)),
+        return CodeBlock.of("$T.$L.$L", CatalogRefs.className(entity.tablesClass()),
             entity.tableField(), column.javaName());
     }
 

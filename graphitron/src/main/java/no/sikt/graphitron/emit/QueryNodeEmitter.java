@@ -413,10 +413,6 @@ public final class QueryNodeEmitter {
 
     /** {@code Tables.<TABLE>.<COLUMN>} for one of the node table's columns. */
     private static CodeBlock columnRef(NodeQuery.Node node, ColumnRef column) {
-        if (node.tablesClass() == null) {
-            throw new IllegalStateException("Node '" + node.typeName() + "' is served by id over a table whose"
-                + " schema publishes no Tables class for the lookup to name its key columns through");
-        }
         return CodeBlock.of("$T.$L.$L", ClassName.bestGuess(node.tablesClass()), node.tableField(), column.javaName());
     }
 

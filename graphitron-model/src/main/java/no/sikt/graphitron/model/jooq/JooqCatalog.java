@@ -462,8 +462,38 @@ public class JooqCatalog {
      * retain them past the codegen loader's lifetime.
      */
     public List<TableEntry> allTableEntries() {
+        return tablesClassEntries().stream().flatMap(t -> t.entries().stream()).toList();
+    }
+
+    /**
+     * One schema's {@code Tables} class and the tables enumerated through it, in its field order.
+     * A table is found only through its schema's {@code Tables} class, so a table always comes with
+     * the class that named it.
+     */
+    public record TablesClassEntries(String tablesClassFqn, List<TableEntry> entries) {
+
+        public TablesClassEntries {
+            entries = List.copyOf(entries);
+        }
+    }
+
+    /**
+     * Every table in the catalog grouped under the generated {@code Tables} class it was enumerated
+     * through, in schema order, the per-schema sibling of {@link #allTableEntries}. The class is
+     * resolved by loading it off the codegen classpath, never by concatenating a configured package,
+     * the two diverging under multi-schema layouts where each schema's {@code Tables} sits in that
+     * schema's own package. It is what capture records as a schema's constants class: a
+     * {@code Tables} name is reachable only while the codegen loader is open, so it is captured or
+     * it is guessed later. A schema publishing no {@code Tables} class enumerates no table and is
+     * left out, which the construction precondition {@link #verifyTablesClassPresent} rules out in
+     * a live catalog anyway.
+     */
+    public List<TablesClassEntries> tablesClassEntries() {
         if (catalog == null) return List.of();
-        return catalog.schemaStream().flatMap(this::entriesIn).toList();
+        return catalog.schemaStream()
+            .flatMap(schema -> tablesClass(schema).stream()
+                .map(cls -> new TablesClassEntries(cls.getName(), entriesOf(cls))))
+            .toList();
     }
 
     private List<TableEntry> findUnqualifiedTable(String unqualifiedSqlName) {
@@ -475,10 +505,14 @@ public class JooqCatalog {
     }
 
     private java.util.stream.Stream<TableEntry> entriesIn(Schema schema) {
-        return tablesClass(schema).stream()
-            .flatMap(cls -> Arrays.stream(cls.getFields()))
+        return tablesClass(schema).stream().flatMap(cls -> entriesOf(cls).stream());
+    }
+
+    private List<TableEntry> entriesOf(Class<?> tablesClass) {
+        return Arrays.stream(tablesClass.getFields())
             .filter(f -> Table.class.isAssignableFrom(f.getType()))
-            .map(f -> new TableEntry(f.getName(), (Table<?>) fieldValue(f), this));
+            .map(f -> new TableEntry(f.getName(), (Table<?>) fieldValue(f), this))
+            .toList();
     }
 
     /**
@@ -1095,23 +1129,6 @@ public class JooqCatalog {
         } catch (ClassNotFoundException e) {
             return Optional.empty();
         }
-    }
-
-    /**
-     * The fully qualified name of the generated {@code Tables} class holding a schema's table
-     * constants, on exactly the terms {@link #keysClassFqn} states for {@code Keys}: resolved by
-     * loading the class off the codegen classpath, never by concatenating a configured package, the
-     * two diverging under multi-schema layouts where each schema's {@code Tables} sits in that
-     * schema's own package. Empty when the generated model carries none for the schema.
-     *
-     * <p>The capture-facing sibling of the private {@link #tablesClass} the emit path reads through
-     * {@code CatalogRefs.constantsClass(TableEntry)}. Both exist because a store-sourced reader cannot call the
-     * classpath: a {@code Tables} name is reachable only while the codegen loader is open, so it is
-     * captured or it is guessed later.
-     */
-    public Optional<String> tablesClassFqn(Schema schema) {
-        if (schema == null) return Optional.empty();
-        return tablesClass(schema).map(Class::getName);
     }
 
     /**

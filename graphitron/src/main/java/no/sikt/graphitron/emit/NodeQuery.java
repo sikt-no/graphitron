@@ -27,12 +27,12 @@ import static org.jooq.impl.DSL.selectOne;
  *
  * <p>Driven by {@code graphitron_node_served_by_id}, the relation stating the population, so this query
  * restates no part of it. Each row carries what {@link QueryNodeEmitter} reads the node's row through:
- * the table's generated class, its field in the schema's {@code Tables} class and that class, null
- * where the schema publishes none; the key columns in key order ({@code graphitron_node_keycolumn});
+ * the table's generated class, its field in the schema's {@code Tables} class and that class; the
+ * key columns in key order ({@code graphitron_node_keycolumn});
  * and the tenant position, the place among those key columns of the column
  * {@code graphitron_tenant_column} names for the node's table, null where the key leaves it out. Each node
  * is judged through its {@code decode<TypeName>} helper, which {@link NodeIdEncoderQuery} has the
- * encoder emit for every node whose schema publishes a {@code Tables} class.
+ * encoder emit for every node.
  */
 public final class NodeQuery {
 
@@ -43,7 +43,7 @@ public final class NodeQuery {
      * @param typeId         the wire type id its ids carry
      * @param tableClass     the table's generated class
      * @param tableField     the table's field in the schema's {@code Tables} class
-     * @param tablesClass    the schema's {@code Tables} class, null where the schema publishes none
+     * @param tablesClass    the schema's {@code Tables} class
      * @param keyColumns     the key columns, in key order
      * @param tenantPosition the tenant column's place among {@code keyColumns}, null where none of them is
      *                       the table's tenant column, either because the table has none or because the

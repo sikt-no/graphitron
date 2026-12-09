@@ -97,7 +97,11 @@ class JooqCatalogLayoutTest {
         var schema = table(catalog, layout.childTable()).getSchema();
         assertThat(JooqCatalog.schemaPackageOf(schema)).hasValue(layout.schemaPackage());
         assertThat(catalog.keysClassFqn(schema)).hasValue(layout.schemaPackage() + ".Keys");
-        assertThat(catalog.tablesClassFqn(schema)).hasValue(layout.schemaPackage() + ".Tables");
+        assertThat(catalog.tablesClassEntries())
+            .filteredOn(t -> t.entries().stream().anyMatch(e -> e.table().getSchema().equals(schema)))
+            .singleElement()
+            .extracting(JooqCatalog.TablesClassEntries::tablesClassFqn)
+            .isEqualTo(layout.schemaPackage() + ".Tables");
     }
 
     @ParameterizedTest(name = "{0}")

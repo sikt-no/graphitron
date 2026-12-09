@@ -50,7 +50,7 @@ import static org.jooq.impl.DSL.selectOne;
  *
  * <p>Rows are in store terms: table and column names as the catalog spells them, and the generated
  * classes the catalog states for the table, its class, its field in the schema's {@code Tables} class
- * and that class, which is null where the schema publishes none.
+ * and that class.
  */
 public final class EntityKeyQuery {
 

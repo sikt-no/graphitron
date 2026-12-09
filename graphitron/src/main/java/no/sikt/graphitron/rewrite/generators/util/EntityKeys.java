@@ -32,19 +32,6 @@ final class EntityKeys {
         };
     }
 
-    /**
-     * The entity's {@code Tables} class, through which a column of its table is reached. A schema that
-     * publishes none leaves the dispatch no name for the columns, so this throws rather than the entity
-     * being left out, which would answer it as one this subgraph cannot resolve.
-     */
-    static String tablesClass(EntityKeyQuery.Entity entity) {
-        if (entity.tablesClass() == null) {
-            throw new IllegalStateException("Entity '" + entity.typeName() + "' is a row of "
-                + entity.tableSchema() + "." + entity.tableName() + ", whose schema publishes no Tables class"
-                + " for the dispatch to name its columns through");
-        }
-        return entity.tablesClass();
-    }
 
     static ColumnRef columnRef(EntityKeyQuery.Column column) {
         return new ColumnRef(column.columnName(), column.javaName(), column.bindingType(), column.databaseType());
