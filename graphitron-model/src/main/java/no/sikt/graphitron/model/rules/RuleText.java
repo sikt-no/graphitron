@@ -158,14 +158,14 @@ public final class RuleText {
                             List<? extends Field<?>> columns, String gatherer, String stage, String rule,
                             Object... parameters) {
         String path = gatherer + "/" + stage + "/" + rule;
-        String text = templated(filtered(path, of(gatherer, stage, rule)));
+        var text = prepared(gatherer, stage, rule);
         QueryPart[] values = new QueryPart[parameters.length];
         for (int i = 0; i < parameters.length; i++) {
             values[i] = DSL.val(parameters[i]);
         }
         if (Boolean.TRUE.equals(dsl.configuration().data(VERIFY_SHAPES))
                 && VERIFIED.add(path + " " + names(columns))) {
-            verify(dsl, path, text, columns, values);
+            verify(dsl, path, text.templated(), columns, values);
         }
         if (dsl.configuration().data(FIRST_READING) instanceof FirstReading reading) {
             reading.wrote(relation(target));
@@ -173,7 +173,7 @@ public final class RuleText {
         String head = (key.isEmpty() ? "insert into " : "merge into ") + dsl.render(target)
             + " (" + quoted(dsl, columns) + ")"
             + (key.isEmpty() ? "" : " key (" + quoted(dsl, key) + ")");
-        return dsl.query(head + "\n" + text, values).execute();
+        return dsl.query(text.template(), text.parts(head + "\n", "", values)).execute();
     }
 
     /**
@@ -186,13 +186,12 @@ public final class RuleText {
      */
     public static org.jooq.Table<org.jooq.Record> table(String gatherer, String stage, String rule,
                                                         Object... parameters) {
-        String path = gatherer + "/" + stage + "/" + rule;
-        String text = templated(filtered(path, of(gatherer, stage, rule)));
+        var text = prepared(gatherer, stage, rule);
         QueryPart[] values = new QueryPart[parameters.length];
         for (int i = 0; i < parameters.length; i++) {
             values[i] = DSL.val(parameters[i]);
         }
-        return DSL.table("(\n" + text + "\n)", (Object[]) values);
+        return DSL.table(text.template(), (Object[]) text.parts("(\n", "\n)", values));
     }
 
     /**
@@ -390,16 +389,16 @@ public final class RuleText {
     private static int insert(DSLContext dsl, String head, List<? extends Field<?>> columns, String gatherer,
                               String stage, String rule, Object... parameters) {
         String path = gatherer + "/" + stage + "/" + rule;
-        String text = templated(filtered(path, of(gatherer, stage, rule)));
+        var text = prepared(gatherer, stage, rule);
         QueryPart[] values = new QueryPart[parameters.length];
         for (int i = 0; i < parameters.length; i++) {
             values[i] = DSL.val(parameters[i]);
         }
         if (Boolean.TRUE.equals(dsl.configuration().data(VERIFY_SHAPES))
                 && VERIFIED.add(path + " " + names(columns))) {
-            verify(dsl, path, text, columns, values);
+            verify(dsl, path, text.templated(), columns, values);
         }
-        return dsl.query(head + "\n" + text, values).execute();
+        return dsl.query(text.template(), text.parts(head + "\n", "", values)).execute();
     }
 
     /**
@@ -803,6 +802,120 @@ public final class RuleText {
 
     private static String quoted(DSLContext dsl, List<? extends Field<?>> fields) {
         return fields.stream().map(f -> dsl.render(DSL.name(f.getName()))).collect(Collectors.joining(", "));
+    }
+
+    /**
+     * A rule's text as it runs, checked as {@link #filtered} checks it and cut once at the places its
+     * parameters bind: {@code chunks} are the text between them, each rendered as it stands
+     * ({@link DSL#raw}), and {@code slots} the parameter each place binds, so a statement renders
+     * as the template jOOQ would have made of the whole text, without jOOQ scanning the text for its
+     * placeholders, character by character, at each execution and again when it classifies the
+     * statement. The statement is the same text either way.
+     *
+     * @param templated the text, each {@code ?n} written as {@code {n-1}} ({@link #templated})
+     * @param chunks    the text around the placeholders, one more than there are slots
+     * @param slots     the parameter index of each placeholder, in order
+     * @param template  the short template the parts fill, one placeholder a part
+     */
+    record Prepared(String templated, List<String> chunks, int[] slots, String template) {
+
+        Prepared(String templated, List<String> chunks, int[] slots) {
+            this(templated, chunks, slots, template(chunks.size() + slots.length));
+        }
+
+        private static String template(int parts) {
+            var template = new StringBuilder();
+            for (int i = 0; i < parts; i++) {
+                template.append('{').append(i).append('}');
+            }
+            return template.toString();
+        }
+
+        /** The parts, {@code before} the first chunk and {@code after} the last, each slot its value. */
+        QueryPart[] parts(String before, String after, QueryPart[] values) {
+            var parts = new QueryPart[chunks.size() + slots.length];
+            for (int i = 0; i < chunks.size(); i++) {
+                String chunk = chunks.get(i);
+                if (i == 0) {
+                    chunk = before + chunk;
+                }
+                if (i == chunks.size() - 1) {
+                    chunk = chunk + after;
+                }
+                parts[2 * i] = DSL.raw(chunk);
+                if (i < slots.length) {
+                    if (slots[i] >= values.length) {
+                        throw new IllegalArgumentException("the rule binds ?" + (slots[i] + 1) + " and is given "
+                            + values.length + " parameters");
+                    }
+                    parts[2 * i + 1] = values[slots[i]];
+                }
+            }
+            return parts;
+        }
+    }
+
+    /** Each rule's {@link Prepared} text, by path, made the first time a stage runs it. */
+    private static final ConcurrentHashMap<String, Prepared> PREPARED = new ConcurrentHashMap<>();
+
+    /** {@code rule}'s text from {@code stage}'s folder, checked and cut at its parameters. */
+    private static Prepared prepared(String gatherer, String stage, String rule) {
+        String path = gatherer + "/" + stage + "/" + rule;
+        var prepared = PREPARED.get(path);
+        if (prepared == null) {
+            prepared = cut(templated(filtered(path, of(gatherer, stage, rule))));
+            PREPARED.putIfAbsent(path, prepared);
+        }
+        return prepared;
+    }
+
+    /**
+     * {@code templated} cut at each {@code {n}} outside a string literal or a comment, where
+     * {@link #templated} put them.
+     */
+    static Prepared cut(String templated) {
+        var chunks = new ArrayList<String>();
+        var slots = new ArrayList<Integer>();
+        int start = 0;
+        int i = 0;
+        while (i < templated.length()) {
+            char c = templated.charAt(i);
+            if (c == '\'') {
+                int end = i + 1;
+                while (end < templated.length()) {
+                    if (templated.charAt(end) == '\'') {
+                        if (end + 1 < templated.length() && templated.charAt(end + 1) == '\'') {
+                            end += 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    end++;
+                }
+                i = end + 1;
+            } else if (c == '-' && templated.startsWith("--", i)) {
+                int end = templated.indexOf('\n', i);
+                i = end < 0 ? templated.length() : end;
+            } else if (c == '{' && i + 1 < templated.length() && Character.isDigit(templated.charAt(i + 1))) {
+                int end = i + 1;
+                while (end < templated.length() && Character.isDigit(templated.charAt(end))) {
+                    end++;
+                }
+                if (end < templated.length() && templated.charAt(end) == '}') {
+                    chunks.add(templated.substring(start, i));
+                    slots.add(Integer.parseInt(templated.substring(i + 1, end)));
+                    start = end + 1;
+                    i = end + 1;
+                } else {
+                    i = end;
+                }
+            } else {
+                i++;
+            }
+        }
+        chunks.add(templated.substring(start));
+        return new Prepared(templated, List.copyOf(chunks),
+            slots.stream().mapToInt(Integer::intValue).toArray());
     }
 
     /**
