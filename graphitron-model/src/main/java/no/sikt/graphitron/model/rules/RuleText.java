@@ -170,10 +170,12 @@ public final class RuleText {
         if (dsl.configuration().data(FIRST_READING) instanceof FirstReading reading) {
             reading.wrote(relation(target));
         }
-        String head = (key.isEmpty() ? "insert into " : "merge into ") + dsl.render(target)
-            + " (" + quoted(dsl, columns) + ")"
-            + (key.isEmpty() ? "" : " key (" + quoted(dsl, key) + ")");
-        return dsl.query(text.template(), text.parts(head + "\n", "", values)).execute();
+        String head = head(new Shape(Rendering.of(dsl), "write", target, names(key, false), List.of(),
+                names(columns, false), null),
+            () -> (key.isEmpty() ? "insert into " : "merge into ") + dsl.render(target)
+                + " (" + quoted(dsl, columns) + ")"
+                + (key.isEmpty() ? "" : " key (" + quoted(dsl, key) + ")") + "\n");
+        return dsl.query(text.template(), text.parts(head, "", values)).execute();
     }
 
     /**
@@ -331,8 +333,7 @@ public final class RuleText {
     public static int fill(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                            List<? extends Field<?>> columns, String gatherer, String stage, String rule,
                            Object... parameters) {
-        String head = "insert into " + open(dsl, target, key, columns) + " (" + quoted(dsl, columns) + ")";
-        return insert(dsl, head, columns, gatherer, stage, rule, parameters);
+        return insert(dsl, filling(dsl, target, key, columns), columns, gatherer, stage, rule, parameters);
     }
 
     /**
@@ -347,8 +348,7 @@ public final class RuleText {
     public static int fill(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                            List<? extends Field<?>> columns, String gatherer, String stage, List<String> rules,
                            List<Object[]> parameters) {
-        String staged = open(dsl, target, key, columns);
-        String head = "insert into " + staged + " (" + quoted(dsl, columns) + ")";
+        String head = filling(dsl, target, key, columns);
         int rows = 0;
         for (int i = 0; i < rules.size(); i++) {
             rows += insert(dsl, head, columns, gatherer, stage, rules.get(i), parameters.get(i));
@@ -374,7 +374,9 @@ public final class RuleText {
             throw new IllegalArgumentException("a stage merging " + rules + " needs a key to merge on");
         }
         String staged = open(dsl, target, key, columns);
-        String head = "merge into " + staged + " (" + quoted(dsl, columns) + ") key (" + quoted(dsl, key) + ")";
+        String head = head(new Shape(Rendering.of(dsl), "fill merging", target, names(key, false), List.of(),
+                names(columns, false), null),
+            () -> "merge into " + staged + " (" + quoted(dsl, columns) + ") key (" + quoted(dsl, key) + ")\n");
         int rows = 0;
         for (String rule : rules) {
             rows += insert(dsl, head, columns, gatherer, stage, rule, parameters);
@@ -398,7 +400,18 @@ public final class RuleText {
                 && VERIFIED.add(path + " " + names(columns))) {
             verify(dsl, path, text.templated(), columns, values);
         }
-        return dsl.query(text.template(), text.parts(head + "\n", "", values)).execute();
+        return dsl.query(text.template(), text.parts(head, "", values)).execute();
+    }
+
+    /**
+     * {@code target}'s stage table, {@linkplain #open opened}, and the head of a statement inserting
+     * into it: {@code insert into} the stage with its column list, ending in a line break.
+     */
+    private static String filling(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                                  List<? extends Field<?>> columns) {
+        String staged = open(dsl, target, key, columns);
+        return head(new Shape(Rendering.of(dsl), "fill", target, List.of(), List.of(), names(columns, false), null),
+            () -> "insert into " + staged + " (" + quoted(dsl, columns) + ")\n");
     }
 
     /**
@@ -410,8 +423,12 @@ public final class RuleText {
      */
     public static int fill(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                            List<? extends Field<?>> columns, org.jooq.Select<?> rows) {
-        String staged = open(dsl, target, key, columns);
-        return dsl.query("insert into " + staged + " (" + quoted(dsl, columns) + ")\n{0}", rows).execute();
+        open(dsl, target, key, columns);
+        // A typed insert, which jOOQ renders once: a plain-SQL statement it renders a second time to
+        // tell what kind of statement it is, which for this one means rendering the whole select again.
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        var insert = dsl.insertInto(staged(target)).columns(columns).select((org.jooq.Select) rows);
+        return insert.execute();
     }
 
     /**
@@ -486,10 +503,9 @@ public final class RuleText {
                             List<? extends Field<?>> identity, List<? extends Field<?>> columns, String graph) {
         if (inserting(dsl, target, graph)) {
             reading(dsl, graph).wrote(relation(target));
-            return insertStaged(dsl, target, columns, "");
+            return insertStaged(dsl, target, columns, null);
         }
-        return mergeWithin(dsl, target, key, identity, columns,
-            "t." + dsl.render(DSL.name("GRAPH_NAME")) + " = {0} and ", "", DSL.val(graph));
+        return mergeWithin(dsl, target, key, identity, columns, true, null, DSL.val(graph));
     }
 
     /**
@@ -506,12 +522,9 @@ public final class RuleText {
                             List<? extends Field<?>> identity, List<? extends Field<?>> columns, String graph,
                             Field<Integer> round, int at) {
         if (inserting(dsl, target, graph)) {
-            return insertStaged(dsl, target, columns,
-                " where s." + dsl.render(DSL.name(round.getName())) + " = {0}", DSL.val(at));
+            return insertStaged(dsl, target, columns, round, DSL.val(at));
         }
-        return mergeWithin(dsl, target, key, identity, columns,
-            "t." + dsl.render(DSL.name("GRAPH_NAME")) + " = {0} and ",
-            "s." + dsl.render(DSL.name(round.getName())) + " = {1} and ", DSL.val(graph), DSL.val(at));
+        return mergeWithin(dsl, target, key, identity, columns, true, round, DSL.val(graph), DSL.val(at));
     }
 
     /**
@@ -524,39 +537,113 @@ public final class RuleText {
      */
     public static int merge(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                             List<? extends Field<?>> identity, List<? extends Field<?>> columns) {
-        return mergeWithin(dsl, target, key, identity, columns, "", "");
+        return mergeWithin(dsl, target, key, identity, columns, false, null);
     }
 
-    /** Inserts {@code target}'s staged rows that {@code where} admits, {@code columns} by name. */
+    /**
+     * Inserts {@code target}'s staged rows, {@code columns} by name: all of them, or where {@code round}
+     * is given those whose {@code round} is the one {@code bindings} binds.
+     */
     private static int insertStaged(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> columns,
-                                    String where, org.jooq.QueryPart... bindings) {
-        return dsl.query("insert into " + dsl.render(target) + " (" + quoted(dsl, columns) + ") select "
+                                    Field<Integer> round, QueryPart... bindings) {
+        var text = composed(new Shape(Rendering.of(dsl), "insert staged", target, List.of(), List.of(),
+                names(columns, false), round == null ? null : round.getName()),
+            () -> "insert into " + dsl.render(target) + " (" + quoted(dsl, columns) + ") select "
                 + columns.stream().map(c -> "s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(", "))
-                + " from " + dsl.render(DSL.name(STAGE_PREFIX + relation(target))) + " s" + where,
-            bindings).execute();
+                + " from " + dsl.render(DSL.name(STAGE_PREFIX + relation(target))) + " s"
+                + (round == null ? "" : " where s." + dsl.render(DSL.name(round.getName())) + " = {0}"));
+        return run(dsl, text, bindings);
     }
 
+    /**
+     * Merges {@code target}'s staged rows that differ from the target's into it on {@code key}: within
+     * the graph {@code bindings} binds first where {@code sliced}, and of those only the round
+     * {@code bindings} binds second where {@code round} is given.
+     */
     private static int mergeWithin(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                                    List<? extends Field<?>> identity, List<? extends Field<?>> columns,
-                                   String within, String rows, org.jooq.QueryPart... bindings) {
-        String staged = dsl.render(DSL.name(STAGE_PREFIX + target.getName().toUpperCase(Locale.ROOT)));
-        String table = dsl.render(target);
-        String keyed = key.stream()
-            .map(k -> "s." + dsl.render(DSL.name(k.getName())) + " = t." + dsl.render(DSL.name(k.getName())))
-            .collect(Collectors.joining(" and "));
+                                   boolean sliced, Field<Integer> round, QueryPart... bindings) {
         var rest = columns.stream().filter(c -> !identity.contains(c)).toList();
-        String unchanged = keyed + rest.stream().map(c -> " and t." + dsl.render(DSL.name(c.getName()))
-            + " is not distinct from s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining());
-        String changed = "(select s.* from " + staged + " s where " + rows + "not exists (select 1 from " + table
-            + " t where " + within + unchanged + "))";
-        String update = rest.isEmpty() ? "" : " when matched then update set "
-            + rest.stream().map(c -> dsl.render(DSL.name(c.getName())) + " = s." + dsl.render(DSL.name(c.getName())))
-                .collect(Collectors.joining(", "));
-        return dsl.query("merge into " + table + " t using " + changed + " s on (" + within
-                + keyed + ")" + update + " when not matched then insert (" + quoted(dsl, columns) + ") values ("
-                + columns.stream().map(c -> "s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(", "))
-                + ")",
-            bindings).execute();
+        var text = composed(new Shape(Rendering.of(dsl), sliced ? "merge sliced" : "merge", target,
+                names(key, false), names(rest, false), names(columns, false),
+                round == null ? null : round.getName()),
+            () -> {
+                String within = sliced ? "t." + dsl.render(DSL.name("GRAPH_NAME")) + " = {0} and " : "";
+                String rows = round == null ? "" : "s." + dsl.render(DSL.name(round.getName())) + " = {1} and ";
+                String staged = dsl.render(DSL.name(STAGE_PREFIX + target.getName().toUpperCase(Locale.ROOT)));
+                String table = dsl.render(target);
+                String keyed = key.stream()
+                    .map(k -> "s." + dsl.render(DSL.name(k.getName())) + " = t." + dsl.render(DSL.name(k.getName())))
+                    .collect(Collectors.joining(" and "));
+                String unchanged = keyed + rest.stream().map(c -> " and t." + dsl.render(DSL.name(c.getName()))
+                    + " is not distinct from s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining());
+                String changed = "(select s.* from " + staged + " s where " + rows + "not exists (select 1 from "
+                    + table + " t where " + within + unchanged + "))";
+                String update = rest.isEmpty() ? "" : " when matched then update set "
+                    + rest.stream().map(c -> dsl.render(DSL.name(c.getName())) + " = s."
+                        + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(", "));
+                return "merge into " + table + " t using " + changed + " s on (" + within
+                    + keyed + ")" + update + " when not matched then insert (" + quoted(dsl, columns) + ") values ("
+                    + columns.stream().map(c -> "s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(", "))
+                    + ")";
+            });
+        return run(dsl, text, bindings);
+    }
+
+    /**
+     * How a context renders a name, which a composed statement's text depends on beside its
+     * {@link Shape}: the module's contexts all render alike, and one that did not would compose its own.
+     */
+    private record Rendering(org.jooq.SQLDialect dialect, org.jooq.conf.RenderQuotedNames quoted,
+                             org.jooq.conf.RenderNameCase nameCase, Boolean schema, Boolean catalog,
+                             org.jooq.conf.RenderMapping mapping) {
+
+        static Rendering of(DSLContext dsl) {
+            var settings = dsl.settings();
+            return new Rendering(dsl.dialect(), settings.getRenderQuotedNames(), settings.getRenderNameCase(),
+                settings.isRenderSchema(), settings.isRenderCatalog(), settings.getRenderMapping());
+        }
+    }
+
+    /**
+     * What a statement this class composes from a target's names, rather than reads from a rule file,
+     * is composed from: its {@code kind}, the target, and the names of the columns it lists.
+     */
+    private record Shape(Rendering rendering, String kind, org.jooq.Table<?> target, List<String> key,
+                         List<String> rest, List<String> columns, String round) {}
+
+    /** Each composed statement, cut at its parameters as a rule's text is, by its {@link Shape}. */
+    private static final ConcurrentHashMap<Shape, Prepared> COMPOSED = new ConcurrentHashMap<>();
+
+    /** Each composed head a rule's text is appended to, by its {@link Shape}. */
+    private static final ConcurrentHashMap<Shape, String> HEADS = new ConcurrentHashMap<>();
+
+    /**
+     * The statement {@code shape} names, composed by {@code text} the first time and cut once, so
+     * neither the names are rendered nor the text scanned for its placeholders at each execution.
+     */
+    private static Prepared composed(Shape shape, java.util.function.Supplier<String> text) {
+        var prepared = COMPOSED.get(shape);
+        if (prepared == null) {
+            prepared = cut(text.get());
+            COMPOSED.putIfAbsent(shape, prepared);
+        }
+        return prepared;
+    }
+
+    /** The head {@code shape} names, composed by {@code text} the first time. */
+    private static String head(Shape shape, java.util.function.Supplier<String> text) {
+        var head = HEADS.get(shape);
+        if (head == null) {
+            head = text.get();
+            HEADS.putIfAbsent(shape, head);
+        }
+        return head;
+    }
+
+    /** Runs a composed statement, its placeholders bound to {@code bindings} in order. */
+    private static int run(DSLContext dsl, Prepared text, QueryPart... bindings) {
+        return dsl.query(text.template(), (Object[]) text.parts("", "", bindings)).execute();
     }
 
     /**
@@ -576,7 +663,9 @@ public final class RuleText {
             reading.opened(relation(target));
         }
         String name = STAGE_PREFIX + target.getName().toUpperCase(Locale.ROOT);
-        String staged = dsl.render(DSL.name(name));
+        var rendering = Rendering.of(dsl);
+        String staged = head(new Shape(rendering, "stage", target, List.of(), List.of(), List.of(), null),
+            () -> dsl.render(DSL.name(name)));
         // Two stages staging for one target declare the same columns, so the first declaration
         // stands for the name, as the first open in a session always has.
         var signature = signature(key, columns);
@@ -587,7 +676,8 @@ public final class RuleText {
             declaration = first == null ? stated : first;
         }
         create(dsl, name, declaration.ddl());
-        dsl.execute("delete from " + staged);
+        run(dsl, composed(new Shape(rendering, "empty stage", target, List.of(), List.of(), List.of(), null),
+            () -> "delete from " + staged));
         return staged;
     }
 
@@ -797,7 +887,12 @@ public final class RuleText {
     }
 
     private static List<String> names(List<? extends Field<?>> fields) {
-        return fields.stream().map(f -> f.getName().toUpperCase(Locale.ROOT)).toList();
+        return names(fields, true);
+    }
+
+    /** The fields' names, folded to upper case as H2 folds them where {@code folded}, else as given. */
+    private static List<String> names(List<? extends Field<?>> fields, boolean folded) {
+        return fields.stream().map(f -> folded ? f.getName().toUpperCase(Locale.ROOT) : f.getName()).toList();
     }
 
     private static String quoted(DSLContext dsl, List<? extends Field<?>> fields) {
