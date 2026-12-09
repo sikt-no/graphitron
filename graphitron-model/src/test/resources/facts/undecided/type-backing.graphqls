@@ -1,6 +1,7 @@
 # Which Java class stands for a type, and how the store knows. A @table type is backed by its
 # table's record class. A producer grounds the type its method returns, and the type of an argument
-# a method parameter takes, the parameter's own name unless an argMapping entry redirects it. A field
+# a method parameter takes, the parameter's own name unless an argMapping entry redirects it to
+# another argument. A field
 # read off a backed class backs its own type with what the member delivers, the member the field
 # names unless @field renames it, read for an output type and written for an input object.
 
@@ -59,7 +60,8 @@ type Mutation {
   mappedPair(chosen: ChosenPickInput, first: DecoyPickInput, second: SecondPickInput, note: String): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmPairingService",
                        method: "pair", argMapping: "first: chosen"})
-  # A dotted path is fed by its head; the argument its tail spells feeds nothing.
+  # A parameter a dotted path feeds takes what the path reaches, so neither the head argument nor the
+  # one its tail spells is backed by the parameter's class.
   dottedPair(deep: DeepPickInput, inner: InnerPickInput, second: SecondPickInput, note: String): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmPairingService",
                        method: "pair", argMapping: "first: deep.inner"})
@@ -104,7 +106,6 @@ extend schema @expectEquals(relation: "graphitron_type_backing", rows: """
   FirstPickInput,  no.sikt.graphitron.rewrite.test.services.FirstPick,            PRODUCER
   SecondPickInput, no.sikt.graphitron.rewrite.test.services.SecondPick,           PRODUCER
   ChosenPickInput, no.sikt.graphitron.rewrite.test.services.FirstPick,            PRODUCER
-  DeepPickInput,   no.sikt.graphitron.rewrite.test.services.FirstPick,            PRODUCER
   """)
 
 # The class offers detail once, through the getter written on it, yielding the FilmBlurb: the bridge
@@ -127,10 +128,10 @@ extend schema @assertContains(relation: "graphitron_argmapping_site", rows: """
   condition,      Mutation.conditionedPair, FIELD_DEFINITION
   """)
 
-# One class answering a type is no contest, however many populations name it. Film is contested in
-# type-backing-conflict, by a class of that graph's own, and that is no contest here.
-extend schema @assertAbsent(relation: "intent_type_backing_conflict", rows: """
-  type_name
+# One class answering a type is no contest, however many populations name it: Film's table and its
+# producer both name FilmRecord, so neither type-backing defect is raised at Film or Holder.
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", where: "code LIKE 'TYPE_BACKING_%'", rows: """
+  coordinate
   Film
   Holder
   """)

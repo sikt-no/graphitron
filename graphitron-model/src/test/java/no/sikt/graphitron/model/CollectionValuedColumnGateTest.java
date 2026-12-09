@@ -19,11 +19,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * column may carry an opaque value the store did not compose, provided nothing joins, groups or
  * filters on it, which is what the schema's own comments mean by "display material, never a
  * dimension". A column anything joins, groups or filters on must be atomic to the engine and a
- * function of its relation's own key. {@code intent_type_backing_conflict} carries the whole lesson
- * in one relation: {@code candidates}, a count over the contesting classes, passes; the same set
- * joined into one string would fail, because its element grain sits inside the value where no key,
- * constraint or join reaches it. A serialized set answers set equality and nothing else, where the
- * rows answer that and membership, for one join.
+ * function of its relation's own key. A type backed by more than one class shows the lesson: its
+ * defect names each contesting class as a part of its own in {@code graphitron_defect_detail}, and
+ * the same set joined into one string would fail, because its element grain sits inside the value
+ * where no key, constraint or join reaches it. A serialized set answers set equality and nothing
+ * else, where the rows answer that and membership, for one join.
  *
  * <p>A denylist of named constructs rather than a heuristic, because the failure message can then
  * say what to write instead, and because "detect a rendering" is neither implementable nor the rule:
@@ -78,9 +78,9 @@ class CollectionValuedColumnGateTest {
         assertThat(scan(statements(ddl)))
             .as("collection-valued columns in the fact schema. A column anything joins, groups or "
                 + "filters on must be atomic to the engine and a function of its relation's own "
-                + "key, so a set belongs in rows under that key and not in one value. Write what "
-                + "intent_type_backing_conflict writes: the arity as a column, the members as the "
-                + "rows of the relation they already sit on, and let the consumer join. A "
+                + "key, so a set belongs in rows under that key and not in one value. Write the "
+                + "members as rows under the key, as graphitron_defect_detail holds a defect's "
+                + "parts, and let the consumer join. A "
                 + "consumer that wants one string joins the rows where it renders them.")
             .isEmpty();
     }

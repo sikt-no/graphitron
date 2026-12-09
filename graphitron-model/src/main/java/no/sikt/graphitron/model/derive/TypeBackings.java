@@ -36,6 +36,11 @@ import static org.jooq.impl.DSL.noCondition;
  * cycle of members that lost its producer among them, reaches nothing. The depth no step reaches is
  * pruned with every depth past it. A backing the reading states again unchanged is not written, and
  * the payload's data fields are staged the same way.
+ *
+ * <p>A type's child fields are generated against one class, so the stage's last statement refuses a
+ * type the closure leaves backed by more than one: {@code TYPE_BACKING_CONTESTED} where no table binds
+ * it, {@code TYPE_BACKING_TABLE_DISAGREES} where one does and a producer or an accessor names another
+ * class, each at the type's definition with a part per class.
  */
 public final class TypeBackings {
 
@@ -44,7 +49,10 @@ public final class TypeBackings {
     /** Far more depths than any chain of members is long; reaching it means the step stopped converging. */
     private static final int DEPTH_LIMIT = 1000;
 
-    /** Stages the payloads, their data fields, then the backings a depth at a time; see the class javadoc. */
+    /**
+     * Stages the payloads, their data fields, then the backings a depth at a time, see the class
+     * javadoc, and last the defects of a type backed by more than one class.
+     */
     public static void derive(DSLContext dsl, String graphName) {
         payloads(dsl, graphName);
         dataFields(dsl, graphName);
@@ -57,6 +65,7 @@ public final class TypeBackings {
                     + " in " + DEPTH_LIMIT + " depths");
             }
         }
+        EntryDefects.derive(dsl, graphName, EntryDefects.TYPE_BACKING_PARTS);
     }
 
     /**

@@ -2,7 +2,9 @@
 -- @externalField method's Field carries, backs the field's type, and the data element a service's
 -- object passes through to as well, and the class a parameter takes
 -- backs the type of the argument feeding it, the parameter's own name unless the reference's
--- argMapping redirects it. Objects and input objects only. Every row is at depth 0, the seeds
+-- argMapping redirects it to another argument. A parameter an argMapping path feeds from inside an
+-- argument takes what the path reaches, not the argument, so it backs nothing here. Objects and
+-- input objects only. Every row is at depth 0, the seeds
 -- graphitron_type_backing_accessor_rule steps from, beside the class a table-bound type's jOOQ record
 -- is. The arms are a UNION, one row however many producers ground one type and class.
 -- A table-bound type is backed by its table's record class, unless that is the generic record.
@@ -80,7 +82,7 @@ SELECT s.graph_name, a.named_type, mp.element_class, 'PRODUCER', 0
   -- reference the mapping is a field of rather than to the coordinate, so another directive's
   -- mapping on the same field redirects nothing here.
   LEFT JOIN (SELECT ms.graph_name, ms.coordinate, ms.directive_name, ms.ordinal, ms.owner,
-                    p.target_kind, p.target_name, p.root_name
+                    p.target_kind, p.target_name, p.root_name, p.head_path
                FROM graphitron_ast_argmapping_pair_entry p
                JOIN graphitron_argmapping_site ms
                  ON ms.graph_name = p.graph_name AND ms.source_name = p.source_name
@@ -97,5 +99,6 @@ SELECT s.graph_name, a.named_type, mp.element_class, 'PRODUCER', 0
     ON t.graph_name = a.graph_name AND t.type_name = a.named_type
    AND t.kind IN ('OBJECT', 'INPUT_OBJECT')
  WHERE s.graph_name = ?1 AND (s.directive_name IN ('service', 'externalField')
+   AND am.head_path IS NULL
    AND mp.parameter_name IS NOT NULL
    AND mp.element_class IS NOT NULL)

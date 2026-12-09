@@ -1,6 +1,8 @@
-# A type two populations answer with different classes is contested: here a @table type is
-# backed by its record class, and a producer returning a holder for it backs it with the holder
-# too. Both are rows, neither preferred, and the conflict view counts them.
+# A type two populations answer with different classes: here a @table type is backed by its record
+# class, and a producer returning a holder for it backs it with the holder too. Both are rows, neither
+# preferred. The schema is refused, TYPE_BACKING_TABLE_DISAGREES at Film, which
+# defects/type-backing-table-disagrees pins; this document keeps the backing rows a language server
+# test reads.
 
 type Film @table(name: "film") { title: String }
 
@@ -13,11 +15,6 @@ extend schema @expectEquals(relation: "graphitron_type_backing", rows: """
   type_name, class_name,                                                    declared_via
   Film,      no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, BOUND_TABLE
   Film,      no.sikt.graphitron.rewrite.test.services.FilmBlurbHolder,                                            PRODUCER
-  """)
-
-extend schema @expectEquals(relation: "intent_type_backing_conflict", rows: """
-  type_name, candidates
-  Film,      2
   """)
 
 # Query.heldFilm claims one producer, by its @service, which settles on byId taking the film id and a

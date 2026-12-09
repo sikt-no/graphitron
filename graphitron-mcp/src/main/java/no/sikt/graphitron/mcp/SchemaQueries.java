@@ -24,6 +24,8 @@ import java.util.stream.Stream;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_DETAIL;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_SITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_PATH_STEP;
@@ -55,7 +57,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_BACKING;
-import static no.sikt.graphitron.model.Tables.INTENT_TYPE_BACKING_CONFLICT;
 import static no.sikt.graphitron.model.Tables.CODE_METHOD_PARAMETER;
 import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
 import static org.jooq.impl.DSL.coalesce;
@@ -220,13 +221,16 @@ final class SchemaQueries {
     record MemberSlot(String name, String type, String origin, String accessorMethodName) {}
 
     /**
-     * How many classes answer a type where that is more than one.
+     * The defect a type draws for being backed by more than one class, and how many classes answer it.
      *
-     * <p>The arity alone: the contesting classes are the entry's own {@code backing} rows, each
-     * with the population that named it, so a caller reads them there rather than from a second
-     * comma-joined spelling of the same set.
+     * <p>The code and the arity alone: the contesting classes are the entry's own {@code backing}
+     * rows, each with the population that named it, so a caller reads them there rather than from a
+     * second spelling of the same set. The arity is the defect's parts, one per class.
+     *
+     * @param code {@code TYPE_BACKING_CONTESTED} where no table binds the type, or
+     *     {@code TYPE_BACKING_TABLE_DISAGREES} where one does
      */
-    record BackingConflict(int candidates) {}
+    record BackingConflict(String code, int candidates) {}
 
     /**
      * A node's identity as the store resolved it, from {@code graphitron_node} and
@@ -563,13 +567,27 @@ final class SchemaQueries {
             .convertFrom(r -> r.map(Records.mapping(MemberSlot::new)));
     }
 
-    /** The types the store answers this one with where that is more than one class. */
+    /**
+     * The type-backing defect the store raised at this type's definition, with its parts counted: a
+     * type answered by more than one class is refused, and the defect names a part per class.
+     */
     private static Field<Optional<BackingConflict>> backingConflict() {
+        var site = GRAPHITRON_ENTRY_DEFECT_SITE;
+        var e = GRAPHITRON_ENTRY_DEFECT;
+        var d = GRAPHITRON_DEFECT_DETAIL;
+        var parts = field(selectCount()
+            .from(e)
+            .join(d).on(d.GRAPH_NAME.eq(e.GRAPH_NAME), d.PLACE.eq(e.PLACE), d.CODE.eq(e.CODE),
+                d.STAGE.eq(e.STAGE))
+            .where(e.GRAPH_NAME.eq(site.GRAPH_NAME), e.SOURCE_NAME.eq(site.SOURCE_NAME),
+                e.SOURCE_LINE.eq(site.SOURCE_LINE), e.SOURCE_COLUMN.eq(site.SOURCE_COLUMN),
+                e.CODE.eq(site.CODE)));
         return multiset(
-            select(INTENT_TYPE_BACKING_CONFLICT.CANDIDATES)
-                .from(INTENT_TYPE_BACKING_CONFLICT)
-                .where(ofType(INTENT_TYPE_BACKING_CONFLICT.GRAPH_NAME,
-                    INTENT_TYPE_BACKING_CONFLICT.TYPE_NAME)))
+            select(site.CODE, parts)
+                .from(site)
+                .where(ofType(site.GRAPH_NAME, site.TYPE_NAME).and(site.FIELD_NAME.isNull())
+                    .and(site.CODE.in("TYPE_BACKING_CONTESTED", "TYPE_BACKING_TABLE_DISAGREES")))
+                .orderBy(site.CODE))
             .convertFrom(r -> r.map(Records.mapping(BackingConflict::new)).stream().findFirst());
     }
 

@@ -1239,14 +1239,13 @@ class GraphitronMcpServerTest {
     /**
      * {@code undecided/type-backing-conflict}: {@code Film} binds {@code film}, and
      * {@code Query.heldFilm}'s producer returns a {@code FilmBlurbHolder} for it, so the document claims
-     * two backings and a conflict of two candidates.
+     * two backings, and the store refuses the type as backed by a class its table's record is not.
      */
     @Test
     @SuppressWarnings("unchecked")
     void schemaReportsBothBackingsOfAContestedTypeRatherThanApplyingThePrecedence() {
-        // The walk resolves this pair by reading the table and never consulting the class. That is a
-        // defensible reading and a consumer may still apply it by filtering on declaredVia; what the
-        // tool may not do is report the precedence as agreement, so both rows cross the wire.
+        // The tool may not report the table as winning: both rows cross the wire, beside the defect
+        // the store raised at the type and the two classes it names.
         var contested = onlyType(FACTS.view("undecided/type-backing-conflict"), "Film");
 
         var backing = (List<Map<String, Object>>) contested.get("backing");
@@ -1257,6 +1256,7 @@ class GraphitronMcpServerTest {
             .containsExactlyInAnyOrder(FILM_RECORD, SERVICES + "FilmBlurbHolder");
 
         assertThat((Map<String, Object>) contested.get("backingConflict"))
+            .containsEntry("code", "TYPE_BACKING_TABLE_DISAGREES")
             .containsEntry("candidates", 2);
     }
 

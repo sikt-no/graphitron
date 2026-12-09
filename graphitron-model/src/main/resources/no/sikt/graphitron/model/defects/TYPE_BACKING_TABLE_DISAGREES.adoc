@@ -1,0 +1,5 @@
+Reported at the type's definition, the detail naming the table and its record class first, then each other class the type is handed back as, saying whether a producer returns it or an accessor reads it.
+
+A type carrying `@table` reads its child fields off the table's rows, so whatever a field returning it hands back has to be the table's record. A `@service` or `@externalField` method returning another class for it, or a class-backed parent whose accessor for the field returns another class, hands the type a value its child fields cannot be read off.
+
+*Next step.* Return the table's record class, or, where the class is what the field means to return, return a type of its own without `@table`. See the xref:directives/service.adoc#constraints[`@service` constraints].

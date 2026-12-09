@@ -91,6 +91,14 @@ public final class EntryDefects {
     public static final Parts CONDITION_PARENT_KEY_PARTS = new Parts("occurrence-bindings", "graphitron",
         "graphitron_occurrence_condition_parent_keys_entry_defect_pair_rule");
 
+    /**
+     * The type-backings stage's parts: a type its populations back with more than one class, a part
+     * per class, and the table first where one binds the type. Its defects are raised from these rows
+     * alone, by no rule beside them.
+     */
+    public static final Parts TYPE_BACKING_PARTS =
+        new Parts("type-backings", "graphitron", "graphitron_type_backing_entry_defect_part_rule");
+
     /** The outbox stage's parts: a source found that cannot fill a payload key. */
     public static final Parts OUTBOX_PARTS =
         new Parts("outbox", "graphitron", "graphitron_outbox_entry_defect_pair_rule");

@@ -900,15 +900,6 @@ static method needs no holder.
   projection `ProjectionCommands` derives from it lost its test with the walk's service tests;
   `ServiceKeyProjectionTest` covers the nesting case only. A plan-tier case for a direct table-parent
   child, `Film.titleUppercase`, asserts the projection is exactly `film_id`.
-* **An object type handed back as two compatible classes by two services is served** `open`, off
-  the critical path. `FilmShelf` returned by one service as a bean and by another as a
-  `FilmLookupPayload` record, both offering `title`, is one OBJECT result with two result-class rows
-  and no defect; only the deprecated `intent_type_backing_conflict` counts it. The walk refused it as a
-  domain-type disagreement. Alf, 2026-11-23: serve it as long as the classes are compatible, each
-  judged on its own by `MEMBER_UNRESOLVED` ("this is where our occurrence model gives us a leg up").
-  A fact document pins the two classes served and the near miss of one class missing a member the
-  type reads, refused by `MEMBER_UNRESOLVED` at that class's field alone; the walk's refusal goes
-  with the flip of the fetchers that read it.
 * **A removed `@multitableReference` is refused in the store** `open`, off the critical path.
   `FieldBuilder.classifyFieldInner` refuses it as no longer supported; the store reads nothing of it.
 * **A list field over an accessor returning one record is refused in the store** `open`, off the

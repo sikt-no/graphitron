@@ -174,7 +174,10 @@ class DefectStageGateTest {
         "_configuration_defect_rule", "graphitron_configuration_defect",
         // An argMapping string's refused entries, from which the stage raises the string's entry
         // defect once per code, each entry a part of its detail.
-        "_entry_defect_pair_rule", "graphitron_entry_defect");
+        "_entry_defect_pair_rule", "graphitron_entry_defect",
+        // A type's contesting backing classes, from which the stage raises the type's entry defect
+        // once per code, each class a part of its detail.
+        "_entry_defect_part_rule", "graphitron_entry_defect");
 
     /** The stages' defect rules kept as files of their own, which raise rows of a defect subtype. */
     static java.util.List<StageRuleFiles.RuleFile> defectFiles() {

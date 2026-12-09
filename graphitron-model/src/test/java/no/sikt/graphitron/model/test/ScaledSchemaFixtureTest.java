@@ -24,8 +24,7 @@ class ScaledSchemaFixtureTest {
         "graphitron_minted_conflict",
         "rejection_validation_error",
         "rejection_validation_error_directive",
-        "intent_argmapping_projection_defect",
-        "intent_type_backing_conflict");
+        "intent_argmapping_projection_defect");
 
     @TempDir
     Path tmp;

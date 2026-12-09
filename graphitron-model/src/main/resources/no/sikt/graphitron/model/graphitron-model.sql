@@ -6103,8 +6103,8 @@ COMMENT ON COLUMN javac_diagnostic.message IS 'javac''s own rendered text (root 
 -- the class it delivers and the reading writes that down, so the chain starts from a captured fact
 -- rather than from a derivation over the census. The graphitron gatherer now anchors the rest as
 -- graphitron_type_backing, after the classpath is read: a producer's resolved method grounds a
--- type, and the closure over the members each backed class offers reaches the rest, with
--- intent_type_backing_conflict naming the types answered more than one way. The decomposition is
+-- type, and the closure over the members each backed class offers reaches the rest, and the stage
+-- refuses a type answered more than one way as a defect at its definition. The decomposition is
 -- the point: the walk being replaced carried the grounding, the peel, the hop, the cardinality
 -- reading and a table shadow as clauses of one procedure, and each of those is a fact with its own
 -- grain and its own anchor.
@@ -13348,17 +13348,6 @@ COMMENT ON COLUMN graphitron_occurrence_ordering_completion.table_schema IS 'the
 COMMENT ON COLUMN graphitron_occurrence_ordering_completion.table_name IS 'the bound table';
 COMMENT ON COLUMN graphitron_occurrence_ordering_completion.column_name IS 'the bound table''s column, as the catalog spells it';
 
-CREATE VIEW intent_type_backing_conflict (graph_name, type_name, candidates) AS
-SELECT graph_name, type_name,
-       CAST(COUNT(DISTINCT class_name) AS INT)
-  FROM graphitron_type_backing
- GROUP BY graph_name, type_name
-HAVING COUNT(DISTINCT class_name) > 1;
-COMMENT ON VIEW intent_type_backing_conflict IS 'Deprecated with the whole intent_ family, which has no owning gatherer and is being retired. A fact derived here belongs in the family that owns the corpus it comes from, captured as early as it can be so that every reader reaches it instead of deriving it again. The types the store answers with more than one backing class: one row per type whose producers, accessor hops and @table binding do not all name the same class. Stated over every population of graphitron_type_backing rather than over one, because a type contested across two populations is contested in exactly the sense a consumer needing one class cares about, and an arm-local view would have called that agreement. Two disagreements therefore land here. Two producers answering differently is the one the closure surfaces, a population nobody could previously ask about: the walk resolves it by refusing the second observation and folding the survivors, so a contradiction between producers is either invisible or arrives as a rejection with the losing side already discarded. A @table binding and a reached class answering differently is the other, which the walk resolves by precedence, reading the table without ever consulting the class; that is a defensible reading and a consumer may still apply it, but it is a choice, and a relation that folded it in would have hidden the choice rather than recorded it. Counted over distinct class names, not rows, so one class both arms name is one answer and not a contest. The arity is all this relation adds: the contesting classes themselves are rows on graphitron_type_backing under this relation''s own key, so a consumer wanting them joins there and gets one row per class, where a set serialized into one column here would have answered set equality and nothing else. A view over the coalesce rather than a column on the closure, on the claim conflict''s terms: the contested population is a grouping over rows already held, and it costs nothing to state on read. Nothing gates on these rows yet. The reading this relation is shaped for is that a contested type is a rejection at whichever consumer needs one class, and the arity is what such a rejection stands on, which is why it is here rather than left to each reader''s own count.';
--- COMMENT ON COLUMN intent_type_backing_conflict.graph_name IS 'the owning graph''s partition, carried from graphitron_type_backing';
--- COMMENT ON COLUMN intent_type_backing_conflict.type_name IS 'the contested SDL type';
--- COMMENT ON COLUMN intent_type_backing_conflict.candidates IS 'how many distinct classes back the type, always two or more here; distinct, so a class both arms name counts once, and the arity a rejection stands on, on graphitron_spelled_table.candidates'' terms';
-
 CREATE VIEW intent_argmapping_bound_parameter_type
   (graph_name, source_name, source_line, source_column, position, target_name, java_type,
    candidates, parameter_type, element_class, delivery) AS
@@ -15078,6 +15067,9 @@ INSERT INTO meta_stage_write VALUES
   ('type-backings', 'graphitron_payload_type'),
   ('type-backings', 'graphitron_payload_data_field'),
   ('type-backings', 'graphitron_type_backing'),
+  ('type-backings', 'graphitron_entry_defect'),
+  ('type-backings', 'graphitron_defect'),
+  ('type-backings', 'graphitron_defect_detail'),
   ('fetchers', 'graphitron_errors_field'),
   ('fetchers', 'graphitron_fetcher'),
   ('fetchers', 'graphitron_producer'),
@@ -15746,7 +15738,8 @@ INSERT INTO meta_stage_write_kind VALUES
   ('occurrence-tenants', 'graphitron_entry_defect', 'stage', 'occurrence-tenants'),
   ('occurrence-depth-defects', 'graphitron_entry_defect', 'stage', 'occurrence-depth-defects'),
   ('entity-key-alternatives', 'graphitron_entry_defect', 'stage', 'entity-key-alternatives'),
-  ('outbox', 'graphitron_entry_defect', 'stage', 'outbox');
+  ('outbox', 'graphitron_entry_defect', 'stage', 'outbox'),
+  ('type-backings', 'graphitron_entry_defect', 'stage', 'type-backings');
 
 
 -- The members a per-member defect names split the same way between the two stages naming them.
@@ -16876,6 +16869,10 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'The configured tenant column pattern matches more than one column on a table, so the table has no tenant column and would be served as global: narrow the pattern to one column per table.'),
   ('TENANT_COLUMN_TYPE_DISAGREEMENT', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_COLUMN_TYPE_DISAGREEMENT',
    'The columns the configured tenant column pattern names are not all of one type, so no one tenant key type fits every table: narrow the pattern to columns of one type, or make the columns agree.'),
+  ('TYPE_BACKING_CONTESTED', 'error', 'GRAPHITRON', 'GRAPHITRON_TYPE_BACKING_CONTESTED',
+   'The fields returning this type hand it back as different Java classes, and its child fields are generated against one class: make every producer return the same class for the type, or give each its own type.'),
+  ('TYPE_BACKING_TABLE_DISAGREES', 'error', 'GRAPHITRON', 'GRAPHITRON_TYPE_BACKING_TABLE_DISAGREES',
+   'This type is bound to a table, and a field returning it hands it back as a Java class other than the table''s record, so its child fields, read off the table''s rows, cannot be read off what the field returns: return the table''s record, or return a type of its own without @table.'),
   ('DISABLED_RULE_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_DISABLED_RULE_UNKNOWN',
    'The <lint><disabledRules> block names an id that is neither a lint rule nor a defect code, so it silences nothing: correct the id or remove it.'),
   ('DISABLED_RULE_NAMES_ERROR', 'error', 'GRAPHITRON', 'GRAPHITRON_DISABLED_RULE_NAMES_ERROR',

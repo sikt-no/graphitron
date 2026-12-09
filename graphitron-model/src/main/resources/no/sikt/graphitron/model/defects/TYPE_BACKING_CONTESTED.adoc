@@ -1,0 +1,5 @@
+Reported at the type's definition, a detail part per class the type is handed back as, each saying whether a producer returns it or an accessor reads it.
+
+graphitron generates a type's child fields once, against the one Java class its values arrive as. That class comes from the fields returning the type: a `@service` or `@externalField` method returns it, or a field of a class-backed parent reads it off an accessor. When two of them name different classes, say one service returning a `TitleRecord` and another a `TitleBean` for the same `FilmCard`, no single set of child fields reads both.
+
+*Next step.* Make every field returning the type hand it back as the same class, or give each class a type of its own.

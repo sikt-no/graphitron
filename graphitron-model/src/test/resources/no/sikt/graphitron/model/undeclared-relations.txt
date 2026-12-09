@@ -7,7 +7,6 @@ intent_argmapping_key_column_candidate
 intent_argmapping_projection_defect
 intent_resolved_node_key_projection
 intent_resolved_node_key_shape
-intent_type_backing_conflict
 lint_finding
 lint_finding_fix
 lint_finding_fix_edit

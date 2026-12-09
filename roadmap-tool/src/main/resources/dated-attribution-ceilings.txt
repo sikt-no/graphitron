@@ -5,7 +5,6 @@
 76 docs/architecture/explanation/fact-model.adoc
 4 docs/architecture/explanation/modeling-discipline.adoc
 9 docs/architecture/explanation/pipeline-overview.adoc
-1 docs/architecture/explanation/typed-rejection.adoc
 16 docs/architecture/how-to/testing.adoc
 44 docs/architecture/reference/code-generation-triggers.adoc
 14 docs/architecture/reference/emitter-conventions.adoc

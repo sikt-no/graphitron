@@ -115,6 +115,7 @@ final class SchemaView {
         // the population that named it, so this slot carries the arity that makes them a contest.
         type.backingConflict().ifPresent(conflict -> {
             var map = new LinkedHashMap<String, Object>();
+            map.put("code", conflict.code());
             map.put("candidates", conflict.candidates());
             entry.put("backingConflict", map);
         });
