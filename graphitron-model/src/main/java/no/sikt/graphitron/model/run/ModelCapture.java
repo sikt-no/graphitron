@@ -20,6 +20,7 @@ import no.sikt.graphitron.model.config.ClasspathEntry;
 import no.sikt.graphitron.model.capture.jooq.JooqFactCapture;
 import no.sikt.graphitron.model.capture.store.StoreEntries;
 import no.sikt.graphitron.model.sources.Observation;
+import no.sikt.graphitron.model.boot.GraphitronModelStore;
 import org.jooq.DSLContext;
 
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH;
@@ -28,6 +29,7 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_PROGRESS;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * The gatherers a run runs, against a store somebody else opened. Each reads its inputs from
@@ -160,14 +162,19 @@ public final class ModelCapture {
      * still empty, which a table it skips keeps. A store built without the write listener cannot say
      * what changed, and is analysed whole.
      */
+    @SuppressWarnings("unchecked")
     private static void analyze(DSLContext dsl) {
         var changed = WriteTimes.takeChanged(dsl);
         if (changed.isEmpty()) {
             dsl.execute("ANALYZE");
             return;
         }
+        // In a session of the store's own where it offers one, whose statement cache an analysis
+        // does not have to walk (GraphitronModelStore.ANALYZER).
+        Consumer<String> apart = dsl.configuration().data(GraphitronModelStore.ANALYZER) instanceof Consumer<?> c
+            ? (Consumer<String>) c : dsl::execute;
         for (var table : changed.get()) {
-            dsl.execute("ANALYZE TABLE \"" + table + "\" SAMPLE_SIZE " + ANALYZE_SAMPLE);
+            apart.accept("ANALYZE TABLE \"" + table + "\" SAMPLE_SIZE " + ANALYZE_SAMPLE);
         }
     }
 

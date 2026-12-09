@@ -204,12 +204,16 @@ class WarmStartRefreshTest {
      * being configuration a derivation reads. The catalog's entry is on the classpath, as a build's
      * is, since a catalog no entry holds is never vouched. Counted from the statements the capture
      * sends, one {@code ANALYZE TABLE} per table it changed, so the cold capture's show the count can
-     * see them at all.
+     * see them at all. The store runs them in a session of its own, through the analyser its writer's
+     * configuration carries ({@link GraphitronModelStore#ANALYZER}), so they are counted there: the
+     * capture's context here carries a counting analyser that hands each statement on to the store's.
      *
      * <p>The store is borrowed from the pool and the readings are of the lent graph. An
      * {@code ANALYZE} is the store's whatever graph it restates, but only a capture issues one and
-     * the lend holds the store's lock, so every one counted here is this graph's capture's; the
-     * listener is appended to the store's own, which is what tells a capture which tables it changed.
+     * the lend holds the store's lock, so every one counted here is this graph's capture's. The
+     * capture's context is derived from the store's own, whose listener is what tells a capture which
+     * tables it changed; a whole-store {@code ANALYZE}, which a context without that listener would
+     * run on the capture's own connection, is counted by the listener appended to it.
      */
     @Test
     @DisplayName("a reading that changed nothing skips ANALYZE, and a changed output package runs it again")
@@ -221,23 +225,36 @@ class WarmStartRefreshTest {
         // The catalog's entry on the classpath, as a build's compile classpath carries it: a catalog
         // no entry holds cannot be stamped, and reads as changed on every capture.
         var classpath = List.of(no.sikt.graphitron.model.test.ClasspathCorpus.catalog());
+        java.util.function.Consumer<String> count = statement -> {
+            String sql = String.valueOf(statement).strip().toUpperCase();
+            if (sql.startsWith("ANALYZE")) {
+                analyzed.incrementAndGet();
+                if (sql.startsWith("ANALYZE TABLE") && !sql.contains("SAMPLE_SIZE")) {
+                    unsampled.add(sql);
+                }
+            }
+        };
         var counting = new org.jooq.impl.DefaultExecuteListenerProvider(new org.jooq.ExecuteListener() {
             @Override
             public void executeStart(org.jooq.ExecuteContext ctx) {
-                String sql = String.valueOf(ctx.sql()).strip().toUpperCase();
-                if (sql.startsWith("ANALYZE")) {
-                    analyzed.incrementAndGet();
-                    if (sql.startsWith("ANALYZE TABLE") && !sql.contains("SAMPLE_SIZE")) {
-                        unsampled.add(sql);
-                    }
-                }
+                count.accept(ctx.sql());
             }
         });
         FACTS.lend(jooq, classpath, lent -> {
             CapturedStore.writeSource(lent.directory(), SDL);
             var corpus = CapturedStore.withCatalog(CapturedStore.corpusOf(lent.directory()), jooq);
             var graph = new GraphIdentity(lent.graphName(), lent.directory());
-            var dsl = lent.dsl().configuration().deriveAppending(counting).dsl();
+            var configuration = lent.dsl().configuration().deriveAppending(counting);
+            assertThat(configuration.data(GraphitronModelStore.ANALYZER))
+                .as("the store's writer carries the analyser a capture analyses through")
+                .isInstanceOf(java.util.function.Consumer.class);
+            @SuppressWarnings("unchecked")
+            var analyser = (java.util.function.Consumer<String>) configuration.data(GraphitronModelStore.ANALYZER);
+            configuration.data(GraphitronModelStore.ANALYZER, (java.util.function.Consumer<String>) statement -> {
+                count.accept(statement);
+                analyser.accept(statement);
+            });
+            var dsl = configuration.dsl();
             java.util.function.IntSupplier capture = () -> {
                 analyzed.set(0);
                 ModelCapture.capture(dsl, graph, withOutput(corpus, current[0]), classpath,

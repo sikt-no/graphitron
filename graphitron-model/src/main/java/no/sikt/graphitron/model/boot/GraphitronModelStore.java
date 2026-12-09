@@ -32,6 +32,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
  * The fact store's run-time bootstrap: opens an H2 database, executes the fact schema DDL into it,
@@ -197,6 +198,14 @@ public final class GraphitronModelStore implements AutoCloseable {
     static final String NO_RESULT_REUSE = ";OPTIMIZE_REUSE_RESULTS=0";
 
     /**
+     * The key under which {@link #dsl()}'s configuration carries a {@code Consumer<String>} that runs
+     * an {@code ANALYZE TABLE} statement in a session of its own on this store
+     * ({@link #analyzeApart}). A capture writing through a context without it analyses in its own
+     * session.
+     */
+    public static final String ANALYZER = GraphitronModelStore.class.getName() + ".analyzer";
+
+    /**
      * The database user {@link #reader(ReadBudget)} connects as, created by the DDL's "Store access"
      * section with {@code SELECT} on the schema and nothing else. Spelled in the DDL as well, so a
      * rename here without the file fails the first reader's connect.
@@ -214,6 +223,8 @@ public final class GraphitronModelStore implements AutoCloseable {
     private final boolean keepsFile;
     private final String url;
     private final Reaped reaped;
+    /** The session {@link #analyzeApart} runs in, opened on first use. */
+    private Connection analyzer;
     private boolean closed;
     private Compaction compaction;
 
@@ -223,6 +234,7 @@ public final class GraphitronModelStore implements AutoCloseable {
         // The writer times its own writes; readers mint connections of their own and are not timed.
         this.dsl = DSL.using(StatementObserver.observed(new DefaultConfiguration().set(connection)
             .set(SQLDialect.H2).set(new DefaultExecuteListenerProvider(new WriteTimes()))));
+        this.dsl.configuration().data(ANALYZER, (Consumer<String>) this::analyzeApart);
         this.location = location;
         this.dropOnClose = dropOnClose;
         this.keepsFile = keepsFile;
@@ -621,6 +633,30 @@ public final class GraphitronModelStore implements AutoCloseable {
     }
 
     /**
+     * Runs {@code statement}, an {@code ANALYZE TABLE}, in a session of this store's own other than
+     * the writer's. Analysing a table rewrites its row in H2's schema table, and a session writing a
+     * table walks every statement in its own cache to see whether the statement reads it, collecting
+     * each one's whole set of dependencies to do so: in the writer's session, which keeps thousands,
+     * that walk was most of the cost of an analysis. A session that runs nothing but the analyses
+     * keeps none to walk. The statistics are the tables', so the writer's next plans read them all
+     * the same; the writer has committed what a capture wrote before it analyses, so this session
+     * sees the same rows.
+     */
+    private synchronized void analyzeApart(String statement) {
+        try {
+            if (analyzer == null) {
+                analyzer = connect(readerUrl(url));
+            }
+            try (Statement analyze = analyzer.createStatement()) {
+                analyze.execute(statement);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("could not analyse the model store at " + url + ": "
+                + e.getMessage(), e);
+        }
+    }
+
+    /**
      * The store's own JDBC connection. Exposed for the codegen driver, which hands it to jOOQ's
      * {@code GenerationTool} so the generator reads metadata off exactly the database the
      * bootstrap just built. Callers must not close it; {@link #close()} owns the lifecycle.
@@ -648,6 +684,12 @@ public final class GraphitronModelStore implements AutoCloseable {
             return;
         }
         closed = true;
+        synchronized (this) {
+            if (analyzer != null) {
+                closeQuietly(analyzer);
+                analyzer = null;
+            }
+        }
         // SHUTDOWN only where the point is to drop the database. An in-memory store is held open by
         // DB_CLOSE_DELAY and needs it; a file-backed one does not, and issuing it there would close
         // the database for every other handle in the JVM, since H2 gives one process one database
