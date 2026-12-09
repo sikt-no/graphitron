@@ -601,6 +601,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_configuration_defect", Arm.DERIVED);
         registrations.put("graphitron_tenant_column_match", Arm.DERIVED);
         registrations.put("graphitron_suppressed_defect_code", Arm.DERIVED);
+        registrations.put("graphitron_lint_excluded_element", Arm.DERIVED);
         // The entry-grain detail of the same collapse, on the same terms.
         registrations.put("graphitron_entry_defect_claim", Arm.UNSHADOWED);
         registrations.put("graphitron_entry_defect_member", Arm.UNSHADOWED);
@@ -653,13 +654,9 @@ class RelationRegistrationGateTest {
         // is no gatherer whose reading could be compared against anything. What pins it is
         // LintRuleCatalogueTest, against the enum the rows state.
         registrations.put("lint_rule", Arm.DERIVED);
-        // The findings, derived from the transcription and the decode beside it. Nothing of
-        // GraphitronSchema's to agree with: the walk produced a list per run and kept no row,
-        // so there is no second population to compare against. What pins it is the two shadow
-        // tests, which read one corpus through the view and through the walk.
-        registrations.put("lint_violation", Arm.DERIVED);
-        // The findings the store decides, staged from the view by the lint-findings stage, with
-        // their messages and fixes: pinned by the fact documents that claim them.
+        // The findings the store decides, staged by the lint-findings stage from a rule file per
+        // lint rule, with their messages and fixes: pinned by the fact documents that claim them
+        // and by LintRuleCasesTest. The walk kept no row, so there is no second population.
         registrations.put("lint_finding_entry", Arm.DERIVED);
         registrations.put("javac_diagnostic", Arm.ORACLE);
         registrations.put("rejection_validation_error", Arm.ORACLE);

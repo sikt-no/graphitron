@@ -11,6 +11,14 @@ extend schema @expectEquals(relation: "store_graph_lint_excluded_type", rows: ""
   0,       Widget*
   """)
 
-extend schema @assertEmpty(relation: "lint_violation", where: """
+# The glob matched once, at every declaration written under the type it names: WidgetFilter itself
+# and its field. Film and Query are not matched, so nothing they declare is left alone.
+extend schema @expectEquals(relation: "graphitron_lint_excluded_element", rows: """
+  source_line, source_column
+  9,           1
+  9,           22
+  """)
+
+extend schema @assertEmpty(relation: "lint_finding_entry", where: """
   lint_rule = 'input-object-name-suffix'
   """)

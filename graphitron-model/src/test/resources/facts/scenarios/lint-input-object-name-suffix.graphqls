@@ -10,11 +10,12 @@ input WidgetFilter { title: String }
 
 type Query { films(filter: WidgetFilter): [Film!]! }
 
-extend schema @expectEquals(relation: "lint_violation", where: """
+# The finding sits at the declaration of WidgetFilter, where the name an author renames is written.
+extend schema @expectEquals(relation: "lint_finding_entry", where: """
   lint_rule = 'input-object-name-suffix'
   """, rows: """
-  subject,      subject_kind
-  WidgetFilter, NAMED_TYPE
+  source_line, source_column
+  9,           1
   """)
 
 # The finding as the build reports it. A type rename would ripple to every reference, which a token

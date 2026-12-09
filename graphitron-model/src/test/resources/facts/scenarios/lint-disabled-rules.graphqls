@@ -1,21 +1,11 @@
 # Three rules disabled over the advisory shape, one per channel a finding arrives by: the engine's
-# camel-case rule, the classifier's splitQuery advisory and the build's jOOQ version nudge. The store
-# still states every violation, a disabled rule being dropped from the build's report rather than
-# from the store.
+# camel-case rule, the classifier's splitQuery advisory and the build's jOOQ version nudge. The
+# findings are what the build reports, so a disabled rule stores none: the three snake_case fields
+# the shape writes draw no finding, where the rules left enabled still do.
 
 extend schema @withConfiguration(lintDisabledRules: ["field-names-camel-case", "splitquery-redundant-on-discriminated-interface-child", "jooq-version-lag"])
 extend schema @withFacts(docs: [{path: "shapes/lint-advisories"}])
 
-extend schema @expectEquals(relation: "lint_violation",
-    where: "lint_rule = 'field-names-camel-case'", rows: """
-  subject,              subject_kind
-  first_name,           FIELD
-  last_update,          FIELD
-  original_language_id, FIELD
-  """)
-
-# The findings are what the build reports, so a disabled rule has none: the three violations above
-# store no finding, where the rules left enabled still do.
 extend schema @assertEmpty(relation: "lint_finding_entry",
     where: "lint_rule = 'field-names-camel-case'")
 

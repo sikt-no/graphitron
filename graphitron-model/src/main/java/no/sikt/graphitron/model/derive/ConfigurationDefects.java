@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONFIGURATION_DEFECT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_LINT_EXCLUDED_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SUPPRESSED_DEFECT_CODE;
 import static org.jooq.impl.DSL.noCondition;
 
@@ -20,9 +21,11 @@ import static org.jooq.impl.DSL.noCondition;
  * and the session.
  *
  * <p>The stage writes the warning codes the lint block silences, {@code graphitron_suppressed_defect_code},
- * which every reader of a stored warning reads to drop a silenced one, then the defects of the lint
- * block and the session as its last statement. It reads the configuration and the declared
- * vocabularies alone, so its place in the order is free. The {@code tenant-columns}
+ * which every reader of a stored warning reads to drop a silenced one, and the declarations the lint
+ * block's excluded types match, {@code graphitron_lint_excluded_element}, which the
+ * {@code lint-findings} stage reads, then the defects of the lint block and the session as its last
+ * statement. It reads the configuration, the declared vocabularies and the element entries, so it
+ * only has to run before {@code lint-findings}. The {@code tenant-columns}
  * stage raises the tenant column's defects through {@link #write} from a rule of its own.
  */
 public final class ConfigurationDefects {
@@ -50,11 +53,18 @@ public final class ConfigurationDefects {
         GRAPHITRON_CONFIGURATION_DEFECT.PARAMETER, GRAPHITRON_CONFIGURATION_DEFECT.CODE,
         GRAPHITRON_CONFIGURATION_DEFECT.STAGE, DefectSupertype.DETAIL);
 
-    /** The configuration stage: the silenced codes, then the lint block's and the session's defects. */
+    /**
+     * The configuration stage: the silenced codes and the excluded declarations, then the lint
+     * block's and the session's defects.
+     */
     public static void derive(DSLContext dsl, String graph, LocalDateTime readAt) {
         var s = GRAPHITRON_SUPPRESSED_DEFECT_CODE;
         RuleText.stage(dsl, s, List.of(s.GRAPH_NAME, s.CODE), List.of(s.GRAPH_NAME, s.CODE),
             noCondition(), GATHERER, STAGE, "graphitron_suppressed_defect_code_rule", graph);
+        var x = GRAPHITRON_LINT_EXCLUDED_ELEMENT;
+        List<Field<?>> excluded = List.of(x.GRAPH_NAME, x.SOURCE_NAME, x.SOURCE_LINE, x.SOURCE_COLUMN);
+        RuleText.stage(dsl, x, excluded, excluded, noCondition(), GATHERER, STAGE,
+            "graphitron_lint_excluded_element_rule", graph);
         write(dsl, graph, STAGE, "graphitron_configuration_defect_rule");
     }
 

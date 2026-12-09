@@ -7772,6 +7772,25 @@ COMMENT ON TABLE graphitron_suppressed_defect_code IS 'One warning-severity defe
 COMMENT ON COLUMN graphitron_suppressed_defect_code.graph_name IS 'the configuring graph''s partition, anchored by the disabled id, so an id the configuration stops naming takes its row with it';
 COMMENT ON COLUMN graphitron_suppressed_defect_code.code IS 'the silenced code, a graphitron_defect_type key of warning severity; an error is never silenced, a disabled error code being a defect of its own';
 
+-- The declarations a graph's <lint><excludedTypes> leave alone, matched once: each lint rule asks
+-- whether the declaration it is about, or the one its directive sits on, has a row here, rather than
+-- matching the globs itself.
+CREATE TABLE graphitron_lint_excluded_element (
+  graph_name    VARCHAR NOT NULL,
+  source_name   VARCHAR NOT NULL,
+  source_line   INT     NOT NULL,
+  source_column INT     NOT NULL,
+  PRIMARY KEY (graph_name, source_name, source_line, source_column),
+  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+    REFERENCES graphql_ast_element_entry (graph_name, source_name, source_line, source_column)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_lint_excluded_element IS 'One written declaration of one graph whose type a configured lint exclusion matches. For example <excludedTypes><type>Lang*</type></excludedTypes> gives type Language a row at its declaration and one at each of its fields, and a type the globs miss none.';
+COMMENT ON COLUMN graphitron_lint_excluded_element.graph_name IS 'the configuring graph''s partition, carried from the element entry';
+COMMENT ON COLUMN graphitron_lint_excluded_element.source_name IS 'the file the declaration was written in, the first of the three columns naming its position';
+COMMENT ON COLUMN graphitron_lint_excluded_element.source_line IS 'line of the declaration, 1-based per the convention the entry relations record';
+COMMENT ON COLUMN graphitron_lint_excluded_element.source_column IS 'column of the same; with the line and the file, the element entry this row is about, so a declaration the document stops writing takes its row with it';
+
 -- The claims a claim defect is about, one row per claim the rule weighed and found in conflict: the
 -- defect names the element, and each claim where it was written.
 CREATE TABLE graphitron_entry_defect_claim (
@@ -8034,8 +8053,8 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.code,
        CASE WHEN ef.coordinate IS NULL THEN el.coordinate ELSE ef.type_name END,
        ef.field_name,
        -- A warning the author's <lint> configuration silences, by its code among the codes the
-       -- graph suppresses or by its type matching an excluded glob, translated to a LIKE pattern as
-       -- lint_violation translates it (Alf, 2026-11-19). Still a stored fact, so only its readers
+       -- graph suppresses or by its type matching an excluded glob, translated to a LIKE pattern
+       -- (Alf, 2026-11-19). Still a stored fact, so only its readers
        -- drop it; an error is never silenced, and no suppressed code is an error's.
        CASE WHEN EXISTS (SELECT 1 FROM graphitron_suppressed_defect_code sc
                           WHERE sc.graph_name = d.graph_name AND sc.code = d.code)
@@ -14139,243 +14158,6 @@ INSERT INTO lint_rule VALUES
   ('shared-type-tags-narrowed', 'CODEGEN', 'WARNING'),
   ('reference-path-fans-out', 'DERIVED', 'WARNING');
 
--- The arms of its union are bracketed as a balanced tree, about log2 n deep rather than one level
--- an arm: the two filters every lint rule shares read its arms whole, and H2 keeps a parsed copy of a union at every level of its nesting.
-CREATE VIEW lint_violation
-  (graph_name, lint_rule, source_name, source_line, source_column,
-   subject, subject_parent, subject_kind, subject_at_position) AS
-WITH
--- Positions the author owns: the source names the generator injects itself are the bundled
--- directive vocabulary, the specification's own document and the link the configuration opts in
--- with, and an author can neither rename nor document what any of them wrote.
-authored (source_name) AS (
-  SELECT source_name FROM store_source
-   WHERE source_name NOT IN ('directives.graphqls', 'specification.graphqls',
-                             '<graphitron-configured:federation-link>')
-),
--- The consumer's excludedTypes globs as LIKE patterns. The escape runs before the translation, so
--- a glob writing a literal % means that character rather than becoming a wildcard nobody asked for.
-excluded (graph_name, pattern) AS (
-  SELECT graph_name,
-         REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(type_pattern,
-           '!', '!!'), '%', '!%'), '_', '!_'), '*', '%'), '?', '_')
-    FROM store_graph_lint_excluded_type
-),
--- Every directive application a rule may speak about. An application is written directly inside
--- what it is applied to, so the element is one hop up the tree and no walk is needed. This reads
--- every site and lets the join below draw the boundary: a directive on the schema block and one on
--- a directive definition's own argument sit inside something that declares no element, so the
--- inner join finds nothing and drops them, which is the boundary the walk drew by having no arm
--- for either. Selecting the sites here instead would state that boundary twice, once as a list of
--- relations and once as the join that already implies it.
-application (graph_name, source_name, source_line, source_column, name) AS (
-  SELECT graph_name, source_name, source_line, source_column, name
-    FROM graphql_ast_directive_application_entry
-),
--- An application with the element it sits on, and the type that element names: what a consumer's
--- excludedTypes is matched against, a consumer asking for a type to be left alone meaning the
--- things written inside it too.
-applied (graph_name, source_name, source_line, source_column, name, type_name) AS (
-  SELECT a.graph_name, a.source_name, a.source_line, a.source_column, a.name,
-         CASE WHEN POSITION('.' IN d.coordinate) > 0
-              THEN SUBSTRING(d.coordinate, 1, POSITION('.' IN d.coordinate) - 1)
-              ELSE d.coordinate END
-    FROM application a
-    JOIN graphql_ast_entry e
-      ON e.graph_name = a.graph_name AND e.source_name = a.source_name
-     AND e.source_line = a.source_line AND e.source_column = a.source_column
-    JOIN graphql_ast_element_entry d
-      ON d.graph_name = e.graph_name AND d.source_name = e.source_name
-     AND d.source_line = e.parent_line AND d.source_column = e.parent_column
-),
--- One row per rule broken at one written position, before the two filters every rule shares.
-broken (graph_name, lint_rule, source_name, source_line, source_column, type_name,
-        subject, subject_parent, subject_kind, subject_at_position) AS (
-  (
-  (
-  -- An input object's name ends in Input. Every declaration site of one, extensions included,
-  -- because the name is spelled at each and renaming means editing every line that spells it.
-  SELECT graph_name, 'input-object-name-suffix', source_name, source_line, source_column, name,
-         name, NULL, 'NAMED_TYPE', description IS NULL
-    FROM graphql_ast_type_declaration_entry
-   WHERE kind = 'INPUT_OBJECT' AND name NOT LIKE '%Input'
-  UNION ALL
-  (
-  -- The name shapes, anchored at both ends. Unanchored, the camel-case pattern would hold of any
-  -- name containing a lowercase run, which is nearly every name there is, and the rule would go
-  -- quiet rather than loud.
-  SELECT graph_name, 'type-names-pascal-case', source_name, source_line, source_column, name,
-         name, NULL, 'NAMED_TYPE', description IS NULL
-    FROM graphql_ast_type_declaration_entry
-   WHERE NOT REGEXP_LIKE(name, '^[A-Z][A-Za-z0-9]*$')
-  UNION ALL
-  SELECT graph_name, 'enum-values-screaming-snake-case', source_name, source_line, source_column,
-         type_name, name, NULL, 'ENUM_VALUE', description IS NULL
-    FROM graphql_ast_enum_value_definition_entry
-   WHERE NOT REGEXP_LIKE(name, '^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$')
-  )
-  )
-  UNION ALL
-  (
-  (
-  SELECT graph_name, 'input-and-argument-names-camel-case', source_name, source_line, source_column,
-         type_name, name, NULL, 'INPUT_FIELD', description IS NULL
-    FROM graphql_ast_input_field_entry
-   WHERE NOT REGEXP_LIKE(name, '^[a-z][A-Za-z0-9]*$')
-  UNION ALL
-  SELECT graph_name, 'input-and-argument-names-camel-case', source_name, source_line, source_column,
-         type_name, name, NULL, 'FIELD_ARGUMENT', description IS NULL
-    FROM graphql_ast_field_argument_entry
-   WHERE NOT REGEXP_LIKE(name, '^[a-z][A-Za-z0-9]*$')
-  )
-  UNION ALL
-  (
-  SELECT graph_name, 'field-names-camel-case', source_name, source_line, source_column, type_name,
-         name, NULL, 'FIELD', description IS NULL
-    FROM graphql_ast_field_definition_entry
-   WHERE NOT REGEXP_LIKE(name, '^[a-z][A-Za-z0-9]*$')
-  UNION ALL
-  -- A field must not repeat its own type's name. The third clause is what keeps Userland from
-  -- reading as User plus a prefix: the character after the repeat has to start a new word, tested
-  -- as one that changes under lower-casing and not under upper-casing, which is what the walk's
-  -- Character.isUpperCase means and what a range of A to Z would narrow to the Latin alphabet.
-  SELECT graph_name, 'no-typename-prefix', source_name, source_line, source_column, type_name,
-         name, type_name, 'FIELD', description IS NULL
-    FROM graphql_ast_field_definition_entry
-   WHERE LENGTH(name) > LENGTH(type_name)
-     AND UPPER(SUBSTRING(name, 1, LENGTH(type_name))) = UPPER(type_name)
-     AND SUBSTRING(name, LENGTH(type_name) + 1, 1) <> LOWER(SUBSTRING(name, LENGTH(type_name) + 1, 1))
-     AND SUBSTRING(name, LENGTH(type_name) + 1, 1) = UPPER(SUBSTRING(name, LENGTH(type_name) + 1, 1))
-  )
-  )
-  )
-  UNION ALL
-  (
-  (
-  -- Every type, and the fields of a root operation type. Two populations, because the question is
-  -- whether the author documented something they could have documented: a type extension carries no
-  -- description slot at all, so a row there would assert a defect nobody can fix, while a field
-  -- declared inside that same extension is an ordinary field.
-  SELECT graph_name, 'types-and-fields-have-descriptions', source_name, source_line, source_column,
-         name, name, NULL, 'NAMED_TYPE', description IS NULL
-    FROM graphql_ast_type_declaration_entry
-   WHERE is_extension = FALSE AND (description IS NULL OR TRIM(description) = '')
-  UNION ALL
-  (
-  SELECT f.graph_name, 'types-and-fields-have-descriptions', f.source_name, f.source_line,
-         f.source_column, f.type_name, f.name, f.type_name, 'FIELD', f.description IS NULL
-    FROM graphql_ast_field_definition_entry f
-   WHERE (f.description IS NULL OR TRIM(f.description) = '')
-     AND EXISTS (SELECT 1 FROM graphql_root_operation r
-                  WHERE r.graph_name = f.graph_name AND r.type_name = f.type_name)
-  UNION ALL
-  -- A deprecation says why, and what counts as saying why is a written string with something in it.
-  -- An argument passed as anything else says nothing a reader can act on, and neither does a string
-  -- of spaces, so both draw a row exactly as an omitted argument does. Read off the decomposed
-  -- expression rather than the rendered literal beside it, which keeps the author's quotes.
-  SELECT a.graph_name, 'deprecations-have-a-reason', a.source_name, a.source_line, a.source_column,
-         a.type_name, a.name, NULL, 'DIRECTIVE', TRUE
-    FROM applied a
-   WHERE a.name = 'deprecated'
-     AND NOT EXISTS (
-       SELECT 1 FROM graphql_ast_applied_argument_entry g
-         JOIN graphql_ast_value_entry v
-           ON v.graph_name = g.graph_name AND v.source_name = g.source_name
-          AND v.holder_line = g.source_line AND v.holder_column = g.source_column
-        WHERE g.graph_name = a.graph_name AND g.source_name = a.source_name
-          AND g.parent_line = a.source_line AND g.parent_column = a.source_column
-          AND g.name = 'reason' AND v.kind = 'STRING' AND TRIM(v.written_text) <> '')
-  )
-  )
-  UNION ALL
-  (
-  (
-  -- @splitQuery beside @service on a field of a type no root operation names: a child service is
-  -- called once per batch of parents, so the split the directive asks for is already its delivery.
-  SELECT a.graph_name, 'splitquery-redundant-on-service-child', a.source_name, a.source_line,
-         a.source_column, a.type_name, a.name, f.type_name || '.' || f.name, 'DIRECTIVE', TRUE
-    FROM applied a
-    JOIN graphql_ast_entry e
-      ON e.graph_name = a.graph_name AND e.source_name = a.source_name
-     AND e.source_line = a.source_line AND e.source_column = a.source_column
-    JOIN graphql_ast_field_definition_entry f
-      ON f.graph_name = e.graph_name AND f.source_name = e.source_name
-     AND f.source_line = e.parent_line AND f.source_column = e.parent_column
-   WHERE a.name = 'splitQuery'
-     AND EXISTS (SELECT 1 FROM graphql_ast_directive_application_entry s
-                   JOIN graphql_ast_entry se
-                     ON se.graph_name = s.graph_name AND se.source_name = s.source_name
-                    AND se.source_line = s.source_line AND se.source_column = s.source_column
-                  WHERE s.graph_name = f.graph_name AND s.name = 'service'
-                    AND se.source_name = f.source_name AND se.parent_line = f.source_line
-                    AND se.parent_column = f.source_column)
-     AND NOT EXISTS (SELECT 1 FROM graphql_root_operation r
-                      WHERE r.graph_name = f.graph_name AND r.type_name = f.type_name)
-  UNION ALL
-  -- An author writing something the vocabulary has retired. Three arms, because three different
-  -- things can be deprecated and each is written somewhere different, so each arm draws its row at
-  -- the words that have to change. What the arms no longer differ in is where they look it up: one
-  -- relation holds whatever the corpus retired, under the coordinate naming it, so an arm spells
-  -- the coordinate of the thing it found and asks once. Which marker said deprecated is never
-  -- asked, capture having unified the native form and the docstring convention before any rule
-  -- looked. @record is passed over as the walk passes over it, its redundancy being a classifier
-  -- advisory with its own rule id, and two rules reporting one application would be two findings
-  -- for one edit.
-  SELECT a.graph_name, 'no-deprecated-directive-usage', a.source_name, a.source_line,
-         a.source_column, a.type_name, a.name, NULL, 'DIRECTIVE', TRUE
-    FROM applied a
-    JOIN graphitron_deprecated d
-      ON d.graph_name = a.graph_name AND d.coordinate = '@' || a.name
-   WHERE a.name <> 'record'
-  )
-  UNION ALL
-  (
-  SELECT g.graph_name, 'no-deprecated-directive-usage', g.source_name, g.source_line,
-         g.source_column, a.type_name, g.name, a.name, 'DIRECTIVE_ARGUMENT', TRUE
-    FROM graphql_ast_applied_argument_entry g
-    JOIN applied a
-      ON a.graph_name = g.graph_name AND a.source_name = g.source_name
-     AND a.source_line = g.parent_line AND a.source_column = g.parent_column
-    JOIN graphitron_deprecated d
-      ON d.graph_name = g.graph_name AND d.coordinate = '@' || a.name || '(' || g.name || ':)'
-   WHERE a.name <> 'record'
-  UNION ALL
-  SELECT v.graph_name, 'no-deprecated-directive-usage', v.source_name, v.source_line,
-         v.source_column, a.type_name, v.object_field_name, f.named_type, 'INPUT_FIELD', TRUE
-    FROM graphql_ast_value_entry v
-    JOIN graphql_ast_applied_argument_entry g
-      ON g.graph_name = v.graph_name AND g.source_name = v.source_name
-     AND g.source_line = v.holder_line AND g.source_column = v.holder_column
-    JOIN applied a
-      ON a.graph_name = g.graph_name AND a.source_name = g.source_name
-     AND a.source_line = g.parent_line AND a.source_column = g.parent_column
-    JOIN graphql_directive_argument f
-      ON f.graph_name = a.graph_name AND f.directive_name = a.name AND f.argument_name = g.name
-    JOIN graphitron_deprecated d
-      ON d.graph_name = v.graph_name
-     AND d.coordinate = f.named_type || '.' || v.object_field_name
-   WHERE v.object_field_name IS NOT NULL AND a.name <> 'record'
-  )
-  )
-  )
-)
-SELECT b.graph_name, b.lint_rule, b.source_name, b.source_line, b.source_column,
-       b.subject, b.subject_parent, b.subject_kind, b.subject_at_position
-  FROM broken b
-  JOIN authored s ON s.source_name = b.source_name
- WHERE NOT EXISTS (SELECT 1 FROM excluded x
-                    WHERE x.graph_name = b.graph_name
-                      AND b.type_name LIKE x.pattern ESCAPE '!');
-COMMENT ON VIEW lint_violation IS 'One rule broken at one written position: this rule has something to say about what this file wrote here. For example an input object named WidgetFilter draws a row of input-object-name-suffix at the position its declaration was written at.';
--- COMMENT ON COLUMN lint_violation.graph_name IS 'the owning graph''s partition, carried from the entry the finding is about';
--- COMMENT ON COLUMN lint_violation.lint_rule IS 'which rule this row is a violation of, spelled as LintRule.id(). Not a foreign key, a view carrying none: the arm that draws the row names the rule, so a row citing a rule nothing declares would have to be written into this file. Severity is not here at all, being a column of lint_rule, and a copy could disagree';
--- COMMENT ON COLUMN lint_violation.source_name IS 'the file the offending thing was written in, the first part of the position that is this row''s subject';
--- COMMENT ON COLUMN lint_violation.source_line IS 'line of the offending entry, 1-based per the convention the entry relations record';
--- COMMENT ON COLUMN lint_violation.source_column IS 'column of the same. Keyed on the position rather than on the coordinate the position sits in, because a lint finding is something an author goes to and fixes, and a coordinate assembled from several declaration sites names no single place to go. One consequence is deliberate: a name spelled wrongly at a base declaration and again at two extensions is three rows, which is three places the author has to edit';
--- COMMENT ON COLUMN lint_violation.subject IS 'the name of the offending thing itself, which is what the finding''s text is rendered around. Not the text: the lint-findings stage renders the wording from the rule, the kind and these names into lint_finding.message, so the violation states what the corpus says and the finding what the build reports. Distinct from type_name, which is the enclosing type the consumer''s excludedTypes is matched against; for a field those differ, and matching the exclusion against the subject would let a consumer silence every field named the same way anywhere in the graph';
--- COMMENT ON COLUMN lint_violation.subject_parent IS 'the name the offending thing was written inside, where the rule''s wording names it too, and null where it does not. Four of the twelve templates interpolate two names: a field prefixed with its type''s name, a root operation''s field, an argument of a directive and a field of an input object. Nullable rather than a second relation because it is an attribute of this row, absent exactly when the rule has nothing to say about an enclosing thing';
--- COMMENT ON COLUMN lint_violation.subject_at_position IS 'whether the position this row carries is the subject''s own name token. False where the declaration has a description, the parser reporting a described node at its description instead, so the characters at this position are the author''s prose and not the name. A reader offering to rewrite the name needs this and cannot derive it: every row looks alike from the outside, and a token replacement at a description edits whichever words happen to start it. Stated as the fact rather than as permission, because what a rule does with it differs: the two rename rules withhold their fix, where a rule inserting a description on the line above is unaffected by what the line contains';
--- COMMENT ON COLUMN lint_violation.subject_kind IS 'what kind of thing the subject is, drawn from graphql_element''s vocabulary, which is the specification''s coordinate grammar. Here because the rule alone does not determine the wording: types-and-fields-have-descriptions reads one way for a type and another for a root operation''s field, and no-deprecated-directive-usage reads three ways for a directive, an argument of one and a field of an input object. Rule and kind together do determine it, which is what lets a reader hold one template per pair and no branching of its own';
 
 -- The finding supertype: one row per finding, at the place its subtype renders from its own key, so
 -- a finding the store decides at a written position and one the build reported have one relation a
@@ -14402,7 +14184,7 @@ COMMENT ON COLUMN lint_finding.kind IS 'which subtype states the place: ENTRY a 
 COMMENT ON COLUMN lint_finding.message IS 'the finding''s rendered message; display material, never a dimension. A store-decided finding''s is rendered by the stage''s rule from the rule, the kind of thing the finding is about and its names';
 
 -- A store-decided finding: a rule broken at a written position, written by the lint-findings stage
--- from lint_violation, the position an editor points at.
+-- from a rule file per lint rule, the position an editor points at.
 CREATE TABLE lint_finding_entry (
   graph_name    VARCHAR NOT NULL,
   lint_rule     VARCHAR NOT NULL,
@@ -15405,6 +15187,7 @@ INSERT INTO meta_stage_write VALUES
   ('tenant-columns', 'graphitron_defect'),
   ('tenant-columns', 'graphitron_defect_detail'),
   ('configuration', 'graphitron_suppressed_defect_code'),
+  ('configuration', 'graphitron_lint_excluded_element'),
   ('configuration', 'graphitron_configuration_defect'),
   ('configuration', 'graphitron_defect'),
   ('configuration', 'graphitron_defect_detail'),
@@ -15740,7 +15523,8 @@ INSERT INTO meta_stage_dependency VALUES
   ('outbox', 'occurrence-producers'),
   ('outbox', 'occurrence-values'),
   ('outbox', 'occurrences'),
-  ('lint-findings', 'anchor');
+  ('lint-findings', 'anchor'),
+  ('lint-findings', 'configuration');
 
 -- The call relations split between the stage writing the producers' calls and the one writing the
 -- conditions' and the expressions', by call kind (Alf, 2026-11-12). The bindings split by their kind
@@ -16366,6 +16150,9 @@ INSERT INTO meta_grain VALUES
   ('graph-suppressed-defect-code',
    'one warning defect code one graph''s configuration silences',
    'graph_name, code', 'configuration'),
+  ('graph-lint-excluded-element',
+   'one written declaration of one graph whose type a configured lint exclusion matches',
+   'graph_name, source_name, source_line, source_column', 'configuration'),
   ('graph-field',
    'one field one type declares, in one graph',
    'graph_name, type_name, field_name', 'sdl'),
@@ -16634,8 +16421,8 @@ INSERT INTO meta_grain VALUES
   ('lint-reported-finding',
    'one lint finding the build''s report carried that the store does not decide, in one graph',
    'graph_name, ordinal', 'sdl'),
-  ('lint-violation',
-   'one rule broken at one written position, in one graph',
+  ('lint-finding-entry',
+   'one lint rule broken at one written position, as a finding the store decided, in one graph',
    'graph_name, lint_rule, source_name, source_line, source_column', 'sdl'),
   ('sdl-parsed-selection',
    'one leaf selection of one field set, at its index in the list the grammar reads it as, under the application that wrote it',
@@ -18203,10 +17990,6 @@ INSERT INTO meta_relation VALUES
    'A directive argument coordinate exists on a directive: the decomposition of the coordinate graphql_element holds for a formal argument of a directive definition.',
    'For example the pagedName of directive @paged(pagedName: String) is the row (paged, pagedName, @paged(pagedName:)).',
    'The other of the two, and the one with a reader already written: a deprecation keys on a coordinate like @paged(pagedName:), and before this the only way back to the directive and the argument was to find the parentheses and the colon and cut. The unique on the coordinate makes that join total in both directions, the two keys being two spellings of one thing.'),
-  ('lint_violation', 'lint-violation', 'graphitron',
-   'One rule broken at one written position: this rule has something to say about what this file wrote here.',
-   'For example an input object named WidgetFilter draws a row of input-object-name-suffix at the position its declaration was written at.',
-   'Keyed on the position rather than on the coordinate, because a lint finding is something an author goes to and fixes and a coordinate assembled from several declaration sites names no single place to go. That decides more than the key: a name spelled wrongly at a base declaration and at two extensions is three rows, one per place the author has to edit, where a coordinate-keyed relation would have said it once and pointed at whichever site capture met first. A row asserts a defect, so a rule''s population is the positions where the author could have written it otherwise and not every position of the right kind: a type extension carries no description slot at all, so an undescribed one is not an undocumented type but a place where documenting is not a thing that can be done, and a row there would be a false fact rather than a noisy one. A view and not a table, which is what a derivation gets when nothing forces storage: no corpus is read, no key is established here that its own references do not cover, and no read cost has been measured. What that buys beyond the rule being stated once is that the integrity a stored version would need foreign keys to defend is structural instead, every row being constructed by joining the relations it cites.'),
   ('lint_finding', 'lint-finding', 'graphitron',
    'One lint finding a graph has, at the place its subtype names, under the rule it breaks, with the message a reader shows.',
    'For example an input object named WidgetFilter draws one row whose place is its declaration''s file, line and column, under input-object-name-suffix, with a lint_finding_entry row under it.',
@@ -18219,10 +18002,10 @@ INSERT INTO meta_relation VALUES
    'One text edit of a fix: the half-open range [start, end) becomes the replacement.',
    'For example the rename of first_name at line 20, column 3 is one edit at position 0 replacing columns 3 to 13 of that line with firstName.',
    'The DDL''s standing pattern for an ordered multi-valued decode. The positions are positions in the text the finding was computed against, which makes a fix unsafe to apply to a text that has moved since: an edit names a span rather than a declaration, so unlike a coordinate it cannot be re-anchored by resolving the declaration again, and a reader checks the source''s recorded stamp against the text in hand before offering one. An insertion is the zero-width case where start equals end and a deletion the empty replacement, both stored as written rather than flagged.'),
-  ('lint_finding_entry', 'lint-violation', 'graphitron',
+  ('lint_finding_entry', 'lint-finding-entry', 'graphitron',
    'One rule broken at one written position, as a finding the store decided: the subtype of lint_finding at a written position, written by the lint-findings stage.',
    'For example an input object named WidgetFilter draws one row of input-object-name-suffix at the position its declaration was written at.',
-   'The store-decided half of lint_finding, written by the capture rather than loaded from a build''s report, so a fact document can claim a finding, its message and its fix, and an editor offers a quick fix off the rows the capture wrote. Keyed as lint_violation is, one place the author edits being one row; the message and the fix are rendered by the stage''s rule from the violation''s rule, kind and names, and a disabled rule''s findings are left out, so a row is a finding the build reports. Its foreign key to the entry collects the finding when the document stops writing what it is about.'),
+   'The store-decided half of lint_finding, written by the capture rather than loaded from a build''s report, so a fact document can claim a finding, its message and its fix, and an editor offers a quick fix off the rows the capture wrote. Keyed on the position rather than on the coordinate, because a name spelled wrongly at a base declaration and at two extensions is three places the author edits, one row each. Each lint rule is a rule file of the stage stating its own positions, wording and fix, and a disabled rule''s findings are left out, so a row is a finding the build reports. A row asserts a defect, so a rule''s population is the positions where the author could have written it otherwise: a type extension carries no description slot, so an undescribed one draws no row. Its foreign key to the entry collects the finding when the document stops writing what it is about.'),
   ('lint_finding_reported', 'lint-reported-finding', 'report',
    'One lint finding the build''s report carried that the store does not decide, at its place in the report''s order: the subtype of lint_finding for the walk''s classifier findings and the producers folded in at report assembly.',
    'For example a bare @record the classifier finds redundant draws one row of redundant-record-directive at its ordinal.',
@@ -18472,6 +18255,10 @@ INSERT INTO meta_relation VALUES
    'One catalog column of one graph the configured tenant column pattern matches.',
    'For example <tenantColumn>film_id</tenantColumn> gives public.film.film_id and public.inventory.film_id a row each, and <tenantColumn>code</tenantColumn> gives both of a table''s columns Code and code a row, while a pattern matching nothing gives no row.',
    'What the pattern matched, stated once at the column, so the tables it scopes and the three ways it can be wrong are each a read of these rows rather than a second match: graphitron_tenant_column is the tables with exactly one match, and the tenant-columns stage''s defects are a pattern with no match, a table with two and matched columns of differing types. Matched through the graph''s own sources so a sibling graph''s columns never answer, the configured value a Java regular expression read case-insensitively against each column''s whole name, table-qualified name and schema-qualified name. Written by the tenant-columns stage from its rule, staged, before the tables it scopes.'),
+  ('graphitron_lint_excluded_element', 'graph-lint-excluded-element', 'graphitron',
+   'One written declaration of one graph whose type a configured lint exclusion matches.',
+   'For example <excludedTypes><type>Lang*</type></excludedTypes> gives type Language a row at its declaration and one at each of its fields, and a type the globs miss none.',
+   'Which declarations a consumer asked the lint rules to leave alone, decided once: each rule of the lint-findings stage asks for the row at the declaration it is about, or at the one its directive is written on, rather than matching the globs again, so the ten rules cannot disagree on what a glob means. Keyed by the element entry rather than by a type name, which is what lets a rule join on the position it already holds; the type is the part of the element''s coordinate before its first dot, so a type, its fields, their arguments and its enum values are all left alone together. A glob is matched whole, its star any run of characters and its question mark any one. Written by the configuration stage from its rule, staged.'),
   ('graphitron_suppressed_defect_code', 'graph-suppressed-defect-code', 'graphitron',
    'One warning-severity defect code a graph''s <lint><disabledRules> silences.',
    'For example <disabledRules><rule>NODE_METADATA_UNREADABLE</rule></disabledRules> is one row reading that code, and a disabled lint rule id or an error''s code is none.',

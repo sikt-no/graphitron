@@ -15,10 +15,11 @@ type Film @table(name: "film") {
 
 type Query { films: [Film!]! }
 
-extend schema @expectEquals(relation: "lint_violation",
+# One finding, at the @splitQuery beside the service; plainRated and language draw none.
+extend schema @expectEquals(relation: "lint_finding_entry",
     where: "lint_rule = 'splitquery-redundant-on-service-child'", rows: """
-  subject,    subject_parent, subject_kind
-  splitQuery, Film.rated,     DIRECTIVE
+  source_line, source_column
+  9,           17
   """)
 
 # The finding the build reports, worded with the field it sits on, and its fix: deleting the bare

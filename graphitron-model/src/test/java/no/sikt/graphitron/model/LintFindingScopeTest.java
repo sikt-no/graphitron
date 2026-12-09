@@ -11,17 +11,15 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.List;
 
-import static no.sikt.graphitron.model.Tables.LINT_VIOLATION;
+import static no.sikt.graphitron.model.Tables.LINT_FINDING_ENTRY;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * One store, two graphs, and the rules staying inside the one they are about.
  *
- * <p>Worth its own case because the conversion from a writer to a view moved where the partition is
- * enforced. A statement bound the graph as a literal and ran once per graph, so a missing predicate
- * could not reach another partition. The view selects across every graph in the store and carries
- * {@code graph_name} as a column, so an arm that drops it, or a join that matches on everything but
- * it, silently mixes two consumers together.
+ * <p>Each rule file of the lint-findings stage binds the graph it writes, but its subqueries match
+ * the configuration and the excluded declarations on {@code graph_name} by hand, so a subquery that
+ * drops it, or a join that matches on everything but it, silently mixes two consumers together.
  *
  * <p>The exclusion is where that would hurt most and show least: one consumer's
  * {@code excludedTypes} suppressing another consumer's findings is a rule going quiet, which reads
@@ -29,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * lint-input-object-name-suffix and lint-excluded-type scenarios; a document being one graph, the
  * two read into one lent store are stated here.
  */
-class LintViolationScopeTest {
+class LintFindingScopeTest {
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
@@ -62,8 +60,8 @@ class LintViolationScopeTest {
     }
 
     private static List<String> rulesOf(DSLContext dsl, String graph) {
-        return dsl.select(LINT_VIOLATION.LINT_RULE).from(LINT_VIOLATION)
-            .where(LINT_VIOLATION.GRAPH_NAME.eq(graph))
-            .fetch(LINT_VIOLATION.LINT_RULE);
+        return dsl.select(LINT_FINDING_ENTRY.LINT_RULE).from(LINT_FINDING_ENTRY)
+            .where(LINT_FINDING_ENTRY.GRAPH_NAME.eq(graph))
+            .fetch(LINT_FINDING_ENTRY.LINT_RULE);
     }
 }

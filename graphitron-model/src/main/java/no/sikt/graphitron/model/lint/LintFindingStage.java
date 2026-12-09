@@ -22,18 +22,20 @@ import static org.jooq.impl.DSL.selectOne;
 /**
  * The {@code lint-findings} stage of the graphitron anchor phase, and the writer of the findings the
  * store decides: {@code lint_finding_entry}, the {@code lint_finding} rows above it, and the fix and
- * edit a finding carries, all from {@code lint_violation} through the stage's one rule.
+ * edit a finding carries, each lint rule stated as a rule file of its own over the entry relations.
  *
- * <p>The rule decides everything a finding states, in SQL: which violations the build reports, a
- * disabled rule's being left out; the message, by rule and by the kind of thing the finding is about;
- * and the fix, where the rule offers one and it is safe at this position. One row per finding, wide
- * enough to carry its fix's columns, staged once as the entry's stage table; the supertype, the fix
- * and the edit are staged from it, pruned leaf to root and merged root to leaf. The supertype and the
+ * <p>Each rule file decides everything its findings state, in SQL: which written positions break the
+ * rule, in a file the graph reads from its recipe, outside the declarations the consumer excluded
+ * and only while the build has not disabled the rule; the message, in the rule's own wording; and the
+ * fix, where the rule offers one and it is safe at this position. One row per finding, wide enough to
+ * carry its fix's columns, each rule inserted into the entry's stage table by a statement of its own;
+ * the supertype, the fix and the edit are staged from it, pruned leaf to root and merged root to leaf. The supertype and the
  * fixes hold the findings the build's report carried as well, which the dev goal's load writes, so
  * this stage prunes only the rows of its own findings.
  *
- * <p>It reads what {@code anchor} writes, the deprecations the documents state, beside the entry
- * relations and the configuration; it runs last.
+ * <p>It reads what {@code anchor} writes, the deprecations the documents state, and what
+ * {@code configuration} writes, the declarations the consumer excluded, beside the entry relations
+ * and the configuration; it runs last.
  */
 public final class LintFindingStage {
 
@@ -43,6 +45,19 @@ public final class LintFindingStage {
     public static final String STAGE = "lint-findings";
 
     private static final String GATHERER = "graphitron";
+
+    /** The rule files, one per lint rule the store decides, each yielding {@link #WIDE}. */
+    private static final List<String> RULES = List.of(
+        "type_names_pascal_case_rule",
+        "field_names_camel_case_rule",
+        "input_and_argument_names_camel_case_rule",
+        "enum_values_screaming_snake_case_rule",
+        "deprecations_have_a_reason_rule",
+        "types_and_fields_have_descriptions_rule",
+        "input_object_name_suffix_rule",
+        "no_deprecated_directive_usage_rule",
+        "no_typename_prefix_rule",
+        "splitquery_redundant_on_service_child_rule");
 
     private static final Field<String> PLACE = field(name("PLACE"), SQLDataType.VARCHAR);
     private static final Field<String> MESSAGE = field(name("MESSAGE"), SQLDataType.VARCHAR);
@@ -84,7 +99,8 @@ public final class LintFindingStage {
         var l = LINT_FINDING;
         var f = LINT_FINDING_FIX;
         var x = LINT_FINDING_FIX_EDIT;
-        RuleText.fill(dsl, e, ENTRY_KEY, WIDE, GATHERER, STAGE, "lint_finding_entry_rule", graph);
+        RuleText.fill(dsl, e, ENTRY_KEY, WIDE, GATHERER, STAGE, RULES,
+            RULES.stream().map(rule -> new Object[] {graph}).toList());
         var s = RuleText.staged(e).as("s");
         RuleText.fill(dsl, l, FINDING_KEY, FINDING_COLUMNS, dsl
             .select(s(e.GRAPH_NAME), s(PLACE), s(e.LINT_RULE), inline("ENTRY").as(l.KIND.getName()), s(MESSAGE))

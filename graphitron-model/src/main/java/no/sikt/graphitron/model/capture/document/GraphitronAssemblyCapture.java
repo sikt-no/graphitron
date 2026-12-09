@@ -219,11 +219,13 @@ public final class GraphitronAssemblyCapture {
         // The outbox targets the configuration resolves to, and each @outbox as the message its
         // field's call writes, judged against the occurrences' producers above; then their defects.
         new AnchorStage("outbox", Outboxes.class, Outboxes::derive),
-        // The lint block's and the session's defects, and the warning codes the lint block silences,
-        // off the configuration and the declared vocabularies alone.
+        // The lint block's and the session's defects, the warning codes the lint block silences and
+        // the declarations its excluded types match, off the configuration, the declared
+        // vocabularies and the element entries.
         new AnchorStage("configuration", ConfigurationDefects.class, ConfigurationDefects::derive),
-        // The findings the store decides, with their messages and fixes, off the lint rules' view and
-        // the deprecations the anchor wrote.
+        // The findings the store decides, with their messages and fixes, a rule file per lint rule
+        // over the entry relations, the deprecations the anchor wrote and the declarations the
+        // configuration stage excluded.
         new AnchorStage("lint-findings", LintFindingStage.class, LintFindingStage::derive));
 
     /**

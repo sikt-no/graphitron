@@ -1333,14 +1333,13 @@ first reader, and an owner reads upstream only. Alf approved the plan as
   source, a mint or the federation vocabulary's enums whose values have no row today, arrives as a
   sibling subtype rather than an arm. Nothing but `stageEnumValues` reads the view; the supertype's
   readers stay. Deleted: the view, its `meta_relation` row and registration.
-* **Whether the other union views are missing supertypes is settled, view by view** `open`. Five
+* **Whether the other union views are missing supertypes is settled, view by view** `open`. Four
   views union relations as a read surface rather than as one relation's sources feeding a merge:
   `diagnostic` (six `UNION`s over `rejection_validation_error`, `lint_finding`,
   `build_warning_no_rule`, `graphql_schema_problem`, `javac_diagnostic`,
   `graphitron_entry_defect_site` and `graphitron_module_defect`, read by the MCP's and the editor's
   diagnostics), which looks like a supertype missing over the defect families, `graphitron_defect`
-  already being one for two of its arms; `lint_violation` (thirteen, an arm per lint rule over the
-  AST entries, as much a derivation stored nowhere as a union); `graphql_poly_member` (union
+  already being one for two of its arms; `graphql_poly_member` (union
   membership and interface implementation, whose comment argues their declaring ends differ in
   key); `graphql_element_field` (the field and argument subtypes of `graphql_element`, projected to
   their field parts); and `graphitron_entry_defect_hint` (two kinds of hint over
