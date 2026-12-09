@@ -12,6 +12,14 @@ type Query {
   halves: [Half!]!
 }
 
+# The site marks the warning suppressed, because the type's declaration is one the glob matched into
+# graphitron_lint_excluded_element, and leaves the error at the same type unsuppressed.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                     type_name, field_name, suppressed
+  NODE_METADATA_UNREADABLE, Half,      ,           TRUE
+  NODE_ID_SHADOWS_COLUMN,   Half,      id,         FALSE
+  """)
+
 extend schema @assertAbsent(relation: "diagnostic", rows: """
   lsp_code
   GRAPHITRON_NODE_METADATA_UNREADABLE

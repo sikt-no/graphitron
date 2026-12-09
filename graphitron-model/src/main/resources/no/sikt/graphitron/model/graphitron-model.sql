@@ -8053,17 +8053,16 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.code,
        CASE WHEN ef.coordinate IS NULL THEN el.coordinate ELSE ef.type_name END,
        ef.field_name,
        -- A warning the author's <lint> configuration silences, by its code among the codes the
-       -- graph suppresses or by its type matching an excluded glob, translated to a LIKE pattern
-       -- (Alf, 2026-11-19). Still a stored fact, so only its readers
-       -- drop it; an error is never silenced, and no suppressed code is an error's.
+       -- graph suppresses or by the element it is about being one the excluded globs match, which
+       -- graphitron_lint_excluded_element holds, the glob being matched there once for every
+       -- reader. Still a stored fact, so only its readers drop it; an error is never silenced, and
+       -- no suppressed code is an error's.
        CASE WHEN EXISTS (SELECT 1 FROM graphitron_suppressed_defect_code sc
                           WHERE sc.graph_name = d.graph_name AND sc.code = d.code)
               OR t.severity = 'warning'
-             AND (EXISTS (SELECT 1 FROM store_graph_lint_excluded_type x
-                              WHERE x.graph_name = d.graph_name
-                                AND CASE WHEN ef.coordinate IS NULL THEN el.coordinate ELSE ef.type_name END
-                                    LIKE REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(x.type_pattern,
-                                      '!', '!!'), '%', '!%'), '_', '!_'), '*', '%'), '?', '_') ESCAPE '!'))
+             AND EXISTS (SELECT 1 FROM graphitron_lint_excluded_element x
+                          WHERE x.graph_name = el.graph_name AND x.source_name = el.source_name
+                            AND x.source_line = el.source_line AND x.source_column = el.source_column)
             THEN TRUE ELSE FALSE END
   -- One finding per position and code however many stages raised it, so the stage is all that is
   -- collapsed. What the finding names is no column here: its parts are graphitron_defect_detail's
