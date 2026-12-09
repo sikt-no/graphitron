@@ -33,9 +33,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_CLAIM;
 import static no.sikt.graphitron.model.Tables.JAVAC_DIAGNOSTIC;
-import static no.sikt.graphitron.model.Tables.LINT_FINDING;
 import static no.sikt.graphitron.model.Tables.LINT_FINDING_FIX;
 import static no.sikt.graphitron.model.Tables.LINT_FINDING_FIX_EDIT;
+import static no.sikt.graphitron.model.Tables.LINT_FINDING_REPORTED_LOCATION;
 import static no.sikt.graphitron.model.Tables.REJECTION_VALIDATION_ERROR;
 import static no.sikt.graphitron.model.Tables.REJECTION_VALIDATION_ERROR_DIRECTIVE;
 import static org.jooq.impl.DSL.multiset;
@@ -208,7 +208,7 @@ class DiagnosticFactsTest {
             String graphName = lent.graphName();
             String source = lent.directory().resolve("s.graphqls").toString();
             var loc = new SourceLocation(2, 1, source);
-            var rule = LintRule.TYPE_NAMES_PASCAL_CASE;
+            var rule = LintRule.REDUNDANT_RECORD_DIRECTIVE;
             var warnings = List.<BuildWarning>of(
                 BuildWarning.LintFinding.of("located finding", loc, rule),
                 new BuildWarning.NoRule("advisory", loc),
@@ -244,13 +244,29 @@ class DiagnosticFactsTest {
     }
 
     @Test
+    @DisplayName("an engine rule's finding is the capture's, so the load writes none of it")
+    void engineFindingsAreNotLoaded() {
+        FACTS.lend(null, List.of(), lent -> {
+            DSLContext dsl = lent.dsl();
+            String graphName = lent.graphName();
+            var loc = new SourceLocation(2, 1, lent.directory().resolve("s.graphqls").toString());
+            buildWarningFacts(dsl, graphName, lent.directory()).write(List.of(
+                BuildWarning.LintFinding.of("engine finding", loc, LintRule.TYPE_NAMES_PASCAL_CASE)));
+            assertThat(dsl.fetchCount(DIAGNOSTIC, DIAGNOSTIC.GRAPH_NAME.eq(graphName)))
+                .as("the lint-findings stage wrote it already, with its message and fix")
+                .isZero();
+            return null;
+        });
+    }
+
+    @Test
     @DisplayName("a fix-bearing finding stores its edits in the rule's order; a fix-less one stores none")
     void fixRowsCarryTheRulesOwnEditOrder() {
         FACTS.lend(null, List.of(), lent -> {
             DSLContext dsl = lent.dsl();
             String graphName = lent.graphName();
             String source = lent.directory().resolve("s.graphqls").toString();
-            var rule = LintRule.NO_TYPENAME_PREFIX;
+            var rule = LintRule.REDUNDANT_RECORD_DIRECTIVE;
             // Written later-span-first, which is what makes the position column the rule's order
             // rather than a sort of the spans.
             var fix = new LintFix("drop the suffixes", List.of(
@@ -266,9 +282,9 @@ class DiagnosticFactsTest {
                 .fetch();
             assertThat(fixes).as("only the fix-bearing finding has a fix row").hasSize(1);
             assertThat(fixes.getFirst().getDescription()).isEqualTo("drop the suffixes");
-            assertThat(fixes.getFirst().getFindingOrdinal())
-                .as("the fix hangs off its own finding's emit ordinal")
-                .isEqualTo(0);
+            assertThat(fixes.getFirst().getPlace())
+                .as("the fix hangs off its own finding, placed at its emit ordinal")
+                .isEqualTo("report:0");
             var edits = dsl.selectFrom(LINT_FINDING_FIX_EDIT)
                 .where(LINT_FINDING_FIX_EDIT.GRAPH_NAME.eq(graphName))
                 .orderBy(LINT_FINDING_FIX_EDIT.POSITION)
@@ -456,7 +472,7 @@ class DiagnosticFactsTest {
                 Rejection.unknownColumn("column 'id' could not be resolved", "id",
                     List.of("film_id")), loc)));
             buildWarningFacts(dsl, graphName, lent.directory()).write(List.of(
-                BuildWarning.LintFinding.of("finding", loc, LintRule.TYPE_NAMES_PASCAL_CASE),
+                BuildWarning.LintFinding.of("finding", loc, LintRule.REDUNDANT_RECORD_DIRECTIVE),
                 new BuildWarning.NoRule("advisory", loc)));
             compileFacts(dsl, graphName, lent.directory()).write(new CompileRound(false, List.of(
                 new CompileDiagnostic("/gen/A.java", 12, 7, "ERROR", null, "cannot find symbol"))));
@@ -477,8 +493,9 @@ class DiagnosticFactsTest {
         files.addAll(dsl.select(REJECTION_VALIDATION_ERROR.FILE).from(REJECTION_VALIDATION_ERROR)
             .where(REJECTION_VALIDATION_ERROR.GRAPH_NAME.eq(graphName))
             .fetch(REJECTION_VALIDATION_ERROR.FILE));
-        files.addAll(dsl.select(LINT_FINDING.FILE).from(LINT_FINDING)
-            .where(LINT_FINDING.GRAPH_NAME.eq(graphName)).fetch(LINT_FINDING.FILE));
+        files.addAll(dsl.select(LINT_FINDING_REPORTED_LOCATION.FILE).from(LINT_FINDING_REPORTED_LOCATION)
+            .where(LINT_FINDING_REPORTED_LOCATION.GRAPH_NAME.eq(graphName))
+            .fetch(LINT_FINDING_REPORTED_LOCATION.FILE));
         files.addAll(dsl.select(BUILD_WARNING_NO_RULE.FILE).from(BUILD_WARNING_NO_RULE)
             .where(BUILD_WARNING_NO_RULE.GRAPH_NAME.eq(graphName)).fetch(BUILD_WARNING_NO_RULE.FILE));
         files.addAll(dsl.select(JAVAC_DIAGNOSTIC.FILE).from(JAVAC_DIAGNOSTIC)

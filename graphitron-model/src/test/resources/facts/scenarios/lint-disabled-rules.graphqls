@@ -13,3 +13,14 @@ extend schema @expectEquals(relation: "lint_violation",
   last_update,          FIELD
   original_language_id, FIELD
   """)
+
+# The findings are what the build reports, so a disabled rule has none: the three violations above
+# store no finding, where the rules left enabled still do.
+extend schema @assertEmpty(relation: "lint_finding_entry",
+    where: "lint_rule = 'field-names-camel-case'")
+
+extend schema @assertContains(relation: "lint_finding",
+    where: "lint_rule = 'types-and-fields-have-descriptions'", rows: """
+  kind,  message
+  ENTRY, Type 'Actor' should have a description.
+  """)

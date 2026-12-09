@@ -228,8 +228,10 @@ A relation filled from several sources is a supertype with a subtype per source,
 its owner. The supertype holds the key and the columns every row has; each source's subtype is a
 stored relation at the same key holding what only that source states, its foreign key to the
 supertype `ON DELETE CASCADE`. The owner of a source writes its subtype's rows and their supertype
-rows in its own stage. A reader wanting every row reads the supertype; one needing a source's own
-columns joins its subtype.
+rows in its own stage. In `meta_relation` each subtype is owned by its writer and the supertype by
+the gatherer, so a writer outside the gatherers, such as the dev goal's load of a build's report,
+owns the subtype it fills and not the relation above it. A reader wanting every row reads the
+supertype; one needing a source's own columns joins its subtype.
 
 A row is written once the facts it states are there. Where a subtype's row needs a fact a later
 stage writes, as a resolved directive application needs its definition's repeatability and local

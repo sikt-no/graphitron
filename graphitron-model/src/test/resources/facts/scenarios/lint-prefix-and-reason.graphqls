@@ -1,0 +1,35 @@
+# A field repeating its type's name breaks no-typename-prefix, and a deprecation that says nothing
+# breaks deprecations-have-a-reason. Both rules offer a fix: the rename drops the prefix in place, and
+# the bare @deprecated is given a placeholder reason straight after its name. A deprecation written
+# with an argument, a blank reason here, draws the finding and no fix, the text after the name being
+# the author's.
+
+type Film @table(name: "film") {
+  filmTitle: String @field(name: "title")
+  description: String @deprecated
+  title: String @deprecated(reason: " ")
+}
+
+type Query { films: [Film!]! }
+
+extend schema @expectEquals(relation: "lint_finding",
+    where: "lint_rule IN ('no-typename-prefix', 'deprecations-have-a-reason')", rows: """
+  lint_rule,                  kind,  message
+  no-typename-prefix,         ENTRY, Field 'Film.filmTitle' is prefixed with its type name; drop the prefix.
+  deprecations-have-a-reason, ENTRY, @deprecated should carry a non-empty 'reason'.
+  deprecations-have-a-reason, ENTRY, @deprecated should carry a non-empty 'reason'.
+  """)
+
+extend schema @expectEquals(relation: "lint_finding_fix",
+    where: "lint_rule IN ('no-typename-prefix', 'deprecations-have-a-reason')", rows: """
+  lint_rule,                  description
+  no-typename-prefix,         Drop the type-name prefix
+  deprecations-have-a-reason, Add a reason placeholder
+  """)
+
+extend schema @expectEquals(relation: "lint_finding_fix_edit",
+    where: "lint_rule IN ('no-typename-prefix', 'deprecations-have-a-reason')", rows: """
+  lint_rule,                  position, start_line, start_column, end_line, end_column, replacement
+  no-typename-prefix,         0,        8,          3,            8,        12,         title
+  deprecations-have-a-reason, 0,        9,          34,           9,        34,         "(reason: ""TODO: describe the deprecation"")"
+  """)

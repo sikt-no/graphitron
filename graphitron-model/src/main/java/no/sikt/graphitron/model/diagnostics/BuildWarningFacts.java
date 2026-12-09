@@ -3,11 +3,14 @@ package no.sikt.graphitron.model.diagnostics;
 import graphql.language.SourceLocation;
 import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.lint.LintFix;
+import no.sikt.graphitron.model.lint.LintRule;
 import no.sikt.graphitron.model.run.GraphIdentity;
 import no.sikt.graphitron.model.tables.records.BuildWarningNoRuleRecord;
 import no.sikt.graphitron.model.tables.records.LintFindingFixEditRecord;
 import no.sikt.graphitron.model.tables.records.LintFindingFixRecord;
 import no.sikt.graphitron.model.tables.records.LintFindingRecord;
+import no.sikt.graphitron.model.tables.records.LintFindingReportedLocationRecord;
+import no.sikt.graphitron.model.tables.records.LintFindingReportedRecord;
 import org.jooq.DSLContext;
 import org.jooq.TableRecord;
 import org.jooq.exception.DataAccessException;
@@ -22,15 +25,23 @@ import static no.sikt.graphitron.model.Tables.BUILD_WARNING_NO_RULE;
 import static no.sikt.graphitron.model.Tables.LINT_FINDING;
 import static no.sikt.graphitron.model.Tables.LINT_FINDING_FIX;
 import static no.sikt.graphitron.model.Tables.LINT_FINDING_FIX_EDIT;
+import static no.sikt.graphitron.model.Tables.LINT_FINDING_REPORTED;
+import static no.sikt.graphitron.model.Tables.LINT_FINDING_REPORTED_LOCATION;
 
 /**
  * The warning arms' writer: transcribes the suppression-filtered warning list into
- * {@code lint_finding} (the {@link BuildWarning.LintFinding} arm, in the linter's vocabulary)
- * and {@code build_warning_no_rule} (the {@link BuildWarning.NoRule} advisory arm, in the
- * sealed hierarchy's own words), forking on the sealed arm through an exhaustive switch with
- * no {@code default}. A finding carrying a {@link LintFix} additionally writes the fix and its
- * ordered edits, so the correction a rule computed survives the run that computed it and an editor
- * can offer it without a second evaluator.
+ * {@code lint_finding_reported} and the {@code lint_finding} rows above it (the
+ * {@link BuildWarning.LintFinding} arm, in the linter's vocabulary) and {@code build_warning_no_rule}
+ * (the {@link BuildWarning.NoRule} advisory arm, in the sealed hierarchy's own words), forking on the
+ * sealed arm through an exhaustive switch with no {@code default}. A finding carrying a
+ * {@link LintFix} additionally writes the fix and its ordered edits, so the correction a rule
+ * computed survives the run that computed it and an editor can offer it without a second evaluator.
+ *
+ * <p>Only what the store does not decide. A finding of an {@linkplain LintRule.Source#ENGINE engine}
+ * rule is one the capture's {@link no.sikt.graphitron.model.lint.LintFindingStage} already wrote,
+ * with its message and fix, so it is passed over here rather than written twice; what remains is the
+ * walk's classifier findings and the producers folded in at report assembly. The partition this
+ * replaces is the {@code REPORTED} findings alone, so the capture's rows stand across a load.
  *
  * <p>The input is exactly the list the report is assembled from, after the disabled-rule
  * filter: suppression is applied over the combined list before the report fuses, which is what
@@ -45,6 +56,9 @@ import static no.sikt.graphitron.model.Tables.LINT_FINDING_FIX_EDIT;
 public final class BuildWarningFacts {
 
     private static final Logger LOG = LoggerFactory.getLogger(BuildWarningFacts.class);
+
+    /** The supertype's kind for the findings this writer loads. */
+    private static final String REPORTED = "REPORTED";
 
     private final DSLContext dsl;
     private final GraphIdentity graph;
@@ -75,14 +89,10 @@ public final class BuildWarningFacts {
         if (!OwnedGraphPartition.prepare(tx, graph, LOG, ownershipWarned)) {
             return;
         }
-        // Children before parents, the delete being the insert's order reversed.
-        tx.deleteFrom(LINT_FINDING_FIX_EDIT)
-            .where(LINT_FINDING_FIX_EDIT.GRAPH_NAME.eq(graph.name()))
+        // The reported findings, their subtype rows, locations, fixes and edits going by cascade.
+        tx.deleteFrom(LINT_FINDING)
+            .where(LINT_FINDING.GRAPH_NAME.eq(graph.name()), LINT_FINDING.KIND.eq(REPORTED))
             .execute();
-        tx.deleteFrom(LINT_FINDING_FIX)
-            .where(LINT_FINDING_FIX.GRAPH_NAME.eq(graph.name()))
-            .execute();
-        tx.deleteFrom(LINT_FINDING).where(LINT_FINDING.GRAPH_NAME.eq(graph.name())).execute();
         tx.deleteFrom(BUILD_WARNING_NO_RULE)
             .where(BUILD_WARNING_NO_RULE.GRAPH_NAME.eq(graph.name()))
             .execute();
@@ -91,19 +101,37 @@ public final class BuildWarningFacts {
         int advisoryOrdinal = 0;
         for (BuildWarning warning : warnings) {
             switch (warning) {
+                case BuildWarning.LintFinding finding when finding.rule().source() == LintRule.Source.ENGINE -> {
+                    // The capture's: written with its message and fix by the lint-findings stage.
+                }
                 case BuildWarning.LintFinding finding -> {
                     int ordinal = lintOrdinal++;
+                    String place = "report:" + ordinal;
                     LintFindingRecord row = tx.newRecord(LINT_FINDING);
                     row.setGraphName(graph.name());
-                    row.setOrdinal(ordinal);
+                    row.setPlace(place);
                     row.setLintRule(finding.rule().id());
+                    row.setKind(REPORTED);
                     row.setMessage(finding.message());
-                    location(row::setFile, row::setSourceLine, row::setSourceColumn,
-                        finding.location());
                     rows.add(row);
+                    LintFindingReportedRecord reported = tx.newRecord(LINT_FINDING_REPORTED);
+                    reported.setGraphName(graph.name());
+                    reported.setOrdinal(ordinal);
+                    reported.setLintRule(finding.rule().id());
+                    rows.add(reported);
+                    located(finding.location()).ifPresent(at -> {
+                        LintFindingReportedLocationRecord location =
+                            tx.newRecord(LINT_FINDING_REPORTED_LOCATION);
+                        location.setGraphName(graph.name());
+                        location.setOrdinal(ordinal);
+                        location.setFile(at.getSourceName());
+                        location.setSourceLine(at.getLine());
+                        location.setSourceColumn(at.getColumn());
+                        rows.add(location);
+                    });
                     // Appended straight after the finding they belong to, so the batch inserts each
                     // parent ahead of its children without a second pass to order them.
-                    finding.fix().ifPresent(fix -> fixRows(tx, ordinal, fix, rows));
+                    finding.fix().ifPresent(fix -> fixRows(tx, place, finding.rule().id(), fix, rows));
                 }
                 case BuildWarning.NoRule advisory -> {
                     BuildWarningNoRuleRecord row = tx.newRecord(BUILD_WARNING_NO_RULE);
@@ -126,18 +154,20 @@ public final class BuildWarningFacts {
      * A rule may write two edits whose spans do not run in source order, so the position column
      * carries the rule's order rather than a sort of the spans.
      */
-    private void fixRows(DSLContext tx, int findingOrdinal, LintFix fix,
+    private void fixRows(DSLContext tx, String place, String rule, LintFix fix,
                          List<TableRecord<?>> rows) {
         LintFindingFixRecord fixRow = tx.newRecord(LINT_FINDING_FIX);
         fixRow.setGraphName(graph.name());
-        fixRow.setFindingOrdinal(findingOrdinal);
+        fixRow.setPlace(place);
+        fixRow.setLintRule(rule);
         fixRow.setDescription(fix.description());
         rows.add(fixRow);
         int position = 0;
         for (LintFix.Edit edit : fix.edits()) {
             LintFindingFixEditRecord editRow = tx.newRecord(LINT_FINDING_FIX_EDIT);
             editRow.setGraphName(graph.name());
-            editRow.setFindingOrdinal(findingOrdinal);
+            editRow.setPlace(place);
+            editRow.setLintRule(rule);
             editRow.setPosition(position++);
             editRow.setStartLine(edit.start().getLine());
             editRow.setStartColumn(edit.start().getColumn());
@@ -146,6 +176,17 @@ public final class BuildWarningFacts {
             editRow.setReplacement(edit.replacement());
             rows.add(editRow);
         }
+    }
+
+    /**
+     * Where a reported finding sits, when it sits anywhere: a source and a line. A whole-build
+     * finding has neither and gets no location row.
+     */
+    private static java.util.Optional<SourceLocation> located(SourceLocation location) {
+        return location != null && location.getSourceName() != null && !location.getSourceName().isEmpty()
+                && location.getLine() > 0
+            ? java.util.Optional.of(location)
+            : java.util.Optional.empty();
     }
 
     private static void location(java.util.function.Consumer<String> file,

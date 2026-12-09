@@ -26,7 +26,7 @@ extend schema @expectEquals(relation: "graphql_schema_problem", rows: """
 # The refusal reaches the diagnostic surface as the SDL toolchain's arm projects it: graphql-java's
 # error class as the variant, an actionable error, with none of the rejection residue's, the lint
 # arm's or the entry arm's columns.
-extend schema @expectEquals(relation: "diagnostic", where: "source = 'schema' AND defect_code IS NULL", rows: """
+extend schema @expectEquals(relation: "diagnostic", where: "source = 'schema' AND defect_code IS NULL AND lint_rule IS NULL", rows: """
   severity, actionable, kind, variant,                           lint_rule, lsp_code
   error,    TRUE,       ,     TypeExtensionMissingBaseTypeError, ,
   """)

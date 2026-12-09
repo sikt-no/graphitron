@@ -10,3 +10,23 @@ extend schema @expectEquals(relation: "lint_violation",
   subject,              subject_kind
   first_name,           FIELD
   """)
+
+# The one finding left, as the build reports it, and the rename it offers: the snake_case name
+# becomes camelCase in place, over exactly the characters the name spans.
+extend schema @expectEquals(relation: "lint_finding",
+    where: "lint_rule = 'field-names-camel-case'", rows: """
+  kind,  message
+  ENTRY, Field name 'first_name' should be camelCase.
+  """)
+
+extend schema @expectEquals(relation: "lint_finding_fix",
+    where: "lint_rule = 'field-names-camel-case'", rows: """
+  description
+  Rename field to camelCase
+  """)
+
+extend schema @expectEquals(relation: "lint_finding_fix_edit",
+    where: "lint_rule = 'field-names-camel-case'", rows: """
+  position, start_line, start_column, end_line, end_column, replacement
+  0,        20,         3,            20,       13,         firstName
+  """)

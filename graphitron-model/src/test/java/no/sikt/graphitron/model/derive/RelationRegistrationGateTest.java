@@ -658,12 +658,17 @@ class RelationRegistrationGateTest {
         // so there is no second population to compare against. What pins it is the two shadow
         // tests, which read one corpus through the view and through the walk.
         registrations.put("lint_violation", Arm.DERIVED);
+        // The findings the store decides, staged from the view by the lint-findings stage, with
+        // their messages and fixes: pinned by the fact documents that claim them.
+        registrations.put("lint_finding_entry", Arm.DERIVED);
         registrations.put("javac_diagnostic", Arm.ORACLE);
         registrations.put("rejection_validation_error", Arm.ORACLE);
         registrations.put("rejection_validation_error_directive", Arm.ORACLE);
         registrations.put("lint_finding", Arm.ORACLE);
         registrations.put("lint_finding_fix", Arm.ORACLE);
         registrations.put("lint_finding_fix_edit", Arm.ORACLE);
+        registrations.put("lint_finding_reported", Arm.ORACLE);
+        registrations.put("lint_finding_reported_location", Arm.ORACLE);
         registrations.put("build_warning_no_rule", Arm.ORACLE);
         return Map.copyOf(registrations);
     }

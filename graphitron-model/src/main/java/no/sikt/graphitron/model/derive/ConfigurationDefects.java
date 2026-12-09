@@ -22,7 +22,7 @@ import static org.jooq.impl.DSL.noCondition;
  * <p>The stage writes the warning codes the lint block silences, {@code graphitron_suppressed_defect_code},
  * which every reader of a stored warning reads to drop a silenced one, then the defects of the lint
  * block and the session as its last statement. It reads the configuration and the declared
- * vocabularies alone, so its place in the order is free; it runs last. The {@code tenant-columns}
+ * vocabularies alone, so its place in the order is free. The {@code tenant-columns}
  * stage raises the tenant column's defects through {@link #write} from a rule of its own.
  */
 public final class ConfigurationDefects {

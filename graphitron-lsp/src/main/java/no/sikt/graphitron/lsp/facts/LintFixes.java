@@ -6,9 +6,13 @@ import no.sikt.graphitron.model.read.StoreHandle;
 
 import java.util.List;
 
-import static no.sikt.graphitron.model.Tables.LINT_FINDING;
+import static no.sikt.graphitron.model.Tables.LINT_FINDING_ENTRY;
 import static no.sikt.graphitron.model.Tables.LINT_FINDING_FIX;
 import static no.sikt.graphitron.model.Tables.LINT_FINDING_FIX_EDIT;
+import static no.sikt.graphitron.model.Tables.LINT_FINDING_REPORTED;
+import static no.sikt.graphitron.model.Tables.LINT_FINDING_REPORTED_LOCATION;
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.name;
 
 /**
  * The corrections the graph's linter computed for one document, as rows: each fix's label, the
@@ -56,7 +60,7 @@ public final class LintFixes {
 
     /**
      * The fixes offerable for the document at {@code uri} given the text in {@code buffer}, in
-     * finding order. Empty when the graph has no fix-bearing finding in that file, and empty when the
+     * the order of the findings' lines. Empty when the graph has no fix-bearing finding in that file, and empty when the
      * buffer is not the text the graph captured, including when the source carries no stamp at all: a
      * source with nothing to compare against cannot be shown to still match.
      *
@@ -69,32 +73,53 @@ public final class LintFixes {
         String sourceName = StoreAccess.sourceNameOf(uri).orElse(null);
         if (sourceName == null || buffer == null) return List.of();
         if (!SourceStamp.recordedMatches(store.dsl(), sourceName, buffer)) return List.of();
-        // One query across the three relations, ordered by the finding then by the edit's own
-        // position, so the grouping below is a walk over a sorted result rather than a query per fix.
+        // Where each finding of this file sits, whichever source wrote it: a finding the store
+        // decided at its written position, one the report carried at its location row. A finding
+        // with no location has no row here and so offers nothing.
+        var e = LINT_FINDING_ENTRY;
+        var r = LINT_FINDING_REPORTED;
+        var o = LINT_FINDING_REPORTED_LOCATION;
+        var located = store.dsl()
+            .select(e.PLACE.as("PLACE"), e.LINT_RULE.as("LINT_RULE"), e.SOURCE_LINE.as("SOURCE_LINE"))
+            .from(e)
+            .where(e.GRAPH_NAME.eq(store.graphName()), e.SOURCE_NAME.eq(sourceName))
+            .unionAll(store.dsl()
+                .select(r.PLACE, r.LINT_RULE, o.SOURCE_LINE)
+                .from(r)
+                .join(o).on(o.GRAPH_NAME.eq(r.GRAPH_NAME), o.ORDINAL.eq(r.ORDINAL))
+                .where(r.GRAPH_NAME.eq(store.graphName()), o.FILE.eq(sourceName)))
+            .asTable("located");
+        var place = field(name("located", "PLACE"), String.class);
+        var rule = field(name("located", "LINT_RULE"), String.class);
+        var line = field(name("located", "SOURCE_LINE"), Integer.class);
+        // One query across the relations, ordered by the finding then by the edit's own position,
+        // so the grouping below is a walk over a sorted result rather than a query per fix.
         var rows = store.dsl()
-            .select(LINT_FINDING_FIX.FINDING_ORDINAL, LINT_FINDING_FIX.DESCRIPTION,
-                LINT_FINDING.SOURCE_LINE,
+            .select(LINT_FINDING_FIX.PLACE, LINT_FINDING_FIX.LINT_RULE, LINT_FINDING_FIX.DESCRIPTION, line,
                 LINT_FINDING_FIX_EDIT.START_LINE, LINT_FINDING_FIX_EDIT.START_COLUMN,
                 LINT_FINDING_FIX_EDIT.END_LINE, LINT_FINDING_FIX_EDIT.END_COLUMN,
                 LINT_FINDING_FIX_EDIT.REPLACEMENT)
             .from(LINT_FINDING_FIX)
-            .join(LINT_FINDING)
-            .on(LINT_FINDING.GRAPH_NAME.eq(LINT_FINDING_FIX.GRAPH_NAME))
-            .and(LINT_FINDING.ORDINAL.eq(LINT_FINDING_FIX.FINDING_ORDINAL))
+            .join(located)
+            .on(place.eq(LINT_FINDING_FIX.PLACE), rule.eq(LINT_FINDING_FIX.LINT_RULE))
             .join(LINT_FINDING_FIX_EDIT)
             .on(LINT_FINDING_FIX_EDIT.GRAPH_NAME.eq(LINT_FINDING_FIX.GRAPH_NAME))
-            .and(LINT_FINDING_FIX_EDIT.FINDING_ORDINAL.eq(LINT_FINDING_FIX.FINDING_ORDINAL))
+            .and(LINT_FINDING_FIX_EDIT.PLACE.eq(LINT_FINDING_FIX.PLACE))
+            .and(LINT_FINDING_FIX_EDIT.LINT_RULE.eq(LINT_FINDING_FIX.LINT_RULE))
             .where(LINT_FINDING_FIX.GRAPH_NAME.eq(store.graphName()))
-            .and(LINT_FINDING.FILE.eq(sourceName))
-            .and(LINT_FINDING.SOURCE_LINE.isNotNull())
-            .orderBy(LINT_FINDING_FIX.FINDING_ORDINAL, LINT_FINDING_FIX_EDIT.POSITION)
+            .orderBy(line, LINT_FINDING_FIX.PLACE, LINT_FINDING_FIX.LINT_RULE, LINT_FINDING_FIX_EDIT.POSITION)
             .fetch();
-        return rows.intoGroups(LINT_FINDING_FIX.FINDING_ORDINAL).values().stream()
+        var groups = new java.util.LinkedHashMap<List<String>, List<org.jooq.Record9<String, String, String,
+            Integer, Integer, Integer, Integer, Integer, String>>>();
+        for (var row : rows) {
+            groups.computeIfAbsent(List.of(row.value1(), row.value2()), k -> new java.util.ArrayList<>()).add(row);
+        }
+        return groups.values().stream()
             .map(group -> new Fix(
-                group.getFirst().value2(),
                 group.getFirst().value3(),
-                group.map(row -> new Edit(
-                    row.value4(), row.value5(), row.value6(), row.value7(), row.value8()))))
+                group.getFirst().value4(),
+                group.stream().map(row -> new Edit(
+                    row.value5(), row.value6(), row.value7(), row.value8(), row.value9())).toList()))
             .toList();
     }
 }

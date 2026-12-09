@@ -368,10 +368,11 @@ class FactCaptureAgreementTest {
             .orderBy(REJECTION_VALIDATION_ERROR_DIRECTIVE.ERROR_ORDINAL,
                 REJECTION_VALIDATION_ERROR_DIRECTIVE.POSITION)
             .forEach(row -> rows.add("directive|" + row.getErrorOrdinal() + "|" + row.getDirective()));
+        // The loaded findings only: the capture writes the ones the store decides itself.
         store.dsl().selectFrom(LINT_FINDING)
-            .where(LINT_FINDING.GRAPH_NAME.eq(graphName))
-            .orderBy(LINT_FINDING.ORDINAL)
-            .forEach(row -> rows.add("lint|" + row.getOrdinal() + "|" + row.getMessage()));
+            .where(LINT_FINDING.GRAPH_NAME.eq(graphName), LINT_FINDING.KIND.eq("REPORTED"))
+            .orderBy(LINT_FINDING.PLACE)
+            .forEach(row -> rows.add("lint|" + row.getPlace() + "|" + row.getMessage()));
         store.dsl().selectFrom(BUILD_WARNING_NO_RULE)
             .where(BUILD_WARNING_NO_RULE.GRAPH_NAME.eq(graphName))
             .orderBy(BUILD_WARNING_NO_RULE.ORDINAL)

@@ -414,7 +414,10 @@ class DevMojoTest {
             Files.writeString(schema, "type Film { title: String\n");
             mojo.regeneratePass(jooqContextFor(basedir, schema), workspace);
 
-            assertThat(store.dsl().fetchCount(no.sikt.graphitron.model.Tables.LINT_FINDING)
+            // The report's findings: the ones the capture decides stand with the last reading it
+            // completed, as its entry defects do.
+            var lint = no.sikt.graphitron.model.Tables.LINT_FINDING;
+            assertThat(store.dsl().fetchCount(lint, lint.KIND.eq("REPORTED"))
                     + store.dsl().fetchCount(no.sikt.graphitron.model.Tables.REJECTION_VALIDATION_ERROR))
                 .as("the last round's findings are not left on the edited file's lines")
                 .isZero();

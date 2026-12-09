@@ -26,7 +26,8 @@ import static no.sikt.graphitron.model.test.FactWriters.rejectionFacts;
  * <p>The standard population holds each arm the facets have to read: three unresolved columns, two
  * sharing the attempt {@code badOne} across two types and two in one file; a lint finding at a
  * position; two lint findings with no position, which is what a whole-build finding carries; and a
- * rule-less advisory. A lint or advisory row has no coordinate, so the coordinate axis has an
+ * rule-less advisory. The lint findings are of rules the store does not decide, the loader writing
+ * only those; an engine rule's findings are the capture's. A lint or advisory row has no coordinate, so the coordinate axis has an
  * absent bucket of four, and the file axis one of two.
  */
 final class DiagnosticsVolume {
@@ -61,12 +62,12 @@ final class DiagnosticsVolume {
 
     static List<BuildWarning> standardWarnings() {
         return List.of(
-            BuildWarning.LintFinding.of("Field 'original_language_id' should be camelCase",
-                new SourceLocation(2, 3, FILM_FILE), LintRule.FIELD_NAMES_CAMEL_CASE),
-            BuildWarning.LintFinding.of("Type 'Film' should have a description", null,
-                LintRule.TYPES_AND_FIELDS_HAVE_DESCRIPTIONS),
-            BuildWarning.LintFinding.of("Type 'Actor' should have a description", null,
-                LintRule.TYPES_AND_FIELDS_HAVE_DESCRIPTIONS),
+            BuildWarning.LintFinding.of("Film.language: @record is redundant",
+                new SourceLocation(2, 3, FILM_FILE), LintRule.REDUNDANT_RECORD_DIRECTIVE),
+            BuildWarning.LintFinding.of("graphql-java is behind the version graphitron is built against", null,
+                LintRule.GRAPHQL_JAVA_VERSION_LAG),
+            BuildWarning.LintFinding.of("jOOQ is behind the version graphitron is built against", null,
+                LintRule.JOOQ_VERSION_LAG),
             new BuildWarning.NoRule("@table on input type 'FilmInput' is deprecated",
                 new SourceLocation(8, 1, FILM_FILE)));
     }

@@ -20,3 +20,23 @@ extend schema @expectEquals(relation: "lint_violation",
   subject,    subject_parent, subject_kind
   splitQuery, Film.rated,     DIRECTIVE
   """)
+
+# The finding the build reports, worded with the field it sits on, and its fix: deleting the bare
+# directive, the at sign and its name, which leaves the rest of the line as it was.
+extend schema @expectEquals(relation: "lint_finding",
+    where: "lint_rule = 'splitquery-redundant-on-service-child'", rows: """
+  kind,  message
+  ENTRY, "Film.rated: @splitQuery is redundant on a child @service field; the service call is already batched through a DataLoader. The directive will be ignored."
+  """)
+
+extend schema @expectEquals(relation: "lint_finding_fix",
+    where: "lint_rule = 'splitquery-redundant-on-service-child'", rows: """
+  description
+  Remove the redundant @splitQuery
+  """)
+
+extend schema @expectEquals(relation: "lint_finding_fix_edit",
+    where: "lint_rule = 'splitquery-redundant-on-service-child' AND replacement = ''", rows: """
+  position, start_line, start_column, end_line, end_column
+  0,        9,          17,           9,        28
+  """)

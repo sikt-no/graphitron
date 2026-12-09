@@ -1,5 +1,6 @@
 package no.sikt.graphitron.model.capture.document;
 
+import no.sikt.graphitron.model.lint.LintFindingStage;
 import no.sikt.graphitron.model.rules.RuleText;
 import no.sikt.graphitron.model.sink.AnchorStage;
 import no.sikt.graphitron.model.derive.CallParameterTables;
@@ -220,7 +221,10 @@ public final class GraphitronAssemblyCapture {
         new AnchorStage("outbox", Outboxes.class, Outboxes::derive),
         // The lint block's and the session's defects, and the warning codes the lint block silences,
         // off the configuration and the declared vocabularies alone.
-        new AnchorStage("configuration", ConfigurationDefects.class, ConfigurationDefects::derive));
+        new AnchorStage("configuration", ConfigurationDefects.class, ConfigurationDefects::derive),
+        // The findings the store decides, with their messages and fixes, off the lint rules' view and
+        // the deprecations the anchor wrote.
+        new AnchorStage("lint-findings", LintFindingStage.class, LintFindingStage::derive));
 
     /**
      * Each field's target type, over the population the generator emits rather than over the

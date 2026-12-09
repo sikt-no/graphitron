@@ -14372,58 +14372,133 @@ COMMENT ON VIEW lint_violation IS 'One rule broken at one written position: this
 -- COMMENT ON COLUMN lint_violation.source_name IS 'the file the offending thing was written in, the first part of the position that is this row''s subject';
 -- COMMENT ON COLUMN lint_violation.source_line IS 'line of the offending entry, 1-based per the convention the entry relations record';
 -- COMMENT ON COLUMN lint_violation.source_column IS 'column of the same. Keyed on the position rather than on the coordinate the position sits in, because a lint finding is something an author goes to and fixes, and a coordinate assembled from several declaration sites names no single place to go. One consequence is deliberate: a name spelled wrongly at a base declaration and again at two extensions is three rows, which is three places the author has to edit';
--- COMMENT ON COLUMN lint_violation.subject IS 'the name of the offending thing itself, which is what a reader renders the finding''s text around. Not the text: a rule''s wording is a template held beside the reader, and a view carrying rendered prose would be stating a product of its own presentation rather than of the corpus. Distinct from type_name, which is the enclosing type the consumer''s excludedTypes is matched against; for a field those differ, and matching the exclusion against the subject would let a consumer silence every field named the same way anywhere in the graph';
+-- COMMENT ON COLUMN lint_violation.subject IS 'the name of the offending thing itself, which is what the finding''s text is rendered around. Not the text: the lint-findings stage renders the wording from the rule, the kind and these names into lint_finding.message, so the violation states what the corpus says and the finding what the build reports. Distinct from type_name, which is the enclosing type the consumer''s excludedTypes is matched against; for a field those differ, and matching the exclusion against the subject would let a consumer silence every field named the same way anywhere in the graph';
 -- COMMENT ON COLUMN lint_violation.subject_parent IS 'the name the offending thing was written inside, where the rule''s wording names it too, and null where it does not. Four of the twelve templates interpolate two names: a field prefixed with its type''s name, a root operation''s field, an argument of a directive and a field of an input object. Nullable rather than a second relation because it is an attribute of this row, absent exactly when the rule has nothing to say about an enclosing thing';
 -- COMMENT ON COLUMN lint_violation.subject_at_position IS 'whether the position this row carries is the subject''s own name token. False where the declaration has a description, the parser reporting a described node at its description instead, so the characters at this position are the author''s prose and not the name. A reader offering to rewrite the name needs this and cannot derive it: every row looks alike from the outside, and a token replacement at a description edits whichever words happen to start it. Stated as the fact rather than as permission, because what a rule does with it differs: the two rename rules withhold their fix, where a rule inserting a description on the line above is unaffected by what the line contains';
 -- COMMENT ON COLUMN lint_violation.subject_kind IS 'what kind of thing the subject is, drawn from graphql_element''s vocabulary, which is the specification''s coordinate grammar. Here because the rule alone does not determine the wording: types-and-fields-have-descriptions reads one way for a type and another for a root operation''s field, and no-deprecated-directive-usage reads three ways for a directive, an argument of one and a field of an input object. Rule and kind together do determine it, which is what lets a reader hold one template per pair and no branching of its own';
 
+-- The finding supertype: one row per finding, at the place its subtype renders from its own key, so
+-- a finding the store decides at a written position and one the build reported have one relation a
+-- reader asks. A subtype keys into it ON DELETE CASCADE, and each source's writer writes its
+-- subtype's rows and the rows above them.
 CREATE TABLE lint_finding (
+  graph_name VARCHAR NOT NULL,
+  place      VARCHAR NOT NULL,
+  lint_rule  VARCHAR NOT NULL,
+  kind       VARCHAR NOT NULL,
+  message    VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, place, lint_rule),
+  -- What a subtype references, its kind pinned, so a finding is of exactly the one kind it names.
+  UNIQUE (graph_name, place, lint_rule, kind),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
+  FOREIGN KEY (lint_rule) REFERENCES lint_rule (rule_id),
+  CHECK (kind IN ('ENTRY', 'REPORTED'))
+);
+COMMENT ON TABLE lint_finding IS 'One lint finding a graph has, at the place its subtype names, under the rule it breaks, with the message a reader shows. For example an input object named WidgetFilter draws one row whose place is its declaration''s file, line and column, under input-object-name-suffix, with a lint_finding_entry row under it.';
+COMMENT ON COLUMN lint_finding.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
+COMMENT ON COLUMN lint_finding.place IS 'where the finding is, as its subtype renders it from its own key: a written position as file, line and column for lint_finding_entry, the report''s emit order as report: and the ordinal for lint_finding_reported. A rendering and never parsed back, the subtype holding the columns it is spelled from';
+COMMENT ON COLUMN lint_finding.lint_rule IS 'LintRule.id(), the finding''s stable rule identifier and a lint_rule key; the vocabulary this family is named for';
+COMMENT ON COLUMN lint_finding.kind IS 'which subtype states the place: ENTRY a written position the store decided a rule at, REPORTED a finding the build''s report carried. Each subtype pins its own and references this row through it';
+COMMENT ON COLUMN lint_finding.message IS 'the finding''s rendered message; display material, never a dimension. A store-decided finding''s is rendered by the stage''s rule from the rule, the kind of thing the finding is about and its names';
+
+-- A store-decided finding: a rule broken at a written position, written by the lint-findings stage
+-- from lint_violation, the position an editor points at.
+CREATE TABLE lint_finding_entry (
+  graph_name    VARCHAR NOT NULL,
+  lint_rule     VARCHAR NOT NULL,
+  source_name   VARCHAR NOT NULL,
+  source_line   INT     NOT NULL,
+  source_column INT     NOT NULL,
+  place         VARCHAR GENERATED ALWAYS AS (source_name || ':' || source_line || ':' || source_column) NOT NULL,
+  kind          VARCHAR GENERATED ALWAYS AS ('ENTRY') NOT NULL,
+  PRIMARY KEY (graph_name, lint_rule, source_name, source_line, source_column),
+  -- The supertype, so a finding the stage prunes there takes this row and its fix with it.
+  FOREIGN KEY (graph_name, place, lint_rule, kind)
+    REFERENCES lint_finding (graph_name, place, lint_rule, kind) ON DELETE CASCADE,
+  -- The written position, so a finding goes when the document stops writing what it is about.
+  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+    REFERENCES graphql_ast_entry (graph_name, source_name, source_line, source_column)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE lint_finding_entry IS 'One rule broken at one written position, as a finding the store decided: the subtype of lint_finding at a written position, written by the lint-findings stage. For example an input object named WidgetFilter draws one row of input-object-name-suffix at the position its declaration was written at.';
+COMMENT ON COLUMN lint_finding_entry.graph_name IS 'the owning graph''s partition, carried from the entry the finding is about';
+COMMENT ON COLUMN lint_finding_entry.lint_rule IS 'the rule broken, LintRule.id(); with the position, the key, one rule at one position being one thing to fix';
+COMMENT ON COLUMN lint_finding_entry.source_name IS 'the file the offending thing was written in, the first of the three columns naming its position';
+COMMENT ON COLUMN lint_finding_entry.source_line IS 'line of the offending entry, 1-based per the convention the entry relations record';
+COMMENT ON COLUMN lint_finding_entry.source_column IS 'column of the same; keyed on the position rather than on a coordinate, because a name spelled wrongly at a base declaration and at two extensions is three places the author edits';
+COMMENT ON COLUMN lint_finding_entry.place IS 'the place lint_finding states, rendered from the position as file, line and column. Generated, so nothing writes it';
+COMMENT ON COLUMN lint_finding_entry.kind IS 'always ENTRY, the subtype of lint_finding this relation is, pinned so the foreign key holds the row to a finding of that kind. Generated, so nothing writes it';
+
+-- A finding the build's report carried and the store does not decide: the walk's classifier
+-- findings and the producers folded in at report assembly, written by the dev goal's load.
+CREATE TABLE lint_finding_reported (
+  graph_name VARCHAR NOT NULL,
+  ordinal    INT     NOT NULL,
+  lint_rule  VARCHAR NOT NULL,
+  place      VARCHAR GENERATED ALWAYS AS ('report:' || ordinal) NOT NULL,
+  kind       VARCHAR GENERATED ALWAYS AS ('REPORTED') NOT NULL,
+  PRIMARY KEY (graph_name, ordinal),
+  FOREIGN KEY (graph_name, place, lint_rule, kind)
+    REFERENCES lint_finding (graph_name, place, lint_rule, kind) ON DELETE CASCADE
+);
+COMMENT ON TABLE lint_finding_reported IS 'One lint finding the build''s report carried that the store does not decide, at its place in the report''s order: the subtype of lint_finding for the walk''s classifier findings and the producers folded in at report assembly. For example a bare @record the classifier finds redundant draws one row of redundant-record-directive at its ordinal.';
+COMMENT ON COLUMN lint_finding_reported.graph_name IS 'the owning graph''s partition, anchored through the supertype';
+COMMENT ON COLUMN lint_finding_reported.ordinal IS 'emit order among the report''s findings the store does not decide, 0-based, after the disabled-rule filter; the key, several such findings having no position at all';
+COMMENT ON COLUMN lint_finding_reported.lint_rule IS 'LintRule.id(), carried into the supertype''s key';
+COMMENT ON COLUMN lint_finding_reported.place IS 'the place lint_finding states, report: and the ordinal. Generated, so nothing writes it';
+COMMENT ON COLUMN lint_finding_reported.kind IS 'always REPORTED, pinned so the foreign key holds the row to a finding of that kind. Generated, so nothing writes it';
+
+-- Where a reported finding sits, for the ones that sit anywhere: its own relation, so a whole-build
+-- finding has no row rather than three nulls.
+CREATE TABLE lint_finding_reported_location (
   graph_name    VARCHAR NOT NULL,
   ordinal       INT     NOT NULL,
-  lint_rule     VARCHAR NOT NULL,
-  message       VARCHAR NOT NULL,
-  file          VARCHAR,
-  source_line   INT,
-  source_column INT,
+  file          VARCHAR NOT NULL,
+  source_line   INT     NOT NULL,
+  source_column INT     NOT NULL,
   PRIMARY KEY (graph_name, ordinal),
-  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
+  FOREIGN KEY (graph_name, ordinal) REFERENCES lint_finding_reported (graph_name, ordinal) ON DELETE CASCADE
 );
-COMMENT ON TABLE lint_finding IS 'One lint finding per row, in the linter''s own vocabulary. The loader''s input is the suppression-filtered warning list the report is assembled from, never a pre-suppression stream, so rows here are post-suppression survivors exactly as the report and the MCP tool carry them; a loader reading an earlier stream would resurrect disabled findings on the wire. Severity is warning by the rule''s nature and stated only in the union view, since one relation holds one vocabulary. Two shipped producers mint whole-build findings with no SDL coordinate (session-state and dependency-currency advisories), which is what puts this relation on the emit-order key convention.';
-COMMENT ON COLUMN lint_finding.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
-COMMENT ON COLUMN lint_finding.ordinal IS 'emit order in the suppression-filtered warning list, 0-based; the key''s tie-breaker on the javac_diagnostic convention';
-COMMENT ON COLUMN lint_finding.lint_rule IS 'LintRule.id(), the finding''s stable rule identifier; the vocabulary this family is named for';
-COMMENT ON COLUMN lint_finding.message IS 'the finding''s rendered message; display material, never a dimension';
-COMMENT ON COLUMN lint_finding.file IS 'path of the finding''s SDL source, on rejection_validation_error.file''s terms; NULL on the whole-build findings that carry no location';
-COMMENT ON COLUMN lint_finding.source_line IS 'source line of the finding''s location, 1-based; NULL where unlocated';
-COMMENT ON COLUMN lint_finding.source_column IS 'source column of the finding''s location, 1-based; NULL where unlocated';
+COMMENT ON TABLE lint_finding_reported_location IS 'The written position one reported lint finding is at. For example a bare @record found redundant at line 7 of schema.graphqls is one row reading that file, line and column, and a dependency-currency advisory, about the whole build, has none.';
+COMMENT ON COLUMN lint_finding_reported_location.graph_name IS 'the owning graph''s partition, carried from the finding';
+COMMENT ON COLUMN lint_finding_reported_location.ordinal IS 'the finding''s ordinal; with the graph, the key';
+COMMENT ON COLUMN lint_finding_reported_location.file IS 'path of the finding''s SDL source, on rejection_validation_error.file''s terms';
+COMMENT ON COLUMN lint_finding_reported_location.source_line IS 'source line of the finding''s location, 1-based';
+COMMENT ON COLUMN lint_finding_reported_location.source_column IS 'source column of the finding''s location, 1-based';
 
 CREATE TABLE lint_finding_fix (
-  graph_name      VARCHAR NOT NULL,
-  finding_ordinal INT     NOT NULL,
-  description     VARCHAR NOT NULL,
-  PRIMARY KEY (graph_name, finding_ordinal),
-  FOREIGN KEY (graph_name, finding_ordinal) REFERENCES lint_finding (graph_name, ordinal)
+  graph_name  VARCHAR NOT NULL,
+  place       VARCHAR NOT NULL,
+  lint_rule   VARCHAR NOT NULL,
+  description VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, place, lint_rule),
+  FOREIGN KEY (graph_name, place, lint_rule) REFERENCES lint_finding (graph_name, place, lint_rule)
+    ON DELETE CASCADE
 );
-COMMENT ON TABLE lint_finding_fix IS 'The correction a rule computed for one of its own findings: a suggestion an editor offers, never a rewrite the build performs. Its own relation rather than a column on lint_finding, because a fix is optional per rule and per site: a description column on the finding would be nullable by kind, and its absence would then mean both "this rule suggests nothing" and "this finding has no fix here". A row is the presence of a fix and the edits are its ordered child. Deliberately not projected onto the diagnostic view, whose every dimension is single-valued at one row per diagnostic where a fix is a list; a reader wanting one joins these two relations on the finding it is offered for.';
+COMMENT ON TABLE lint_finding_fix IS 'The correction a rule computed for one of its own findings: a suggestion an editor offers, never a rewrite the build performs. For example the field-names-camel-case finding at a field named first_name carries one row titled Rename field to camelCase, and an input-object-name-suffix finding carries none.';
 COMMENT ON COLUMN lint_finding_fix.graph_name IS 'the owning graph''s partition, carried through the parent finding row';
-COMMENT ON COLUMN lint_finding_fix.finding_ordinal IS 'the fixed finding''s ordinal in lint_finding''s emit order';
+COMMENT ON COLUMN lint_finding_fix.place IS 'the fixed finding''s place, as lint_finding states it';
+COMMENT ON COLUMN lint_finding_fix.lint_rule IS 'the fixed finding''s rule; with the two columns before it, the finding''s key';
 COMMENT ON COLUMN lint_finding_fix.description IS 'the fix''s rendered title, which an editor shows as the label of the action; display material, never a dimension';
 
 CREATE TABLE lint_finding_fix_edit (
-  graph_name      VARCHAR NOT NULL,
-  finding_ordinal INT     NOT NULL,
-  position        INT     NOT NULL,
-  start_line      INT     NOT NULL,
-  start_column    INT     NOT NULL,
-  end_line        INT     NOT NULL,
-  end_column      INT     NOT NULL,
-  replacement     VARCHAR NOT NULL,
-  PRIMARY KEY (graph_name, finding_ordinal, position),
-  FOREIGN KEY (graph_name, finding_ordinal) REFERENCES lint_finding_fix (graph_name, finding_ordinal)
+  graph_name   VARCHAR NOT NULL,
+  place        VARCHAR NOT NULL,
+  lint_rule    VARCHAR NOT NULL,
+  position     INT     NOT NULL,
+  start_line   INT     NOT NULL,
+  start_column INT     NOT NULL,
+  end_line     INT     NOT NULL,
+  end_column   INT     NOT NULL,
+  replacement  VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, place, lint_rule, position),
+  FOREIGN KEY (graph_name, place, lint_rule) REFERENCES lint_finding_fix (graph_name, place, lint_rule)
+    ON DELETE CASCADE
 );
-COMMENT ON TABLE lint_finding_fix_edit IS 'One text edit of a fix: the half-open range [start, end) becomes the replacement, on the DDL''s standing pattern for an ordered multi-valued decode. The positions are positions in the text the finding was computed against, which is what makes a fix unsafe to apply to a text that has moved since: an edit names a span rather than a declaration, so unlike a coordinate it cannot be re-anchored by resolving the declaration again, and a reader is expected to check the source''s recorded stamp against the text in hand before offering one. An insertion is the zero-width case where start equals end and a deletion the empty replacement; both are stored as written rather than flagged, being readable from the columns.';
+COMMENT ON TABLE lint_finding_fix_edit IS 'One text edit of a fix: the half-open range [start, end) becomes the replacement. For example the rename of first_name at line 20, column 3 is one edit at position 0 replacing columns 3 to 13 of that line with firstName.';
 COMMENT ON COLUMN lint_finding_fix_edit.graph_name IS 'the owning graph''s partition, carried through the parent fix row';
-COMMENT ON COLUMN lint_finding_fix_edit.finding_ordinal IS 'the fixed finding''s ordinal, the parent fix row''s key';
+COMMENT ON COLUMN lint_finding_fix_edit.place IS 'the fixed finding''s place, the parent fix row''s key';
+COMMENT ON COLUMN lint_finding_fix_edit.lint_rule IS 'the fixed finding''s rule, the parent fix row''s key';
 COMMENT ON COLUMN lint_finding_fix_edit.position IS '0-based position within the fix''s own edit list; order is the minted fact, since a rule may write two edits whose spans do not run in source order';
 COMMENT ON COLUMN lint_finding_fix_edit.start_line IS 'line of the replaced range''s inclusive start, 1-based per the graphql-java convention the finding''s own location follows';
 COMMENT ON COLUMN lint_finding_fix_edit.start_column IS 'column of the replaced range''s inclusive start, 1-based on the same convention';
@@ -14468,14 +14543,24 @@ SELECT r.graph_name, 'schema', 'error', r.kind <> 'DEFERRED', r.kind, r.variant,
          FROM graphitron_module_defect m WHERE m.graph_name = r.graph_name HAVING COUNT(*) > 0), '')
   FROM rejection_validation_error r
 UNION ALL
+-- The lint arm, read off the supertype so one arm serves both kinds: an entry finding at the
+-- position it was written, a reported one where its location row says and nowhere where it has none.
+-- A finding no subtype row places is no diagnostic.
 SELECT l.graph_name, 'schema', 'warning', TRUE,
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
        l.lint_rule,
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-       l.file,
-       l.source_line, l.source_column, l.message
+       COALESCE(e.source_name, o.file),
+       COALESCE(e.source_line, o.source_line), COALESCE(e.source_column, o.source_column), l.message
   FROM lint_finding l
+  LEFT JOIN lint_finding_entry e
+    ON e.graph_name = l.graph_name AND e.place = l.place AND e.lint_rule = l.lint_rule
+  LEFT JOIN lint_finding_reported r
+    ON r.graph_name = l.graph_name AND r.place = l.place AND r.lint_rule = l.lint_rule
+  LEFT JOIN lint_finding_reported_location o
+    ON o.graph_name = r.graph_name AND o.ordinal = r.ordinal
+ WHERE e.graph_name IS NOT NULL OR r.graph_name IS NOT NULL
 UNION ALL
 SELECT w.graph_name, 'schema', 'warning', TRUE,
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
@@ -14831,7 +14916,8 @@ INSERT INTO meta_stage VALUES
   ('nodes-served-by-id', 'graphitron', 48, 'no.sikt.graphitron.model.derive.NodesServedById'),
   ('entity-key-alternatives', 'graphitron', 49, 'no.sikt.graphitron.model.derive.EntityKeyAlternatives'),
   ('outbox', 'graphitron', 50, 'no.sikt.graphitron.model.derive.Outboxes'),
-  ('configuration', 'graphitron', 51, 'no.sikt.graphitron.model.derive.ConfigurationDefects');
+  ('configuration', 'graphitron', 51, 'no.sikt.graphitron.model.derive.ConfigurationDefects'),
+  ('lint-findings', 'graphitron', 52, 'no.sikt.graphitron.model.lint.LintFindingStage');
 
 -- The code gatherer's anchor phase, in the order CodeCapture.STAGES runs it: what it reads of the
 -- graph is store_graph_source and store_graph_dependency, which run upstream of it by declared
@@ -15322,6 +15408,10 @@ INSERT INTO meta_stage_write VALUES
   ('configuration', 'graphitron_configuration_defect'),
   ('configuration', 'graphitron_defect'),
   ('configuration', 'graphitron_defect_detail'),
+  ('lint-findings', 'lint_finding'),
+  ('lint-findings', 'lint_finding_entry'),
+  ('lint-findings', 'lint_finding_fix'),
+  ('lint-findings', 'lint_finding_fix_edit'),
   ('graph-classes', 'code_classpath'),
   ('graph-classes', 'code_classpath_entry'),
   ('graph-classes', 'code_classpath_class'),
@@ -15649,7 +15739,8 @@ INSERT INTO meta_stage_dependency VALUES
   ('outbox', 'occurrence-depths'),
   ('outbox', 'occurrence-producers'),
   ('outbox', 'occurrence-values'),
-  ('outbox', 'occurrences');
+  ('outbox', 'occurrences'),
+  ('lint-findings', 'anchor');
 
 -- The call relations split between the stage writing the producers' calls and the one writing the
 -- conditions' and the expressions', by call kind (Alf, 2026-11-12). The bindings split by their kind
@@ -16534,6 +16625,15 @@ INSERT INTO meta_grain VALUES
   ('sdl-entry-position',
    'one position in one SDL document, whatever the parse read there',
    'graph_name, source_name, source_line, source_column', 'sdl'),
+  ('lint-finding',
+   'one lint finding of one graph, at the place its subtype names, under the rule it breaks',
+   'graph_name, place, lint_rule', 'sdl'),
+  ('lint-finding-fix-edit',
+   'one edit of the fix one lint finding carries, at its position in the fix''s edit list',
+   'graph_name, place, lint_rule, position', 'sdl'),
+  ('lint-reported-finding',
+   'one lint finding the build''s report carried that the store does not decide, in one graph',
+   'graph_name, ordinal', 'sdl'),
   ('lint-violation',
    'one rule broken at one written position, in one graph',
    'graph_name, lint_rule, source_name, source_line, source_column', 'sdl'),
@@ -18107,6 +18207,30 @@ INSERT INTO meta_relation VALUES
    'One rule broken at one written position: this rule has something to say about what this file wrote here.',
    'For example an input object named WidgetFilter draws a row of input-object-name-suffix at the position its declaration was written at.',
    'Keyed on the position rather than on the coordinate, because a lint finding is something an author goes to and fixes and a coordinate assembled from several declaration sites names no single place to go. That decides more than the key: a name spelled wrongly at a base declaration and at two extensions is three rows, one per place the author has to edit, where a coordinate-keyed relation would have said it once and pointed at whichever site capture met first. A row asserts a defect, so a rule''s population is the positions where the author could have written it otherwise and not every position of the right kind: a type extension carries no description slot at all, so an undescribed one is not an undocumented type but a place where documenting is not a thing that can be done, and a row there would be a false fact rather than a noisy one. A view and not a table, which is what a derivation gets when nothing forces storage: no corpus is read, no key is established here that its own references do not cover, and no read cost has been measured. What that buys beyond the rule being stated once is that the integrity a stored version would need foreign keys to defend is structural instead, every row being constructed by joining the relations it cites.'),
+  ('lint_finding', 'lint-finding', 'graphitron',
+   'One lint finding a graph has, at the place its subtype names, under the rule it breaks, with the message a reader shows.',
+   'For example an input object named WidgetFilter draws one row whose place is its declaration''s file, line and column, under input-object-name-suffix, with a lint_finding_entry row under it.',
+   'The supertype the lint family''s findings share, so a reader asks one relation whichever source wrote a finding: lint_finding_entry for the findings the store decides at a written position, written by the lint-findings stage, and lint_finding_reported for the ones the build''s report carried, loaded by the dev goal. Each subtype is owned by its writer and this relation by the gatherer. Every row survives the build''s <lint><disabledRules>: the stage leaves out a disabled rule''s findings and the report filters its own before they are loaded, so a reader never sees one the build was told not to report. Severity is the rule''s, a column of lint_rule, so a finding never carries a copy that could disagree.'),
+  ('lint_finding_fix', 'lint-finding', 'graphitron',
+   'The correction a rule computed for one of its own findings: a suggestion an editor offers, never a rewrite the build performs.',
+   'For example the field-names-camel-case finding at a field named first_name carries one row titled Rename field to camelCase, and an input-object-name-suffix finding carries none.',
+   'Its own relation rather than a column on lint_finding, because a fix is optional per rule and per site: a description column on the finding would be nullable by kind, and its absence would then mean both that the rule suggests nothing and that this finding has no fix here. A row is the presence of a fix and the edits are its ordered child. Keyed by the supertype, so a fix hangs off a finding whichever source it came from, and owned with it: the lint-findings stage writes the fixes of the findings it decides, the dev goal''s load those of the findings the report carried. Not projected onto the diagnostic view, whose every dimension is single-valued at one row per diagnostic where a fix is a list.'),
+  ('lint_finding_fix_edit', 'lint-finding-fix-edit', 'graphitron',
+   'One text edit of a fix: the half-open range [start, end) becomes the replacement.',
+   'For example the rename of first_name at line 20, column 3 is one edit at position 0 replacing columns 3 to 13 of that line with firstName.',
+   'The DDL''s standing pattern for an ordered multi-valued decode. The positions are positions in the text the finding was computed against, which makes a fix unsafe to apply to a text that has moved since: an edit names a span rather than a declaration, so unlike a coordinate it cannot be re-anchored by resolving the declaration again, and a reader checks the source''s recorded stamp against the text in hand before offering one. An insertion is the zero-width case where start equals end and a deletion the empty replacement, both stored as written rather than flagged.'),
+  ('lint_finding_entry', 'lint-violation', 'graphitron',
+   'One rule broken at one written position, as a finding the store decided: the subtype of lint_finding at a written position, written by the lint-findings stage.',
+   'For example an input object named WidgetFilter draws one row of input-object-name-suffix at the position its declaration was written at.',
+   'The store-decided half of lint_finding, written by the capture rather than loaded from a build''s report, so a fact document can claim a finding, its message and its fix, and an editor offers a quick fix off the rows the capture wrote. Keyed as lint_violation is, one place the author edits being one row; the message and the fix are rendered by the stage''s rule from the violation''s rule, kind and names, and a disabled rule''s findings are left out, so a row is a finding the build reports. Its foreign key to the entry collects the finding when the document stops writing what it is about.'),
+  ('lint_finding_reported', 'lint-reported-finding', 'report',
+   'One lint finding the build''s report carried that the store does not decide, at its place in the report''s order: the subtype of lint_finding for the walk''s classifier findings and the producers folded in at report assembly.',
+   'For example a bare @record the classifier finds redundant draws one row of redundant-record-directive at its ordinal.',
+   'The half of lint_finding the store does not decide yet, loaded by the dev goal from the report''s suppression-filtered warning list, keyed by emit order because several of its producers have no position. Transitional with the classification walk for the classifier findings, which move to lint_finding_entry as each detection is rebuilt store-native; the producers folded in at report assembly remain. Its location is a relation of its own, so a whole-build finding has no row rather than three nulls.'),
+  ('lint_finding_reported_location', 'lint-reported-finding', 'report',
+   'The written position one reported lint finding is at.',
+   'For example a bare @record found redundant at line 7 of schema.graphqls is one row reading that file, line and column, and a dependency-currency advisory, about the whole build, has none.',
+   'Split from lint_finding_reported because a location is absent by kind: a whole-build finding sits nowhere, and a nullable column would leave a reader unable to tell an unlocated finding from a missing value.'),
   ('graphitron_deprecated', 'schema-element', 'graphitron',
    'This schema element is deprecated, and this is the replacement hint the author gave: whatever the corpus retired, under the coordinate that names it.',
    'For example a retired directive draws the row @asConnection and a retired argument of one draws @asConnection(connectionName:).',

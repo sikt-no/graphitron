@@ -37,3 +37,24 @@ extend schema @expectEquals(relation: "graphql_ast_field_definition_entry", wher
   name,  20
   plain, 22
   """)
+
+# Both undocumented types draw the finding, and only the bare one is offered the placeholder: a
+# docstring line above its declaration, indented to the declaration's column, which here is none.
+extend schema @expectEquals(relation: "lint_finding",
+    where: "lint_rule = 'types-and-fields-have-descriptions' AND place LIKE '%description-placeholder.graphqls:%'", rows: """
+  kind,  message
+  ENTRY, Type 'Undescribed' should have a description.
+  ENTRY, Type 'Blank' should have a description.
+  """)
+
+extend schema @expectEquals(relation: "lint_finding_fix",
+    where: "lint_rule = 'types-and-fields-have-descriptions' AND place LIKE '%description-placeholder.graphqls:%'", rows: """
+  description
+  Add a description placeholder
+  """)
+
+extend schema @expectEquals(relation: "lint_finding_fix_edit",
+    where: "lint_rule = 'types-and-fields-have-descriptions' AND place LIKE '%description-placeholder.graphqls:%' AND replacement = '\"\"\"TODO: describe.\"\"\"' || CHAR(10)", rows: """
+  position, start_line, start_column, end_line, end_column
+  0,        9,          1,            9,        1
+  """)

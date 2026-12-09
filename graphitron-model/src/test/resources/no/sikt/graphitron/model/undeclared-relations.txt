@@ -7,9 +7,6 @@ intent_argmapping_key_column_candidate
 intent_argmapping_projection_defect
 intent_resolved_node_key_projection
 intent_resolved_node_key_shape
-lint_finding
-lint_finding_fix
-lint_finding_fix_edit
 meta_corpus
 meta_family
 meta_family_bridge

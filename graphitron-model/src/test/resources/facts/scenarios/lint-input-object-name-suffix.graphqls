@@ -16,3 +16,16 @@ extend schema @expectEquals(relation: "lint_violation", where: """
   subject,      subject_kind
   WidgetFilter, NAMED_TYPE
   """)
+
+# The finding as the build reports it. A type rename would ripple to every reference, which a token
+# edit cannot see, so the rule offers no fix.
+extend schema @expectEquals(relation: "lint_finding", where: """
+  lint_rule = 'input-object-name-suffix'
+  """, rows: """
+  kind,  message
+  ENTRY, Input object type 'WidgetFilter' should have an 'Input' suffix.
+  """)
+
+extend schema @assertEmpty(relation: "lint_finding_fix", where: """
+  lint_rule = 'input-object-name-suffix'
+  """)
