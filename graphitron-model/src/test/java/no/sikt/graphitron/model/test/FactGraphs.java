@@ -30,6 +30,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -365,6 +366,18 @@ public final class FactGraphs implements AutoCloseable {
     /** How many times {@code path}'s graph has been captured in this population: none, then one. */
     int captures(String path) {
         return shards.values().stream().mapToInt(shard -> shard.captures(path)).sum();
+    }
+
+    /** As {@link Reader#uncapturedBeside} states. */
+    Optional<String> uncapturedBeside(String path) {
+        var key = keyOf(path, documents.get(path), fixture);
+        return documents.entrySet().stream()
+            .filter(entry -> !entry.getKey().equals(path))
+            .filter(entry -> keyOf(entry.getKey(), entry.getValue(), fixture).equals(key))
+            .map(Map.Entry::getKey)
+            .filter(other -> captures(other) == 0)
+            .sorted()
+            .findFirst();
     }
 
     @Override
@@ -833,8 +846,9 @@ public final class FactGraphs implements AutoCloseable {
         private StoreReader inlineReader;
 
         /**
-         * Readers for whole runs' reads, each lent to one read at a time, so as many are minted as
-         * runs ever read this store at once, and each keeps its session's prepared statements.
+         * Readers for whole runs' reads and for a document read nested inside another read of this
+         * store, each lent to one read at a time, so as many are minted as such reads ever run on
+         * this store at once, and each keeps its session's prepared statements.
          */
         private final Deque<StoreReader> runReaders = new ConcurrentLinkedDeque<>();
         private volatile boolean closed;
@@ -953,11 +967,21 @@ public final class FactGraphs implements AutoCloseable {
      * <p>Every read is one transaction ({@link StoreReader#read(String, Function)}), so an answer
      * assembled from several queries sees one state of the store, and a graph's read refuses a
      * graph whose capture is unfinished. There is no way to a handle outside one.
+     *
+     * <p>A read inside another read of the same store, a helper reading a document of its own from
+     * within a test's read, runs on a reader the store lends it rather than the class's. The
+     * class's reader is one connection already inside the outer read's transaction: a read nested
+     * on it would run in the outer snapshot, which does not hold a graph its own call captured, and
+     * so would see that graph empty, and its end would end the outer transaction too. The lent
+     * reader is one of the store's pooled readers, minted once and kept, so a nested read costs no
+     * new connection after the first and an unnested read none at all.
      */
     public static final class Reader implements BeforeAllCallback, AfterAllCallback {
 
         private FactGraphs population;
         private final Map<Shard, StoreReader> readers = new LinkedHashMap<>();
+        /** The stores this thread is inside a read of through this class's readers. */
+        private final ThreadLocal<Set<Shard>> reading = ThreadLocal.withInitial(HashSet::new);
         private final Map<String, DocumentView> views = new LinkedHashMap<>();
 
         private Reader() {}
@@ -985,8 +1009,17 @@ public final class FactGraphs implements AutoCloseable {
         public <T> T read(String path, Function<FactGraph, T> body) {
             var schema = population().ensure(path);
             var shard = population.shardOf(path, population.documents.get(path));
-            return answer(readerOf(shard).read(path, dsl -> body.apply(
-                new FactGraph(new StoreHandle(dsl, path), schema))));
+            Function<StoreReader, StoreAnswer<T>> read = reader -> reader.read(path, dsl -> body.apply(
+                new FactGraph(new StoreHandle(dsl, path), schema)));
+            var open = reading.get();
+            if (!open.add(shard)) {
+                return answer(shard.lending(read));
+            }
+            try {
+                return answer(read.apply(readerOf(shard)));
+            } finally {
+                open.remove(shard);
+            }
         }
 
         /**
@@ -1059,6 +1092,15 @@ public final class FactGraphs implements AutoCloseable {
         /** How many times {@code path}'s graph has been captured in this run: none, then one. */
         public int captures(String path) {
             return population().captures(path);
+        }
+
+        /**
+         * The first document, by path, captured into the same store as {@code path} and not captured
+         * yet in this run, if any is left: for a test whose subject is a capture made while a read of
+         * that store is open.
+         */
+        Optional<String> uncapturedBeside(String path) {
+            return population().uncapturedBeside(path);
         }
 
         /**

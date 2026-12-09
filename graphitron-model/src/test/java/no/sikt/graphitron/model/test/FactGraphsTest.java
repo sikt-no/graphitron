@@ -171,6 +171,27 @@ class FactGraphsTest {
             .hasMessageContaining("scenarios/field-key-row");
     }
 
+    @Test
+    @DisplayName("a read nested in a read of the same store sees the graph its own call captured")
+    void aNestedReadSeesItsOwnCapture() {
+        var outer = "scenarios/field-key-row";
+        FACTS.read(outer, graph -> null);
+        var inner = FACTS.uncapturedBeside(outer).orElseThrow(() -> new AssertionError(
+            "every document in " + outer + "'s store is captured already; nothing is left to capture nested"));
+        var seen = FACTS.read(outer, graph -> {
+            int graphs = FACTS.read(inner, nested -> nested.handle().dsl().fetchCount(STORE_GRAPH,
+                STORE_GRAPH.GRAPH_NAME.eq(nested.handle().graphName())));
+            int fields = graph.handle().dsl().fetchCount(GRAPHITRON_FIELD,
+                GRAPHITRON_FIELD.GRAPH_NAME.eq(graph.handle().graphName()));
+            return List.of(graphs, fields);
+        });
+        assertThat(seen.get(0)).as("the nested read sees " + inner + "'s graph, captured inside the outer read")
+            .isEqualTo(1);
+        assertThat(seen.get(1)).as("the outer read still reads its own graph after the nested one ended")
+            .isPositive();
+        assertThat(FACTS.captures(inner)).isEqualTo(1);
+    }
+
     private static final String INLINE_SDL = """
         type Query { inlineFilm: InlineFilm }
         type InlineFilm { title: String }

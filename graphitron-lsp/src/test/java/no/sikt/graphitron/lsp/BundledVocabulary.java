@@ -1,8 +1,6 @@
 package no.sikt.graphitron.lsp;
 
 import no.sikt.graphitron.lsp.parsing.LspVocabulary;
-import no.sikt.graphitron.model.boot.StoreAnswer;
-import no.sikt.graphitron.model.read.StoreHandle;
 import no.sikt.graphitron.model.test.FactGraphs;
 
 /**
@@ -39,21 +37,7 @@ public final class BundledVocabulary {
     /** The shipped vocabulary, read through {@code facts} on first use. */
     public static synchronized LspVocabulary get(FactGraphs.Reader facts) {
         if (vocabulary == null) {
-            // A reader of its own rather than facts.read: a caller may already be inside a read of
-            // a graph in the same store, and a read nested on that reader's connection does not see
-            // a capture made after the outer one began, which would keep an empty vocabulary for
-            // the rest of the run.
-            try (var reader = facts.storeReader(DOCUMENT)) {
-                var loaded = switch (reader.read(DOCUMENT, dsl -> LspVocabulary.load(new StoreHandle(dsl, DOCUMENT)))) {
-                    case StoreAnswer.Answered<LspVocabulary> answered -> answered.value();
-                    case StoreAnswer.Unanswered<LspVocabulary> unanswered ->
-                        throw new IllegalStateException(DOCUMENT + " was not read: " + unanswered);
-                };
-                if (!loaded.surface().declaresDirective("table")) {
-                    throw new IllegalStateException(DOCUMENT + "'s graph declares no @table; read before its capture?");
-                }
-                vocabulary = loaded;
-            }
+            vocabulary = facts.read(DOCUMENT, graph -> LspVocabulary.load(graph.handle()));
         }
         return vocabulary;
     }
