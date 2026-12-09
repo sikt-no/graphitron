@@ -987,13 +987,19 @@ the store is not, each emitter's query being its own.
   still emits for three Query-root `@routine` reads that the root query refuses as
   `ROUTINE_ARGUMENT` (`EmissionCensusTest`); everything else it reaches is judged by the store too.
   Nothing it refuses today may be accepted silently once it goes, so the store's gaps close first:
-  * **The store refuses what only the intent route refuses** `open`. `NODE_ID_TARGET_UNRESOLVED`'s
-    "nothing to take the node from" arm holds at a slot any call takes, not only a service's. A node
-    id slot on a child routine's step is deferred, one deferral by the slot's kind that takes in the
-    step half of `ROUTINE_NODE_ID_LIST_UNSUPPORTED`. A node type with no key is the type's
-    `NODE_WITHOUT_KEY` or `NODE_WITHOUT_TABLE` and owes nothing at the pair. A scenario in
-    `argmapping-key-column` pins the three routine roots' shape: the slot projection, `KEY_VALUE` and
-    `NODE_ID_RECORD`.
+  * **The store refuses what only the intent route refuses** `open`. Landed: an untyped `@nodeId`
+    with nothing to take its node from is `NODE_ID_TARGET_UNRESOLVED` at any call's parameter; a node
+    id at a child routine's step is `ROUTINE_STEP_NODE_ID_UNSUPPORTED`, which takes in the step half
+    of `ROUTINE_NODE_ID_LIST_UNSUPPORTED` and yields to an author error at the same slot; and
+    `argmapping-key-column` pins the routine roots' slot projection, `KEY_VALUE` and `NODE_ID_RECORD`.
+    A node type with no key is the type's `NODE_WITHOUT_KEY` or `NODE_WITHOUT_TABLE` and owes nothing
+    at the pair; a `@table` resolving to several tables is `TABLE_AMBIGUOUS`. Two remain, each a throw
+    or a misfit the intent route has and the store does not:
+    * a node type whose schema publishes no Tables class, where `ResolvedKeyProjections.read` throws
+      and no defect rule reads `sql_schema.tables_class_fqn`;
+    * a polymorphic `@nodeId` with a trailing column at a child routine's step, which has no decode
+      shape, is not `NODE_ID_CONTAINER_NOT_AT_A_SLOT` at a `@routine` field, and so draws the step's
+      key-column type disagreement, whose message does not fit it.
   * **Node-id decode coverage reads the store** `blocked`, on "A root routine parameter filled from a
     node id's key column or a generated scalar's component is the store's". `NodeIdDecodeCoverageFacts`
     drops its intent half and reads the store for every call kind.
