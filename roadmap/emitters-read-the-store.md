@@ -549,7 +549,7 @@ consider an sql query a private thing and each emitter should have its own").
     * **A root read of a query type not named Query gets its fetcher** `open`. With `schema { query: Api }` the store states `Api.allFilms` as an emitted root read, framed, and the walk classifies no field there (`FieldBuilder` reads the query root as the type named `Query`), so no fetcher is rendered for it and the field answers nothing. Rendering each root its emitter's query admits closes it; the closure check in `TypeFetcherGenerator` skips such a root until then.
     * **A type named like a root that the schema does not bind generates as an ordinary type** `open`. With `schema { query: Query }` beside `type Mutation @table(name: "film")`, the store states no mutation root (`graphql_root_operation` reads the written definition alone), and the walk still takes `Mutation` for the mutation root by its name (`TypeBuilder`'s root names, `FieldBuilder`, `RecordBindingResolver`, `GraphitronSchemaClassGenerator`), so a field returning it is refused as returning no Graphitron type and its fields as mutation fields without `@mutation`. Alf, 2026-12-01: "If we specify the root operation type name for Query then we must specify all root operation types." Dispatching by what the store states closes it; the scenario pinning such a schema waits for it.
     * **A root routine read as a connection or in a chosen order is the store's** `open`. `recentFilmsForActorConnection`, `tilgangerConnection` and `tilgangerSortert` are held back as `ROUTINE_SHAPE`; a routine's rows are paged, or ordered by the client's choice, as a table's are.
-    * **A root routine parameter filled from a node id's key column or a generated scalar's component is the store's** `blocked`, on "The store refuses what only the intent route refuses". `actorFilmsFiltered`, `filmsForOptionalActor` and `filmsForOptionalActorFilter` are held back as `ROUTINE_ARGUMENT`, and their node ids are the intent route's last emission. The root query admits `NODE_ID_RECORD` and `KEY_VALUE` arguments as the routine write's query joins them, and the root read renders them through the routine write's node-id argument read.
+    * **A root routine parameter filled from a node id's key column or a generated scalar's component is the store's** `open`. `actorFilmsFiltered`, `filmsForOptionalActor` and `filmsForOptionalActorFilter` are held back as `ROUTINE_ARGUMENT`, and their node ids are the intent route's last emission. The root query admits `NODE_ID_RECORD` and `KEY_VALUE` arguments as the routine write's query joins them, and the root read renders them through the routine write's node-id argument read.
     * **A root routine read filtered on another table is the store's** `open`. `RootQuery` holds such a read back as `ROUTINE_HOP`; no example reaches it.
     * **A root read across a tenant's tables and global ones is emitted from the store** `blocked`, on "A read across a tenant's tables and global ones is decided in the store". The multi-tenant example's `filmHoldings` is held back as `TENANTED` until then.
 
@@ -988,19 +988,19 @@ the store is not, each emitter's query being its own.
   still emits for three Query-root `@routine` reads that the root query refuses as
   `ROUTINE_ARGUMENT` (`EmissionCensusTest`); everything else it reaches is judged by the store too.
   Nothing it refuses today may be accepted silently once it goes, so the store's gaps close first:
-  * **The store refuses what only the intent route refuses** `open`. Landed: an untyped `@nodeId`
+  * **The store refuses what only the intent route refuses** `done`. An untyped `@nodeId`
     with nothing to take its node from is `NODE_ID_TARGET_UNRESOLVED` at any call's parameter; a node
     id at a child routine's step is `ROUTINE_STEP_NODE_ID_UNSUPPORTED`, which takes in the step half
     of `ROUTINE_NODE_ID_LIST_UNSUPPORTED` and yields to an author error at the same slot; and
     `argmapping-key-column` pins the routine roots' slot projection, `KEY_VALUE` and `NODE_ID_RECORD`.
     A node type with no key is the type's `NODE_WITHOUT_KEY` or `NODE_WITHOUT_TABLE` and owes nothing
-    at the pair; a `@table` resolving to several tables is `TABLE_AMBIGUOUS`. Two remain, each a throw
-    or a misfit the intent route has and the store does not:
-    * a node type whose schema publishes no Tables class, where `ResolvedKeyProjections.read` throws
-      and no defect rule reads `sql_schema.tables_class_fqn`;
-    * a polymorphic `@nodeId` with a trailing column at a child routine's step, which has no decode
-      shape, is not `NODE_ID_CONTAINER_NOT_AT_A_SLOT` at a `@routine` field, and so draws the step's
-      key-column type disagreement, whose message does not fit it.
+    at the pair; a `@table` resolving to several tables is `TABLE_AMBIGUOUS`. A schema with no Tables
+    class cannot reach the store: the catalog refuses it at construction and capture enumerates a
+    schema's tables through that class, so `sql_schema.tables_class_fqn` is `NOT NULL` and the
+    readers' null handling is gone. A polymorphic `@nodeId` at a routine's parameter, root or step, one
+    id or a list, is `NODE_ID_CONTAINER_NOT_AT_A_SLOT` at the `@nodeId`, both deferrals yielding to it
+    (`defects/routine-node-id-container`); a pair projecting a key column out of one is also the
+    pair's `ARGMAPPING_KEY_COLUMN_UNRESOLVED`, as it was before.
   * **Node-id decode coverage reads the store** `blocked`, on "A root routine parameter filled from a
     node id's key column or a generated scalar's component is the store's". `NodeIdDecodeCoverageFacts`
     drops its intent half and reads the store for every call kind.
