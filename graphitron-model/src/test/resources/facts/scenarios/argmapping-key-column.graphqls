@@ -8,6 +8,10 @@
 # filmsByIdList names film_id past a list of Film ids at the field, filmsByPickedList past one an
 # input object leads onto, filmsByKeyList at the argument, and FilmKeysFilter.films at an input
 # field, each parameter a List<Integer>.
+#
+# A Query-root @routine read projects the same way: actorFilmsFiltered descends through its filter
+# onto an Actor id and names actor_id past it into films_for_actor's pActorId, the filter's minLength
+# feeding pMinLength and its title, spent by no parameter, filtering the function's result.
 
 interface Node { id: ID! }
 
@@ -20,7 +24,22 @@ type Customer implements Node @table(name: "customer") @node {
   id: ID!
 }
 
+type Actor implements Node @table(name: "actor") @node {
+  id: ID!
+}
+
 type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
+
+type ActorFilm {
+  filmId: Int @field(name: "film_id")
+  title: String
+}
+
+input ActorFilmLeafFilter {
+  actorRef: ID! @nodeId(typeName: "Actor")
+  minLength: Int!
+  title: String
+}
 
 input FilmPick { film: ID @nodeId(typeName: "Film") }
 
@@ -49,6 +68,9 @@ type Query {
   filmsByKeyList(ids: [ID!] @nodeId(typeName: "Film") @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.ProjectedKeyConditionFixtures",
       method: "filmKeysIn", argMapping: "filmIds: ids.film_id"}, override: true)): [Film!]!
+  actorFilmsFiltered(filter: ActorFilmLeafFilter!): [ActorFilm!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: filter.actorRef.actor_id, pMinLength: filter.minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
 }
 
 type Mutation {
@@ -94,19 +116,23 @@ extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter_pair
   """)
 
 # A pair naming a key column past the node id at a routine parameter takes that column; the plain
-# inventoryId beside it takes its value.
+# inventoryId beside it takes its value. Descending through actorFilmsFiltered's filter changes
+# neither.
 extend schema @expectEquals(relation: "graphitron_argmapping_landing",
     where: "directive_name = 'routine'", rows: """
   target_name,  landing_coordinate,                  trailing_name, descends, receives
   pInventoryId, Mutation.rentFilmProjected(inventoryId:), ,              FALSE,    WHOLE
   pCustomerId,  Mutation.rentFilmProjected(customerId:),  customer_id,    FALSE,    COLUMN
+  pActorId,     Query.actorFilmsFiltered(filter.actorRef:),  actor_id,   TRUE,     COLUMN
+  pMinLength,   Query.actorFilmsFiltered(filter.minLength:), ,           TRUE,     WHOLE
   """)
 
-# Customer's key column, as the path names it.
+# Customer's and Actor's key column, as each path names it.
 extend schema @expectEquals(relation: "graphitron_argmapping_landing_key_column",
     where: "directive_name = 'routine'", rows: """
   target_name, landing_coordinate,                 bound,           position
   pCustomerId, Mutation.rentFilmProjected(customerId:), public.customer, 0
+  pActorId,    Query.actorFilmsFiltered(filter.actorRef:), public.actor, 0
   """)
 
 # The routine parameter is the id's slot, at the binding type the catalog states, and takes the
@@ -160,4 +186,25 @@ extend schema @assertContains(relation: "graphitron_occurrence_binding_extractio
   coordinate,                              extraction,     component
   Mutation.rentFilmProjected(customerId:), NODE_ID_RECORD, customer_id
   Query.filmsByIdList(ids:),               NODE_ID_RECORD, film_id
+  """)
+
+# The Query-root routine read's node id, the routine's first parameter: the slot projection names
+# Actor's one key column, the parameter takes that column's value, and the id reaches it decoded into
+# the actor's record, the column read off it.
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_slot_projection",
+    where: "call_coordinate = 'Query.actorFilmsFiltered'", rows: """
+  call,     position, coordinate,                                   bound,        key_position
+  producer, 0,        Query.actorFilmsFiltered(filter.actorRef:),   public.actor, 0
+  """)
+
+extend schema @assertContains(relation: "graphitron_occurrence_node_id_shape", rows: """
+  coordinate,                                 bound,        decode_shape
+  Query.actorFilmsFiltered(filter.actorRef:), public.actor, KEY_VALUE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction",
+    where: "coordinate LIKE 'Query.actorFilmsFiltered(%'", rows: """
+  coordinate,                                  extraction,     component
+  Query.actorFilmsFiltered(filter.actorRef:),  NODE_ID_RECORD, actor_id
+  Query.actorFilmsFiltered(filter.minLength:), AS_SENT,
   """)
