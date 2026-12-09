@@ -549,7 +549,8 @@ consider an sql query a private thing and each emitter should have its own").
     * **A root read of a query type not named Query gets its fetcher** `open`. With `schema { query: Api }` the store states `Api.allFilms` as an emitted root read, framed, and the walk classifies no field there (`FieldBuilder` reads the query root as the type named `Query`), so no fetcher is rendered for it and the field answers nothing. Rendering each root its emitter's query admits closes it; the closure check in `TypeFetcherGenerator` skips such a root until then.
     * **A type named like a root that the schema does not bind generates as an ordinary type** `open`. With `schema { query: Query }` beside `type Mutation @table(name: "film")`, the store states no mutation root (`graphql_root_operation` reads the written definition alone), and the walk still takes `Mutation` for the mutation root by its name (`TypeBuilder`'s root names, `FieldBuilder`, `RecordBindingResolver`, `GraphitronSchemaClassGenerator`), so a field returning it is refused as returning no Graphitron type and its fields as mutation fields without `@mutation`. Alf, 2026-12-01: "If we specify the root operation type name for Query then we must specify all root operation types." Dispatching by what the store states closes it; the scenario pinning such a schema waits for it.
     * **A root routine read as a connection or in a chosen order is the store's** `open`. `recentFilmsForActorConnection`, `tilgangerConnection` and `tilgangerSortert` are held back as `ROUTINE_SHAPE`; a routine's rows are paged, or ordered by the client's choice, as a table's are.
-    * **A root routine parameter filled from a node id's key column or a generated scalar's component is the store's** `open`. `actorFilmsFiltered`, `filmsForOptionalActor` and `filmsForOptionalActorFilter` are held back as `ROUTINE_ARGUMENT`, and their node ids are the intent route's last emission. The root query admits `NODE_ID_RECORD` and `KEY_VALUE` arguments as the routine write's query joins them, and the root read renders them through the routine write's node-id argument read.
+    * **A root routine parameter filled from a node id's key column is the store's** `done`. `actorFilmsFiltered`, `filmsForOptionalActor` and `filmsForOptionalActorFilter` are rendered by the store's root read, through one routine-argument query and renderer (`RoutineArgumentQuery`, `RoutineArgumentEmitter`) that the routine write shares; `ROUTINE_ARGUMENT` is gone, and a parameter the reader does not take (a built input, no fill) is a generator-bug throw, the store refusing both (`PARAMETER_MISMATCH`, `PARAMETER_UNFILLED`). The optional ids are pinned in `scenarios/argmapping-key-column`, and `RootReadEmitterRoutineTest` runs the emitted read.
+    * **A root routine parameter filled from a generated scalar's component is the store's** `open`. The shared renderer takes `SCALAR_COMPONENT` already; the store defers it at a Query root as `GENERATED_SCALAR_SITE_UNSUPPORTED` (`defects/generated-scalar-binding`, `Query.filmsByRoutine`), and `generatedScalar.adoc` and `routine.adoc` say components reach mutation-root routines only. Narrowing the deferral to the roots still held as `ROUTINE_SHAPE`, a Query-root case in `scenarios/generated-scalar-call` and a component case in `RootReadEmitterRoutineTest`, with both manual pages, closes it.
     * **A root routine read filtered on another table is the store's** `open`. `RootQuery` holds such a read back as `ROUTINE_HOP`; no example reaches it.
     * **A root read across a tenant's tables and global ones is emitted from the store** `blocked`, on "A read across a tenant's tables and global ones is decided in the store". The multi-tenant example's `filmHoldings` is held back as `TENANTED` until then.
 
@@ -999,10 +1000,9 @@ the store is not, each emitter's query being its own.
     schema's tables through that class, so `sql_schema.tables_class_fqn` is `NOT NULL` and the
     readers' null handling is gone. A polymorphic `@nodeId` at a routine's parameter, root or step, one
     id or a list, is `NODE_ID_CONTAINER_NOT_AT_A_SLOT` at the `@nodeId`, both deferrals yielding to it
-    (`defects/routine-node-id-container`); a pair projecting a key column out of one is also the
-    pair's `ARGMAPPING_KEY_COLUMN_UNRESOLVED`, as it was before.
-  * **Node-id decode coverage reads the store** `blocked`, on "A root routine parameter filled from a
-    node id's key column or a generated scalar's component is the store's". `NodeIdDecodeCoverageFacts`
+    (`defects/routine-node-id-container`); a pair projecting a key column out of one draws the pair's
+    `ARGMAPPING_KEY_COLUMN_UNRESOLVED` alone, as at a `@service`.
+  * **Node-id decode coverage reads the store** `open`. `NodeIdDecodeCoverageFacts`
     drops its intent half and reads the store for every call kind.
   * **The generator's key-projection route goes** `blocked`, on "Node-id decode coverage reads the
     store", "A root routine read as a connection or in a chosen order is the store's" and "A root
@@ -1138,6 +1138,10 @@ Recorded as each node lands.
 * `KeyProjectionRelation`, `KeyProjectionCommands`, `ProjectedKeyReads`, `ProjectedKeyHost`,
   `EmitPlan.requireEveryProjectionIsReachable`: a node id's key columns are read from
   `graphitron_occurrence_node_id_slot_projection`.
+* `RootQuery.RoutineArgument`, `RootQuery.routineArguments`, `Reason.ROUTINE_ARGUMENT`,
+  `RootReadEmitter.argumentReads`, `RoutineWriteQuery.Argument`, `RoutineWriteQuery.KeyValue`,
+  `RoutineWriteEmitter.argumentRead`: a routine's arguments are read by `RoutineArgumentQuery` and
+  rendered by `RoutineArgumentEmitter`, for a root read and a write alike.
 
 ## Reviewer findings
 
