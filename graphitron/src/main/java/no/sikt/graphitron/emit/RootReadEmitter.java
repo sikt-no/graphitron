@@ -187,9 +187,6 @@ public final class RootReadEmitter {
         var condition = root.condition() == null
             ? CodeBlock.of("$T.noCondition()", DSL)
             : conditionCall(root, names, source.terminal());
-        for (var filter : source.filters()) {
-            condition = CodeBlock.of("$L.and($L)", condition, filter);
-        }
         method.addStatement("$T condition = $L", CONDITION, condition);
         // The type's projection over the fetched field's own selection, or its connection's nodes.
         var projection = CodeBlock.of("$T.$$project($T.$L(env.getSelectionSet()), $L, env$L)",
@@ -345,20 +342,20 @@ public final class RootReadEmitter {
     /**
      * Where a read's rows come from: the statements it opens the body with, a return that answers
      * before any row is read among them, the table local the condition, projection and order read the
-     * rows off, what the select runs over, the filters its steps add, the shape its answer takes, and
-     * the helpers its declarations call, which go into the class beside the body.
+     * rows off, what the select runs over, its joins on, the shape its answer takes, and the helpers its
+     * declarations call, which go into the class beside the body.
      */
-    private record Source(CodeBlock declarations, String terminal, CodeBlock from, List<CodeBlock> filters,
-                          Shape shape, List<MethodSpec> helpers) {
+    private record Source(CodeBlock declarations, String terminal, CodeBlock from, Shape shape,
+                          List<MethodSpec> helpers) {
 
         /** A source whose answer is the shape the root states, calling no helper. */
-        Source(CodeBlock declarations, String terminal, CodeBlock from, List<CodeBlock> filters) {
-            this(declarations, terminal, from, filters, new Shape.Stated(), List.of());
+        Source(CodeBlock declarations, String terminal, CodeBlock from) {
+            this(declarations, terminal, from, new Shape.Stated(), List.of());
         }
 
         /** A source whose answer takes {@code shape}, calling no helper. */
-        Source(CodeBlock declarations, String terminal, CodeBlock from, List<CodeBlock> filters, Shape shape) {
-            this(declarations, terminal, from, filters, shape, List.of());
+        Source(CodeBlock declarations, String terminal, CodeBlock from, Shape shape) {
+            this(declarations, terminal, from, shape, List.of());
         }
     }
 
@@ -378,7 +375,7 @@ public final class RootReadEmitter {
     /** A table, read whole. */
     private static Source table(TableRef table) {
         String local = localOf(table);
-        return new Source(declare(table, local), local, CodeBlock.of("$L", local), List.of());
+        return new Source(declare(table, local), local, CodeBlock.of("$L", local));
     }
 
     /** The table's local, its class's simple name lower-camelled: {@code Film} to {@code filmTable}. */
@@ -396,8 +393,8 @@ public final class RootReadEmitter {
     /**
      * A table-valued routine called with its arguments, each read into a local first by
      * {@link RoutineArgumentEmitter}, which the routine write shares, its node id decodes the helpers
-     * the source carries, then joined on to each table a step reaches, by the columns the step pairs,
-     * its condition methods filtering it.
+     * the source carries, then joined on to each table a step reaches, on the columns the step pairs
+     * and the condition methods it states.
      */
     private static Source routine(Emitted root, Names names) {
         var routine = root.routine();
@@ -412,7 +409,6 @@ public final class RootReadEmitter {
             CatalogRefs.className(routine.routinesClass()), routine.method(),
             CodeBlock.join(arguments.arguments(), ", "));
         var from = CodeBlock.builder().add("$L", resultLocal);
-        var filters = new ArrayList<CodeBlock>();
         String left = resultLocal;
         int step = 0;
         for (var hop : routine.hops()) {
@@ -428,18 +424,19 @@ public final class RootReadEmitter {
             } else {
                 code.add(declare(hop.target(), local));
             }
+            // A step is a join, never a filter: its column pairs and its condition methods are its ON.
             var on = new ArrayList<CodeBlock>();
             for (var pair : hop.pairs()) {
                 on.add(ColumnComparison.equality(left, pair.from(), local, pair.to()));
             }
-            from.add(".join($L).on($L)", local, CodeBlock.join(on, ", "));
-            for (var filter : hop.filters()) {
-                filters.add(CodeBlock.of("$T.$L($L, $L)", CatalogRefs.className(filter.className()),
-                    filter.methodName(), left, local));
+            for (var method : hop.methods()) {
+                on.add(CodeBlock.of("$T.$L($L, $L)", CatalogRefs.className(method.className()),
+                    method.methodName(), left, local));
             }
+            from.add(".join($L).on($L)", local, CodeBlock.join(on, ", "));
             left = local;
         }
-        return new Source(code.build(), left, from.build(), filters, new Shape.Stated(), arguments.helpers());
+        return new Source(code.build(), left, from.build(), new Shape.Stated(), arguments.helpers());
     }
 
     /** The generated runtime a node id argument is decoded through, placed by the run's output package. */
@@ -593,7 +590,7 @@ public final class RootReadEmitter {
         Shape shape = root.list()
             ? new Shape.KeyedList(CodeBlock.of("n"), CodeBlock.of("input.field($S)", index))
             : new Shape.Stated();
-        return new Source(declarations.build(), table, from, List.of(), shape);
+        return new Source(declarations.build(), table, from, shape);
     }
 
     /**

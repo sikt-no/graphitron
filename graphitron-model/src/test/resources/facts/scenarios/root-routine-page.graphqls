@@ -1,0 +1,114 @@
+# A root @routine read paged, ordered by the client's choice, or joined on by a condition, each as a
+# table's rows are: the routine's call is the FROM, and what a table read does with its rows is done
+# with the call's.
+#
+# Query.filmsForActorPage pages the routine's own rows, ActorFilm being no table's, in the order its
+# @defaultOrder names over the result's columns. Query.catalogFilmsForActorPage pages the films a
+# step from the result reaches, in film's key order, the fallback a @table type takes.
+# Query.filmsForActorSorted reads the result in the order its @orderBy argument chooses, else its
+# @defaultOrder. Query.filmsForActorJoined reaches film by a condition: element written alone, a step
+# pairing no columns, which joins on its condition.
+#
+# Query.filmsForActorFiltered is filtered three ways at once: a column of film, a column a @reference
+# reaches on language, and a @condition on the field. Its condition method is stated on film, the
+# table its rows are read off, and on no other table, the routine's result included.
+
+type ActorFilm {
+  filmId: Int @field(name: "film_id")
+  title: String
+}
+
+type Film @table(name: "film") {
+  filmId: Int @field(name: "film_id")
+  title: String
+}
+
+enum ActorFilmSort {
+  FILM_ID @order(fields: [{name: "film_id"}])
+  TITLE   @order(fields: [{name: "title"}])
+}
+
+input ActorFilmOrderBy {
+  field: ActorFilmSort!
+  direction: SortDirection
+}
+
+input FilmLanguageFilter {
+  languageName: String @reference(path: [{key: "film_language_id_fkey"}]) @field(name: "name")
+}
+
+type Query {
+  filmsForActorPage(actorId: Int!, minLength: Int!): [ActorFilm!]! @asConnection
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+  catalogFilmsForActorPage(actorId: Int!, minLength: Int!): [Film!]! @asConnection
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+  filmsForActorSorted(actorId: Int!, minLength: Int!, sort: ActorFilmOrderBy @orderBy): [ActorFilm!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+  filmsForActorJoined(actorId: Int!, minLength: Int!): [Film!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @reference(path: [{condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+      method: "filmOfActorFilm"}}])
+  filmsForActorFiltered(actorId: Int!, minLength: Int!, title: String, filter: FilmLanguageFilter): [Film!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+                           method: "tilgangAdminOnly"})
+}
+
+# The steps on from each result: a name-matched step pairs film's key, the condition: step pairs
+# nothing and joins by its method.
+extend schema @expectEquals(relation: "graphitron_join_path_step",
+    where: "coordinate IN ('Query.catalogFilmsForActorPage', 'Query.filmsForActorJoined')", rows: """
+  coordinate,                     target_type, position, from_table,      to_table
+  Query.catalogFilmsForActorPage, Film,        0,        films_for_actor, film
+  Query.filmsForActorJoined,      Film,        0,        films_for_actor, film
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_step_column",
+    where: "coordinate IN ('Query.catalogFilmsForActorPage', 'Query.filmsForActorJoined')", rows: """
+  coordinate,                     position, from_column, to_column
+  Query.catalogFilmsForActorPage, 0,        film_id,     film_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_step_method",
+    where: "coordinate IN ('Query.catalogFilmsForActorPage', 'Query.filmsForActorJoined')", rows: """
+  coordinate,               position, method_name
+  Query.filmsForActorJoined, 0,        filmOfActorFilm
+  """)
+
+# Each connection's order: the routine's own rows by the column its @defaultOrder names, the
+# catalog terminus's by film's key.
+extend schema @expectEquals(relation: "graphitron_occurrence_order",
+    where: "coordinate IN ('Query.filmsForActorPage', 'Query.catalogFilmsForActorPage', 'Query.filmsForActorSorted')",
+    rows: """
+  coordinate,                     read_table
+  Query.catalogFilmsForActorPage, film
+  Query.filmsForActorPage,        films_for_actor
+  Query.filmsForActorSorted,      films_for_actor
+  """)
+
+# The field binds the table its rows are read off, and its condition method is stated there alone.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_table",
+    where: "coordinate = 'Query.filmsForActorFiltered'", rows: """
+  coordinate,                  bound
+  Query.filmsForActorFiltered, public.film
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_condition_signature",
+    where: "coordinate LIKE 'Query.filmsForActor%' OR coordinate LIKE 'Query.catalogFilmsForActor%'", rows: """
+  coordinate,                  bound
+  Query.filmsForActorFiltered, public.film
+  """)
+
+# Each argument the routine does not take reads film, the field's rows.
+extend schema @expectEquals(relation: "graphitron_occurrence_row_input",
+    where: "field_coordinate = 'Query.filmsForActorFiltered'", rows: """
+  coordinate,                                   table_name
+  Query.filmsForActorFiltered(filter:),         film
+  Query.filmsForActorFiltered(filter.languageName:), film
+  Query.filmsForActorFiltered(title:),          film
+  """)

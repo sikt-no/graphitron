@@ -106,6 +106,14 @@ public final class ReferencePathConditionFixtures {
     }
 
     /**
+     * Hop fixture: a {@code condition:} element written alone out of {@code films_for_actor}'s result
+     * to {@code film}, pairing no columns, so this is the whole join: each result row meets its film.
+     */
+    public static Condition filmOfActorFilm(FilmsForActor films, Film film) {
+        return films.FILM_ID.eq(film.FILM_ID);
+    }
+
+    /**
      * Filter-path fixture: the natural {@code customer.address_id = address.address_id} FK as a
      * predicate, with <em>concrete</em> parameter types. A filter site carries no return-type
      * {@code @table} binding, so the target table is read off this signature. Reaching a joined column from a

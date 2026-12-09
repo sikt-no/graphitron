@@ -6,6 +6,7 @@ import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeSpec;
 import com.palantir.javapoet.WildcardTypeName;
+import graphql.GraphQLContext;
 import graphql.schema.DataFetchingEnvironment;
 import graphql.schema.DataFetchingEnvironmentImpl;
 import no.sikt.graphitron.model.test.FactGraphs;
@@ -19,6 +20,7 @@ import no.sikt.graphitron.rewrite.generators.util.PageInfoClassGenerator;
 import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
 import no.sikt.graphitron.rewrite.test.db.TestDatabase;
 import no.sikt.graphitron.rewrite.test.jooq.public_.Routines;
+import no.sikt.graphitron.rewrite.test.jooq.public_.Tables;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
@@ -52,6 +54,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * the field before the routine runs. The projection units, the selection scaffold and the condition
  * methods are stubbed; the node-id encoder, the client exception and the order methods are the generated
  * ones. Read over the {@code scenarios/argmapping-key-column} fact document.
+ *
+ * <p>Over the {@code scenarios/root-routine-page} fact document, a step written as a condition alone
+ * joining on it. Emitted into a package of its own, since both documents order {@code films_for_actor}'s
+ * result.
  */
 @ExecutionTier
 class RootReadEmitterRoutineTest {
@@ -62,52 +68,74 @@ class RootReadEmitterRoutineTest {
     private static final String PACKAGE = "rootroutine";
     private static final ClassName CONTEXT = ClassName.get(PACKAGE + ".schema", "GraphitronContext");
 
-    private static final RootReadEmitter.Names NAMES = new RootReadEmitter.Names() {
-        @Override
-        public String launcherMethod(String parentType, String fieldName) {
-            return fieldName;
-        }
+    private static final RootReadEmitter.Names NAMES = names(PACKAGE);
 
+    private static final String PAGE_PACKAGE = "rootroutinepage";
+    private static final RootReadEmitter.Names PAGE_NAMES = names(PAGE_PACKAGE);
+    private static final ClassName PAGE_CONTEXT = ClassName.get(PAGE_PACKAGE + ".schema", "GraphitronContext");
+
+    private static RootReadEmitter.Names names(String pkg) {
+        return new RootReadEmitter.Names() {
+            @Override
+            public String launcherMethod(String parentType, String fieldName) {
+                return fieldName;
+            }
+
+            @Override
+            public String orderByHelper(String parentType, String fieldName) {
+                return fieldName + "OrderBy";
+            }
+
+            @Override
+            public ClassName conditionsClass(String parentType) {
+                return ClassName.get(pkg, "Conditions");
+            }
+
+            @Override
+            public String conditionMethod(String parentType, String fieldName) {
+                return fieldName + "Condition";
+            }
+
+            @Override
+            public ClassName projectionUnit(String typeName) {
+                return ClassName.get(pkg, typeName);
+            }
+
+            @Override
+            public ClassName selectionOccurrences() {
+                return ClassName.get(pkg, "SelectionOccurrences");
+            }
+
+            @Override
+            public ClassName connectionHelper() {
+                return ClassName.get(pkg + ".util", ConnectionHelperClassGenerator.CLASS_NAME);
+            }
+
+            @Override
+            public ClassName orderByResult() {
+                return ClassName.get(pkg + ".util", OrderByResultClassGenerator.CLASS_NAME);
+            }
+
+            @Override
+            public String outputPackage() {
+                return pkg;
+            }
+        };
+    }
+
+    private static final OrderByHelperEmitter.Names PAGE_HELPER_NAMES = new OrderByHelperEmitter.Names() {
         @Override
         public String orderByHelper(String parentType, String fieldName) {
-            return fieldName + "OrderBy";
-        }
-
-        @Override
-        public ClassName conditionsClass(String parentType) {
-            return ClassName.get(PACKAGE, "Conditions");
-        }
-
-        @Override
-        public String conditionMethod(String parentType, String fieldName) {
-            return fieldName + "Condition";
-        }
-
-        @Override
-        public ClassName projectionUnit(String typeName) {
-            return ClassName.get(PACKAGE, typeName);
-        }
-
-        @Override
-        public ClassName selectionOccurrences() {
-            return ClassName.get(PACKAGE, "SelectionOccurrences");
-        }
-
-        @Override
-        public ClassName connectionHelper() {
-            return ClassName.get(PACKAGE + ".util", ConnectionHelperClassGenerator.CLASS_NAME);
+            return PAGE_NAMES.orderByHelper(parentType, fieldName);
         }
 
         @Override
         public ClassName orderByResult() {
-            return ClassName.get(PACKAGE + ".util", OrderByResultClassGenerator.CLASS_NAME);
-        }
-
-        @Override
-        public String outputPackage() {
-            return PACKAGE;
+            return PAGE_NAMES.orderByResult();
         }
     };
+
+    private static final List<String> PAGE_ROOTS = List.of("filmsForActorJoined");
 
     private static final List<String> ROOTS = List.of("actorFilmsFiltered", "filmsForOptionalActor",
         "filmsForOptionalActorFilter");
@@ -115,6 +143,9 @@ class RootReadEmitterRoutineTest {
     private static EmittedCodeHarness harness;
     private static Map<String, Method> bodies;
     private static Method encode;
+    private static EmittedCodeHarness pageHarness;
+    private static Map<String, Method> pageBodies;
+    private static Class<?> pageContext;
 
     @BeforeAll
     static void emit() throws Exception {
@@ -138,7 +169,7 @@ class RootReadEmitterRoutineTest {
         units.add(JavaFile.builder(PACKAGE, projectionStub("ActorFilm", "FilmsForActor")).build());
         units.add(JavaFile.builder(PACKAGE, projectionStub("Film", "Film")).build());
         units.add(JavaFile.builder(PACKAGE, selectionStub()).build());
-        units.add(JavaFile.builder(PACKAGE + ".schema", contextStub()).build());
+        units.add(JavaFile.builder(PACKAGE + ".schema", contextStub(CONTEXT)).build());
         // The orders units the bodies in their default order call, and the carrier those return.
         units.addAll(OrderMethodEmitter.render(read.orders(), PACKAGE, PACKAGE + ".util"));
         int arity = read.orders().stream().mapToInt(OrderMethodEmitter::arity).max().orElseThrow();
@@ -174,13 +205,81 @@ class RootReadEmitterRoutineTest {
         }
         encode = harness.load(PACKAGE + ".util." + NodeIdEncoderClassGenerator.CLASS_NAME)
             .getMethod("encode", String.class, Object[].class);
+        emitPages();
     }
 
     private record Read(Map<String, RootQuery.Result> roots, List<OrderMethodQuery.Order> orders) {}
 
+    private record PageRead(Map<String, RootQuery.Result> roots, ConnectionsQuery.Shapes shapes,
+                            ConnectionsQuery.FieldConnections byField, List<OrderMethodQuery.Order> orders) {}
+
+    /** The routine reads of {@code scenarios/root-routine-page}, through the table path's connection and order code. */
+    private static void emitPages() throws Exception {
+        var read = FACTS.read("scenarios/root-routine-page", graph -> new PageRead(RootQuery.read(graph.handle()),
+            ConnectionsQuery.read(graph.handle()), ConnectionsQuery.byField(graph.handle()),
+            OrderMethodQuery.read(graph.handle())));
+        var host = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
+        for (var field : PAGE_ROOTS) {
+            var root = (RootQuery.Emitted) read.roots().get("Query." + field);
+            var connection = root.pageSize() == null ? null : read.byField().at("Query", field);
+            var rendered = RootReadEmitter.render(root, PAGE_NAMES, connection);
+            host.addMethod(rendered.body());
+            rendered.helpers().forEach(host::addMethod);
+            if (root.choice() != null) {
+                host.addMethod(OrderByHelperEmitter.render(root, PAGE_HELPER_NAMES));
+            }
+        }
+        var util = PAGE_PACKAGE + ".util";
+        var units = new ArrayList<JavaFile>();
+        units.add(JavaFile.builder(PAGE_PACKAGE, host.build()).build());
+        units.add(JavaFile.builder(PAGE_PACKAGE, projectionStub("ActorFilm", "FilmsForActor")).build());
+        units.add(JavaFile.builder(PAGE_PACKAGE, projectionStub("Film", "Film")).build());
+        units.add(JavaFile.builder(PAGE_PACKAGE, selectionStub()).build());
+        units.add(JavaFile.builder(PAGE_PACKAGE + ".schema", contextStub(PAGE_CONTEXT)).build());
+        units.addAll(OrderMethodEmitter.render(read.orders(), PAGE_PACKAGE, util));
+        int arity = read.orders().stream().mapToInt(OrderMethodEmitter::arity).max().orElseThrow();
+        units.add(JavaFile.builder(util, OrderedEmitter.render(arity, PAGE_NAMES.connectionHelper())).build());
+        var runtime = new ConnectionsEmitter.Runtime(ClassName.get(util, PageInfoClassGenerator.CLASS_NAME),
+            ClassName.get(util, "Facets"), ClassName.get(PAGE_PACKAGE + ".schema", "ErrorRouter"));
+        for (var spec : ConnectionsEmitter.emit(read.shapes(), PAGE_PACKAGE, runtime)) {
+            units.add(JavaFile.builder(util, spec).build());
+        }
+        for (var spec : PageInfoClassGenerator.generate()) {
+            units.add(JavaFile.builder(util, spec).build());
+        }
+        for (var spec : ConnectionHelperClassGenerator.generate(PAGE_PACKAGE, false, OptionalInt.empty())) {
+            units.add(JavaFile.builder(util, spec).build());
+        }
+        for (var spec : NodeIdEncoderClassGenerator.generate(List.of(), PAGE_PACKAGE, List.of())) {
+            units.add(JavaFile.builder(util, spec).build());
+        }
+        for (var spec : ColumnValuesClassGenerator.generate()) {
+            units.add(JavaFile.builder(util, spec).build());
+        }
+        for (var spec : OrderByResultClassGenerator.generate()) {
+            units.add(JavaFile.builder(util, spec).build());
+        }
+        for (var spec : GraphitronClientExceptionClassGenerator.generate()) {
+            units.add(JavaFile.builder(PAGE_PACKAGE + ".schema", spec).build());
+        }
+        var dir = Files.createTempDirectory("rootroutinepage");
+        var files = new ArrayList<Path>();
+        for (var unit : units) {
+            files.add(unit.writeToPath(dir));
+        }
+        pageHarness = EmittedCodeHarness.compileFilesStrictly(files);
+        pageBodies = new HashMap<>();
+        for (var m : pageHarness.load(PAGE_PACKAGE + ".Bodies").getDeclaredMethods()) {
+            m.setAccessible(true);
+            pageBodies.put(m.getName(), m);
+        }
+        pageContext = pageHarness.load(PAGE_CONTEXT.canonicalName());
+    }
+
     @AfterAll
     static void close() {
         if (harness != null) harness.close();
+        if (pageHarness != null) pageHarness.close();
     }
 
     /** A type's projection: the routine result's or the film's key and title, whatever the selection. */
@@ -221,18 +320,21 @@ class RootReadEmitterRoutineTest {
     /** The selection scaffold, its groupings unread by the stubbed projections. */
     private static TypeSpec selectionStub() {
         var selection = ClassName.get("graphql.schema", "DataFetchingFieldSelectionSet");
-        return TypeSpec.classBuilder("SelectionOccurrences").addModifiers(Modifier.PUBLIC)
-            .addMethod(MethodSpec.methodBuilder("ownFields").addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                .returns(Object.class).addParameter(selection, "selection").addStatement("return null").build())
-            .build();
+        var builder = TypeSpec.classBuilder("SelectionOccurrences").addModifiers(Modifier.PUBLIC);
+        for (var adapter : List.of("ownFields", "connectionNodes")) {
+            builder.addMethod(MethodSpec.methodBuilder(adapter).addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                .returns(Object.class).addParameter(selection, "selection").addStatement("return null").build());
+        }
+        return builder.build();
     }
 
-    /** The request's context, which the connection helper reaches; no body here reads it. */
-    private static TypeSpec contextStub() {
-        return TypeSpec.classBuilder(CONTEXT.simpleName()).addModifiers(Modifier.PUBLIC)
+    /** The request's context, handing out the {@code DSLContext} a test sets, which a page's count reads. */
+    private static TypeSpec contextStub(ClassName context) {
+        return TypeSpec.classBuilder(context.simpleName()).addModifiers(Modifier.PUBLIC)
+            .addField(DSLContext.class, "dsl", Modifier.PUBLIC, Modifier.STATIC)
             .addMethod(MethodSpec.methodBuilder("getDslContext").addModifiers(Modifier.PUBLIC)
                 .returns(DSLContext.class).addParameter(DataFetchingEnvironment.class, "env")
-                .addStatement("return null").build())
+                .addStatement("return dsl").build())
             .build();
     }
 
@@ -306,5 +408,90 @@ class RootReadEmitterRoutineTest {
         assertThatThrownBy(() -> read("actorFilmsFiltered",
             Map.of("filter", Map.of("actorRef", encode.invoke(null, "Film", new Object[] {1}), "minLength", 1))))
             .hasMessageContaining("decodes to type \"Film\", expected a Actor id");
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // scenarios/root-routine-page: a routine read paged, ordered and joined as a table's is.
+    // ---------------------------------------------------------------------------------------------
+
+    private static DataFetchingEnvironment pageEnv(Map<String, Object> arguments) throws Exception {
+        pageContext.getField("dsl").set(null, TestDatabase.dsl());
+        var graphQlContext = GraphQLContext.newContext().of(pageContext, pageContext.getConstructor().newInstance())
+            .build();
+        return DataFetchingEnvironmentImpl.newDataFetchingEnvironment().arguments(arguments)
+            .graphQLContext(graphQlContext).selectionSet(pageInfoSelected()).build();
+    }
+
+    /** A selection reading the page through {@code pageInfo}, so the producer fetches it. */
+    private static graphql.schema.DataFetchingFieldSelectionSet pageInfoSelected() {
+        var pageInfo = (graphql.schema.SelectedField) java.lang.reflect.Proxy.newProxyInstance(
+            graphql.schema.SelectedField.class.getClassLoader(), new Class<?>[] {graphql.schema.SelectedField.class},
+            (proxy, method, args) -> switch (method.getName()) {
+                case "getName" -> "pageInfo";
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
+        return (graphql.schema.DataFetchingFieldSelectionSet) java.lang.reflect.Proxy.newProxyInstance(
+            graphql.schema.DataFetchingFieldSelectionSet.class.getClassLoader(),
+            new Class<?>[] {graphql.schema.DataFetchingFieldSelectionSet.class},
+            (proxy, method, args) -> switch (method.getName()) {
+                case "getImmediateFields" -> List.of(pageInfo);
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
+    }
+
+    private static Object pageOf(String body, Map<String, Object> arguments) throws Exception {
+        var all = new HashMap<String, Object>(Map.of("actorId", 1, "minLength", 1));
+        all.putAll(arguments);
+        try {
+            return pageBodies.get(body).invoke(null, TestDatabase.dsl(), pageEnv(all));
+        } catch (InvocationTargetException e) {
+            if (e.getCause() instanceof Exception cause) throw cause;
+            throw e;
+        }
+    }
+
+    private static Object invoke(Object target, String name, Object... args) throws Exception {
+        for (Method m : target.getClass().getMethods()) {
+            if (m.getName().equals(name) && m.getParameterCount() == args.length) {
+                return m.invoke(target, args);
+            }
+        }
+        throw new AssertionError(target.getClass().getSimpleName() + " has no member " + name);
+    }
+
+    private static List<Integer> ids(Object connection) throws Exception {
+        var out = new ArrayList<Integer>();
+        for (var edge : (List<?>) invoke(connection, "edges")) {
+            out.add(((Record) invoke(edge, "node")).get("film_id", Integer.class));
+        }
+        return out;
+    }
+
+    private static List<Integer> rowIds(Object rows) {
+        var out = new ArrayList<Integer>();
+        for (var row : (List<?>) rows) {
+            out.add(((Record) row).get("film_id", Integer.class));
+        }
+        return out;
+    }
+
+    private static Object pageInfo(Object connection, String member) throws Exception {
+        return invoke(invoke(connection, "pageInfo"), member);
+    }
+
+    /** {@code films_for_actor(1, 1)}'s film ids in {@code order}: films 1, 2 and 3 in the seed. */
+    private static List<Integer> actorOnesFilms(org.jooq.SortField<?> order) {
+        var films = Routines.filmsForActor(1, 1);
+        return TestDatabase.dsl().select(films.FILM_ID).from(films).orderBy(order).fetch(films.FILM_ID);
+    }
+
+    /**
+     * A step written as a condition alone pairs no columns, so its condition is the whole join: each
+     * of actor 1's films once, where a join on nothing would meet every film for each.
+     */
+    @Test
+    void aStepWrittenAsAConditionAloneJoinsOnIt() throws Exception {
+        assertThat(rowIds(pageOf("filmsForActorJoined", Map.of())))
+            .isEqualTo(actorOnesFilms(Routines.filmsForActor(1, 1).FILM_ID.asc()));
     }
 }

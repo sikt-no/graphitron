@@ -120,9 +120,7 @@ public final class RootQuery {
         /** It produces no records of one table-bound type. */
         NOT_ONE_TABLE,
         /** It reads a routine's rows as a connection, or in an order a client chooses. */
-        ROUTINE_SHAPE,
-        /** A step out of its routine's result joins by no columns. */
-        ROUTINE_HOP
+        ROUTINE_SHAPE
     }
 
     /** One root producer's verdict, keyed by its occurrence. */
@@ -493,15 +491,16 @@ public final class RootQuery {
     }
 
     /**
-     * One step from a routine's result toward its rows' table: the table it reaches, the column pairs
-     * it joins by from the table it leaves, and the condition methods it is filtered by, each taking
-     * the table left and the one reached.
+     * One step from a routine's result toward its rows' table, a join: the table it reaches, the column
+     * pairs it joins by from the table it leaves, and the condition methods it joins on beside them,
+     * each taking the table left and the one reached. A step written as a condition alone pairs no
+     * columns and joins on its methods; one of the two is never empty.
      */
-    public record RoutineHop(TableRef target, List<Pair> pairs, List<JoinMethod> filters) {
+    public record RoutineHop(TableRef target, List<Pair> pairs, List<JoinMethod> methods) {
         public RoutineHop {
             Objects.requireNonNull(target, "target");
             pairs = List.copyOf(pairs);
-            filters = List.copyOf(filters);
+            methods = List.copyOf(methods);
         }
     }
 
@@ -687,12 +686,14 @@ public final class RootQuery {
                 : row.value18() != null ? row.value18() : ConnectionDefaults.defaultPageSize(maxPageSize);
             var bound = routine != null ? routine.terminalBound() : at.schema() + "." + at.table();
             var signature = signatures.get(List.of(at.coordinate(), bound));
-            // A routine read whose filter the store states on another table than its rows' is held back
-            // rather than read unfiltered.
+            // A root's condition method is stated on the table its field binds, which for a routine read
+            // is the table its last step reaches, else the routine's result: the table its rows are read off.
             if (routine != null && signature == null && signatures.keySet().stream()
                     .anyMatch(k -> k.getFirst().equals(at.coordinate()))) {
-                out.put(at.coordinate(), new NotYet(at.coordinate(), Reason.ROUTINE_HOP));
-                continue;
+                throw new IllegalStateException("Graphitron generator bug (root routine read): the store states "
+                    + at.coordinate() + " a condition method on a table other than " + bound
+                    + ", the table its rows are read off, where a root's condition method is stated on the"
+                    + " table its field binds");
             }
             out.put(at.coordinate(), new Emitted(at.coordinate(), at.parentType(), at.fieldName(), at.returnType(),
                 table, list, list && !lookup ? orders.getOrDefault(at.coordinate(), List.of()) : List.of(),
@@ -722,8 +723,9 @@ public final class RootQuery {
      * The routine a query root's routine producer calls, read off the store: its call surface, what
      * fills each parameter and how, as {@code routineArguments} states it, each node id argument's
      * decode resolved against {@code nodeIdDecodes}, and the steps from its result on to the table the
-     * rows are read off. Held back where it reads a connection or a chosen order ({@code shaped}), or a
-     * step joins by no columns.
+     * rows are read off, each joining by the columns it pairs and the condition methods it states, a
+     * step written as a condition alone pairing none. Held back where it reads a connection or a chosen
+     * order ({@code shaped}).
      */
     private static RoutineRead routine(StoreHandle store, Producer at, boolean shaped,
                                        Map<String, List<RoutineArgumentQuery.Argument>> routineArguments,
@@ -784,17 +786,24 @@ public final class RootQuery {
                     sc.POSITION.eq(step.value1()))
                 .orderBy(sc.ORDINAL)
                 .fetch(pair -> new Pair(columnOf(from, pair.value1()), columnOf(target, pair.value2())));
-            if (pairs.isEmpty() || pairs.stream().anyMatch(pair -> pair.from() == null || pair.to() == null)) {
-                return RoutineRead.held(Reason.ROUTINE_HOP);
+            if (pairs.stream().anyMatch(pair -> pair.from() == null || pair.to() == null)) {
+                throw new IllegalStateException("Graphitron generator bug (root routine read): the store states "
+                    + at.coordinate() + " a step to " + step.value3() + "." + step.value4()
+                    + " pairing a column its table's generated class does not carry");
             }
-            var filters = store.dsl()
+            var methods = store.dsl()
                 .select(sm.METHOD_CLASS_NAME, sm.METHOD_NAME)
                 .from(sm)
                 .where(sm.GRAPH_NAME.eq(graph), sm.COORDINATE.eq(fieldCoordinate), sm.TARGET_TYPE.eq(at.returnType()),
                     sm.POSITION.eq(step.value1()))
                 .orderBy(sm.METHOD_CLASS_NAME, sm.METHOD_NAME)
                 .fetch(method -> new JoinMethod(method.value1(), method.value2()));
-            hops.add(new RoutineHop(target, pairs, filters));
+            if (pairs.isEmpty() && methods.isEmpty()) {
+                throw new IllegalStateException("Graphitron generator bug (root routine read): the store states "
+                    + at.coordinate() + " a step to " + step.value3() + "." + step.value4()
+                    + " joining by neither a column pair nor a condition");
+            }
+            hops.add(new RoutineHop(target, pairs, methods));
             left = target;
             bound = step.value3() + "." + step.value4();
         }
