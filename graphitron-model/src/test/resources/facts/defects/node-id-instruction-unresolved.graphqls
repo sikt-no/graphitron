@@ -8,6 +8,15 @@
 # that table has no one node; with no record and no table at all it is refused too. The record
 # cases live here rather than among the scenarios because the walk, which generates those, still
 # refuses a bare @nodeId it cannot infer from the return table.
+#
+# Which call takes the id does not matter, nor whether a path names a column past it. A @routine's
+# argument lands on the routine itself, which no node is over: Mutation.rentFilmUntyped hands the id
+# whole, Mutation.rentFilmUntypedColumn names customer_id past it, Mutation.rentFilmByInput does so
+# through an input field, and Language.filmsByUntypedRef and Language.filmsByUntypedColumn are the same
+# two spellings at a child routine's step, the whole one also naming no column. A @condition's argument
+# lands on the field's table: Query.inventoriesByCondition's on inventory, which no node is over. The
+# near miss, Query.languagesByCondition, lands on language, whose one node it takes, and names
+# language_id past it.
 
 interface Node { id: ID! }
 
@@ -24,7 +33,16 @@ type FilmAlias implements Node @table(name: "film") @node { id: ID! }
 type Language implements Node @table(name: "language") @node {
   "A node's own id is its identity already; typeName: names what the type answers."
   id: ID! @nodeId(typeName: "Language")
+  filmsByUntypedRef(actorRef: ID! @nodeId, minLength: Int!): [ActorFilm!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorRef, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+  filmsByUntypedColumn(actorRef: ID! @nodeId, minLength: Int!): [ActorFilm!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorRef.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
 }
+
+type ActorFilm { filmId: Int @field(name: "film_id") }
+type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
 
 type Inventory @table(name: "inventory") {
   "Bare on a type that is no node: nothing to inherit."
@@ -49,6 +67,8 @@ input LanguagePairInput {
 }
 
 input InventoryAssignmentInput { inventory: ID @nodeId }
+
+input UntypedRentInput { inventoryId: Int!, customerId: ID! @nodeId }
 
 type PlainNode implements Node @table(name: "plain_id") @node {
   "No directive, and plain_id has a column named id."
@@ -112,6 +132,12 @@ type Query {
   "An Integer parameter and a field returning no table: nothing to take the node from."
   titleOf(id: ID! @nodeId): String @service(service: {
     className: "no.sikt.graphitron.rewrite.test.services.FilmThrowingService", method: "titleOrRuntime"})
+  inventoriesByCondition(ref: ID @nodeId): [Inventory!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmIdKeyEquals", argMapping: "filmId: ref.inventory_id"}, override: true)
+  languagesByCondition(ref: ID @nodeId): [Language!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmIdKeyEquals", argMapping: "filmId: ref.language_id"}, override: true)
 }
 
 input InventoryKey { inventoryId: Int @field(name: "inventory_id") }
@@ -122,6 +148,14 @@ type Mutation {
   deleteInventory(in: InventoryKey!): ID @mutation(typeName: DELETE, table: "inventory")
   "Returns the ID of a row of film, which two nodes declare themselves over."
   deleteFilmCard(in: FilmKey!): ID @mutation(typeName: DELETE, table: "film")
+  rentFilmUntyped(inventoryId: Int!, customerId: ID! @nodeId): [Rental!]!
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+    @reference(path: [{table: "rental"}])
+  rentFilmUntypedColumn(inventoryId: Int!, customerId: ID! @nodeId): [Rental!]!
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId.customer_id")
+    @reference(path: [{table: "rental"}])
+  rentFilmByInput(in: UntypedRentInput!): String
+    @routine(name: "rent_film", argMapping: "pInventoryId: in.inventoryId, pCustomerId: in.customerId.customer_id")
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
@@ -130,6 +164,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   coordinate,                         code
   CardFilter.id,                      NODE_ID_TARGET_AMBIGUOUS
   InventoryAssignmentInput.inventory, NODE_ID_TARGET_UNRESOLVED
+  UntypedRentInput.customerId,        NODE_ID_TARGET_UNRESOLVED
   Film.titleId,                       NODE_ID_NOT_ID_TYPE
   Film.titleOwnerId,                  NODE_ID_NOT_ID_TYPE
   NodeClaimInput.duration,            NODE_ID_NOT_ID_TYPE
@@ -141,14 +176,20 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   Query.filmsByTitle(title:),         NODE_ID_NOT_ID_TYPE
   Reader.filmRef,                     NODE_ID_CONTAINING_TYPE_NOT_NODE
   Language.id,                        NODE_ID_TYPE_NAME_ON_OWN_ID
+  Language.filmsByUntypedRef(actorRef:),    NODE_ID_TARGET_UNRESOLVED
+  Language.filmsByUntypedRef,               NODE_ID_COLUMN_UNNAMED
+  Language.filmsByUntypedColumn(actorRef:), NODE_ID_TARGET_UNRESOLVED
   Mutation.deleteFilmCard,            NODE_ID_TARGET_AMBIGUOUS
   Mutation.deleteInventory,           NODE_ID_TARGET_UNRESOLVED
+  Mutation.rentFilmUntyped(customerId:),       NODE_ID_TARGET_UNRESOLVED
+  Mutation.rentFilmUntypedColumn(customerId:), NODE_ID_TARGET_UNRESOLVED
   PlainFilter.id,                     NODE_ID_SHADOWS_COLUMN
   PlainNode.id,                       NODE_ID_SHADOWS_COLUMN
   Query.plain(id:),                   NODE_ID_SHADOWS_COLUMN
   Query.plainsPaged(id:),             NODE_ID_SHADOWS_COLUMN
   Query.cards(filmId:),               NODE_ID_TARGET_AMBIGUOUS
   Query.inventories(filmId:),         NODE_ID_TARGET_UNRESOLVED
+  Query.inventoriesByCondition(ref:), NODE_ID_TARGET_UNRESOLVED
   Query.modifyCard(in:),              NODE_ID_TARGET_AMBIGUOUS
   Query.titleOf(id:),                 NODE_ID_TARGET_UNRESOLVED
   """)
@@ -173,6 +214,12 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   NODE_ID_TARGET_UNRESOLVED,        Query.inventories(filmId:)
   NODE_ID_TARGET_AMBIGUOUS,         Query.modifyCard(in:)
   NODE_ID_TARGET_UNRESOLVED,        Query.titleOf(id:)
+  NODE_ID_TARGET_UNRESOLVED,        Query.inventoriesByCondition(ref:)
+  NODE_ID_TARGET_UNRESOLVED,        Mutation.rentFilmUntyped(customerId:)
+  NODE_ID_TARGET_UNRESOLVED,        Mutation.rentFilmUntypedColumn(customerId:)
+  NODE_ID_TARGET_UNRESOLVED,        Mutation.rentFilmByInput(in.customerId:)
+  NODE_ID_TARGET_UNRESOLVED,        Language.filmsByUntypedRef(actorRef:)
+  NODE_ID_TARGET_UNRESOLVED,        Language.filmsByUntypedColumn(actorRef:)
   """)
 
 # A record a @service takes decides the node, whatever the field returns.
@@ -182,6 +229,12 @@ extend schema @assertContains(relation: "graphitron_occurrence_node_id", rows: "
   Query.assignLanguages(in.language:),      RECORD_TABLE_NODE_TYPE, Language
   Query.assignLanguages(in.alias:),         RECORD_TABLE_NODE_TYPE, Language
   Query.languagePairCards(in.language:),    RECORD_TABLE_NODE_TYPE, Language
+  """)
+
+# The near miss's id lands on language, whose one node it takes.
+extend schema @assertContains(relation: "graphitron_occurrence_node_id", rows: """
+  coordinate,                           node_type_name
+  Query.languagesByCondition(ref:),     Language
   """)
 
 # Neither a node id nor a column where the id shadows one.

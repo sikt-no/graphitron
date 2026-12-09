@@ -3,10 +3,12 @@
 -- A bare @nodeId at an argument or input field that lands where no node is, three ways. A record a
 -- @service takes, as a parameter or a bean member, of a table no node is over, the record deciding
 -- ahead of every need. Else needs that land where no node is: no target type a node and no node over
--- any table they land on. Else, at a slot a @service takes, nothing at all to take the node from: no
--- record and no need landing on a table, the field returning none and naming none with
--- @mutation(table:). Any other slot with no need is not judged here, its table being one a need has
--- yet to state. Reported once per @nodeId, an occurrence in the detail.
+-- any table they land on, a routine's argument landing on the routine itself. Else, at a call's
+-- parameter of any kind or a @service's bean member, nothing at all to take the node from: no record
+-- and no need landing on a table, the field returning none and naming none with @mutation(table:).
+-- A @condition's bean members are stated by a later stage, so only a @service's are read here. Any
+-- other slot with no need is not judged here, its table being one a need has yet to state. Reported
+-- once per @nodeId, an occurrence in the detail.
 SELECT da.graph_name,
        da.source_name,
        da.source_line,
@@ -34,8 +36,7 @@ SELECT da.graph_name,
      OR (NOT (EXISTS (SELECT 1 FROM graphitron_occurrence_service_record sp
                      WHERE sp.graph_name = o.graph_name AND sp.coordinate = o.coordinate))
          AND (EXISTS (SELECT 1 FROM graphitron_occurrence_binding_parameter tp
-                       WHERE tp.graph_name = o.graph_name AND tp.coordinate = o.coordinate
-                         AND tp.call_kind = 'SERVICE')
+                       WHERE tp.graph_name = o.graph_name AND tp.coordinate = o.coordinate)
               OR EXISTS (SELECT 1 FROM graphitron_occurrence_binding_member tm
                           WHERE tm.graph_name = o.graph_name AND tm.coordinate = o.coordinate
                             AND tm.stated_by = 'SERVICE'))
