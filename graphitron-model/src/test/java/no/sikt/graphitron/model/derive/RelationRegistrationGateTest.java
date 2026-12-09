@@ -137,8 +137,8 @@ class RelationRegistrationGateTest {
             // document code-reference.graphqls pins one row per site the vocabulary allows.
             "graphitron_ast_code_reference_entry",
             // A @field's name and a @nodeId's type, read off every site on the same terms: one fact
-            // wherever written. GraphitronFieldEntriesTest, GraphitronInputValueEntriesTest and
-            // GraphitronEnumValueEntriesTest pin them at the sites each one covers.
+            // wherever written. GraphitronFieldEntriesTest and GraphitronEnumValueEntriesTest pin
+            // them at the sites each one covers, the fact document entry-family at an input value.
             "graphitron_ast_binding_entry", "graphitron_ast_node_id_entry",
             "graphitron_ast_foreign_node_id_entry", "graphitron_ast_foreign_node_id_keycolumn_entry",
             // Every entry of every argMapping, read off the vocabulary's name for one; pinned by the
@@ -147,8 +147,8 @@ class RelationRegistrationGateTest {
             "graphitron_ast_argmapping_pair_entry", "graphitron_ast_argmapping_unparsed_entry",
             // The path family, read off every application of the two directives that carry a path
             // rather than off a site: the application, every element at its index, one relation per
-            // thing an element names, and @referenceFor's participant. GraphitronFieldEntriesTest and GraphitronInputValueEntriesTest pin them at
-            // both sites.
+            // thing an element names, and @referenceFor's participant. GraphitronFieldEntriesTest pins
+            // them at a field, the fact document entry-family at an input value.
             "graphitron_ast_reference_entry",
             "graphitron_ast_reference_element_entry",
             "graphitron_ast_reference_key_step_entry",
@@ -170,8 +170,7 @@ class RelationRegistrationGateTest {
             // And of an input-value application, where the two paths do not even agree on which
             // relation the row belongs to: GraphitronSchema routes an input object's field down its
             // field path, and the parser calls it an input value, so there is no population here to
-            // compare. GraphitronInputValueEntriesTest pins them, over a corpus writing both parents
-            // a consumer schema writes and repeating a repeatable directive on one input value.
+            // compare. The fact documents condition-filter and decode-replaced-in-place pin them.
             "graphitron_ast_input_value_condition_entry",
             // And of an enum-value application, the sorting vocabulary read where it was written.
             // Keyed by the position of the @ token like every entry above it, where GraphitronSchema
@@ -196,8 +195,8 @@ class RelationRegistrationGateTest {
             // built from a corpus that made a schema, so it has nothing to say about one that did
             // not. The family's only verdict relation, and unshadowed for that reason rather than
             // by exemption: the walk's own two verdict relations are retired, so there is no
-            // oracle arm left here to agree with. GraphQLSchemaProblemsTest pins it, over a corpus
-            // that provokes each stage in turn.
+            // oracle arm left here to agree with. The defect documents pin it, one stage each:
+            // type-redefined-across-files, type-reference-missing and imported-directive-declared.
             "graphql_schema_problem")) {
             registrations.put(relation, Arm.UNSHADOWED);
         }

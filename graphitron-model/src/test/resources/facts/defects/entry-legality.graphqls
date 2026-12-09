@@ -20,6 +20,10 @@ enum FilmOrder {
   BARE @field
 }
 
+# A @scalarType naming no constant: the argument is required, so assembly refuses it, and the
+# relation's one payload column is the constant, so there is nothing a row could say either.
+scalar Weight @scalarType
+
 # The argument the definition does not declare, which assembly calls unknown. The other refusals here
 # are kinds other documents pin: a missing required argument, an illegal location, an argument of the
 # wrong type.
@@ -31,16 +35,17 @@ extend schema @expectEquals(relation: "graphql_schema_problem",
 
 # The census holds every application, refused or not.
 extend schema @expectEquals(relation: "graphql_ast_directive_application_entry",
-    where: "name IN ('field', 'nodeId', 'table', 'order')", rows: """
-  name,   source_line
-  field,  9
-  nodeId, 9
-  table,  12
-  order,  12
-  order,  17
-  order,  18
-  order,  19
-  field,  20
+    where: "name IN ('field', 'nodeId', 'table', 'order', 'scalarType')", rows: """
+  name,       source_line
+  field,      9
+  nodeId,     9
+  table,      12
+  order,      12
+  order,      17
+  order,      18
+  order,      19
+  field,      20
+  scalarType, 25
   """)
 
 # No refused application decodes: no @order wherever it was written, whatever is wrong with it, and no
@@ -50,6 +55,8 @@ extend schema @assertEmpty(relation: "graphitron_ast_order_entry")
 extend schema @assertEmpty(relation: "graphitron_ast_order_field_entry")
 
 extend schema @assertEmpty(relation: "graphitron_ast_binding_entry")
+
+extend schema @assertEmpty(relation: "graphitron_ast_scalar_type_entry")
 
 # The legal neighbours decode.
 extend schema @expectEquals(relation: "graphitron_ast_table_entry", rows: """

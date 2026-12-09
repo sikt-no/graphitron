@@ -54,3 +54,12 @@ extend schema @expectEquals(relation: "graphitron_claim",
   Query.repeated   , ROUTINE   , Query.repeated   , 18
   Query.routine    , ROUTINE   , Query.routine    , 15
   """)
+
+# A @mutation with no verb is a defect of its own, at the @mutation, wherever it is written.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'MUTATION_WITHOUT_VERB'", rows: """
+  coordinate
+  Film.mutation
+  Query.mutation
+  Mutation.mutation
+  Subscription.mutation
+  """)

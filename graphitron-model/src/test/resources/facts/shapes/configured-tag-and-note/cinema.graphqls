@@ -1,0 +1,7 @@
+# The file of the configured-tag-and-note scenario its configuration notes and does not tag: a table
+# type with a description of its own, which the note follows after a blank line, and fields with none.
+"Moving pictures."
+type Film @table(name: "film") {
+  title: String
+  releaseYear: Int @field(name: "release_year")
+}

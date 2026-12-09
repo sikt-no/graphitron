@@ -1,0 +1,25 @@
+# schema-problem-partly-fixed, read in steps: a problem the corpus no longer raises is deleted, and
+# one it raises again as it was stays as it was. The first reading raises two assembly problems, each
+# pointing at the declaration that reached for a missing type; the second fixes the last of them, so
+# the one left keeps its ordinal and its position. That the reading writes nothing for the problem
+# that stays is a count of statements, not a row, and GraphQLSchemaProblemsTest counts it over these
+# shapes.
+
+extend schema @withFacts(docs: [
+  {path: "shapes/schema-problem-partly-fixed/a-t0", as: "schema-problem-partly-fixed.a"}])
+
+extend schema @expectEquals(relation: "graphql_schema_problem", rows: """
+  stage,    ordinal, error_class,      source_line
+  ASSEMBLY, 0,       MissingTypeError, 4
+  ASSEMBLY, 1,       MissingTypeError, 9
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/schema-problem-partly-fixed/a-t60", as: "schema-problem-partly-fixed.a"}])
+
+extend schema @expectEquals(relation: "graphql_schema_problem", rows: """
+  stage,    ordinal, error_class,      source_line
+  ASSEMBLY, 0,       MissingTypeError, 4
+  """)

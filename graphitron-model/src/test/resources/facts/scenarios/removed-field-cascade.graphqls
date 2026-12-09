@@ -1,0 +1,59 @@
+# removed-field-cascade, read in steps: a field the author removed goes, and what was written at or
+# under it goes with it, its position, its application and the argument and value under that, its
+# coordinate and every anchor keyed at it, while the field beside it stands. The field-level sibling
+# of scenarios/removed-type-cascade. Widget.name is the field removed, carrying a @deprecated
+# application with an argument; Widget.id is the field that stays. Each @withFacts writes the files
+# of one reading, the clock moving between readings, and the claims after it check what that reading
+# left.
+
+extend schema @withFacts(docs: [
+  {path: "layouts/anchor"},
+  {path: "shapes/removed-field-cascade/r-t0", as: "removed-field-cascade.r"}])
+
+extend schema @expectEquals(relation: "graphql_ast_entry", where: """
+  source_name LIKE '%removed-field-cascade.r.graphqls'
+  """, rows: """
+  entry_kind,       source_line, source_column
+  TYPE_DECLARATION, 4,           1
+  FIELD_DEFINITION, 5,           3
+  FIELD_DEFINITION, 6,           3
+  FIELD_DIRECTIVE,  6,           16
+  APPLIED_ARGUMENT, 6,           28
+  VALUE,            6,           36
+  """)
+
+extend schema @assertContains(relation: "graphql_directive_application", rows: """
+  coordinate,  directive_name
+  Widget.name, deprecated
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/removed-field-cascade/r-t60", as: "removed-field-cascade.r"}])
+
+# The field, its application, the argument and its value are gone; the type and the field beside it
+# stand at their positions.
+extend schema @expectEquals(relation: "graphql_ast_entry", where: """
+  source_name LIKE '%removed-field-cascade.r.graphqls'
+  """, rows: """
+  entry_kind,       source_line, source_column
+  TYPE_DECLARATION, 4,           1
+  FIELD_DEFINITION, 5,           3
+  """)
+
+# The coordinates the document still declares.
+extend schema @expectEquals(relation: "graphql_element", where: "coordinate LIKE 'Widget%'", rows: """
+  coordinate
+  Widget
+  Widget.id
+  """)
+
+extend schema @assertEmpty(relation: "graphql_directive_application", where: "coordinate = 'Widget.name'")
+
+extend schema @assertEmpty(relation: "graphql_directive_application_arg", where: "coordinate = 'Widget.name'")
+
+extend schema @expectEquals(relation: "graphql_field", where: "type_name = 'Widget'", rows: """
+  field_name
+  id
+  """)

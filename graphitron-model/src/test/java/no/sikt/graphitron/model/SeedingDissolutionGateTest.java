@@ -33,7 +33,7 @@ class SeedingDissolutionGateTest {
         List.of("SeededStore.java", "SeedingDissolutionGateTest.java");
 
     /** Callers on 2026-10-25. Lower it when you convert one. */
-    private static final int CEILING = 16;
+    private static final int CEILING = 13;
 
     @Test
     @DisplayName("no case starts seeding rows it could state as a document")

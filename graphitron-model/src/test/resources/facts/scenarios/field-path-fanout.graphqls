@@ -129,3 +129,8 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_matched_key", r
   Query.searchCasts,     0,        film
   Query.searchLanguages, 0,        film
   """)
+
+# A step matched by name rides no foreign key: no key step stands at either matched position.
+extend schema @assertEmpty(relation: "graphitron_join_path_step_key", where: """
+  coordinate IN ('Query.searchCasts', 'Query.searchLanguages') AND position = 0
+  """)

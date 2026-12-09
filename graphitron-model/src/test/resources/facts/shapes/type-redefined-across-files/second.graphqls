@@ -1,0 +1,5 @@
+# The second file to declare X, its field a an Int where the first file's is a String. The
+# disagreement is the point: a compatible declaration the scenario engine renders as an extension,
+# and an extension is not a redefinition.
+
+type X { a: Int }

@@ -1,0 +1,7 @@
+# The first reading: a type with two fields, the second carrying an application with an argument.
+# The second reading removes that field.
+
+type Widget {
+  id: ID!
+  name: String @deprecated(reason: "old")
+}

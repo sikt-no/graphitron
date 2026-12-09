@@ -1,0 +1,39 @@
+# A type that applies @table twice, once on an extension written above its base declaration. @table
+# is not repeatable, so assembly refuses the type; capture still records both applications, each at
+# the position it was written, and numbers them by the corpus merge order, the base declaration
+# first however the file is laid out. Film is the type applying it twice, film_list the table its
+# extension names. Actor is the near miss: an extension written above its base the same way, the
+# base alone applying @table, which draws no refusal. Query is there so both are reached.
+
+extend type Film @table(name: "film_list") { released: String }
+
+type Film @table(name: "film") { title: String }
+
+extend type Actor { lastName: String @field(name: "last_name") }
+
+type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
+
+type Query { films: [Film!], actors: [Actor!] }
+
+# The refusal, which the toolchain raises with no position of its own.
+extend schema @expectEquals(relation: "graphql_schema_problem", rows: """
+  stage,    error_class,             source_line
+  ASSEMBLY, InvalidAppliedDirective,
+  """)
+
+# Every application is captured, each where it was written.
+extend schema @expectEquals(relation: "graphitron_ast_table_entry", rows: """
+  source_line, table_ref
+  8,           film_list
+  10,          film
+  14,          actor
+  """)
+
+# The ordinal follows the merge order, not the file: Film's base declaration below its extension is
+# the first application, and the type-keyed binding a consumer reads at ordinal 0 is its film.
+extend schema @expectEquals(relation: "graphql_directive_application", where: "directive_name = 'table'", rows: """
+  coordinate, ordinal, source_line
+  Film,       0,       10
+  Film,       1,       8
+  Actor,      0,       14
+  """)

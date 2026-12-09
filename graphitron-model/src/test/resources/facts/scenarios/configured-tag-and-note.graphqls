@@ -1,0 +1,108 @@
+# Three schema input entries side by side, one tagging its file, one noting its file and one doing
+# both, and what each puts on the elements of the file it configures and on no other file's. The tag
+# alone and the note alone are each stated in full by scenarios/configured-tag and
+# scenarios/configured-note; this pins that they keep to their own entry when read together, and
+# that an entry carrying both applies both to one element.
+#
+# The enrolment file, tagged, holds the query root and Customer, which carries a description of its
+# own the tag leaves alone; the cinema file, noted, holds Film, whose description the note follows;
+# the shared file, tagged and noted, holds MpaaRating, which no author described.
+extend schema @withConfiguration(fileAnnotations: [
+  {file: "shapes/configured-tag-and-note/enrolment", tag: "enrolment"},
+  {file: "shapes/configured-tag-and-note/cinema", note: "Part of cinema feature."},
+  {file: "shapes/configured-tag-and-note/shared", tag: "core", note: "Shared by every feature."}])
+
+extend schema @withFacts(docs: [
+  {path: "shapes/configured-tag-and-note/enrolment"},
+  {path: "shapes/configured-tag-and-note/cinema"},
+  {path: "shapes/configured-tag-and-note/shared"}])
+
+extend schema @expectEquals(relation: "store_graph_schema_input", rows: """
+  ordinal, kind, tag,       description_note
+  0,       file,          , Part of cinema feature.
+  1,       file, enrolment,
+  2,       file, core,      Shared by every feature.
+  """)
+
+# The tagged files' fields, arguments and enum values, each once; nothing of the noted file's, and no
+# type declaration.
+extend schema @expectEquals(relation: "graphitron_configured_tag", rows: """
+  coordinate,                   ordinal
+  Customer.firstName,           0
+  Customer.lastName,            0
+  MpaaRating.G,                 0
+  MpaaRating.NC_17,             0
+  MpaaRating.PG,                0
+  MpaaRating.PG_13,             0
+  MpaaRating.R,                 0
+  Query.customers,              0
+  Query.films,                  0
+  Query.filmsByRating,          0
+  Query.filmsByRating(rating:), 0
+  """)
+
+# Each element takes its own file's tag. The value is SDL, quotes and all, which a CSV cell would
+# unquote, so it is stated in the predicate: a wrong value drops the row.
+extend schema @expectEquals(relation: "graphitron_configured_tag", where: """
+  value_sdl = '"core"'
+  """, rows: """
+  coordinate
+  MpaaRating.G
+  MpaaRating.NC_17
+  MpaaRating.PG
+  MpaaRating.PG_13
+  MpaaRating.R
+  """)
+
+extend schema @expectEquals(relation: "graphitron_configured_tag", where: """
+  value_sdl = '"enrolment"'
+  """, rows: """
+  coordinate
+  Customer.firstName
+  Customer.lastName
+  Query.customers
+  Query.films
+  Query.filmsByRating
+  Query.filmsByRating(rating:)
+  """)
+
+# Descriptions: the tagged file's stand as written, the noted file's take the note after a blank line
+# where they have one and alone where they have none, and the file both tags and notes takes the note
+# alone on the enum and on every value. Multi-line text is stated in the predicate.
+extend schema @expectEquals(relation: "graphitron_type", where: """
+  description = CONCAT('Moving pictures.', CHAR(10), CHAR(10), 'Part of cinema feature.')
+  """, rows: """
+  coordinate
+  Film
+  """)
+
+extend schema @expectEquals(relation: "graphitron_type", where: """
+  coordinate IN ('Customer', 'MpaaRating', 'Query')
+  """, rows: """
+  coordinate, description
+  Customer,   An enrolled customer.
+  MpaaRating, Shared by every feature.
+  Query,
+  """)
+
+extend schema @expectEquals(relation: "graphitron_field", where: """
+  coordinate LIKE 'Customer.%' OR coordinate LIKE 'Film.%'
+  """, rows: """
+  coordinate,       description
+  Customer.firstName,
+  Customer.lastName,
+  Film.releaseYear, Part of cinema feature.
+  Film.title,       Part of cinema feature.
+  """)
+
+extend schema @expectEquals(relation: "graphitron_enum_value", where: "coordinate LIKE 'MpaaRating.%'", rows: """
+  coordinate,       description
+  MpaaRating.G,     Shared by every feature.
+  MpaaRating.NC_17, Shared by every feature.
+  MpaaRating.PG,    Shared by every feature.
+  MpaaRating.PG_13, Shared by every feature.
+  MpaaRating.R,     Shared by every feature.
+  """)
+
+# The tagged composition assembles.
+extend schema @assertEmpty(relation: "graphql_schema_problem")

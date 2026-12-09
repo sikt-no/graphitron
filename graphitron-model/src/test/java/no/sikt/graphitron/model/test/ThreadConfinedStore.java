@@ -329,23 +329,17 @@ public final class ThreadConfinedStore {
         Set<String> clearable = Set.copyOf(cleared);
         Map<String, Set<String>> referencedBy = new LinkedHashMap<>();
         cleared.forEach(relation -> referencedBy.put(relation, new java.util.HashSet<>()));
-        dsl.fetch("""
-                SELECT fk.table_name, pk.table_name
-                  FROM information_schema.referential_constraints rc
-                  JOIN information_schema.table_constraints fk
-                    ON fk.constraint_schema = rc.constraint_schema
-                   AND fk.constraint_name = rc.constraint_name
-                  JOIN information_schema.table_constraints pk
-                    ON pk.constraint_schema = rc.unique_constraint_schema
-                   AND pk.constraint_name = rc.unique_constraint_name
-                 WHERE fk.table_schema = 'PUBLIC'""")
-            .forEach(row -> {
-                String child = row.get(0, String.class);
-                String parent = row.get(1, String.class);
+        // Through the catalog fixture, which joins in Java: H2 rebuilds an information schema
+        // table for every row of a join over it.
+        var catalog = SchemaCatalog.of(dsl);
+        for (String child : catalog.tableTypes().keySet()) {
+            for (var key : catalog.foreignKeys(child)) {
+                String parent = key.referenced();
                 if (clearable.contains(parent)) {
                     referencedBy.get(parent).add(child);
                 }
-            });
+            }
+        }
         List<String> statements = new ArrayList<>();
         Set<String> done = new java.util.HashSet<>();
         while (done.size() < cleared.size()) {

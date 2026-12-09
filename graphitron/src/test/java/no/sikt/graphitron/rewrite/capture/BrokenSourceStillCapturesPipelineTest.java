@@ -41,8 +41,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * the generator directly rather than through a mojo, so they run the walk and nothing else, which
  * is why they assert the surviving half, that a broken file costs its own declarations and no
  * others, and say nothing about the verdict. What pins the verdict is
- * no.sikt.graphitron.model.GraphQLSchemaProblemsTest, against the gatherer itself, over a corpus that
- * provokes each of the three stages.
+ * graphitron-model's defect documents, against the gatherer itself, one per stage: a registry
+ * refusal in type-redefined-across-files, an assembly refusal in type-reference-missing and a
+ * rewrite refusal in imported-directive-declared, with the parse stage in GraphQLSchemaProblemsTest.
  */
 @PipelineTier
 class BrokenSourceStillCapturesPipelineTest {

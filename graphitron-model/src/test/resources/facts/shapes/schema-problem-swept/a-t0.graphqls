@@ -1,0 +1,3 @@
+# The first reading reaches for a type nothing declares.
+
+extend type Query { films: [Missing!]! }

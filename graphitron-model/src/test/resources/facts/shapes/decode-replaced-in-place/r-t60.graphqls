@@ -1,0 +1,8 @@
+# The second reading: the argument binds its column with @field instead, the application written at
+# the line and column the @condition had, so the position survives and only its directive changes.
+
+type Film @table(name: "film") { title: String }
+
+type Query {
+  films(title: String @field(name: "title")): [Film!]!
+}

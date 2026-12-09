@@ -1,0 +1,47 @@
+# A schema too broken to decode still reports its claim conflicts. A @routine without its name and a
+# @mutation without its verb never assemble, so their arguments decode to nothing; the claims are the
+# applications, so each coordinate still claims and conflicts with the @service beside it as a
+# decoded pair would. Query.broken is the @routine beside a @service, Mutation.createFilm the
+# @mutation beside one, whose missing verb is a defect of its own. Query.serviceAlone is the near
+# miss, the same @service with no second claim beside it. Film is the table the mutation returns.
+
+type Film @table(name: "film") { title: String }
+
+type Query {
+  broken: String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
+    @routine
+  serviceAlone: String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
+}
+
+type Mutation {
+  createFilm: Film
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
+    @mutation
+}
+
+# Assembly refuses both bare applications, each reported at the field it is applied to.
+extend schema @expectEquals(relation: "graphql_schema_problem", rows: """
+  stage,    error_class,                          source_line
+  ASSEMBLY, DirectiveMissingNonNullArgumentError, 11
+  ASSEMBLY, DirectiveMissingNonNullArgumentError, 19
+  """)
+
+# The claim defects, and the verb's; none at the near miss. The near miss's service, run alone, leaves
+# its method's parameter unfilled, which is another document's subject.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code IN ('CLAIMS_CONFLICT', 'ROUTINE_LOOKUP_DEFERRED', 'MUTATION_WITHOUT_VERB')", rows: """
+  code,                  coordinate
+  CLAIMS_CONFLICT,       Query.broken
+  CLAIMS_CONFLICT,       Mutation.createFilm
+  MUTATION_WITHOUT_VERB, Mutation.createFilm
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_claim", rows: """
+  code,            coordinate,          kind
+  CLAIMS_CONFLICT, Query.broken,        ROUTINE
+  CLAIMS_CONFLICT, Query.broken,        SERVICE
+  CLAIMS_CONFLICT, Mutation.createFilm, SERVICE
+  CLAIMS_CONFLICT, Mutation.createFilm, WRITE
+  """)

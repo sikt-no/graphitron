@@ -1,0 +1,5 @@
+# The second reading declares what the field reaches for.
+
+type Film @table(name: "film") { title: String }
+
+extend type Query { films: [Film!]! }

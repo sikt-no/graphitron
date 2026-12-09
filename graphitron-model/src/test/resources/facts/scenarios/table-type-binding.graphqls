@@ -1,7 +1,9 @@
 # Which catalog table a graph type is bound to, as a captured fact: a spelled @table(name:) binds the
 # table it names (Film to film), and a bare @table binds by the type's own name (Actor to actor). The
 # fallback is the binding's rule, not something the decode records: only Film's @table writes a table
-# entry, because Actor's author named no table.
+# entry, because Actor's author named no table. The bare application is a binding all the same: its
+# directive application stands at Actor with no table entry under it, which is what tells a bare
+# @table apart from no @table at all.
 
 type Film @table(name: "film") { title: String }
 type Actor @table { firstName: String @field(name: "first_name") }
@@ -15,5 +17,11 @@ extend schema @expectEquals(relation: "graphitron_tabletype", rows: """
 
 extend schema @expectEquals(relation: "graphitron_ast_table_entry", rows: """
   source_line, table_ref
-  6,           film
+  8,           film
+  """)
+
+extend schema @expectEquals(relation: "graphql_directive_application", where: "directive_name = 'table'", rows: """
+  coordinate, ordinal, source_line
+  Film,       0,       8
+  Actor,      0,       9
   """)

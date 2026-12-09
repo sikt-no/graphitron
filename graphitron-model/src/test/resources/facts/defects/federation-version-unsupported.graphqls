@@ -1,0 +1,24 @@
+# A federation @link naming a version the federation library does not know is a refusal of the
+# loading rewrites, recorded at the rewrite stage. The composition stops there, so the assembly judges
+# the corpus as written, in which nothing declares what the link imports: each of the five
+# applications of an imported directive is undeclared to it. The file otherwise declares
+# nothing the link imports, as a federated consumer's does.
+extend schema @link(url: "https://specs.apollo.dev/federation/v9.0",
+                    import: ["@key", "@shareable", "@tag", "@inaccessible"])
+
+type Query { films: [Film!]! }
+
+type Film @table(name: "film") @key(fields: "filmId") @shareable {
+  filmId: Int! @field(name: "film_id")
+  title: String @tag(name: "public") @inaccessible
+}
+
+extend schema @expectEquals(relation: "graphql_schema_problem", rows: """
+  stage,    ordinal, error_class
+  REWRITE,  0,       UnsupportedFederationVersion
+  ASSEMBLY, 0,       DirectiveUndeclaredError
+  ASSEMBLY, 1,       DirectiveUndeclaredError
+  ASSEMBLY, 2,       DirectiveUndeclaredError
+  ASSEMBLY, 3,       DirectiveUndeclaredError
+  ASSEMBLY, 4,       DirectiveUndeclaredError
+  """)

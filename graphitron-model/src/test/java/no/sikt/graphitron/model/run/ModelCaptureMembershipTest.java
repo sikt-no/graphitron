@@ -8,14 +8,14 @@ import no.sikt.graphitron.model.schema.SchemaLoader;
 import no.sikt.graphitron.model.test.CapturedStore;
 import no.sikt.graphitron.model.test.CatalogInput;
 import no.sikt.graphitron.model.test.ClasspathCorpus;
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.test.TestRunContext;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -36,14 +36,21 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ModelCaptureMembershipTest {
 
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
     @Test
     @DisplayName("graph-to-source membership equals the run's own read-set, per graph")
-    void membershipEqualsTheRunsReadSet(@TempDir Path tmp) {
+    void membershipEqualsTheRunsReadSet() {
         var jooq = new JooqCatalog(TestRunContext.JOOQ_PACKAGE);
+        var catalog = CatalogInput.of(TestRunContext.JOOQ_PACKAGE);
         var classpath = ClasspathCorpus.entries();
-        try (var store = CapturedStore.ownStoreOfDocument(tmp, "scenarios/element-declaration", "a",
-                CatalogInput.of(TestRunContext.JOOQ_PACKAGE), classpath)) {
-            var expectedA = new LinkedHashSet<>(sdlSourceNames(store.registry()));
+        FACTS.lend(catalog, classpath, lent -> {
+            var dsl = lent.dsl();
+            String a = lent.graphName() + ".a";
+            var captured = CapturedStore.captureDocument(dsl, lent.directory().resolve("a"),
+                "scenarios/element-declaration", a, catalog, classpath);
+            var expectedA = new LinkedHashSet<>(sdlSourceNames(captured.written().read().registry()));
             for (var entry : jooq.allTableEntries()) {
                 expectedA.add(ClasspathCorpus.catalog().path() + "!"
                     + entry.table().getSchema().getClass().getPackageName());
@@ -52,21 +59,24 @@ class ModelCaptureMembershipTest {
             // The platform, read off the runtime image and claimed by every graph reading a classpath.
             expectedA.add("jrt:/");
             expectedA.add(FederationCapture.SOURCE_NAME);
-            assertThat(membership(store.dsl(), "a")).isEqualTo(expectedA);
+            assertThat(membership(dsl, a)).isEqualTo(expectedA);
 
             // The second graph is SDL alone: no catalog and no classpath, so a source in its
             // membership that is not its own file is one it inherited.
-            var b = store.andDocument("layouts/anchor", "b", null, List.of());
+            String bGraph = lent.graphName() + ".b";
+            var b = CapturedStore.captureDocument(dsl, lent.directory().resolve("b"), "layouts/anchor",
+                bGraph, null, List.of());
             var expectedB = new LinkedHashSet<>(sdlSourceNames(b.written().read().registry()));
             expectedB.add(FederationCapture.SOURCE_NAME);
-            assertThat(membership(store.dsl(), "b"))
+            assertThat(membership(dsl, bGraph))
                 .as("an SDL-only capture's membership is its own file census and the federation"
                     + " library every capture reads, no inherited catalog")
                 .isEqualTo(expectedB);
-            assertThat(membership(store.dsl(), "a"))
+            assertThat(membership(dsl, a))
                 .as("a sibling's capture leaves this graph's membership standing")
                 .isEqualTo(expectedA);
-        }
+            return null;
+        });
     }
 
     /** The entries a capture of {@code classpath} reads, which is every one it did not inherit. */

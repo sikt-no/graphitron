@@ -56,3 +56,14 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   CONDITION_WITHOUT_METHOD, Query.filmsByArgument(complete:)
   CONDITION_WITHOUT_METHOD, FilmConditionFilter.complete
   """)
+
+# What the input-value decode records of each, as written: a condition naming its class and no method
+# is a row whose method is NULL, as an override the author did not write is NULL rather than the
+# definition's false; one naming no class has nothing the relation could key its row on and writes none.
+extend schema @expectEquals(relation: "graphitron_ast_input_value_condition_entry", rows: """
+  source_line, method,                   override
+  13,          ,
+  15,          filmTitlePrefixCondition, TRUE
+  31,          ,
+  33,          filmTitlePrefixCondition, TRUE
+  """)

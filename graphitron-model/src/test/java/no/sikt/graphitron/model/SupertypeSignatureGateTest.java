@@ -1,6 +1,7 @@
 package no.sikt.graphitron.model;
 
 import no.sikt.graphitron.model.derive.ViewReferences;
+import no.sikt.graphitron.model.test.SchemaCatalog;
 import no.sikt.graphitron.model.test.StageRuleFiles;
 import no.sikt.graphitron.model.test.ThreadConfinedStore;
 import org.jooq.DSLContext;
@@ -20,9 +21,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.name;
-import static org.jooq.impl.DSL.table;
 
 /**
  * Where one fact is spelled by several capture relations and no relation names it once.
@@ -403,10 +401,14 @@ class SupertypeSignatureGateTest {
 
     private static Reading reading;
 
+    /** The schema's catalog, read once for the whole reading. */
+    private static SchemaCatalog catalog;
+
     private static synchronized Reading reading() {
         if (reading == null) {
             var read = new Reading[1];
             withStore(dsl -> {
+                catalog = SchemaCatalog.of(dsl);
                 var sets = undeclaredSubtypeSets(dsl);
                 read[0] = new Reading(List.copyOf(sets.values()), reconstructions(dsl, sets));
             });
@@ -454,35 +456,10 @@ class SupertypeSignatureGateTest {
     /** The relations {@code relation} references by a foreign key naming every payload column. */
     private static Set<String> referencedByWholePayload(DSLContext dsl, String relation,
                                                         Set<String> payload) {
-        var columnsPerConstraint = new TreeMap<String, Set<String>>();
-        var parentPerConstraint = new TreeMap<String, String>();
-        for (var row : dsl
-                .select(field(name("c", "CONSTRAINT_NAME"), String.class),
-                        field(name("k", "COLUMN_NAME"), String.class),
-                        field(name("p", "TABLE_NAME"), String.class))
-                .from(table(name("INFORMATION_SCHEMA", "TABLE_CONSTRAINTS")).as("c"))
-                .join(table(name("INFORMATION_SCHEMA", "KEY_COLUMN_USAGE")).as("k"))
-                .on(field(name("k", "CONSTRAINT_NAME"), String.class)
-                    .eq(field(name("c", "CONSTRAINT_NAME"), String.class)))
-                .join(table(name("INFORMATION_SCHEMA", "REFERENTIAL_CONSTRAINTS")).as("r"))
-                .on(field(name("r", "CONSTRAINT_NAME"), String.class)
-                    .eq(field(name("c", "CONSTRAINT_NAME"), String.class)))
-                .join(table(name("INFORMATION_SCHEMA", "TABLE_CONSTRAINTS")).as("p"))
-                .on(field(name("p", "CONSTRAINT_NAME"), String.class)
-                    .eq(field(name("r", "UNIQUE_CONSTRAINT_NAME"), String.class)))
-                .where(field(name("c", "TABLE_SCHEMA"), String.class).eq("PUBLIC"))
-                .and(field(name("c", "TABLE_NAME"), String.class).equalIgnoreCase(relation))
-                .and(field(name("c", "CONSTRAINT_TYPE"), String.class).eq("FOREIGN KEY"))
-                .fetch()) {
-            columnsPerConstraint
-                .computeIfAbsent(row.value1(), constraint -> new TreeSet<>())
-                .add(row.value2());
-            parentPerConstraint.put(row.value1(), row.value3().toLowerCase(Locale.ROOT));
-        }
         var referenced = new TreeSet<String>();
-        for (var constraint : columnsPerConstraint.entrySet()) {
-            if (constraint.getValue().containsAll(payload)) {
-                referenced.add(parentPerConstraint.get(constraint.getKey()));
+        for (var key : catalog.foreignKeys(relation)) {
+            if (key.columns().containsAll(payload)) {
+                referenced.add(key.referenced().toLowerCase(Locale.ROOT));
             }
         }
         return referenced;
@@ -543,23 +520,22 @@ class SupertypeSignatureGateTest {
     }
 
     private static List<String> captureTables(DSLContext dsl) {
-        return dsl.select(field(name("TABLE_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "TABLES")))
-            .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
-            .and(field(name("TABLE_TYPE"), String.class).eq("BASE TABLE"))
-            .fetch(0, String.class).stream()
+        return ofType("BASE TABLE").stream()
             .map(relation -> relation.toLowerCase(Locale.ROOT))
             .filter(relation -> CAPTURE_FAMILIES.stream().anyMatch(relation::startsWith))
             .sorted()
             .toList();
     }
 
+    private static List<String> ofType(String type) {
+        return catalog.tableTypes().entrySet().stream()
+            .filter(entry -> entry.getValue().equals(type))
+            .map(java.util.Map.Entry::getKey)
+            .toList();
+    }
+
     private static List<String> views(DSLContext dsl) {
-        return dsl.select(field(name("TABLE_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "TABLES")))
-            .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
-            .and(field(name("TABLE_TYPE"), String.class).eq("VIEW"))
-            .fetch(0, String.class).stream()
+        return ofType("VIEW").stream()
             .map(view -> view.toLowerCase(Locale.ROOT))
             .sorted()
             .toList();
@@ -578,20 +554,8 @@ class SupertypeSignatureGateTest {
      * sense, and neither is a fact the relation states.
      */
     private static List<String> payloadOf(DSLContext dsl, String relation) {
-        Set<String> key = new TreeSet<>(dsl.select(field(name("k", "COLUMN_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "TABLE_CONSTRAINTS")).as("c"))
-            .join(table(name("INFORMATION_SCHEMA", "KEY_COLUMN_USAGE")).as("k"))
-            .on(field(name("c", "CONSTRAINT_NAME"), String.class)
-                .eq(field(name("k", "CONSTRAINT_NAME"), String.class)))
-            .where(field(name("c", "TABLE_SCHEMA"), String.class).eq("PUBLIC"))
-            .and(field(name("c", "TABLE_NAME"), String.class).equalIgnoreCase(relation))
-            .and(field(name("c", "CONSTRAINT_TYPE"), String.class).eq("PRIMARY KEY"))
-            .fetch(0, String.class));
-        return dsl.select(field(name("COLUMN_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "COLUMNS")))
-            .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
-            .and(field(name("TABLE_NAME"), String.class).equalIgnoreCase(relation))
-            .fetch(0, String.class).stream()
+        Set<String> key = catalog.primaryKey(relation);
+        return catalog.columns(relation).stream()
             .filter(column -> !key.contains(column))
             .filter(column -> !PROVENANCE.contains(column))
             .sorted()
@@ -599,11 +563,7 @@ class SupertypeSignatureGateTest {
     }
 
     private static String definitionOf(DSLContext dsl, String view) {
-        return dsl.select(field(name("VIEW_DEFINITION"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "VIEWS")))
-            .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
-            .and(field(name("TABLE_NAME"), String.class).equalIgnoreCase(view))
-            .fetchAny(0, String.class);
+        return catalog.viewDefinition(view);
     }
 
     /**

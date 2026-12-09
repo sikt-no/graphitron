@@ -2,6 +2,7 @@ package no.sikt.graphitron.model;
 
 import no.sikt.graphitron.model.catalog.StoreProse;
 import no.sikt.graphitron.model.test.FactStores;
+import no.sikt.graphitron.model.test.ThreadConfinedStore;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -53,21 +54,24 @@ class CommentRenderabilityGateTest {
     @Test
     @DisplayName("every relation and column comment renders in the accepted subset")
     void everyCommentRendersInTheAcceptedSubset() {
+        // A store of its own: the sweep reads the catalog as the DDL boots it, and a shared store
+        // that has run a capture also holds the staging tables a rule creates on first use.
         try (var store = FactStores.inMemory()) {
-            var prose = StoreProse.read(store.dsl());
+            var dsl = store.dsl();
+            var prose = StoreProse.read(dsl);
             var relationComments = ofKind(prose, StoreProse.Kind.RELATION_COMMENT);
             // A view's columns carry no comment: H2 2.5 refuses one, and the graph node
             // "A view's column prose lives where the store keeps it" widens this back to every relation.
             var columnComments = ofKind(prose, StoreProse.Kind.COLUMN_COMMENT).stream()
                 .filter(entry -> entry.text() != null)
                 .toList();
-            int viewCount = store.dsl().fetchCount(table(name("INFORMATION_SCHEMA", "TABLES")),
+            int viewCount = dsl.fetchCount(table(name("INFORMATION_SCHEMA", "TABLES")),
                 field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC")
                     .and(field(name("TABLE_TYPE"), String.class).eq("VIEW")));
 
             // The floor against a vacuous pass, with no literal to fall behind: the sweep must
             // have seen exactly the census's relations, and every table contributes columns.
-            int censusCount = store.dsl().fetchCount(META_RELATION_FAMILY);
+            int censusCount = dsl.fetchCount(META_RELATION_FAMILY);
             assertThat(relationComments).as("relation comments swept").hasSize(censusCount);
             assertThat(columnComments.stream()
                 .map(entry -> entry.context().split("\\.")[0]).distinct())
@@ -86,10 +90,10 @@ class CommentRenderabilityGateTest {
     @Test
     @DisplayName("every meta prose value renders in the accepted subset")
     void everyMetaProseValueRendersInTheAcceptedSubset() {
-        try (var store = FactStores.inMemory()) {
+        ThreadConfinedStore.run(dsl -> {
             // Total over every character-typed value of every meta_ relation, so a later prose
             // column joins the sweep by existing rather than by being remembered anywhere.
-            var metaValues = ofKind(StoreProse.read(store.dsl()), StoreProse.Kind.META_VALUE);
+            var metaValues = ofKind(StoreProse.read(dsl), StoreProse.Kind.META_VALUE);
             assertThat(metaValues).as("meta prose values swept").isNotEmpty();
 
             var findings = new ArrayList<String>();
@@ -97,7 +101,7 @@ class CommentRenderabilityGateTest {
             assertThat(findings)
                 .as("meta prose outside the accepted AsciiDoc inline subset")
                 .isEmpty();
-        }
+        });
     }
 
     private static List<StoreProse.Entry> ofKind(List<StoreProse.Entry> prose,

@@ -28,15 +28,11 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_FIELD_CONDITION_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_NODE_ID_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_CONDITION_STEP_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_ELEMENT_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_KEY_STEP_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_TABLE_STEP_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ELEMENT_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_FIELD_DEFINITION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_DIRECTIVE_APPLICATION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ENTRY;
 import static no.sikt.graphitron.model.test.ElementOrder.writtenAt;
@@ -67,57 +63,6 @@ class GraphitronFieldEntriesTest {
 
     GraphitronFieldEntriesTest(TestInfo info) {
         graph = "fieldEntries." + info.getTestMethod().orElseThrow().getName();
-    }
-
-    /**
-     * Every {@code @nodeId} application is a row, a bare one included. The row is what says the
-     * directive was there and the null is what says the author left the type to be inferred, so
-     * neither is read off the other.
-     */
-    @Test
-    @DisplayName("a bare @nodeId is a row naming no type, beside a named one")
-    void aBareNodeIdIsARowNamingNoType(@TempDir Path tmp) {
-        write(tmp, "film.graphqls", """
-            type Film {
-              id: ID! @nodeId
-              languageId: ID @nodeId(typeName: "Language")
-            }
-            """);
-
-        ThreadConfinedStore.run(dsl -> {
-            read(dsl, tmp);
-            var decode = GRAPHITRON_AST_NODE_ID_ENTRY;
-            var applied = GRAPHQL_AST_DIRECTIVE_APPLICATION_ENTRY;
-            var entry = GRAPHQL_AST_ENTRY;
-            var declared = GRAPHQL_AST_FIELD_DEFINITION_ENTRY;
-            var element = GRAPHQL_AST_ELEMENT_ENTRY;
-
-            assertThat(dsl.select(element.COORDINATE, decode.NODE_TYPE_REF)
-                    .from(decode)
-                    .join(applied)
-                    .on(decode.GRAPH_NAME.eq(applied.GRAPH_NAME))
-                    .and(decode.SOURCE_NAME.eq(applied.SOURCE_NAME))
-                    .and(decode.SOURCE_LINE.eq(applied.SOURCE_LINE))
-                    .and(decode.SOURCE_COLUMN.eq(applied.SOURCE_COLUMN))
-                    .join(entry)
-                    .on(entryOf(applied, EntryKind.FIELD_DIRECTIVE))
-                    .join(declared)
-                    .on(entry.GRAPH_NAME.eq(declared.GRAPH_NAME))
-                    .and(entry.SOURCE_NAME.eq(declared.SOURCE_NAME))
-                    .and(entry.PARENT_LINE.eq(declared.SOURCE_LINE))
-                    .and(entry.PARENT_COLUMN.eq(declared.SOURCE_COLUMN))
-                    .join(element)
-                    .on(element.GRAPH_NAME.eq(declared.GRAPH_NAME))
-                    .and(element.SOURCE_NAME.eq(declared.SOURCE_NAME))
-                    .and(element.SOURCE_LINE.eq(declared.SOURCE_LINE))
-                    .and(element.SOURCE_COLUMN.eq(declared.SOURCE_COLUMN))
-                    .where(decode.GRAPH_NAME.eq(graph))
-                    .orderBy(element.COORDINATE)
-                    .fetch())
-                .as("one row per application, the bare one naming no type")
-                .extracting(r -> r.value1(), r -> r.value2())
-                .containsExactly(tuple("Film.id", null), tuple("Film.languageId", "Language"));
-        });
     }
 
     /**
@@ -215,50 +160,6 @@ class GraphitronFieldEntriesTest {
                 .as("a condition naming no class is still the condition the author wrote, its "
                     + "method and mapping kept, the missing class a detection's to state")
                 .containsExactly(tuple(null, "liveActor", "a: b"));
-        });
-    }
-
-    /**
-     * What the split buys, said once: an element states a table, a key and a condition, and each is
-     * a row of its own relation at the one position they share. The position is the whole of what
-     * says they are one step, which is why every column of the three is total where the old shape
-     * had nine nullable ones and no constraint able to say which combinations were legal.
-     */
-    @Test
-    @DisplayName("one path element stating three facts is a row in each relation, at one position")
-    void oneElementIsARowPerFactItStates(@TempDir Path tmp) {
-        write(tmp, "film.graphqls", """
-            type Film {
-              actors: [Actor!] @reference(path: [
-                  {table: "sakila.actor", key: "public.film_actor_fk",
-                   condition: {className: "no.example.Conditions", method: "liveActor"}}
-                ])
-            }
-            """);
-
-        ThreadConfinedStore.run(dsl -> {
-            read(dsl, tmp);
-            var table = GRAPHITRON_AST_REFERENCE_TABLE_STEP_ENTRY;
-            var key = GRAPHITRON_AST_REFERENCE_KEY_STEP_ENTRY;
-            var condition = GRAPHITRON_AST_REFERENCE_CONDITION_STEP_ENTRY;
-
-            assertThat(dsl.select(writtenAt(table), table.TABLE_REF_NAMESPACE_PART,
-                        table.TABLE_REF_NAME_PART).from(table)
-                                .where(table.GRAPH_NAME.eq(graph)).fetch())
-                .as("the table it named, cut where the grammar cuts it")
-                .extracting(r -> r.value1(), r -> r.value2(), r -> r.value3())
-                .containsExactly(tuple(0, "sakila", "actor"));
-            assertThat(dsl.select(writtenAt(key), key.KEY_REF_NAMESPACE_PART, key.KEY_REF_NAME_PART)
-                    .from(key).where(key.GRAPH_NAME.eq(graph)).fetch())
-                .as("the constraint it named, at the same position")
-                .extracting(r -> r.value1(), r -> r.value2(), r -> r.value3())
-                .containsExactly(tuple(0, "public", "film_actor_fk"));
-            assertThat(dsl.select(writtenAt(condition), condition.CLASS_NAME, condition.METHOD)
-                    .from(condition).where(condition.GRAPH_NAME.eq(graph)).fetch())
-                .as("and the condition it named, at the same position again; three relations, one "
-                    + "element, and nothing nullable to say which of them applied")
-                .extracting(r -> r.value1(), r -> r.value2(), r -> r.value3())
-                .containsExactly(tuple(0, "no.example.Conditions", "liveActor"));
         });
     }
 

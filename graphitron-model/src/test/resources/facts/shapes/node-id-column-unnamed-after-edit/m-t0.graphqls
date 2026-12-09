@@ -1,0 +1,12 @@
+# The first reading: the argMapping names the Customer id's key column past the id, so the column
+# reaches the routine's parameter off the decoded record. The second rewrites the mapping to name none.
+
+interface Node { id: ID! }
+type Customer implements Node @table(name: "customer") @node { id: ID! }
+type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
+type Query { rental: Rental }
+type Mutation {
+  rentFilm(inventoryId: Int!, customerId: ID! @nodeId(typeName: "Customer")): [Rental!]!
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId.customer_id")
+    @reference(path: [{table: "rental"}])
+}

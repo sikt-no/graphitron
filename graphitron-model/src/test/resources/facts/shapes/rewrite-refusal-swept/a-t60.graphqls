@@ -1,0 +1,9 @@
+# The second reading folds the two links into one, importing both directives.
+
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key", "@shareable"])
+
+type Query { films: [Film!]! }
+
+type Film @table(name: "film") @key(fields: "filmId") @shareable {
+  filmId: Int! @field(name: "film_id")
+}

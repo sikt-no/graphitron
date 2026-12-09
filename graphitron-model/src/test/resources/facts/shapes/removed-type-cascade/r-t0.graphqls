@@ -8,3 +8,8 @@ type Gone {
 type Kept {
   name: String
 }
+
+# A table binding the second reading drops with its type.
+type GoneFilm @table(name: "film") {
+  title: String
+}

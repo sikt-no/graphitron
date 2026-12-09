@@ -6,8 +6,6 @@ import no.sikt.graphitron.model.capture.document.GraphitronAstCapture;
 import no.sikt.graphitron.model.run.GraphIdentity;
 import no.sikt.graphitron.model.vocabulary.EntryKind;
 import no.sikt.graphitron.model.run.SubjectConfig;
-import no.sikt.graphitron.model.schema.SchemaLoader;
-import no.sikt.graphitron.model.schema.input.SchemaInput;
 import no.sikt.graphitron.model.schema.input.SchemaRecipe;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.DisplayName;
@@ -20,13 +18,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
-import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ELEMENT_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_VALUE_ENTRY;
-import static no.sikt.graphitron.model.test.SeededStore.seedSource;
 import static no.sikt.graphitron.model.test.SeededStore.withSeededStore;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -97,32 +91,6 @@ class AstEntryIndexTest {
                     .and(GRAPHQL_AST_ENTRY.ENTRY_KIND.eq(EntryKind.VALUE)));
             assertThat(indexed).as("indexed values against written ones").isEqualTo(values);
             assertThat(values).as("the fixture writes values at all").isPositive();
-        });
-    }
-
-    /**
-     * The index is swept with the anchors beside it, so a position the corpus stopped holding
-     * leaves rather than lingering with a stale instant.
-     */
-    @Test
-    @DisplayName("a position the corpus no longer holds is swept")
-    void theSweepRemovesRetiredPositions() {
-        withSeededStore(GRAPH, dsl -> {
-            Path directory = temporaryDirectory();
-            write(directory, "schema.graphqls", SDL);
-            read(dsl, directory);
-            var before = dsl.fetchCount(GRAPHQL_AST_ENTRY, GRAPHQL_AST_ENTRY.GRAPH_NAME.eq(GRAPH));
-
-            write(directory, "schema.graphqls", "type Query { widgets: String }\n");
-            read(dsl, directory);
-            var after = dsl.fetchCount(GRAPHQL_AST_ENTRY, GRAPHQL_AST_ENTRY.GRAPH_NAME.eq(GRAPH));
-
-            assertThat(after).as("the smaller corpus indexes fewer positions").isLessThan(before);
-            assertThat(dsl.fetchCount(GRAPHQL_AST_ELEMENT_ENTRY,
-                GRAPHQL_AST_ELEMENT_ENTRY.GRAPH_NAME.eq(GRAPH)
-                    .and(GRAPHQL_AST_ELEMENT_ENTRY.COORDINATE.like("Widget%"))))
-                .as("no declaration survives for the type the author deleted")
-                .isZero();
         });
     }
 

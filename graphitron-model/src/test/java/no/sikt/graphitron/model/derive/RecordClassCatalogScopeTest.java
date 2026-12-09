@@ -1,17 +1,14 @@
 package no.sikt.graphitron.model.derive;
 
-import no.sikt.graphitron.model.test.CapturedStore;
 import no.sikt.graphitron.model.test.CatalogInput;
 import no.sikt.graphitron.model.test.ClasspathCorpus;
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.test.TestRunContext;
 import org.assertj.core.groups.Tuple;
 import org.jooq.DSLContext;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_SITE;
@@ -29,36 +26,31 @@ class RecordClassCatalogScopeTest {
 
     private static final String OTHER_PACKAGE = "no.sikt.graphitron.rewrite.singleschemafixture";
 
-    @TempDir
-    static Path tmp;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    private static CapturedStore store;
-
-    @BeforeAll
-    static void graphsOnTwoCatalogs() {
+    /**
+     * Two graphs on two catalogs in one store, which no pool store of one catalog holds, so the
+     * store is lent under a mixed key.
+     */
+    @Test
+    void aServiceKeyedByASiblingsRecordIsNotJudgedForItsKeyRow() {
         var fixture = CatalogInput.of(TestRunContext.of());
         var other = new CatalogInput(OTHER_PACKAGE, fixture.loader());
         var classpath = ClasspathCorpus.entries();
-        store = CapturedStore.ownStoreOfDocument(tmp, "defects/key-row", "keys-fixture", fixture,
-            classpath);
-        store.andDocument("defects/key-row", "keys-other", other, classpath);
-    }
-
-    @AfterAll
-    static void close() {
-        store.close();
-    }
-
-    @Test
-    void aServiceKeyedByASiblingsRecordIsNotJudgedForItsKeyRow() {
-        assertThat(defects(store.dsl(), "keys-fixture", "NO_KEY_FROM_PARENT", "KEY_ROW_AMBIGUOUS"))
-            .contains(
-                tuple("FilmBlurbHolder.keyCensus", "NO_KEY_FROM_PARENT"),
-                tuple("FilmPair.keyCensus", "KEY_ROW_AMBIGUOUS"));
-        assertThat(defects(store.dsl(), "keys-other", "NO_KEY_FROM_PARENT", "KEY_ROW_AMBIGUOUS"))
-            .as("film is no table of this graph's catalog, so the source parameter collects no"
-                + " table's records and there is no key row to look for")
-            .isEmpty();
+        FACTS.lendMixed("record-class-two-catalogs", fixture, lent -> {
+            String keysFixture = lent.document("defects/key-row", "keys-fixture", fixture, classpath);
+            String keysOther = lent.document("defects/key-row", "keys-other", other, classpath);
+            assertThat(defects(lent.dsl(), keysFixture, "NO_KEY_FROM_PARENT", "KEY_ROW_AMBIGUOUS"))
+                .contains(
+                    tuple("FilmBlurbHolder.keyCensus", "NO_KEY_FROM_PARENT"),
+                    tuple("FilmPair.keyCensus", "KEY_ROW_AMBIGUOUS"));
+            assertThat(defects(lent.dsl(), keysOther, "NO_KEY_FROM_PARENT", "KEY_ROW_AMBIGUOUS"))
+                .as("film is no table of this graph's catalog, so the source parameter collects no"
+                    + " table's records and there is no key row to look for")
+                .isEmpty();
+            return null;
+        });
     }
 
     private static List<Tuple> defects(DSLContext dsl, String graph, String... codes) {

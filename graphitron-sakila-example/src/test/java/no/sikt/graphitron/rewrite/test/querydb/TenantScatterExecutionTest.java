@@ -18,6 +18,8 @@ import javax.sql.DataSource;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -78,16 +80,21 @@ class TenantScatterExecutionTest {
             Map.of(1, dataSource("scatter_t1", null, null), 2, dataSource("scatter_t2", null, null)));
         var tenants = new OwnedConnections(runtime, CommitPolicy.COMMIT, source);
         try {
-            long start = System.nanoTime();
-            List<Outcome<String>> outcomes = tenants.scatter(List.of(1, 2), perTenant ->
-                perTenant.fetchOne("select current_database() from pg_sleep(0.5)").get(0, String.class), false);
-            long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
+            var spans = Collections.synchronizedList(new ArrayList<long[]>());
+            List<Outcome<String>> outcomes = tenants.scatter(List.of(1, 2), perTenant -> {
+                long start = System.nanoTime();
+                String database = perTenant.fetchOne("select current_database() from pg_sleep(0.5)")
+                    .get(0, String.class);
+                spans.add(new long[] {start, System.nanoTime()});
+                return database;
+            }, false);
 
-            // Two 500ms sleeps under a cap of 2: parallel execution finishes in well under the
-            // 1000ms a serial run needs (evidence-backed requirement: the fan-out must overlap).
-            assertThat(elapsedMillis)
-                .as("the per-tenant sleeps overlap; serial execution would take >= 1000ms")
-                .isLessThan(900);
+            // Two 500ms sleeps under a cap of 2 overlap: each worker's sleep starts before the
+            // other's ends, which a serial run cannot do however slow the machine is.
+            assertThat(spans).hasSize(2);
+            assertThat(Math.max(spans.get(0)[0], spans.get(1)[0]))
+                .as("the per-tenant sleeps overlap: the later start precedes the earlier end")
+                .isLessThan(Math.min(spans.get(0)[1], spans.get(1)[1]));
             assertThat(outcomes)
                 .as("each worker ran on its own tenant's connection, under concurrency")
                 .allSatisfy(o -> assertThat(o).isInstanceOf(Outcome.Success.class));

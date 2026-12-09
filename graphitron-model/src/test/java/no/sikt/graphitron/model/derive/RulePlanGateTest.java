@@ -85,11 +85,13 @@ class RulePlanGateTest {
         var recording = recording(dsl);
         capture(recording, directory, OTHER, UNITS);
         capture(recording, directory, OTHER, UNITS - 1);
+        plan();
     }
 
     @AfterAll
     static void release() {
         STATEMENTS.clear();
+        PLANS.clear();
         try {
             store.close();
         } catch (Exception e) {
@@ -135,7 +137,7 @@ class RulePlanGateTest {
     @Test
     @DisplayName("no rule reads a partition per row outside the small tables and the known list")
     void everyRuleProbesAnIndexWhereItLooksARowUp() {
-        assertThat(unexplained(dsl))
+        assertThat(unexplained())
             .as("a lookup reading a whole partition per row: index the columns it looks up by")
             .isEmpty();
     }
@@ -145,7 +147,7 @@ class RulePlanGateTest {
     void theKnownListHoldsNothingFixed() {
         assertThat(KNOWN)
             .as("a known read that no longer reads a partition: take it off the list")
-            .isSubsetOf(keys(reads(dsl)));
+            .isSubsetOf(keys(reads(PLANS)));
     }
 
     @Test
@@ -252,38 +254,78 @@ class RulePlanGateTest {
      * The index a sis regression was fixed by, dropped: the gate names the lookup it served. The
      * written key's folded-name index no longer serves a lookup per row once the path element's key
      * rule reads its graph alone, and the federation imports were a join order the plan does not
-     * show.
+     * show. Only the rules whose plan read the dropped index's table are planned again: a plan that
+     * never touched the table cannot change when one of its indexes goes.
      */
     @Test
     @org.junit.jupiter.api.Order(Integer.MAX_VALUE)
     @DisplayName("a lookup index dropped is a partition read the gate names")
     void aMissingLookupIndexFails() {
         dsl.execute("DROP INDEX graphql_ast_element_entry_coordinate_ix");
-        assertThat(keys(unexplainedReads(dsl)))
+        var replanned = new LinkedHashMap<String, String>();
+        PLANS.forEach((rule, plan) -> {
+            if (plan.contains("GRAPHQL_AST_ELEMENT_ENTRY")) {
+                replanned.put(rule, RulePlans.plan(dsl, rule, CapturedStore.GRAPH));
+            }
+        });
+        assertThat(replanned).as("the rules reading the table whose index is dropped").isNotEmpty();
+        assertThat(keys(unexplainedReads(reads(replanned))))
             .as("a field's declaration looked up by coordinate")
             .anyMatch(key -> key.endsWith(" GRAPHQL_AST_ELEMENT_ENTRY"));
     }
 
-    private static List<String> unexplained(DSLContext dsl) {
-        return unexplainedReads(dsl).stream().map(RulePlanGateTest::describe).toList();
+    @Test
+    @DisplayName("the scaled fixture draws no defect, so the gates price well-formed work")
+    void theFixtureDrawsNoDefect() {
+        Map<String, Integer> nonEmpty = new LinkedHashMap<>();
+        for (String relation : DEFECT_RELATIONS) {
+            int rows = ((Number) dsl.fetchValue("SELECT count(*) FROM " + relation
+                + " WHERE graph_name = ?", CapturedStore.GRAPH)).intValue();
+            if (rows > 0) {
+                nonEmpty.put(relation, rows);
+            }
+        }
+        assertThat(nonEmpty).as("defect relations holding rows for the scaled fixture").isEmpty();
     }
 
-    private static List<PartitionRead> unexplainedReads(DSLContext dsl) {
-        return reads(dsl).stream()
+    /** The relations that record something wrong with a schema, which hold nothing for the fixture. */
+    private static final List<String> DEFECT_RELATIONS = List.of(
+        "graphitron_entry_defect",
+        "graphql_schema_problem",
+        "graphitron_minted_conflict",
+        "rejection_validation_error",
+        "rejection_validation_error_directive",
+        "intent_argmapping_projection_defect");
+
+    private static List<String> unexplained() {
+        return unexplainedReads(reads(PLANS)).stream().map(RulePlanGateTest::describe).toList();
+    }
+
+    private static List<PartitionRead> unexplainedReads(List<PartitionRead> reads) {
+        return reads.stream()
             .filter(read -> !SMALL.containsKey(read.table()))
             .filter(read -> !KNOWN.contains(key(read)))
             .filter(read -> !ENUMERATED.containsKey(key(read)))
             .toList();
     }
 
-    private static List<PartitionRead> reads(DSLContext dsl) {
-        var keyWidths = RulePlans.keyWidths(dsl);
+    /** The partition reads of each rule's plan, by the key widths of the intact schema. */
+    private static List<PartitionRead> reads(Map<String, String> plans) {
+        return plans.entrySet().stream()
+            .flatMap(entry -> RulePlans.partitionReads(entry.getKey(), entry.getValue(), KEY_WIDTHS).stream())
+            .toList();
+    }
+
+    /** Every rule's plan over the intact store, planned once in {@link #capture} for every case. */
+    private static final Map<String, String> PLANS = new LinkedHashMap<>();
+
+    private static Map<String, Integer> KEY_WIDTHS;
+
+    private static void plan() {
+        KEY_WIDTHS = RulePlans.keyWidths(dsl);
         var rules = RulePlans.rules(dsl);
         assertThat(rules).as("the rules, views and files").isNotEmpty();
-        return rules.stream()
-            .flatMap(rule -> RulePlans.partitionReads(rule,
-                RulePlans.plan(dsl, rule, CapturedStore.GRAPH), keyWidths).stream())
-            .toList();
+        rules.forEach(rule -> PLANS.put(rule, RulePlans.plan(dsl, rule, CapturedStore.GRAPH)));
     }
 
     private static Set<String> keys(List<PartitionRead> reads) {

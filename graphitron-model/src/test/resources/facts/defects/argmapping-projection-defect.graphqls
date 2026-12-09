@@ -42,7 +42,8 @@ type Mutation {
     @routine(name: "rent_film", argMapping: "pInventoryId: input.inventoryId")
   bareKeyless(input: FilmListInput): String
     @routine(name: "rent_film", argMapping: "pInventoryId: input.id")
-  # A one-column key is inferred, not reported.
+  # A one-column key draws no verdict here, but a routine parameter takes the key column written out,
+  # so the binding is refused for naming none.
   inferred(input: InventoryInput): String
     @routine(name: "rent_film", argMapping: "pInventoryId: input.inventoryId")
   # An inferred column the parameter cannot take is the mismatch all the same, with no name spelled.
@@ -126,6 +127,7 @@ extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: ""
   coordinate,             code
   Mutation.bare,          NODE_ID_COLUMN_UNNAMED
   Mutation.bareArgument,  NODE_ID_COLUMN_UNNAMED
+  Mutation.inferred,      NODE_ID_COLUMN_UNNAMED
   Mutation.unknownColumn, ARGMAPPING_KEY_COLUMN_UNRESOLVED
   Mutation.mismatch,      NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT
   """)

@@ -5,3 +5,60 @@ extend schema @withFacts(docs: [
   {path: "shapes/entry-family/core", as: "core"},
   {path: "shapes/entry-family/extension", as: "extension"}])
 
+# The three graphitron directives that declare no arguments, @orderBy, @lookupKey and @asFacet: the
+# census holds each application, which is the whole fact, and no decode relation is written for it.
+extend schema @expectEquals(relation: "graphql_ast_directive_application_entry",
+    where: "name IN ('orderBy', 'lookupKey', 'asFacet')", rows: """
+  name,      source_line
+  orderBy,   61
+  lookupKey, 68
+  asFacet,   28
+  asFacet,   29
+  """)
+
+# None of the decode relations keyed at an application holds a row at any of them. The table-step
+# relation is keyed at a path element, which a directive without arguments has none of.
+extend schema @assertEmpty(relation: "graphitron_ast_binding_entry", where: """
+  (source_name, source_line, source_column) IN (SELECT a.source_name, a.source_line, a.source_column
+    FROM graphql_ast_directive_application_entry a WHERE a.graph_name = graphitron_ast_binding_entry.graph_name
+    AND a.name IN ('orderBy', 'lookupKey', 'asFacet'))
+  """)
+extend schema @assertEmpty(relation: "graphitron_ast_input_value_condition_entry", where: """
+  (source_name, source_line, source_column) IN (SELECT a.source_name, a.source_line, a.source_column
+    FROM graphql_ast_directive_application_entry a WHERE a.graph_name = graphitron_ast_input_value_condition_entry.graph_name
+    AND a.name IN ('orderBy', 'lookupKey', 'asFacet'))
+  """)
+extend schema @assertEmpty(relation: "graphitron_ast_reference_for_entry", where: """
+  (source_name, source_line, source_column) IN (SELECT a.source_name, a.source_line, a.source_column
+    FROM graphql_ast_directive_application_entry a WHERE a.graph_name = graphitron_ast_reference_for_entry.graph_name
+    AND a.name IN ('orderBy', 'lookupKey', 'asFacet'))
+  """)
+extend schema @assertEmpty(relation: "graphitron_ast_node_id_entry", where: """
+  (source_name, source_line, source_column) IN (SELECT a.source_name, a.source_line, a.source_column
+    FROM graphql_ast_directive_application_entry a WHERE a.graph_name = graphitron_ast_node_id_entry.graph_name
+    AND a.name IN ('orderBy', 'lookupKey', 'asFacet'))
+  """)
+
+# One path element, as many rows as the author made claims: Query.actorsByAgency(agencyId:)'s second
+# element names a table, a key and a condition, and writes into the three step relations at the one
+# position the element was written at, while the first names a table alone. Each relation stays
+# total, so a resolution picks its arm by the relation a row is in.
+extend schema @expectEquals(relation: "graphitron_ast_reference_table_step_entry",
+    where: "source_name LIKE '%extension.graphqls' AND source_line BETWEEN 6 AND 10", rows: """
+  source_line, source_column, table_ref_namespace_part, table_ref_name_part
+  7,           9,             ,                         agency
+  8,           9,             ,                         actor
+  """)
+
+extend schema @expectEquals(relation: "graphitron_ast_reference_key_step_entry",
+    where: "source_name LIKE '%extension.graphqls' AND source_line BETWEEN 6 AND 10", rows: """
+  source_line, source_column, key_ref_name_part
+  8,           9,             actor_agency_fk
+  """)
+
+extend schema @expectEquals(relation: "graphitron_ast_reference_condition_step_entry",
+    where: "source_name LIKE '%extension.graphqls' AND source_line BETWEEN 6 AND 10", rows: """
+  source_line, source_column, class_name,            method,     argmapping
+  8,           9,             no.example.Conditions, liveAgency,
+  """)
+

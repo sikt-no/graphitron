@@ -22,7 +22,12 @@ import java.util.stream.Stream;
  * them in the modules that consume this one (the example module's {@code CapturedGenerator} among
  * them), and
  * {@link FactGraphs.Reader#readInline} and {@link FactGraphs#inline()}, which take inline SDL into
- * the population and are still inline until the SDL is a document.
+ * the population and are still inline until the SDL is a document. A document captured anywhere but
+ * the population counts as well: {@link CapturedStore#ownStoreOfDocument},
+ * {@link CapturedStore#captureDocument}, {@link FactGraphs.LentGraph#document} and
+ * {@link FactDocuments}' own capture, since the population already holds that document's graph and a
+ * second capture of it needs a reason. So do gatherers driven by hand through
+ * {@code ModelCapture.writeGraph}, counted per body run on {@link ThreadConfinedStore}.
  *
  * <p>A count rather than a roster, as {@code SeedingDissolutionGateTest} is, because conversions run
  * in several sessions at once and a roster collides on every one; the count may be stale on the low
@@ -34,14 +39,16 @@ public final class InlineCaptures {
 
     /** The fixtures whose static arms capture, each the class its harness file is named after. */
     private static final String FIXTURES = "CapturedStore|GraphitronStore|TestSchemaHelper|BuiltStore"
-        + "|StoreFixture|StoreBackedBuild|BuiltStoreFixture|ModelCapture|CapturedGraphs|CapturedGenerator";
+        + "|StoreFixture|StoreBackedBuild|BuiltStoreFixture|ModelCapture|CapturedGraphs|CapturedGenerator"
+        + "|FactDocuments";
 
     /** The arms that capture, through the class or the {@code held()} owner. */
     private static final String ARMS = "of|ofWith|ofFiles|ofCatalog|ofCatalogWith"
         + "|ownStore|ownStoreWith|ownStoreOfCatalog|ownStoreOfCatalogWith|ownLongLivedStoreOfCatalog"
         + "|ownStoreOfFiles|tagged|configured|ofRefusedSchema|withCapturedStore|capture|captured"
         + "|capturedInMemory|buildBundle|storeBackedPlan|storeBackedFetchers|withStoreOver|run"
-        + "|ofClasspath|ofOtherCatalog|withoutCatalog|ofCodeFixtures|ofSchema|read|own|with|generate";
+        + "|ofClasspath|ofOtherCatalog|withoutCatalog|ofCodeFixtures|ofSchema|read|own|with|generate"
+        + "|ownStoreOfDocument|captureDocument|captureInline|writeGraph";
 
     private static final Pattern THROUGH_A_FIXTURE =
         Pattern.compile("\\b(?:" + FIXTURES + ")\\.(?:held\\(\\)\\.)?(?:" + ARMS + ")\\s*\\(");
@@ -50,7 +57,13 @@ public final class InlineCaptures {
     private static final Pattern WITHOUT_A_FIXTURE = Pattern.compile(
         "(?<![\\w.])(?:withCapturedStore|buildBundle)\\s*\\(|\\.(?:readInline|inline\\(\\)\\.read|andGraph|andGraphWith|andCatalogGraph"
             + "|andCatalogGraphWith|andGraphSharingTheFile|recapture"
-            + "|recaptureCatalog)\\s*\\(");
+            + "|recaptureCatalog|andDocument)\\s*\\(|\\.document\\s*\\(\\s*\"");
+
+    /** The gatherers driven by hand: a test writing a graph and calling each capture itself. */
+    private static final Pattern BY_HAND = Pattern.compile("\\bModelCapture\\.writeGraph\\s*\\(");
+
+    /** A body run on the thread's store, which in a file driving the gatherers by hand is a capture. */
+    private static final Pattern CONFINED_BODY = Pattern.compile("\\bThreadConfinedStore\\.run\\s*\\(");
 
     private static final Pattern COMMENTS = Pattern.compile("/\\*.*?\\*/|//[^\\n]*", Pattern.DOTALL);
 
@@ -70,6 +83,12 @@ public final class InlineCaptures {
                 var code = COMMENTS.matcher(Files.readString(file)).replaceAll("");
                 long count = THROUGH_A_FIXTURE.matcher(code).results().count()
                     + WITHOUT_A_FIXTURE.matcher(code).results().count();
+                long byHand = BY_HAND.matcher(code).results().count();
+                if (byHand > 0) {
+                    // A file driving the gatherers by hand reads through a helper of its own, so
+                    // its bodies are the captures, not the helper's one call of writeGraph.
+                    count += Math.max(0, CONFINED_BODY.matcher(code).results().count() - byHand);
+                }
                 for (long i = 0; i < count; i++) {
                     sites.add(tests.relativize(file).toString());
                 }

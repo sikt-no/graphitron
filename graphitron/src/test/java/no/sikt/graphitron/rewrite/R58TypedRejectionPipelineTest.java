@@ -75,8 +75,8 @@ class R58TypedRejectionPipelineTest {
         assertThat(unknown.candidates()).isNotEmpty();
     }
 
-    // The typed directives list on a @service x @mutation conflict is asserted in the store-backed
-    // detection's test (ClaimConflictsTest.serviceAndMutationMintOneFieldViolation), off the
+    // The typed directives list on a @service x @mutation conflict is asserted by the store-backed
+    // detection's test over graphitron-model's defects/claims-conflict document, off the
     // ValidationError's rejection: the conflict is no builder tombstone.
 
     // The ConditionJoinReportable capability and its three sibling tests

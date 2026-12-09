@@ -1,0 +1,13 @@
+# The file of the configured-tag-and-note scenario its configuration tags and does not note: the
+# query root, and a table type with a description of its own, which the tag leaves alone.
+type Query {
+  customers: [Customer!]!
+  films: [Film!]!
+  filmsByRating(rating: MpaaRating): [Film!]!
+}
+
+"An enrolled customer."
+type Customer @table(name: "customer") {
+  firstName: String @field(name: "first_name")
+  lastName: String @field(name: "last_name")
+}

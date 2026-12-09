@@ -47,12 +47,16 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code store_graph_write}, which a mark stamped on every row would fill on every capture.
  *
  * <p>Over entries built here, so their bytes can change between readings, captured into the pool's
- * store for graphs of several classpaths, so a second graph can open an entry the first reads.
+ * store for graphs of several classpaths, so a second graph can open an entry the first reads. The
+ * cases share the one store, each over entries and class names of its own.
  */
 class CodeRecaptureTest {
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
+    /** The mixed key every case is lent its store under. */
+    private static final String KEY = "code-recapture";
 
     @TempDir
     Path tmp;
@@ -85,7 +89,7 @@ class CodeRecaptureTest {
         Path actors = tmp.resolve("actors.jar");
         write(actors, Map.of("com.example.actors.Actor", new String[] {"getName:String"}));
         var classpath = List.of(ClasspathEntry.project(films), ClasspathEntry.project(actors));
-        FACTS.lendMixed("code-recapture", null, lent -> {
+        FACTS.lendMixed(KEY, null, lent -> {
             var dsl = lent.dsl();
             var graph = lent.graphName();
             capture(lent, graph, SubjectConfig.none(), classpath);
@@ -140,13 +144,13 @@ class CodeRecaptureTest {
     @DisplayName("a handle's slots stand when another graph opens its entry, and are added over an unchanged one")
     void aHandlesSlotsStandWhenAnotherGraphOpensItsEntry() {
         Path films = tmp.resolve("films.jar");
-        write(films, Map.of("com.example.films.Film", new String[] {"getTitle:String"}));
+        write(films, Map.of("com.example.handles.Film", new String[] {"getTitle:String"}));
         Path library = tmp.resolve("library.jar");
         write(library, Map.of("com.example.lib.Session", new String[] {"getPrincipal:String"}));
         var declared = new ClasspathEntry(library, ClasspathEntry.Origin.DECLARED, null);
         var classpath = List.of(ClasspathEntry.project(films), declared);
         var handle = withHandle(SubjectConfig.none(), "com.example.lib.Session");
-        FACTS.lendMixed("code-recapture-handle", null, lent -> {
+        FACTS.lendMixed(KEY, null, lent -> {
             var dsl = lent.dsl();
             var graph = lent.graphName();
             capture(lent, graph, SubjectConfig.none(), classpath);
@@ -189,7 +193,7 @@ class CodeRecaptureTest {
         write(second, Map.of("com.example.Shared", new String[] {}));
         var reading = List.of(ClasspathEntry.project(first), ClasspathEntry.project(second));
         LocalDateTime at = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
-        FACTS.lendMixed("code-recapture-taken", null, lent -> {
+        FACTS.lendMixed(KEY, null, lent -> {
             var dsl = lent.dsl();
             var graph = lent.graphName();
             capture(lent, graph, SubjectConfig.none(), reading, at.plusSeconds(10));
@@ -221,7 +225,7 @@ class CodeRecaptureTest {
         write(library, Map.of("com.example.Library", new String[] {}));
         Path away = tmp.resolve("library.away");
         var reading = List.of(ClasspathEntry.project(app), ClasspathEntry.project(library));
-        FACTS.lendMixed("code-recapture-claimed", null, lent -> {
+        FACTS.lendMixed(KEY, null, lent -> {
             var dsl = lent.dsl();
             var graph = lent.graphName();
             capture(lent, graph + ".other", SubjectConfig.none(), List.of(ClasspathEntry.project(library)));

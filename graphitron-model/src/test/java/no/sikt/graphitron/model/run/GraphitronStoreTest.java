@@ -1,6 +1,9 @@
 package no.sikt.graphitron.model.run;
 
+import no.sikt.graphitron.model.config.ClasspathEntry;
 import no.sikt.graphitron.model.schema.input.SchemaRecipe;
+import org.jooq.DSLContext;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -9,20 +12,19 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import no.sikt.graphitron.model.config.ClasspathEntry;
-
 import java.nio.file.Path;
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.CODE_SCALAR_CONSTANT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_FIELD_DEFINITION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_TYPE_DECLARATION_ENTRY;
-import static no.sikt.graphitron.model.Tables.CODE_SCALAR_CONSTANT;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_DEPENDENCY;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
-import static org.assertj.core.api.Assertions.assertThat;
 import static no.sikt.graphitron.model.test.TestRunContext.JOOQ_PACKAGE;
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * A run opens a store, fills it from its own configuration, and closes it.
@@ -30,6 +32,10 @@ import static no.sikt.graphitron.model.test.TestRunContext.JOOQ_PACKAGE;
  * <p>What these pin is the direction. Nothing is parsed before the store is opened and nothing is
  * handed in already read: the caller supplies a configuration and the gatherer finds the files
  * itself, which is what makes the per-file rows possible at all.
+ *
+ * <p>One store is opened, filled by two runs and closed before any case asserts: a run over four
+ * files, the catalog and a classpath, and a run over one file with no compiled code behind it. What
+ * each case asks of the store is read while it is open.
  */
 class GraphitronStoreTest {
 
@@ -38,33 +44,86 @@ class GraphitronStoreTest {
         List.of(ClasspathEntry.project(Path.of("target", "classes")),
             no.sikt.graphitron.model.test.ClasspathCorpus.catalog());
 
-    @Test
-    @DisplayName("a run opens a store, captures its configured schema into it, and closes it")
-    void aRunCapturesItsOwnConfiguration(@TempDir Path tmp) {
-        write(tmp, "film.graphqls", "type Film { title: String }\n");
-        write(tmp, "actor.graphqls", "type Actor { name: String }\n");
+    /** The run over every input. */
+    private static final String FULL = "g";
+
+    /** The run with no catalog and no classpath. */
+    private static final String BARE = "bare";
+
+    /** What the cases ask of the store, read before it closed. */
+    private record Answers(List<String> declared, List<String> filmFields, int filmSources,
+                           List<String> filmRefs, List<String> declarationsOfX, int films,
+                           int filmTables, int classpathSources, String classpathOrigin,
+                           int catalogConstants, int bareDeclarations, List<String> bareCompiledSources) {}
+
+    private static Answers answers;
+
+    @BeforeAll
+    static void twoRuns(@TempDir Path tmp) {
+        Path full = tmp.resolve(FULL);
+        write(full, "film.graphqls", "type Film { title: String }\n");
+        write(full, "actor.graphqls", "type Actor { name: String }\n");
+        // Two documents declaring one name, which is the corpus a merged registry cannot hold and
+        // the reason this gatherer reads the files itself.
+        write(full, "first.graphqls", "type X { a: String }\n");
+        write(full, "second.graphqls", "type X { b: Int }\n");
+        Path bare = tmp.resolve(BARE);
+        write(bare, "film.graphqls", "type Film { title: String }\n");
+        var config = SubjectConfig.of(new SchemaRecipe(full.resolve("pom.xml"),
+            List.of(SchemaRecipe.Binding.pattern("*.graphqls")), List.of("graphqls")),
+            JOOQ_PACKAGE);
 
         try (var store = GraphitronStore.inMemory()) {
-            GraphitronStore.capture(store, new GraphIdentity("g", tmp), configOver(tmp),
-                CLASSPATH, null);
-
-            assertThat(store.dsl()
-                    .select(GRAPHQL_AST_TYPE_DECLARATION_ENTRY.NAME)
-                    .from(GRAPHQL_AST_TYPE_DECLARATION_ENTRY)
-                    .where(GRAPHQL_AST_TYPE_DECLARATION_ENTRY.GRAPH_NAME.eq("g"))
-                    .fetch(GRAPHQL_AST_TYPE_DECLARATION_ENTRY.NAME))
-                .as("both files were found and read, which no caller told the gatherer to do")
-                .contains("Film", "Actor");
-
-            assertThat(store.dsl()
-                    .select(GRAPHQL_AST_FIELD_DEFINITION_ENTRY.NAME)
-                    .from(GRAPHQL_AST_FIELD_DEFINITION_ENTRY)
-                    .where(GRAPHQL_AST_FIELD_DEFINITION_ENTRY.SOURCE_NAME
-                        .like("%film.graphqls"))
-                    .fetch(GRAPHQL_AST_FIELD_DEFINITION_ENTRY.NAME))
-                .as("and what is inside the braces came with them")
-                .containsExactly("title");
+            GraphitronStore.capture(store, new GraphIdentity(FULL, full), config, CLASSPATH,
+                Thread.currentThread().getContextClassLoader());
+            GraphitronStore.capture(store, new GraphIdentity(BARE, bare), configOver(bare),
+                List.of(), null);
+            answers = read(store.dsl());
         }
+    }
+
+    private static Answers read(DSLContext dsl) {
+        var t = GRAPHQL_AST_TYPE_DECLARATION_ENTRY;
+        var e = GRAPHQL_AST_ENTRY;
+        var f = GRAPHQL_AST_FIELD_DEFINITION_ENTRY;
+        String classpath = CLASSPATH.getFirst().path().toString();
+        return new Answers(
+            dsl.select(t.NAME).from(t).where(t.GRAPH_NAME.eq(FULL)).fetch(t.NAME),
+            dsl.select(f.NAME).from(f)
+                .where(f.GRAPH_NAME.eq(FULL), f.SOURCE_NAME.like("%" + FULL + "/film.graphqls"))
+                .fetch(f.NAME),
+            dsl.fetchCount(STORE_SOURCE, STORE_SOURCE.SOURCE_NAME.like("%" + FULL + "/film.graphqls")),
+            dsl.selectDistinct(e.SOURCE_REF).from(e)
+                .join(t).on(t.GRAPH_NAME.eq(e.GRAPH_NAME), t.SOURCE_NAME.eq(e.SOURCE_NAME),
+                    t.SOURCE_LINE.eq(e.SOURCE_LINE), t.SOURCE_COLUMN.eq(e.SOURCE_COLUMN))
+                .where(t.GRAPH_NAME.eq(FULL), t.NAME.eq("Film"))
+                .fetch(e.SOURCE_REF),
+            dsl.select(t.SOURCE_NAME).from(t).where(t.GRAPH_NAME.eq(FULL), t.NAME.eq("X")).fetch(t.SOURCE_NAME),
+            dsl.fetchCount(t, t.GRAPH_NAME.eq(FULL).and(t.NAME.eq("Film"))),
+            dsl.fetchCount(SQL_TABLE, SQL_TABLE.TABLE_NAME.eq("film")),
+            dsl.fetchCount(STORE_SOURCE, STORE_SOURCE.SOURCE_NAME.eq(classpath)),
+            dsl.select(STORE_GRAPH_DEPENDENCY.ORIGIN).from(STORE_GRAPH_DEPENDENCY)
+                .where(STORE_GRAPH_DEPENDENCY.GRAPH_NAME.eq(FULL))
+                .and(STORE_GRAPH_DEPENDENCY.SOURCE_NAME.eq(classpath))
+                .fetchOne(STORE_GRAPH_DEPENDENCY.ORIGIN),
+            dsl.fetchCount(CODE_SCALAR_CONSTANT, CODE_SCALAR_CONSTANT.CLASS_NAME.like(JOOQ_PACKAGE + ".%")),
+            dsl.fetchCount(t, t.GRAPH_NAME.eq(BARE)),
+            dsl.select(STORE_GRAPH_SOURCE.SOURCE_NAME).from(STORE_GRAPH_SOURCE)
+                .join(STORE_SOURCE).on(STORE_SOURCE.SOURCE_NAME.eq(STORE_GRAPH_SOURCE.SOURCE_NAME))
+                .where(STORE_GRAPH_SOURCE.GRAPH_NAME.eq(BARE),
+                    STORE_SOURCE.SOURCE_KIND.in("DIRECTORY", "JAR", "JOOQ_SCHEMA", "PLATFORM"))
+                .fetch(STORE_GRAPH_SOURCE.SOURCE_NAME));
+    }
+
+    @Test
+    @DisplayName("a run opens a store, captures its configured schema into it, and closes it")
+    void aRunCapturesItsOwnConfiguration() {
+        assertThat(answers.declared())
+            .as("both files were found and read, which no caller told the gatherer to do")
+            .contains("Film", "Actor");
+        assertThat(answers.filmFields())
+            .as("and what is inside the braces came with them")
+            .containsExactly("title");
     }
 
     /**
@@ -75,29 +134,12 @@ class GraphitronStoreTest {
      */
     @Test
     @DisplayName("the registry row and the graph row are written before the rows that need them")
-    void theKeysTheEntriesHangOnAreWritten(@TempDir Path tmp) {
-        write(tmp, "film.graphqls", "type Film { title: String }\n");
-
-        try (var store = GraphitronStore.inMemory()) {
-            GraphitronStore.capture(store, new GraphIdentity("g", tmp), configOver(tmp),
-                CLASSPATH, null);
-
-            assertThat(store.dsl().fetchCount(STORE_SOURCE,
-                    STORE_SOURCE.SOURCE_NAME.like("%film.graphqls")))
-                .as("the file is in the source registry").isEqualTo(1);
-
-            var e = GRAPHQL_AST_ENTRY;
-            var t = GRAPHQL_AST_TYPE_DECLARATION_ENTRY;
-            assertThat(store.dsl()
-                    .selectDistinct(e.SOURCE_REF)
-                    .from(e)
-                    .join(t).on(t.GRAPH_NAME.eq(e.GRAPH_NAME), t.SOURCE_NAME.eq(e.SOURCE_NAME),
-                        t.SOURCE_LINE.eq(e.SOURCE_LINE), t.SOURCE_COLUMN.eq(e.SOURCE_COLUMN))
-                    .where(t.NAME.eq("Film"))
-                    .fetch(e.SOURCE_REF))
-                .as("and the twin vouches for the reading")
-                .allSatisfy(ref -> assertThat(ref).endsWith("film.graphqls"));
-        }
+    void theKeysTheEntriesHangOnAreWritten() {
+        assertThat(answers.filmSources()).as("the file is in the source registry").isEqualTo(1);
+        assertThat(answers.filmRefs())
+            .as("and the twin vouches for the reading")
+            .isNotEmpty()
+            .allSatisfy(ref -> assertThat(ref).endsWith("film.graphqls"));
     }
 
     /**
@@ -106,22 +148,10 @@ class GraphitronStoreTest {
      */
     @Test
     @DisplayName("two files declaring one type are both captured")
-    void twoFilesDeclaringOneTypeAreBothCaptured(@TempDir Path tmp) {
-        write(tmp, "first.graphqls", "type X { a: String }\n");
-        write(tmp, "second.graphqls", "type X { b: Int }\n");
-
-        try (var store = GraphitronStore.inMemory()) {
-            GraphitronStore.capture(store, new GraphIdentity("g", tmp), configOver(tmp),
-                CLASSPATH, null);
-
-            assertThat(store.dsl()
-                    .select(GRAPHQL_AST_TYPE_DECLARATION_ENTRY.SOURCE_NAME)
-                    .from(GRAPHQL_AST_TYPE_DECLARATION_ENTRY)
-                    .where(GRAPHQL_AST_TYPE_DECLARATION_ENTRY.NAME.eq("X"))
-                    .fetch(GRAPHQL_AST_TYPE_DECLARATION_ENTRY.SOURCE_NAME))
-                .as("one row per declaration, the loser of the merge included")
-                .hasSize(2);
-        }
+    void twoFilesDeclaringOneTypeAreBothCaptured() {
+        assertThat(answers.declarationsOfX())
+            .as("one row per declaration, the loser of the merge included")
+            .hasSize(2);
     }
 
     /**
@@ -131,60 +161,33 @@ class GraphitronStoreTest {
      */
     @Test
     @DisplayName("one call fills the schema, the catalog and the census")
-    void oneCallFillsAllThree(@TempDir Path tmp) {
-        write(tmp, "film.graphqls", "type Film { title: String }\n");
-        var config = SubjectConfig.of(new SchemaRecipe(tmp.resolve("pom.xml"),
-            List.of(SchemaRecipe.Binding.pattern("*.graphqls")), List.of("graphqls")),
-            JOOQ_PACKAGE);
-
-        try (var store = GraphitronStore.inMemory()) {
-            GraphitronStore.capture(store, new GraphIdentity("g", tmp), config, CLASSPATH,
-                Thread.currentThread().getContextClassLoader());
-
-            assertThat(store.dsl().fetchCount(GRAPHQL_AST_TYPE_DECLARATION_ENTRY,
-                    GRAPHQL_AST_TYPE_DECLARATION_ENTRY.NAME.eq("Film")))
-                .as("the schema the recipe named").isEqualTo(1);
-            assertThat(store.dsl().fetchCount(SQL_TABLE, SQL_TABLE.TABLE_NAME.eq("film")))
-                .as("the database the jOOQ package describes").isEqualTo(1);
-            // The third input is a classpath whose classes name no scalar constant, so the arm
-            // over it admits nothing and says so with an empty partition rather than with silence.
-            // What the call did read is the entry, and the configuration says how it reached the
-            // run.
-            assertThat(store.dsl().fetchCount(STORE_SOURCE,
-                    STORE_SOURCE.SOURCE_NAME.eq(CLASSPATH.getFirst().path().toString())))
-                .as("and the classpath, read and registered").isEqualTo(1);
-            assertThat(store.dsl().select(STORE_GRAPH_DEPENDENCY.ORIGIN).from(STORE_GRAPH_DEPENDENCY)
-                    .where(STORE_GRAPH_DEPENDENCY.GRAPH_NAME.eq("g"))
-                    .and(STORE_GRAPH_DEPENDENCY.SOURCE_NAME.eq(CLASSPATH.getFirst().path().toString()))
-                    .fetchOne(STORE_GRAPH_DEPENDENCY.ORIGIN))
-                .as("a dependency of the graph, under how it reached the run")
-                .isEqualTo("PROJECT");
-            assertThat(store.dsl().fetchCount(CODE_SCALAR_CONSTANT,
-                    CODE_SCALAR_CONSTANT.CLASS_NAME.like(JOOQ_PACKAGE + ".%")))
-                .as("and nothing from the generated jOOQ package, which the caller excludes").isZero();
-        }
+    void oneCallFillsAllThree() {
+        assertThat(answers.films()).as("the schema the recipe named").isEqualTo(1);
+        assertThat(answers.filmTables()).as("the database the jOOQ package describes").isEqualTo(1);
+        // The third input is a classpath whose classes name no scalar constant, so the arm over it
+        // admits nothing and says so with an empty partition rather than with silence. What the
+        // call did read is the entry, and the configuration says how it reached the run.
+        assertThat(answers.classpathSources()).as("and the classpath, read and registered").isEqualTo(1);
+        assertThat(answers.classpathOrigin())
+            .as("a dependency of the graph, under how it reached the run")
+            .isEqualTo("PROJECT");
+        assertThat(answers.catalogConstants())
+            .as("and nothing from the generated jOOQ package, which the caller excludes").isZero();
     }
 
     /**
      * A run with no compiled code behind it, which is every run before the consumer's first
      * compile. Absence is per input rather than a mode: no catalog is no catalog rows, no
-     * classpath is no census, and the schema is unaffected by either.
+     * classpath is no census, and the schema is unaffected by either. The store holds the other
+     * run's catalog and classpath, so what this graph sees of them is what it claims.
      */
     @Test
     @DisplayName("a run with no catalog and no classpath still captures its schema")
-    void aRunWithNoCompiledCodeStillCapturesItsSchema(@TempDir Path tmp) {
-        write(tmp, "film.graphqls", "type Film { title: String }\n");
-
-        try (var store = GraphitronStore.inMemory()) {
-            GraphitronStore.capture(store, new GraphIdentity("g", tmp), configOver(tmp),
-                List.of(), null);
-
-            assertThat(store.dsl().fetchCount(GRAPHQL_AST_TYPE_DECLARATION_ENTRY))
-                .as("the schema still lands").isPositive();
-            assertThat(store.dsl().fetchCount(SQL_TABLE)).as("no catalog rows").isZero();
-            assertThat(store.dsl().fetchCount(CODE_SCALAR_CONSTANT))
-                .as("and no code rows").isZero();
-        }
+    void aRunWithNoCompiledCodeStillCapturesItsSchema() {
+        assertThat(answers.bareDeclarations()).as("the schema still lands").isPositive();
+        assertThat(answers.bareCompiledSources())
+            .as("no catalog and no classpath claimed, so no catalog or code rows seen")
+            .isEmpty();
     }
 
     private static SubjectConfig configOver(Path baseDir) {
@@ -194,6 +197,7 @@ class GraphitronStoreTest {
 
     private static void write(Path directory, String name, String sdl) {
         try {
+            Files.createDirectories(directory);
             Files.writeString(directory.resolve(name), sdl, StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException(e);

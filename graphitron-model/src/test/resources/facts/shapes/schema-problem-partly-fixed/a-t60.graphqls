@@ -1,0 +1,9 @@
+# The second reading fixes the problem the assembly raised last, Holder's, and leaves the other
+# where it was written, so the one that stays points where it pointed.
+
+type Query {
+  missing: Missing
+  holder: Holder
+}
+
+type Holder { gone: String }

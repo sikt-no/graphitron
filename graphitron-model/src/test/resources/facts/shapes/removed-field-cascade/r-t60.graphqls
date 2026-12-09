@@ -1,0 +1,6 @@
+# The second reading drops Widget.name. The sweep deletes the field's position, and what was written
+# under it, the application, its argument and the value, goes by cascade.
+
+type Widget {
+  id: ID!
+}

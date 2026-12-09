@@ -1,0 +1,149 @@
+# The order capture merges a type's declaration sites in: the base definition first, wherever it
+# sits in the file, then each extension in document order, every merge-ordered family numbered by a
+# counter that carries across the sites rather than restarting at each. Every merge shape the rule
+# has is here, each out of document order where the shape allows it, so a walk numbering sites in
+# the order it met them would put a base after its extension:
+#
+# - Film is extended three times, the first extension written above its base; its fields, the
+#   label directive it repeats on every site, and the interface it implements are the type grain.
+# - Query takes a second root field and its arguments from an extension, so a second field's first
+#   argument starts at zero beside the first field's.
+# - FilmFilter, an input object, and Rating, an enum, are extended once each.
+# - Screen, a union, is extended from above its own base.
+#
+# Every type is reachable from a root and backed by a sakila table, so the scenario generates, and
+# only String and Int are referenced among the specified scalars: SdlCoordinateCensusTest compares
+# this graph's coordinates with the schema graphql-java assembles from the same documents.
+
+directive @label(name: String!) repeatable on OBJECT
+
+extend union Screen = Trailer
+
+extend type Film @label(name: "early") { rating: Rating }
+
+interface Titled { title: String }
+
+type Query {
+  films(title: String, length: Int): [Film!]!
+}
+
+type Film implements Titled @table(name: "film") @label(name: "base") {
+  title: String
+}
+
+extend type Film @label(name: "late") { released: Int @field(name: "release_year") }
+extend type Film { description: String }
+
+extend type Query { filtered(match: FilmFilter): [Film!]!, screens: [Screen!]! }
+
+union Screen = Film | Poster
+
+type Poster @table(name: "actor") { caption: String @field(name: "first_name") }
+type Trailer @table(name: "category") { url: String @field(name: "name") }
+
+input FilmFilter { title: String }
+extend input FilmFilter { released: Int @field(name: "release_year") }
+
+enum Rating { G, PG }
+extend enum Rating { R }
+
+# The base is merge ordinal zero though an extension of Film is written above it.
+extend schema @expectEquals(relation: "graphql_type_declaration", where: """
+  type_name = 'Film'
+  """, rows: """
+  merge_ordinal, is_extension
+  0,             FALSE
+  1,             TRUE
+  2,             TRUE
+  3,             TRUE
+  """)
+
+# Field ordinals run across the site boundary in merge order, an extended input object's as well.
+extend schema @expectEquals(relation: "graphql_field", where: """
+  type_name IN ('Film', 'Query', 'FilmFilter')
+  """, rows: """
+  type_name,  field_name,  ordinal
+  Film,       title,       0
+  Film,       rating,      1
+  Film,       released,    2
+  Film,       description, 3
+  Query,      films,       0
+  Query,      filtered,    1
+  Query,      screens,     2
+  FilmFilter, title,       0
+  FilmFilter, released,    1
+  """)
+
+extend schema @expectEquals(relation: "graphql_enum_value", where: """
+  type_name = 'Rating'
+  """, rows: """
+  value_name, ordinal
+  G,          0
+  PG,         1
+  R,          2
+  """)
+
+# The argument counter is the field's, the grain graphql_argument.ordinal's own comment states: an
+# extension adding a second field starts that field's arguments at zero.
+extend schema @expectEquals(relation: "graphql_argument", where: """
+  type_name = 'Query'
+  """, rows: """
+  field_name, argument_name, ordinal
+  films,      title,         0
+  films,      length,        1
+  filtered,   match,         0
+  """)
+
+# The base union's members come first though its extension is written above it.
+extend schema @expectEquals(relation: "graphql_poly_member", where: """
+  container_name = 'Screen' AND container_kind = 'UNION'
+  """, rows: """
+  member_type_name, position
+  Film,             0
+  Poster,           1
+  Trailer,          2
+  """)
+
+# A repeatable type directive numbers across the sites, the base's application first though an
+# extension carrying one is written above it.
+extend schema @expectEquals(relation: "graphql_directive_application_arg", where: """
+  coordinate = 'Film' AND directive_name = 'label'
+  """, rows: """
+  ordinal, directive_argument_name
+  0,       name
+  1,       name
+  2,       name
+  """)
+
+extend schema @expectEquals(relation: "graphql_directive_application_arg", where: """
+  coordinate = 'Film' AND directive_name = 'label' AND value_sdl = '"base"'
+  """, rows: """
+  ordinal, directive_argument_name
+  0,       name
+  """)
+
+extend schema @expectEquals(relation: "graphql_directive_application_arg", where: """
+  coordinate = 'Film' AND directive_name = 'label' AND value_sdl = '"early"'
+  """, rows: """
+  ordinal, directive_argument_name
+  1,       name
+  """)
+
+extend schema @expectEquals(relation: "graphql_directive_application_arg", where: """
+  coordinate = 'Film' AND directive_name = 'label' AND value_sdl = '"late"'
+  """, rows: """
+  ordinal, directive_argument_name
+  2,       name
+  """)
+
+# The registry hands over all five specified scalars whether or not the document references them,
+# and capture transcribes what the registry holds: every one is a type coordinate, though this
+# document references String and Int alone.
+extend schema @assertContains(relation: "graphql_type_element", rows: """
+  type_name
+  String
+  Boolean
+  Int
+  Float
+  ID
+  """)

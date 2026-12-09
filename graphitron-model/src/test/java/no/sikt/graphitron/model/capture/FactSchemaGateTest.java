@@ -1,5 +1,6 @@
 package no.sikt.graphitron.model.capture;
 
+import no.sikt.graphitron.model.test.SchemaCatalog;
 import no.sikt.graphitron.model.test.CatalogInput;
 
 import no.sikt.graphitron.model.test.TestRunContext;
@@ -551,32 +552,19 @@ class FactSchemaGateTest {
     @Test
     @DisplayName("every index on a graph-keyed relation holds the graph, or is a foreign key's own")
     void everyIndexOnAGraphKeyedRelationHoldsTheGraph() {
-        var offenders = STORE.handle().dsl().fetch("""
-                SELECT i.table_name, i.index_name FROM information_schema.indexes i
-                  JOIN information_schema.tables t
-                    ON t.table_schema = i.table_schema AND t.table_name = i.table_name
-                   AND t.table_type = 'BASE TABLE'
-                 WHERE i.index_schema = 'PUBLIC'
-                   AND EXISTS (SELECT 1 FROM information_schema.columns c
-                                WHERE c.table_schema = 'PUBLIC' AND c.table_name = i.table_name
-                                  AND c.column_name = 'GRAPH_NAME')
-                   AND NOT EXISTS (SELECT 1 FROM information_schema.index_columns x
-                                    WHERE x.index_schema = 'PUBLIC' AND x.table_name = i.table_name
-                                      AND x.index_name = i.index_name AND x.column_name = 'GRAPH_NAME')
-                   AND NOT EXISTS (
-                         SELECT 1 FROM information_schema.table_constraints fk
-                          WHERE fk.table_schema = 'PUBLIC' AND fk.table_name = i.table_name
-                            AND fk.constraint_type = 'FOREIGN KEY'
-                            AND (SELECT LISTAGG(k.column_name, ',') WITHIN GROUP (ORDER BY k.column_name)
-                                   FROM information_schema.key_column_usage k
-                                  WHERE k.constraint_schema = 'PUBLIC' AND k.constraint_name = fk.constraint_name)
-                              = (SELECT LISTAGG(x.column_name, ',') WITHIN GROUP (ORDER BY x.column_name)
-                                   FROM information_schema.index_columns x
-                                  WHERE x.index_schema = 'PUBLIC' AND x.table_name = i.table_name
-                                    AND x.index_name = i.index_name))
-                 ORDER BY i.table_name, i.index_name""")
-            .map(row -> row.get(0, String.class).toLowerCase(Locale.ROOT) + "."
-                + row.get(1, String.class).toLowerCase(Locale.ROOT));
+        // Read through the catalog fixture rather than as correlated subqueries over the
+        // information schema, which H2 rebuilds for every outer row.
+        var catalog = SchemaCatalog.of(STORE.handle().dsl());
+        var graphKeyed = catalog.tablesWithColumn("GRAPH_NAME");
+        var offenders = catalog.indexColumns().entrySet().stream()
+            .filter(index -> {
+                String table = index.getKey().substring(0, index.getKey().indexOf('.'));
+                return "BASE TABLE".equals(catalog.tableTypes().get(table)) && graphKeyed.contains(table)
+                    && !index.getValue().contains("GRAPH_NAME")
+                    && catalog.foreignKeys(table).stream().noneMatch(key -> key.columns().equals(index.getValue()));
+            })
+            .map(index -> index.getKey().toLowerCase(Locale.ROOT))
+            .toList();
         assertThat(offenders)
             .as("indexes on graph-keyed relations that hold no graph and are no foreign key's own;"
                 + " lead the index with graph_name")

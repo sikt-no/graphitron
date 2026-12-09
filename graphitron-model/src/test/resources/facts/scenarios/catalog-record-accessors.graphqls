@@ -23,3 +23,10 @@ extend schema @assertAbsent(relation: "sql_column_record_accessor", rows: """
   table_schema, table_name,           column_name
   public,       renamed_getter_draft, description
   """)
+
+# The column with no accessor is still a column of the catalog: only the accessor row is missing.
+extend schema @assertContains(relation: "sql_column", rows: """
+  table_schema, table_name,           column_name
+  public,       renamed_getter_draft, title
+  public,       renamed_getter_draft, description
+  """)

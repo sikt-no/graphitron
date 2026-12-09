@@ -95,6 +95,24 @@ class CaptureCorpusIsolationTest {
     }
 
     /**
+     * The same gate over the configuration rather than the catalog. The decode walks the corpus as
+     * written, so a configured tag, which changes what the assembly judges, changes no transcription
+     * and no decode: the file read alone and the file read under a configured tag are two documents
+     * pulling in one shape. That the tagged reading assembled cleanly is that scenario's own claim,
+     * so the problems relation is compared with the rest and is empty under both.
+     */
+    @Test
+    @DisplayName("nor do the transcription and the decode vary with a configured tag")
+    void theSdlFamiliesDoNotVaryWithTheTagConfiguration() {
+        var plain = differential("scenarios/federation-authored-tag-configured",
+            "scenarios/federation-authored-tag");
+
+        assertThat(plain.values().stream().filter(rows -> !rows.isEmpty()).count())
+            .as("a comparison over relations nobody wrote to agrees by being empty")
+            .isGreaterThan(5);
+    }
+
+    /**
      * A control on the differential: the catalog arm has to have read a catalog, or the two graphs
      * would agree because neither read one and the gate would pass for the wrong reason. Read
      * through each graph's sources, the catalog rows being shared by every graph that read it.

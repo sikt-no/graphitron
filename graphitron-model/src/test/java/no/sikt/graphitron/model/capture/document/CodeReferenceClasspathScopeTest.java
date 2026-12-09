@@ -1,14 +1,12 @@
 package no.sikt.graphitron.model.capture.document;
 
-import no.sikt.graphitron.model.test.CapturedStore;
 import no.sikt.graphitron.model.test.CatalogInput;
 import no.sikt.graphitron.model.test.ClasspathCorpus;
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.test.TestRunContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.nio.file.Path;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE_RESOLUTION;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,36 +29,34 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class CodeReferenceClasspathScopeTest {
 
-    @TempDir
-    Path tmp;
-
-    private static final String OWN = "own";
-    private static final String SIBLING = "sibling";
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     @Test
     @DisplayName("a reference resolves through its own graph's entry, not a sibling's")
     void siblingGraphsResolveThroughTheirOwnMembership() {
         var jooq = CatalogInput.of(TestRunContext.of());
 
-        try (var captured = CapturedStore.ownStoreOfDocument(tmp, "shapes/code-reference-sibling", OWN,
-                jooq, ClasspathCorpus.entries())) {
-            captured.andDocument("scenarios/code-reference-copied-entry", SIBLING, jooq,
+        FACTS.lendMixed("code-reference-sibling", jooq, lent -> {
+            String own = lent.document("shapes/code-reference-sibling", "own", jooq, ClasspathCorpus.entries());
+            String sibling = lent.document("scenarios/code-reference-copied-entry", "sibling", jooq,
                 ClasspathCorpus.entries());
 
             var r = GRAPHITRON_CODE_REFERENCE_RESOLUTION;
-            var rows = captured.dsl()
+            var rows = lent.dsl()
                 .select(r.GRAPH_NAME, r.SOURCE_NAME)
                 .from(r)
-                .where(r.COORDINATE.eq("Film.titleUppercase"))
+                .where(r.COORDINATE.eq("Film.titleUppercase"), r.GRAPH_NAME.in(own, sibling))
                 .fetch();
 
             assertThat(rows).extracting(row -> row.value1())
                 .as("one resolution per graph: a sibling's entry joining in would have made two methods"
                     + " answer and the reference resolve to neither")
-                .containsExactlyInAnyOrder(OWN, SIBLING);
+                .containsExactlyInAnyOrder(own, sibling);
             assertThat(rows).extracting(row -> row.value2())
                 .as("and the two entries differ, so the partition is what kept them apart")
                 .doesNotHaveDuplicates();
-        }
+            return null;
+        });
     }
 }

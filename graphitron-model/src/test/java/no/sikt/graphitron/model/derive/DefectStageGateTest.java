@@ -1,5 +1,6 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.test.SchemaCatalog;
 import no.sikt.graphitron.model.test.StageRuleFiles;
 import no.sikt.graphitron.model.test.ThreadConfinedStore;
 import org.jooq.DSLContext;
@@ -222,12 +223,28 @@ class DefectStageGateTest {
 
     /** The stored definition of {@code view}. */
     private static String definitionOf(DSLContext dsl, String view) {
-        return dsl.select(field(name("VIEW_DEFINITION"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "VIEWS")))
-            .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
-            .and(field(name("TABLE_NAME"), String.class).equalIgnoreCase(view))
-            .fetchSingle(0, String.class);
+        String definition = catalog(dsl).viewDefinition(view);
+        if (definition == null) {
+            throw new IllegalStateException("no view " + view);
+        }
+        return definition;
     }
+
+    /**
+     * The schema's catalog, read once with the stages' rule files as views, which are the same in
+     * every case.
+     */
+    private static SchemaCatalog catalog;
+
+    private static synchronized SchemaCatalog catalog(DSLContext dsl) {
+        if (catalog == null) {
+            catalog = SchemaCatalog.of(dsl);
+        }
+        return catalog;
+    }
+
+    /** What {@link #codesEmittedBy} found for each rule, which every case asks of the same files. */
+    private static final java.util.Map<String, Set<String>> CODES = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * The defect codes a read of {@code rule} can emit: code literals in every view body the read
@@ -235,6 +252,15 @@ class DefectStageGateTest {
      * {@code graphitron_defect_type} codes.
      */
     private static Set<String> codesEmittedBy(DSLContext dsl, String rule) {
+        var codes = CODES.get(rule);
+        if (codes == null) {
+            codes = emittedBy(dsl, rule);
+            CODES.put(rule, codes);
+        }
+        return codes;
+    }
+
+    private static Set<String> emittedBy(DSLContext dsl, String rule) {
         var known = new HashSet<>(dsl.select(GRAPHITRON_DEFECT_TYPE.CODE).from(GRAPHITRON_DEFECT_TYPE)
             .fetch(GRAPHITRON_DEFECT_TYPE.CODE));
         var texts = new java.util.ArrayList<String>();
@@ -247,23 +273,14 @@ class DefectStageGateTest {
             if (!reached.equalsIgnoreCase("graphitron_defect_type")
                     && dsl.fetchExists(dsl.selectOne().from(table(name("META_STATED_RELATION")))
                         .where(field(name("RELATION_NAME"), String.class).equalIgnoreCase(reached)))
-                    && dsl.fetchExists(dsl.selectOne().from(table(name("INFORMATION_SCHEMA", "COLUMNS")))
-                        .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
-                        .and(field(name("TABLE_NAME"), String.class).equalIgnoreCase(reached))
-                        .and(field(name("COLUMN_NAME"), String.class).eq("CODE")))) {
+                    && catalog(dsl).columns(reached).contains("CODE")) {
                 dsl.selectDistinct(field(name("CODE"), String.class))
                     .from(table(name(reached.toUpperCase(java.util.Locale.ROOT))))
                     .where(field(name("CODE")).isNotNull())
                     .fetch(0, String.class)
                     .forEach(code -> texts.add("'" + code + "'"));
             }
-            texts.addAll(dsl.select(field(name("cc", "CHECK_CLAUSE"), String.class))
-                .from(table(name("INFORMATION_SCHEMA", "TABLE_CONSTRAINTS")).as("tc"))
-                .join(table(name("INFORMATION_SCHEMA", "CHECK_CONSTRAINTS")).as("cc"))
-                .on(field(name("cc", "CONSTRAINT_NAME")).eq(field(name("tc", "CONSTRAINT_NAME"))))
-                .where(field(name("tc", "TABLE_SCHEMA"), String.class).eq("PUBLIC"))
-                .and(field(name("tc", "TABLE_NAME"), String.class).equalIgnoreCase(reached))
-                .fetch(0, String.class));
+            texts.addAll(catalog(dsl).checks(reached));
         }
         var out = new LinkedHashSet<String>();
         for (String text : texts) {
@@ -279,9 +296,6 @@ class DefectStageGateTest {
 
     /** The view's columns, upper case, as the catalog lists them. */
     private static java.util.Set<String> definitionColumns(org.jooq.DSLContext dsl, String view) {
-        return new java.util.TreeSet<>(dsl.select(field(name("COLUMN_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "COLUMNS")))
-            .where(field(name("TABLE_NAME"), String.class).eq(view.toUpperCase(java.util.Locale.ROOT)))
-            .fetch(0, String.class));
+        return new java.util.TreeSet<>(catalog(dsl).columns(view));
     }
 }
