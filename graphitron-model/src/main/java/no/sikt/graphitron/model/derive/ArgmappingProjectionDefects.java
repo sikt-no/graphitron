@@ -71,8 +71,9 @@ import static org.jooq.impl.DSL.not;
  * value can neither be misspelled nor forgotten. It shrinks as emitters land rather than being
  * deleted, and a projection it covers fails the build saying so, which is the honest state:
  * emitting nothing, or emitting the raw base64, are the two outcomes it exists to prevent. A list of
- * node ids at a {@code @routine}, root or a step of a child's path, is the store's deferral, a node
- * id slot's {@code ROUTINE_NODE_ID_LIST_UNSUPPORTED}.
+ * node ids at a root {@code @routine} is the store's deferral, a node id slot's
+ * {@code ROUTINE_NODE_ID_LIST_UNSUPPORTED}, and any node id at a step of a child's path is its
+ * {@code ROUTINE_STEP_NODE_ID_UNSUPPORTED}.
  *
  * <p>The message vocabulary is {@link NodeIdMessages}'.
  *

@@ -8,7 +8,9 @@
 # Actor id at its step. Query.filmsByPickedNamed, Mutation.rentFilmNamed and Language.filmsByActorNamed
 # name the column past the same ids, the near misses. So is Query.filmRecordByPick, descending onto the
 # Film id at a @service parameter typed as the node's record: the whole id lands in it, which the store
-# refused while it inferred film_id there.
+# refused while it inferred film_id there. Language.filmsByActorNamed names no column refusal, but a
+# child's routine call decodes no node id yet, so its slot is deferred; Language.filmsByActorRef's is
+# not, the pair being the author's to fix first.
 
 interface Node { id: ID! }
 
@@ -60,7 +62,7 @@ type Mutation {
 }
 
 # Each refusal, at the reference or the @routine; no other code judges these pairs, and the near misses
-# draw none.
+# draw none of them.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code IN ('NODE_ID_COLUMN_UNNAMED', 'ARGMAPPING_KEY_COLUMN_UNRESOLVED', 'NODE_ID_KEY_ARITY_EXCEEDS_SLOT',
            'NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT')
@@ -79,6 +81,12 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   NODE_ID_COLUMN_UNNAMED, pActorId
   NODE_ID_COLUMN_UNNAMED, pCustomerId
   NODE_ID_COLUMN_UNNAMED, filmId
+  """)
+
+# The child routine's deferral, at the near miss's @nodeId alone.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'ROUTINE_STEP_NODE_ID_UNSUPPORTED'", rows: """
+  coordinate,                           code
+  Language.filmsByActorNamed(actorRef:), ROUTINE_STEP_NODE_ID_UNSUPPORTED
   """)
 
 # A path naming nothing past the id hands it over whole, wherever it stops; one naming a column hands

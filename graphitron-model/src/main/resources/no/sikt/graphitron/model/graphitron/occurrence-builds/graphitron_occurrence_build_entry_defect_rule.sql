@@ -76,37 +76,64 @@ SELECT v.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
  GROUP BY v.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
           COALESCE(da.source_column, el.source_column), v.code
 UNION ALL
--- A list of node ids at a @routine's parameter, a root routine's call or a routine step of a child's
--- path, at the @nodeId: a database function takes one value per parameter, an array for a list, and
--- no routine call decodes a list of ids into one yet. An id written without @nodeId, inferred, is
--- reported at the argument or input field it is; the parameter is the detail, the least where uses
+-- A node id at a routine's parameter that no routine call decodes yet, at the @nodeId, the two
+-- deferrals kept as one family so the union stays balanced. An id written without @nodeId, inferred,
+-- is reported at the argument or input field it is; the parameter is the detail, the least where uses
 -- differ.
-SELECT s.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
-       COALESCE(da.source_column, el.source_column),
-       'ROUTINE_NODE_ID_LIST_UNSUPPORTED', MIN(COALESCE(cp.parameter_name, jp.parameter_name)),
-       'occurrence-builds'
-  FROM graphitron_occurrence_node_id_slot s
-  LEFT JOIN graphitron_occurrence_node_id_slot_parameter sp
-    ON sp.graph_name = s.graph_name AND sp.coordinate = s.coordinate AND sp.slot = s.slot
-  -- The parameter as its call declares it, which names it.
-  LEFT JOIN graphitron_occurrence_call_declared_parameter cp
-    ON cp.graph_name = sp.graph_name AND cp.coordinate = sp.call_coordinate AND cp.call = sp.call
-   AND cp.position = sp.position AND cp.call_kind = 'ROUTINE'
-  LEFT JOIN graphitron_occurrence_node_id_slot_step_parameter ss
-    ON ss.graph_name = s.graph_name AND ss.coordinate = s.coordinate AND ss.slot = s.slot
-  LEFT JOIN graphitron_join_path_step_parameter jp
-    ON jp.graph_name = ss.graph_name AND jp.coordinate = ss.step_coordinate AND jp.target_type = ss.target_type
-   AND jp.position = ss.position AND jp.parameter_position = ss.parameter_position
-  JOIN graphitron_occurrence o ON o.graph_name = s.graph_name AND o.coordinate = s.coordinate
-  LEFT JOIN graphitron_directive_application_authored da
-    ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'nodeId'
-  LEFT JOIN graphql_ast_element_entry el
-    ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate AND da.graph_name IS NULL
- WHERE s.graph_name = ?1 AND s.list_depth > 0 AND COALESCE(da.source_line, el.source_line) IS NOT NULL
-   AND (cp.position IS NOT NULL OR jp.parameter_position IS NOT NULL)
- GROUP BY s.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
-          COALESCE(da.source_column, el.source_column)
+SELECT rd.graph_name, rd.source_name, rd.source_line, rd.source_column, rd.code, rd.detail, rd.stage
+  FROM (
+  -- A list of node ids at a root @routine's parameter: a database function takes one value per
+  -- parameter, an array for a list, and no routine call decodes a list of ids into one yet.
+  SELECT s.graph_name AS graph_name, COALESCE(da.source_name, el.source_name) AS source_name,
+         COALESCE(da.source_line, el.source_line) AS source_line,
+         COALESCE(da.source_column, el.source_column) AS source_column,
+         'ROUTINE_NODE_ID_LIST_UNSUPPORTED' AS code, MIN(cp.parameter_name) AS detail,
+         'occurrence-builds' AS stage
+    FROM graphitron_occurrence_node_id_slot s
+    JOIN graphitron_occurrence_node_id_slot_parameter sp
+      ON sp.graph_name = s.graph_name AND sp.coordinate = s.coordinate AND sp.slot = s.slot
+    -- The parameter as its call declares it, which names it.
+    JOIN graphitron_occurrence_call_declared_parameter cp
+      ON cp.graph_name = sp.graph_name AND cp.coordinate = sp.call_coordinate AND cp.call = sp.call
+     AND cp.position = sp.position AND cp.call_kind = 'ROUTINE'
+    JOIN graphitron_occurrence o ON o.graph_name = s.graph_name AND o.coordinate = s.coordinate
+    LEFT JOIN graphitron_directive_application_authored da
+      ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
+     AND da.directive_name = 'nodeId'
+    LEFT JOIN graphql_ast_element_entry el
+      ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate AND da.graph_name IS NULL
+   WHERE s.graph_name = ?1 AND s.list_depth > 0 AND COALESCE(da.source_line, el.source_line) IS NOT NULL
+   GROUP BY s.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
+            COALESCE(da.source_column, el.source_column)
+  UNION ALL
+  -- Any node id at a routine step's parameter, a step of a child field's path: the child's routine
+  -- call reads no key column out of a decoded id yet. The slot is deferred where nothing the author
+  -- wrote is wrong with it, a list of ids or one id whose key column lands as the parameter's value;
+  -- one id that lands no way is the written pair's refusal, a key column the parameter cannot take or
+  -- a pair naming none, and draws that alone.
+  SELECT s.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
+         COALESCE(da.source_column, el.source_column),
+         'ROUTINE_STEP_NODE_ID_UNSUPPORTED', MIN(jp.parameter_name), 'occurrence-builds'
+    FROM graphitron_occurrence_node_id_slot s
+    JOIN graphitron_occurrence_node_id_slot_step_parameter ss
+      ON ss.graph_name = s.graph_name AND ss.coordinate = s.coordinate AND ss.slot = s.slot
+    -- The parameter as the step's routine declares it, which names it.
+    JOIN graphitron_join_path_step_parameter jp
+      ON jp.graph_name = ss.graph_name AND jp.coordinate = ss.step_coordinate AND jp.target_type = ss.target_type
+     AND jp.position = ss.position AND jp.parameter_position = ss.parameter_position
+    JOIN graphitron_occurrence o ON o.graph_name = s.graph_name AND o.coordinate = s.coordinate
+    LEFT JOIN graphitron_directive_application_authored da
+      ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
+     AND da.directive_name = 'nodeId'
+    LEFT JOIN graphql_ast_element_entry el
+      ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate AND da.graph_name IS NULL
+   WHERE s.graph_name = ?1 AND COALESCE(da.source_line, el.source_line) IS NOT NULL
+     AND (s.list_depth > 0
+          OR EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_shape d
+                      WHERE d.graph_name = s.graph_name AND d.coordinate = s.coordinate AND d.slot = s.slot))
+   GROUP BY s.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
+            COALESCE(da.source_column, el.source_column)
+  ) rd
 UNION ALL
 -- A polymorphic id whose value reaches no Java parameter, at the @nodeId: the decode per member is
 -- a parameter's, and anywhere else the value binds a predicate or is encoded. Quiet where the field
@@ -224,7 +251,8 @@ SELECT kt.graph_name, kt.source_name, kt.source_line, kt.source_column, kt.code,
   UNION ALL
   -- A routine step's parameter a pair projects a node id's key column into, where the catalog's type
   -- for the parameter is not the column's, at the @routine application the pair is written in: as a
-  -- root routine's, the key column the pair's landing states. A list at a routine is deferred, below.
+  -- root routine's, the key column the pair's landing states. A list at a routine step is deferred,
+  -- above.
   SELECT ss.graph_name, ra.source_name, ra.source_line, ra.source_column,
          'NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT',
          MIN('key column ' || c.column_name || ' is ' || c.binding_type

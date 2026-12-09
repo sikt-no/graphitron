@@ -1,0 +1,5 @@
+Reported at the `@nodeId`, the routine parameter named in the detail. Valid: a child field's `@routine` may take a key column of a node id, written `pActorId: actorRef.actor_id`, or a list of ids.
+
+A child field's `@routine` is a step of the field's path, called once per parent row with the parameters its `argMapping` binds. A node id bound to one of them has to be decoded and one key column handed over, as a root routine's is, and graphitron does not decode an id at a child's routine call yet. Where the written pair is wrong as well, a key column the parameter cannot take or a pair naming no column, that refusal is reported instead, at the `@routine`.
+
+*Instead.* Take the key column as a plain argument of its own type, `actorId: Int!` bound as `pActorId: actorId`, or call the routine from a root field, where a node id's key column is projected. See xref:directives/routine.adoc#node-id-key-projection[Projecting a key column out of a node id].

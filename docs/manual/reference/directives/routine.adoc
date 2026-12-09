@@ -243,7 +243,7 @@ could mean. That holds wherever the `@nodeId` sits, an argument of the field
 (`pOrganisasjonskode: organisasjonId.organisasjonskode`) as much as an input field below one, and at a
 child field's routine as at a root's.
 
-Four things are build errors rather than surprises at runtime, and one is not supported yet:
+Four things are build errors rather than surprises at runtime, and two are not supported yet:
 
 * *Binding a `@nodeId` without saying which key column.* One binding carries one value, and nothing
   in `pOrganisasjonskode: input.organisasjonId` says which column it is, though the key has one. The
@@ -253,7 +253,7 @@ Four things are build errors rather than surprises at runtime, and one is not su
   that type.
 * *`@nodeId` without `typeName:` at this position.* A bare `@nodeId` infers its target from the
   containing table, and a routine parameter has no containing table, so there is nothing to infer
-  from. Name the type.
+  from (`NODE_ID_TARGET_UNRESOLVED`). Name the type.
 * *A key column the parameter cannot take.* Projecting an `Integer` column into a `String` parameter
   is a build error naming the column, its type and the parameter's, rather than a compile error in
   generated code you did not write. Bind a parameter of the column's own type, or project a column the
@@ -264,8 +264,11 @@ Four things are build errors rather than surprises at runtime, and one is not su
   like the argument would receive the whole decoded key, and a routine parameter holds one value, so
   the build refuses it (`NODE_ID_KEY_ARITY_EXCEEDS_SLOT`). Write the entry naming the column,
   `pCustomerId: customerId.customer_id`, and the key column is projected as above.
-* *A list of node ids* bound to a routine parameter is not decoded into an array of a key column yet
-  (`ROUTINE_NODE_ID_LIST_UNSUPPORTED`).
+* *A list of node ids* bound to a root routine's parameter is not decoded into an array of a key
+  column yet (`ROUTINE_NODE_ID_LIST_UNSUPPORTED`).
+* *A node id at a child field's routine*, one id or a list, is not decoded at the child's routine call
+  yet (`ROUTINE_STEP_NODE_ID_UNSUPPORTED`): take the key column as a plain argument there. A pair the
+  build refuses for one of the reasons above reports that refusal instead.
 
 An omitted node id is not one of them. A `@nodeId` the client leaves out, or sends as `null`, has
 nothing to decode, so the projection is `null` and the parameter receives `null`. That holds wherever

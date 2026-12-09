@@ -10,12 +10,15 @@
 #
 # A child @routine's parameter is a step of the field's path, judged on the same slot: the written
 # pair that binds it (graphitron_join_path_step_parameter_pair) leads to the key column its landing
-# projects. Language.tilgangerByFilm projects film_id, an Integer, into the function's String
-# pFeideId, refused at the @routine; Language.filmsByActorRefs hands a list of Actor ids to
-# films_for_actor's one-value pActorId, deferred at the @nodeId; Language.filmsByActorRef projects
-# actor_id into the Integer pActorId and is the near miss. Language.filmsByUnits binds two parameters
-# from one list of Inventory ids, whose key is two columns: one deferral at the @nodeId, the least
-# parameter its detail, not one per key column or per parameter, though each parameter is a slot.
+# projects. The child's routine call decodes no node id yet, so every such slot is deferred at the
+# @nodeId unless the pair is the author's to fix. Language.tilgangerByFilm projects film_id, an
+# Integer, into the function's String pFeideId, refused at the @routine and not deferred;
+# Language.filmsByActorRef projects actor_id into the Integer pActorId, which lands as the column's
+# value and is deferred; Language.filmsByActorRefs hands a list of Actor ids to films_for_actor's
+# pActorId, deferred alike. Language.filmsByUnits binds two parameters from one list of Inventory ids,
+# whose key is two columns: one deferral at the @nodeId, the least parameter its detail, not one per
+# key column or per parameter, though each parameter is a slot. Language.filmsByActorId takes the key
+# column as a plain argument instead, what the deferral says to write, and is the step's near miss.
 
 interface Node { id: ID! }
 
@@ -27,6 +30,9 @@ type ActorFilm { filmId: Int @field(name: "film_id") }
 type Tilgang { organisasjonskode: Int }
 
 type Language @table(name: "language") {
+  filmsByActorId(actorId: Int!, minLength: Int!): [ActorFilm!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
   filmsByActorRef(actorRef: ID! @nodeId(typeName: "Actor"), minLength: Int!): [ActorFilm!]
     @routine(name: "films_for_actor", argMapping: "pActorId: actorRef.actor_id, pMinLength: minLength")
     @defaultOrder(fields: [{name: "film_id"}])
@@ -58,23 +64,26 @@ type Mutation {
     @reference(path: [{table: "rental"}])
 }
 
-# Each refusal, the disagreement at the @routine and the list at the @nodeId; the near miss draws none.
+# Each refusal, the disagreement at the @routine, the root's list and every step slot the author need
+# not fix at the @nodeId; the near misses draw none.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code IN ('NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT', 'ROUTINE_NODE_ID_LIST_UNSUPPORTED',
-           'NODE_ID_KEY_ARITY_EXCEEDS_SLOT', 'NODE_ID_SLOT_SHAPE_MISMATCH')
+           'ROUTINE_STEP_NODE_ID_UNSUPPORTED', 'NODE_ID_KEY_ARITY_EXCEEDS_SLOT',
+           'NODE_ID_SLOT_SHAPE_MISMATCH')
   """, rows: """
   coordinate,                            code
-  Language.filmsByActorRefs(actorRefs:), ROUTINE_NODE_ID_LIST_UNSUPPORTED
-  Language.filmsByUnits(units:),         ROUTINE_NODE_ID_LIST_UNSUPPORTED
+  Language.filmsByActorRef(actorRef:),   ROUTINE_STEP_NODE_ID_UNSUPPORTED
+  Language.filmsByActorRefs(actorRefs:), ROUTINE_STEP_NODE_ID_UNSUPPORTED
+  Language.filmsByUnits(units:),         ROUTINE_STEP_NODE_ID_UNSUPPORTED
   Language.tilgangerByFilm,              NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT
   Mutation.noteByFilm,                   NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT
   Mutation.rentFilmsByIds(customerIds:), ROUTINE_NODE_ID_LIST_UNSUPPORTED
   """)
 
-extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT', 'ROUTINE_NODE_ID_LIST_UNSUPPORTED')",
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT', 'ROUTINE_NODE_ID_LIST_UNSUPPORTED', 'ROUTINE_STEP_NODE_ID_UNSUPPORTED')",
     rows: """
   code,                                 detail
-  ROUTINE_NODE_ID_LIST_UNSUPPORTED,     pActorId
+  ROUTINE_STEP_NODE_ID_UNSUPPORTED,     pActorId
   NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT, "key column film_id is java.lang.Integer, and the parameter it binds to is declared java.lang.String: Declare it Integer"
   ROUTINE_NODE_ID_LIST_UNSUPPORTED,     pCustomerId
   """)
@@ -104,6 +113,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id_shape", row
 # parameter's own key: every parameter here is an argument's, so each has one.
 extend schema @expectEquals(relation: "graphitron_join_path_step_parameter_pair", rows: """
   coordinate,                parameter_position, target_name
+  Language.filmsByActorId,   0,                  pActorId
+  Language.filmsByActorId,   1,                  pMinLength
   Language.filmsByActorRef,  0,                  pActorId
   Language.filmsByActorRef,  1,                  pMinLength
   Language.filmsByActorRefs, 0,                  pActorId
