@@ -291,7 +291,7 @@ it is declared on to the type it returns, one path per pair of tables from its t
 argument's path is anchored at the argument; an input field's exists only per occurrence under an
 output field; both start on a step of their field's path, the one an author named with `as:`, or at
 its landing. The rules are stated in "User documentation (first-client check): paths" below, the
-relations in "Path model (draft)", and `scenarios/path-rules` asserts both. The `intent_argmapping_` relations go with "The argMapping readers read the landing, and the candidate and match go". R1099, the
+relations in "Path model (draft)", and `scenarios/path-rules` asserts both. The `intent_argmapping_` relations go with R1228's "A node id's key columns are read from the store alone". R1099, the
 author-facing navigation over output fields and its `$source`, `$path.<as>` and `$target`, builds on
 this branch rather than modelling inputs again. Taken up on 2026-10-31. The relations it has
 retired, the argument step targets, `graphitron_field_path` with its methods and the field reference
@@ -592,11 +592,12 @@ one whose instances graphitron can build; its public methods are service methods
 static method needs no holder.
 
 * **The argMapping readers read the landing, and the candidate and match go** `open`, E's. R1099's step 2 stored where an argument path lands, `graphitron_argmapping_landing`, under each occurrence of its call; what follows is its readers.
-  `graphitron_outbox_key` reads the landing, the node-id readers (`ResolvedKeyProjections`, the
-  `intent_argmapping_` key-column chain and its projection defects) read the node-id binding at the
-  landing's path end, and `graphitron_argmapping_candidate`, its stage and `graphitron_argmapping_match` go.
+  `graphitron_outbox_key` reads the landing, and `graphitron_argmapping_candidate`, its stage and
+  `graphitron_argmapping_match` go. The node-id readers (`ResolvedKeyProjections`, the
+  `intent_argmapping_` key-column chain and its projection defects), with the store counterparts
+  below, are R1228's "A node id's key columns are read from the store alone".
   R1204's first blocker retired `intent_argmapping_projection_defect`'s `UNDECLARED_NODE_ID` arm, and its second moves the
-  Mutation-root routine write off the view; the view and the author arms of `ArgmappingProjectionDefects` retire here,
+  Mutation-root routine write off the view; the view and the author arms of `ArgmappingProjectionDefects` retire with that node,
   with the store counterparts still missing for them: `NODE_ID_TARGET_UNRESOLVED`'s "nothing to take the node from"
   arm is `SERVICE`-only, so an untyped `@nodeId` at a routine or a condition has none; a keyless node type; and the other readers of `intent_resolved_node_key_projection`,
   the walk's Query-root and child routine launchers and `NodeIdDecodeCoverageFacts`. Since the conditions are emitted

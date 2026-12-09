@@ -908,9 +908,8 @@ the store is not, each emitter's query being its own.
   `ProjectionUnitRenderer` folded into the families that use them. A node id's key columns come
   from `graphitron_occurrence_node_id_slot_projection`, which the store-fed emitters read already, so
   as the families flip, the walk's route to them goes: `KeyProjectionRelation`, `KeyProjectionCommands`,
-  `ProjectedKeyReads`, `ProjectedKeyHost` and `EmitPlan.requireEveryProjectionIsReachable`. With it the
-  generator stops reading `intent_resolved_node_key_projection`, which R876's "The argMapping readers
-  read the landing, and the candidate and match go" then retires with its model readers. One node per family, in this
+  `ProjectedKeyReads`, `ProjectedKeyHost` and `EmitPlan.requireEveryProjectionIsReachable`, by "A node
+  id's key columns are read from the store alone". One node per family, in this
   order; each states its fields' wiring and retires its `case` arms in `TypeFetcherGenerator`:
   * **A service field's fetcher is emitted from the store** `open`. `ServiceEmission`, `CallQuery`,
     `CallEmitter`, `FillEmitter` and `LiftEmitter` exist; the walk's service arms go. Its fetcher calls
@@ -978,6 +977,38 @@ the store is not, each emitter's query being its own.
   reads directly and so defers; that deferral and the walk's root refusals, each stored at the
   call's fills, go with the walk's root routine path. A path through a list above an array
   parameter's last step stays the store's `ROUTINE_ARGUMENT_PATH_UNSUPPORTED`.
+* **A node id's key columns are read from the store alone** `open`. Two routes state which key
+  columns a node id carries: the intent chain, `intent_resolved_node_key_projection` read by
+  `ResolvedKeyProjections` into `KeyProjectionCommands` and on to `KeyProjectionRelation`,
+  `ProjectedKeyReads` and `ProjectedKeyHost`, and the store's
+  `graphitron_occurrence_node_id_slot_projection`, which the store-fed emitters read. The intent route
+  still emits for three Query-root `@routine` reads that the root query refuses as
+  `ROUTINE_ARGUMENT` (`EmissionCensusTest`); everything else it reaches is judged by the store too.
+  Nothing it refuses today may be accepted silently once it goes, so the store's gaps close first:
+  * **The store refuses what only the intent route refuses** `open`. `NODE_ID_TARGET_UNRESOLVED`'s
+    "nothing to take the node from" arm covers an untyped `@nodeId` at a routine and at a condition,
+    not only at a service; a child routine's step parameter taking a key column is deferred beside
+    `ROUTINE_NODE_ID_LIST_UNSUPPORTED`; a Query-root routine held back for another reason that also
+    projects a node id is deferred at its fill. A node type with no key is the type's
+    `NODE_WITHOUT_KEY` or `NODE_WITHOUT_TABLE` and owes nothing at the pair. A scenario in
+    `argmapping-key-column` pins the three roots' shape: the slot projection, `KEY_VALUE` and
+    `NODE_ID_RECORD`.
+  * **The three routine roots read the store** `blocked`, on "The store refuses what only the intent
+    route refuses". The root query admits `NODE_ID_RECORD` and `KEY_VALUE` arguments as the routine
+    write's query joins them, and the root read renders them through the routine write's node-id
+    argument read; with "A root `@routine`'s call is emitted from the store, as a service call's is".
+  * **Node-id decode coverage reads the store** `blocked`, on "The three routine roots read the
+    store". `NodeIdDecodeCoverageFacts` drops its intent half and reads the store for every call kind.
+  * **The generator's key-projection route goes** `blocked`, on "Node-id decode coverage reads the
+    store". `KeyProjectionRelation`, `KeyProjection`, `KeyProjectionCommands`, `ProjectedKeyReads`,
+    `ProjectedKeyHost`, `EmitPlan`'s key projections and `requireEveryProjectionIsReachable`, their
+    threading through `TypeFetcherGenerator`, the launchers and `GraphQLRewriteGenerator`, and
+    `CommandRelationFragment`.
+  * **The intent node-key relations go** `blocked`, on "The generator's key-projection route goes".
+    `ResolvedKeyProjections`, `ArgmappingProjectionDefects` and their detections, the three
+    `intent_argmapping_` projection views, `intent_resolved_node_key_shape` and
+    `intent_argmapping_bound_parameter_type`, with their gate entries and fact documents. R876 keeps
+    `graphitron_argmapping_candidate` and `graphitron_argmapping_match`.
 
 ## The order model (2026-12-02)
 
