@@ -55,9 +55,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * methods are stubbed; the node-id encoder, the client exception and the order methods are the generated
  * ones. Read over the {@code scenarios/argmapping-key-column} fact document.
  *
- * <p>Over the {@code scenarios/root-routine-page} fact document, a step written as a condition alone
- * joining on it. Emitted into a package of its own, since both documents order {@code films_for_actor}'s
- * result.
+ * <p>Over the {@code scenarios/root-routine-page} fact document, a routine read through the same
+ * connection and order code a table's read takes: the routine's own rows paged forward and backward
+ * by their cursors and counted, the films a step from the result reaches paged in film's key order and
+ * counted over the joined chain, the result read in the order the {@code @orderBy} argument chooses
+ * either way, and a step written as a condition alone joining on it. Emitted into a package of its own,
+ * since both documents order {@code films_for_actor}'s result.
  */
 @ExecutionTier
 class RootReadEmitterRoutineTest {
@@ -135,7 +138,8 @@ class RootReadEmitterRoutineTest {
         }
     };
 
-    private static final List<String> PAGE_ROOTS = List.of("filmsForActorJoined");
+    private static final List<String> PAGE_ROOTS = List.of("filmsForActorPage", "catalogFilmsForActorPage",
+        "filmsForActorSorted", "filmsForActorJoined");
 
     private static final List<String> ROOTS = List.of("actorFilmsFiltered", "filmsForOptionalActor",
         "filmsForOptionalActorFilter");
@@ -483,6 +487,75 @@ class RootReadEmitterRoutineTest {
     private static List<Integer> actorOnesFilms(org.jooq.SortField<?> order) {
         var films = Routines.filmsForActor(1, 1);
         return TestDatabase.dsl().select(films.FILM_ID).from(films).orderBy(order).fetch(films.FILM_ID);
+    }
+
+    /**
+     * The routine's own rows walked a page of one at a time, each after the last page's end cursor,
+     * then back from the last row by start cursors: the rows in the routine's {@code @defaultOrder}
+     * both ways, and a page's {@code hasNextPage} and {@code hasPreviousPage} as a table's are.
+     */
+    @Test
+    void theRoutinesOwnRowsArePagedForwardAndBackByTheirCursors() throws Exception {
+        var expected = actorOnesFilms(Routines.filmsForActor(1, 1).FILM_ID.asc());
+        assertThat(expected).as("more rows than a page, so the walk seeks").hasSizeGreaterThan(2);
+        var forward = new ArrayList<Integer>();
+        String after = null;
+        for (int pages = 0; ; pages++) {
+            assertThat(pages).as("pages walked forward").isLessThan(10);
+            var arguments = new HashMap<String, Object>(Map.of("first", 1));
+            if (after != null) arguments.put("after", after);
+            var connection = pageOf("filmsForActorPage", arguments);
+            forward.addAll(ids(connection));
+            if (!(Boolean) pageInfo(connection, "hasNextPage")) break;
+            after = (String) pageInfo(connection, "endCursor");
+        }
+        assertThat(forward).isEqualTo(expected);
+
+        var last = pageOf("filmsForActorPage", Map.of("last", 2));
+        assertThat(ids(last)).isEqualTo(expected.subList(expected.size() - 2, expected.size()));
+        assertThat(pageInfo(last, "hasPreviousPage")).isEqualTo(true);
+        var before = pageOf("filmsForActorPage", Map.of("last", 2, "before", pageInfo(last, "startCursor")));
+        assertThat(ids(before)).isEqualTo(expected.subList(0, expected.size() - 2));
+        assertThat(pageInfo(before, "hasPreviousPage")).isEqualTo(false);
+    }
+
+    @Test
+    void theRoutinesOwnRowsAreCountedOverItsCall() throws Exception {
+        var connection = pageOf("filmsForActorPage", Map.of("first", 1));
+        assertThat(invoke(connection, "totalCount", pageEnv(Map.of())))
+            .isEqualTo(TestDatabase.dsl().fetchCount(Routines.filmsForActor(1, 1)));
+    }
+
+    /**
+     * The films a step from the routine's result reaches, paged in film's key order, the fallback a
+     * {@code @table} type takes, and counted over the joined chain: actor 1's three films, not the
+     * film table's five.
+     */
+    @Test
+    void theFilmsAStepReachesArePagedInFilmsKeyOrderAndCountedOverTheJoinedChain() throws Exception {
+        var expected = actorOnesFilms(Routines.filmsForActor(1, 1).FILM_ID.asc());
+        var first = pageOf("catalogFilmsForActorPage", Map.of("first", 2));
+        var next = pageOf("catalogFilmsForActorPage", Map.of("first", 2, "after", pageInfo(first, "endCursor")));
+        var both = new ArrayList<>(ids(first));
+        both.addAll(ids(next));
+        assertThat(both).isEqualTo(expected);
+        assertThat(pageInfo(next, "hasNextPage")).isEqualTo(false);
+        int count = TestDatabase.dsl().fetchCount(Tables.FILM);
+        assertThat(count).as("the film table holds more than the chain reaches").isGreaterThan(expected.size());
+        assertThat(invoke(first, "totalCount", pageEnv(Map.of()))).isEqualTo(expected.size());
+    }
+
+    @Test
+    void theResultIsReadInTheOrderTheArgumentChoosesEitherWay() throws Exception {
+        var title = Routines.filmsForActor(1, 1).TITLE;
+        assertThat(rowIds(pageOf("filmsForActorSorted", Map.of("sort", Map.of("field", "TITLE", "direction", "DESC")))))
+            .isEqualTo(actorOnesFilms(title.desc()));
+        assertThat(rowIds(pageOf("filmsForActorSorted", Map.of("sort", Map.of("field", "TITLE", "direction", "ASC")))))
+            .isEqualTo(actorOnesFilms(title.asc()));
+        assertThat(actorOnesFilms(title.desc())).as("the two directions differ, so each is checked")
+            .isNotEqualTo(actorOnesFilms(title.asc()));
+        assertThat(rowIds(pageOf("filmsForActorSorted", Map.of())))
+            .as("no choice, the default order").isEqualTo(actorOnesFilms(Routines.filmsForActor(1, 1).FILM_ID.asc()));
     }
 
     /**

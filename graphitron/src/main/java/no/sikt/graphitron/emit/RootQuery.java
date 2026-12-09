@@ -118,9 +118,7 @@ public final class RootQuery {
         /** A key of its order is not a column of its table. */
         SORT_KEY_NOT_A_COLUMN,
         /** It produces no records of one table-bound type. */
-        NOT_ONE_TABLE,
-        /** It reads a routine's rows as a connection, or in an order a client chooses. */
-        ROUTINE_SHAPE
+        NOT_ONE_TABLE
     }
 
     /** One root producer's verdict, keyed by its occurrence. */
@@ -617,8 +615,7 @@ public final class RootQuery {
                 continue;
             }
             boolean routineRead = "ROUTINE".equals(at.kind());
-            RoutineRead routine = routineRead ? routine(store, at, connection || choices.containsKey(at.coordinate()),
-                routineArguments, nodeIdDecodes) : null;
+            RoutineRead routine = routineRead ? routine(store, at, routineArguments, nodeIdDecodes) : null;
             if (routine != null && routine.reason() != null) reason = routine.reason();
             else if (told != null && told.reason() != null) reason = told.reason();
             // A discriminated lookup would join its keys' rows on the shared table, which the store
@@ -628,7 +625,9 @@ public final class RootQuery {
                     + at.coordinate() + " a lookup of participants a discriminator tells apart, which"
                     + " LOOKUP_DISCRIMINATED_UNSUPPORTED refuses");
             }
-            else if (at.table() == null || at.returnType() == null
+            // A routine read's rows are on the table its routine states, which a connection's producer
+            // result, being the connection, does not name.
+            else if (at.table() == null && !routineRead || at.returnType() == null
                 || !(connection || routineRead || Boolean.TRUE.equals(row.value16()))
                 || !(connection || "RECORD_LIST".equals(at.shape()) || "SINGLE_RECORD".equals(at.shape()))) {
                 // A lookup returning a table type produces that table's records, a list or one; the
@@ -681,6 +680,13 @@ public final class RootQuery {
                 out.put(at.coordinate(), new NotYet(at.coordinate(), Reason.NOT_ONE_TABLE));
                 continue;
             }
+            // A routine's connection groups no facets over its call, which the store defers as
+            // FACETED_ROUTINE_CONNECTION_UNSUPPORTED.
+            if (routine != null && !faceted.isEmpty()) {
+                throw new IllegalStateException("Graphitron generator bug (root routine read): the store states "
+                    + at.coordinate() + " a routine connection surfacing facets, which"
+                    + " FACETED_ROUTINE_CONNECTION_UNSUPPORTED defers");
+            }
             boolean list = connection || "RECORD_LIST".equals(at.shape());
             Integer pageSize = !connection ? null
                 : row.value18() != null ? row.value18() : ConnectionDefaults.defaultPageSize(maxPageSize);
@@ -724,15 +730,11 @@ public final class RootQuery {
      * fills each parameter and how, as {@code routineArguments} states it, each node id argument's
      * decode resolved against {@code nodeIdDecodes}, and the steps from its result on to the table the
      * rows are read off, each joining by the columns it pairs and the condition methods it states, a
-     * step written as a condition alone pairing none. Held back where it reads a connection or a chosen
-     * order ({@code shaped}).
+     * step written as a condition alone pairing none.
      */
-    private static RoutineRead routine(StoreHandle store, Producer at, boolean shaped,
+    private static RoutineRead routine(StoreHandle store, Producer at,
                                        Map<String, List<RoutineArgumentQuery.Argument>> routineArguments,
                                        Supplier<NodeIdDecodeQuery> nodeIdDecodes) {
-        if (shaped) {
-            return RoutineRead.held(Reason.ROUTINE_SHAPE);
-        }
         var graph = store.graphName();
         var pr = GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
         var sr = SQL_ROUTINE;

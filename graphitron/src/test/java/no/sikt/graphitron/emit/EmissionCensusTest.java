@@ -525,18 +525,16 @@ class EmissionCensusTest {
                 "Query.presenceHostRefs", "Query.presenceHosts", "Query.projectNotesByPlainFilter",
                 "Query.projectNotesByPlainFilterConnection", "Query.projectNotesByProject", "Query.projects",
                 "Query.recentComedyFilmsForActor", "Query.recentFilmsForActor",
-                "Query.recentFilmsForActorInferred", "Query.rentalsByInventoryItem", "Query.roleHolders", "Query.secureNotes", "Query.sessionStores",
+                "Query.recentFilmsForActorConnection", "Query.recentFilmsForActorInferred", "Query.rentalsByInventoryItem", "Query.roleHolders", "Query.secureNotes", "Query.sessionStores",
                 "Query.splitFilterParents", "Query.splitFilterParentsByTargetLabel", "Query.splitParents",
                 "Query.squadMembers", "Query.storeById", "Query.stores", "Query.studyLevels",
-                "Query.tilganger", "Query.tilgangerAdmin", "Query.validityPeriodsByValidTo", "Query.validityPeriodsByValidToDesc",
+                "Query.tilganger", "Query.tilgangerAdmin", "Query.tilgangerConnection", "Query.tilgangerSortert", "Query.validityPeriodsByValidTo", "Query.validityPeriodsByValidToDesc",
                 "Query.validityPeriodsByValidToDescList", "Query.validityPeriodsOrdered",
                 "Query.xlatChildByParentId", "Query.xlatChildrenByFilter", "Query.xlatChildrenByParentIds",
                 "Query.xlatCompChildrenByParentIds");
             // Each line goes as its shape is stated; a root moving between lines is a change to look at,
             // not to re-pin.
-            soft.assertThat(held).as("the roots the walk keeps").containsExactly(
-                Map.entry("ROUTINE_SHAPE", List.of("Query.recentFilmsForActorConnection", "Query.tilgangerConnection",
-                    "Query.tilgangerSortert")));
+            soft.assertThat(held).as("the roots the walk keeps").isEmpty();
         });
     }
 
@@ -769,12 +767,14 @@ class EmissionCensusTest {
                 "Query.projectNotesByPlainFilter primaryKey", "Query.projectNotesByPlainFilterConnection primaryKey",
                 "Query.projectNotesByProject primaryKey", "Query.projects primaryKey",
                 "Query.recentComedyFilmsForActor primaryKey", "Query.recentFilmsForActor primaryKey",
+                "Query.recentFilmsForActorConnection primaryKey",
                 "Query.recentFilmsForActorInferred primaryKey", "Query.rentalsByInventoryItem primaryKey",
                 "Query.roleHolders query$roleHolders", "Query.secureNotes query$secureNotes",
                 "Query.sessionStores query$sessionStores", "Query.splitFilterParents query$splitFilterParents",
                 "Query.splitFilterParentsByTargetLabel primaryKey", "Query.splitParents query$splitParents",
                 "Query.stores query$stores", "Query.studyLevels query$studyLevels",
                 "Query.tilganger query$tilganger", "Query.tilgangerAdmin query$tilgangerAdmin",
+                "Query.tilgangerConnection query$tilgangerConnection",
                 "Query.validityPeriodsByValidTo query$validityPeriodsByValidTo",
                 "Query.validityPeriodsByValidToDesc query$validityPeriodsByValidToDesc",
                 "Query.validityPeriodsByValidToDescList query$validityPeriodsByValidToDescList",
