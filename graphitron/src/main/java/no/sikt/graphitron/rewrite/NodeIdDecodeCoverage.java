@@ -44,12 +44,12 @@ public final class NodeIdDecodeCoverage {
     private NodeIdDecodeCoverage() {}
 
     /**
-     * Folds the projected-key rail's installs into {@code ledger} and reports every censused
+     * Folds the store projection's installs into {@code ledger} and reports every censused
      * instruction it still has no row for.
      *
-     * <p>The rail-two fold happens here rather than in the walk because that rail is not a walk
-     * product: its fact is a store row, resolved after capture, and the walk has nothing to say
-     * about it. Folding it in before the subtraction is what keeps the residual meaning "no rail
+     * <p>The store projection's fold happens here rather than in the walk because that rail is not
+     * a walk product: its fact is a store row, resolved after capture, and the walk has nothing to
+     * say about it. Folding it in before the subtraction is what keeps the residual meaning "no rail
      * reached this" rather than "the walk did not reach this".
      *
      * <p>Each report is located at the instruction the store positioned, which is the directive
@@ -59,7 +59,7 @@ public final class NodeIdDecodeCoverage {
     public static List<ValidationError> violations(NodeIdDecodeCoverageFacts.Facts facts,
                                                    NodeIdDecodeLedger ledger) {
         for (var installed : facts.projectedInstalls()) {
-            ledger.recordProjectedKeyInstall(installed);
+            ledger.recordStoreProjectionInstall(installed);
         }
         var out = new ArrayList<ValidationError>();
         for (var instruction : facts.census()) {
@@ -81,7 +81,7 @@ public final class NodeIdDecodeCoverage {
     private static String message(NodeIdDecodeCoverageFacts.Instruction instruction) {
         return spelling(instruction.coordinate()) + " carries a @nodeId for node type '"
             + instruction.nodeTypeName() + "', and nothing in this build decodes it: neither the"
-            + " classification walk nor the projected-key rail installs a decode at that"
+            + " classification walk nor the store's slot projection installs a decode at that"
             + " coordinate, so the encoded id would reach the query as the wire string it arrived"
             + " as. Until an emitter covers this shape, bind the id onto one of that node type's"
             + " key columns with argMapping, or move the @nodeId onto a slot the generator already"

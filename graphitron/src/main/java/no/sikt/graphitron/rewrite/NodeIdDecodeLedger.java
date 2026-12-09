@@ -15,8 +15,8 @@ import java.util.Map;
  *
  * <p><b>Why a ledger rather than a survey of carriers.</b> An install is a construction site, not a
  * variant: {@link CallSiteExtraction} seals the decode <em>arms</em> and pairs none of them with the
- * coordinate its construction happened at, and one whole rail (the projected-key rail) is not one of
- * its arms at all. A rule that instead enumerated the places a decode is built would be an inventory
+ * coordinate its construction happened at, and one whole rail (the store's slot projection) is not
+ * one of its arms at all. A rule that instead enumerated the places a decode is built would be an inventory
  * a reader has to keep true, and an inventory that falls behind reports a working shape as a dropped
  * instruction. Recording the disposition at the deciding site makes "which rails install a decode" a
  * compiler question, which is what {@link #installedBy(CallSiteExtraction)} and its sibling below
@@ -95,10 +95,10 @@ public final class NodeIdDecodeLedger {
         put(at, new NodeIdDecodeDisposition.NotReached());
     }
 
-    /** Records the projected-key rail's install, decided off the store rather than by the walk. */
-    void recordProjectedKeyInstall(NodeIdDecodeCoordinate at) {
+    /** Records the store projection's install, decided off the store rather than by the walk. */
+    void recordStoreProjectionInstall(NodeIdDecodeCoordinate at) {
         put(at, new NodeIdDecodeDisposition.Installed(
-            NodeIdDecodeDisposition.Rail.PROJECTED_KEY));
+            NodeIdDecodeDisposition.Rail.STORE_PROJECTION));
     }
 
     private static NodeIdDecodeDisposition installedByTheWalk() {

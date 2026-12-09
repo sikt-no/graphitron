@@ -4,11 +4,8 @@ import graphql.language.SourceLocation;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 import no.sikt.graphitron.model.grammar.ArgMappingSigil;
-import org.jooq.Condition;
 import org.jooq.DSLContext;
-import org.jooq.Field;
 import org.jooq.Table;
-import org.jooq.impl.DSL;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -103,12 +100,6 @@ public final class ArgmappingProjectionDefects {
      * condition sites are one emitter, the conditions class, which is why they are wired together. A {@code @service} field whose fetcher the store does not
      * emit is refused by the generator, which is the one that knows.
      *
-     * <p>Package-visible rather than private because a second reader narrows on it:
-     * {@link NodeIdDecodeCoverageFacts} counts a resolved projection as an installed decode exactly
-     * where an emitter reads one, and reading that off a list of its own would go quiet the day a
-     * site joins this set. One declaration, two readers. The {@code @service} site it reads off the
-     * store's decode shape instead, that emitter reading no walk-era projection.
-     *
      * <p>The input-field {@code @condition} is wired with the other two: the conditions class the store
      * emits reads a projection off the call's slot, wherever the @condition is written.
      *
@@ -119,7 +110,7 @@ public final class ArgmappingProjectionDefects {
      * neither subsumes the other, because this one runs before any plan exists and that one cannot
      * see the directive a pair was spelled on.
      */
-    static final Set<Site> EMITTING_SITES =
+    private static final Set<Site> EMITTING_SITES =
         EnumSet.of(Site.ROUTINE, Site.SERVICE, Site.FIELD_CONDITION, Site.INPUT_FIELD_CONDITION,
             Site.ARGUMENT_CONDITION);
 
@@ -149,18 +140,6 @@ public final class ArgmappingProjectionDefects {
 
         String description() {
             return sigilSite.description();
-        }
-
-        /** Whether a row's directive and element kind are this site's. */
-        Condition is(Field<String> directiveName, Field<String> elementKind) {
-            var directive = directiveName.eq(this.directiveName);
-            return this.elementKind == null ? directive : directive.and(elementKind.eq(this.elementKind));
-        }
-
-        /** Whether a row sits at any of {@code sites}. */
-        static Condition anyOf(Set<Site> sites, Field<String> directiveName,
-                               Field<String> elementKind) {
-            return DSL.or(sites.stream().map(site -> site.is(directiveName, elementKind)).toList());
         }
 
         /** The site a store row names; a pair no value names is vocabulary drift, a build bug. */

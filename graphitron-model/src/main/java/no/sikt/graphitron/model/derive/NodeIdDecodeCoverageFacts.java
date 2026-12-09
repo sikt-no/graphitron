@@ -37,7 +37,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_FIELD_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ROOT_OPERATION;
-import static no.sikt.graphitron.model.Tables.INTENT_RESOLVED_NODE_KEY_PROJECTION;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.field;
@@ -47,9 +46,9 @@ import static org.jooq.impl.DSL.selectOne;
 
 /**
  * The two store-side operands of the {@code @nodeId} decode-coverage rule: the census of authored
- * decoding instructions, and the coordinates the projected-key rail installs a decode at. Neither
- * is a detection; both are read for a rule whose other operand is the classification run's own
- * disposition ledger, and the rule is stated where the two meet.
+ * decoding instructions, and the coordinates the store's slot projection installs a decode at.
+ * Neither is a detection; both are read for a rule whose other operand is the classification run's
+ * own disposition ledger, and the rule is stated where the two meet.
  *
  * <p><b>Why the census and not a model of the decodes.</b> The obvious operand would be the
  * store's own model of which instructions have a decode, and it is the wrong one: presence there is
@@ -75,7 +74,7 @@ public final class NodeIdDecodeCoverageFacts {
         GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED, GRAPHQL_ARGUMENT_ELEMENT, GRAPHQL_ARGUMENT,
         GRAPHQL_FIELD_ELEMENT, GRAPHQL_FIELD, GRAPHQL_ROOT_OPERATION, GRAPHITRON_TYPE,
         GRAPHITRON_TYPE_SCHEMA_REACH, GRAPHITRON_OCCURRENCE,
-        GRAPHITRON_FIELD, GRAPHITRON_ARGUMENT, INTENT_RESOLVED_NODE_KEY_PROJECTION,
+        GRAPHITRON_FIELD, GRAPHITRON_ARGUMENT,
         GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION, GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER,
         GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE, GRAPHITRON_OCCURRENCE_CALL_PARAMETER);
 
@@ -88,7 +87,7 @@ public final class NodeIdDecodeCoverageFacts {
 
     /**
      * What the store says about decode coverage for one graph: every decoding instruction on a type
-     * the schema reaches, and the coordinates the projected-key rail installs at.
+     * the schema reaches, and the coordinates the store's slot projection installs at.
      */
     public record Facts(List<Instruction> census, Set<NodeIdDecodeCoordinate> projectedInstalls) {
 
@@ -254,46 +253,29 @@ public final class NodeIdDecodeCoverageFacts {
     }
 
     /**
-     * The coordinates the projected-key rail installs a decode at: an {@code argMapping} binding
-     * that resolves a key column off a decoded id, at a site whose emitter reads one.
+     * The call kinds whose emitter reads a node id's slot projection off the store and decodes the
+     * id into the key column it names: the fetcher of a {@code @service}, the conditions class of a
+     * {@code @condition}, and the argument read of a {@code @routine}. A fact about this codebase,
+     * not about the schema: the store states a projection at a {@code WRITE} or an
+     * {@code EXPRESSION} call's parameter just as well, and no emitter reads one there yet, so a
+     * projection there installs nothing and its instruction falls to the residual. A kind joins this
+     * set in the change that teaches its emitter to read the projection.
+     */
+    private static final Set<String> PROJECTION_READING_CALL_KINDS = Set.of("SERVICE", "CONDITION", "ROUTINE");
+
+    /**
+     * The coordinates the store installs a decode at: a node id's slot projection, the key column an
+     * {@code argMapping} pair takes out of the id, at a call parameter whose emitter reads one
+     * ({@link #PROJECTION_READING_CALL_KINDS}) and at a bound the store states a decode shape for.
      *
-     * <p>Read at the view's own {@code (site, use_site, position)} grain rather than through
-     * {@link ResolvedKeyProjections}, which coarsens the key to {@code (type, field, path)} because
-     * an emitter needs no more. Coarsening here would key the install at the definition while the
-     * census is keyed at the use, and a definition-keyed install anti-joins away every use site
-     * where nothing was installed: a silent miss of exactly the class this rule exists to close,
-     * arriving through the keying axis.
-     *
-     * <p>Narrowed on {@link ArgmappingProjectionDefects#EMITTING_SITES} rather than a list of its
-     * own, so what counts as an install here is the same declaration that decides which sites the
-     * emitters are wired for. Presence in the view alone would not do: it resolves a projection at
-     * every site, and what leaves only the emitting ones is that {@link ArgmappingProjectionDefects}
-     * has already failed the build for the rest.
-     *
-     * <p>A {@code @service} parameter's projection is the store-fed emitter's, which decodes every slot
-     * {@code graphitron_occurrence_node_id_shape} states a shape for, so its install is read there,
-     * at the landing occurrence, and the walk-era relation is not asked about that site.
+     * <p>Read at the landing occurrence, the grain the projection is stated at, so the install is
+     * keyed at the use site exactly as the census is. A definition-keyed install would anti-join
+     * away every use site where nothing was installed: a silent miss of exactly the class this rule
+     * exists to close, arriving through the keying axis.
      */
     private static Set<NodeIdDecodeCoordinate> projectedInstalls(DSLContext dsl, String graphName) {
-        var v = INTENT_RESOLVED_NODE_KEY_PROJECTION;
         var out = new LinkedHashSet<NodeIdDecodeCoordinate>();
         var occurrences = InputOccurrences.read(dsl, graphName);
-        var walkSites = java.util.EnumSet.copyOf(ArgmappingProjectionDefects.EMITTING_SITES);
-        walkSites.remove(ArgmappingProjectionDefects.Site.SERVICE);
-        dsl.selectDistinct(v.BOUND_KIND, v.BOUND_TYPE_NAME, v.BOUND_FIELD_NAME,
-                v.BOUND_ARGUMENT_NAME, v.TYPE_NAME, v.FIELD_NAME)
-            .from(v)
-            .where(v.GRAPH_NAME.eq(graphName), ArgmappingProjectionDefects.Site.anyOf(
-                walkSites, v.DIRECTIVE_NAME, v.ELEMENT_KIND))
-            .forEach(row -> {
-                if ("ARGUMENT".equals(row.value1())) {
-                    out.add(new NodeIdDecodeCoordinate.Argument(
-                        row.value2(), row.value3(), row.value4()));
-                } else {
-                    out.addAll(inputFieldUseSites(occurrences, row.value5(), row.value6(),
-                        row.value2(), row.value3()));
-                }
-            });
         var pj = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
         var sp = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
         var d = GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE;
@@ -305,7 +287,8 @@ public final class NodeIdDecodeCoverageFacts {
             .join(sp).on(sp.GRAPH_NAME.eq(pj.GRAPH_NAME), sp.CALL_COORDINATE.eq(pj.CALL_COORDINATE),
                 sp.CALL.eq(pj.CALL), sp.POSITION.eq(pj.POSITION))
             .join(cp).on(cp.GRAPH_NAME.eq(sp.GRAPH_NAME), cp.COORDINATE.eq(sp.CALL_COORDINATE),
-                cp.CALL.eq(sp.CALL), cp.POSITION.eq(sp.POSITION), cp.CALL_KIND.eq("SERVICE"))
+                cp.CALL.eq(sp.CALL), cp.POSITION.eq(sp.POSITION),
+                cp.CALL_KIND.in(PROJECTION_READING_CALL_KINDS))
             .join(d).on(d.GRAPH_NAME.eq(sp.GRAPH_NAME), d.COORDINATE.eq(sp.COORDINATE), d.SLOT.eq(sp.SLOT),
                 d.BOUND.eq(pj.BOUND))
             .join(o).on(o.GRAPH_NAME.eq(pj.GRAPH_NAME), o.COORDINATE.eq(pj.COORDINATE))
@@ -319,28 +302,6 @@ public final class NodeIdDecodeCoverageFacts {
                 }
             });
         return out;
-    }
-
-    /**
-     * The use sites an {@code INPUT_FIELD} binding installs at: every occurrence of the bound input
-     * field under the spelling site's own field.
-     *
-     * <p>The root argument is the one component the binding relation cannot state, being NULL on an
-     * {@code INPUT_FIELD} binding in {@code graphitron_argmapping_match}, so it comes from the
-     * occurrence the way every other descent component does.
-     *
-     * <p>Where one field reaches one input field through two arguments, both are taken as installed.
-     * That is a deliberate coarsening in the safe direction: it can cover a sibling argument the
-     * emitter does not in fact install at, which loses a report, and it can never uncover an install,
-     * which would fail a build that should pass.
-     */
-    private static List<NodeIdDecodeCoordinate> inputFieldUseSites(
-            InputOccurrences occurrences, String rootTypeName, String rootFieldName,
-            String containerTypeName, String fieldName) {
-        return occurrences.of(containerTypeName, fieldName).stream()
-            .filter(c -> c.rootTypeName().equals(rootTypeName) && c.rootFieldName().equals(rootFieldName))
-            .<NodeIdDecodeCoordinate>map(c -> c)
-            .toList();
     }
 
     /**
@@ -382,18 +343,6 @@ public final class NodeIdDecodeCoverageFacts {
 
         NodeIdDecodeCoordinate.InputField coordinateOf(String coordinate) {
             return byCoordinate.get(coordinate);
-        }
-
-        /** The distinct use sites of one declared input field, in no particular order. */
-        List<NodeIdDecodeCoordinate.InputField> of(String containerTypeName, String fieldName) {
-            return byCoordinate.values().stream()
-                .filter(c -> {
-                    var last = c.descent().getLast();
-                    return last.containerTypeName().equals(containerTypeName)
-                        && last.fieldName().equals(fieldName);
-                })
-                .distinct()
-                .toList();
         }
     }
 

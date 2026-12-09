@@ -49,7 +49,7 @@ class NodeIdDecodeCoveragePipelineTest {
         type Film @table(name: "film") { title: String }
         """;
 
-    /** The authored condition method the rail-two fixtures bind: {@code (Table<?>, Integer)}. */
+    /** The authored condition method the store-projection fixture binds: {@code (Table<?>, Integer)}. */
     private static final String DECODED_KEY_CONDITION = """
         @condition(condition: {
             className: "no.sikt.graphitron.rewrite.TestConditionStub",
@@ -61,10 +61,10 @@ class NodeIdDecodeCoveragePipelineTest {
 
 
     /**
-     * The rail-two regression. A field-level {@code @condition} whose {@code argMapping} descends
-     * to a {@code @nodeId} input field is installed by the projected-key rail and by nothing the
-     * classification walk holds, so this is the fixture that fails the moment the ledger is built
-     * over walk carriers alone.
+     * The store-projection regression. A field-level {@code @condition} whose {@code argMapping}
+     * descends to a {@code @nodeId} input field is installed by the store's slot projection and by
+     * nothing the classification walk holds, so this is the fixture that fails the moment the
+     * ledger is built over walk carriers alone.
      *
      * <p>The inferred spelling, which lets the key's arity name the column. The authored spelling,
      * naming the key column past the node id, resolves through the other arm of the projection
@@ -170,7 +170,7 @@ class NodeIdDecodeCoveragePipelineTest {
                 .extracting(ValidationError::message)
                 .as("named where the author wrote it, the implementation having nothing to name")
                 .anyMatch(m -> m.contains("argument 'language_id' on field 'Filterable.languages'")
-                    && m.contains("neither the classification walk nor the projected-key rail")));
+                    && m.contains("neither the classification walk nor the store's slot projection")));
     }
 
     private static void validate(Path tmp, String sdl) throws IOException {

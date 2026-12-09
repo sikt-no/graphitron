@@ -96,23 +96,11 @@ class DetectionReadReachGateTest {
 
         REACH.put("StoreLegacyKeyShapes", Set.of());
 
-        // The decode-coverage rule's store operand. Its census side costs nothing here: every
-        // relation it reads there is a stored table (the instruction census, the schema's
-        // reach, and the occurrence-path pair), so those expand no rule at read
-        // cadence. What this row is, entirely, is the projection relation's own body, which the
-        // rail-two install operand reads at the view's own (site, use_site, position) grain
-        // because a coarser read would key the install at the definition and anti-join away every
-        // use site nothing was installed at. Two components beside it already expand the same
-        // body, so the marginal cost of this one is a third evaluation of a rule the pass was
-        // paying for twice; storing that relation as a stage takes all three out of this set at
-        // once.
-        REACH.put("NodeIdDecodeCoverageFacts", Set.of(
-            "graphitron_argmapping_match",
-            "graphql_element_field",
-            "intent_argmapping_bound_parameter_type",
-            "intent_argmapping_key_column_candidate",
-            "intent_resolved_node_key_projection",
-            "intent_resolved_node_key_shape"));
+        // The decode-coverage rule's store operand. Every relation it reads is a stored table:
+        // the instruction census, the schema's reach, the occurrence paths, and the install
+        // operand's slot projection, slot parameter, call parameter and decode shape, so it expands
+        // no rule at read cadence.
+        REACH.put("NodeIdDecodeCoverageFacts", Set.of());
 
         REACH.put("ResolvedKeyProjections", Set.of(
             "graphitron_argmapping_match",
@@ -137,7 +125,7 @@ class DetectionReadReachGateTest {
             // would satisfy an equality against sets nobody had filled in.
             assertThat(observed.values().stream().mapToInt(Set::size).sum())
                 .as("view bodies the detection pass expands, across every component")
-                .isGreaterThan(19);
+                .isGreaterThan(13);
             assertThat(observed)
                 .as("what the detection pass evaluates on every read, per component. A relation "
                     + "arriving here is a rule a dev round re-expands at boot and after every "

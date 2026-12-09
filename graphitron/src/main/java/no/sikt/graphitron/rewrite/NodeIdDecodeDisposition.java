@@ -33,13 +33,11 @@ public sealed interface NodeIdDecodeDisposition {
          */
         CLASSIFICATION_WALK,
         /**
-         * The projected-key rail, which is no walk product at all: an {@code argMapping} binding
-         * resolves a key column off the decoded id and
-         * {@link no.sikt.graphitron.render.ProjectedKeyReads} renders the decode for it. Where
-         * {@link no.sikt.graphitron.render.ProjectedKeyReads#installRailOwns} stands the walk rail
-         * down, this is the rail that installs.
+         * The store's slot projection, which is no walk product at all: an {@code argMapping} pair
+         * takes a key column out of the decoded id, the store states that projection at the call
+         * parameter it fills, and the emitter of the call reads it there and renders the decode.
          */
-        PROJECTED_KEY
+        STORE_PROJECTION
     }
 
     /** The generator carries the decode out at this coordinate, on {@code rail}. */
