@@ -219,7 +219,7 @@ class BindingReferencesTest {
     private static List<Location> referencesTo(RenderedDocument doc, String buffer, int line, String token) {
         var file = WorkspaceFileTestSupport.snapshot(buffer);
         List<Location> uses = FACTS.read(doc.path(), graph -> BindingReferences.compute(
-            BundledVocabulary.get(), file, graph.handle(), pointAt(file, line, token), false));
+            BundledVocabulary.get(FACTS), file, graph.handle(), pointAt(file, line, token), false));
         assertThat(uses)
             .as("every site is in the document's rendered file")
             .allSatisfy(use -> assertThat(use.getUri()).isEqualTo(doc.uri()));

@@ -40,7 +40,10 @@ directive @assertEmpty(relation: String!, where: String) repeatable on SCHEMA
 # of those ClasspathFixtures declares, each a real compiled root Maven builds; an unknown name is
 # refused. Graphs share a store only when they share a classpath, as they share a catalog, so the
 # code_ rows a store holds, which no graph keys, are one classpath's. A scenario keeps the fixture
-# its first configuration names, never changing it between steps.
+# its first configuration names, never changing it between steps. sourceRoots: names Java source
+# roots by their path under the reactor root, as graphitron-sakila-service/src/main/java; the store
+# reads them into its java_ rows once, when it boots, and graphs share a store only when they name
+# the same roots, those rows being keyed by file and by no graph.
 directive @withConfiguration(
   jooqPackage: String,
   supergraph: String,
@@ -55,7 +58,8 @@ directive @withConfiguration(
   sessionHandle: String,
   maxAllowedPageSize: Int, outboxTable: String, outboxFunction: String, outboxColumns: [String!], outboxParameters: [String!], outboxPayload: String,
   fileAnnotations: [FileAnnotation!],
-  classpath: String
+  classpath: String,
+  sourceRoots: [String!]
 ) repeatable on SCHEMA
 input FileAnnotation { file: String!, tag: String, note: String }
 

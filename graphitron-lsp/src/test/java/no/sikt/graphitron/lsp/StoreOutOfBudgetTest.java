@@ -12,9 +12,6 @@ import no.sikt.graphitron.lsp.state.Workspace;
 import no.sikt.graphitron.model.boot.ReadBudget;
 import no.sikt.graphitron.model.boot.StoreAnswer;
 import no.sikt.graphitron.model.read.StoreHandle;
-import no.sikt.graphitron.model.diagnostics.ValidationError;
-import no.sikt.graphitron.model.diagnostics.Rejection;
-import graphql.language.SourceLocation;
 import org.eclipse.lsp4j.InlayHintParams;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
@@ -63,6 +60,9 @@ class StoreOutOfBudgetTest {
 
     private static final String SDL = "type Foo { x: Int }\n";
 
+    /** A schema whose capture stores a defect, so a drain has a squiggle to publish. */
+    private static final String DEFECTIVE = "type Query { foo: Foo }\ntype Foo @table(name: \"no_such_table\") { x: Int }\n";
+
     /** Distinguishable numbers, asserted as settings and never as time. */
     private static final ReadBudget INTERACTIVE = new ReadBudget.Bounded(500);
     private static final ReadBudget SESSION_WIDE = new ReadBudget.Bounded(1_500);
@@ -89,7 +89,7 @@ class StoreOutOfBudgetTest {
      */
     @Test
     void aDrainThatRunsOutOfBudgetLeavesThePreviousPublishStanding() {
-        try (var fixture = StoreFixture.held().of(tmp, SDL);
+        try (var fixture = StoreFixture.held().ofCatalog(tmp, DEFECTIVE);
              var access = fixture.access(INTERACTIVE, SESSION_WIDE)) {
             String uri = Path.of(fixture.sourceName()).toUri().toString();
             var workspace = new Workspace();
@@ -100,10 +100,7 @@ class StoreOutOfBudgetTest {
             var client = new RecordingClient();
             service.setClient(client);
 
-            fixture.withValidationErrors(List.of(new ValidationError("Foo.x",
-                Rejection.structural("invalid type"),
-                new SourceLocation(1, 1, fixture.sourceName()))));
-            workspace.didOpen(uri, 1, SDL);
+            workspace.didOpen(uri, 1, DEFECTIVE);
 
             assertThat(client.published).hasSize(1);
             assertThat(client.published.getFirst().getDiagnostics())

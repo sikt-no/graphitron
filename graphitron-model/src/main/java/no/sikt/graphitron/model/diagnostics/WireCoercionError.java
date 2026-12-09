@@ -33,7 +33,7 @@ import java.util.stream.Collectors;
  * structural data its diagnostic message needs and a stable {@link #lspCode()} under the
  * {@code graphitron.wire-coercion.} namespace so the LSP {@code Diagnostic} projector reads the
  * wire code without a separate dispatch table (see {@code Diagnostics.lspCodeOf}). Adding a permit
- * here lands with a {@code RejectionSeverityCoverageTest.sampleFor} branch and a
+ * here lands with a {@code RejectionResidueCoverageTest.sampleFor} branch and a
  * {@code typed-rejection.adoc} paragraph (both drift-guarded).
  */
 public sealed interface WireCoercionError extends Rejection.AuthorError permits

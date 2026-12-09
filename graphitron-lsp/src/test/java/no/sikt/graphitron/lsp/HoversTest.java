@@ -1,6 +1,5 @@
 package no.sikt.graphitron.lsp;
 
-import no.sikt.graphitron.model.test.ClasspathCorpus;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.lsp.hover.Hovers;
 import no.sikt.graphitron.lsp.state.FileSnapshot;
@@ -24,9 +23,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Markdown; a name token or a value nothing resolves falls back to the captured SDL's docstring for
  * the coordinate, and a coordinate nothing describes produces no hover at all.
  *
- * <p>Every case reads a fact document but the four whose subject is a doc comment: those join to the
- * {@code java_} family, which a document's graph does not carry, so they read a store of their own
- * with the sources parsed into it.
+ * <p>Every case reads a fact document. The cases whose subject is a doc comment join to the
+ * {@code java_} family, so they read {@code scenarios/java-source-declarations}, whose graph names the
+ * corpus's source root, and find the comment they expect in the real file. One case reads a store of
+ * its own, for the reason it gives: the table grain's precedence, observable only on a generated class
+ * out of step with its database.
  */
 class HoversTest {
 
@@ -55,32 +56,29 @@ class HoversTest {
     /** A discriminated participant reading a column of film across a key. */
     private static final String PARTICIPANTS = "scenarios/participant-fields";
 
+    /** A graph over the corpus and the catalog that names the corpus's source root. */
+    private static final String PARSED = "scenarios/java-source-declarations";
+    /** The Java-side arms' class, as its file declares it. */
+    private static final JavaSource SERVICE_SOURCE = JavaSource.of(JavaSource.SERVICES, SERVICE);
+
     @TempDir
     static Path tmp;
 
-    /** The store the doc-comment cases parse sources into; see the class comment. */
+    /**
+     * The store the precedence case parses its stand-in into. jOOQ writes a commented table's comment
+     * as its class's Javadoc, so no real generated file disagrees with its table; a stand-in out of
+     * step with the database is what makes the precedence observable, and its parse writes
+     * {@code java_} rows, which no graph keys.
+     */
     private static StoreFixture withSources;
 
     /**
-     * The corpus and the catalog, as every document reads them, plus the parsed sources that carry
-     * the doc comments: a {@code FilmCatalogService} source, and the film table's generated class with
-     * a Javadoc of its own, since the fixture database's comment is the other description a table has.
+     * The catalog, plus the film table's generated class with a Javadoc of its own, since the
+     * fixture database's comment is the other description a table has.
      */
     @BeforeAll
     static void capture() {
-        withSources = StoreFixture.held().ofCatalog(tmp, "type Query { placeholder: Int }\n",
-            ClasspathCorpus.entries());
-        withSources.withJavaSource(tmp.resolve("src"), SERVICE, """
-            /** Lists films from the catalog. */
-            public class FilmCatalogService {
-                /** Returns the first N films. */
-                public Object list(int limit) { return null; }
-                /** One page of films. */
-                public Object page(Object film) { return null; }
-                /** One page of films, capped. */
-                public Object page(Object film, int limit) { return null; }
-            }
-            """);
+        withSources = StoreFixture.held().ofCatalog(tmp, "type Query { placeholder: Int }\n");
         withSources.withJavaSource(tmp.resolve("src"), withSources.tableClassFqn("film"), """
             /** Movies the rental store carries. */
             public class Film {
@@ -433,9 +431,9 @@ class HoversTest {
             }
             """.formatted(SERVICE));
 
-        var md = markdownWithSources(file, pointAt(file, 1, "FilmCatalogService"));
+        var md = markdownIn(PARSED, file, pointAt(file, 1, "FilmCatalogService"));
         assertThat(md).contains("**Class** `no.sikt.graphitron.rewrite.test.services.FilmCatalogService`");
-        assertThat(md).contains("Lists films from the catalog.");
+        assertThat(md).contains(SERVICE_SOURCE.doc("class FilmCatalogService "));
     }
 
     @Test
@@ -446,9 +444,9 @@ class HoversTest {
             }
             """.formatted(SERVICE));
 
-        var md = markdownWithSources(file, pointAt(file, 1, "list"));
+        var md = markdownIn(PARSED, file, pointAt(file, 1, "list"));
         assertThat(md).contains("**Method** `list`");
-        assertThat(md).contains("Returns the first N films.");
+        assertThat(md).contains(SERVICE_SOURCE.doc(" list(int limit)"));
         assertThat(md).contains("List<FilmRecord> list(int limit)");
     }
 
@@ -485,10 +483,11 @@ class HoversTest {
             }
             """.formatted(SERVICE));
 
-        var md = markdownWithSources(file, pointAt(file, 1, "page"));
+        var md = markdownIn(PARSED, file, pointAt(file, 1, "page"));
         assertThat(md).contains("Object page(Object film)");
         assertThat(md).contains("Object page(Object film, int limit)");
-        assertThat(md).containsSubsequence("One page of films.", "One page of films, capped.");
+        assertThat(md).containsSubsequence(SERVICE_SOURCE.doc(" page(Object film)"),
+            SERVICE_SOURCE.doc(" page(Object film, int limit)"));
     }
 
     @Test
@@ -855,13 +854,8 @@ class HoversTest {
         return markdownIn(CENSUS, file, pos);
     }
 
-    /** Hover against the store the doc-comment sources were parsed into. */
+    /** Hover against the store the precedence case's stand-in was parsed into. */
     private static Optional<Hover> hoverWithSources(FileSnapshot file, Point pos) {
         return Hovers.compute(file, Optional.of(withSources.handle()), pos);
-    }
-
-    /** The markdown of a hover that must exist, against the store the sources were parsed into. */
-    private static String markdownWithSources(FileSnapshot file, Point pos) {
-        return hoverWithSources(file, pos).orElseThrow().getContents().getRight().getValue();
     }
 }

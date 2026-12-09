@@ -1204,12 +1204,12 @@ class DiagnosticsTest {
      */
     private static List<org.eclipse.lsp4j.Diagnostic> compute(FileSnapshot file, String path) {
         return FACTS.read(path, graph ->
-            Diagnostics.compute(BundledVocabulary.get(), "", file, Optional.of(graph.handle())));
+            Diagnostics.compute(BundledVocabulary.get(FACTS), "", file, Optional.of(graph.handle())));
     }
 
     /** The same walk with no store at all, which is what a session before its first build sees. */
     private static List<org.eclipse.lsp4j.Diagnostic> computeWithoutStore(FileSnapshot file) {
-        return Diagnostics.compute(BundledVocabulary.get(), "", file);
+        return Diagnostics.compute(BundledVocabulary.get(FACTS), "", file);
     }
 
     /**

@@ -173,7 +173,7 @@ class DiagnosticsStatementCountTest {
         // that need no census still speak: a scalar reference with no dot in it cannot resolve
         // whatever the classpath holds. With no handle there is nothing to issue a statement on.
         var out = Diagnostics.compute(
-            BundledVocabulary.get(), "file:///x.graphqls", file(WRONG_SDL), Optional.empty());
+            BundledVocabulary.get(FACTS), "file:///x.graphqls", file(WRONG_SDL), Optional.empty());
         assertThat(out).isEmpty();
     }
 
@@ -182,7 +182,7 @@ class DiagnosticsStatementCountTest {
         // The unit of work is the drain, not the file. A recalculation walks every queued document
         // first, so the whole set's questions are known before any of them is resolved, and twenty
         // files about one graph are twenty near-identical statements only if nobody unions them.
-        var batch = new Diagnostics.Batch(BundledVocabulary.get());
+        var batch = new Diagnostics.Batch(BundledVocabulary.get(FACTS));
         for (int i = 0; i < 20; i++) {
             batch.add("file:///f" + i + ".graphqls", file(fields(5)));
         }
@@ -199,7 +199,7 @@ class DiagnosticsStatementCountTest {
     void aDrainSpanningTwoGraphsCostsOneStatementPerGraph() {
         // The questions are keyed on a graph, so the floor is one statement per graph the drain
         // touched rather than a flat one. A session's files need not all belong to one capture.
-        var batch = new Diagnostics.Batch(BundledVocabulary.get());
+        var batch = new Diagnostics.Batch(BundledVocabulary.get(FACTS));
         batch.add("file:///a.graphqls", file(fields(5)));
         batch.add("file:///b.graphqls", file(fields(5)));
         var counted = new AtomicInteger();
@@ -216,7 +216,7 @@ class DiagnosticsStatementCountTest {
     void aDrainOfFilesTheStoreAnswersForNoneOfSaysNothing() {
         // No file has a handle, so there is nothing to issue a statement on; what is pinned is that
         // the drain still answers every file it was given, and answers it with silence.
-        var batch = new Diagnostics.Batch(BundledVocabulary.get());
+        var batch = new Diagnostics.Batch(BundledVocabulary.get(FACTS));
         batch.add("file:///a.graphqls", file(fields(5)));
         var byUri = batch.judgeAll(uri -> Optional.<StoreHandle>empty());
         assertThat(byUri).hasSize(1);
@@ -345,7 +345,7 @@ class DiagnosticsStatementCountTest {
 
     private static List<Diagnostic> diagnose(StoreHandle handle, String source) {
         return Diagnostics.compute(
-            BundledVocabulary.get(), "file:///x.graphqls", file(source), Optional.of(handle));
+            BundledVocabulary.get(FACTS), "file:///x.graphqls", file(source), Optional.of(handle));
     }
 
     private static FileSnapshot file(String source) {

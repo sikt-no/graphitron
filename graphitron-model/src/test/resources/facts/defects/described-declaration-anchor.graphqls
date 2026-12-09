@@ -1,0 +1,89 @@
+# Where a defect at a documented declaration is stored: at the opening delimiter of the declaration's
+# description, which is where graphql-java places a described definition, rather than at its name.
+# The editor reads these rows to move each finding onto the name it documents, so every declaration
+# here is documented and draws one defect, one per description form an author writes.
+#
+# BlockTexts and LineTexts are types, each nested in film's row and handed back by a service as film's
+# own record, which draws RESULT_SHAPES_CONFLICT at the type: one is documented by a block on lines of
+# its own, the other by a string on one line. The three payloads carry field defects instead, as
+# producer-outcome states them: InlineDocumentedPayload.inlineError, one error where errors arrive as a
+# list, documented by a block opened and closed on one line; LineDocumentedPayload.lineError, the same with one
+# @error type, documented by a string on one line; BlockDocumentedOutcome.blockTitle, a value field an
+# outcome may not leave null, documented by a block on lines of its own.
+
+type Film @table(name: "film") {
+  title: String
+  blockTexts: BlockTexts
+  lineTexts: LineTexts
+}
+
+"""
+Nested in film's row and handed back as film's own record.
+"""
+type BlockTexts { title: String }
+
+"Nested in film's row and handed back as film's own record, documented on one line."
+type LineTexts { title: String }
+
+type FilmInvalid @error(handlers: [{handler: DATABASE}]) { message: String }
+type FilmMissing @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException"}]) { message: String }
+union FilmFailure = FilmInvalid | FilmMissing
+
+type InlineDocumentedPayload {
+  text: String
+  """One error where errors arrive as a list, documented inline."""
+  inlineError: FilmFailure
+}
+
+type LineDocumentedPayload {
+  text: String
+  "One error of one error type where errors arrive as a list, documented on one line."
+  lineError: FilmInvalid
+}
+
+type BlockDocumentedOutcome {
+  """
+  A value field an outcome may not leave null, documented on lines of its own.
+  """
+  blockTitle: String!
+  errors: [FilmFailure]
+}
+
+type Query {
+  films: [Film!]!
+  blockTexts(id: Int): BlockTexts
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
+  lineTexts(id: Int): LineTexts
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
+}
+
+type Mutation {
+  inlineDocumented: InlineDocumentedPayload
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
+  lineDocumented: LineDocumentedPayload
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
+  blockDocumented: BlockDocumentedOutcome
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
+}
+
+# One defect at each documented declaration, and none of the three codes anywhere else.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  code IN ('RESULT_SHAPES_CONFLICT', 'ERRORS_FIELD_NOT_A_LIST', 'OUTCOME_FIELD_NON_NULL')
+  """, rows: """
+  coordinate,                          code
+  BlockTexts,                          RESULT_SHAPES_CONFLICT
+  LineTexts,                           RESULT_SHAPES_CONFLICT
+  InlineDocumentedPayload.inlineError, ERRORS_FIELD_NOT_A_LIST
+  LineDocumentedPayload.lineError,     ERRORS_FIELD_NOT_A_LIST
+  BlockDocumentedOutcome.blockTitle,   OUTCOME_FIELD_NON_NULL
+  """)
+
+# Each reaches the editor as an error.
+extend schema @assertContains(relation: "diagnostic", rows: """
+  coordinate,                          severity
+  BlockTexts,                          error
+  LineTexts,                           error
+  InlineDocumentedPayload.inlineError, error
+  LineDocumentedPayload.lineError,     error
+  BlockDocumentedOutcome.blockTitle,   error
+  """)

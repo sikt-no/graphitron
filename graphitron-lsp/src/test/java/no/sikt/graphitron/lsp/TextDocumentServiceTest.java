@@ -23,7 +23,6 @@ import org.eclipse.lsp4j.services.LanguageServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
-import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.io.PipedInputStream;
@@ -49,13 +48,18 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>Capability-advertisement coverage stays trivial here; the round-trip
  * confirmation is the bigger value.
  *
- * <p>The store-backed requests read the census document's graph, opened under its rendered schema
- * file's URI, which is what resolves an open buffer to the graph whose facts answer for it.
+ * <p>The store-backed requests read a document's graph, opened under its rendered schema file's URI,
+ * which is what resolves an open buffer to the graph whose facts answer for it: the census document's,
+ * and for the definition request one whose graph names the source roots its declarations are parsed
+ * from.
  */
 class TextDocumentServiceTest {
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
+    /** A document whose graph reads the corpus's and the catalog's sources. */
+    private static final String PARSED = "scenarios/java-source-declarations";
 
     /** The type whose declaration and one use the references case asks about. */
     private static final String REFERENCED_TYPE = "FilmSplitDetails";
@@ -260,26 +264,22 @@ class TextDocumentServiceTest {
     /**
      * The definition request end to end, over the wire and through the read transaction the document
      * service opens for it. The catalog census carries the table's {@code classFqn} and the store's
-     * java-source family the declaration that FQN names, so the document is opened under the captured
-     * file's URI for the same reason hover's is: that is what resolves an open buffer to the graph
-     * whose facts answer for it.
+     * java-source family the declaration that FQN names, parsed from the generated catalog's source
+     * root, which {@code scenarios/java-source-declarations} names. The buffer is opened under that
+     * document's rendered file's URI for the same reason hover's is: that is what resolves an open
+     * buffer to the graph whose facts answer for it.
      */
     @Test
-    void definitionRequestRoundTripsToTheParsedDeclaration(@TempDir Path tmp) throws Exception {
-        try (var fixture = StoreFixture.held().ofCatalog(tmp, "type Query { x: Int }\n");
-             var access = fixture.access()) {
-            String filmFqn = fixture.tableClassFqn("film");
-            fixture.withJavaSource(tmp, filmFqn, """
-                public class Film {
-                }
-                """);
+    void definitionRequestRoundTripsToTheParsedDeclaration() throws Exception {
+        var film = JavaSource.of(JavaSource.CATALOG, "no.sikt.graphitron.rewrite.test.jooq.public_.tables.Film");
+        try (var access = StoreFixture.access(FACTS, PARSED)) {
             var workspace = new no.sikt.graphitron.lsp.state.Workspace();
             workspace.setStore(access);
             var proxy = startServer(new GraphitronLanguageServer(workspace));
             HangGuard.answer("initialize", proxy.initialize(new InitializeParams()));
 
-            String uri = SourceUri.of(fixture.sourceName());
-            String source = "type Foo @table(name: \"film\") { bar: Int }\n";
+            String uri = SourceUri.of(StoreFixture.documentFiles(FACTS, PARSED).getFirst().toString());
+            String source = "type Film @table(name: \"film\") { title: String }\n";
             proxy.getTextDocumentService().didOpen(new DidOpenTextDocumentParams(
                 new TextDocumentItem(uri, "graphql", 1, source)));
 
@@ -291,10 +291,9 @@ class TextDocumentServiceTest {
 
             assertThat(result.isLeft()).isTrue();
             assertThat(result.getLeft()).hasSize(1);
-            // The class is declared on the second line of the source written above, the package
-            // declaration taking the first.
-            assertThat(result.getLeft().get(0).getUri()).endsWith("Film.java");
-            assertThat(result.getLeft().get(0).getRange().getStart().getLine()).isEqualTo(1);
+            assertThat(result.getLeft().get(0).getUri()).endsWith(film.relative());
+            assertThat(result.getLeft().get(0).getRange().getStart().getLine())
+                .isEqualTo(film.line("class Film "));
         }
     }
 

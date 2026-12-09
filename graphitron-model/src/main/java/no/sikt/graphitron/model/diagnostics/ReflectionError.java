@@ -17,7 +17,7 @@ import java.util.stream.Collectors;
  * each typed arm carries the structural data its diagnostic message needs and a stable
  * {@link #lspCode()} so the LSP {@code Diagnostic} projector can read the wire code without a
  * separate dispatch table (see {@code Diagnostics.lspCodeOf}). Adding a permit here lands with a
- * {@code RejectionSeverityCoverageTest.sampleFor} branch and a {@code typed-rejection.adoc}
+ * {@code RejectionResidueCoverageTest.sampleFor} branch and a {@code typed-rejection.adoc}
  * paragraph (both drift-guarded).
  */
 public sealed interface ReflectionError extends Rejection.AuthorError permits

@@ -1,5 +1,6 @@
 package no.sikt.graphitron.lsp.code_action;
 
+import no.sikt.graphitron.model.test.FactGraphs;
 import io.github.treesitter.jtreesitter.Node;
 import no.sikt.graphitron.lsp.BundledVocabulary;
 import no.sikt.graphitron.lsp.code_action.SdlAction.RewriteResult;
@@ -22,6 +23,7 @@ import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.eclipse.lsp4j.TextEdit;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -47,6 +49,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * coupling {@code SdlActionDriftTest} enforces on registered actions.
  */
 class CodeActionsTest {
+
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     private static final String TITLE = "Rename the connection";
 
@@ -226,7 +231,7 @@ class CodeActionsTest {
         new SchemaCoordinate.DirectiveArg("asConnection", "connectionName");
 
     private static Stream<Node> detectConnectionNames(FileSnapshot file) {
-        var vocab = BundledVocabulary.get();
+        var vocab = BundledVocabulary.get(FACTS);
         var matches = new ArrayList<Node>();
         for (var directive : Directives.findAll(file.tree().getRootNode())) {
             for (var leaf : vocab.leafCoordinates(directive, file.source())) {

@@ -10,11 +10,9 @@ import no.sikt.graphitron.model.boot.ReadBudget;
 import no.sikt.graphitron.model.boot.StoreReader;
 import no.sikt.graphitron.model.read.StoreHandle;
 import no.sikt.graphitron.model.test.RunawayRelation;
-import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.test.CapturedStore;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.test.FactWriters;
-import no.sikt.graphitron.model.diagnostics.ValidationError;
 import no.sikt.graphitron.model.schema.input.SchemaSource;
 import org.jooq.DSLContext;
 
@@ -27,7 +25,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 
@@ -150,8 +147,8 @@ final class StoreFixture implements AutoCloseable {
 
     /**
      * The same arms for a fixture that outlives the case that opened it, each on a store of its
-     * own: a {@code @BeforeAll} or static fixture, {@link BundledVocabulary}, and a case that
-     * issues DDL through {@link #makeRunaway}. Such a fixture pays for a boot, which is the honest
+     * own: a {@code @BeforeAll} or static fixture, and a case that issues DDL through
+     * {@link #makeRunaway}. Such a fixture pays for a boot, which is the honest
      * price of a store nobody else may clear.
      */
     static Held held() {
@@ -413,28 +410,12 @@ final class StoreFixture implements AutoCloseable {
     }
 
     /**
-     * The FQN of the generated {@code Keys} class the census recorded for {@code tableName}'s schema,
-     * read back out for the same reason {@link #tableClassFqn} is: a test joining the java-source
-     * family to it must not hard-code a package layout the generator might not be using.
-     */
-    String keysClassFqn(String tableName) {
-        return dsl().select(SQL_SCHEMA.KEYS_CLASS_FQN)
-            .from(SQL_SCHEMA)
-            .join(SQL_TABLE).on(SQL_TABLE.SOURCE_NAME.eq(SQL_SCHEMA.SOURCE_NAME)
-                .and(SQL_TABLE.TABLE_SCHEMA.eq(SQL_SCHEMA.TABLE_SCHEMA)))
-            .join(STORE_GRAPH_SOURCE).on(STORE_GRAPH_SOURCE.SOURCE_NAME.eq(SQL_TABLE.SOURCE_NAME))
-            .where(STORE_GRAPH_SOURCE.GRAPH_NAME.eq(graphName),
-                SQL_TABLE.TABLE_NAME.equalIgnoreCase(tableName))
-            .fetchOptional(SQL_SCHEMA.KEYS_CLASS_FQN)
-            .orElseThrow(() -> new AssertionError("no captured Keys class for " + tableName));
-    }
-
-    /**
      * Parses one Java source declaring {@code classFqn} into this store's {@code java_} family, the
-     * way a dev session's source watcher would. The declaration is a stand-in for the generated
-     * table class the catalog walk recorded the FQN of: the join between the two populations is by
-     * name across two cadences, so a source that agrees on the name is all it takes to exercise it,
-     * and the schema states outright that the two may otherwise disagree.
+     * way a dev session's source watcher would. A stand-in, for the cases whose subject is a source
+     * out of step with what the classpath or the catalog says about it, which no real file is: a
+     * test reading real declarations reads a document naming their source root instead. The join
+     * between the two populations is by name across two cadences, so a source that agrees on the
+     * name is all it takes to exercise it.
      */
     void withJavaSource(Path sourceRoot, String classFqn, String body) {
         int lastDot = classFqn.lastIndexOf('.');
@@ -458,31 +439,6 @@ final class StoreFixture implements AutoCloseable {
     void refreshJavaSources(Path sourceRoot) {
         var roots = List.of(sourceRoot);
         FactWriters.refreshJavaSources(dsl(), roots);
-    }
-
-    /**
-     * Writes {@code warnings} into this store's warning families under {@code graph}, the way a dev
-     * session's build does once the linter has run. The real writer, so a fixture cannot record a row
-     * shape the build never produces; the findings are the caller's, since what a rule concludes about
-     * a schema is the build's subject and not this fixture's.
-     */
-    void withBuildWarnings(String graph, List<BuildWarning> warnings) {
-        FactWriters.buildWarningFacts(dsl(), graph, directory).write(warnings);
-    }
-
-    /** The same, under the graph this fixture captured. */
-    void withBuildWarnings(List<BuildWarning> warnings) {
-        withBuildWarnings(graphName, warnings);
-    }
-
-    /**
-     * Writes {@code errors} into this store's rejection residue under the graph this fixture
-     * captured, the way a dev session's build does once the classification walk has run. The real
-     * writer, for {@link #withBuildWarnings}'s reason; what the walk concluded is the build's
-     * subject and so is the caller's here.
-     */
-    void withValidationErrors(List<ValidationError> errors) {
-        FactWriters.rejectionFacts(dsl(), graphName, directory).write(errors);
     }
 
     /**

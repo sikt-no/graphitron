@@ -24,7 +24,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ScalarTypeCompletionsTest {
 
-    private static final LspVocabulary VOCAB = BundledVocabulary.get();
+    private static LspVocabulary vocab() {
+        return BundledVocabulary.get(FACTS);
+    }
 
     // Source of truth is the store, not a static table: two entries on the graph's classpath, the
     // extended-scalars library and the consumer's own code, each declaring scalar constants.
@@ -87,10 +89,10 @@ class ScalarTypeCompletionsTest {
         var tree = parser.parse(source).orElseThrow();
         var directive = Directives.findContaining(tree.getRootNode(), cursor)
             .orElseThrow(() -> new AssertionError("expected directive at cursor"));
-        var locOpt = VOCAB.locateAt(directive, cursor, bytes);
+        var locOpt = vocab().locateAt(directive, cursor, bytes);
         if (locOpt.isEmpty()) return List.of();
         var context = no.sikt.graphitron.lsp.completions.CompletionContext.from(locOpt.get(), bytes);
         return FACTS.read(StoreFixture.CENSUS, graph ->
-            ScalarTypeCompletions.generate(VOCAB, graph.handle(), context, directive, bytes));
+            ScalarTypeCompletions.generate(vocab(), graph.handle(), context, directive, bytes));
     }
 }

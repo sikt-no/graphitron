@@ -1,10 +1,12 @@
 package no.sikt.graphitron.lsp;
 
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.lsp.facts.DirectiveSurface;
 import no.sikt.graphitron.lsp.parsing.Behavior;
 import no.sikt.graphitron.lsp.parsing.LspVocabulary;
 import no.sikt.graphitron.lsp.parsing.SchemaCoordinate;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -26,9 +28,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class DriftDetectionTest {
 
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
     @Test
     void everyCanonicalOverlayCoordinateIsDeclaredByTheShippedDirectives() {
-        var vocabulary = BundledVocabulary.get();
+        var vocabulary = BundledVocabulary.get(FACTS);
         var unresolved = vocabulary.overlay().keySet().stream()
             .filter(coord -> !resolves(coord, vocabulary.surface()))
             .toList();
@@ -39,7 +44,7 @@ class DriftDetectionTest {
 
     @Test
     void productionOverlayContainsExpectedCanonicalEntries() {
-        var vocab = BundledVocabulary.get();
+        var vocab = BundledVocabulary.get(FACTS);
 
         // Spot-check a representative subset of the canonical overlay
         // (LspVocabulary.CanonicalOverlay.overlay() is the full table; this
@@ -58,7 +63,7 @@ class DriftDetectionTest {
         // directives.graphqls (input FieldSort { name: String ... }, optional since an entry may
         // name a method: instead) is the case above; this pins
         // the binding.
-        var vocab = BundledVocabulary.get();
+        var vocab = BundledVocabulary.get(FACTS);
         var coord = new SchemaCoordinate.InputField("FieldSort", "name");
         assertThat(vocab.overlay()).containsKey(coord);
         assertThat(vocab.behaviorAt(coord))

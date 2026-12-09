@@ -1,20 +1,10 @@
-package no.sikt.graphitron.lsp;
+package no.sikt.graphitron.model.diagnostics;
 
 import graphql.language.SourceLocation;
-import no.sikt.graphitron.lsp.diagnostics.Diagnostics;
-import no.sikt.graphitron.lsp.parsing.LspVocabulary;
-import no.sikt.graphitron.lsp.state.FileSnapshot;
-import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
-import no.sikt.graphitron.model.read.SourceUri;
-import no.sikt.graphitron.model.read.StoreHandle;
-import no.sikt.graphitron.model.test.SeededStore;
-import no.sikt.graphitron.model.diagnostics.ValidationError;
-import no.sikt.graphitron.model.diagnostics.Rejection;
-import org.eclipse.lsp4j.Diagnostic;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInfo;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -22,84 +12,76 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
+import static no.sikt.graphitron.model.Tables.DIAGNOSTIC;
 import static no.sikt.graphitron.model.Tables.REJECTION_VALIDATION_ERROR;
 import static no.sikt.graphitron.model.test.FactWriters.rejectionFacts;
 import static org.assertj.core.api.Assertions.assertThat;
-import no.sikt.graphitron.model.diagnostics.Arity;
-import no.sikt.graphitron.model.jooq.ColumnRef;
-import no.sikt.graphitron.model.diagnostics.DeleteRowsError;
-import no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError;
-import no.sikt.graphitron.model.diagnostics.MatchedKey;
-import no.sikt.graphitron.model.diagnostics.PivotError;
-import no.sikt.graphitron.model.diagnostics.ReflectionError;
-import no.sikt.graphitron.model.diagnostics.UpdateRowsError;
-import no.sikt.graphitron.model.diagnostics.WireCoercionError;
 
 /**
  * Meta-test asserting that every {@link Rejection} sealed permit reachable from a
- * {@link ValidationError} survives the round trip a finding now takes to the editor: written to the
- * store's rejection residue by the build's loader, read back through the diagnostics view, replayed
- * as one squiggle carrying a severity. The residue loader's exhaustive {@code switch} already makes
- * "missing permit" a compile error; this pins that no permit is lost or doubled on the wire, and
+ * {@link ValidationError} survives the trip a finding takes into the store: written to the rejection
+ * residue by the build's loader and read back from the {@code diagnostic} view as one row carrying a
+ * severity and the permit's own code, which is what the editor replays. The residue loader's
+ * exhaustive {@code switch} already makes "missing permit" a compile error; this pins that no permit
+ * is lost or doubled on its way to the view, and
  * surfaces a permit that is as a targeted failure rather than a generic NPE.
+ *
+ * <p>The residue writer is the subject, so each case writes into a graph of its own in a store lent
+ * from the pool and reads only that graph back.
  */
-class RejectionSeverityCoverageTest {
+class RejectionResidueCoverageTest {
 
-    /**
-     * The case's own graph, named for its method, which every fixture here writes under and the
-     * replay reads back through, so a store several cases write into holds each case's rows apart.
-     */
-    private final String graph;
-
-    RejectionSeverityCoverageTest(TestInfo info) {
-        graph = "coverage." + info.getTestMethod().orElseThrow().getName();
-    }
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     @Test
-    void everyRejectionPermitReplaysWithASeverity(@TempDir java.nio.file.Path tmp) {
+    void everyRejectionPermitReplaysWithASeverity() {
         var permits = collectLeafPermits(Rejection.class);
         assertThat(permits)
             .as("Rejection sealed hierarchy must have at least one leaf")
             .isNotEmpty();
 
-        var path = "/tmp/coverage.graphqls";
-        var uri = SourceUri.of(path);
-        var loc = new SourceLocation(1, 1, path);
-        var file = WorkspaceFileTestSupport.snapshot("type Foo { x: Int }\n");
+        var loc = new SourceLocation(1, 1, "/tmp/coverage.graphqls");
 
         var unmapped = new ArrayList<String>();
-        SeededStore.withSeededStore(dsl -> {
-            var facts = rejectionFacts(dsl, graph, tmp);
+        FACTS.lend(null, List.of(), lent -> {
+            DSLContext dsl = lent.dsl();
+            String graph = lent.graphName();
+            var facts = rejectionFacts(dsl, graph, lent.directory());
             for (var permit : permits) {
                 var sample = sampleFor(permit);
                 if (sample == null) {
                     unmapped.add(permit.getName() + " (no test sample)");
                     continue;
                 }
-                List<Diagnostic> diags;
+                List<DiagnosticRow> diags;
                 try {
                     facts.write(List.of(new ValidationError("Coord", sample, loc)));
-                    diags = replay(dsl, uri, file);
+                    diags = replay(dsl, graph);
                 } catch (RuntimeException e) {
                     unmapped.add(permit.getName() + " (replay threw: " + e + ")");
                     continue;
                 }
-                if (diags.size() != 1 || diags.get(0).getSeverity() == null) {
+                if (diags.size() != 1 || diags.get(0).severity() == null) {
                     unmapped.add(permit.getName() + " (unmapped severity)");
                 }
             }
+            return null;
         });
         assertThat(unmapped)
             .as("every Rejection permit must replay as one diagnostic carrying a severity")
             .isEmpty();
     }
 
-    /** The editor's read of what the build recorded, over the store this test writes into. */
-    private List<Diagnostic> replay(
-        DSLContext dsl, String uri, FileSnapshot file
-    ) {
-        return Diagnostics.compute(BundledVocabulary.get(), uri, file,
-            Optional.of(new StoreHandle(dsl, graph)));
+    /** One row of the {@code diagnostic} view: what the editor replays as a squiggle. */
+    private record DiagnosticRow(String severity, String lspCode) {}
+
+    /** The {@code diagnostic} view's rows for this case's graph. */
+    private static List<DiagnosticRow> replay(DSLContext dsl, String graph) {
+        return dsl.select(DIAGNOSTIC.SEVERITY, DIAGNOSTIC.LSP_CODE)
+            .from(DIAGNOSTIC)
+            .where(DIAGNOSTIC.GRAPH_NAME.eq(graph))
+            .fetch(r -> new DiagnosticRow(r.value1(), r.value2()));
     }
 
     /**
@@ -112,12 +94,9 @@ class RejectionSeverityCoverageTest {
      * time on the way to the diagnostic.
      */
     @Test
-    void everyDeclaredLspCodeReachesTheWire(@TempDir java.nio.file.Path tmp) {
+    void everyDeclaredLspCodeReachesTheWire() {
         var permits = collectLeafPermits(Rejection.class);
-        var path = "/tmp/coverage.graphqls";
-        var uri = SourceUri.of(path);
-        var loc = new SourceLocation(1, 1, path);
-        var file = WorkspaceFileTestSupport.snapshot("type Foo { x: Int }\n");
+        var loc = new SourceLocation(1, 1, "/tmp/coverage.graphqls");
 
         var samples = new ArrayList<Rejection>();
         for (var permit : permits) {
@@ -129,8 +108,10 @@ class RejectionSeverityCoverageTest {
             .as("the hierarchy declares codes, so this pins something")
             .isTrue();
 
-        SeededStore.withSeededStore(dsl -> {
-            var facts = rejectionFacts(dsl, graph, tmp);
+        FACTS.lend(null, List.of(), lent -> {
+            DSLContext dsl = lent.dsl();
+            String graph = lent.graphName();
+            var facts = rejectionFacts(dsl, graph, lent.directory());
             for (var sample : samples) {
                 String declared = declaredLspCode(sample);
                 facts.write(List.of(new ValidationError("Coord", sample, loc)));
@@ -144,14 +125,13 @@ class RejectionSeverityCoverageTest {
                     .as("the residue lsp_code for %s", sample.getClass().getName())
                     .isEqualTo(declared);
 
-                var diags = replay(dsl, uri, file);
-                String onTheWire = diags.size() == 1 && diags.get(0).getCode() != null
-                    ? diags.get(0).getCode().getLeft()
-                    : null;
+                var diags = replay(dsl, graph);
+                String onTheWire = diags.size() == 1 ? diags.get(0).lspCode() : null;
                 assertThat(onTheWire)
-                    .as("the replayed code for %s", sample.getClass().getName())
+                    .as("the view lsp_code for %s", sample.getClass().getName())
                     .isEqualTo(declared);
             }
+            return null;
         });
     }
 
@@ -189,7 +169,7 @@ class RejectionSeverityCoverageTest {
      * Returns a representative {@link Rejection} instance for each leaf permit class. Kept here
      * (rather than in {@link Rejection} itself) so adding a permit forces an obvious test failure
      * and a deliberate edit at this site: the test author has to look at the new permit and
-     * decide what severity it should map to in {@link Diagnostics}.
+     * decide what severity and code it should carry.
      */
     private static Rejection sampleFor(Class<?> permit) {
         if (permit == Rejection.AuthorError.Structural.class) {
@@ -224,7 +204,7 @@ class RejectionSeverityCoverageTest {
         }
         if (permit == Rejection.AuthorError.SortEnumMissingOrder.class) {
             // An @orderBy sort enum carrying values with no ordering directive. Two missing
-            // values exercise the accumulate-all multi-line message shape; Diagnostics.compute's
+            // values exercise the accumulate-all multi-line message shape; the residue loader's
             // switch on Rejection.AuthorError catches it uniformly (Error severity).
             return new Rejection.AuthorError.SortEnumMissingOrder(
                 "ActorOrderField", List.of("LAST_NAME", "LAST_UPDATE"));
@@ -232,7 +212,7 @@ class RejectionSeverityCoverageTest {
         if (permit == Rejection.AuthorError.TenantColumnTypeDisagreement.class) {
             // Tenant-scope classification rejection: the configured tenant column resolves to
             // disagreeing Java types across catalog tables. Two sites exercise the multi-line
-            // message shape; Diagnostics.compute's switch on Rejection.AuthorError catches it
+            // message shape; the residue loader's switch on Rejection.AuthorError catches it
             // uniformly (Error severity).
             return new Rejection.AuthorError.TenantColumnTypeDisagreement(
                 "eier_organisasjon",
@@ -248,7 +228,7 @@ class RejectionSeverityCoverageTest {
         }
         if (permit == Rejection.AuthorError.NoTenantBinding.class) {
             // Tenant-binding fold rejection: a field reaches a tenant-scoped table with no
-            // binding in scope. Diagnostics.compute's switch on Rejection.AuthorError catches
+            // binding in scope. the residue loader's switch on Rejection.AuthorError catches
             // it uniformly (Error severity).
             return new Rejection.AuthorError.NoTenantBinding(
                 "Query.emner", "emne",
@@ -297,7 +277,7 @@ class RejectionSeverityCoverageTest {
                 new no.sikt.graphitron.model.diagnostics.ReflectionError.AmbiguousMethod
                     .Ambiguity.NameShared());
         }
-        // UpdateRowsError sub-seal of AuthorError. One sample per arm; Diagnostics.compute's
+        // UpdateRowsError sub-seal of AuthorError. One sample per arm; the residue loader's
         // switch on Rejection.AuthorError catches the whole sub-family uniformly (Error severity).
         if (permit == no.sikt.graphitron.model.diagnostics.UpdateRowsError.NoUniqueKeyCoverage.class) {
             return new no.sikt.graphitron.model.diagnostics.UpdateRowsError.NoUniqueKeyCoverage(
@@ -346,7 +326,7 @@ class RejectionSeverityCoverageTest {
             return new no.sikt.graphitron.model.diagnostics.UpdateRowsError.PlainColumnCollision(
                 "name", "alias", "name");
         }
-        // DeleteRowsError sub-seal of AuthorError. One sample per arm; Diagnostics.compute's
+        // DeleteRowsError sub-seal of AuthorError. One sample per arm; the residue loader's
         // switch on Rejection.AuthorError catches the whole sub-family uniformly (Error severity),
         // and lspCodeOf forwards each arm's stable graphitron.delete-rows.* code.
         if (permit == no.sikt.graphitron.model.diagnostics.DeleteRowsError.NoUniqueKeyCoverage.class) {
@@ -383,21 +363,21 @@ class RejectionSeverityCoverageTest {
                 "film",
                 List.of(new no.sikt.graphitron.model.jooq.ColumnRef("release_year", "RELEASE_YEAR", "java.lang.Integer")));
         }
-        // FailOnMissingError sub-seal of AuthorError. One sample per arm; Diagnostics.compute's
+        // FailOnMissingError sub-seal of AuthorError. One sample per arm; the residue loader's
         // switch on Rejection.AuthorError catches the whole sub-family uniformly (Error severity), and
         // lspCodeOf forwards each arm's stable graphitron.fail-on-missing.* code.
         if (permit == no.sikt.graphitron.model.diagnostics.FailOnMissingError.UnsupportedVerb.class) {
             return new no.sikt.graphitron.model.diagnostics.FailOnMissingError.UnsupportedVerb(
                 "UPDATE", List.of("DELETE"));
         }
-        // ErrorChannelWalkerError sub-seal of AuthorError. One sample per arm; Diagnostics.compute's
+        // ErrorChannelWalkerError sub-seal of AuthorError. One sample per arm; the residue loader's
         // switch on Rejection.AuthorError catches the whole sub-family uniformly (Error severity), and
         // lspCodeOf forwards each arm's stable graphitron.error-channel.* code.
         if (permit == no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError.NonNullableSuccessProjectionField.class) {
             return new no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError.NonNullableSuccessProjectionField(
                 "FilmPayload", "film");
         }
-        // WireCoercionError sub-seal of AuthorError. One sample per arm; Diagnostics.compute's
+        // WireCoercionError sub-seal of AuthorError. One sample per arm; the residue loader's
         // switch on Rejection.AuthorError catches them uniformly (Error severity), and lspCodeOf
         // forwards each arm's stable graphitron.wire-coercion.* code.
         if (permit == no.sikt.graphitron.model.diagnostics.WireCoercionError.Assignability.class) {
@@ -420,7 +400,7 @@ class RejectionSeverityCoverageTest {
                 "parameter 'input' of condition method 'byFilter' in class 'com.example.Conditions'");
         }
         // PivotError sub-seal of AuthorError (@pivot classification). One sample per arm;
-        // Diagnostics.compute's switch on Rejection.AuthorError catches them uniformly (Error
+        // the residue loader's switch on Rejection.AuthorError catches them uniformly (Error
         // severity), and lspCodeOf forwards each arm's stable graphitron.pivot.* code.
         if (permit == no.sikt.graphitron.model.diagnostics.PivotError.NonNullSlot.class) {
             return new no.sikt.graphitron.model.diagnostics.PivotError.NonNullSlot("nn", "TranslatedTexts");

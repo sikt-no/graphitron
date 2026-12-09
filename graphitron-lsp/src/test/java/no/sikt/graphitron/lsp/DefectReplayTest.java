@@ -6,6 +6,7 @@ import no.sikt.graphitron.model.derive.EntryDefectVerdict;
 import no.sikt.graphitron.model.read.SourceUri;
 import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.Diagnostic;
+import org.eclipse.lsp4j.DiagnosticSeverity;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -52,16 +53,23 @@ class DefectReplayTest {
         });
     }
 
+    /**
+     * The defect is a deferral, a write graphitron does not generate yet, and it is an Error all the
+     * same: every rejection fails the build, so the editor shows the finality the console does.
+     */
     @Test
-    @DisplayName("a stored defect's diagnostic links its code to its defects reference entry")
+    @DisplayName("a stored defect's diagnostic is an Error linking its code to its defects reference entry")
     void defectLinksItsReferenceEntry() {
         var lspCode = "GRAPHITRON_MUTATION_UPSERT";
         var diagnostics = FACTS.read("defects/mutation-upsert", graph -> replay(graph, lspCode));
         assertThat(diagnostics)
             .filteredOn(d -> d.getCode() != null && lspCode.equals(d.getCode().getLeft()))
             .isNotEmpty()
-            .allSatisfy(d -> assertThat(d.getCodeDescription().getHref())
-                .isEqualTo("https://graphitron.sikt.no/manual/reference/defects.html#mutation-upsert"));
+            .allSatisfy(d -> {
+                assertThat(d.getSeverity()).isEqualTo(DiagnosticSeverity.Error);
+                assertThat(d.getCodeDescription().getHref())
+                    .isEqualTo("https://graphitron.sikt.no/manual/reference/defects.html#mutation-upsert");
+            });
     }
 
     /** Every diagnostic the last build recorded in the file holding {@code lspCode}'s finding. */
@@ -77,7 +85,7 @@ class DefectReplayTest {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        return Diagnostics.compute(BundledVocabulary.get(), SourceUri.of(file),
+        return Diagnostics.compute(BundledVocabulary.get(FACTS), SourceUri.of(file),
             WorkspaceFileTestSupport.snapshot(source), Optional.of(handle));
     }
 }

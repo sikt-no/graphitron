@@ -1,17 +1,16 @@
 package no.sikt.graphitron.lsp;
 
-import graphql.language.SourceLocation;
 import no.sikt.graphitron.lsp.code_action.CodeActions;
+import no.sikt.graphitron.lsp.diagnostics.Diagnostics;
 import no.sikt.graphitron.lsp.state.Workspace;
-import no.sikt.graphitron.model.diagnostics.BuildWarning;
-import no.sikt.graphitron.model.lint.LintFix;
-import no.sikt.graphitron.model.lint.LintRule;
+import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
 import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.CodeAction;
 import org.eclipse.lsp4j.CodeActionContext;
 import org.eclipse.lsp4j.CodeActionKind;
 import org.eclipse.lsp4j.CodeActionParams;
 import org.eclipse.lsp4j.Command;
+import org.eclipse.lsp4j.DiagnosticSeverity;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.TextDocumentContentChangeEvent;
@@ -22,249 +21,296 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The finding-keyed {@code QuickFix} branch, reading the corrections the build stored: a fix-bearing
- * lint finding becomes a {@link CodeAction} whose edits, applied, yield the corrected SDL. Covers a
- * local rename, an additive insertion, a multi-edit fix whose stored order is not source order, the
- * no-fix case, the other-file case, the sibling-graph case, a session with no store, and the buffer
- * gate: a stored edit is a span in the text the rule read, so it is offered only while the buffer
- * still holds that text.
- *
- * <p>The findings go in through the build's own writer over a real captured schema, so the rows are
- * the rows a dev session would hold. What a rule concludes is the build's subject, not this test's:
- * the fixes are constructed here, which is what keeps these cases about the projection. The rows are
- * graph-scoped, so each case captures its buffer into a graph of its own in a store the pool lends.
+ * The finding-keyed {@code QuickFix} branch, reading the corrections a capture stored: a fix-bearing
+ * lint finding becomes a {@link CodeAction} whose edits, applied, yield the corrected SDL. Each case
+ * opens a lint fact document's own rendered file as the buffer, so the rows read are the rows the
+ * document claims. Which fix a rule computes is the document's claim; what is pinned here is the
+ * projection: the edits on the wire, the finding's line as the request it answers, the file it
+ * belongs to, and the buffer gate (a stored edit is a span in the text the capture read, so it is
+ * offered only while the buffer still holds that text).
  */
 class LintQuickFixTest {
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    private static final String RENAME_SDL = """
-        type Query {
-          user: User
-        }
-        type User {
-          userName: String
-        }
-        """;
+    private static final String PREFIX_AND_REASON = "scenarios/lint-prefix-and-reason";
+    private static final String SPLIT_QUERY = "scenarios/splitquery-beside-child-service";
+    private static final String INPUT_SUFFIX = "scenarios/lint-input-object-name-suffix";
+    private static final String DESCRIPTION_PLACEHOLDER = "scenarios/description-placeholder";
+
+    /** Every title a stored lint fix carries, which tells a lint quick fix from a detector's action. */
+    private static final Set<String> LINT_FIX_TITLES = Set.of(
+        "Rename field to camelCase", "Drop the type-name prefix", "Add a description placeholder",
+        "Add a reason placeholder", "Remove the redundant @splitQuery");
 
     @Test
-    @DisplayName("a stored local rename becomes a quick fix that corrects the SDL")
-    void localRenameFinding_offersQuickFixThatCorrectsTheSdl() {
-        LentSchema.in(FACTS, RENAME_SDL, graph -> {
-            graph.withBuildWarnings(List.of(renameFinding(graph)));
-            var workspace = session(graph, RENAME_SDL);
+    @DisplayName("a stored rename becomes a quick fix replacing exactly the name")
+    void aStoredRenameReplacesTheName() {
+        var doc = RenderedDocument.of(FACTS, PREFIX_AND_REASON);
+        int line = doc.lineOf("filmTitle: String");
+        int column = doc.column(line, "filmTitle");
+        inSession(PREFIX_AND_REASON, doc.uri(), doc.text(), workspace -> {
+            var action = quickFix(workspace, doc.uri(), lineRange(line), "Drop the type-name prefix");
 
-            var action = quickFix(workspace, uriOf(graph), lineRange(4), "Drop the type-name prefix");
-
-            assertThat(action).isNotNull();
             assertThat(action.getKind()).isEqualTo(CodeActionKind.QuickFix);
-            assertThat(applyEdits(RENAME_SDL, action, uriOf(graph)))
-                .isEqualTo(RENAME_SDL.replace("userName", "name"));
+            assertThat(edits(action, doc.uri())).singleElement().satisfies(edit -> {
+                assertThat(edit.getRange()).isEqualTo(new Range(
+                    new Position(line, column), new Position(line, column + "filmTitle".length())));
+                assertThat(edit.getNewText()).isEqualTo("title");
+            });
+            assertThat(applyEdits(doc.text(), action, doc.uri()))
+                .isEqualTo(doc.edited(line, "filmTitle", "title"));
+        });
+    }
+
+    @Test
+    @DisplayName("a stored deletion becomes a quick fix that removes the directive and nothing else")
+    void aStoredDeletionRemovesTheDirective() {
+        var doc = RenderedDocument.of(FACTS, SPLIT_QUERY);
+        int line = doc.lineOf("rated: String @splitQuery");
+        int column = doc.column(line, "@splitQuery");
+        inSession(SPLIT_QUERY, doc.uri(), doc.text(), workspace -> {
+            var action = quickFix(workspace, doc.uri(), lineRange(line), "Remove the redundant @splitQuery");
+
+            assertThat(edits(action, doc.uri())).singleElement().satisfies(edit -> {
+                assertThat(edit.getRange()).isEqualTo(new Range(
+                    new Position(line, column), new Position(line, column + "@splitQuery".length())));
+                assertThat(edit.getNewText()).isEmpty();
+            });
+            assertThat(applyEdits(doc.text(), action, doc.uri()))
+                .isEqualTo(doc.edited(line, "@splitQuery", ""));
         });
     }
 
     @Test
     @DisplayName("a stored insertion becomes a quick fix that touches no existing text")
-    void additiveFinding_offersQuickFixThatInsertsWithoutTouchingExistingText() {
-        String sdl = """
-            type Query {
-              widget: Widget
-            }
-            type Widget {
-              old: String @deprecated
-            }
-            """;
-        LentSchema.in(FACTS, sdl, graph -> {
-            // '@deprecated' begins at column 15 of line 5; the reason goes right after its name.
-            var fix = LintFix.insertAt("Add a reason placeholder",
-                new SourceLocation(5, 26, graph.sourceName()), "(reason: \"why\")");
-            graph.withBuildWarnings(List.of(new BuildWarning.LintFinding(
-                "@deprecated should carry a non-empty 'reason'.",
-                new SourceLocation(5, 15, graph.sourceName()),
-                LintRule.DEPRECATIONS_HAVE_A_REASON, Optional.of(fix))));
-            var workspace = session(graph, sdl);
+    void aStoredInsertionTouchesNoExistingText() {
+        var doc = RenderedDocument.of(FACTS, PREFIX_AND_REASON);
+        int line = doc.lineOf("description: String @deprecated");
+        int after = doc.column(line, "@deprecated") + "@deprecated".length();
+        inSession(PREFIX_AND_REASON, doc.uri(), doc.text(), workspace -> {
+            var action = quickFix(workspace, doc.uri(), lineRange(line), "Add a reason placeholder");
 
-            var action = quickFix(workspace, uriOf(graph), lineRange(4), "Add a reason placeholder");
-
-            assertThat(action).isNotNull();
-            assertThat(applyEdits(sdl, action, uriOf(graph)))
-                .isEqualTo(sdl.replace("@deprecated", "@deprecated(reason: \"why\")"));
+            assertThat(edits(action, doc.uri())).singleElement().satisfies(edit ->
+                assertThat(edit.getRange())
+                    .as("an insertion is zero-width, straight after the directive's name")
+                    .isEqualTo(new Range(new Position(line, after), new Position(line, after))));
+            assertThat(applyEdits(doc.text(), action, doc.uri())).isEqualTo(doc.edited(line,
+                "@deprecated", "@deprecated(reason: \"TODO: describe the deprecation\")"));
         });
     }
 
-    @Test
-    @DisplayName("a multi-edit fix keeps the rule's own edit order, which need not be source order")
-    void multiEditFinding_appliesEveryEditInTheStoredOrder() {
-        String sdl = """
-            type Query {
-              point: Point
-            }
-            type Point {
-              xCoord: Int  yCoord: Int
-            }
-            """;
-        LentSchema.in(FACTS, sdl, graph -> {
-            // Written back to front on purpose: the later span first, so a reader sorting the edits
-            // by position in the source would come out in the other order.
-            var fix = new LintFix("Drop the coordinate suffixes", List.of(
-                new LintFix.Edit(new SourceLocation(5, 16, graph.sourceName()),
-                    new SourceLocation(5, 22, graph.sourceName()), "y"),
-                new LintFix.Edit(new SourceLocation(5, 3, graph.sourceName()),
-                    new SourceLocation(5, 9, graph.sourceName()), "x")));
-            graph.withBuildWarnings(List.of(new BuildWarning.LintFinding(
-                "Field names repeat their type's subject.",
-                new SourceLocation(5, 3, graph.sourceName()),
-                LintRule.NO_TYPENAME_PREFIX, Optional.of(fix))));
-            var workspace = session(graph, sdl);
-
-            var action = quickFix(workspace, uriOf(graph), lineRange(4), "Drop the coordinate suffixes");
-
-            assertThat(action).isNotNull();
-            List<TextEdit> edits = action.getEdit().getChanges().get(uriOf(graph));
-            assertThat(edits).extracting(e -> e.getRange().getStart().getCharacter())
-                .as("the stored position is the rule's order, not a sort of the spans")
-                .containsExactly(15, 2);
-            assertThat(applyEdits(sdl, action, uriOf(graph)))
-                .isEqualTo(sdl.replace("xCoord: Int  yCoord: Int", "x: Int  y: Int"));
-        });
-    }
-
+    /**
+     * Two findings with no fix: a rule that offers none (a type rename would ripple to every
+     * reference), and a rule withholding its fix where the author wrote arguments after the name.
+     * The input object also has no description, a finding of its own whose fix is all its line offers.
+     */
     @Test
     @DisplayName("a finding whose rule suggested nothing offers no quick fix")
-    void findingWithoutFix_offersNoQuickFix() {
-        String sdl = """
-            type Query {
-              widget: widget
-            }
-            type widget {
-              id: ID
-            }
-            """;
-        LentSchema.in(FACTS, sdl, graph -> {
-            graph.withBuildWarnings(List.of(BuildWarning.LintFinding.of(
-                "Type name 'widget' should be PascalCase.",
-                new SourceLocation(4, 1, graph.sourceName()), LintRule.TYPE_NAMES_PASCAL_CASE)));
+    void aFindingWithoutAFixOffersNothing() {
+        var suffix = RenderedDocument.of(FACTS, INPUT_SUFFIX);
+        inSession(INPUT_SUFFIX, suffix.uri(), suffix.text(), workspace ->
+            assertThat(lintFixes(workspace, suffix.uri(), lineRange(suffix.lineOf("input WidgetFilter"))))
+                .as("the line's other finding, a missing description, brings its own fix and no other")
+                .extracting(CodeAction::getTitle)
+                .containsExactly("Add a description placeholder"));
 
-            assertThat(invoke(session(graph, sdl), lineRange(3), uriOf(graph))).isEmpty();
-        });
+        var reason = RenderedDocument.of(FACTS, PREFIX_AND_REASON);
+        inSession(PREFIX_AND_REASON, reason.uri(), reason.text(), workspace ->
+            assertThat(lintFixes(workspace, reason.uri(),
+                lineRange(reason.lineOf("title: String @deprecated(reason: \" \")"))))
+                .isEmpty());
+    }
+
+    /**
+     * The description-placeholder document's graph reads two files: its own and the anchor layout it
+     * pulls in, whose undescribed {@code FactAnchor} draws a finding with a placeholder fix. Asked of
+     * the anchor's line, the anchor file offers that fix; asked of the same line number in the
+     * document's own file, which holds a comment there, the graph offers nothing.
+     */
+    @Test
+    @DisplayName("a fix for another file of the graph is not offered for this document")
+    void aFixInAnotherFileIsNotOffered() {
+        var files = StoreFixture.documentFiles(FACTS, DESCRIPTION_PLACEHOLDER);
+        var own = only(files, Path.of("scenarios", "description-placeholder.graphqls"));
+        var anchor = only(files, Path.of("layouts", "anchor.graphqls"));
+        String ownText = read(own);
+        String anchorText = read(anchor);
+        int line = lineOf(anchorText, "type FactAnchor");
+        assertThat(ownText.split("\n", -1)[line]).as("the own file's line %d is a comment", line).startsWith("#");
+
+        try (var access = StoreFixture.access(FACTS, DESCRIPTION_PLACEHOLDER)) {
+            var workspace = new Workspace();
+            workspace.didOpen(own.toUri().toString(), 1, ownText);
+            workspace.didOpen(anchor.toUri().toString(), 1, anchorText);
+            workspace.setStore(access);
+
+            assertThat(lintFixes(workspace, own.toUri().toString(), lineRange(line))).isEmpty();
+            assertThat(lintFixes(workspace, anchor.toUri().toString(), lineRange(line)))
+                .singleElement()
+                .satisfies(action -> {
+                    assertThat(action.getTitle()).isEqualTo("Add a description placeholder");
+                    assertThat(edits(action, anchor.toUri().toString())).singleElement().satisfies(edit ->
+                        assertThat(edit.getRange()).isEqualTo(
+                            new Range(new Position(line, 0), new Position(line, 0))));
+                });
+        }
     }
 
     @Test
-    @DisplayName("a fix for another file is not offered for this document")
-    void findingInAnotherFile_offersNoQuickFix() {
-        LentSchema.in(FACTS, RENAME_SDL, graph -> {
-            String elsewhere = graph.lent().directory().resolve("elsewhere.graphqls").toString();
-            var fix = LintFix.replaceToken("Drop the type-name prefix",
-                new SourceLocation(5, 3, elsewhere), "userName".length(), "name");
-            graph.withBuildWarnings(List.of(new BuildWarning.LintFinding(
-                "Field 'User.userName' is prefixed with its type name; drop the prefix.",
-                new SourceLocation(5, 3, elsewhere), LintRule.NO_TYPENAME_PREFIX, Optional.of(fix))));
-
-            assertThat(invoke(session(graph, RENAME_SDL), lineRange(4), uriOf(graph))).isEmpty();
-        });
-    }
-
-    @Test
-    @DisplayName("a sibling graph's fix for the same file is not offered to this session")
-    void siblingGraphsFix_offersNoQuickFix() {
-        LentSchema.in(FACTS, RENAME_SDL, graph -> {
-            String sibling = graph.lent().graphName() + ".sibling";
-            graph.capture(sibling, RENAME_SDL);
-            graph.withBuildWarnings(sibling, List.of(renameFinding(graph)));
-
-            // Both graphs read the file, so the session's own graph is what picks; the fix belongs to
-            // the other one's partition.
-            assertThat(invoke(session(graph, RENAME_SDL), lineRange(4), uriOf(graph))).isEmpty();
-        });
+    @DisplayName("a fix is offered on its finding's line and not on another")
+    void aFixIsOfferedOnItsFindingsLineOnly() {
+        var doc = RenderedDocument.of(FACTS, PREFIX_AND_REASON);
+        inSession(PREFIX_AND_REASON, doc.uri(), doc.text(), workspace ->
+            assertThat(lintFixes(workspace, doc.uri(), lineRange(doc.lineOf("type Query"))))
+                .extracting(CodeAction::getTitle)
+                .doesNotContain("Drop the type-name prefix", "Add a reason placeholder"));
     }
 
     @Test
     @DisplayName("an edited buffer offers no quick fix, the stored spans addressing text it no longer holds")
-    void editedBuffer_offersNoQuickFix() {
-        LentSchema.in(FACTS, RENAME_SDL, graph -> {
-            graph.withBuildWarnings(List.of(renameFinding(graph)));
-            var workspace = session(graph, RENAME_SDL);
-            assertThat(invoke(workspace, lineRange(4), uriOf(graph)))
+    void anEditedBufferOffersNothing() {
+        var doc = RenderedDocument.of(FACTS, PREFIX_AND_REASON);
+        int line = doc.lineOf("filmTitle: String");
+        inSession(PREFIX_AND_REASON, doc.uri(), doc.text(), workspace -> {
+            assertThat(lintFixes(workspace, doc.uri(), lineRange(line)))
                 .as("the unedited buffer is the captured text, so the fix is offered")
                 .isNotEmpty();
 
-            workspace.didChange(uriOf(graph), 2, List.of(
-                new TextDocumentContentChangeEvent("# a comment\n" + RENAME_SDL)));
+            workspace.didChange(doc.uri(), 2, List.of(
+                new TextDocumentContentChangeEvent("# a comment\n" + doc.text())));
 
-            assertThat(invoke(workspace, lineRange(5), uriOf(graph))).isEmpty();
+            assertThat(lintFixes(workspace, doc.uri(), lineRange(line + 1))).isEmpty();
         });
+    }
+
+    @Test
+    @DisplayName("a session without a store offers no lint quick fix")
+    void aSessionWithoutAStoreOffersNothing() {
+        var doc = RenderedDocument.of(FACTS, PREFIX_AND_REASON);
+        var workspace = new Workspace();
+        workspace.didOpen(doc.uri(), 1, doc.text());
+
+        assertThat(lintFixes(workspace, doc.uri(), lineRange(doc.lineOf("filmTitle: String")))).isEmpty();
+    }
+
+    /**
+     * A lint finding replays where the capture placed it, from its column to the end of its line, as
+     * a warning: the declaration's own position, an undescribed input object starting at its keyword.
+     */
+    @Test
+    @DisplayName("a stored lint finding replays as a Warning at its own range")
+    void aStoredLintFindingReplaysAtItsOwnRange() {
+        var doc = RenderedDocument.of(FACTS, INPUT_SUFFIX);
+        int line = doc.lineOf("input WidgetFilter");
+        int column = doc.column(line, "input WidgetFilter");
+
+        var diagnostics = FACTS.read(INPUT_SUFFIX, graph -> Diagnostics.compute(BundledVocabulary.get(FACTS),
+            doc.uri(), WorkspaceFileTestSupport.snapshot(doc.text()), Optional.of(graph.handle())));
+
+        assertThat(diagnostics)
+            .filteredOn(d -> "Input object type 'WidgetFilter' should have an 'Input' suffix.".equals(d.getMessage()))
+            .singleElement()
+            .satisfies(d -> {
+                assertThat(d.getSeverity()).isEqualTo(DiagnosticSeverity.Warning);
+                assertThat(d.getSource()).isEqualTo("graphitron-validator");
+                assertThat(d.getRange()).isEqualTo(
+                    new Range(new Position(line, column), new Position(line, Integer.MAX_VALUE)));
+            });
     }
 
     // --- harness ---
 
-    /** The finding {@link #RENAME_SDL} carries, with the fix that corrects it. */
-    private static BuildWarning renameFinding(LentSchema graph) {
-        var fix = LintFix.replaceToken("Drop the type-name prefix",
-            new SourceLocation(5, 3, graph.sourceName()), "userName".length(), "name");
-        return new BuildWarning.LintFinding(
-            "Field 'User.userName' is prefixed with its type name; drop the prefix.",
-            new SourceLocation(5, 3, graph.sourceName()), LintRule.NO_TYPENAME_PREFIX,
-            Optional.of(fix));
+    /** A session with {@code text} open at {@code uri}, reading {@code path}'s graph. */
+    private static void inSession(String path, String uri, String text, Consumer<Workspace> body) {
+        try (var access = StoreFixture.access(FACTS, path)) {
+            var workspace = new Workspace();
+            workspace.didOpen(uri, 1, text);
+            workspace.setStore(access);
+            body.accept(workspace);
+        }
     }
 
-    /** A session with the captured file open and read access to the store that captured it. */
-    private static Workspace session(LentSchema graph, String buffer) {
-        var workspace = new Workspace();
-        workspace.didOpen(uriOf(graph), 1, buffer);
-        workspace.setStore(graph.access());
-        return workspace;
-    }
-
-    private static String uriOf(LentSchema graph) {
-        return Path.of(graph.sourceName()).toUri().toString();
-    }
-
-    /** The schema file's name in the lent graph's directory, which every graph of a case shares. */
-
-    private static List<? extends Either<Command, CodeAction>> invoke(
-        Workspace workspace, Range range, String uri
-    ) {
+    private static List<CodeAction> actions(Workspace workspace, String uri, Range range) {
         var params = new CodeActionParams(
             new TextDocumentIdentifier(uri), range, new CodeActionContext(List.of()));
-        return CodeActions.compute(params, workspace);
+        return CodeActions.compute(params, workspace).stream()
+            .filter(Either::isRight).map(Either::getRight).toList();
+    }
+
+    /** The lint quick fixes offered for {@code range}, leaving the detector-driven actions out. */
+    private static List<CodeAction> lintFixes(Workspace workspace, String uri, Range range) {
+        return actions(workspace, uri, range).stream()
+            .filter(ca -> LINT_FIX_TITLES.contains(ca.getTitle()))
+            .toList();
     }
 
     private static CodeAction quickFix(Workspace workspace, String uri, Range range, String title) {
-        return invoke(workspace, range, uri).stream()
-            .filter(Either::isRight).map(Either::getRight)
+        return lintFixes(workspace, uri, range).stream()
             .filter(ca -> title.equals(ca.getTitle()))
-            .findFirst().orElse(null);
+            .reduce((a, b) -> { throw new AssertionError("two quick fixes titled " + title); })
+            .orElseThrow(() -> new AssertionError("no quick fix titled " + title));
+    }
+
+    private static List<TextEdit> edits(CodeAction action, String uri) {
+        return action.getEdit().getChanges().get(uri);
     }
 
     private static Range lineRange(int line) {
         return new Range(new Position(line, 0), new Position(line, Integer.MAX_VALUE));
     }
 
+    private static Path only(List<Path> files, Path suffix) {
+        var matching = files.stream().filter(file -> file.endsWith(suffix)).toList();
+        assertThat(matching).as("rendered files ending in %s", suffix).hasSize(1);
+        return matching.getFirst();
+    }
+
+    private static String read(Path file) {
+        try {
+            return Files.readString(file);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static int lineOf(String text, String needle) {
+        var lines = text.split("\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            if (lines[i].contains(needle)) return i;
+        }
+        throw new AssertionError("no line containing '" + needle + "'");
+    }
+
     /**
-     * Applies a code action's text edits to {@code source}. Edits are spliced from the last position
-     * backward so earlier offsets stay valid, mirroring how an LSP client applies a WorkspaceEdit.
+     * Applies a code action's text edits to {@code source}, spliced from the last position backward
+     * so earlier offsets stay valid, as an LSP client applies a WorkspaceEdit.
      */
     private static String applyEdits(String source, CodeAction action, String uri) {
-        List<TextEdit> edits = new ArrayList<>(action.getEdit().getChanges().get(uri));
+        List<TextEdit> edits = new ArrayList<>(edits(action, uri));
         edits.sort(Comparator
             .comparingInt((TextEdit e) -> e.getRange().getStart().getLine())
             .thenComparingInt(e -> e.getRange().getStart().getCharacter())
             .reversed());
         var sb = new StringBuilder(source);
         for (TextEdit edit : edits) {
-            int start = offset(source, edit.getRange().getStart());
-            int end = offset(source, edit.getRange().getEnd());
-            sb.replace(start, end, edit.getNewText());
+            sb.replace(offset(source, edit.getRange().getStart()), offset(source, edit.getRange().getEnd()),
+                edit.getNewText());
         }
         return sb.toString();
     }
