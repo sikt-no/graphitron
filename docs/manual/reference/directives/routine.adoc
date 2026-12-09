@@ -243,7 +243,7 @@ could mean. That holds wherever the `@nodeId` sits, an argument of the field
 (`pOrganisasjonskode: organisasjonId.organisasjonskode`) as much as an input field below one, and at a
 child field's routine as at a root's.
 
-Four things are build errors rather than surprises at runtime, and two are not supported yet:
+Five things are build errors rather than surprises at runtime, and two are not supported yet:
 
 * *Binding a `@nodeId` without saying which key column.* One binding carries one value, and nothing
   in `pOrganisasjonskode: input.organisasjonId` says which column it is, though the key has one. The
@@ -264,6 +264,13 @@ Four things are build errors rather than surprises at runtime, and two are not s
   like the argument would receive the whole decoded key, and a routine parameter holds one value, so
   the build refuses it (`NODE_ID_KEY_ARITY_EXCEEDS_SLOT`). Write the entry naming the column,
   `pCustomerId: customerId.customer_id`, and the key column is projected as above.
+* *A `@nodeId` naming an interface or union*, at a root routine's parameter or a child field's, one
+  id or a list, is refused at the `@nodeId` (`NODE_ID_CONTAINER_NOT_AT_A_SLOT`). A routine parameter
+  takes one key column's value, and only one node type's id names a key column; an id of several node
+  types decodes per member into a record, which only a xref:service.adoc[`@service`] parameter takes.
+  Name one node type in `typeName:`. Neither deferral below is reported beside it; a pair projecting
+  a key column out of such an id is also refused at the `@routine`, the id having a key per member
+  (`ARGMAPPING_KEY_COLUMN_UNRESOLVED`).
 * *A list of node ids* bound to a root routine's parameter is not decoded into an array of a key
   column yet (`ROUTINE_NODE_ID_LIST_UNSUPPORTED`).
 * *A node id at a child field's routine*, one id or a list, is not decoded at the child's routine call

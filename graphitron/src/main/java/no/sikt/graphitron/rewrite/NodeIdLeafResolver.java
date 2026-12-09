@@ -312,7 +312,7 @@ final class NodeIdLeafResolver {
                 && targetObj.hasAppliedDirective(DIR_TABLE))) {
             // A name no type carries, or a type no table stands for, is NODE_ID_TYPE_NAME_NOT_NODE;
             // an interface or union named where no @service slot receives the id is
-            // NODE_ID_CONTAINER_NOT_AT_A_SLOT. The store's container rule is silent on a @routine or
+            // NODE_ID_CONTAINER_NOT_AT_A_SLOT. The store's container rule is silent on an
             // @externalField field, so the walk still meets an interface or union there and refuses
             // it itself.
             return new Resolved.Rejected(Rejection.structural("@nodeId(typeName: '" + refTypeName

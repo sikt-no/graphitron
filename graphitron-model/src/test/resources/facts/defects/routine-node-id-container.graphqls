@@ -1,0 +1,81 @@
+# A polymorphic id at a routine's parameter, root or child step, is refused at the @nodeId as
+# NODE_ID_CONTAINER_NOT_AT_A_SLOT and draws no other code there. A routine parameter holds one value of
+# one key column, which only one node type's id names; an id of an interface or union is decoded per
+# member, into a record only a @service slot can take. AddressOccupant is a union of Customer and
+# Staff, both node types over tables of their own.
+#
+# Mutation.rentFilmByWholeOccupant hands the polymorphic id whole to rent_film's pCustomerId at the
+# root, and Language.filmsByWholeOccupant to films_for_actor's pActorId at a child field's step.
+# Mutation.rentFilmByOccupant projects customer_id out of it at the root, and Language.tilgangerByOccupant
+# into the String pFeideId at a step, a step with a trailing column, where a single node's id would
+# draw the key column's type disagreement. Mutation.rentFilmsByOccupants and Language.filmsByOccupants
+# hand a list of them to a root's and a step's parameter: neither defers, the deferral yielding to the
+# author's error, so each @nodeId draws one code. A pair projecting a key column out of a polymorphic id
+# is also refused where the pair is written, ARGMAPPING_KEY_COLUMN_UNRESOLVED at the @routine, the id
+# having a key per member. Mutation.rentFilmByCustomer, the same root call with one node type's id, is
+# the near miss and draws nothing.
+
+interface Node { id: ID! }
+
+type Customer implements Node @table(name: "customer") @node { id: ID! }
+type Staff implements Node @table(name: "staff") @node { id: ID! }
+union AddressOccupant = Customer | Staff
+
+type ActorFilm { filmId: Int @field(name: "film_id") }
+type Tilgang { organisasjonskode: Int }
+
+type Language @table(name: "language") {
+  tilgangerByOccupant(occupant: ID! @nodeId(typeName: "AddressOccupant"), env: String!, serviceId: String!): [Tilgang!]
+    @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
+             argMapping: "pEnv: env, pServiceId: serviceId, pFeideId: occupant.customer_id")
+    @defaultOrder(fields: [{name: "organisasjonskode"}])
+  filmsByOccupants(occupants: [ID!]! @nodeId(typeName: "AddressOccupant"), minLength: Int!): [ActorFilm!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: occupants.customer_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+  filmsByWholeOccupant(occupant: ID! @nodeId(typeName: "AddressOccupant"), minLength: Int!): [ActorFilm!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: occupant, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+}
+type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
+
+type Query { rental: Rental, languages: [Language!]! }
+
+type Mutation {
+  rentFilmByOccupant(inventoryId: Int!, occupant: ID! @nodeId(typeName: "AddressOccupant")): [Rental!]!
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: occupant.customer_id")
+    @reference(path: [{table: "rental"}])
+  rentFilmsByOccupants(inventoryId: Int!, occupants: [ID!]! @nodeId(typeName: "AddressOccupant")): [Rental!]!
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: occupants.customer_id")
+    @reference(path: [{table: "rental"}])
+  rentFilmByWholeOccupant(inventoryId: Int!, occupant: ID! @nodeId(typeName: "AddressOccupant")): [Rental!]!
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: occupant")
+    @reference(path: [{table: "rental"}])
+  rentFilmByCustomer(inventoryId: Int!, customerId: ID! @nodeId(typeName: "Customer")): [Rental!]!
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId.customer_id")
+    @reference(path: [{table: "rental"}])
+}
+
+# Every defect the document draws but the session's and the plural write's, which say nothing about
+# node ids: one at each polymorphic @nodeId, the pair's at each @routine projecting a column out of one,
+# and none at the near miss.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  code NOT IN ('SESSION_STATE_MISSING', 'ROUTINE_WRITE_PLURAL_UNORDERED')
+  """, rows: """
+  coordinate,                                   code
+  Language.filmsByOccupants,                    ARGMAPPING_KEY_COLUMN_UNRESOLVED
+  Language.filmsByOccupants(occupants:),        NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  Language.filmsByWholeOccupant(occupant:),     NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  Language.tilgangerByOccupant,                 ARGMAPPING_KEY_COLUMN_UNRESOLVED
+  Language.tilgangerByOccupant(occupant:),      NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  Mutation.rentFilmByOccupant,                  ARGMAPPING_KEY_COLUMN_UNRESOLVED
+  Mutation.rentFilmByOccupant(occupant:),       NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  Mutation.rentFilmByWholeOccupant(occupant:),  NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  Mutation.rentFilmsByOccupants,                ARGMAPPING_KEY_COLUMN_UNRESOLVED
+  Mutation.rentFilmsByOccupants(occupants:),    NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  """)
+
+# The refusal names the union.
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'NODE_ID_CONTAINER_NOT_AT_A_SLOT'", rows: """
+  code,                            detail
+  NODE_ID_CONTAINER_NOT_AT_A_SLOT, AddressOccupant
+  """)

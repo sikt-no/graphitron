@@ -117,7 +117,10 @@ argMapping: "pOrganisasjonskode: input.organisasjonId.organisasjonskode"
 
 `organisasjonskode` is a key column of the node type the `@nodeId` names, not a field of any SDL
 type. `typeName:` is required at such a position: there is no containing table to infer the target
-from. See xref:routine.adoc#node-id-key-projection[Binding a parameter to a node id's key column].
+from. It names one node type: an interface or union named at a routine parameter, a root's or a
+child field's, is refused at the `@nodeId` (`NODE_ID_CONTAINER_NOT_AT_A_SLOT`), since the parameter
+takes one key column of one node type. See
+xref:routine.adoc#node-id-key-projection[Binding a parameter to a node id's key column].
 
 At a `@service` or xref:condition.adoc[`@condition`] method parameter a list of node ids projects
 too: each id is decoded and the parameter takes the named column of each, in the order the ids came,

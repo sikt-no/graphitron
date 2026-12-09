@@ -83,7 +83,8 @@ UNION ALL
 SELECT rd.graph_name, rd.source_name, rd.source_line, rd.source_column, rd.code, rd.detail, rd.stage
   FROM (
   -- A list of node ids at a root @routine's parameter: a database function takes one value per
-  -- parameter, an array for a list, and no routine call decodes a list of ids into one yet.
+  -- parameter, an array for a list, and no routine call decodes a list of ids into one yet. A list of
+  -- polymorphic ids draws the container's refusal alone.
   SELECT s.graph_name AS graph_name, COALESCE(da.source_name, el.source_name) AS source_name,
          COALESCE(da.source_line, el.source_line) AS source_line,
          COALESCE(da.source_column, el.source_column) AS source_column,
@@ -103,6 +104,9 @@ SELECT rd.graph_name, rd.source_name, rd.source_line, rd.source_column, rd.code,
     LEFT JOIN graphql_ast_element_entry el
       ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate AND da.graph_name IS NULL
    WHERE s.graph_name = ?1 AND s.list_depth > 0 AND COALESCE(da.source_line, el.source_line) IS NOT NULL
+     -- A list of polymorphic ids is no slot's at all, which is the author's to fix.
+     AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim_container k
+                      WHERE k.graph_name = o.graph_name AND k.coordinate = o.element_coordinate)
    GROUP BY s.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
             COALESCE(da.source_column, el.source_column)
   UNION ALL
@@ -110,7 +114,7 @@ SELECT rd.graph_name, rd.source_name, rd.source_line, rd.source_column, rd.code,
   -- call reads no key column out of a decoded id yet. The slot is deferred where nothing the author
   -- wrote is wrong with it, a list of ids or one id whose key column lands as the parameter's value;
   -- one id that lands no way is the written pair's refusal, a key column the parameter cannot take or
-  -- a pair naming none, and draws that alone.
+  -- a pair naming none, and draws that alone, as a polymorphic id draws the container's refusal.
   SELECT s.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
          COALESCE(da.source_column, el.source_column),
          'ROUTINE_STEP_NODE_ID_UNSUPPORTED', MIN(jp.parameter_name), 'occurrence-builds'
@@ -128,7 +132,10 @@ SELECT rd.graph_name, rd.source_name, rd.source_line, rd.source_column, rd.code,
     LEFT JOIN graphql_ast_element_entry el
       ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate AND da.graph_name IS NULL
    WHERE s.graph_name = ?1 AND COALESCE(da.source_line, el.source_line) IS NOT NULL
-     AND (s.list_depth > 0
+     AND ((s.list_depth > 0
+           -- A list of polymorphic ids is no slot's at all, which is the author's to fix.
+           AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim_container k
+                            WHERE k.graph_name = o.graph_name AND k.coordinate = o.element_coordinate))
           OR EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_shape d
                       WHERE d.graph_name = s.graph_name AND d.coordinate = s.coordinate AND d.slot = s.slot))
    GROUP BY s.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
@@ -136,9 +143,11 @@ SELECT rd.graph_name, rd.source_name, rd.source_line, rd.source_column, rd.code,
   ) rd
 UNION ALL
 -- A polymorphic id whose value reaches no Java parameter, at the @nodeId: the decode per member is
--- a parameter's, and anywhere else the value binds a predicate or is encoded. Quiet where the field
--- runs an @externalField or a @routine, whose parameters are not stated here, and where its
--- @service resolved to no method, whose own defect says why.
+-- a @service parameter's, and anywhere else the value binds a predicate or is encoded. A routine's
+-- parameter, a root's or a child's step, holds one key column's value, which names one node type, so
+-- it is no slot for a polymorphic id either. Quiet where the field runs an @externalField, whose
+-- parameters are not stated here, and where its @service resolved to no method, whose own defect
+-- says why.
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_CONTAINER_NOT_AT_A_SLOT', cl.named, 'occurrence-builds'
   FROM graphitron_binding_claim_container k
@@ -157,7 +166,7 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
                     WHERE so.graph_name = k.graph_name AND so.element_coordinate = k.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
                     WHERE p.graph_name = fo.graph_name AND p.coordinate = fo.element_coordinate
-                      AND p.directive_name IN ('externalField', 'routine'))
+                      AND p.directive_name = 'externalField')
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
                     WHERE p.graph_name = fo.graph_name AND p.coordinate = fo.element_coordinate
                       AND p.directive_name = 'service'
