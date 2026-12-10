@@ -35,9 +35,9 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1167` | Error-channel dispatch routes every throw where Graphitron 9 routed it | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](error-dispatch-matches-graphitron-9.md) |
 | `R1249` | @outbox argMapping through a list of input objects carries every element's value, or is refused at build | In Progress | 2026-12-10 | [plan](outbox-argmapping-through-input-list.md) |
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
-| `R1237` | Discriminated-interface participant subqueries run only for rows of that participant | In Progress | 2026-12-10 <sub>created 2026-12-07</sub> | [plan](discriminated-participant-subqueries-gated-by-row.md) |
 | `R1250` | On owned connections Graphitron's DSLContexts carry the consumer's jOOQ configuration and expose the session handle | In Progress | 2026-12-10 | [plan](owned-connection-dslcontext-enrichment.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-12-07 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
+| `R1237` | Discriminated-interface participant subqueries run only for rows of that participant | In Review | 2026-12-10 <sub>created 2026-12-07</sub> | [plan](discriminated-participant-subqueries-gated-by-row.md) |
 | `R1246` | @asFacet on batched child connections and table-interface connections | Spec | 2026-12-10 | [plan](faceted-child-and-table-interface-connections.md) |
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
 | `R1252` | On owned connections a consumer can run an action after a real commit, never after a rollback <sub>blocked by: [mutation-transaction-hook](mutation-transaction-hook.md)</sub> | Spec | 2026-12-10 | [plan](owned-connection-after-commit-actions.md) |
@@ -572,7 +572,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 - `R869` [**An argument-level @condition that fails to resolve is dropped silently on a multitable field**](multitable-arg-condition-rejection-dropped.md) — Backlog, architecture
 - `R487` [**Batched multi-table polymorphic child fields: support parent-holds-FK correlation**](batched-polymorphic-parent-holds-fk-correlation.md) — Backlog, architecture
-- `R1237` [**Discriminated-interface participant subqueries run only for rows of that participant**](discriminated-participant-subqueries-gated-by-row.md) — In Progress, bug
+- `R1237` [**Discriminated-interface participant subqueries run only for rows of that participant**](discriminated-participant-subqueries-gated-by-row.md) — In Review, bug
 - `R854` [**LSP argMapping completions and diagnostics answer the bindable-target question from the census with no per-directive reservation**](lsp-argmapping-bindable-target-projection.md) — Backlog, architecture
 - `R1253` [**A discriminated participant's one-hop scalar reads through its projection unit, with no cross columns**](participant-one-hop-reference-special-case-retired.md) — Backlog, cleanup
 - `R278` [**Polymorphic type classification: sealed union-type variants over ParticipantRef**](polymorphic-type-sealed-variants.md) — Backlog, structural-refactor

@@ -1,7 +1,7 @@
 ---
 id: R1237
 title: "Discriminated-interface participant subqueries run only for rows of that participant"
-status: In Progress
+status: In Review
 bucket: bug
 priority: 3
 theme: interface-union
