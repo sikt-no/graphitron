@@ -17,11 +17,11 @@ extend schema @withFacts(docs: [
   {path: "shapes/configured-tag-and-note/cinema"},
   {path: "shapes/configured-tag-and-note/shared"}])
 
-extend schema @expectEquals(relation: "store_graph_schema_input", rows: """
-  ordinal, kind, tag,       description_note
-  0,       file,          , Part of cinema feature.
-  1,       file, enrolment,
-  2,       file, core,      Shared by every feature.
+extend schema @expectEquals(relation: "store_graph_source_input", rows: """
+  tag, description_note
+  , Part of cinema feature.
+  enrolment,
+  core, Shared by every feature.
   """)
 
 # The tagged files' fields, arguments and enum values, each once; nothing of the noted file's, and no

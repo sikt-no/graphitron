@@ -11,7 +11,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
-import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SCHEMA_INPUT;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE_INPUT;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -36,10 +36,10 @@ class TaggedCaptureStampTest {
     void aTaggedCaptureStampsItsSources() {
         FACTS.read(TAGGED, graph -> {
             var dsl = graph.handle().dsl();
-            var file = dsl.select(STORE_GRAPH_SCHEMA_INPUT.ENTRY_VALUE).from(STORE_GRAPH_SCHEMA_INPUT)
-                .where(STORE_GRAPH_SCHEMA_INPUT.GRAPH_NAME.eq(TAGGED))
-                .and(STORE_GRAPH_SCHEMA_INPUT.TAG.isNotNull())
-                .fetchSingle(STORE_GRAPH_SCHEMA_INPUT.ENTRY_VALUE);
+            var file = dsl.select(STORE_GRAPH_SOURCE_INPUT.SOURCE_NAME).from(STORE_GRAPH_SOURCE_INPUT)
+                .where(STORE_GRAPH_SOURCE_INPUT.GRAPH_NAME.eq(TAGGED))
+                .and(STORE_GRAPH_SOURCE_INPUT.TAG.isNotNull())
+                .fetchSingle(STORE_GRAPH_SOURCE_INPUT.SOURCE_NAME);
             var stamps = dsl.select(STORE_SOURCE.SOURCE_NAME, STORE_SOURCE.STAMP).from(STORE_SOURCE)
                 .where(STORE_SOURCE.SOURCE_KIND.eq("SCHEMA_FILE"))
                 .and(STORE_SOURCE.SOURCE_NAME.in(List.of(file, SchemaLoader.DIRECTIVES_SOURCE_NAME,

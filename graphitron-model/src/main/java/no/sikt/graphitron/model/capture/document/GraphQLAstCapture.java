@@ -87,7 +87,7 @@ import static org.jooq.impl.DSL.when;
  * only carry one.
  *
  * <p>It records what the author wrote. A tag or note that configuration stamps onto every element
- * of a source is a fact about the build, recorded as one in {@code store_graph_schema_input}, and a
+ * of a source is a fact about the build, recorded as one in {@code store_graph_source_input}, and a
  * consumer wanting the decorated schema joins the two.
  *
  * <h2>Transcription, then the anchors</h2>

@@ -31,7 +31,6 @@ import static no.sikt.graphitron.model.Tables.CODE_METHOD_EXCEPTION;
 import static no.sikt.graphitron.model.Tables.CODE_METHOD_PARAMETER;
 import static no.sikt.graphitron.model.Tables.CODE_CONSTRUCTION;
 import static no.sikt.graphitron.model.Tables.CODE_CONSTRUCTOR;
-import static no.sikt.graphitron.model.Tables.CODE_CONSTRUCTOR_PARAMETER;
 import static no.sikt.graphitron.model.Tables.CODE_TYPE;
 import static no.sikt.graphitron.model.Tables.CODE_TYPE_ELEMENT;
 import static no.sikt.graphitron.model.Tables.CODE_TYPE_ELEMENT_ARGUMENT;
@@ -521,12 +520,12 @@ public final class CodeCapture {
             .collect(java.util.stream.Collectors.toSet());
         constructors(staged, classes.stream()
             .filter(at -> holders.contains(at.source() + '\u0000' + at.className()))
-            .toList(), ancestry, containers);
+            .toList(), ancestry);
     }
 
     /**
-     * The public constructors of the classes an instance service method was found on, and their
-     * parameters, on the method parameters' terms and by their role rule.
+     * The public constructors of the classes an instance service method was found on, each with its
+     * width and whether the run can call it, decided by the method parameters' role rule.
      *
      * <p>Read for these classes only: a constructor is named by nothing an author writes, and what
      * reads these rows is the choice of the object an instance service method runs on, so a class no
@@ -534,7 +533,7 @@ public final class CodeCapture {
      * same reason: its constructors make no object of it, so none of them is a holder.
      */
     private static void constructors(Staged staged, List<ClassfileCensus.ClassAt> classes,
-                                     ClassAncestry ancestry, Map<String, Container> containers) {
+                                     ClassAncestry ancestry) {
         var found = new ArrayList<Member>();
         for (ClassfileCensus.ClassAt at : classes) {
             if (at.isAbstract()) {
@@ -547,21 +546,15 @@ public final class CodeCapture {
         if (found.isEmpty()) {
             return;
         }
-        types(staged, found, containers);
         for (Member member : found) {
             staged.add(CODE_CONSTRUCTOR, member.source(), member.className(), member.at().descriptor(),
                 member.at().parameters().size(), isBuildable(member.at(), ancestry));
-            for (ClassfileCensus.ParameterAt at : member.at().parameters()) {
-                staged.add(CODE_CONSTRUCTOR_PARAMETER, member.source(), member.className(),
-                    member.at().descriptor(), at.position(), at.name(), at.qualifiedType(),
-                    rootOf(at.typeRefs()), roleOf(at, ancestry));
-            }
         }
     }
 
     /**
      * Whether the run can call this constructor to make a holder: every position is the jOOQ
-     * context by the role {@link #roleOf} writes on its parameter row, at most once, so it takes
+     * context by the role {@link #roleOf} gives it, at most once, so it takes
      * nothing or one {@code DSLContext}. A position anything else fills, a context key included, is
      * one the run cannot supply.
      */
@@ -1507,12 +1500,7 @@ public final class CodeCapture {
             CODE_WRITE_SLOT.SLOT_NAME, CODE_WRITE_SLOT.SLOT_TYPE, CODE_WRITE_SLOT.ERASED_CLASS,
             CODE_WRITE_SLOT.ELEMENT_CLASS, CODE_WRITE_SLOT.DELIVERY),
         new Level(CODE_CONSTRUCTOR, CODE_CONSTRUCTOR.SOURCE_NAME, CODE_CONSTRUCTOR.CLASS_NAME,
-            CODE_CONSTRUCTOR.DESCRIPTOR, CODE_CONSTRUCTOR.WIDTH, CODE_CONSTRUCTOR.IS_BUILDABLE),
-        new Level(CODE_CONSTRUCTOR_PARAMETER, CODE_CONSTRUCTOR_PARAMETER.SOURCE_NAME,
-            CODE_CONSTRUCTOR_PARAMETER.CLASS_NAME, CODE_CONSTRUCTOR_PARAMETER.DESCRIPTOR,
-            CODE_CONSTRUCTOR_PARAMETER.POSITION, CODE_CONSTRUCTOR_PARAMETER.PARAMETER_NAME,
-            CODE_CONSTRUCTOR_PARAMETER.PARAMETER_TYPE, CODE_CONSTRUCTOR_PARAMETER.ERASED_CLASS,
-            CODE_CONSTRUCTOR_PARAMETER.ROLE));
+            CODE_CONSTRUCTOR.DESCRIPTOR, CODE_CONSTRUCTOR.WIDTH, CODE_CONSTRUCTOR.IS_BUILDABLE));
 
     /** An arm's level: its four columns are the method's key, by name on every arm. */
     private static Level arm(org.jooq.Table<?> table) {

@@ -11,18 +11,15 @@ import java.util.Optional;
 
 /**
  * A graph's SDL recipe: how to <em>find</em> its schema files, as resolved configuration rather
- * than as the file list one expansion produced. Capture persists it (the
- * {@code store_graph_schema_input} / {@code store_graph_schema_extension} relations), so a
- * currency check can re-expand the globs over the graph's base directory without building the
- * owning module, and discover added or deleted schema files a check over recorded sources alone
- * is blind to.
+ * than as the file list one expansion produced. What each file it matched configures for that
+ * file lands in {@code store_graph_source_input}.
  *
  * <p>Every run has a recipe, not only a run with {@code <schemaInputs>} configured: an entry is a
- * glob pattern or a literal source, so a programmatic caller's own input list transcribes as
- * literal entries and its graph is as replayable as a build's.
+ * glob pattern or a literal source, so a programmatic caller's own input list is literal entries
+ * and is expanded as a build's is.
  *
- * <p>This class also owns the one glob dialect the recipe's contract is worth: a recorded pattern
- * is only worth as much as the engine that re-expands it, and two implementations that must agree
+ * <p>This class also owns the one glob dialect the recipe's contract is worth: a pattern is only
+ * worth as much as the engine that expands it, and two implementations that must agree
  * and cannot be made to would return confidently wrong currency verdicts. {@link #expand(Path,
  * String, Collection)} is that single implementation (plexus {@link DirectoryScanner} includes plus
  * the schema-file-extension filter) and stays the dialect's one primitive; {@link #expand(Path)} is
@@ -32,9 +29,8 @@ import java.util.Optional;
  *
  * @param buildFile the build file the recipe was resolved from (the module's pom), absolute and
  *                  normalized; {@code null} on a programmatic run with no build file. Its content
- *                  hash is the recipe's trust anchor: a remembered recipe is replayed only while
- *                  the build file still hashes to what capture recorded. The recipe's trust anchor
- *                  rather than an input to the walk, which is why its nullability says "no build
+ *                  hash is recorded on {@code store_graph} as the graph's build identity. An
+ *                  identity rather than an input to the walk, which is why its nullability says "no build
  *                  file" and is not a default door of the kind {@link SchemaSource} refuses
  * @param bindings  the resolved recipe entries, in configuration order
  * @param extensions the effective schema-file-extension filter (leading dot included), one

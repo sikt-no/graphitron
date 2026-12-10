@@ -97,13 +97,13 @@ extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot", rows:
   Query.filmActorByStub, NODE_ID_KEY, Query.filmActorByStub(in.id:), 1,          TRUE,       FALSE,       TRUE
   """)
 
-# A root read's slot rests on the column binding its predicate lands on: film's own film_id for a
-# read of film, and film's film_id reached by inventoriesOfFilm's @reference for a read of inventory.
-extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot_column",
+# A root read's slot lands where its predicate does: film's own film_id for a read of film, and film's
+# film_id reached by inventoriesOfFilm's @reference for a read of inventory.
+extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot",
     where: "producer_coordinate IN ('Query.films', 'Query.inventoriesOfFilm')", rows: """
-  producer_coordinate,     coordinate,                       bound
-  Query.films,             Query.films(filmId:),             public.film
-  Query.inventoriesOfFilm, Query.inventoriesOfFilm(filmId:), public.film
+  producer_coordinate,     slot
+  Query.films,             Query.films(filmId:) public.film column
+  Query.inventoriesOfFilm, Query.inventoriesOfFilm(filmId:) public.film column
   """)
 
 # Every tenant value here is required; the record's title, which names no tenant, may be left out.

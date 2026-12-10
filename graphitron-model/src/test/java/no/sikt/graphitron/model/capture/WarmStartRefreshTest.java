@@ -42,7 +42,6 @@ import java.util.zip.ZipOutputStream;
 
 import static no.sikt.graphitron.model.test.TestRunContext.JOOQ_PACKAGE;
 import no.sikt.graphitron.model.test.TestRunContext;
-import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SCHEMA_INPUT;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SUPERGRAPH;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTPUT;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_TENANT_COLUMN;
@@ -70,7 +69,6 @@ import static no.sikt.graphitron.model.Tables.CODE_ENUM_CONSTANT;
 import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH;
 import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH_CLASS;
 import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASSPATH;
-import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SCHEMA_EXTENSION;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -379,7 +377,7 @@ class WarmStartRefreshTest {
      * states a row that is not what the store holds.
      */
     private static final List<Table<?>> STAGED = List.of(
-        STORE_GRAPH_SCHEMA_INPUT, STORE_GRAPH_SCHEMA_EXTENSION, STORE_GRAPH_SUPERGRAPH, STORE_GRAPH_OUTPUT,
+        STORE_GRAPH_SUPERGRAPH, STORE_GRAPH_OUTPUT,
         STORE_GRAPH_TENANT_COLUMN, STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE, STORE_GRAPH_LINT_EXCLUDED_TYPE,
         STORE_GRAPH_LINT_DISABLED_RULE, STORE_GRAPH_SESSION_SUPPLIED, STORE_GRAPH_SESSION_HANDLE,
         STORE_GRAPH_OUTBOX, STORE_GRAPH_OUTBOX_ROLE, STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY, STORE_GRAPH_DEPENDENCY,
@@ -390,7 +388,7 @@ class WarmStartRefreshTest {
     /**
      * An unchanged recapture writes no row of the relations staged from the configuration, the
      * federation library, the recipe's file entries and the classes fields hand back. A changed tag
-     * writes its configuration row and its file's entry and nothing else of them, a field added
+     * writes its file's entry and nothing else of them, a field added
      * writes its handed class and record and nothing else of them, and a field removed takes both.
      */
     @Test
@@ -418,7 +416,7 @@ class WarmStartRefreshTest {
             assertThat(writes.take().keySet().stream().map(statement -> statement.substring(statement.indexOf(' ') + 1)))
                 .as("the cold capture writes rows into the relations each change below writes, which is "
                     + "what lets an empty count mean something")
-                .contains("STORE_GRAPH_SCHEMA_INPUT", "STORE_GRAPH_SOURCE_INPUT",
+                .contains("STORE_GRAPH_SOURCE_INPUT",
                     "STORE_GRAPH_DEPENDENCY", "GRAPHITRON_FIELD_HANDED_CLASS",
                     "GRAPHITRON_FIELD_HANDED_RECORD");
             int classes = lent.dsl().fetchCount(h, h.GRAPH_NAME.eq(lent.graphName()));
@@ -431,8 +429,8 @@ class WarmStartRefreshTest {
 
             readGraph(dsl, graph, tagged, classpath, jooq, now());
             assertThat(writes.take())
-                .as("a tag on the file's entry writes the entry and the file's row, and nothing else")
-                .isEqualTo(Map.of("MERGE STORE_GRAPH_SCHEMA_INPUT", 1L, "MERGE STORE_GRAPH_SOURCE_INPUT", 1L));
+                .as("a tag on the file's entry writes the file's row, and nothing else")
+                .isEqualTo(Map.of("MERGE STORE_GRAPH_SOURCE_INPUT", 1L));
 
             CapturedStore.writeSource(lent.directory(), HANDED_TWICE_SDL);
             readGraph(dsl, graph, tagged, classpath, jooq, now());

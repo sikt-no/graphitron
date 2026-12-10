@@ -73,7 +73,7 @@ class RelationRegistrationGateTest {
             "sql_node_legacy_key_column", "sql_node_legacy_key_unreadable",
             "sql_table_record_supertype", "sql_column_record_accessor",
             "store_source", "store_stamp",
-            "store_graph", "store_graph_schema_input", "store_graph_schema_extension",
+            "store_graph",
             "store_graph_supergraph", "store_graph_output", "store_graph_tenant_column",
             "store_graph_max_allowed_page_size",
             "store_graph_outbox", "store_graph_outbox_role", "store_graph_outbox_payload_entry",
@@ -251,7 +251,6 @@ class RelationRegistrationGateTest {
         registrations.put("code_read_slot", Arm.UNSHADOWED);
         registrations.put("code_construction", Arm.UNSHADOWED);
         registrations.put("code_constructor", Arm.UNSHADOWED);
-        registrations.put("code_constructor_parameter", Arm.UNSHADOWED);
         registrations.put("code_write_slot", Arm.UNSHADOWED);
         registrations.put("code_method_parameter", Arm.UNSHADOWED);
         registrations.put("code_method_exception", Arm.UNSHADOWED);
@@ -401,7 +400,6 @@ class RelationRegistrationGateTest {
         registrations.put("sql_column_spelling", Arm.DERIVED);
         registrations.put("sql_referential_constraint_reach", Arm.DERIVED);
         registrations.put("sql_table_reference", Arm.DERIVED);
-        registrations.put("graphitron_synthesized_node_type_id", Arm.DERIVED);
         registrations.put("graphitron_field_handed_class", Arm.DERIVED);
         registrations.put("graphitron_field_handed_record", Arm.DERIVED);
         registrations.put("graphitron_path_need_claim", Arm.DERIVED);
@@ -458,7 +456,6 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_tenant_named", Arm.DERIVED);
         registrations.put("graphitron_occurrence_tenant_slot", Arm.DERIVED);
         registrations.put("graphitron_occurrence_tenant_slot_authored", Arm.DERIVED);
-        registrations.put("graphitron_occurrence_tenant_slot_column", Arm.DERIVED);
         registrations.put("graphitron_occurrence_tenant_slot_node_id_key", Arm.DERIVED);
         registrations.put("graphitron_occurrence_optional", Arm.DERIVED);
         registrations.put("graphitron_occurrence_argument_step", Arm.DERIVED);

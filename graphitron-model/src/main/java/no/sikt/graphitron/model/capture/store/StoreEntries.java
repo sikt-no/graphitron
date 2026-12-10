@@ -9,8 +9,6 @@ import no.sikt.graphitron.model.config.WorkspaceModule;
 import no.sikt.graphitron.model.lint.LintConfig;
 import no.sikt.graphitron.model.run.OutputCoordinates;
 import no.sikt.graphitron.model.run.SubjectConfig;
-import no.sikt.graphitron.model.schema.input.SchemaRecipe;
-import no.sikt.graphitron.model.schema.input.SchemaSource;
 import no.sikt.graphitron.model.read.SourceStamp;
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
@@ -25,7 +23,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_DEPENDENCY;
@@ -37,8 +34,6 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX_ROLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTPUT;
-import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SCHEMA_EXTENSION;
-import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SCHEMA_INPUT;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SESSION_HANDLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SESSION_SUPPLIED;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SUPERGRAPH;
@@ -47,7 +42,7 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_TENANT_COLUMN;
 import static org.jooq.impl.DSL.noCondition;
 
 /**
- * Writes what the run was configured with, as configured. Sixteen relations and twelve methods,
+ * Writes what the run was configured with, as configured. Fourteen relations and ten methods,
  * one per parameter or per group of parameters that arrive together, so a method is changed alone;
  * the mount and the unmount share theirs because one sealed value carries both.
  *
@@ -56,11 +51,6 @@ import static org.jooq.impl.DSL.noCondition;
  * defaults nothing. A parameter the run was not asked for has no value to write, so no row is
  * written: absence is a missing row, which is the one spelling of it a reader cannot confuse with a
  * configured blank.
- *
- * <p>The rows say what the run held rather than what the run then did with it. The recipe's
- * patterns are recorded including ones that matched no file, which is what lets a currency check
- * re-expand them over the base directory without building the module; which files they actually
- * resolved to is the reading's business and lands in {@code store_graph_source}.
  *
  * <p>Staged, per graph. A changed configuration stages every relation's rows, deletes the graph's
  * rows the stage lacks, which are the parameters the author removed from the build file and which
@@ -76,21 +66,6 @@ import static org.jooq.impl.DSL.noCondition;
 public final class StoreEntries {
 
     private StoreEntries() {}
-
-    /**
-     * The three {@code store_graph_schema_input.kind} values. Closed by the relation's own
-     * {@code CHECK}, which is the taxonomy of record: a value spelled here that the constraint does
-     * not admit is refused at the insert rather than stored.
-     *
-     * <p>The decode that reads these rows back spells them a second time, in the gatherer this one
-     * stands beside, and the constraint only catches a value neither of them admits. What holds the
-     * two spellings together meanwhile is a round trip over this writer and that decode, and it is
-     * a case rather than a constraint because that is the shape the question has: the taxonomy is
-     * agreed on or it is not, and only reading a row back can say which.
-     */
-    private static final String KIND_PATTERN = "pattern";
-    private static final String KIND_FILE = "file";
-    private static final String KIND_NAMED = "named";
 
     /**
      * Makes {@code graph}'s configuration rows be exactly what {@code config} declares.
@@ -147,10 +122,6 @@ public final class StoreEntries {
     private static void gather(DSLContext dsl, String graph, SubjectConfig config,
                                List<ClasspathEntry> classpath) {
         var rows = new Staged(graph);
-        config.recipe().ifPresent(recipe -> {
-            schemaInputs(rows, recipe);
-            schemaExtensions(rows, recipe);
-        });
         config.supergraph().ifPresent(name -> supergraph(rows, name));
         config.output().ifPresent(output -> output(rows, output));
         config.tenantColumn().ifPresent(column -> tenantColumn(rows, column));
@@ -187,13 +158,6 @@ public final class StoreEntries {
         }
     }
 
-    private static final Level SCHEMA_INPUT = new Level(STORE_GRAPH_SCHEMA_INPUT,
-        STORE_GRAPH_SCHEMA_INPUT.GRAPH_NAME, STORE_GRAPH_SCHEMA_INPUT.ORDINAL, STORE_GRAPH_SCHEMA_INPUT.KIND,
-        STORE_GRAPH_SCHEMA_INPUT.ENTRY_VALUE, STORE_GRAPH_SCHEMA_INPUT.TAG,
-        STORE_GRAPH_SCHEMA_INPUT.DESCRIPTION_NOTE);
-    private static final Level SCHEMA_EXTENSION = new Level(STORE_GRAPH_SCHEMA_EXTENSION,
-        STORE_GRAPH_SCHEMA_EXTENSION.GRAPH_NAME, STORE_GRAPH_SCHEMA_EXTENSION.ORDINAL,
-        STORE_GRAPH_SCHEMA_EXTENSION.EXTENSION);
     private static final Level SUPERGRAPH = new Level(STORE_GRAPH_SUPERGRAPH,
         STORE_GRAPH_SUPERGRAPH.GRAPH_NAME, STORE_GRAPH_SUPERGRAPH.SUPERGRAPH_NAME);
     private static final Level OUTPUT = new Level(STORE_GRAPH_OUTPUT,
@@ -240,7 +204,7 @@ public final class StoreEntries {
      * the store.
      */
     private static final List<Level> LEVELS = List.of(
-        SCHEMA_INPUT, SCHEMA_EXTENSION, SUPERGRAPH, OUTPUT, TENANT_COLUMN, MAX_ALLOWED_PAGE_SIZE,
+        SUPERGRAPH, OUTPUT, TENANT_COLUMN, MAX_ALLOWED_PAGE_SIZE,
         LINT_EXCLUDED_TYPE, LINT_DISABLED_RULE, SESSION_SUPPLIED, SESSION_HANDLE,
         OUTBOX, OUTBOX_ROLE, OUTBOX_PAYLOAD_ENTRY, DEPENDENCY, MODULE, MODULE_ENTRY);
 
@@ -264,53 +228,6 @@ public final class StoreEntries {
 
         List<Object[]> of(Level level) {
             return rows.getOrDefault(level, List.of());
-        }
-    }
-
-    /**
-     * A recipe entry paired with the position that keys it and the taxonomy that spells it. The
-     * kind and the value come off one dispatch over the entry seal, so the two cannot be read from
-     * different arms of it.
-     */
-    private record Numbered(int ordinal, SchemaRecipe.Binding binding, String kind, String value) {}
-
-    private static Numbered numbered(int ordinal, SchemaRecipe.Binding binding) {
-        return switch (binding.entry()) {
-            case SchemaRecipe.Entry.Pattern pattern ->
-                new Numbered(ordinal, binding, KIND_PATTERN, pattern.glob());
-            case SchemaRecipe.Entry.Literal literal -> new Numbered(ordinal, binding,
-                switch (literal.source()) {
-                    case SchemaSource.File ignored -> KIND_FILE;
-                    case SchemaSource.Named ignored -> KIND_NAMED;
-                },
-                literal.source().sourceName());
-        };
-    }
-
-    /**
-     * The recipe's bindings, keyed by their position in it. The ordinal is the recipe's spine and
-     * the reason the three entry kinds share one relation rather than taking one each: splitting
-     * them would shatter the one ordering the recipe has.
-     *
-     * <p>The tag and the description note are transcribed rather than treated as decoration. A run
-     * stamps them onto every element of the source they bind, so a replay that dropped them would
-     * mint different rows than the graph's own build did.
-     */
-    private static void schemaInputs(Staged rows, SchemaRecipe recipe) {
-        var bindings = recipe.bindings();
-        IntStream.range(0, bindings.size()).mapToObj(i -> numbered(i, bindings.get(i)))
-            .forEach(entry -> rows.add(SCHEMA_INPUT, entry.ordinal(), entry.kind(), entry.value(),
-                entry.binding().tag().orElse(null), entry.binding().descriptionNote().orElse(null)));
-    }
-
-    /**
-     * The extensions a schema file has to carry to be read. A per-run set rather than a per-binding
-     * one, which is why it is its own relation beside the bindings rather than a column on them.
-     */
-    private static void schemaExtensions(Staged rows, SchemaRecipe recipe) {
-        var extensions = recipe.extensions();
-        for (int i = 0; i < extensions.size(); i++) {
-            rows.add(SCHEMA_EXTENSION, i, extensions.get(i));
         }
     }
 

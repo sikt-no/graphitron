@@ -88,9 +88,9 @@ extend schema @assertContains(relation: "graphitron_inherited_directive", rows: 
   QueryFilmsConnectionConnection, tag,           0
   """)
 
-extend schema @expectEquals(relation: "store_graph_schema_input", rows: """
-  ordinal, kind, tag
-  0,       file, catalog
+extend schema @expectEquals(relation: "store_graph_source_input", rows: """
+  tag
+  catalog
   """)
 
 # The tagged composition assembles: its link declares every @tag it applies, the author's included.

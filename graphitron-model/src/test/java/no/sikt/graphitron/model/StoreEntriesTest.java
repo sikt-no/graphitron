@@ -31,8 +31,6 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_MODULE_ENTRY;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_LINT_DISABLED_RULE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_LINT_EXCLUDED_TYPE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTPUT;
-import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SCHEMA_EXTENSION;
-import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SCHEMA_INPUT;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SESSION_HANDLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY;
@@ -44,16 +42,15 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_TENANT_COLUMN;
 import static no.sikt.graphitron.model.test.SeededStore.seedGraph;
 import static no.sikt.graphitron.model.test.SeededStore.withSeededStore;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.tuple;
 
 /**
- * The recipe and the classpath halves of the configuration transcription: what a run was told to
- * read, and that it stopped being told to read something.
+ * The classpath half of the configuration transcription: what a run was told to read, and that it
+ * stopped being told to read something.
  *
  * <p>The rest of the family is stated by fact documents, captured through the real run under the
  * configuration each states with {@code @withConfiguration}: {@code configuration},
- * {@code configuration-none} and the stepped {@code configuration-sweep}. The recipe and the
- * classpath stay here because a document's are the harness's own, its own files and the classpath
+ * {@code configuration-none} and the stepped {@code configuration-sweep}. The classpath stays here
+ * because a document's are the harness's own, its own files and the classpath
  * corpus, so no document can state another. So does the one case about a sibling graph, the
  * documents being checked one graph at a time.
  *
@@ -69,38 +66,7 @@ class StoreEntriesTest {
     private static final String TAMPERED = "TAMPERED";
 
     @Test
-    @DisplayName("the recipe lands as the run held it")
-    void transcribesTheRecipe() {
-        withSeededStore(dsl -> {
-            seedGraph(dsl, GRAPH);
-            StoreEntries.write(dsl, GRAPH, everything(), classpath());
-
-            assertThat(dsl.select(STORE_GRAPH_SCHEMA_INPUT.ORDINAL, STORE_GRAPH_SCHEMA_INPUT.KIND,
-                    STORE_GRAPH_SCHEMA_INPUT.ENTRY_VALUE, STORE_GRAPH_SCHEMA_INPUT.TAG,
-                    STORE_GRAPH_SCHEMA_INPUT.DESCRIPTION_NOTE)
-                .from(STORE_GRAPH_SCHEMA_INPUT)
-                .where(STORE_GRAPH_SCHEMA_INPUT.GRAPH_NAME.eq(GRAPH))
-                .orderBy(STORE_GRAPH_SCHEMA_INPUT.ORDINAL)
-                .fetch(row -> tuple(row.value1(), row.value2(), row.value3(), row.value4(),
-                    row.value5())))
-                .as("the recipe keeps its own order, and each entry says which door it came in by")
-                .containsExactly(
-                    tuple(0, "pattern", "src/main/resources/**.graphqls", null, null),
-                    tuple(1, "file", "/schema/extra.graphqls", "extra", "from the extra file"),
-                    tuple(2, "named", "bundled", null, null));
-
-            assertThat(dsl.select(STORE_GRAPH_SCHEMA_EXTENSION.EXTENSION)
-                .from(STORE_GRAPH_SCHEMA_EXTENSION)
-                .where(STORE_GRAPH_SCHEMA_EXTENSION.GRAPH_NAME.eq(GRAPH))
-                .orderBy(STORE_GRAPH_SCHEMA_EXTENSION.ORDINAL)
-                .fetch(0, String.class))
-                .containsExactly(".graphqls", ".graphql");
-
-        });
-    }
-
-    @Test
-    @DisplayName("no recipe and no classpath write no rows, rather than empty ones")
+    @DisplayName("no classpath writes no rows, rather than empty ones")
     void absenceIsAMissingRow() {
         withSeededStore(dsl -> {
             seedGraph(dsl, GRAPH);
@@ -213,33 +179,6 @@ class StoreEntriesTest {
     }
 
     @Test
-    @DisplayName("a recipe that lost its trailing entries loses their rows")
-    void sweepsTheOrdinalsARecipeNoLongerReaches() {
-        withSeededStore(dsl -> {
-            seedGraph(dsl, GRAPH);
-            StoreEntries.write(dsl, GRAPH, everything(), classpath());
-
-            var shorter = new SchemaRecipe(Path.of("/build/pom.xml"),
-                List.of(SchemaRecipe.Binding.pattern("src/main/resources/**.graphqls")),
-                List.of(".graphqls"));
-            StoreEntries.write(dsl, GRAPH, SubjectConfig.of(shorter), List.of());
-
-            assertThat(dsl.select(STORE_GRAPH_SCHEMA_INPUT.ORDINAL)
-                .from(STORE_GRAPH_SCHEMA_INPUT)
-                .where(STORE_GRAPH_SCHEMA_INPUT.GRAPH_NAME.eq(GRAPH))
-                .fetch(0, Integer.class))
-                .as("ordinal 0 upserts and the two the shorter recipe never reaches are swept; "
-                    + "keying by position is exactly what makes them invisible to the upsert")
-                .containsExactly(0);
-            assertThat(dsl.select(STORE_GRAPH_SCHEMA_EXTENSION.EXTENSION)
-                .from(STORE_GRAPH_SCHEMA_EXTENSION)
-                .where(STORE_GRAPH_SCHEMA_EXTENSION.GRAPH_NAME.eq(GRAPH))
-                .fetch(0, String.class))
-                .containsExactly(".graphqls");
-        });
-    }
-
-    @Test
     @DisplayName("an unchanged configuration is not gathered again and writes no row")
     void anUnchangedConfigurationWritesNothing() {
         withSeededStore(dsl -> {
@@ -344,7 +283,7 @@ class StoreEntriesTest {
                 java.util.Map.of("payload", "p_body"), "actor: $session.userId, operation: $scope.operationName"));
     }
 
-    /** One entry of each kind, so the taxonomy column has all three of its values to carry. */
+    /** One entry of each kind. */
     private static SchemaRecipe recipe() {
         return new SchemaRecipe(Path.of("/build/pom.xml"), List.of(
             SchemaRecipe.Binding.pattern("src/main/resources/**.graphqls"),
@@ -374,9 +313,8 @@ class StoreEntriesTest {
             Path.of("/build/generated"), Path.of("/build/resources"));
     }
 
-    /** The recipe's and the classpath's relations, which are this class's subject. */
-    private static final List<Table<?>> HELD = List.of(
-        STORE_GRAPH_SCHEMA_INPUT, STORE_GRAPH_SCHEMA_EXTENSION, STORE_GRAPH_DEPENDENCY);
+    /** The classpath's relations, which are this class's subject. */
+    private static final List<Table<?>> HELD = List.of(STORE_GRAPH_DEPENDENCY);
 
     /**
      * Every relation the transcription writes, listed rather than found by prefix: two relations
@@ -384,8 +322,7 @@ class StoreEntriesTest {
      * the sibling case would pass without having looked at.
      */
     private static final List<Table<?>> FAMILY = List.of(
-        STORE_GRAPH_SCHEMA_INPUT, STORE_GRAPH_SCHEMA_EXTENSION, STORE_GRAPH_SUPERGRAPH,
-        STORE_GRAPH_OUTPUT, STORE_GRAPH_TENANT_COLUMN, STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE,
+        STORE_GRAPH_SUPERGRAPH, STORE_GRAPH_OUTPUT, STORE_GRAPH_TENANT_COLUMN, STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE,
         STORE_GRAPH_LINT_EXCLUDED_TYPE, STORE_GRAPH_LINT_DISABLED_RULE, STORE_GRAPH_SESSION_SUPPLIED,
         STORE_GRAPH_SESSION_HANDLE, STORE_GRAPH_OUTBOX, STORE_GRAPH_OUTBOX_ROLE,
         STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY, STORE_GRAPH_DEPENDENCY, STORE_GRAPH_MODULE,
@@ -396,7 +333,7 @@ class StoreEntriesTest {
         var counts = new LinkedHashMap<String, Integer>();
         for (Table<?> table : relations) {
             counts.put(table.getName(), dsl.fetchCount(table,
-                table.field(STORE_GRAPH_SCHEMA_INPUT.GRAPH_NAME).eq(graph)));
+                table.field(STORE_GRAPH_DEPENDENCY.GRAPH_NAME).eq(graph)));
         }
         return counts;
     }

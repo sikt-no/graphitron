@@ -15,10 +15,10 @@ extend schema @withFacts(docs: [
   {path: "shapes/configured-note/cinema"},
   {path: "shapes/configured-note/shared"}])
 
-extend schema @expectEquals(relation: "store_graph_schema_input", rows: """
-  ordinal, kind, description_note
-  0,       file, Part of cinema.
-  1,       file,
+extend schema @expectEquals(relation: "store_graph_source_input", rows: """
+  tag, description_note
+  ,    Part of cinema.
+  ,
   """)
 
 # A note alone tags nothing.

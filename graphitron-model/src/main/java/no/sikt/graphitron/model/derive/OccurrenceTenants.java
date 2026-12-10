@@ -14,7 +14,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TAKEN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_NAMED;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY;
 import static org.jooq.impl.DSL.noCondition;
 
@@ -22,8 +21,8 @@ import static org.jooq.impl.DSL.noCondition;
  * The {@code occurrence-tenants} stage: each {@code $tenant} pair and {@code @tenant} an author names a
  * call's tenant by, into {@code graphitron_occurrence_tenant_named}, then the call each names the
  * tenant of, into {@code graphitron_occurrence_binding_tenant}, then every value each call's tenant is
- * read from, into {@code graphitron_occurrence_tenant_slot} and the subtype naming what the slot rests
- * on, then what takes each argument and input field, into {@code graphitron_occurrence_taken}, then
+ * read from, into {@code graphitron_occurrence_tenant_slot} and the subtypes naming what an authored or
+ * node-id slot rests on, then what takes each argument and input field, into {@code graphitron_occurrence_taken}, then
  * the stage's own defects; each from the stage's rule files and staged, the tenant bindings with the
  * {@code graphitron_occurrence_binding} rows derived from them.
  *
@@ -99,17 +98,12 @@ public final class OccurrenceTenants {
             s.KEY_POSITION, s.GUARANTEED, s.PER_ELEMENT, s.OWN_ARGUMENT);
         RuleText.fill(dsl, s, slotKey, slotColumns, "graphitron", STAGE, "graphitron_occurrence_tenant_slot_rule", graph);
         var a = GRAPHITRON_OCCURRENCE_TENANT_SLOT_AUTHORED;
-        var c = GRAPHITRON_OCCURRENCE_TENANT_SLOT_COLUMN;
         var k = GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY;
         var subtypes = List.of(
             new Subtype(a, List.of(a.GRAPH_NAME, a.PRODUCER_COORDINATE, a.SLOT),
                 List.of(a.GRAPH_NAME, a.PRODUCER_COORDINATE, a.SLOT, a.KIND),
                 List.of(a.GRAPH_NAME, a.PRODUCER_COORDINATE, a.SLOT, a.KIND, a.COORDINATE),
                 "graphitron_occurrence_tenant_slot_authored_rule"),
-            new Subtype(c, List.of(c.GRAPH_NAME, c.PRODUCER_COORDINATE, c.SLOT),
-                List.of(c.GRAPH_NAME, c.PRODUCER_COORDINATE, c.SLOT, c.KIND),
-                List.of(c.GRAPH_NAME, c.PRODUCER_COORDINATE, c.SLOT, c.KIND, c.COORDINATE, c.BOUND),
-                "graphitron_occurrence_tenant_slot_column_rule"),
             new Subtype(k, List.of(k.GRAPH_NAME, k.PRODUCER_COORDINATE, k.SLOT),
                 List.of(k.GRAPH_NAME, k.PRODUCER_COORDINATE, k.SLOT, k.KIND),
                 List.of(k.GRAPH_NAME, k.PRODUCER_COORDINATE, k.SLOT, k.KIND, k.COORDINATE, k.BOUND, k.POSITION),

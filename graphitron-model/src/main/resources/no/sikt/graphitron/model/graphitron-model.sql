@@ -76,7 +76,7 @@ GRANT SELECT ON SCHEMA PUBLIC TO GRAPHITRON_READER;
 -- ==== Store bookkeeping ===========================================================
 -- The store's own family: the record of what it read, what it was built from, and which graphs
 -- it holds. Not a transcription of the consumer's schema, database or classpath, which is what
--- the other four prefixes are named for; the recipe relations below hold configuration the run
+-- the other four prefixes are named for; the configuration relations below hold what the run
 -- held in hand, which is the discriminator that keeps them in this family. One partition-delete
 -- mechanism covers all three source kinds because a partition delete is one mechanism whether
 -- the source is a schema file, a compile-output directory, or a jar. First in the file because
@@ -95,40 +95,9 @@ COMMENT ON TABLE store_graph IS 'A graph the store holds: the anchor of the grap
 COMMENT ON COLUMN store_graph.graph_name IS 'the graph''s configured name (the Maven <graphName> parameter, defaulting to the module''s artifactId); the value every partitioned key leads with';
 COMMENT ON COLUMN store_graph.base_dir IS 'the capturing run''s base directory, absolute and normalized. NOT NULL and deliberately not grouped with the nullable build-identity pair: every run has a directory (RunContext requires basedir of every caller) even when it has no build file, and this column is what the ownership check reads when a run''s graph_name is already recorded against a different directory';
 COMMENT ON COLUMN store_graph.build_file_path IS 'the module''s build file (its pom), absolute and normalized; NULL on a programmatic run with no build file';
-COMMENT ON COLUMN store_graph.build_file_stamp IS 'content hash of the build file, spelled <scheme>:<hex> as SourceStamp writes it and always the sha256: scheme, a build file being read rather than resolved; the graph''s build identity: the remembered recipe is trusted only while the build file still hashes to this, and a mismatch marks the recipe possibly stale until the module''s own next build repairs it';
+COMMENT ON COLUMN store_graph.build_file_stamp IS 'content hash of the build file, spelled <scheme>:<hex> as SourceStamp writes it and always the sha256: scheme, a build file being read rather than resolved; the graph''s build identity';
 COMMENT ON COLUMN store_graph.configuration_stamp IS 'the configuration this graph was last captured with: a content hash, spelled <scheme>:<hex> as SourceStamp writes it, of the declared configuration and the classpath coordinates the store gatherer was handed, written once that gatherer''s rows have committed; NULL before any capture has, which reads as changed';
 COMMENT ON COLUMN store_graph.last_captured IS 'when this graph''s own run last captured it; the age half of the age/currency distinction, and the bookkeeping a future eviction surface reads';
-
-CREATE TABLE store_graph_schema_input (
-  graph_name       VARCHAR NOT NULL,
-  ordinal          INT     NOT NULL,
-  kind             VARCHAR NOT NULL,
-  entry_value      VARCHAR NOT NULL,
-  tag              VARCHAR,
-  description_note VARCHAR,
-  PRIMARY KEY (graph_name, ordinal),
-  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
-  CHECK (kind IN ('pattern', 'file', 'named'))
-);
-COMMENT ON TABLE store_graph_schema_input IS 'The graph''s SDL recipe, one row per resolved recipe entry: configuration the run held in hand, written fresh by every run, never a derivation over captured rows. It records what the read-set never can: how to find the graph''s schema files, including ones that do not exist yet, so a currency check can re-expand the globs over base_dir without building the module. One discriminated relation rather than one per kind, because the ordinal is the recipe''s spine and splitting the relations would shatter the one ordering key. A reader of another graph''s recipe rows is maintenance machinery and counts as such exactly while it writes no conclusions outside the store_ family; these rows never join the cross-graph consumer read surface, whose enumeration axis is store_graph and store_graph_supergraph and whose payload axis is the SDL-derived families only.';
-COMMENT ON COLUMN store_graph_schema_input.graph_name IS 'the owning graph''s partition, anchored by store_graph';
-COMMENT ON COLUMN store_graph_schema_input.ordinal IS 'entry position in the resolved configuration, document order';
-COMMENT ON COLUMN store_graph_schema_input.kind IS 'a closed taxonomy of what entry_value holds: a glob pattern a build resolved, a literal file a programmatic caller handed over, or a literal bare label. The two literal kinds transcribe which door the entry''s source came through, so a replay recovers the arm from the row instead of re-asking the filesystem a question about a stored string';
-COMMENT ON COLUMN store_graph_schema_input.entry_value IS 'the entry as configured: an include pattern in the recipe''s one glob dialect (SchemaRecipe owns the expansion) when kind is pattern, and the source''s canonical rendering when it is file or named';
-COMMENT ON COLUMN store_graph_schema_input.tag IS 'the entry''s tag, when configured; not optional fidelity: the generator''s emitted schema carries the tag applications and the capture''s assembly judges them, so a replay without it would judge a different schema than the graph''s own build. No relation transcribes the applications themselves';
-COMMENT ON COLUMN store_graph_schema_input.description_note IS 'the entry''s description note, when configured; kept for the same replay-fidelity reason as tag';
-
-CREATE TABLE store_graph_schema_extension (
-  graph_name VARCHAR NOT NULL,
-  ordinal    INT     NOT NULL,
-  extension  VARCHAR NOT NULL,
-  PRIMARY KEY (graph_name, ordinal),
-  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
-);
-COMMENT ON TABLE store_graph_schema_extension IS 'The recipe''s effective schema-file-extension filter, one row per accepted extension. A per-run set rather than a per-binding one, which is why it sits beside the bindings rather than under them.';
-COMMENT ON COLUMN store_graph_schema_extension.graph_name IS 'the owning graph''s partition, anchored by store_graph';
-COMMENT ON COLUMN store_graph_schema_extension.ordinal IS 'stable position in the resolved set, for faithful replay';
-COMMENT ON COLUMN store_graph_schema_extension.extension IS 'an accepted schema-file extension including the leading dot, as configured';
 
 CREATE TABLE store_graph_supergraph (
   graph_name       VARCHAR NOT NULL,
@@ -390,7 +359,7 @@ CREATE TABLE store_graph_source (
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (source_name) REFERENCES store_source (source_name)
 );
-COMMENT ON TABLE store_graph_source IS 'The membership relation store_graph''s comment defers to: which sources are the joining graph''s. One row per source the graph''s run actually read, every kind alike (schema files, jOOQ schema packages, classpath entries), because kind is an axis on store_source and a kind-filtered membership would make completeness a function of which consumers had shipped, leaving a reader unable to tell "not this graph''s" from "kind not captured yet". What the run read, not configuration: the recipe rows above hold patterns the run held in hand, including files that do not exist yet, while a row here names a source the walk met. Graph-keyed, so a capture writes exactly its own graph''s rows: it claims each source it read and deletes the claims it no longer holds, rather than clearing and rewriting, the stamp being a record of what this graph last transcribed that a clear would throw away. Any derivation joining a graph-keyed fact to a source-keyed one (the column-match claim view is the first) scopes its catalog side through this relation, which is what keeps one graph''s resolution from seeing a sibling module''s tables in a shared store.';
+COMMENT ON TABLE store_graph_source IS 'The membership relation store_graph''s comment defers to: which sources are the joining graph''s. One row per source the graph''s run actually read, every kind alike (schema files, jOOQ schema packages, classpath entries), because kind is an axis on store_source and a kind-filtered membership would make completeness a function of which consumers had shipped, leaving a reader unable to tell "not this graph''s" from "kind not captured yet". What the run read, not configuration: a row here names a source the walk met. Graph-keyed, so a capture writes exactly its own graph''s rows: it claims each source it read and deletes the claims it no longer holds, rather than clearing and rewriting, the stamp being a record of what this graph last transcribed that a clear would throw away. Any derivation joining a graph-keyed fact to a source-keyed one (the column-match claim view is the first) scopes its catalog side through this relation, which is what keeps one graph''s resolution from seeing a sibling module''s tables in a shared store.';
 COMMENT ON COLUMN store_graph_source.graph_name IS 'the member graph, anchored by store_graph';
 COMMENT ON COLUMN store_graph_source.source_name IS 'a source the graph''s run read, anchored by store_source; the scan''s hand-built stand-ins record against the empty source name like their class rows do';
 COMMENT ON COLUMN store_graph_source.stamp IS 'what this graph''s rows of this source were derived from, or null where it holds a claim but no transcription it may trust. Per graph rather than per source: the stamp on store_source says what the file last hashed to for whoever read it, which answers nothing about whether a given graph has transcribed those bytes, so only this column can tell a reading that a scope is already current and may be left alone';
@@ -5721,34 +5690,8 @@ COMMENT ON TABLE code_constructor IS 'One public constructor of a class declarin
 COMMENT ON COLUMN code_constructor.source_name IS 'the entry the class was read from, as on code_class; the key''s leading dimension';
 COMMENT ON COLUMN code_constructor.class_name IS 'the class the constructor makes, keyed into code_class, so a class the next reading does not find takes its constructors with it';
 COMMENT ON COLUMN code_constructor.descriptor IS 'the constructor''s descriptor, completing the key: a class may declare several public constructors, and the descriptor is what tells them apart';
-COMMENT ON COLUMN code_constructor.width IS 'how many parameters it takes, one per code_constructor_parameter row under it; what makes one buildable constructor wider than another';
-COMMENT ON COLUMN code_constructor.is_buildable IS 'whether the run can call it to make the object an instance service method runs on: every position is the jOOQ context, at most once, so it takes nothing or one DSLContext by exact type. Decided where the parameters are written, by their role rule, so the holder rule and the defect reporting a class with none read one answer. For example SampleInstanceService(DSLContext) and a no-argument constructor are buildable, and one taking a String is not';
-
-CREATE TABLE code_constructor_parameter (
-  source_name    VARCHAR   NOT NULL,
-  class_name     VARCHAR   NOT NULL,
-  descriptor     VARCHAR   NOT NULL,
-  position       INT       NOT NULL,
-  parameter_name VARCHAR,
-  parameter_type VARCHAR   NOT NULL,
-  erased_class   VARCHAR,
-  role           VARCHAR   NOT NULL,
-  PRIMARY KEY (source_name, class_name, descriptor, position),
-  FOREIGN KEY (source_name, class_name, descriptor)
-    REFERENCES code_constructor (source_name, class_name, descriptor) ON DELETE CASCADE,
-  FOREIGN KEY (source_name, parameter_type) REFERENCES code_type (source_name, type_name)
-    ON DELETE CASCADE,
-  CHECK (role IN ('DSL_CONTEXT', 'CONFIGURATION', 'TABLE_CONCRETE', 'TABLE_ANY', 'OTHER'))
-);
-COMMENT ON TABLE code_constructor_parameter IS 'One position in a public constructor''s parameter list: the type bound there, the name it is bound under, and what the type alone says the position is for. For example position 0 of SampleInstanceService(DSLContext), named ctx and playing the DSL_CONTEXT role.';
-COMMENT ON COLUMN code_constructor_parameter.source_name IS 'the entry the class was read from, as on code_constructor';
-COMMENT ON COLUMN code_constructor_parameter.class_name IS 'the class, as on code_constructor';
-COMMENT ON COLUMN code_constructor_parameter.descriptor IS 'the constructor''s descriptor, as on code_constructor; with the two columns above, the constructor this position belongs to, and the row is deleted with it';
-COMMENT ON COLUMN code_constructor_parameter.position IS 'the position in the parameter list, 0-based, completing the key, on code_method_parameter.position''s terms';
-COMMENT ON COLUMN code_constructor_parameter.parameter_name IS 'the parameter''s name as the source declared it, or NULL where the class was compiled without -parameters, on code_method_parameter.parameter_name''s terms; what a context key binds to';
-COMMENT ON COLUMN code_constructor_parameter.parameter_type IS 'the type bound at this position, by reference, as on code_method_parameter.parameter_type';
-COMMENT ON COLUMN code_constructor_parameter.erased_class IS 'the class the parameter type erases to, on code_method_parameter.erased_class''s terms';
-COMMENT ON COLUMN code_constructor_parameter.role IS 'what the position is for as far as its type alone decides, by the rule and in the vocabulary of code_method_parameter.role: DSL_CONTEXT or CONFIGURATION where the position is declared as that jOOQ type exactly, the two table roles, else OTHER';
+COMMENT ON COLUMN code_constructor.width IS 'how many parameters it takes; what makes one buildable constructor wider than another';
+COMMENT ON COLUMN code_constructor.is_buildable IS 'whether the run can call it to make the object an instance service method runs on: every position is the jOOQ context, at most once, so it takes nothing or one DSLContext by exact type. Decided where the constructor is read, by the method parameters'' role rule, so the holder rule and the defect reporting a class with none read one answer. For example SampleInstanceService(DSLContext) and a no-argument constructor are buildable, and one taking a String is not';
 
 CREATE TABLE code_write_slot (
   source_name VARCHAR NOT NULL,
@@ -6613,19 +6556,6 @@ COMMENT ON TABLE graphitron_type_federation IS 'A type the generator works with 
 COMMENT ON COLUMN graphitron_type_federation.graph_name IS 'the federated graph';
 COMMENT ON COLUMN graphitron_type_federation.type_name IS 'the type as the graph names it; with the graph, the grain, and the key into graphitron_type';
 COMMENT ON COLUMN graphitron_type_federation.origin IS 'always FEDERATION, pinned so the foreign key holds the row to a federation type';
-
-CREATE VIEW graphitron_synthesized_node_type_id
-  (graph_name, type_name, type_id) AS
-SELECT n.graph_name, n.type_name, n.type_id
-  FROM graphitron_node n
- WHERE n.resolvable
-   AND EXISTS (SELECT 1 FROM graphitron_ast_compose_directive_entry c
-                WHERE c.graph_name = n.graph_name
-                  AND c.directive_name = '@nodeType');
-COMMENT ON VIEW graphitron_synthesized_node_type_id IS 'Which node types publish their wire type id in the emitted schema as @nodeType, because the graph composes that directive. For example a graph whose schema applies @composeDirective(name: "@nodeType") gets one row per node type, Film''s carrying the id its @node declares, its class publishes, or its own name. A stub, @node(resolvable: false), gets none: the subgraph owning the entity publishes its id.';
--- COMMENT ON COLUMN graphitron_synthesized_node_type_id.graph_name IS 'the owning graph''s partition, carried from the node relation';
--- COMMENT ON COLUMN graphitron_synthesized_node_type_id.type_name IS 'the node type the application is synthesized for; keyed with the graph, one row per node type that gets one';
--- COMMENT ON COLUMN graphitron_synthesized_node_type_id.type_id IS 'the wire type id the application carries, as graphitron_node resolved it: what the author declared, else what the backing class publishes, else the type''s own name. Never null, graphitron_node''s last tier always answering';
 
 CREATE TABLE graphitron_configured_tag (
   graph_name     VARCHAR NOT NULL,
@@ -9965,7 +9895,7 @@ COMMENT ON COLUMN graphitron_service_holder.type_name IS 'the type declaring the
 COMMENT ON COLUMN graphitron_service_holder.field_name IS 'the field; with the type, the service producer whose call this object receives';
 COMMENT ON COLUMN graphitron_service_holder.constructor_source_name IS 'the classpath entry the class was read from; with the class and the descriptor, a code_constructor key';
 COMMENT ON COLUMN graphitron_service_holder.constructor_class_name IS 'the class the constructor makes, the one declaring the method';
-COMMENT ON COLUMN graphitron_service_holder.constructor_descriptor IS 'the constructor''s descriptor; what fills each of its positions is the jOOQ context, read off code_constructor_parameter';
+COMMENT ON COLUMN graphitron_service_holder.constructor_descriptor IS 'the constructor''s descriptor; what fills each of its positions is the jOOQ context, as code_constructor.is_buildable says';
 
 CREATE TABLE graphitron_occurrence_binding (
   graph_name VARCHAR   NOT NULL,
@@ -12028,7 +11958,7 @@ COMMENT ON TABLE graphitron_occurrence_tenant_slot IS 'One value a producer''s t
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot.producer_coordinate IS 'the producer occurrence whose tenant the value is';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot.slot IS 'the value spelled from its occurrence, how it is read and, for a column or a node id''s key, the table it lands on, completing the key: an argument landing on two tables is two slots';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot.kind IS 'where the value comes from: AUTHORED, an author''s $tenant or @tenant; COLUMN, an argument or input field bound to the tenant column, through a jOOQ record a service is handed or a root read''s own predicate; NODE_ID_KEY, a node id whose key holds the tenant column. Each has a subtype naming what it rests on';
+COMMENT ON COLUMN graphitron_occurrence_tenant_slot.kind IS 'where the value comes from: AUTHORED, an author''s $tenant or @tenant; COLUMN, an argument or input field bound to the tenant column, through a jOOQ record a service is handed or a root read''s own predicate; NODE_ID_KEY, a node id whose key holds the tenant column. AUTHORED and NODE_ID_KEY each have a subtype naming what they rest on; a COLUMN slot is its coordinate''s column binding, which no reader has asked to have named';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot.coordinate IS 'the argument or input-field occurrence the value is read from';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot.key_position IS 'where the value is a node id, the position of the tenant column in its key; NULL where the value is the tenant';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot.guaranteed IS 'whether every call holds the value once: its occurrence may not be left out, is no list and is read under none. A fact of the occurrence, read off graphitron_occurrence_optional, graphitron_occurrence_list_element and graphitron_occurrence_input_type, and the same for every slot it is';
@@ -12058,29 +11988,6 @@ COMMENT ON COLUMN graphitron_occurrence_tenant_slot_authored.slot IS 'the slot, 
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_authored.kind IS 'AUTHORED, pinned so the foreign key holds it to a slot of that kind';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_authored.coordinate IS 'the bound occurrence; with bound, the tenant binding the slot rests on';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_authored.bound IS 'the binding''s bound, spelled from the call as graphitron_occurrence_binding_tenant spells it';
-
-CREATE TABLE graphitron_occurrence_tenant_slot_column (
-  graph_name          VARCHAR   NOT NULL,
-  producer_coordinate VARCHAR   NOT NULL,
-  slot                VARCHAR   NOT NULL,
-  kind            VARCHAR   NOT NULL,
-  coordinate      VARCHAR   NOT NULL,
-  bound           VARCHAR   NOT NULL,
-  PRIMARY KEY (graph_name, producer_coordinate, slot),
-  FOREIGN KEY (graph_name, producer_coordinate, slot, kind)
-    REFERENCES graphitron_occurrence_tenant_slot (graph_name, producer_coordinate, slot, kind)
-    ON DELETE CASCADE,
-  FOREIGN KEY (graph_name, coordinate, bound)
-    REFERENCES graphitron_occurrence_column (graph_name, coordinate, bound) ON DELETE CASCADE,
-  CHECK (kind = 'COLUMN')
-);
-COMMENT ON TABLE graphitron_occurrence_tenant_slot_column IS 'A tenant slot a column binding carries: one row per argument or input field under the producer bound to a tenant column, and the table it lands on, a service''s through the record it is handed built, a root read''s where its predicate lands. For example Mutation.rateFilms(input.filmId:), bound to film_rating.film_id where film_id is the tenant column, and Query.films(filmId:), bound to film.film_id.';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot_column.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot_column.producer_coordinate IS 'the slot''s producer occurrence, as on the supertype';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot_column.slot IS 'the slot, as on the supertype';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot_column.kind IS 'COLUMN, pinned so the foreign key holds it to a slot of that kind';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot_column.coordinate IS 'the argument or input-field occurrence; with bound, the column binding the slot rests on';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot_column.bound IS 'the table the binding lands on, the record''s for a service, as graphitron_occurrence_column spells the bound';
 
 CREATE TABLE graphitron_occurrence_tenant_slot_node_id_key (
   graph_name          VARCHAR   NOT NULL,
@@ -14979,7 +14886,6 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-tenants', 'graphitron_occurrence_tenant_slot'),
   ('occurrence-tenants', 'graphitron_occurrence_tenant_slot_authored'),
   ('occurrence-tenants', 'graphitron_occurrence_tenant_slot_node_id_key'),
-  ('occurrence-tenants', 'graphitron_occurrence_tenant_slot_column'),
   ('occurrence-builds', 'graphitron_entry_defect'),
   ('occurrence-builds', 'graphitron_defect'),
   ('occurrence-builds', 'graphitron_defect_detail'),
@@ -16101,9 +16007,6 @@ INSERT INTO meta_grain VALUES
   ('voucher-guard',
    'one type or field the author marked @requiresVoucher, in one graph',
    'graph_name, coordinate', 'sdl'),
-  ('synthesized-node-type-id',
-   'one node type whose wire type id the emitted schema publishes, in one graph',
-   'graph_name, type_name', 'sdl'),
   ('reachable-input-type',
    'one input type some field argument reaches, in one graph',
    'graph_name, type_name', 'sdl'),
@@ -16691,9 +16594,6 @@ INSERT INTO meta_grain VALUES
   ('method-exception',
    'one exception one method declares it throws',
    'source_name, class_name, method_name, descriptor, exception_class', 'classpath'),
-  ('constructor-parameter',
-   'one position in one constructor''s parameter list',
-   'source_name, class_name, descriptor, position', 'classpath'),
   ('method-parameter',
    'one position in one method''s parameter list',
    'source_name, class_name, method_name, descriptor, position', 'classpath'),
@@ -18291,15 +18191,11 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_tenant_slot', 'graph-occurrence-tenant-slot', 'graphitron',
    'One value a producer''s tenant is read from: one row per producer, value and, for a value bound to a column or a node id''s key, the table it lands on, an author''s $tenant or @tenant, an argument or input field bound to the tenant column, or a node id whose key holds it.',
    'For example Mutation.rateFilms, whose input is built into a film_rating record carrying film_id, the tenant column, reads its tenant from Mutation.rateFilms(input.filmId:).',
-   'Every way a producer names its tenant, as one supertype a producer''s route and its emitter read, each subtype resting on the fact it is derived from rather than carrying a tag saying where it came from. Whether a value is always there is the value occurrence''s chain, joined rather than copied.'),
+   'Every way a producer names its tenant, as one supertype a producer''s route and its emitter read, each subtype resting on the fact it is derived from rather than carrying a tag saying where it came from; the column arm has no subtype, since nothing reads which column binding a slot rests on. Whether a value is always there is the value occurrence''s chain, joined rather than copied.'),
   ('graphitron_occurrence_tenant_slot_authored', 'graph-occurrence-tenant-slot', 'graphitron',
    'A tenant slot an author wrote: one row per slot resting on a tenant binding.',
    'For example the slot Mutation.rate(input.org:) of Mutation.rate''s producer rests on the $tenant pair binding it.',
    'The supertype''s authored arm, with only the reference to the binding it rests on.'),
-  ('graphitron_occurrence_tenant_slot_column', 'graph-occurrence-tenant-slot', 'graphitron',
-   'A tenant slot a column binding carries: one row per argument or input field under the producer bound to a tenant column, and the table it lands on, a service''s through the record it is handed built, a root read''s where its predicate lands.',
-   'For example Mutation.rateFilms(input.filmId:), bound to film_rating.film_id where film_id is the tenant column, and Query.films(filmId:), bound to film.film_id.',
-   'The supertype''s column arm, with the reference to the column binding it rests on. One arm for a service''s record and a root read''s predicate: both rest on the same fact, a column binding landing on a tenant column, and the record is one way to reach it.'),
   ('graphitron_occurrence_tenant_slot_node_id_key', 'graph-occurrence-tenant-slot', 'graphitron',
    'A tenant slot a node id carries: one row per node id under the producer whose key holds the tenant column, at that key position.',
    'For example Mutation.rateFilmsAsRecords(input.film:), a Film id whose key is film_id, the tenant column.',
@@ -18587,7 +18483,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_ast_compose_directive_entry', 'sdl-declaration-site', 'graphitron',
    'What a schema-level @composeDirective application says: the directive the schema asks the supergraph to carry, as written.',
    'For example extend schema @composeDirective(name: "@nodeType") gives one row whose directive_name is @nodeType.',
-   'A decode of one directive application, keyed by the application''s own position, which is also what tells two applications apart: the directive repeats and no ordinal is assigned here. Federation spells the directive two ways, @composeDirective where the schema''s @link imports it and @federation__composeDirective where it does not, and both are the same fact, so the writer reads both into this one relation rather than leaving every reader to ask twice. A row is written only for an application that wrote its name as a string: the argument is required, so an application without one asserts nothing a row can hold, and the applied-directive row already says it was applied. The question it answers is which directives a graph composes, which graphitron_synthesized_node_type_id asks of @nodeType; an import under an alias is not resolved and so is not recognised.'),
+   'A decode of one directive application, keyed by the application''s own position, which is also what tells two applications apart: the directive repeats and no ordinal is assigned here. Federation spells the directive two ways, @composeDirective where the schema''s @link imports it and @federation__composeDirective where it does not, and both are the same fact, so the writer reads both into this one relation rather than leaving every reader to ask twice. A row is written only for an application that wrote its name as a string: the argument is required, so an application without one asserts nothing a row can hold, and the applied-directive row already says it was applied. The question it answers is which directives a graph composes, which graphitron_directive_application_node_type asks of @nodeType; an import under an alias is not resolved and so is not recognised.'),
 
   ('graphitron_ast_index_entry', 'sdl-declaration-site', 'graphitron',
    'What an @index application says: the database index the enum value names, as written.',
@@ -18629,11 +18525,6 @@ INSERT INTO meta_relation VALUES
    'Which input types the emitted schema can reach from a field argument, directly or through the input fields of one it reaches.',
    'For example a FilmFilter named by Query.films(filter:) is one row, and a RatingFilter that FilmFilter declares a field of is another, while an input type nothing names is absent.',
    'A view because nothing in the model derives from it. A consumer''s query reads it and that is all it is for, so it carries the rule and no table carries the rows. The moment another derivation builds on it, it is an anchor and owes a table: an anchor is what other derivations stand on, and a table is what holds a key, a foreign key and a check so an illegal state is unwritable rather than merely unexpected. That is the condition to test when adding the second reader, and it is not a question of how many consumers ask: a hundred queries reading it directly leave it a view, and one derivation standing on it does not. Stated over the emitted family rather than the transcription, because a macro mints arguments and an input reached only through a minted one is reachable in the schema the generator emits and absent from the one the author wrote. The recursion carries a path and unions all, rather than unioning distinct, because an input type may declare a field of its own type and the cycle has to be stopped as it is walked; the path is what the recursion consumes and the grain reports neither it nor how many ways a type was reached. What is deliberately not here is any bound by classification: the Java fold this replaces closed through classified input types and stopped where classification had yielded none, which narrowed it on schemas that were failing for other reasons, and nothing states that bound as intended.'),
-  ('graphitron_synthesized_node_type_id', 'synthesized-node-type-id', 'graphitron',
-   'Which node types publish their wire type id in the emitted schema as @nodeType, because the graph composes that directive.',
-   'For example a graph whose schema applies @composeDirective(name: "@nodeType") gets one row per node type, Film''s carrying the id its @node declares, its class publishes, or its own name. A stub, @node(resolvable: false), gets none: the subgraph owning the entity publishes its id.',
-   'A derivation and not a capture, on the minted key''s terms: a node subgraph resolving Query.node(id) has to learn which type an id belongs to, and the supergraph can only carry that if the owning subgraph publishes it, so the emitted schema gains a directive no author wrote. The type id is graphitron_node.type_id as resolved, so nothing here restates the three-tier rule or the node population, which is that relation''s, table-bound by its key. The condition is the author''s own composition of the directive, read from graphitron_ast_compose_directive_entry: composing it is the opt-in, so no setting exists and a graph that does not compose it publishes what it published before. This relation is its own provenance, which is what lets the synthesized application stay out of the transcription families entirely.'),
-
   ('graphitron_minted_coinage', 'minted-coinage', 'graphitron',
    'Which coordinate coined each type the expansion mints: one row per minted type name and the application it was derived from.',
    'For example films: [Film!]! @asConnection with a title facet coins QueryFilmsConnection, QueryFilmsConnectionEdge, PageInfo, QueryFilmsConnectionFacets and StringFacetValue, all at Query.films.',
@@ -18709,7 +18600,7 @@ INSERT INTO meta_relation VALUES
   ('store_graph_source_input', 'graph-source-input', 'graphql-source',
    'What a graph''s configuration says about one schema file it reads: one row per file the recipe matched, with the tag and description note its entry carries.',
    'For example a file matched by an entry configured with tag stable is one row carrying stable, and a file matched by an untagged entry is a row carrying none.',
-   'The configuration''s tags and notes reached the schema the run emits and no relation said which element they reached, so a store-sourced reader dropped them: the tag a carrier takes from its file never reached the type it coined. The recipe entry''s own row cannot answer it, a pattern entry matching many files and the match being made only where the files are read; so it is recorded there, at the file grain the elements already carry. A store_ relation because it is configuration rather than a reading of the file: a store_graph_schema_input entry, matched to a file the graph claims in store_graph_source.'),
+   'The configuration''s tags and notes reached the schema the run emits and no relation said which element they reached, so a store-sourced reader dropped them: the tag a carrier takes from its file never reached the type it coined. A recipe entry cannot answer it, a pattern entry matching many files and the match being made only where the files are read; so it is recorded there, at the file grain the elements already carry. A store_ relation because it is configuration rather than a reading of the file: a recipe entry, matched to a file the graph claims in store_graph_source.'),
   ('graphitron_directive_application', 'expanded-directive-application', 'graphitron',
    'Every directive application the generator emits, the author''s, the ones the configuration applies and the ones macro expansion minted, at the coordinate it is applied to: one row per application.',
    'For example the @key(fields: "id") federation synthesises for a node type sits here beside the @table its author wrote on it, at the same grain and answering the same questions.',
@@ -19214,10 +19105,6 @@ INSERT INTO meta_relation VALUES
    'One public constructor of a class declaring an instance @service method: one row per class and constructor, overloads told apart by descriptor.',
    'For example SampleInstanceService(DSLContext), the one public constructor of a class whose titleByFilmId an instance @service names.',
    'What a generated fetcher calls to get the object an instance @service method runs on, so the holder a field needs is chosen from what the class offers rather than by reflecting on it when the schema is classified. Read only for the classes the reading already found an instance service method on, kept apart from the methods as the census keeps them, since a constructor is named by nothing an author writes. Its width and whether the run can call it are stored on the row, decided where its parameters are written, because the holder rule and the defect reporting a class with no buildable constructor both build on them.'),
-  ('code_constructor_parameter', 'constructor-parameter', 'code',
-   'One position in a public constructor''s parameter list: the type bound there, the name it is bound under, and what the type alone says the position is for.',
-   'For example position 0 of SampleInstanceService(DSLContext), named ctx and playing the DSL_CONTEXT role.',
-   'A constructor''s parameters are its own fact, held once beside it, on code_method_parameter''s terms and decided by the same role rule, so a holder''s positions and a method''s mean one thing by one vocabulary. Only what a holder needs is kept: the name a context key binds to, the type and its erasure, and the role.'),
   ('code_construction', 'classpath-class', 'code',
    'How a value of one class is made, for the classes a generator has to make one of.',
    'For example a FilmInput record, made by calling its canonical constructor with every component at once.',

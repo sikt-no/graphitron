@@ -37,7 +37,7 @@ import static no.sikt.graphitron.model.Tables.SQL_NODE_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_ROUTINE;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH;
-import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SCHEMA_INPUT;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE_INPUT;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.jooq.impl.DSL.asterisk;
@@ -514,8 +514,7 @@ class FactSchemaGateTest {
                 expected = "java_source_root".equals(table) ? "source_root" : "file";
             } else if (table.startsWith("store_")) {
                 expected = switch (table) {
-                    case "store_graph", "store_graph_schema_input", "store_graph_schema_extension"
-                        -> "graph_name";
+                    case "store_graph" -> "graph_name";
                     case "store_source", "store_class_file" -> "source_name";
                     case "store_stamp" -> "singleton";
                     default -> "graph_name";
@@ -764,8 +763,8 @@ class FactSchemaGateTest {
                 assertThat(recipeRows(dsl, sibling))
                     .as("the sibling's recipe rows, after another graph's refresh")
                     .isEqualTo(siblingRecipe);
-                assertThat(dsl.select(STORE_GRAPH_SCHEMA_INPUT.TAG).from(STORE_GRAPH_SCHEMA_INPUT)
-                    .where(STORE_GRAPH_SCHEMA_INPUT.GRAPH_NAME.eq(own)).fetch(STORE_GRAPH_SCHEMA_INPUT.TAG))
+                assertThat(dsl.select(STORE_GRAPH_SOURCE_INPUT.TAG).from(STORE_GRAPH_SOURCE_INPUT)
+                    .where(STORE_GRAPH_SOURCE_INPUT.GRAPH_NAME.eq(own)).fetch(STORE_GRAPH_SOURCE_INPUT.TAG))
                     .as("the own graph's recipe, written fresh by its own run")
                     .containsExactly("v2");
                 assertThat(dsl.fetchCount(SQL_SCHEMA, SQL_SCHEMA.SOURCE_NAME.eq(foreign)))
@@ -904,13 +903,13 @@ class FactSchemaGateTest {
         return dsl.selectFrom(STORE_GRAPH).where(STORE_GRAPH.GRAPH_NAME.eq(graphName)).fetchOne();
     }
 
-    /** The graph's recipe rows, in recipe order, rendered for comparison. */
+    /** What the graph's recipe configures for each file it read, by file, rendered for comparison. */
     private static List<String> recipeRows(DSLContext dsl, String graphName) {
-        var r = STORE_GRAPH_SCHEMA_INPUT;
-        return dsl.select(r.ORDINAL, r.KIND, r.ENTRY_VALUE, r.TAG, r.DESCRIPTION_NOTE)
+        var r = STORE_GRAPH_SOURCE_INPUT;
+        return dsl.select(r.SOURCE_NAME, r.TAG, r.DESCRIPTION_NOTE)
             .from(r)
             .where(r.GRAPH_NAME.eq(graphName))
-            .orderBy(r.ORDINAL)
+            .orderBy(r.SOURCE_NAME)
             .fetch(Record::toString);
     }
 

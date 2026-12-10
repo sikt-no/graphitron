@@ -200,9 +200,6 @@ class SupertypeSignatureGateTest {
         // node producer the id it decodes. Two facts about two places that happen to point at an
         // argument, the one shape such a pointer has; no supertype would say anything either does not.
         Set.of("graphitron_join_path_step_parameter_argument", "graphitron_occurrence_producer_node"),
-        // Two arms of one tenant slot supertype, each naming the binding its slot rests on by an
-        // occurrence and a bound: the authored arm a tenant binding, the column arm a column binding.
-        Set.of("graphitron_occurrence_tenant_slot_authored", "graphitron_occurrence_tenant_slot_column"),
         // How a join path's step joins by a table's own primary key: ridden as a self-join, or matched
         // by name from a function's derived table. Siblings by decision, not a supertype owed: which
         // relation holds the row is how a reader tells a self-join from a name match. Each carries its

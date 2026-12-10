@@ -90,10 +90,10 @@ extend schema @withConfiguration(fileAnnotations: [{file: "federation-link.a", t
 extend schema @withFacts(docs: [
   {path: "shapes/federation-link/a-t120", as: "federation-link.a"}])
 
-extend schema @expectEquals(relation: "store_graph_schema_input", rows: """
-  ordinal, kind, tag,     description_note
-  0,       file, catalog,
-  1,       file,        ,
+extend schema @expectEquals(relation: "store_graph_source_input", rows: """
+  tag, description_note
+  catalog,
+  ,
   """)
 
 extend schema @expectEquals(relation: "graphitron_federation_link", rows: """
@@ -135,7 +135,7 @@ extend schema @withConfiguration
 extend schema @withFacts(docs: [
   {path: "shapes/federation-link/a-t120", as: "federation-link.a"}])
 
-extend schema @assertEmpty(relation: "store_graph_schema_input", where: """
+extend schema @assertEmpty(relation: "store_graph_source_input", where: """
   tag IS NOT NULL
   """)
 
