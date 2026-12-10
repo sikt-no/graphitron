@@ -131,6 +131,7 @@ Pipeline tier: `MutationHook`'s signature is three parameters, or four when the 
 ## Open questions
 
 * Whether the hook's emission should depend on anything in the store. Today it is emitted unconditionally in every owned build, which fits that no schema fact governs it; no page states a rule either way.
+* Whether the hook runs in every transaction, writing or not. R1256 (`@outbox` begin messages) concluded that for a field with `@outbox` the context message is written whether or not the transaction writes: it is the first statement of every transaction the provider opens for a service that owns its transactions, and the FS event log counts a transaction with no row changes as ignored. That conclusion is for fields that opted into `@outbox`; whether the same holds for this item's scope, every writing mutation transaction without an annotation, is to be investigated when this item is taken further.
 
 ## Reviewer findings
 
