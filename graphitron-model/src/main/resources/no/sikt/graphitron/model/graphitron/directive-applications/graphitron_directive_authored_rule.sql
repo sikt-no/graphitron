@@ -1,5 +1,5 @@
 -- Every directive a document defines, the bundled vocabulary and the specification documents
--- included: what graphitron_directive_authored holds, with the columns its supertype takes.
+-- included: the AUTHORED slice of graphitron_directive.
 SELECT d.graph_name,
        d.directive_name,
        'AUTHORED' AS origin,

@@ -8,6 +8,7 @@ SELECT k.graph_name,
   JOIN graphitron_element e ON e.graph_name = k.graph_name AND e.coordinate = k.type_name
   JOIN graphitron_federation_definition f
     ON f.graph_name = k.graph_name AND f.name = '@key' AND f.kind = 'DIRECTIVE'
-  JOIN graphitron_directive_federation df
-    ON df.graph_name = f.graph_name AND df.local_name = f.local_name
+  JOIN graphitron_directive df
+    ON df.graph_name = f.graph_name AND df.directive_name = SUBSTRING(f.local_name, 2)
+   AND df.origin = 'FEDERATION'
  WHERE k.graph_name = ?1

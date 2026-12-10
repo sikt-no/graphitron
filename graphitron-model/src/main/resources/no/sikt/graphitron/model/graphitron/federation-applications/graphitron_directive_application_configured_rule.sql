@@ -6,6 +6,7 @@ SELECT c.graph_name,
   FROM graphitron_configured_tag c
   JOIN graphitron_federation_definition f
     ON f.graph_name = c.graph_name AND f.name = '@tag' AND f.kind = 'DIRECTIVE'
-  JOIN graphitron_directive_federation df
-    ON df.graph_name = f.graph_name AND df.local_name = f.local_name
+  JOIN graphitron_directive df
+    ON df.graph_name = f.graph_name AND df.directive_name = SUBSTRING(f.local_name, 2)
+   AND df.origin = 'FEDERATION'
  WHERE c.graph_name = ?1

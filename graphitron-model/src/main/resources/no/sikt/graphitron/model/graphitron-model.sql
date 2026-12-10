@@ -3160,7 +3160,8 @@ COMMENT ON COLUMN graphitron_root_routine_head.ordinal IS 'the head application'
 -- deletes only the rows of its own slice the stage lacks, and merges the rest, so an unchanged
 -- recapture writes no row: macro-expansion owns AUTHORED and MINTED, federation-vocabulary
 -- FEDERATION. A rewritten carrier is an authored element and a minted field, and its element is
--- MINTED, the field level deciding. The type level is split further, into one subtype per origin.
+-- MINTED, the field level deciding. The type level carries origin too, and has a table for the
+-- MINTED origin alone.
 
 CREATE TABLE graphitron_element (
   graph_name        VARCHAR NOT NULL,
@@ -3192,7 +3193,7 @@ CREATE TABLE graphitron_type (
   -- What a subtype references, so a subtype row can only hang under a type of the kind it is for:
   -- a table is an object or an interface, and a node is a table.
   UNIQUE (graph_name, type_name, kind),
-  -- And of the origin it is for: graphitron_type_authored, _minted and _federation.
+  -- And of the origin it is for: graphitron_type_minted.
   UNIQUE (graph_name, type_name, origin),
   FOREIGN KEY (graph_name, coordinate, origin)
     REFERENCES graphitron_element (graph_name, coordinate, origin),
@@ -3481,27 +3482,13 @@ COMMENT ON COLUMN graphitron_voucher_marker.ordinal IS 'the application''s ordin
 -- field level decides and the element is MINTED (Alf, 2026-12-01: "MINTED should work, if we need
 -- we split").
 --
--- The type level's sets are tables, one subtype of graphitron_type per origin (Alf, 2026-12-01):
--- "Different origins should have proper subtype tables they stage to. The type table is an obvious
--- one." Each holds only what is its own, the key and its pinned origin; the kind and the docstring
--- are common to every origin and stay on the supertype. The rules each is staged from are
--- macro-expansion's graphitron_type_authored_rule and graphitron_type_minted_rule, and
--- federation-vocabulary's graphitron_type_federation_rule. The field and argument levels keep
--- their sets as views and have no subtype per origin.
-
-CREATE TABLE graphitron_type_authored (
-  graph_name VARCHAR NOT NULL,
-  type_name  VARCHAR NOT NULL,
-  origin     VARCHAR NOT NULL,
-  PRIMARY KEY (graph_name, type_name),
-  FOREIGN KEY (graph_name, type_name, origin)
-    REFERENCES graphitron_type (graph_name, type_name, origin) ON DELETE CASCADE,
-  CHECK (origin = 'AUTHORED')
-);
-COMMENT ON TABLE graphitron_type_authored IS 'A type the generator works with that an author declared: the AUTHORED subtype of graphitron_type, one row per such type name in the graph. For example type Film { title: String } is the row Film here, its kind and docstring on graphitron_type.';
-COMMENT ON COLUMN graphitron_type_authored.graph_name IS 'the owning graph''s partition, carried from graphitron_type';
-COMMENT ON COLUMN graphitron_type_authored.type_name IS 'the type''s name, as the author spelled it; with the graph, the grain, and the key into graphitron_type';
-COMMENT ON COLUMN graphitron_type_authored.origin IS 'always AUTHORED, pinned so the foreign key holds the row to an authored type';
+-- The type level's origins are staged apart, each from its rule: macro-expansion's
+-- graphitron_type_authored_rule and graphitron_type_minted_rule, and federation-vocabulary's
+-- graphitron_type_federation_rule. graphitron_type carries the origin, and only the MINTED one has a
+-- table of its own, graphitron_type_minted, which the emitted registry reads; the authored and the
+-- federation types hold nothing beyond the key and the origin the supertype's row holds, so their
+-- stages fill graphitron_type directly. The field and argument levels keep their sets as views and
+-- have no subtype per origin.
 
 CREATE TABLE graphitron_facet_binding (
   graph_name      VARCHAR   NOT NULL,
@@ -6571,46 +6558,9 @@ CREATE TABLE graphitron_directive (
 COMMENT ON TABLE graphitron_directive IS 'A directive the graph''s schema declares, written or brought in by its federation link. For example a graph linking federation and importing @key holds key here as FEDERATION beside every directive its documents define, and federation__shareable where the link leaves @shareable out.';
 COMMENT ON COLUMN graphitron_directive.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_directive.directive_name IS 'the directive''s name in the graph, without its at sign, on graphql_directive''s terms';
-COMMENT ON COLUMN graphitron_directive.origin IS 'the source the definition is read from, and so its subtype: AUTHORED where a document defines it, the bundled vocabulary and the specification documents included, which graphitron_directive_authored holds, FEDERATION where the link brings it in, which graphitron_directive_federation holds. A name both claim is the document''s, the composition refusing the collision';
+COMMENT ON COLUMN graphitron_directive.origin IS 'the source the definition is read from: AUTHORED where a document defines it, the bundled vocabulary and the specification documents included, written by directive-applications, FEDERATION where the link brings it in, written by federation-vocabulary. A name both claim is the document''s, the composition refusing the collision';
 COMMENT ON COLUMN graphitron_directive.repeatable IS 'whether it may be applied more than once at one site';
 COMMENT ON COLUMN graphitron_directive.description IS 'its description, NULL where none is written';
-
-CREATE TABLE graphitron_directive_authored (
-  graph_name     VARCHAR NOT NULL,
-  directive_name VARCHAR NOT NULL,
-  origin         VARCHAR GENERATED ALWAYS AS ('AUTHORED') NOT NULL,
-  PRIMARY KEY (graph_name, directive_name),
-  FOREIGN KEY (graph_name, directive_name, origin)
-    REFERENCES graphitron_directive (graph_name, directive_name, origin) ON DELETE CASCADE,
-  -- The definition a document states, so a definition the documents stop stating takes its row.
-  FOREIGN KEY (graph_name, directive_name)
-    REFERENCES graphql_directive (graph_name, directive_name) ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_directive_authored IS 'A directive the graph''s schema declares that a document defines: the AUTHORED subtype of graphitron_directive, one row per such directive in the graph. For example table, which the bundled vocabulary defines, and link and include, which the specification documents define.';
-COMMENT ON COLUMN graphitron_directive_authored.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_directive_authored.directive_name IS 'the directive as the document names it; with the graph, the grain, the key into graphitron_directive and the reference to the graphql_directive defining it';
-COMMENT ON COLUMN graphitron_directive_authored.origin IS 'always AUTHORED, the subtype this relation is, so the reference into graphitron_directive holds the row to a document''s definition. Generated, so nothing writes it';
-
-CREATE TABLE graphitron_directive_federation (
-  graph_name     VARCHAR NOT NULL,
-  directive_name VARCHAR NOT NULL,
-  local_name     VARCHAR GENERATED ALWAYS AS ('@' || directive_name) NOT NULL,
-  kind           VARCHAR GENERATED ALWAYS AS ('DIRECTIVE') NOT NULL,
-  origin         VARCHAR GENERATED ALWAYS AS ('FEDERATION') NOT NULL,
-  PRIMARY KEY (graph_name, directive_name),
-  FOREIGN KEY (graph_name, directive_name, origin)
-    REFERENCES graphitron_directive (graph_name, directive_name, origin) ON DELETE CASCADE,
-  -- The definition the link brings in under this name, so a definition the link stops bringing in
-  -- takes its row.
-  FOREIGN KEY (graph_name, local_name, kind)
-    REFERENCES graphitron_federation_definition (graph_name, local_name, kind) ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_directive_federation IS 'A directive the graph''s schema declares that its federation link brings in: the FEDERATION subtype of graphitron_directive, one row per such directive in the graph. For example key in a graph whose link imports @key, and federation__shareable where it leaves @shareable out.';
-COMMENT ON COLUMN graphitron_directive_federation.graph_name IS 'the federated graph';
-COMMENT ON COLUMN graphitron_directive_federation.directive_name IS 'the directive as the graph names it, without its at sign; with the graph, the grain and the key into graphitron_directive';
-COMMENT ON COLUMN graphitron_directive_federation.local_name IS 'the name with its at sign, as graphitron_federation_definition spells it. Generated, so nothing writes it; with the kind, the reference to the definition';
-COMMENT ON COLUMN graphitron_directive_federation.kind IS 'always DIRECTIVE, the kind of definition this is. Generated, so nothing writes it';
-COMMENT ON COLUMN graphitron_directive_federation.origin IS 'always FEDERATION, the subtype this relation is. Generated, so nothing writes it';
 
 CREATE TABLE graphitron_directive_argument (
   graph_name        VARCHAR   NOT NULL,
@@ -6642,20 +6592,6 @@ COMMENT ON COLUMN graphitron_directive_argument.is_list IS 'whether the type is 
 COMMENT ON COLUMN graphitron_directive_argument.item_non_null IS 'whether a list''s innermost item is non-null; NULL where the type is no list';
 COMMENT ON COLUMN graphitron_directive_argument.default_value_sdl IS 'its default as written, NULL where none is declared';
 COMMENT ON COLUMN graphitron_directive_argument.description IS 'its description, NULL where none is written';
-
-CREATE TABLE graphitron_type_federation (
-  graph_name VARCHAR NOT NULL,
-  type_name  VARCHAR NOT NULL,
-  origin     VARCHAR NOT NULL,
-  PRIMARY KEY (graph_name, type_name),
-  FOREIGN KEY (graph_name, type_name, origin)
-    REFERENCES graphitron_type (graph_name, type_name, origin) ON DELETE CASCADE,
-  CHECK (origin = 'FEDERATION')
-);
-COMMENT ON TABLE graphitron_type_federation IS 'A type the generator works with that a graph''s federation link brings in: the FEDERATION subtype of graphitron_type, one row per such type name in the graph. For example federation__FieldSet, the scalar @key''s fields: argument takes, in a graph whose link does not import FieldSet.';
-COMMENT ON COLUMN graphitron_type_federation.graph_name IS 'the federated graph';
-COMMENT ON COLUMN graphitron_type_federation.type_name IS 'the type as the graph names it; with the graph, the grain, and the key into graphitron_type';
-COMMENT ON COLUMN graphitron_type_federation.origin IS 'always FEDERATION, pinned so the foreign key holds the row to a federation type';
 
 CREATE TABLE graphitron_configured_tag (
   graph_name     VARCHAR NOT NULL,
@@ -6741,7 +6677,8 @@ COMMENT ON TABLE graphitron_voucher_guard IS 'A type or field the author marked 
 COMMENT ON COLUMN graphitron_voucher_guard.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_voucher_guard.coordinate IS 'the marked type''s name or the marked field''s Type.field; graphitron_element.element_kind says which, so the guard repeats no kind';
 
--- The directive applications the generator emits, a supertype with a subtype per source. Each row
+-- The directive applications the generator emits, a supertype whose source column says what each
+-- row is read from, with a subtype for the authored source, the one holding what only it states. Each row
 -- references the definition it applies, so an application of a directive defined nowhere has no row
 -- here, and is written once the facts it states are there: an application of a directive a document
 -- defines by directive-applications, after the elements and the nodes, and one of a directive the
@@ -6757,8 +6694,8 @@ CREATE TABLE graphitron_directive_application (
                       CASE source WHEN 'AUTHORED' THEN 'AUTHORED' WHEN 'CONFIGURED' THEN 'CONFIGURED'
                                   ELSE 'MINTED' END) NOT NULL,
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal),
-  -- What a subtype and an argument refer to, so each holds its row to its own source and to the
-  -- writer of its definition's origin.
+  -- What the authored subtype and an argument refer to, so each holds its row to its own source and
+  -- to the writer of its definition's origin.
   UNIQUE (graph_name, coordinate, directive_name, ordinal, source, definition_origin),
   FOREIGN KEY (graph_name, coordinate) REFERENCES graphitron_element (graph_name, coordinate)
     ON DELETE CASCADE,
@@ -6766,14 +6703,18 @@ CREATE TABLE graphitron_directive_application (
   FOREIGN KEY (graph_name, directive_name, definition_origin)
     REFERENCES graphitron_directive (graph_name, directive_name, origin) ON DELETE CASCADE,
   CHECK (source IN ('AUTHORED', 'CONFIGURED', 'NODE_KEY', 'INHERITED', 'NODE_TYPE', 'VOUCHER_FIELD',
-                    'VOUCHER_TRANSPORT'))
+                    'VOUCHER_TRANSPORT')),
+  -- The definition each minted source applies: the link's, but for graphitron's own @nodeType.
+  CHECK (source NOT IN ('CONFIGURED', 'NODE_KEY', 'VOUCHER_FIELD', 'VOUCHER_TRANSPORT')
+         OR definition_origin = 'FEDERATION'),
+  CHECK (source <> 'NODE_TYPE' OR (definition_origin = 'AUTHORED' AND directive_name = 'nodeType'))
 );
 COMMENT ON TABLE graphitron_directive_application IS 'Every directive application the generator emits, the author''s, the ones the configuration applies and the ones macro expansion minted, at the coordinate it is applied to: one row per application. For example the @key(fields: "id") federation synthesises for a node type sits here beside the @table its author wrote on it, at the same grain and answering the same questions.';
 COMMENT ON COLUMN graphitron_directive_application.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_directive_application.coordinate IS 'the coordinate the application sits on, as graphitron_element spells it; a reference into that relation, so an element the reading stopped emitting takes its applications with it';
 COMMENT ON COLUMN graphitron_directive_application.directive_name IS 'the applied directive''s name in the graph, without the leading @: the local name a federation import binds where the link brings the directive in';
 COMMENT ON COLUMN graphitron_directive_application.ordinal IS 'the repeat within one coordinate and one directive name, numbered from zero: the author''s order on an authored application, and after every authored one on the others. Of a directive that does not repeat only the first written application resolves, a repeat staying in the transcription for its refusal';
-COMMENT ON COLUMN graphitron_directive_application.source IS 'what the application is read from, and so its subtype: AUTHORED, a document''s application; CONFIGURED, a tag the configuration applies; NODE_KEY, a key the graph mints; INHERITED, a tag or @shareable a minted type takes from its carriers; NODE_TYPE, a node type''s @nodeType; VOUCHER_FIELD, the issuing voucher field''s @inaccessible; VOUCHER_TRANSPORT, an accepting type''s @external and @requires';
+COMMENT ON COLUMN graphitron_directive_application.source IS 'what the application is read from, each source''s stage writing its rows: AUTHORED, a document''s application, the one source with a subtype; CONFIGURED, a tag the configuration applies; NODE_KEY, a key the graph mints; INHERITED, a tag or @shareable a minted type takes from its carriers; NODE_TYPE, a node type''s @nodeType; VOUCHER_FIELD, the issuing voucher field''s @inaccessible; VOUCHER_TRANSPORT, an accepting type''s @external and @requires';
 COMMENT ON COLUMN graphitron_directive_application.definition_origin IS 'the origin of the definition applied, with the name the reference into graphitron_directive: AUTHORED where a document defines it, written by directive-applications, FEDERATION where the link brings it in, written by federation-applications';
 COMMENT ON COLUMN graphitron_directive_application.origin IS 'which population answered, generated from source: AUTHORED where a document states the application, CONFIGURED where the configuration applies it to what a document declares, MINTED where macro expansion adds it. What the renderer reads, the registry it patches already holding the first two';
 
@@ -6811,155 +6752,6 @@ COMMENT ON COLUMN graphitron_directive_application_authored.source IS 'always AU
 COMMENT ON COLUMN graphitron_directive_application_authored.source_name IS 'the file the application was written in, the first of the three columns naming the position of its at sign';
 COMMENT ON COLUMN graphitron_directive_application_authored.source_line IS 'source line of the at sign, 1-based';
 COMMENT ON COLUMN graphitron_directive_application_authored.source_column IS 'source column of the same';
-
-CREATE TABLE graphitron_directive_application_configured (
-  graph_name        VARCHAR NOT NULL,
-  coordinate        VARCHAR NOT NULL,
-  directive_name    VARCHAR NOT NULL,
-  ordinal           INT     NOT NULL,
-  source            VARCHAR GENERATED ALWAYS AS ('CONFIGURED') NOT NULL,
-  definition_origin VARCHAR GENERATED ALWAYS AS ('FEDERATION') NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal),
-  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, source, definition_origin)
-    REFERENCES graphitron_directive_application
-      (graph_name, coordinate, directive_name, ordinal, source, definition_origin) ON DELETE CASCADE,
-  -- The tag the configuration applies, so a tag it stops applying takes its row.
-  FOREIGN KEY (graph_name, coordinate, ordinal)
-    REFERENCES graphitron_configured_tag (graph_name, coordinate, ordinal) ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_directive_application_configured IS 'A @tag the configuration applies to what a document declares: the CONFIGURED subtype of graphitron_directive_application, one row per tag graphitron_configured_tag states. For example the @tag(name: "stable") a field takes from the entry its file was matched by.';
-COMMENT ON COLUMN graphitron_directive_application_configured.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_directive_application_configured.coordinate IS 'the element the tag is applied to; with the ordinal, the reference to the graphitron_configured_tag it is';
-COMMENT ON COLUMN graphitron_directive_application_configured.directive_name IS '@tag''s name in the graph, the local name the link binds it to';
-COMMENT ON COLUMN graphitron_directive_application_configured.ordinal IS 'the tag''s ordinal as graphitron_configured_tag states it, after every authored @tag at the coordinate';
-COMMENT ON COLUMN graphitron_directive_application_configured.source IS 'always CONFIGURED. Generated, so nothing writes it';
-COMMENT ON COLUMN graphitron_directive_application_configured.definition_origin IS 'always FEDERATION, @tag being the link''s. Generated, so nothing writes it';
-
-CREATE TABLE graphitron_directive_application_node_key (
-  graph_name        VARCHAR NOT NULL,
-  coordinate        VARCHAR NOT NULL,
-  directive_name    VARCHAR NOT NULL,
-  ordinal           INT     NOT NULL,
-  source            VARCHAR GENERATED ALWAYS AS ('NODE_KEY') NOT NULL,
-  definition_origin VARCHAR GENERATED ALWAYS AS ('FEDERATION') NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal),
-  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, source, definition_origin)
-    REFERENCES graphitron_directive_application
-      (graph_name, coordinate, directive_name, ordinal, source, definition_origin) ON DELETE CASCADE,
-  -- The key the graph mints, at its place among the type's keys, so a key no longer minted takes
-  -- its row.
-  FOREIGN KEY (graph_name, coordinate, ordinal)
-    REFERENCES graphitron_minted_key (graph_name, type_name, ordinal) ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_directive_application_node_key IS 'The @key a graph mints on a type, as an application: the NODE_KEY subtype of graphitron_directive_application, one row per graphitron_minted_key row. For example @key(fields: "id") on a node type of a federation-linked graph whose author wrote no id key, named fkey where the link imports @key as @fkey.';
-COMMENT ON COLUMN graphitron_directive_application_node_key.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_directive_application_node_key.coordinate IS 'the keyed type; with the ordinal, the reference to the graphitron_minted_key it is';
-COMMENT ON COLUMN graphitron_directive_application_node_key.directive_name IS '@key''s name in the graph, the local name the link binds it to';
-COMMENT ON COLUMN graphitron_directive_application_node_key.ordinal IS 'the key''s place among the type''s @key applications, as graphitron_minted_key states it';
-COMMENT ON COLUMN graphitron_directive_application_node_key.source IS 'always NODE_KEY. Generated, so nothing writes it';
-COMMENT ON COLUMN graphitron_directive_application_node_key.definition_origin IS 'always FEDERATION, @key being the link''s. Generated, so nothing writes it';
-
-CREATE TABLE graphitron_directive_application_inherited (
-  graph_name        VARCHAR NOT NULL,
-  coordinate        VARCHAR NOT NULL,
-  directive_name    VARCHAR NOT NULL,
-  ordinal           INT     NOT NULL,
-  inherited_name    VARCHAR NOT NULL,
-  definition_origin VARCHAR NOT NULL,
-  source            VARCHAR GENERATED ALWAYS AS ('INHERITED') NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal),
-  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, source, definition_origin)
-    REFERENCES graphitron_directive_application
-      (graph_name, coordinate, directive_name, ordinal, source, definition_origin) ON DELETE CASCADE,
-  -- What the minted type inherits, so a directive it stops inheriting takes its row.
-  FOREIGN KEY (graph_name, coordinate, inherited_name, ordinal)
-    REFERENCES graphitron_inherited_directive (graph_name, type_name, directive_name, ordinal)
-    ON DELETE CASCADE,
-  CHECK (definition_origin IN ('AUTHORED', 'FEDERATION'))
-);
-COMMENT ON TABLE graphitron_directive_application_inherited IS 'A @tag or @shareable a minted type inherits from its carriers, as an application: the INHERITED subtype of graphitron_directive_application, one row per graphitron_inherited_directive row. For example the @tag a minted Connection takes from the carrier that coined it.';
-COMMENT ON COLUMN graphitron_directive_application_inherited.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_directive_application_inherited.coordinate IS 'the minted type';
-COMMENT ON COLUMN graphitron_directive_application_inherited.directive_name IS 'the directive''s name in the graph: the local name the link binds it to, or the name a document defines it by';
-COMMENT ON COLUMN graphitron_directive_application_inherited.ordinal IS 'the ordinal graphitron_inherited_directive states';
-COMMENT ON COLUMN graphitron_directive_application_inherited.inherited_name IS 'tag or shareable, the name graphitron_inherited_directive gives what is inherited; with the coordinate and the ordinal, the reference to that row';
-COMMENT ON COLUMN graphitron_directive_application_inherited.source IS 'always INHERITED. Generated, so nothing writes it';
-COMMENT ON COLUMN graphitron_directive_application_inherited.definition_origin IS 'the origin of the definition applied, the column the two writers split the subtype by: FEDERATION where the link brings the directive in, written by federation-applications, AUTHORED where a document of a graph with no link defines it, written by directive-applications';
-
-CREATE TABLE graphitron_directive_application_node_type (
-  graph_name        VARCHAR NOT NULL,
-  coordinate        VARCHAR NOT NULL,
-  directive_name    VARCHAR NOT NULL,
-  ordinal           INT     NOT NULL,
-  source            VARCHAR GENERATED ALWAYS AS ('NODE_TYPE') NOT NULL,
-  definition_origin VARCHAR GENERATED ALWAYS AS ('AUTHORED') NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal),
-  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, source, definition_origin)
-    REFERENCES graphitron_directive_application
-      (graph_name, coordinate, directive_name, ordinal, source, definition_origin) ON DELETE CASCADE,
-  -- The node whose wire type id it publishes, so a type that stops being a node takes its row.
-  FOREIGN KEY (graph_name, coordinate) REFERENCES graphitron_node (graph_name, type_name)
-    ON DELETE CASCADE,
-  CHECK (directive_name = 'nodeType')
-);
-COMMENT ON TABLE graphitron_directive_application_node_type IS 'The @nodeType graphitron applies to a node type of a graph that composes it: the NODE_TYPE subtype of graphitron_directive_application, one row per such node type. For example @nodeType(typeId: "Film") on Film in a graph whose schema applies @composeDirective(name: "@nodeType").';
-COMMENT ON COLUMN graphitron_directive_application_node_type.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_directive_application_node_type.coordinate IS 'the node type, a reference to its graphitron_node';
-COMMENT ON COLUMN graphitron_directive_application_node_type.directive_name IS 'always nodeType, which the bundled node-type.graphqls defines';
-COMMENT ON COLUMN graphitron_directive_application_node_type.ordinal IS 'after every authored @nodeType on the type, which the emitted registry refuses';
-COMMENT ON COLUMN graphitron_directive_application_node_type.source IS 'always NODE_TYPE. Generated, so nothing writes it';
-COMMENT ON COLUMN graphitron_directive_application_node_type.definition_origin IS 'always AUTHORED, the bundled document defining it. Generated, so nothing writes it';
-
-CREATE TABLE graphitron_directive_application_voucher_field (
-  graph_name        VARCHAR NOT NULL,
-  coordinate        VARCHAR NOT NULL,
-  directive_name    VARCHAR NOT NULL,
-  ordinal           INT     NOT NULL,
-  source            VARCHAR GENERATED ALWAYS AS ('VOUCHER_FIELD') NOT NULL,
-  definition_origin VARCHAR GENERATED ALWAYS AS ('FEDERATION') NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal),
-  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, source, definition_origin)
-    REFERENCES graphitron_directive_application
-      (graph_name, coordinate, directive_name, ordinal, source, definition_origin) ON DELETE CASCADE,
-  -- The issuing voucher field it hides, so a field no longer minted takes its row.
-  FOREIGN KEY (graph_name, coordinate) REFERENCES graphitron_voucher_field (graph_name, coordinate)
-    ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_directive_application_voucher_field IS 'The @inaccessible that keeps an issuing voucher field from the client schema: the VOUCHER_FIELD subtype of graphitron_directive_application, one row per voucher field in the ISSUE role. For example VgsResultat.internalGraphitronVoucher @inaccessible on a type marked @issue.';
-COMMENT ON COLUMN graphitron_directive_application_voucher_field.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_directive_application_voucher_field.coordinate IS 'the voucher field, a reference to its graphitron_voucher_field';
-COMMENT ON COLUMN graphitron_directive_application_voucher_field.directive_name IS '@inaccessible''s name in the graph, the local name the link binds it to';
-COMMENT ON COLUMN graphitron_directive_application_voucher_field.ordinal IS 'after every authored @inaccessible on the field';
-COMMENT ON COLUMN graphitron_directive_application_voucher_field.source IS 'always VOUCHER_FIELD. Generated, so nothing writes it';
-COMMENT ON COLUMN graphitron_directive_application_voucher_field.definition_origin IS 'always FEDERATION, @inaccessible being the link''s. Generated, so nothing writes it';
-
-CREATE TABLE graphitron_directive_application_voucher_transport (
-  graph_name        VARCHAR NOT NULL,
-  type_name         VARCHAR NOT NULL,
-  field_name        VARCHAR NOT NULL,
-  coordinate        VARCHAR GENERATED ALWAYS AS (type_name || '.' || field_name) NOT NULL,
-  directive_name    VARCHAR NOT NULL,
-  ordinal           INT     NOT NULL,
-  source            VARCHAR GENERATED ALWAYS AS ('VOUCHER_TRANSPORT') NOT NULL,
-  definition_origin VARCHAR GENERATED ALWAYS AS ('FEDERATION') NOT NULL,
-  PRIMARY KEY (graph_name, type_name, field_name, directive_name, ordinal),
-  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, source, definition_origin)
-    REFERENCES graphitron_directive_application
-      (graph_name, coordinate, directive_name, ordinal, source, definition_origin) ON DELETE CASCADE,
-  -- The accepting type's voucher field, which the transport carries, so a type no longer accepting
-  -- takes its rows.
-  FOREIGN KEY (graph_name, type_name) REFERENCES graphitron_voucher_field (graph_name, type_name)
-    ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_directive_application_voucher_transport IS 'How an accepting type receives its voucher from the issuing subgraph, as applications: the VOUCHER_TRANSPORT subtype of graphitron_directive_application, @external on the type''s voucher field and @requires(fields: "internalGraphitronVoucher") on each field the router hands the voucher to. For example Sak.internalGraphitronVoucher @external and Sak.hendelser @requires on a type Sak @accept(...) whose hendelser is marked @requiresVoucher.';
-COMMENT ON COLUMN graphitron_directive_application_voucher_transport.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_directive_application_voucher_transport.type_name IS 'the accepting type, a reference to its graphitron_voucher_field';
-COMMENT ON COLUMN graphitron_directive_application_voucher_transport.field_name IS 'the field the application sits on: the voucher field for @external, a field the voucher is handed to for @requires';
-COMMENT ON COLUMN graphitron_directive_application_voucher_transport.coordinate IS 'Type.field, generated from the two columns above, so nothing writes it; the supertype''s coordinate';
-COMMENT ON COLUMN graphitron_directive_application_voucher_transport.directive_name IS '@external''s or @requires'' name in the graph, the local name the link binds it to';
-COMMENT ON COLUMN graphitron_directive_application_voucher_transport.ordinal IS 'after every authored application of the same directive on the field';
-COMMENT ON COLUMN graphitron_directive_application_voucher_transport.source IS 'always VOUCHER_TRANSPORT. Generated, so nothing writes it';
-COMMENT ON COLUMN graphitron_directive_application_voucher_transport.definition_origin IS 'always FEDERATION, both being the link''s. Generated, so nothing writes it';
 
 CREATE TABLE graphitron_directive_application_arg (
   graph_name              VARCHAR NOT NULL,
@@ -14820,20 +14612,12 @@ INSERT INTO meta_stage_write VALUES
   ('macro-expansion', 'graphitron_carrier_directive'),
   ('macro-expansion', 'graphitron_configured_tag'),
   ('directive-applications', 'graphitron_directive'),
-  ('directive-applications', 'graphitron_directive_authored'),
   ('directive-applications', 'graphitron_directive_argument'),
   ('directive-applications', 'graphitron_directive_application'),
   ('directive-applications', 'graphitron_directive_application_authored'),
-  ('directive-applications', 'graphitron_directive_application_node_type'),
-  ('directive-applications', 'graphitron_directive_application_inherited'),
   ('directive-applications', 'graphitron_directive_application_arg'),
   ('federation-applications', 'graphitron_directive_application'),
   ('federation-applications', 'graphitron_directive_application_authored'),
-  ('federation-applications', 'graphitron_directive_application_configured'),
-  ('federation-applications', 'graphitron_directive_application_node_key'),
-  ('federation-applications', 'graphitron_directive_application_inherited'),
-  ('federation-applications', 'graphitron_directive_application_voucher_field'),
-  ('federation-applications', 'graphitron_directive_application_voucher_transport'),
   ('federation-applications', 'graphitron_directive_application_arg'),
   ('federation-applications', 'graphitron_entry_defect'),
   ('federation-applications', 'graphitron_defect'),
@@ -14854,7 +14638,6 @@ INSERT INTO meta_stage_write VALUES
   ('macro-expansion', 'graphitron_connection_facet'),
   ('macro-expansion', 'graphitron_inherited_directive'),
   ('macro-expansion', 'graphitron_type'),
-  ('macro-expansion', 'graphitron_type_authored'),
   ('macro-expansion', 'graphitron_type_minted'),
   ('macro-expansion', 'graphitron_type_member'),
   ('macro-expansion', 'graphitron_scalar_class'),
@@ -14867,12 +14650,10 @@ INSERT INTO meta_stage_write VALUES
   ('macro-expansion', 'graphitron_defect_detail'),
   ('federation-imports', 'graphitron_federation_link_import'),
   ('federation-vocabulary', 'graphitron_directive'),
-  ('federation-vocabulary', 'graphitron_directive_federation'),
   ('federation-vocabulary', 'graphitron_directive_argument'),
   ('federation-vocabulary', 'graphitron_element'),
   ('federation-vocabulary', 'graphitron_federation_definition'),
   ('federation-vocabulary', 'graphitron_type'),
-  ('federation-vocabulary', 'graphitron_type_federation'),
   ('federation-vocabulary', 'graphitron_entry_defect'),
   ('federation-vocabulary', 'graphitron_defect'),
   ('federation-vocabulary', 'graphitron_defect_detail'),
@@ -15631,7 +15412,7 @@ INSERT INTO meta_stage_write_kind VALUES
   ('federation-vocabulary', 'graphitron_type', 'origin', 'FEDERATION');
 
 -- The directives split between the stage reading the documents' definitions and the one the link's
--- imports name, by origin, each with its subtype and the arguments of its own.
+-- imports name, by origin, each with the arguments of its own.
 INSERT INTO meta_stage_write_kind VALUES
   ('directive-applications', 'graphitron_directive', 'origin', 'AUTHORED'),
   ('directive-applications', 'graphitron_directive_argument', 'origin', 'AUTHORED'),
@@ -15646,11 +15427,9 @@ INSERT INTO meta_stage_write_kind VALUES
   ('directive-applications', 'graphitron_directive_application', 'definition_origin', 'AUTHORED'),
   ('directive-applications', 'graphitron_directive_application_authored', 'definition_origin', 'AUTHORED'),
   ('directive-applications', 'graphitron_directive_application_arg', 'definition_origin', 'AUTHORED'),
-  ('directive-applications', 'graphitron_directive_application_inherited', 'definition_origin', 'AUTHORED'),
   ('federation-applications', 'graphitron_directive_application', 'definition_origin', 'FEDERATION'),
   ('federation-applications', 'graphitron_directive_application_authored', 'definition_origin', 'FEDERATION'),
-  ('federation-applications', 'graphitron_directive_application_arg', 'definition_origin', 'FEDERATION'),
-  ('federation-applications', 'graphitron_directive_application_inherited', 'definition_origin', 'FEDERATION');
+  ('federation-applications', 'graphitron_directive_application_arg', 'definition_origin', 'FEDERATION');
 
 CREATE TABLE store_graph_progress (
   graph_name     VARCHAR   NOT NULL,
@@ -16520,9 +16299,6 @@ INSERT INTO meta_grain VALUES
   ('expanded-directive-application',
    'one directive application the generator emits at one coordinate in one graph, whether an author wrote it, the configuration applied it or macro expansion minted it',
    'graph_name, coordinate, directive_name, ordinal', 'sdl'),
-  ('voucher-transport-application',
-   'one @external or @requires graphitron applies to one field of one accepting type in one graph, to carry the voucher there',
-   'graph_name, type_name, field_name, directive_name, ordinal', 'sdl'),
   ('graph-source-input',
    'one schema file one graph reads, with what its recipe entry configures for it',
    'graph_name, source_name', 'configuration'),
@@ -18567,7 +18343,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_ast_compose_directive_entry', 'sdl-declaration-site', 'graphitron',
    'What a schema-level @composeDirective application says: the directive the schema asks the supergraph to carry, as written.',
    'For example extend schema @composeDirective(name: "@nodeType") gives one row whose directive_name is @nodeType.',
-   'A decode of one directive application, keyed by the application''s own position, which is also what tells two applications apart: the directive repeats and no ordinal is assigned here. Federation spells the directive two ways, @composeDirective where the schema''s @link imports it and @federation__composeDirective where it does not, and both are the same fact, so the writer reads both into this one relation rather than leaving every reader to ask twice. A row is written only for an application that wrote its name as a string: the argument is required, so an application without one asserts nothing a row can hold, and the applied-directive row already says it was applied. The question it answers is which directives a graph composes, which graphitron_directive_application_node_type asks of @nodeType; an import under an alias is not resolved and so is not recognised.'),
+   'A decode of one directive application, keyed by the application''s own position, which is also what tells two applications apart: the directive repeats and no ordinal is assigned here. Federation spells the directive two ways, @composeDirective where the schema''s @link imports it and @federation__composeDirective where it does not, and both are the same fact, so the writer reads both into this one relation rather than leaving every reader to ask twice. A row is written only for an application that wrote its name as a string: the argument is required, so an application without one asserts nothing a row can hold, and the applied-directive row already says it was applied. The question it answers is which directives a graph composes, which the @nodeType graphitron applies to a node type asks; an import under an alias is not resolved and so is not recognised.'),
 
   ('graphitron_ast_index_entry', 'sdl-declaration-site', 'graphitron',
    'What an @index application says: the database index the enum value names, as written.',
@@ -18621,30 +18397,14 @@ INSERT INTO meta_relation VALUES
    'A directive the graph''s schema declares, written or brought in by its federation link.',
    'For example a graph linking federation and importing @key holds key here as FEDERATION beside every directive its documents define, and federation__shareable where the link leaves @shareable out.',
    'graphql_directive holds what documents define, which is not the vocabulary the composed schema has: the link brings federation''s in, and an editor judging against the written ones alone calls a directive the generator accepts unknown. This is the composed vocabulary, which the editor and the hover read.'),
-  ('graphitron_directive_authored', 'expanded-directive', 'graphitron',
-   'A directive the graph''s schema declares that a document defines: the AUTHORED subtype of graphitron_directive, one row per such directive in the graph.',
-   'For example table, which the bundled vocabulary defines, and link and include, which the specification documents define.',
-   'The AUTHORED slice of graphitron_directive as a relation of its own, on graphitron_type_authored''s terms: it holds nothing beyond the key, and its reference to graphql_directive is what makes a document''s definition the source of the row. Staged by directive-applications, which reads the definitions before it resolves the applications of them.'),
-  ('graphitron_directive_federation', 'expanded-directive', 'graphitron',
-   'A directive the graph''s schema declares that its federation link brings in: the FEDERATION subtype of graphitron_directive, one row per such directive in the graph.',
-   'For example key in a graph whose link imports @key, and federation__shareable where it leaves @shareable out.',
-   'The FEDERATION slice of graphitron_directive as a relation of its own, referring to the definition graphitron_federation_definition decides the local name of, so a definition the link stops bringing in takes its directive. Staged by federation-vocabulary after the link''s imports, a name a document defines staying the document''s.'),
   ('graphitron_directive_argument', 'expanded-directive-argument', 'graphitron',
    'One argument a directive the graph declares takes.',
    'For example fields: federation__FieldSet! of @key in a graph whose link imports @key and not FieldSet, its type under the name the graph sees.',
    'On graphitron_directive''s terms, at the argument grain, which is what the editor''s argument checks read.'),
-  ('graphitron_type_federation', 'expanded-type', 'graphitron',
-   'A type the generator works with that a graph''s federation link brings in: the FEDERATION subtype of graphitron_type, one row per such type name in the graph.',
-   'For example federation__FieldSet, the scalar @key''s fields: argument takes, in a graph whose link does not import FieldSet.',
-   'The FEDERATION slice of graphitron_type, on graphitron_type_authored''s terms. The composed schema holds the types the link brings in, and a reader asking what a federation argument''s type is asks graphitron_type like any other. Staged by federation-vocabulary after the link''s imports, a name graphitron_type_authored or graphitron_type_minted already holds staying theirs, and that stage deletes and merges this slice and no other.'),
   ('graphitron_type', 'expanded-type', 'graphitron',
    'Every type the generator works with, the author''s and the ones macro expansion minted, under one key: one row per type name in the graph.',
    'For example a Connection type the connection macro minted sits here beside the type whose field carried the macro. Total from federation-vocabulary on, the stage adding the last population, so a consumer from there joins this rather than left-joining it.',
    'The type grain of the emitted population, as a table where it was a view. Two things follow from being a table and neither is available to a union: a relation about a minted type can key here, and a reader can be given an index. The payload is carried rather than joined from graphql_type because a minted type has no row there, so the join would be a left join whose null arm is the whole reason this relation exists. What it does not carry is the declaration site, that being a fact only the transcription can assert. The supertype every type-grained relation keys into by type and kind: a table is a type, and a node is a table.'),
-  ('graphitron_type_authored', 'expanded-type', 'graphitron',
-   'A type the generator works with that an author declared: the AUTHORED subtype of graphitron_type, one row per such type name in the graph.',
-   'For example type Film { title: String } is the row Film here, its kind and docstring on graphitron_type.',
-   'The AUTHORED slice of graphitron_type as a relation of its own, so the supertype carries what the three origins have in common and each origin is a relation a reader names and keys into rather than a filter on a column. It holds only what is its own, which is nothing beyond the key: the kind and the docstring, the author''s with its file''s note appended, are common to every type and sit on graphitron_type. Staged by macro-expansion beside the minted slice, the supertype derived from the two, and deleted with its type by the cascade. It excludes nothing, and that absence is the minting rule showing through: no arm of the type mint replaces, so an author''s declaration always survives.'),
   ('graphitron_type_minted_candidate', 'minted-type-candidate', 'graphitron',
    'One type one arm of the type mint states for one carrier, before any disagreement between the arms is resolved.',
    'For example connectionName: "PageInfo" on films: [Film!]! @asConnection is two PageInfo rows at Query.films, the CONNECTION arm''s and the PAGE_INFO arm''s, whose descriptions disagree, so graphitron_minted_conflict holds PageInfo and graphitron_type_minted does not.',
@@ -18660,7 +18420,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_type_minted', 'expanded-type', 'graphitron',
    'A type the generator works with that macro expansion adds, filling a name no author took: the MINTED subtype of graphitron_type, one row per such type name in the graph.',
    'For example QueryFilmsConnection where the author wrote only films: [Film!]! @asConnection.',
-   'The MINTED slice of graphitron_type, on graphitron_type_authored''s terms and disjoint from it by the same constraint: a mint fills a name nobody took, so no name is in both. Distinct because shared machinery is stated whole by every carrier that wants it, the rows differing in nothing but which carrier wrote them. A name the applications disagree about is in neither slice, graphitron_minted_conflict holding the reason.'),
+   'The MINTED slice of graphitron_type as a relation of its own, which the emitted registry reads for the minted types, and disjoint from the authored ones: a mint fills a name nobody took, so no name is in both. Distinct because shared machinery is stated whole by every carrier that wants it, the rows differing in nothing but which carrier wrote them. A name the applications disagree about is in neither slice, graphitron_minted_conflict holding the reason.'),
   ('graphitron_field_authored', 'expanded-field', 'graphitron',
    'One of the two sets graphitron_field is the union of: a field an author declared that no expansion rewrote, carried across whole.',
    'For example the title in type Film { title: String }, where films: [Film!]! @asConnection is not here, the expansion having restated it.',
@@ -18672,7 +18432,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_argument_authored', 'expanded-argument', 'graphitron',
    'One of the two sets graphitron_argument is the union of: an argument an author declared, carried across whole.',
    'For example the lang in title(lang: Lang = NB): String, default included.',
-   'On graphitron_type_authored''s terms and for its reason: no minted argument replaces, the pagination arms adding names rather than taking them, so an author''s argument always survives and this set excludes nothing.'),
+   'The authored set excludes nothing: no minted argument replaces, the pagination arms adding names rather than taking them, so an author''s argument always survives and this set excludes nothing.'),
   ('graphitron_argument_minted', 'expanded-argument', 'graphitron',
    'One of the two sets graphitron_argument is the union of: an argument macro expansion adds where the author wrote none, which today is a connection carrier''s pagination.',
    'For example the first and after on Query.films(first:).',
@@ -18688,7 +18448,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_directive_application', 'expanded-directive-application', 'graphitron',
    'Every directive application the generator emits, the author''s, the ones the configuration applies and the ones macro expansion minted, at the coordinate it is applied to: one row per application.',
    'For example the @key(fields: "id") federation synthesises for a node type sits here beside the @table its author wrote on it, at the same grain and answering the same questions.',
-   'The directive grain of the emitted population, which the anchors lacked: a macro that applies a directive rather than minting an element had nowhere to put it. A supertype with a subtype per source, each referring to what it is read from, and every row to the definition it applies, so an application of a directive defined nowhere has no row. Written once the facts it states are there: by directive-applications where a document defines the directive, by federation-applications where the link brings it in, split by definition_origin.'),
+   'The directive grain of the emitted population, which the anchors lacked: a macro that applies a directive rather than minting an element had nowhere to put it. A supertype whose source column says what each row is read from, the authored source alone with a subtype, holding the position written; every row refers to the definition it applies, so an application of a directive defined nowhere has no row. Written once the facts it states are there: by directive-applications where a document defines the directive, by federation-applications where the link brings it in, split by definition_origin.'),
   ('graphitron_directive_application_arg', 'expanded-directive-application-argument', 'graphitron',
    'One argument of an application graphitron_directive_application holds: the application''s own key and the formal argument the value binds.',
    'For example the fields: "id" of a synthesised @key is one row, its value the literal an author would have typed.',
@@ -18697,30 +18457,6 @@ INSERT INTO meta_relation VALUES
    'A directive application an author wrote, at a coordinate the emitted population holds, resolved to its definition: the AUTHORED subtype of graphitron_directive_application, one row per such application.',
    'For example the @table on type Film @table(name: "film") is a row at Film here, with the position the author wrote it at.',
    'The subtype the readers joining an application to its written entries read, holding the position the others have none of. Restricted to the coordinates graphitron_element holds, and to the first application of a directive that does not repeat: a repeat stays in graphql_directive_application, where assembly refuses it, and nothing reads it as resolved.'),
-  ('graphitron_directive_application_configured', 'expanded-directive-application', 'graphitron',
-   'A @tag the configuration applies to what a document declares: the CONFIGURED subtype of graphitron_directive_application, one row per tag graphitron_configured_tag states.',
-   'For example the @tag(name: "stable") a field takes from the entry its file was matched by.',
-   'The loading rewrites apply it and no document states it, so it is a source of its own rather than authored; graphitron_configured_tag states the rule, and its row going takes the application.'),
-  ('graphitron_directive_application_node_key', 'expanded-directive-application', 'graphitron',
-   'The @key a graph mints on a type, as an application: the NODE_KEY subtype of graphitron_directive_application, one row per graphitron_minted_key row.',
-   'For example @key(fields: "id") on a node type of a federation-linked graph whose author wrote no id key, named fkey where the link imports @key as @fkey.',
-   'graphitron_minted_key decides which keys are minted, upstream of the link''s imports; the application is written once the vocabulary names @key, so it carries the name the graph sees it by.'),
-  ('graphitron_directive_application_inherited', 'expanded-directive-application', 'graphitron',
-   'A @tag or @shareable a minted type inherits from its carriers, as an application: the INHERITED subtype of graphitron_directive_application, one row per graphitron_inherited_directive row.',
-   'For example the @tag a minted Connection takes from the carrier that coined it.',
-   'graphitron_inherited_directive decides what a minted type inherits; this is that row applied under the name the graph sees the directive by. The definition is the link''s in a federated graph, and a document''s where a graph with no link defines @tag or @shareable itself, so the two writers split the subtype by definition_origin.'),
-  ('graphitron_directive_application_node_type', 'expanded-directive-application', 'graphitron',
-   'The @nodeType graphitron applies to a node type of a graph that composes it: the NODE_TYPE subtype of graphitron_directive_application, one row per such node type.',
-   'For example @nodeType(typeId: "Film") on Film in a graph whose schema applies @composeDirective(name: "@nodeType").',
-   'The node publishes its wire type id where the graph composes the directive; the bundled node-type.graphqls defines it, so the application resolves with the authored ones once the nodes are there.'),
-  ('graphitron_directive_application_voucher_field', 'expanded-directive-application', 'graphitron',
-   'The @inaccessible that keeps an issuing voucher field from the client schema: the VOUCHER_FIELD subtype of graphitron_directive_application, one row per voucher field in the ISSUE role.',
-   'For example VgsResultat.internalGraphitronVoucher @inaccessible on a type marked @issue.',
-   'The issuing side''s voucher field is resolved by the router and never queried by a client; the accepting side''s is @external, which composition refuses @inaccessible on.'),
-  ('graphitron_directive_application_voucher_transport', 'voucher-transport-application', 'graphitron',
-   'How an accepting type receives its voucher from the issuing subgraph, as applications: the VOUCHER_TRANSPORT subtype of graphitron_directive_application, @external on the type''s voucher field and @requires(fields: "internalGraphitronVoucher") on each field the router hands the voucher to.',
-   'For example Sak.internalGraphitronVoucher @external and Sak.hendelser @requires on a type Sak @accept(...) whose hendelser is marked @requiresVoucher.',
-   'Keyed by the accepting type and the field, the supertype''s coordinate spelled from them, so the reference to the type''s voucher field holds every row of the transport to the field it carries. Only where a marker guards the type or a field of it, a field of a resolvable key taking no @requires, since every representation carries it.'),
   ('graphitron_configured_tag', 'configured-tag', 'graphitron',
    'The rule <schemaInput tag> states, as a relation: one row per @tag the configuration applies to an element of the emitted population.',
    'For example a field declared in a file whose entry carries tag stable, and which carries no @tag of its own, is one row naming stable.',
@@ -18732,7 +18468,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_enum_value_authored', 'expanded-enum-value', 'graphitron',
    'The one set graphitron_enum_value is filled from: an enum value an author declared, with the note its file configures.',
    'For example the G in enum Rating { G PG }.',
-   'On graphitron_type_authored''s terms. One set rather than two, nothing minting an enum value.'),
+   'One set rather than two, nothing minting an enum value.'),
   ('graphitron_federation_link', 'federation-link', 'graphitron',
    'A graph opts in to Apollo Federation, and how: one row per federated graph.',
    'For example a schema extension applying @link with a federation url is one AUTHORED row naming that application, and a graph whose only opt-in is a <schemaInput tag> is one CONFIGURED row naming none.',

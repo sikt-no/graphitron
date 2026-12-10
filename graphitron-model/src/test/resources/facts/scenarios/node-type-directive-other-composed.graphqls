@@ -18,4 +18,4 @@ type Customer implements Node @table(name: "customer") @node {
   id: ID!
 }
 
-extend schema @assertEmpty(relation: "graphitron_directive_application_node_type")
+extend schema @assertEmpty(relation: "graphitron_directive_application", where: "source = 'NODE_TYPE'")

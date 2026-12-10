@@ -310,6 +310,25 @@ public final class RuleText {
     }
 
     /**
+     * What a {@linkplain #source source stage}'s name puts between its supertype's and the source's,
+     * which no relation's name holds.
+     */
+    public static final String SOURCE_SEPARATOR = "__";
+
+    /**
+     * A stage no relation backs: the rows one source of {@code supertype} states, staged by that
+     * source's rule and read through {@link #staged} by the step deriving the supertype's stage from
+     * them, where the source holds nothing a reader needs beyond the supertype's row and so has no
+     * table of its own. Its stage table is {@code stage_<supertype>__<source>}; it is
+     * {@linkplain #fill filled} and never pruned or merged, there being no relation to prune or merge,
+     * and {@code WriteTimes} counts its statements under the supertype. Its key lies within the
+     * columns it is filled with, no relation's DDL generating one.
+     */
+    public static org.jooq.Table<org.jooq.Record> source(org.jooq.Table<?> supertype, String source) {
+        return DSL.table(DSL.name(supertype.getName() + SOURCE_SEPARATOR + source));
+    }
+
+    /**
      * Stages the rows {@code rule} yields for {@code target}: its stage table, created where the
      * session has none, emptied, and filled from the rule's text. {@code columns} name the stage's
      * columns, typed as the fields given, in the rule's select list's order, and {@code key} its

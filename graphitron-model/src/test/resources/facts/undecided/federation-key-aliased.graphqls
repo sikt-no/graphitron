@@ -14,7 +14,7 @@ type Pairing implements Node @table(name: "film_actor") {
   id: ID!
 }
 
-extend schema @expectEquals(relation: "graphitron_directive_application_node_key", rows: """
+extend schema @expectEquals(relation: "graphitron_directive_application", where: "source = 'NODE_KEY'", rows: """
   coordinate, directive_name, ordinal
   Pairing,    fkey,           0
   """)
@@ -31,8 +31,8 @@ extend schema @assertAbsent(relation: "graphitron_directive_application", rows: 
   Pairing,    key
   """)
 
-extend schema @expectEquals(relation: "graphitron_directive_federation", where: """
-  local_name = '@fkey'
+extend schema @expectEquals(relation: "graphitron_directive", where: """
+  origin = 'FEDERATION' AND directive_name = 'fkey'
   """, rows: """
   directive_name
   fkey

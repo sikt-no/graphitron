@@ -421,53 +421,6 @@ The terms *result set*, *page*, *cursor position* and *how the result set was pr
   target binds no table and no member binds one" are spelled again in about ten claim rules;
   stored once at field grain, in `occurrence-source-claims`, the rules become key joins, priced
   by a quiet-machine A/B on the depth stage.
-* **Relations nobody reads go** `open`, F's.
-  A census of every relation's readers, static over the main sources and at runtime over a full
-  build (`roadmap/audits/2026-11-07-relations-nobody-reads.md`), found 56 that no main code reads.
-  Each is checked by hand before it goes, its readers in the DDL included (a subtype's foreign key,
-  a view or rule view naming it), since the census holds false leads.
-  Gone 2026-11-12, each rechecked on trunk first: `intent_poly_member`; the defect details
-  `graphitron_entry_defect_method` and `graphitron_entry_defect_parameter`, the parameter rule view
-  answering the defect rule itself; and the scope-table chain, `graphitron_field_scope_table`,
-  `graphitron_argument_scope_table` and `graphitron_input_field_resolving_table` with their rule
-  views, `intent_field_navigated_type` and their three `DerivationStratum` steps, which leaves
-  `ClassificationDomainCapture` the stratum's only step.
-  Rechecked on trunk 2026-12-10, every relation of `graphitron-model.sql` against main Java in every
-  module (jOOQ constants, record classes, aliases and SQL strings, a write position not counted),
-  the rule files (each read made by the relation the rule fills, a defect or lint rule's reads
-  counted outright), view bodies and `REFERENCES`, reads closed over from the live relations;
-  test Java and fact documents not counted. Went: `code_constructor_parameter`, the holder chosen
-  off `code_constructor.is_buildable`, which the capture decides from the parameters it reads;
-  `graphitron_occurrence_tenant_slot_column`, the column arm of the tenant slot, `ConnectionQuery`
-  reading the slot supertype and the node-id arm and nothing which column binding a slot rests on;
-  the view `graphitron_synthesized_node_type_id`, a second statement of the rows
-  `graphitron_directive_application_node_type` holds, which the emitted registry reads; and the
-  recipe relations `store_graph_schema_input` and `store_graph_schema_extension`, written for a
-  currency check that was never written, what a file's entry configures being
-  `store_graph_source_input`'s, with the node keying the extensions as a set.
-  Stay, each with its reader named: the ordering family `graphitron_occurrence_ordering` and the
-  ten relations under it, written ahead of the readers R1228's ordering slice S3 moves onto them;
-  an `@enum`'s class, read by R1228's call node from `graphitron_ast_code_reference_entry` under
-  `enumReference`, as its enum-value node says;
-  `graphitron_ast_error_database_handler_entry`, read by R1228's `@error` handler node and R1168's
-  shadowing rule; `graphitron_ast_field_condition_entry`, the only copy of a written `override:`,
-  named under "The generator emits from an argument only when no call binds it";
-  `sql_embeddable_column`, the only copy of which columns an embeddable covers, named under
-  "A nested input under a jOOQ record binds to the embeddable it names";
-  and `store_graph_supergraph`, named by R643. The audit's
-  other leads are read now: `graphitron_occurrence_source_object` by the built-class rules and
-  `OccurrenceSources`, `store_graph_tenant_column` by the tenant rules and emitters, `sql_enum_binding`
-  by the participant rule, `code_throwable_supertype` by the outcome defect rule,
-  `sql_table_record_supertype` by the node-id shape rule, and the discriminator, order and index
-  entries by their rules. That finished the three children, capture written twice, relations
-  written ahead of their readers and settings nothing reads, which went from this graph.
-  Left: subtypes whose stored rows nothing reads although their staged rows are what fills the
-  supertype, `graphitron_directive_application_configured`, `_inherited`, `_node_key`,
-  `_node_type`, `_voucher_field` and `_voucher_transport`, `graphitron_directive_authored`,
-  `graphitron_directive_federation`, `graphitron_type_authored` and `graphitron_type_federation`.
-  Each costs a prune and a merge a capture; dropping the stored copy needs a stage that no relation
-  backs, since `RuleText` names a stage table after its target. Open for Alf and Filip whether a
-  subtype nothing reads is kept as the kind's statement.
 * **A path is keyed per pair of tables** `blocked`, on "A walked landing judges `PATH_LANDING_UNKNOWN`".
   Landed but for its child.
   * **A walked landing judges `PATH_LANDING_UNKNOWN`** `open`, F's.
@@ -1259,7 +1212,7 @@ classified records have no reader left and can go with the walk.
   `graphitron_directive_application_authored` on table-bound objects and single-segment selections only;
   `graphitron_minted_key_rule.sql` (`minted-keys`, 11), whether one authored key is exactly `id`;
   the `VOUCHER_GUARD_ON_KEY_FIELD` SELECT of `graphitron_voucher_guard_entry_defect_rule.sql`
-  (`vouchers`, 12), the transport rule of `graphitron_directive_application_voucher_transport`
+  (`vouchers`, 12), the voucher transport rule
   (`federation-applications`, 15) and its `@requires` test in `graphitron_federation_link_import_rule.sql`
   (`federation-imports`, 13), the last three over `graphql_directive_application`,
   a nested selection's outermost segment (`store { id }` names `store`), and since R1207 each
@@ -1283,9 +1236,12 @@ The relation holds the key and the columns every row has; each source is a store
 same key, its foreign key to the supertype `ON DELETE CASCADE`, written by the source's owner
 together with its supertype rows; a reader wanting every row reads the supertype and one needing a
 source's own columns joins its subtype (`modeling-discipline.adoc` § "A relation filled from several sources is a supertype").
-The views unioning the sources go, and the merges staged from them. `graphitron_type` already has
-the shape: `graphitron_type_authored` and `_minted` staged by `macro-expansion` (2) from their rule
-files, `_federation` by `federation-vocabulary` (14), the supertype split between them by `origin`
+The views unioning the sources go, and the merges staged from them. A source gets a table of its
+own only when a reader needs what only it states (Alf, 2026-12-10); until then its rule fills a
+stage no relation backs and the supertype's stage is derived from it with the source column set.
+`graphitron_type` has the shape: its authored types staged by `macro-expansion` (2) from their rule
+file and filling the supertype directly, `_minted` a subtype since the emitted registry reads it,
+the federation types by `federation-vocabulary` (14), the supertype split between them by `origin`
 in `meta_stage_write_kind`. Owners write in stage order, so a supertype's rows stand before its
 first reader, and an owner reads upstream only. Alf approved the plan as
 "plankekjøring og enkel rydding" (2026-12-07).
@@ -1324,10 +1280,10 @@ first reader, and an owner reads upstream only. Alf approved the plan as
   one view `graphitron_enum_value_authored`, over `graphql_enum_value` (graphql-source capture), its
   file's note from `store_graph_source_input` and its `runtime_name` from the first `@field(name:)`
   through `graphitron_ast_binding_entry`. One source, so no union, but still a source set held as a
-  view a stage merges from. On `graphitron_type_authored`'s terms it becomes an authored subtype
-  staged from a rule file in `macro-expansion`'s folder, the supertype gaining `origin`, so a second
-  source, a mint or the federation vocabulary's enums whose values have no row today, arrives as a
-  sibling subtype rather than an arm. Nothing but `stageEnumValues` reads the view; the supertype's
+  view a stage merges from. As the authored types are, it becomes a rule file in
+  `macro-expansion`'s folder filling the supertype's stage, the supertype gaining `origin`, so a
+  second source, a mint or the federation vocabulary's enums whose values have no row today, arrives
+  as a sibling source rather than an arm. Nothing but `stageEnumValues` reads the view; the supertype's
   readers stay. Deleted: the view, its `meta_relation` row and registration.
 * **Whether the other union views are missing supertypes is settled, view by view** `open`. Four
   views union relations as a read surface rather than as one relation's sources feeding a merge:
@@ -1660,12 +1616,11 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
       them from the live store codegen boots and writes the generated javadoc, with `@Deprecated` on
       a relation that is dissolving. jOOQ's own `<comments>` configuration would do the same but is
       not in the open-source edition. The principles architect is consulted at take-up.
-    * **The per-origin type subtypes hold nothing of their own** `open`. `graphitron_type_authored`,
-      `_minted` and `_federation` carry only the key and their origin; by the subtyping ruling a
-      subtype gets a table only for what the supertype's row cannot hold.
-    * **Directive applications are an origin hierarchy** `open`. `graphitron_directive_application`'s
-      `origin` identifies its subtypes, and only `AUTHORED` rows hold a source position, under a
-      `CHECK`; six model views select the origins, where rules are private files.
+    * **`graphitron_type_minted` holds nothing of its own** `open`. It carries only the key and its
+      origin, as the authored and federation type subtypes did before they went; it stays because
+      `EmittedRegistry`'s tag narrowings join it for the minted types and the federation type rule
+      stands down on its names, both of which a `MINTED` filter on `graphitron_type` states. Moving
+      those two readers lets it go the same way, its stage filling `graphitron_type` directly.
     * **A claim's stage restates its kind's family** `open`. `graphitron_claim.stage` follows from
       `kind` through `graphitron_claim_kind.family`; binding claims are a table, producer claims a
       view, type claims nothing.

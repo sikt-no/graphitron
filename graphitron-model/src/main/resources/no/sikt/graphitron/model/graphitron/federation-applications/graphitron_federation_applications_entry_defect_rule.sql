@@ -11,10 +11,12 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
  WHERE g.graph_name = ?1
    AND EXISTS (SELECT 1 FROM graphitron_directive_application_authored a
                 WHERE a.graph_name = g.graph_name AND a.coordinate = g.coordinate AND a.directive_name = 'accept')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_voucher_transport x
-                     JOIN graphitron_voucher_field v ON v.graph_name = x.graph_name AND v.type_name = x.type_name
-                    WHERE x.graph_name = g.graph_name AND x.type_name = g.coordinate
-                      AND x.field_name <> v.field_name)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_field f
+                     JOIN graphitron_voucher_field v ON v.graph_name = f.graph_name AND v.type_name = f.type_name
+                     JOIN graphitron_directive_application x
+                       ON x.graph_name = f.graph_name AND x.coordinate = f.coordinate
+                    WHERE f.graph_name = g.graph_name AND f.type_name = g.coordinate
+                      AND f.field_name <> v.field_name AND x.source = 'VOUCHER_TRANSPORT')
 UNION ALL
 -- A @requires written on a field the voucher guards, at the @requires as written: graphitron mints the
 -- field's @requires naming the voucher field, and a field takes one.
@@ -22,6 +24,6 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
        'VOUCHER_GUARD_REQUIRES_WRITTEN' AS code, da.coordinate AS detail, 'federation-applications' AS stage
   FROM graphitron_directive_application_authored da
  WHERE da.graph_name = ?1 AND (da.directive_name = 'requires'
-   AND EXISTS (SELECT 1 FROM graphitron_directive_application_voucher_transport x
+   AND EXISTS (SELECT 1 FROM graphitron_directive_application x
                 WHERE x.graph_name = da.graph_name AND x.coordinate = da.coordinate
-                  AND x.directive_name = da.directive_name))
+                  AND x.directive_name = da.directive_name AND x.source = 'VOUCHER_TRANSPORT'))

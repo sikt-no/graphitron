@@ -6,6 +6,7 @@ import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Table;
+import org.jooq.impl.SQLDataType;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -15,14 +16,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_ARG;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_CONFIGURED;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_INHERITED;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_NODE_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_NODE_TYPE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_VOUCHER_FIELD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_VOUCHER_TRANSPORT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_ARGUMENT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_INHERITED_DIRECTIVE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_MINTED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
@@ -52,13 +46,15 @@ import static org.jooq.impl.DSL.when;
  * link's imports are chosen from the minted sources themselves; so {@code federation-applications}
  * runs after it, and nothing upstream of it reads those rows.
  *
- * <p>{@code graphitron_directive_application} is the supertype, with a subtype per source each
- * referring to what it is read from: the authored applications, written by both stages, the
- * configured tags, the minted keys, the inherited tags and {@code @shareable}, {@code @nodeType}, and
- * the vouchers' {@code @inaccessible} and transport. Each stage stages its subtypes, derives the
- * supertype's and the arguments' stages from them, deletes the rows of its own slice the stages lack,
- * leaf to root, and merges root to leaf, so a row the reading states again unchanged is not written.
- * The slice is the definition's origin; a key this stage now states that the other wrote, a
+ * <p>{@code graphitron_directive_application} is the supertype, its {@code source} saying what each
+ * row is read from: the authored applications, written by both stages, the configured tags, the
+ * minted keys, the inherited tags and {@code @shareable}, {@code @nodeType}, and the vouchers'
+ * {@code @inaccessible} and transport. Only the authored source has a subtype, holding the position
+ * an author wrote the application at; every other source's rule fills a {@linkplain RuleText#source
+ * stage of its own} that no relation backs, from which the supertype's and the arguments' stages are
+ * derived. Each stage deletes the rows of its own slice the stages lack, leaf to root, and merges
+ * root to leaf, so a row the reading states again unchanged is not written. The slice is the
+ * definition's origin, whatever the source; a key this stage now states that the other wrote, a
  * directive a document has just come to define, is the one row of the other slice it deletes.
  */
 public final class DirectiveApplications {
@@ -78,8 +74,8 @@ public final class DirectiveApplications {
         List.of(GRAPHITRON_DIRECTIVE.GRAPH_NAME, GRAPHITRON_DIRECTIVE.DIRECTIVE_NAME);
 
     /**
-     * What a directive is beyond its name: its origin, which its subtype, its arguments and its
-     * applications refer to, so a changed origin is a delete and an insert rather than an update
+     * What a directive is beyond its name: its origin, which its arguments and its applications
+     * refer to, so a changed origin is a delete and an insert rather than an update
      * under them.
      */
     static final List<Field<?>> DIRECTIVE_IDENTITY = List.of(GRAPHITRON_DIRECTIVE.GRAPH_NAME,
@@ -87,7 +83,7 @@ public final class DirectiveApplications {
 
     /**
      * The directive stage's columns, which both slices' writers stage under, the stage table being
-     * shared; each subtype's stage carries them too, the supertype's being derived from it.
+     * shared.
      */
     static final List<Field<?>> DIRECTIVE_COLUMNS = List.of(GRAPHITRON_DIRECTIVE.GRAPH_NAME,
         GRAPHITRON_DIRECTIVE.DIRECTIVE_NAME, GRAPHITRON_DIRECTIVE.ORIGIN, GRAPHITRON_DIRECTIVE.REPEATABLE,
@@ -105,17 +101,14 @@ public final class DirectiveApplications {
         GRAPHITRON_DIRECTIVE_ARGUMENT.DIRECTIVE_NAME, GRAPHITRON_DIRECTIVE_ARGUMENT.ARGUMENT_NAME,
         GRAPHITRON_DIRECTIVE_ARGUMENT.ORIGIN);
 
-    private static final List<Field<?>> AUTHORED_DIRECTIVE_KEY =
-        List.of(GRAPHITRON_DIRECTIVE_AUTHORED.GRAPH_NAME, GRAPHITRON_DIRECTIVE_AUTHORED.DIRECTIVE_NAME);
-
-    /** The application's key, every subtype but the transport keyed by it too. */
+    /** The application's key, every source's stage but the transport's keyed by it too. */
     private static final List<Field<?>> APPLICATION_KEY = List.of(GRAPHITRON_DIRECTIVE_APPLICATION.GRAPH_NAME,
         GRAPHITRON_DIRECTIVE_APPLICATION.COORDINATE, GRAPHITRON_DIRECTIVE_APPLICATION.DIRECTIVE_NAME,
         GRAPHITRON_DIRECTIVE_APPLICATION.ORDINAL);
 
     /**
-     * What an application is beyond its key: its source and its definition's origin, which its subtype
-     * and its arguments refer to, so a change of either is a delete and an insert.
+     * What an application is beyond its key: its source and its definition's origin, which the authored
+     * subtype and the arguments refer to, so a change of either is a delete and an insert.
      */
     private static final List<Field<?>> APPLICATION_COLUMNS = List.of(
         GRAPHITRON_DIRECTIVE_APPLICATION.GRAPH_NAME, GRAPHITRON_DIRECTIVE_APPLICATION.COORDINATE,
@@ -138,14 +131,43 @@ public final class DirectiveApplications {
         GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED.DIRECTIVE_NAME, GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED.ORDINAL,
         GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED.DEFINITION_ORIGIN);
 
-    /** The inherited subtype's columns, both writers staging under them. */
-    private static final List<Field<?>> INHERITED_COLUMNS = List.of(
-        GRAPHITRON_DIRECTIVE_APPLICATION_INHERITED.GRAPH_NAME, GRAPHITRON_DIRECTIVE_APPLICATION_INHERITED.COORDINATE,
-        GRAPHITRON_DIRECTIVE_APPLICATION_INHERITED.DIRECTIVE_NAME, GRAPHITRON_DIRECTIVE_APPLICATION_INHERITED.ORDINAL,
-        GRAPHITRON_DIRECTIVE_APPLICATION_INHERITED.INHERITED_NAME,
-        GRAPHITRON_DIRECTIVE_APPLICATION_INHERITED.DEFINITION_ORIGIN);
+    /** The configured tags' stage, of the {@code CONFIGURED} source. */
+    private static final Table<?> CONFIGURED = RuleText.source(GRAPHITRON_DIRECTIVE_APPLICATION, "configured");
 
-    private static final List<Field<?>> INHERITED_IDENTITY = INHERITED_COLUMNS;
+    /** The minted keys' stage, of the {@code NODE_KEY} source. */
+    private static final Table<?> NODE_KEY = RuleText.source(GRAPHITRON_DIRECTIVE_APPLICATION, "node_key");
+
+    /** The stage of the inherited tags and {@code @shareable}, of the {@code INHERITED} source, both writers filling it. */
+    private static final Table<?> INHERITED = RuleText.source(GRAPHITRON_DIRECTIVE_APPLICATION, "inherited");
+
+    /** The stage of {@code @nodeType}, of the {@code NODE_TYPE} source. */
+    private static final Table<?> NODE_TYPE = RuleText.source(GRAPHITRON_DIRECTIVE_APPLICATION, "node_type");
+
+    /** The stage of the issuing voucher fields' {@code @inaccessible}, of the {@code VOUCHER_FIELD} source. */
+    private static final Table<?> VOUCHER_FIELD = RuleText.source(GRAPHITRON_DIRECTIVE_APPLICATION, "voucher_field");
+
+    /** The accepting types' transport's stage, of the {@code VOUCHER_TRANSPORT} source. */
+    private static final Table<?> VOUCHER_TRANSPORT =
+        RuleText.source(GRAPHITRON_DIRECTIVE_APPLICATION, "voucher_transport");
+
+    /** What an inherited application inherits, {@code tag} or {@code shareable}, as its rule names it. */
+    private static final Field<String> INHERITED_NAME = field(name("INHERITED_NAME"), SQLDataType.VARCHAR);
+
+    /** The inherited stage's columns, both writers staging under them. */
+    private static final List<Field<?>> INHERITED_COLUMNS = List.of(GRAPHITRON_DIRECTIVE_APPLICATION.GRAPH_NAME,
+        GRAPHITRON_DIRECTIVE_APPLICATION.COORDINATE, GRAPHITRON_DIRECTIVE_APPLICATION.DIRECTIVE_NAME,
+        GRAPHITRON_DIRECTIVE_APPLICATION.ORDINAL, INHERITED_NAME, GRAPHITRON_DIRECTIVE_APPLICATION.DEFINITION_ORIGIN);
+
+    /** The accepting type a transport application sits on, as its rule names it. */
+    private static final Field<String> TYPE_NAME = field(name("TYPE_NAME"), SQLDataType.VARCHAR);
+
+    /** The field of the accepting type a transport application sits on, as its rule names it. */
+    private static final Field<String> FIELD_NAME = field(name("FIELD_NAME"), SQLDataType.VARCHAR);
+
+    /** The transport stage's columns, every one of them its key. */
+    private static final List<Field<?>> TRANSPORT_COLUMNS = List.of(GRAPHITRON_DIRECTIVE_APPLICATION.GRAPH_NAME,
+        TYPE_NAME, FIELD_NAME, GRAPHITRON_DIRECTIVE_APPLICATION.DIRECTIVE_NAME,
+        GRAPHITRON_DIRECTIVE_APPLICATION.ORDINAL);
 
     private static final List<Field<?>> ARG_KEY = List.of(GRAPHITRON_DIRECTIVE_APPLICATION_ARG.GRAPH_NAME,
         GRAPHITRON_DIRECTIVE_APPLICATION_ARG.COORDINATE, GRAPHITRON_DIRECTIVE_APPLICATION_ARG.DIRECTIVE_NAME,
@@ -186,34 +208,27 @@ public final class DirectiveApplications {
     // ---------------------------------------------------------------------------------------
 
     /**
-     * The directives the documents define, the AUTHORED slice, staged subtype first: the rule's rows
-     * into {@code graphitron_directive_authored}'s stage, the supertype's derived from them, and the
-     * arguments from theirs. Then the stale rows go, leaf to root: the arguments of this slice the
-     * stage lacks, the subtype's, and the directives of this slice the stage lacks by name and
-     * origin, a directive taking its arguments and its applications by the cascade. A name a
+     * The directives the documents define, the AUTHORED slice: the rule's rows into
+     * {@code graphitron_directive}'s stage, and the arguments into theirs. Then the stale rows go,
+     * leaf to root: the arguments of this slice the stage lacks, and the directives of this slice the
+     * stage lacks by name and origin, a directive taking its arguments and its applications by the
+     * cascade. A name a
      * document now defines that the link brought in before is the one row of another origin this
      * deletes, the federation vocabulary standing down on that name in the same reading. Then the
      * stages are merged root to leaf.
      */
     static void definitions(DSLContext dsl, String graph) {
         var t = GRAPHITRON_DIRECTIVE;
-        var a = GRAPHITRON_DIRECTIVE_AUTHORED;
         var arg = GRAPHITRON_DIRECTIVE_ARGUMENT;
-        RuleText.fill(dsl, a, DIRECTIVE_KEY, DIRECTIVE_COLUMNS, GATHERER, AUTHORED_STAGE,
+        RuleText.fill(dsl, t, DIRECTIVE_KEY, DIRECTIVE_COLUMNS, GATHERER, AUTHORED_STAGE,
             "graphitron_directive_authored_rule", graph);
-        RuleText.fill(dsl, t, DIRECTIVE_KEY, DIRECTIVE_COLUMNS, dsl
-            .select(at("a", t.GRAPH_NAME), at("a", t.DIRECTIVE_NAME), at("a", t.ORIGIN), at("a", t.REPEATABLE),
-                at("a", t.DESCRIPTION))
-            .from(RuleText.staged(a).as("a")));
         RuleText.fill(dsl, arg, arg.getPrimaryKey().getFields(), ARGUMENT_COLUMNS, GATHERER, AUTHORED_STAGE,
             "graphitron_directive_argument_authored_rule", graph);
 
         RuleText.prune(dsl, arg, ARGUMENT_IDENTITY, arg.ORIGIN.eq(AUTHORED), graph);
-        RuleText.prune(dsl, a, AUTHORED_DIRECTIVE_KEY, noCondition(), graph);
         RuleText.prune(dsl, t, DIRECTIVE_IDENTITY, t.ORIGIN.eq(AUTHORED).or(stated(t, DIRECTIVE_KEY)), graph);
 
         RuleText.merge(dsl, t, DIRECTIVE_KEY, DIRECTIVE_IDENTITY, DIRECTIVE_COLUMNS, graph);
-        RuleText.merge(dsl, a, AUTHORED_DIRECTIVE_KEY, AUTHORED_DIRECTIVE_KEY, AUTHORED_DIRECTIVE_KEY, graph);
         RuleText.merge(dsl, arg, arg.getPrimaryKey().getFields(), ARGUMENT_IDENTITY, ARGUMENT_COLUMNS, graph);
     }
 
@@ -228,17 +243,16 @@ public final class DirectiveApplications {
      */
     private static void authoredApplications(DSLContext dsl, String graph) {
         var au = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
-        var nt = GRAPHITRON_DIRECTIVE_APPLICATION_NODE_TYPE;
+        var nt = GRAPHITRON_DIRECTIVE_APPLICATION;
         RuleText.fill(dsl, au, AUTHORED_KEY, AUTHORED_COLUMNS, GATHERER, AUTHORED_STAGE,
             "graphitron_directive_application_authored_rule", graph);
-        RuleText.fill(dsl, nt, keyOf(nt), keyOf(nt), GATHERER, AUTHORED_STAGE,
+        RuleText.fill(dsl, NODE_TYPE, APPLICATION_KEY, APPLICATION_KEY, GATHERER, AUTHORED_STAGE,
             "graphitron_directive_application_node_type_rule", graph);
-        var ih = GRAPHITRON_DIRECTIVE_APPLICATION_INHERITED;
-        RuleText.fill(dsl, ih, keyOf(ih), INHERITED_COLUMNS, GATHERER, AUTHORED_STAGE,
+        RuleText.fill(dsl, INHERITED, APPLICATION_KEY, INHERITED_COLUMNS, GATHERER, AUTHORED_STAGE,
             "graphitron_directive_application_inherited_authored_rule", graph);
         var s = RuleText.staged(au).as("s");
-        var n = RuleText.staged(nt).as("n");
-        var i = RuleText.staged(ih).as("i");
+        var n = RuleText.staged(NODE_TYPE).as("n");
+        var i = RuleText.staged(INHERITED).as("i");
         stageSupertype(dsl, dsl
             .select(at("s", au.GRAPH_NAME), at("s", au.COORDINATE), at("s", au.DIRECTIVE_NAME), at("s", au.ORDINAL),
                 inline(AUTHORED), at("s", au.DEFINITION_ORIGIN))
@@ -268,16 +282,12 @@ public final class DirectiveApplications {
         var arg = GRAPHITRON_DIRECTIVE_APPLICATION_ARG;
         var t = GRAPHITRON_DIRECTIVE_APPLICATION;
         RuleText.prune(dsl, arg, ARG_IDENTITY, arg.DEFINITION_ORIGIN.eq(AUTHORED), graph);
-        RuleText.prune(dsl, nt, keyOf(nt), noCondition(), graph);
-        RuleText.prune(dsl, ih, INHERITED_IDENTITY, ih.DEFINITION_ORIGIN.eq(AUTHORED), graph);
         RuleText.prune(dsl, au, AUTHORED_IDENTITY, au.DEFINITION_ORIGIN.eq(AUTHORED), graph);
         RuleText.prune(dsl, t, APPLICATION_COLUMNS, t.DEFINITION_ORIGIN.eq(AUTHORED).or(stated(t, APPLICATION_KEY)),
             graph);
 
         RuleText.merge(dsl, t, APPLICATION_KEY, APPLICATION_COLUMNS, APPLICATION_COLUMNS, graph);
         RuleText.merge(dsl, au, AUTHORED_KEY, AUTHORED_IDENTITY, AUTHORED_COLUMNS, graph);
-        RuleText.merge(dsl, nt, keyOf(nt), keyOf(nt), keyOf(nt), graph);
-        RuleText.merge(dsl, ih, keyOf(ih), INHERITED_IDENTITY, INHERITED_COLUMNS, graph);
         RuleText.merge(dsl, arg, ARG_KEY, ARG_IDENTITY, ARG_COLUMNS, graph);
     }
 
@@ -293,43 +303,36 @@ public final class DirectiveApplications {
      */
     private static void federationApplications(DSLContext dsl, String graph) {
         var au = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
-        var cf = GRAPHITRON_DIRECTIVE_APPLICATION_CONFIGURED;
-        var nk = GRAPHITRON_DIRECTIVE_APPLICATION_NODE_KEY;
-        var ih = GRAPHITRON_DIRECTIVE_APPLICATION_INHERITED;
-        var vf = GRAPHITRON_DIRECTIVE_APPLICATION_VOUCHER_FIELD;
-        var vt = GRAPHITRON_DIRECTIVE_APPLICATION_VOUCHER_TRANSPORT;
+        var a = GRAPHITRON_DIRECTIVE_APPLICATION;
         RuleText.fill(dsl, au, AUTHORED_KEY, AUTHORED_COLUMNS, GATHERER, FEDERATION_STAGE,
             "graphitron_directive_application_authored_federation_rule", graph);
-        RuleText.fill(dsl, cf, keyOf(cf), keyOf(cf), GATHERER, FEDERATION_STAGE,
+        RuleText.fill(dsl, CONFIGURED, APPLICATION_KEY, APPLICATION_KEY, GATHERER, FEDERATION_STAGE,
             "graphitron_directive_application_configured_rule", graph);
-        RuleText.fill(dsl, nk, keyOf(nk), keyOf(nk), GATHERER, FEDERATION_STAGE,
+        RuleText.fill(dsl, NODE_KEY, APPLICATION_KEY, APPLICATION_KEY, GATHERER, FEDERATION_STAGE,
             "graphitron_directive_application_node_key_rule", graph);
-        RuleText.fill(dsl, ih, keyOf(ih), INHERITED_COLUMNS, GATHERER, FEDERATION_STAGE,
+        RuleText.fill(dsl, INHERITED, APPLICATION_KEY, INHERITED_COLUMNS, GATHERER, FEDERATION_STAGE,
             "graphitron_directive_application_inherited_rule", graph);
-        RuleText.fill(dsl, vf, keyOf(vf), keyOf(vf), GATHERER, FEDERATION_STAGE,
+        RuleText.fill(dsl, VOUCHER_FIELD, APPLICATION_KEY, APPLICATION_KEY, GATHERER, FEDERATION_STAGE,
             "graphitron_directive_application_voucher_field_rule", graph);
-        var transportColumns = List.<Field<?>>of(vt.GRAPH_NAME, vt.TYPE_NAME, vt.FIELD_NAME, vt.DIRECTIVE_NAME,
-            vt.ORDINAL);
-        RuleText.fill(dsl, vt, vt.getPrimaryKey().getFields(), transportColumns, GATHERER, FEDERATION_STAGE,
+        RuleText.fill(dsl, VOUCHER_TRANSPORT, TRANSPORT_COLUMNS, TRANSPORT_COLUMNS, GATHERER, FEDERATION_STAGE,
             "graphitron_directive_application_voucher_transport_rule", graph);
 
         var s = RuleText.staged(au).as("s");
-        var c = RuleText.staged(cf).as("c");
-        var k = RuleText.staged(nk).as("k");
-        var i = RuleText.staged(ih).as("i");
-        var v = RuleText.staged(vf).as("v");
-        var x = RuleText.staged(vt).as("x");
+        var c = RuleText.staged(CONFIGURED).as("c");
+        var k = RuleText.staged(NODE_KEY).as("k");
+        var i = RuleText.staged(INHERITED).as("i");
+        var x = RuleText.staged(VOUCHER_TRANSPORT).as("x");
         stageSupertype(dsl, dsl
             .select(at("s", au.GRAPH_NAME), at("s", au.COORDINATE), at("s", au.DIRECTIVE_NAME), at("s", au.ORDINAL),
                 inline(AUTHORED), at("s", au.DEFINITION_ORIGIN))
             .from(s)
-            .unionAll(minted(dsl, "c", cf, "CONFIGURED"))
-            .unionAll(minted(dsl, "k", nk, "NODE_KEY"))
+            .unionAll(minted(dsl, "c", CONFIGURED, "CONFIGURED"))
+            .unionAll(minted(dsl, "k", NODE_KEY, "NODE_KEY"))
             .unionAll(inheritedRows(dsl, i))
-            .unionAll(minted(dsl, "v", vf, "VOUCHER_FIELD"))
+            .unionAll(minted(dsl, "v", VOUCHER_FIELD, "VOUCHER_FIELD"))
             .unionAll(dsl
-                .select(at("x", vt.GRAPH_NAME), coordinate(at("x", vt.TYPE_NAME), at("x", vt.FIELD_NAME)),
-                    at("x", vt.DIRECTIVE_NAME), at("x", vt.ORDINAL), inline("VOUCHER_TRANSPORT"), inline(FEDERATION))
+                .select(at("x", a.GRAPH_NAME), coordinate(at("x", TYPE_NAME), at("x", FIELD_NAME)),
+                    at("x", a.DIRECTIVE_NAME), at("x", a.ORDINAL), inline("VOUCHER_TRANSPORT"), inline(FEDERATION))
                 .from(x)));
 
         var w = GRAPHQL_DIRECTIVE_APPLICATION_ARG;
@@ -345,57 +348,48 @@ public final class DirectiveApplications {
                 w.DIRECTIVE_NAME.eq(at("s", au.DIRECTIVE_NAME)), w.ORDINAL.eq(at("s", au.ORDINAL)))
             // A configured tag's name.
             .unionAll(dsl
-                .select(at("c", cf.GRAPH_NAME), at("c", cf.COORDINATE), at("c", cf.DIRECTIVE_NAME),
-                    at("c", cf.ORDINAL), inline("CONFIGURED"), inline(FEDERATION), inline("name"), tag.VALUE_SDL)
+                .select(at("c", a.GRAPH_NAME), at("c", a.COORDINATE), at("c", a.DIRECTIVE_NAME),
+                    at("c", a.ORDINAL), inline("CONFIGURED"), inline(FEDERATION), inline("name"), tag.VALUE_SDL)
                 .from(c)
-                .join(tag).on(tag.GRAPH_NAME.eq(graph), tag.COORDINATE.eq(at("c", cf.COORDINATE)),
-                    tag.ORDINAL.eq(at("c", cf.ORDINAL))))
+                .join(tag).on(tag.GRAPH_NAME.eq(graph), tag.COORDINATE.eq(at("c", a.COORDINATE)),
+                    tag.ORDINAL.eq(at("c", a.ORDINAL))))
             // A minted key's two arguments, as graphitron_minted_key states them.
             .unionAll(dsl
-                .select(at("k", nk.GRAPH_NAME), at("k", nk.COORDINATE), at("k", nk.DIRECTIVE_NAME),
-                    at("k", nk.ORDINAL), inline("NODE_KEY"), inline(FEDERATION), inline("fields"),
+                .select(at("k", a.GRAPH_NAME), at("k", a.COORDINATE), at("k", a.DIRECTIVE_NAME),
+                    at("k", a.ORDINAL), inline("NODE_KEY"), inline(FEDERATION), inline("fields"),
                     inline("\"").concat(key.FIELDS).concat(inline("\"")))
                 .from(k)
-                .join(key).on(key.GRAPH_NAME.eq(graph), key.TYPE_NAME.eq(at("k", nk.COORDINATE)),
-                    key.ORDINAL.eq(at("k", nk.ORDINAL))))
+                .join(key).on(key.GRAPH_NAME.eq(graph), key.TYPE_NAME.eq(at("k", a.COORDINATE)),
+                    key.ORDINAL.eq(at("k", a.ORDINAL))))
             .unionAll(dsl
-                .select(at("k", nk.GRAPH_NAME), at("k", nk.COORDINATE), at("k", nk.DIRECTIVE_NAME),
-                    at("k", nk.ORDINAL), inline("NODE_KEY"), inline(FEDERATION), inline("resolvable"),
+                .select(at("k", a.GRAPH_NAME), at("k", a.COORDINATE), at("k", a.DIRECTIVE_NAME),
+                    at("k", a.ORDINAL), inline("NODE_KEY"), inline(FEDERATION), inline("resolvable"),
                     when(key.RESOLVABLE.isTrue(), inline("true")).otherwise(inline("false")))
                 .from(k)
-                .join(key).on(key.GRAPH_NAME.eq(graph), key.TYPE_NAME.eq(at("k", nk.COORDINATE)),
-                    key.ORDINAL.eq(at("k", nk.ORDINAL))))
+                .join(key).on(key.GRAPH_NAME.eq(graph), key.TYPE_NAME.eq(at("k", a.COORDINATE)),
+                    key.ORDINAL.eq(at("k", a.ORDINAL))))
                 // An inherited tag's name; @shareable takes none.
             .unionAll(inheritedArgs(dsl, i, graph))
             // The voucher's @requires names the voucher field, which the router fetches from the
             // issuing subgraph; @external on the voucher field itself takes none.
             .unionAll(dsl
-                .select(at("x", vt.GRAPH_NAME), coordinate(at("x", vt.TYPE_NAME), at("x", vt.FIELD_NAME)),
-                    at("x", vt.DIRECTIVE_NAME), at("x", vt.ORDINAL), inline("VOUCHER_TRANSPORT"), inline(FEDERATION),
+                .select(at("x", a.GRAPH_NAME), coordinate(at("x", TYPE_NAME), at("x", FIELD_NAME)),
+                    at("x", a.DIRECTIVE_NAME), at("x", a.ORDINAL), inline("VOUCHER_TRANSPORT"), inline(FEDERATION),
                     inline("fields"), inline("\"internalGraphitronVoucher\""))
                 .from(x)
                 .join(voucher).on(voucher.GRAPH_NAME.eq(graph),
-                    voucher.TYPE_NAME.eq(at("x", vt.TYPE_NAME)))
-                .where(voucher.FIELD_NAME.ne(at("x", vt.FIELD_NAME)))));
+                    voucher.TYPE_NAME.eq(at("x", TYPE_NAME)))
+                .where(voucher.FIELD_NAME.ne(at("x", FIELD_NAME)))));
 
         var arg = GRAPHITRON_DIRECTIVE_APPLICATION_ARG;
         var t = GRAPHITRON_DIRECTIVE_APPLICATION;
         RuleText.prune(dsl, arg, ARG_IDENTITY, arg.DEFINITION_ORIGIN.eq(FEDERATION), graph);
-        RuleText.prune(dsl, ih, INHERITED_IDENTITY, ih.DEFINITION_ORIGIN.eq(FEDERATION), graph);
-        for (Table<?> subtype : List.of(cf, nk, vf, vt)) {
-            RuleText.prune(dsl, subtype, subtype.getPrimaryKey().getFields(), noCondition(), graph);
-        }
         RuleText.prune(dsl, au, AUTHORED_IDENTITY, au.DEFINITION_ORIGIN.eq(FEDERATION), graph);
         RuleText.prune(dsl, t, APPLICATION_COLUMNS,
             t.DEFINITION_ORIGIN.eq(FEDERATION).or(stated(t, APPLICATION_KEY)), graph);
 
         RuleText.merge(dsl, t, APPLICATION_KEY, APPLICATION_COLUMNS, APPLICATION_COLUMNS, graph);
         RuleText.merge(dsl, au, AUTHORED_KEY, AUTHORED_IDENTITY, AUTHORED_COLUMNS, graph);
-        RuleText.merge(dsl, cf, keyOf(cf), keyOf(cf), keyOf(cf), graph);
-        RuleText.merge(dsl, nk, keyOf(nk), keyOf(nk), keyOf(nk), graph);
-        RuleText.merge(dsl, ih, keyOf(ih), INHERITED_IDENTITY, INHERITED_COLUMNS, graph);
-        RuleText.merge(dsl, vf, keyOf(vf), keyOf(vf), keyOf(vf), graph);
-        RuleText.merge(dsl, vt, vt.getPrimaryKey().getFields(), transportColumns, transportColumns, graph);
         RuleText.merge(dsl, arg, ARG_KEY, ARG_IDENTITY, ARG_COLUMNS, graph);
     }
 
@@ -403,36 +397,36 @@ public final class DirectiveApplications {
     // Shared
     // ---------------------------------------------------------------------------------------
 
-    /** The supertype's stage, from the subtypes' staged rows. */
+    /** The supertype's stage, from the sources' staged rows. */
     private static void stageSupertype(DSLContext dsl, org.jooq.Select<?> rows) {
         RuleText.fill(dsl, GRAPHITRON_DIRECTIVE_APPLICATION, APPLICATION_KEY, APPLICATION_COLUMNS, rows);
     }
 
-    /** A minted subtype's staged rows under {@code alias}, as the supertype's, of {@code source}. */
+    /** A minted source's staged rows under {@code alias}, as the supertype's, of {@code source}. */
     private static org.jooq.Select<org.jooq.Record6<String, String, String, Integer, String, String>> minted(
-            DSLContext dsl, String alias, Table<?> subtype, String source) {
+            DSLContext dsl, String alias, Table<?> stage, String source) {
         return dsl
             .select(at(alias, GRAPHITRON_DIRECTIVE_APPLICATION.GRAPH_NAME),
                 at(alias, GRAPHITRON_DIRECTIVE_APPLICATION.COORDINATE),
                 at(alias, GRAPHITRON_DIRECTIVE_APPLICATION.DIRECTIVE_NAME),
                 at(alias, GRAPHITRON_DIRECTIVE_APPLICATION.ORDINAL), inline(source), inline(FEDERATION))
-            .from(RuleText.staged(subtype).as(alias));
+            .from(RuleText.staged(stage).as(alias));
     }
 
-    /** The inherited subtype's staged rows under {@code i}, as the supertype's, of their own origin. */
+    /** The inherited source's staged rows under {@code i}, as the supertype's, of their own origin. */
     private static org.jooq.Select<org.jooq.Record6<String, String, String, Integer, String, String>> inheritedRows(
             DSLContext dsl, Table<?> i) {
-        var ih = GRAPHITRON_DIRECTIVE_APPLICATION_INHERITED;
+        var ih = GRAPHITRON_DIRECTIVE_APPLICATION;
         return dsl
             .select(at("i", ih.GRAPH_NAME), at("i", ih.COORDINATE), at("i", ih.DIRECTIVE_NAME), at("i", ih.ORDINAL),
                 inline("INHERITED"), at("i", ih.DEFINITION_ORIGIN))
             .from(i);
     }
 
-    /** An inherited tag's name argument, off the inherited subtype's staged rows under {@code i}. */
+    /** An inherited tag's name argument, off the inherited source's staged rows under {@code i}. */
     private static org.jooq.Select<org.jooq.Record8<String, String, String, Integer, String, String, String, String>>
             inheritedArgs(DSLContext dsl, Table<?> i, String graph) {
-        var ih = GRAPHITRON_DIRECTIVE_APPLICATION_INHERITED;
+        var ih = GRAPHITRON_DIRECTIVE_APPLICATION;
         var inherited = GRAPHITRON_INHERITED_DIRECTIVE;
         return dsl
             .select(at("i", ih.GRAPH_NAME), at("i", ih.COORDINATE), at("i", ih.DIRECTIVE_NAME),
@@ -441,15 +435,9 @@ public final class DirectiveApplications {
             .from(i)
             .join(inherited).on(inherited.GRAPH_NAME.eq(graph),
                 inherited.TYPE_NAME.eq(at("i", ih.COORDINATE)),
-                inherited.DIRECTIVE_NAME.eq(at("i", ih.INHERITED_NAME)),
+                inherited.DIRECTIVE_NAME.eq(at("i", INHERITED_NAME)),
                 inherited.ORDINAL.eq(at("i", ih.ORDINAL)))
             .where(inherited.DIRECTIVE_NAME.eq("tag"));
-    }
-
-    /** A subtype's key, the four columns it shares with the supertype. */
-    private static List<Field<?>> keyOf(Table<?> subtype) {
-        return List.of(subtype.field("GRAPH_NAME"), subtype.field("COORDINATE"), subtype.field("DIRECTIVE_NAME"),
-            subtype.field("ORDINAL"));
     }
 
     /** Whether {@code target}'s stage holds a row at {@code target}'s row's {@code key}. */

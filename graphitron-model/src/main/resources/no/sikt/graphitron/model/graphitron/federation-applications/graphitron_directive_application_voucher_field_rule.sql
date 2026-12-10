@@ -11,6 +11,7 @@ SELECT v.graph_name,
   JOIN graphitron_element e ON e.graph_name = v.graph_name AND e.coordinate = v.coordinate
   JOIN graphitron_federation_definition f
     ON f.graph_name = v.graph_name AND f.name = '@inaccessible' AND f.kind = 'DIRECTIVE'
-  JOIN graphitron_directive_federation df
-    ON df.graph_name = f.graph_name AND df.local_name = f.local_name
+  JOIN graphitron_directive df
+    ON df.graph_name = f.graph_name AND df.directive_name = SUBSTRING(f.local_name, 2)
+   AND df.origin = 'FEDERATION'
  WHERE v.graph_name = ?1 AND v.role = 'ISSUE'

@@ -25,7 +25,7 @@ graphitron_facet_binding_rule graphql_type
 #
 # These two are the transcription by construction. graphitron_type and graphitron_field are each
 # the union of an authored set and a minted set, and these are the authored sets: the field set a
-# view, and the type set the rule macro-expansion stages graphitron_type_authored from. Repointing
+# view, and the type set the rule macro-expansion stages the authored types from. Repointing
 # them at the anchors would define a relation in terms of itself, so there is no other population
 # they could mean. They are readings chosen rather than inherited, which is what the roster asks, and
 # they stay counted because a reading kept for a reason is still a reading of the transcription.

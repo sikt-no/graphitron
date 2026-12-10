@@ -2,7 +2,7 @@
 # falls: each page's gardening commit lowers its line, and removes it at zero.
 # `check-dated-attributions <repo-root> --print-counts` prints the current counts in this format.
 37 docs/architecture/explanation/defects-as-facts.adoc
-76 docs/architecture/explanation/fact-model.adoc
+75 docs/architecture/explanation/fact-model.adoc
 4 docs/architecture/explanation/modeling-discipline.adoc
 9 docs/architecture/explanation/pipeline-overview.adoc
 16 docs/architecture/how-to/testing.adoc
@@ -27,7 +27,7 @@
 1 graphitron-model/src/main/java/no/sikt/graphitron/model/capture/document/MacroExpansion.java
 1 graphitron-model/src/main/java/no/sikt/graphitron/model/derive/TypeSchemaReach.java
 1 graphitron-model/src/main/resources/no/sikt/graphitron/model/defects/ROOT_OPERATION_TYPE_TABLE_BOUND.adoc
-35 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron-model.sql
+34 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron-model.sql
 1 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron/occurrence-builds/graphitron_occurrence_binding_extraction_rule.sql
 2 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron/occurrence-depth-defects/graphitron_occurrence_column_entry_defect_rule.sql
 1 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron/occurrence-depth-defects/graphitron_occurrence_depth_entry_defect_rule.sql

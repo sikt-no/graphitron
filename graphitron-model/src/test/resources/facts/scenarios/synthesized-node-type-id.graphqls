@@ -38,7 +38,7 @@ extend schema @expectEquals(relation: "graphitron_directive_application_arg", wh
   """)
 
 # The stub, Level, gets no application.
-extend schema @expectEquals(relation: "graphitron_directive_application_node_type", rows: """
+extend schema @expectEquals(relation: "graphitron_directive_application", where: "source = 'NODE_TYPE'", rows: """
   coordinate
   Customer
   Film

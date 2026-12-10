@@ -16,8 +16,9 @@ SELECT f.graph_name,
   JOIN graphitron_federation_definition fd
     ON fd.graph_name = v.graph_name AND fd.kind = 'DIRECTIVE'
    AND fd.name = CASE WHEN f.field_name = v.field_name THEN '@external' ELSE '@requires' END
-  JOIN graphitron_directive_federation df
-    ON df.graph_name = fd.graph_name AND df.local_name = fd.local_name
+  JOIN graphitron_directive df
+    ON df.graph_name = fd.graph_name AND df.directive_name = SUBSTRING(fd.local_name, 2)
+   AND df.origin = 'FEDERATION'
  WHERE v.graph_name = ?1 AND v.role = 'ACCEPT'
    -- Only where a marker guards the type or a field of it: an unguarded @external is refused.
    AND (EXISTS (SELECT 1 FROM graphitron_voucher_guard g

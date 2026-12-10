@@ -20,8 +20,8 @@ extend schema @expectEquals(relation: "graphitron_type", where: """
   FilmOrderBy,          INPUT_OBJECT, AUTHORED
   """)
 
-extend schema @expectEquals(relation: "graphitron_type_federation",
-    where: "type_name = 'federation__FieldSet'", rows: """
+extend schema @expectEquals(relation: "graphitron_type",
+    where: "type_name = 'federation__FieldSet' AND origin = 'FEDERATION'", rows: """
   type_name
   federation__FieldSet
   """)
@@ -55,12 +55,12 @@ extend schema @expectEquals(relation: "graphitron_element",
   federation__FieldSet, NAMED_TYPE,   AUTHORED
   """)
 
-extend schema @assertAbsent(relation: "graphitron_type_federation", rows: """
+extend schema @assertAbsent(relation: "graphitron_type", where: "origin = 'FEDERATION'", rows: """
   type_name
   federation__FieldSet
   """)
 
-extend schema @assertContains(relation: "graphitron_type_authored", rows: """
+extend schema @assertContains(relation: "graphitron_type", where: "origin = 'AUTHORED'", rows: """
   type_name
   federation__FieldSet
   """)
@@ -82,7 +82,7 @@ extend schema @expectEquals(relation: "graphitron_type", where: "type_name = 'fe
   federation__FieldSet, SCALAR, FEDERATION
   """)
 
-extend schema @assertAbsent(relation: "graphitron_type_authored", rows: """
+extend schema @assertAbsent(relation: "graphitron_type", where: "origin = 'AUTHORED'", rows: """
   type_name
   federation__FieldSet
   """)

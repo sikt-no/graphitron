@@ -40,7 +40,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_MINTED_COINAGE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_MINTED_CONFLICT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MINTED_CANDIDATE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MINTED;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT_ELEMENT;
@@ -303,11 +302,11 @@ public final class MacroExpansion {
         GRAPHITRON_TYPE.TYPE_NAME, GRAPHITRON_TYPE.ORIGIN, GRAPHITRON_TYPE.KIND, GRAPHITRON_TYPE.DESCRIPTION,
         NOTE);
 
-    private static final List<Field<?>> TYPE_AUTHORED_KEY =
-        List.of(GRAPHITRON_TYPE_AUTHORED.GRAPH_NAME, GRAPHITRON_TYPE_AUTHORED.TYPE_NAME);
-
-    private static final List<Field<?>> TYPE_AUTHORED_COLUMNS = List.of(GRAPHITRON_TYPE_AUTHORED.GRAPH_NAME,
-        GRAPHITRON_TYPE_AUTHORED.TYPE_NAME, GRAPHITRON_TYPE_AUTHORED.ORIGIN);
+    /**
+     * The authored types' stage, which no relation backs: what an author declared, with the note its
+     * file configures, from which the type stage is derived.
+     */
+    private static final org.jooq.Table<?> TYPE_AUTHORED = RuleText.source(GRAPHITRON_TYPE, "authored");
 
     private static final List<Field<?>> TYPE_MINTED_KEY =
         List.of(GRAPHITRON_TYPE_MINTED.GRAPH_NAME, GRAPHITRON_TYPE_MINTED.TYPE_NAME);
@@ -366,10 +365,10 @@ public final class MacroExpansion {
      * 2026-12-01): "The staging table must carry everything we need to populate all levels of the
      * hierarchy. The supertypes carry what's common between the subtypes."
      *
-     * <p>Subtypes first. Each level the sets state is staged: the type level into one stage per
-     * origin, {@code graphitron_type_authored} and {@code graphitron_type_minted}, each from its rule,
-     * and the fields, arguments and enum values from their sets. The supertypes are derived from the
-     * staged rows rather than stated again: {@code graphitron_type} from its two subtypes, and
+     * <p>Sources first. Each level the sets state is staged: the type level into one stage per
+     * origin, the authored types' {@linkplain RuleText#source stage} and {@code graphitron_type_minted}'s,
+     * each from its rule, and the fields, arguments and enum values from their sets. The supertypes are derived from the
+     * staged rows rather than stated again: {@code graphitron_type} from its two origins' stages, and
      * {@code graphitron_element} from every level, a coordinate taking the origin its level states, so
      * a rewritten carrier, an authored element and a minted field, is MINTED.
      *
@@ -377,17 +376,17 @@ public final class MacroExpansion {
      * arguments, the enum values and the fields the stages lack, and those of a type that goes; the
      * types of origin {@code AUTHORED} or {@code MINTED} the stage lacks by name, kind and origin, so
      * a changed kind or origin is a delete and an insert; the elements of those two origins it lacks
-     * by coordinate. The type subtypes go with their type by the cascade. A name this stage now
+     * by coordinate. The minted subtype goes with its type by the cascade. A name this stage now
      * states that the federation vocabulary held, an author declaring it, is the one row of another
      * origin it deletes: the vocabulary's own stage stands down on that name in the same reading.
      *
-     * <p>Then the stages are merged root to leaf, the element, the type, its subtypes, the field, the
+     * <p>Then the stages are merged root to leaf, the element, the type, its minted subtype, the field, the
      * argument and the enum value, each row inserted where it is new and updated only where a column
      * the stage states differs. An element's kind and origin update in place, nothing keying into it
      * by either but its type, which a changed origin has already deleted.
      */
     private static void schema(DSLContext dsl, String graphName) {
-        RuleText.fill(dsl, GRAPHITRON_TYPE_AUTHORED, TYPE_KEY, TYPE_AUTHORED_STAGE, GATHERER, STAGE,
+        RuleText.fill(dsl, TYPE_AUTHORED, TYPE_KEY, TYPE_AUTHORED_STAGE, GATHERER, STAGE,
             "graphitron_type_authored_rule", graphName);
         RuleText.fill(dsl, GRAPHITRON_TYPE_MINTED, TYPE_KEY, TYPE_COLUMNS, GATHERER, STAGE,
             "graphitron_type_minted_rule", graphName);
@@ -430,8 +429,6 @@ public final class MacroExpansion {
 
         RuleText.merge(dsl, GRAPHITRON_ELEMENT, ELEMENT_KEY, ELEMENT_KEY, ELEMENT_COLUMNS, graphName);
         RuleText.merge(dsl, t, TYPE_KEY, TYPE_IDENTITY, TYPE_COLUMNS, graphName);
-        RuleText.merge(dsl, GRAPHITRON_TYPE_AUTHORED, TYPE_AUTHORED_KEY, TYPE_AUTHORED_COLUMNS,
-            TYPE_AUTHORED_COLUMNS, graphName);
         RuleText.merge(dsl, GRAPHITRON_TYPE_MINTED, TYPE_MINTED_KEY, TYPE_MINTED_COLUMNS, TYPE_MINTED_COLUMNS,
             graphName);
         RuleText.merge(dsl, GRAPHITRON_FIELD, FIELD_KEY, FIELD_KEY, FIELD_COLUMNS, graphName);
@@ -445,13 +442,13 @@ public final class MacroExpansion {
     }
 
     /**
-     * The type grain, derived from its two staged subtypes: the authored set excludes nothing, which
+     * The type grain, derived from its two staged origins: the authored set excludes nothing, which
      * is the minting rule showing up as absence, no arm of the type mint replacing, so an author's
      * declaration always survives. The authored description takes its file's note here.
      */
     private static void stageTypes(DSLContext dsl) {
         var t = GRAPHITRON_TYPE;
-        var a = RuleText.staged(GRAPHITRON_TYPE_AUTHORED).as("a");
+        var a = RuleText.staged(TYPE_AUTHORED).as("a");
         var m = RuleText.staged(GRAPHITRON_TYPE_MINTED).as("m");
         RuleText.fill(dsl, t, TYPE_KEY, TYPE_COLUMNS, dsl
             .select(at("a", t.GRAPH_NAME), at("a", t.TYPE_NAME), at("a", t.ORIGIN), at("a", t.KIND),

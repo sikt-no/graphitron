@@ -294,6 +294,11 @@ public final class WriteTimes implements ExecuteListener {
         boolean staging = relation.startsWith(RuleText.STAGE_PREFIX);
         if (staging) {
             relation = relation.substring(RuleText.STAGE_PREFIX.length());
+            // A source's stage is its supertype's write, as RuleText.source names it.
+            int source = relation.indexOf(RuleText.SOURCE_SEPARATOR);
+            if (source > 0) {
+                relation = relation.substring(0, source);
+            }
         }
         long rows = 0;
         if (staging) {

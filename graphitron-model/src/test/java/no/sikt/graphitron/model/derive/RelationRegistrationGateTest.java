@@ -303,9 +303,6 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_federation_definition", Arm.DERIVED);
         registrations.put("graphitron_directive", Arm.DERIVED);
         registrations.put("graphitron_directive_argument", Arm.DERIVED);
-        registrations.put("graphitron_directive_authored", Arm.DERIVED);
-        registrations.put("graphitron_directive_federation", Arm.DERIVED);
-        registrations.put("graphitron_type_federation", Arm.DERIVED);
         registrations.put("graphitron_entry_defect_site", Arm.DERIVED);
         registrations.put("graphitron_entry_defect_hint", Arm.DERIVED);
         registrations.put("graphitron_code_reference", Arm.DERIVED);
@@ -369,9 +366,8 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_argument", Arm.DERIVED);
         // The named sets the four above are staged from. Derived for the reason their targets
         // are, and covered by the same claim: the field and argument sets are views, and the type
-        // level's are its per-origin subtype tables, staged with the supertype they key into, so a
+        // level's minted set is its MINTED subtype table, staged with the supertype it keys into, so a
         // producer cannot fill one without filling what it feeds.
-        registrations.put("graphitron_type_authored", Arm.DERIVED);
         registrations.put("graphitron_type_minted", Arm.DERIVED);
         registrations.put("graphitron_field_authored", Arm.DERIVED);
         registrations.put("graphitron_field_minted", Arm.DERIVED);
@@ -381,12 +377,6 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_directive_application", Arm.DERIVED);
         registrations.put("graphitron_directive_application_arg", Arm.DERIVED);
         registrations.put("graphitron_directive_application_authored", Arm.DERIVED);
-        registrations.put("graphitron_directive_application_configured", Arm.DERIVED);
-        registrations.put("graphitron_directive_application_node_key", Arm.DERIVED);
-        registrations.put("graphitron_directive_application_inherited", Arm.DERIVED);
-        registrations.put("graphitron_directive_application_node_type", Arm.DERIVED);
-        registrations.put("graphitron_directive_application_voucher_field", Arm.DERIVED);
-        registrations.put("graphitron_directive_application_voucher_transport", Arm.DERIVED);
         registrations.put("graphitron_configured_tag", Arm.DERIVED);
         registrations.put("graphitron_enum_value", Arm.DERIVED);
         registrations.put("graphitron_enum_value_authored", Arm.DERIVED);

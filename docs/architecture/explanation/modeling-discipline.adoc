@@ -224,35 +224,45 @@ anchors, because they are derived from the entries rather than from a successful
 
 === A relation filled from several sources is a supertype
 
-A relation filled from several sources is a supertype with a subtype per source, each written by
-its owner. The supertype holds the key and the columns every row has; each source's subtype is a
-stored relation at the same key holding what only that source states, its foreign key to the
-supertype `ON DELETE CASCADE`. The owner of a source writes its subtype's rows and their supertype
-rows in its own stage. In `meta_relation` each subtype is owned by its writer and the supertype by
-the gatherer, so a writer outside the gatherers, such as the dev goal's load of a build's report,
-owns the subtype it fills and not the relation above it. A reader wanting every row reads the
-supertype; one needing a source's own columns joins its subtype.
+A relation filled from several sources is a supertype, its rows told apart by a source column that
+records where each came from. The supertype holds the key and the columns every row has. A source
+gets a subtype, a stored relation at the same key holding what only that source states, its foreign
+key to the supertype `ON DELETE CASCADE`, only when a reader needs something the supertype's row
+cannot hold. Until then the source's stage fills the supertype directly: its rule stages its rows in
+a stage table no relation backs, the supertype's stage is derived from them with the source column
+set, and the stage deletes the supertype's rows of its own slice that the reading no longer states,
+so a row whose source the corpus dropped is swept as any other. A subtype nothing reads costs a
+delete and a merge at every capture and states nothing a reader asks; it is added on the day a
+reader needs what only its source states.
 
-A row is written once the facts it states are there. Where a subtype's row needs a fact a later
-stage writes, as a resolved directive application needs its definition's repeatability and local
-name and a federation definition exists only once the link's imports are chosen, the row is written
-by the first stage that has that fact rather than by its source's owner, and nothing upstream of
-that stage reads the row: the imports are chosen from the minted sources themselves.
+Where a source has a subtype, its owner writes the subtype's rows and their supertype rows in its
+own stage. In `meta_relation` each subtype is owned by its writer and the supertype by the gatherer,
+so a writer outside the gatherers, such as the dev goal's load of a build's report, owns the subtype
+it fills and not the relation above it. A reader wanting every row reads the supertype; one needing
+a source's own columns joins its subtype, and one needing only which source a row came from filters
+the source column.
+
+A row is written once the facts it states are there. Where a row needs a fact a later stage writes,
+as a resolved directive application needs its definition's repeatability and local name and a
+federation definition exists only once the link's imports are chosen, the row is written by the
+first stage that has that fact rather than by its source's owner, and nothing upstream of that stage
+reads the row: the imports are chosen from the minted sources themselves.
 
 A view that unions the sources of one relation states a missing supertype. The union gives no row
 an owner, holds no key or foreign key across its arms, and whatever is filled from it needs a merge
-that works out again from the arms what each owner knew when it wrote them. With a subtype per
-source every row has an owner, the integrity between the sources lives in the tables, and nothing
-merges. It is the same split as the columns a row leaves null by its kind, which
+that works out again from the arms what each owner knew when it wrote them. With the supertype
+stored every row has an owner and a key, the integrity between the sources lives in the table, and
+nothing merges. It is the same split as the columns a row leaves null by its kind, which
 xref:fact-model.adoc[the fact model] makes a subtype at the same key, and as the defects, a
 supertype with a subtype per kind of place (xref:defects-as-facts.adoc[Defects as facts]).
 
-A field is the example. The generator's fields are the ones an author declared and the ones a
-macro minted, so `graphitron_field` holds the key and the type expression every field has, an
-authored subtype holds what only a declaration states, its default and its file's note, and a
-minted subtype holds what only a mint states, whether it rewrote the author's field. The stage
-reading the declarations writes the authored rows and the mint writes the minted ones, each with
-its supertype rows. `graphitron_type` already has this shape, a subtype per origin.
+A directive application is the example. The applications the generator emits are the ones an
+author wrote, the tags the configuration applies, the keys and other directives graphitron mints,
+and `graphitron_directive_application` holds the key, the source and the definition's origin every
+application has. Only an authored application states something more, the position it was written
+at, which the readers joining an application to its written entries need, so only the authored
+source has a subtype, `graphitron_directive_application_authored`. A configured tag or a minted key
+is a row of the supertype with its source set, filled by its stage from the rule stating it.
 
 == What a stored relation owes
 
