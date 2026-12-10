@@ -43,6 +43,23 @@ class ConditionStepParameterPipelineTest {
         assertThat(schema.field("Customer", "address")).isNotInstanceOf(UnclassifiedField.class);
     }
 
+    @Test
+    void throwsBesideNone_takesTheDeclarationsTheStepsCallReachesDespiteTheirThrowsClauses() {
+        // throwsBesideNone is declared (Customer, Address) and (Staff, Address) throws IOException.
+        // javac picks one declaration per step, so the clauses need not agree, and the store keeps
+        // the customer declaration with no defect.
+        var schema = TestSchemaHelper.buildSchema(customerToAddress("throwsBesideNone"));
+        assertThat(schema.field("Customer", "address")).isNotInstanceOf(UnclassifiedField.class);
+    }
+
+    @Test
+    void staticBesideInstance_takesTheStaticDeclarationAlone() {
+        // staticBesideInstance is a static (Customer, Address) beside an instance (Staff, Address).
+        // Only the static one is a condition method, the one the store keeps for the step.
+        var schema = TestSchemaHelper.buildSchema(customerToAddress("staticBesideInstance"));
+        assertThat(schema.field("Customer", "address")).isNotInstanceOf(UnclassifiedField.class);
+    }
+
     private static String customerToAddress(String method) {
         return """
             type Address @table(name: "address") { addressId: Int @field(name: "address_id") }

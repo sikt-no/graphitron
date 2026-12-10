@@ -183,8 +183,7 @@ class ServiceCatalog {
         var methods = candidateMethods(cls, className, methodName);
         if (methods.size() > 1) {
             return new MethodPick.Rejected(new ReflectionError.AmbiguousMethod(className, methodName,
-                methods.stream().map(ServiceCatalog::renderSignature).toList(),
-                new ReflectionError.AmbiguousMethod.Ambiguity.NameShared()));
+                methods.stream().map(ServiceCatalog::renderSignature).toList()));
         }
         return new MethodPick.Picked(methods.get(0));
     }
@@ -231,9 +230,9 @@ class ServiceCatalog {
     /**
      * The binding shape a set of same-named {@code @condition} declarations agrees on, and the
      * only thing {@link #reflectTableMethod} reads past admission. Built exclusively by
-     * {@link #admitConditionShape}, whose folds fail on the first disagreement, so agreement on
-     * arity, static-ness, return type and the {@code throws} clause are properties this value
-     * cannot exist without rather than rules a reader has to remember. No
+     * {@link #admitConditionShape} from declarations that agree on arity, static-ness and return
+     * type, and at a directive on the {@code throws} clause too, so these are properties this
+     * value cannot exist without rather than rules a reader has to remember. No
      * {@code java.lang.reflect.Method} survives admission, which is what makes a privileged
      * representative unconstructable instead of merely discouraged.
      *
@@ -305,15 +304,9 @@ class ServiceCatalog {
         }
     }
 
-    /** Outcome of {@link #admitConditionShape}: the agreed shape, or the axis it failed on. */
-    private sealed interface ConditionAdmission {
-        record Admitted(AgreedConditionShape shape) implements ConditionAdmission {}
-        record Refused(ReflectionError.AmbiguousMethod.Ambiguity ambiguity) implements ConditionAdmission {}
-    }
-
     /**
-     * Folds every declaration sharing a {@code @condition}'s method name into one
-     * {@link AgreedConditionShape}, or refuses with the axis they disagree on.
+     * Folds the declarations a {@code @condition}'s call can reach into one
+     * {@link AgreedConditionShape}.
      *
      * <p>Same-named declarations are one {@code @condition} target when they agree on the binding
      * shape: the same parameter count; position by position, each position either
@@ -321,68 +314,38 @@ class ServiceCatalog {
      * declaration; the same static-ness; the same return type; and the same declared {@code throws}
      * clause. Nothing else has to agree, because nothing else reaches emitted code: the glue's table
      * parameter is typed from the coordinate, so the call site the generator emits is identical for
-     * every member of such a set and the consumer's javac performs the overload selection. A set
-     * that disagrees is not "a shared name" but "a shared name denoting more than one call shape",
-     * which is what {@link ReflectionError.AmbiguousMethod} then says.
+     * every member of such a set and the consumer's javac performs the overload selection.
      *
-     * <p>{@code declarations} is non-empty. The first declaration seeds each fold; every fold then
-     * demands agreement, so no fact of it survives that the whole set does not share.
+     * <p>At a directive the declarations are the public methods of the name, the reference's
+     * overloads as the store reads them, and a set that disagrees is the store's
+     * {@code CONDITION_OVERLOAD_SHAPE_DISAGREES}, refused before the walk reads it. At a path step
+     * they are the declarations its call reaches, which agree on all but the {@code throws} clause
+     * by construction; javac picks one of them per step, so the clause is the union.
+     *
+     * <p>{@code declarations} is non-empty. The first declaration seeds each fold.
      */
-    private ConditionAdmission admitConditionShape(List<java.lang.reflect.Method> declarations) {
+    private AgreedConditionShape admitConditionShape(List<java.lang.reflect.Method> declarations,
+            boolean pathStep, String className, String methodName) {
         var first = declarations.get(0);
         int arity = first.getParameterCount();
-        for (var m : declarations) {
-            if (m.getParameterCount() != arity) {
-                return new ConditionAdmission.Refused(
-                    new ReflectionError.AmbiguousMethod.Ambiguity.ParameterCount());
-            }
-        }
         boolean allStatic = java.lang.reflect.Modifier.isStatic(first.getModifiers());
-        for (var m : declarations) {
-            if (java.lang.reflect.Modifier.isStatic(m.getModifiers()) != allStatic) {
-                return new ConditionAdmission.Refused(
-                    new ReflectionError.AmbiguousMethod.Ambiguity.StaticModifier());
-            }
-        }
         Class<?> returnType = first.getReturnType();
-        for (var m : declarations) {
-            if (!m.getReturnType().equals(returnType)) {
-                return new ConditionAdmission.Refused(
-                    new ReflectionError.AmbiguousMethod.Ambiguity.ReturnType());
-            }
-        }
         var declaredExceptions = new java.util.TreeSet<>(declaredExceptionFqns(first));
         for (var m : declarations) {
-            if (!new java.util.TreeSet<>(declaredExceptionFqns(m)).equals(declaredExceptions)) {
-                return new ConditionAdmission.Refused(
-                    new ReflectionError.AmbiguousMethod.Ambiguity.ThrowsClause());
+            var clause = new java.util.TreeSet<>(declaredExceptionFqns(m));
+            if (pathStep) {
+                declaredExceptions.addAll(clause);
+                continue;
             }
-        }
-        // Positional agreement is judged for every position before any slot is minted, so a refused
-        // set never reaches the catalog: minting a table slot resolves its declared types, which is
-        // work the answer does not need.
-        for (int position = 0; position < arity; position++) {
-            int at = position;
-            boolean tableEverywhere = declarations.stream()
-                .allMatch(m -> takesTable(m.getParameters()[at].getType()));
-            boolean tableNowhere = declarations.stream()
-                .noneMatch(m -> takesTable(m.getParameters()[at].getType()));
-            if (!tableEverywhere && !tableNowhere) {
-                return new ConditionAdmission.Refused(
-                    new ReflectionError.AmbiguousMethod.Ambiguity.ParameterPosition(position));
-            }
-            if (tableEverywhere) continue;
-            var p = first.getParameters()[position];
-            String name = p.isNamePresent() ? p.getName() : null;
-            var declaredType = p.getParameterizedType();
-            for (var m : declarations) {
-                var q = m.getParameters()[at];
-                String qName = q.isNamePresent() ? q.getName() : null;
-                if (!java.util.Objects.equals(qName, name)
-                        || !q.getParameterizedType().equals(declaredType)) {
-                    return new ConditionAdmission.Refused(
-                        new ReflectionError.AmbiguousMethod.Ambiguity.ParameterPosition(position));
-                }
+            boolean agrees = m.getParameterCount() == arity
+                && java.lang.reflect.Modifier.isStatic(m.getModifiers()) == allStatic
+                && m.getReturnType().equals(returnType)
+                && clause.equals(declaredExceptions)
+                && positionsAgree(first, m);
+            if (!agrees) {
+                throw new IllegalStateException("the declarations of method '" + methodName
+                    + "' in class '" + className + "' disagree in shape, which the store refuses as"
+                    + " CONDITION_OVERLOAD_SHAPE_DISAGREES before the walk reads it");
             }
         }
         var slots = new ArrayList<ShapeSlot>();
@@ -416,17 +379,38 @@ class ServiceCatalog {
                     decideTableSlot(declarations, position), declaredNames));
                 continue;
             }
-            // The agreement pass above proved every declaration spells this position identically,
-            // so reading it off the first is reading the set's own answer.
+            // Every declaration spells this position identically, so reading it off the first is
+            // reading the set's own answer.
             var p = first.getParameters()[position];
             String name = p.isNamePresent() ? p.getName() : null;
             if (name != null) bindableParamNames.add(name);
             slots.add(new ShapeSlot.Bindable(position, name, p.getType(),
                 p.getParameterizedType()));
         }
-        return new ConditionAdmission.Admitted(new AgreedConditionShape(slots,
+        return new AgreedConditionShape(slots,
             bindableParamNames, reservedTableSlotNames, allStatic, allNamesPresent,
-            returnType, List.copyOf(declaredExceptions)));
+            returnType, List.copyOf(declaredExceptions));
+    }
+
+    /**
+     * True when {@code m} agrees with {@code first} at every position: a table in both, or
+     * identical in name and declared type. The two have the same parameter count.
+     */
+    private static boolean positionsAgree(java.lang.reflect.Method first, java.lang.reflect.Method m) {
+        for (int at = 0; at < first.getParameterCount(); at++) {
+            var p = first.getParameters()[at];
+            var q = m.getParameters()[at];
+            boolean pTable = takesTable(p.getType());
+            if (pTable != takesTable(q.getType())) return false;
+            if (pTable) continue;
+            String pName = p.isNamePresent() ? p.getName() : null;
+            String qName = q.isNamePresent() ? q.getName() : null;
+            if (!java.util.Objects.equals(pName, qName)
+                    || !q.getParameterizedType().equals(p.getParameterizedType())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -497,8 +481,7 @@ class ServiceCatalog {
      * of that shape: binding-map keys become {@link ParamSource.Arg}, context keys
      * {@link ParamSource.Context}, and each {@code Table}-assignable position becomes
      * {@link ParamSource.Table} carrying the catalog answer for the position. Any other parameter
-     * shape is an error, as is a method with no {@code Table<?>} parameter at all, and so is a set
-     * of same-named declarations that do not agree on the binding shape.
+     * shape is an error, as is a method with no {@code Table<?>} parameter at all.
      *
      * <p>{@code argBindings} carries the Java-target to GraphQL-arg-name mapping, under the
      * override typo guard; an override entry targeting the reserved Table slot is additionally
@@ -516,9 +499,9 @@ class ServiceCatalog {
     /**
      * A path element's {@code {condition:}}, which the generated join calls as
      * {@code method(sourceAlias, targetAlias)} with nothing else in scope. Only a declaration that
-     * call can reach is a candidate, two parameters both taking a table, as javac and the store's
-     * step read the set; a declaration with more parameters beside is not one the step means, so
-     * the shape the rest of the set would have to agree on is the reachable declarations' alone.
+     * call can reach is a candidate, a public static method returning a {@code Condition} and
+     * taking two tables, as the store's step reads the set; javac picks one of them per step, so
+     * nothing but their positions has to agree.
      */
     ServiceReflectionResult reflectPathStepCondition(String className, String methodName,
             ArgBindingMap argBindings) {
@@ -577,24 +560,35 @@ class ServiceCatalog {
             return new ServiceReflectionResult(null, load.rejection());
         }
         Class<?> cls = loaded.cls();
-        var named = candidateMethods(cls, className, methodName);
+        // The public declarations are the reference's overloads as the store reads them.
+        var named = candidateMethods(cls, className, methodName).stream()
+            .filter(m -> java.lang.reflect.Modifier.isPublic(m.getModifiers()))
+            .toList();
+        if (named.isEmpty()) {
+            throw new IllegalStateException("method '" + methodName + "' in class '" + className
+                + "' has no public declaration, which the store refuses as"
+                + " CODE_REFERENCE_METHOD_NOT_FOUND before the walk reads it");
+        }
+        // A path step's candidates are the condition methods its call reaches, public static
+        // methods returning a Condition and taking two tables, as the store's step reads them.
         var reachable = pathStep
             ? named.stream()
-                .filter(m -> m.getParameterCount() == 2
+                .filter(m -> java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                    && m.getReturnType() == org.jooq.Condition.class
+                    && m.getParameterCount() == 2
                     && takesTable(m.getParameterTypes()[0]) && takesTable(m.getParameterTypes()[1]))
                 .toList()
             : named;
-        // No reachable declaration is the store's CONDITION_NO_OVERLOAD_FOR_PAIR, refused before
-        // the walk; the whole set then stands, so a direct walk still names what it holds.
-        var declarations = reachable.isEmpty() ? named : reachable;
-        var admission = admitConditionShape(declarations);
-        if (admission instanceof ConditionAdmission.Refused refused) {
-            return new ServiceReflectionResult(null,
-                new ReflectionError.AmbiguousMethod(className, methodName,
-                    declarations.stream().map(ServiceCatalog::renderSignature).toList(),
-                    refused.ambiguity()));
+        if (reachable.isEmpty() && named.size() > 1) {
+            return new ServiceReflectionResult(null, Rejection.structural("method '" + methodName
+                + "' in class '" + className + "' has no public static declaration returning a"
+                + " Condition and taking two tables, which a path step calls as"
+                + " method(sourceAlias, targetAlias)"));
         }
-        var shape = ((ConditionAdmission.Admitted) admission).shape();
+        // A lone declaration the step cannot reach stands, so the checks below name what is wrong
+        // with it.
+        var declarations = reachable.isEmpty() ? named : reachable;
+        var shape = admitConditionShape(declarations, pathStep, className, methodName);
         if (!shape.allStatic()) {
             return new ServiceReflectionResult(null,
                 Rejection.structural("method '" + methodName + "' in class '" + className

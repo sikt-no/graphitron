@@ -70,6 +70,21 @@ extend type Customer {
   }}])
 }
 
+# Two declarations the step's call reaches that differ beside their tables: throwsBesideNone's staff
+# declaration throws a checked exception the customer one does not, and staticBesideInstance's staff
+# declaration is an instance method, which is no condition method at all. Neither is a defect: javac
+# picks one declaration per step, so the step from customer to address keeps the customer one.
+extend type Customer {
+  addressBesideThrowing: Address @reference(path: [{condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.ConditionMethodRouteFixtures",
+    method: "throwsBesideNone"
+  }}])
+  addressBesideInstance: Address @reference(path: [{condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.ConditionMethodRouteFixtures",
+    method: "staticBesideInstance"
+  }}])
+}
+
 type Query { films: [Film!]! customers: [Customer!]! staffs: [Staff!]! }
 
 # The walk takes a condition alone as the step its method's signature routes, joined by the method
@@ -91,6 +106,8 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_method", rows: 
   Customer.addressPerDeparture,   0,        agreeingOnArrival,      (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Customer;Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Address;)Lorg/jooq/Condition;
   Customer.addressBesideWildcard, 0,        wildcardBesideConcrete, (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Customer;Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Address;)Lorg/jooq/Condition;
   Customer.addressByTableLike,    0,        tableLikeArrival,       (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Customer;Lorg/jooq/TableLike;)Lorg/jooq/Condition;
+  Customer.addressBesideThrowing, 0,        throwsBesideNone,       (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Customer;Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Address;)Lorg/jooq/Condition;
+  Customer.addressBesideInstance, 0,        staticBesideInstance,   (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Customer;Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Address;)Lorg/jooq/Condition;
   """)
 
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
@@ -123,6 +140,10 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   CONDITION_OVERLOAD_TIE,         Staff.addressByPair
   CONDITION_OVERLOAD_TIE,         Customer.addressByTableLike
   CONDITION_NO_OVERLOAD_FOR_PAIR, Customer.addressByTableLike
+  CONDITION_OVERLOAD_TIE,         Customer.addressBesideThrowing
+  CONDITION_NO_OVERLOAD_FOR_PAIR, Customer.addressBesideThrowing
+  CONDITION_OVERLOAD_TIE,         Customer.addressBesideInstance
+  CONDITION_NO_OVERLOAD_FOR_PAIR, Customer.addressBesideInstance
   """)
 
 extend schema @assertAbsent(relation: "graphitron_join_path_step_column", rows: """

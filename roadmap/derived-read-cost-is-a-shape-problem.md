@@ -81,7 +81,6 @@ subtract's prerequisite, and a node that adds says which line it retires.
 * `graphitron_path_element_*` beside the join path's steps. Ends at "Nothing resolves a path but the walk".
 * The code reference in the twins' columns beside `graphitron_ast_code_reference_entry`. Ends at
   "The per-site copies and coordinate-keyed entries go".
-* The walk's `@condition` shape refusals beside `CONDITION_OVERLOAD_SHAPE_DISAGREES`. Ends at "The walk's condition shape refusals go".
 * The name-match join in `sql_name_matched_key_column` and in
   `BuildContext.synthesizeNameMatchedJoin`. Ends at "`sql_name_matched_key_column` is gone".
 * A field's departure table in the occurrence's source and in `graphitron_result_table`. Ends at "An object result is lifted onto a key row".
@@ -516,12 +515,6 @@ The terms *result set*, *page*, *cursor position* and *how the result set was pr
 A directive naming Java code or a routine is resolved once, by the graphitron anchor against the
 classpath and catalog, and every reader reads that resolution rather than a view of its own.
 
-* **The walk's condition shape refusals go** `open`.
-  `ServiceCatalog.admitConditionShape` refuses a `@condition` set with `AmbiguousMethod` where
-  `CONDITION_OVERLOAD_SHAPE_DISAGREES` already says the same. A path step's condition no longer
-  folds declarations its call `method(sourceAlias, targetAlias)` cannot reach, which refused
-  `agreeingOnBoth(Customer, Address)` beside the same with a `String` though the store keeps the
-  two-parameter declaration.
 * **The per-site copies and coordinate-keyed entries go** `open`. The twins lose their
   class, method and argMapping columns.
 * **`sql_name_matched_key_column` is gone** `blocked`, on the child below. With `NameMatchedKeys`,
@@ -4239,3 +4232,10 @@ in this file's git history. Nothing is open.
 `SLOT_NOT_SUPERTYPE_OF_MEMBER` as view values: the slot is `graphitron_node_id_slot`, the verdicts
 are entry defect codes with the `NODE_ID_` prefix, and a container defect's members are
 `graphitron_entry_defect_member`.
+
+**The walk's `@condition` shape refusals** (2026-12-10). `ReflectionError.AmbiguousMethod.Ambiguity`
+with its arms `NameShared`, `StaticModifier`, `ReturnType`, `ParameterCount`, `ThrowsClause` and
+`ParameterPosition`, and `ServiceCatalog.ConditionAdmission`. A `@condition` set whose declarations
+disagree in shape is `CONDITION_OVERLOAD_SHAPE_DISAGREES` alone, an invariant in the walk; a path
+step's condition is the public static `Condition` declarations of two tables its call reaches, as the
+store's step reads them, and `AmbiguousMethod` is the single-declaration coordinates' refusal only.

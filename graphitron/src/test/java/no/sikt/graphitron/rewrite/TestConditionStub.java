@@ -332,18 +332,11 @@ class TestConditionStub {
     }
 
     /**
-     * Fixture: an overload set that disagrees on the binding shape. Position 1 shares its name and
-     * differs in declared type, so the shared name denotes two call shapes and the set is refused
-     * with the parameter-position axis, at every {@code @condition} coordinate alike.
+     * A private helper sharing the name and no shape: not one of the set an author can name, which is
+     * the public declarations alone, so the set stays the two above.
      */
-    public static Condition occupantNameDisagreeing(
-            no.sikt.graphitron.rewrite.test.jooq.public_.tables.Customer customer, String firstName) {
-        throw new UnsupportedOperationException();
-    }
-
-    /** The disagreeing sibling of {@link #occupantNameDisagreeing}: {@code firstName} is an Integer. */
-    public static Condition occupantNameDisagreeing(
-            no.sikt.graphitron.rewrite.test.jooq.public_.tables.Staff ansatt, Integer firstName) {
+    @SuppressWarnings("unused")
+    private static Condition occupantNameOverload(String firstName) {
         throw new UnsupportedOperationException();
     }
 

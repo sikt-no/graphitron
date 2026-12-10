@@ -106,4 +106,13 @@ public final class ConditionShapeFixtures {
     public static Condition agreeing(Staff staff, String firstName) {
         return DSL.noCondition();
     }
+
+    /**
+     * A private helper of the same name and another shape: no overload an author can name, so the
+     * set stays the two public declarations above and still agrees.
+     */
+    @SuppressWarnings("unused")
+    private static Condition agreeing(String firstName) {
+        return DSL.noCondition();
+    }
 }

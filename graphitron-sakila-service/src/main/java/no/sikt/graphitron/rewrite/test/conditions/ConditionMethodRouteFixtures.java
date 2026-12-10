@@ -161,4 +161,27 @@ public final class ConditionMethodRouteFixtures {
     public static Condition besideAKey(Customer customer, Address address) {
         return DSL.noCondition();
     }
+
+    /**
+     * Two declarations a step's call reaches, the second declaring a checked exception the first
+     * does not: a step from customer to address calls the first.
+     */
+    public static Condition throwsBesideNone(Customer customer, Address address) {
+        return DSL.noCondition();
+    }
+
+    /** The staff declaration of {@link #throwsBesideNone(Customer, Address)}, throwing. */
+    public static Condition throwsBesideNone(Staff staff, Address address) throws java.io.IOException {
+        return DSL.noCondition();
+    }
+
+    /** A static declaration beside an instance one, which is no condition method. */
+    public static Condition staticBesideInstance(Customer customer, Address address) {
+        return DSL.noCondition();
+    }
+
+    /** The instance declaration of {@link #staticBesideInstance(Customer, Address)}. */
+    public Condition staticBesideInstance(Staff staff, Address address) {
+        return DSL.noCondition();
+    }
 }
