@@ -1,7 +1,7 @@
 ---
 id: R1247
 title: "The prefix on an unclaimed failure of a transactionControl: SERVICE field is under the consumer's control"
-status: In Progress
+status: In Review
 bucket: feature
 priority: 4
 theme: error-channel
@@ -101,3 +101,13 @@ The `unmatchedMessage` bullet in `error-channel.adoc` § "Choosing what the clie
 3. **Frame the break by the hook's contract and narrow who breaks.** Adopted: "The break" leads with the defaults' promise, names the overrides that break (`FsErrorResponse` in the manual, `TracedErrorText`) and the one that does not (`mutation.adoc`'s `super` fallback), and says plainly that copying the English sentence means copying text that is no constant and may be reworded.
 4. **Decide the log line in, keeping its grep-able start.** Adopted: decision 3 is no longer open, and step 3's wording starts with "Unmatched exception in fetcher".
 5. **Name the real enforcers in Tests.** Adopted: signature compatibility rests on the existing `@Override` implementations compiling; the non-service default case is a unit-tier case in `ErrorRouterUnclaimedTest`; the service-controlled case stays at execution tier because it needs a request-built field scope, as `testing.adoc` says.
+
+## Handover (In Review)
+
+Landed in `9cdc141` (`feat(R1247)!`), as Implementation steps 1 to 4 say. One addition the spec did not name: `PlanCompileGraph` declares the new `FetcherErrorResponse` to `OwnedConnections` edge, which `IncrementalCompileHarnessTest` caught as a gap. Completeness rests on `MutationScopeExecutionTest`'s three new cases (an override's whole text and the predicate, a reference-only override keeping the default's sentence on the `SERVICE` field alone, the default log line), the unchanged `aServiceControlledField_keepsWhatItsOwnTransactionCommitted_whenItFailsAfterwards`, and `ErrorRouterUnclaimedTest.unclaimedInternalFault_outsideAServiceControlledField_readsTheDefaultWithNoNotice`.
+
+`principles-architect` was run on the implementation before handover. It found the change matching the spec, the client sentence and the log wording each spelled once, one predicate behind both, and the docs agreeing. Its three points and what was done:
+
+1. `runtime-api.adoc` § `is-service-controlled` now states the predicate on the carrier, which is decision 4's recommendation, still open. Not changed: decision 4 needs Alf's or Filip's sign-off before Done; if they rule for the hook interface, that paragraph moves.
+2. No retired-vocabulary declaration. Adopted: `## Retired vocabulary` names `SERVICE_FAILED_PREFIX`.
+3. `error-channel.adoc` still gave the unprefixed text as the only client message in one bullet. Adopted: it now says the message carries the reference and nothing of the exception.
