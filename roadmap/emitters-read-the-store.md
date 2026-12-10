@@ -542,7 +542,12 @@ consider an sql query a private thing and each emitter should have its own").
       discriminator column, participants, cross columns and detail tables are read by a query beside
       `DiscriminatedQuery`'s, so `LauncherCommands.discriminatedSourceOf` and the discriminated arm of
       `storeRootRow` go; the detail-to-shared key `RootQuery` reads becomes a relation when the child
-      discriminated flip reads it too.
+      discriminated flip reads it too. A participant's one-hop `@reference` scalar is read by then
+      through the participant's projection unit, its cross columns retired store-side by R1253, so
+      the walk's one-hop special case goes with this node rather than being re-classified first:
+      `ParticipantColumnReferenceField`, `LauncherCommands.crossTableTerms`, the
+      `CrossTableTerm` branch and `DiscriminatedTableFragments.crossTableProjections`, and the
+      `ScalarSubselect.gate` they carry beside the participant row gate.
     * **A faceted root connection is rendered from its own query** `blocked`, on "An order is one emitted method, called by the root's helper and by a child's query". Its
       facets and the steps each one groups across are read by a query of its own, so
       `storeFacetPlanOf` and its `hopOf` go, and with them `RootQuery.facets`, which the walk's
