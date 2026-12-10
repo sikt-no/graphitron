@@ -25,7 +25,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R942` | A rule that evaluates an unregistered view once per driving row fails the build, whoever writes the next one | Spec | 2026-09-09 | [plan](per-row-view-naming-fails-the-build.md) |
 | `R1205` | An unrouted @nodeId argument under a field-level @condition(override: true) is refused, though the override suppresses the predicate a route would serve | Spec | 2026-12-01 <sub>created 2026-11-23</sub> | [plan](unrouted-nodeid-under-field-level-override-refused.md) |
 | `R1099` | Inputs navigate through output fields, and argMapping names its source <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-11-03 <sub>created 2026-10-24</sub> | [plan](input-navigation-through-output-fields.md) |
-| `R1250` | On owned connections Graphitron's DSLContexts carry the consumer's jOOQ configuration and expose the session handle | Spec | 2026-12-10 | [plan](owned-connection-dslcontext-enrichment.md) |
 | `R816` | Refuse a routine write's first-hop condition instead of deferring it | Spec | 2026-08-24 <sub>created 2026-08-23</sub> | [plan](routine-write-reread-drops-first-hop-condition.md) |
 | `R851` | Retire @classified, @classifiedType and @commits: the corpus asserts relations, not leaves <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-10-29 <sub>created 2026-08-27</sub> | [plan](corpus-directives-to-expect-equals.md) |
 | `R836` | The fact schema's prose is written for its author, not its reader | Spec | 2026-08-26 | [plan](fact-schema-prose-plain-language.md) |
@@ -35,6 +34,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R838` | Agents write archeological, deliberation-narrating javadoc; the conventions and guards only cover roadmap citations | Ready | 2026-08-26 | [plan](declarative-comment-style.md) |
 | `R1168` | An error handler that an earlier handler shadows is reported, as a warning or an error <sub>blocked by: [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)</sub> | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](shadowed-error-handler-is-reported.md) |
 | `R1167` | Error-channel dispatch routes every throw where Graphitron 9 routed it | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](error-dispatch-matches-graphitron-9.md) |
+| `R1250` | On owned connections Graphitron's DSLContexts carry the consumer's jOOQ configuration and expose the session handle | Ready | 2026-12-10 | [plan](owned-connection-dslcontext-enrichment.md) |
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
 | `R1237` | Discriminated-interface participant subqueries run only for rows of that participant | In Progress | 2026-12-10 <sub>created 2026-12-07</sub> | [plan](discriminated-participant-subqueries-gated-by-row.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-12-07 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
@@ -655,7 +655,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R1159` [**A rejected mount poisons the pool: abort() eviction hands the dead connection to the next borrower**](evicted-connection-returns-to-pool-dead.md) — Backlog, bug
 - `R664` [**A growth-proof staged builder over the generated ExecutionInput factory**](execution-input-staged-builder.md) — Backlog, dx
 - `R469` [**Enable @defer/incremental delivery on the owned-connection path**](defer-under-owned-connections.md) — Backlog, architecture
-- `R1250` [**On owned connections Graphitron's DSLContexts carry the consumer's jOOQ configuration and expose the session handle**](owned-connection-dslcontext-enrichment.md) — Spec, feature
+- `R1250` [**On owned connections Graphitron's DSLContexts carry the consumer's jOOQ configuration and expose the session handle**](owned-connection-dslcontext-enrichment.md) — Ready, feature
 - `R468` [**Oracle/RAS execution-tier coverage for session identity hooks**](oracle-ras-session-hook-execution-coverage.md) — Backlog, architecture
 - `R1226` [**The emitted frame's routed connection arms run at the unit tier**](frame-emitter-routed-connection-unit-tier.md) — Backlog, testing
 - `R1223` [**A tenant slot past a node id names the node-id row it rests on, so the connection read stops re-deriving its node type**](tenant-slot-names-its-node-id-row.md) — Backlog, cleanup
