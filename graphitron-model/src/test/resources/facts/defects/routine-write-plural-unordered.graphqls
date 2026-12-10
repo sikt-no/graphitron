@@ -73,12 +73,25 @@ extend schema @assertAbsent(relation: "graphitron_order_sort_key_hop", rows: """
   Mutation.rentFilmsByCustomerKey
   """)
 
+# A write's order is no list's, so neither path writes a hop or draws a path refusal: the table step
+# too, which a read's path would ride as an inferred key.
 extend schema @assertAbsent(relation: "graphitron_entry_defect", rows: """
   source_line, code
+  29,          SORT_KEY_PATH_UNRESOLVED
+  29,          ROUTE_AMBIGUOUS
+  29,          SORT_KEY_PATH_TO_MANY
+  29,          SORT_KEY_COLUMN_OFF_PATH
   33,          SORT_KEY_PATH_UNRESOLVED
+  33,          ROUTE_AMBIGUOUS
   33,          SORT_KEY_PATH_TO_MANY
   33,          SORT_KEY_PATH_CONDITION
   33,          SORT_KEY_COLUMN_OFF_PATH
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_occurrence_ordering_key_hop", rows: """
+  coordinate
+  Mutation.rentFilmsByCustomerName
+  Mutation.rentFilmsByCustomerKey
   """)
 
 # The table each read's order reads, stated on the order: the table the field reads, so a root list

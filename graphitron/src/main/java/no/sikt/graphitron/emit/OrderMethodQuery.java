@@ -20,10 +20,10 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_COM
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_PAIR;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
-import static no.sikt.graphitron.model.Tables.SQL_REFERENTIAL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static org.jooq.impl.DSL.exists;
@@ -224,53 +224,36 @@ public final class OrderMethodQuery {
 
     /**
      * A key's to-one hops in hop order, each with the tables it leaves and reaches and the column pairs
-     * it joins on, from the side it leaves to the side it reaches.
+     * it joins on, from the side it leaves to the side it reaches, as the store pairs them.
      */
     private static Field<List<Hop>> hops(GraphitronOccurrenceOrderingKey k) {
         var h = GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP;
         return multiset(
-            select(h.DIRECTION, table(h.FROM_SOURCE_NAME, h.FROM_SCHEMA, h.FROM_TABLE, "hop_from"),
+            select(table(h.FROM_SOURCE_NAME, h.FROM_SCHEMA, h.FROM_TABLE, "hop_from"),
                     table(h.TO_SOURCE_NAME, h.TO_SCHEMA, h.TO_TABLE, "hop_to"), pairs(h))
                 .from(h)
                 .where(h.GRAPH_NAME.eq(k.GRAPH_NAME), h.COORDINATE.eq(k.COORDINATE), h.CHOICE.eq(k.CHOICE),
                     h.BOUND.eq(k.BOUND), h.POSITION.eq(k.POSITION), h.TO_ONE.isTrue())
                 .orderBy(h.HOP))
-            .convertFrom(rs -> rs.map(r -> {
-                boolean forward = "FORWARD".equals(r.value1());
-                var pairs = r.value4().stream()
-                    .map(pair -> forward ? pair : new Pair(pair.to(), pair.from()))
-                    .toList();
-                return new Hop(r.value2(), r.value3(), pairs);
-            }));
+            .convertFrom(rs -> rs.map(r -> new Hop(r.value1(), r.value2(), r.value3())));
     }
 
-    /**
-     * The hop's foreign key's column pairs in key order, each the holding table's column beside the
-     * referenced one's.
-     */
+    /** The hop's column pairs in key order, each the column of the side it leaves beside the side it reaches. */
     private static Field<List<Pair>> pairs(GraphitronOccurrenceOrderingKeyHop h) {
-        var rcc = SQL_REFERENTIAL_CONSTRAINT_COLUMN;
-        var hc = SQL_CONSTRAINT_COLUMN.as("hc");
-        var rfc = SQL_CONSTRAINT_COLUMN.as("rfc");
-        var hcol = SQL_COLUMN.as("hcol");
-        var rcol = SQL_COLUMN.as("rcol");
+        var hp = GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_PAIR;
+        var fcol = SQL_COLUMN.as("hop_from_column");
+        var tcol = SQL_COLUMN.as("hop_to_column");
         return multiset(
-            select(hcol.COLUMN_NAME, hcol.JOOQ_NAME, hcol.BINDING_TYPE, hcol.DATABASE_TYPE,
-                    rcol.COLUMN_NAME, rcol.JOOQ_NAME, rcol.BINDING_TYPE, rcol.DATABASE_TYPE)
-                .from(rcc)
-                .join(hc).on(hc.SOURCE_NAME.eq(rcc.SOURCE_NAME), hc.TABLE_SCHEMA.eq(rcc.TABLE_SCHEMA),
-                    hc.TABLE_NAME.eq(rcc.TABLE_NAME), hc.CONSTRAINT_NAME.eq(rcc.CONSTRAINT_NAME),
-                    hc.POSITION.eq(rcc.POSITION))
-                .join(rfc).on(rfc.SOURCE_NAME.eq(rcc.REFERENCED_SOURCE_NAME), rfc.TABLE_SCHEMA.eq(rcc.REFERENCED_SCHEMA),
-                    rfc.TABLE_NAME.eq(rcc.REFERENCED_TABLE), rfc.CONSTRAINT_NAME.eq(rcc.REFERENCED_CONSTRAINT_NAME),
-                    rfc.POSITION.eq(rcc.REFERENCED_POSITION))
-                .join(hcol).on(hcol.SOURCE_NAME.eq(hc.SOURCE_NAME), hcol.TABLE_SCHEMA.eq(hc.TABLE_SCHEMA),
-                    hcol.TABLE_NAME.eq(hc.TABLE_NAME), hcol.COLUMN_NAME.eq(hc.COLUMN_NAME))
-                .join(rcol).on(rcol.SOURCE_NAME.eq(rfc.SOURCE_NAME), rcol.TABLE_SCHEMA.eq(rfc.TABLE_SCHEMA),
-                    rcol.TABLE_NAME.eq(rfc.TABLE_NAME), rcol.COLUMN_NAME.eq(rfc.COLUMN_NAME))
-                .where(rcc.SOURCE_NAME.eq(h.CONSTRAINT_SOURCE_NAME), rcc.TABLE_SCHEMA.eq(h.CONSTRAINT_SCHEMA),
-                    rcc.TABLE_NAME.eq(h.CONSTRAINT_TABLE), rcc.CONSTRAINT_NAME.eq(h.CONSTRAINT_NAME))
-                .orderBy(rcc.POSITION))
+            select(fcol.COLUMN_NAME, fcol.JOOQ_NAME, fcol.BINDING_TYPE, fcol.DATABASE_TYPE,
+                    tcol.COLUMN_NAME, tcol.JOOQ_NAME, tcol.BINDING_TYPE, tcol.DATABASE_TYPE)
+                .from(hp)
+                .join(fcol).on(fcol.SOURCE_NAME.eq(hp.FROM_SOURCE_NAME), fcol.TABLE_SCHEMA.eq(hp.FROM_SCHEMA),
+                    fcol.TABLE_NAME.eq(hp.FROM_TABLE), fcol.COLUMN_NAME.eq(hp.FROM_COLUMN))
+                .join(tcol).on(tcol.SOURCE_NAME.eq(hp.TO_SOURCE_NAME), tcol.TABLE_SCHEMA.eq(hp.TO_SCHEMA),
+                    tcol.TABLE_NAME.eq(hp.TO_TABLE), tcol.COLUMN_NAME.eq(hp.TO_COLUMN))
+                .where(hp.GRAPH_NAME.eq(h.GRAPH_NAME), hp.COORDINATE.eq(h.COORDINATE), hp.CHOICE.eq(h.CHOICE),
+                    hp.BOUND.eq(h.BOUND), hp.POSITION.eq(h.POSITION), hp.HOP.eq(h.HOP))
+                .orderBy(hp.ORDINAL))
             .convertFrom(rs -> rs.map(r -> new Pair(new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4()),
                 new ColumnRef(r.value5(), r.value6(), r.value7(), r.value8()))));
     }

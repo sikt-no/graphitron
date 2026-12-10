@@ -1,3 +1,3 @@
-A key in a `fields` element's `path`, named in the detail, does not join the table the path stands on at that hop, the field's own table at the first.
+An element of a `fields` element's `path` offers no hop from the table the path stands on, the field's own table at the first: the key it names, in the detail, does not join that table, or no foreign key joins it to the table it names, the detail then the table as written. A function's result declares no foreign key, so from a `@routine` read's result only a `table:` whose primary key columns the result exposes by name is reached.
 
 include::_ordering.adoc[]

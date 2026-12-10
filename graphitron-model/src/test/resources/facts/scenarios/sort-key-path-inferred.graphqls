@@ -1,0 +1,56 @@
+# A sort key's path element naming a table and no key rides the one key joining the table the path
+# stands on to the table it names, as a join path's element does.
+#
+# Query.hostsByLanguage stands on pivot_nesting_host, whose one key to language it rides forward,
+# reading each host's language's name. Query.partiesByBirth stands on party, and party_individual's key
+# to it, its primary key, is ridden backward to the one individual a party is, reading its birth_date.
+# Query.categoriesByParent names category from category, whose key to itself, its parent, is ridden
+# forward only, to the one parent a category has, whether the element names the table or the key. Each hop is to-one, so each path lands.
+
+type Host @table(name: "pivot_nesting_host") { hostId: Int! @field(name: "host_id") }
+type Party @table(name: "party") { partyId: Int! @field(name: "party_id") }
+type Category @table(name: "category") { name: String }
+
+type Query {
+  hostsByLanguage: [Host!]! @defaultOrder(fields: [{name: "name", path: [{table: "language"}]}])
+  partiesByBirth: [Party!]! @defaultOrder(fields: [{name: "birth_date", path: [{table: "party_individual"}]}])
+  categoriesByParent: [Category!]! @defaultOrder(fields: [{name: "name", path: [{table: "category"}]}])
+  categoriesByParentKey: [Category!]!
+    @defaultOrder(fields: [{name: "name", path: [{key: "category_parent_category_id_fkey"}]}])
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_hop", rows: """
+  coordinate,                  choice,                      hop, kind,    from_table,         to_table,         to_one
+  Query.categoriesByParent,    Query.categoriesByParent,    0,   KEY,     category,           category,         TRUE
+  Query.categoriesByParentKey, Query.categoriesByParentKey, 0,   KEY,     category,           category,         TRUE
+  Query.hostsByLanguage, Query.hostsByLanguage,     0,   KEY,     pivot_nesting_host, language,         TRUE
+  Query.partiesByBirth,  Query.partiesByBirth,      0,   KEY,     party,              party_individual, TRUE
+  """)
+
+# A key inferred from the named table, forward where it leaves the table holding it.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_hop_key", rows: """
+  coordinate,                  constraint_name,                     direction, origin
+  Query.categoriesByParent,    category_parent_category_id_fkey,    FORWARD,   INFERRED
+  Query.categoriesByParentKey, category_parent_category_id_fkey,    FORWARD,   WRITTEN
+  Query.hostsByLanguage, pivot_nesting_host_language_id_fkey, FORWARD,   INFERRED
+  Query.partiesByBirth,  party_individual_party_id_fkey,      BACKWARD,  INFERRED
+  """)
+
+# The columns each hop joins on, from the side it leaves: a key ridden backward pairs the referenced
+# column first.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_hop_pair", rows: """
+  coordinate,                  ordinal, from_table,         from_column,        to_table,         to_column
+  Query.categoriesByParent,    0,       category,           parent_category_id, category,         category_id
+  Query.categoriesByParentKey, 0,       category,           parent_category_id, category,         category_id
+  Query.hostsByLanguage, 0,       pivot_nesting_host, language_id, language,         language_id
+  Query.partiesByBirth,  0,       party,              party_id,    party_individual, party_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_column",
+    where: "kind = 'PATH'", rows: """
+  coordinate,                  choice,                      table_name,       column_name
+  Query.categoriesByParent,    Query.categoriesByParent,    category,         name
+  Query.categoriesByParentKey, Query.categoriesByParentKey, category,         name
+  Query.hostsByLanguage, Query.hostsByLanguage,     language,         name
+  Query.partiesByBirth,  Query.partiesByBirth,      party_individual, birth_date
+  """)

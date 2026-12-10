@@ -12956,52 +12956,169 @@ COMMENT ON COLUMN graphitron_occurrence_ordering_key.direction IS 'the key''s wr
 COMMENT ON COLUMN graphitron_occurrence_ordering_key.collation IS 'the collation the element names, as written, null where none is; a database-specific name resolving against nothing here';
 
 CREATE TABLE graphitron_occurrence_ordering_key_hop (
-  graph_name             VARCHAR   NOT NULL,
-  coordinate             VARCHAR   NOT NULL,
-  choice                 VARCHAR   NOT NULL,
-  bound                  VARCHAR   NOT NULL,
-  position               INT       NOT NULL,
-  hop                    INT       NOT NULL,
-  constraint_source_name VARCHAR   NOT NULL,
-  constraint_schema      VARCHAR   NOT NULL,
-  constraint_table       VARCHAR   NOT NULL,
-  constraint_name        VARCHAR   NOT NULL,
-  direction              VARCHAR   NOT NULL,
-  from_source_name       VARCHAR   NOT NULL,
-  from_schema            VARCHAR   NOT NULL,
-  from_table             VARCHAR   NOT NULL,
-  to_source_name         VARCHAR   NOT NULL,
-  to_schema              VARCHAR   NOT NULL,
-  to_table               VARCHAR   NOT NULL,
-  to_one                 BOOLEAN   NOT NULL,
+  graph_name       VARCHAR   NOT NULL,
+  coordinate       VARCHAR   NOT NULL,
+  choice           VARCHAR   NOT NULL,
+  bound            VARCHAR   NOT NULL,
+  position         INT       NOT NULL,
+  hop              INT       NOT NULL,
+  from_source_name VARCHAR   NOT NULL,
+  from_schema      VARCHAR   NOT NULL,
+  from_table       VARCHAR   NOT NULL,
+  to_source_name   VARCHAR   NOT NULL,
+  to_schema        VARCHAR   NOT NULL,
+  to_table         VARCHAR   NOT NULL,
+  to_one           BOOLEAN   NOT NULL,
+  kind             VARCHAR   NOT NULL,
   PRIMARY KEY (graph_name, coordinate, choice, bound, position, hop),
+  -- What each subtype references, so a subtype's row hangs only under a hop of its kind.
+  UNIQUE (graph_name, coordinate, choice, bound, position, hop, kind),
+  -- What a column pair references, so its columns are on the tables the hop joins.
+  UNIQUE (graph_name, coordinate, choice, bound, position, hop,
+          from_source_name, from_schema, from_table, to_source_name, to_schema, to_table),
   FOREIGN KEY (graph_name, coordinate, choice, bound, position)
     REFERENCES graphitron_occurrence_ordering_key (graph_name, coordinate, choice, bound, position)
     ON DELETE CASCADE,
-  FOREIGN KEY (constraint_source_name, constraint_schema, constraint_table, constraint_name)
-    REFERENCES sql_referential_constraint (source_name, table_schema, table_name, constraint_name) ON DELETE CASCADE,
-  CHECK (direction IN ('FORWARD', 'BACKWARD')),
+  FOREIGN KEY (from_source_name, from_schema, from_table)
+    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
+  FOREIGN KEY (to_source_name, to_schema, to_table)
+    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
+  CHECK (kind IN ('KEY', 'MATCHED')),
   CHECK (hop >= 0)
 );
-COMMENT ON TABLE graphitron_occurrence_ordering_key_hop IS 'One hop of the path an ordering key reads its column through: one row per key and hop, the foreign key its element names, the way it runs, the tables it joins and whether it reaches one row. For example Store.films read in its @defaultOrder by the name of each film''s original language hops once, forward along film_original_language_id_fkey from film to language, to-one.';
+COMMENT ON TABLE graphitron_occurrence_ordering_key_hop IS 'One hop of the path an ordering key reads its column through: one row per key and hop, the tables it joins, whether it reaches one row and how it joins them. For example Store.films read in its @defaultOrder by the name of each film''s original language hops once from film to language, to-one, along a foreign key.';
 COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.coordinate IS 'the list or connection field occurrence offering the choice';
 COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.choice IS 'the choice, as graphitron_occurrence_ordering_choice spells it';
 COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.bound IS 'the table the occurrence binds, as graphitron_occurrence_binding_table spells it';
 COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.position IS 'the key''s place in the choice';
 COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.hop IS 'the hop''s place in the path, its element''s index, completing the key';
-COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.constraint_source_name IS 'the catalog source of the table holding the key';
-COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.constraint_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.constraint_table IS 'the table holding the key';
-COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.constraint_name IS 'the key''s SQL name';
-COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.direction IS 'FORWARD from the table holding the key to the table it references, BACKWARD the other way';
 COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.from_source_name IS 'the catalog source of the table the hop leaves';
 COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.from_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.from_table IS 'the table the hop leaves: the bound table at the first hop, the one the hop before landed on after it';
 COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.to_source_name IS 'the catalog source of the table the hop lands on';
 COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.to_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.to_table IS 'the table the hop lands on';
-COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.to_one IS 'whether one row the hop leaves reaches at most one row, as sql_referential_constraint_reach states the key does ridden the hop''s direction';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.to_one IS 'whether one row the hop leaves reaches at most one row: as sql_referential_constraint_reach states a foreign key does ridden the hop''s way, and always for a match on the landing table''s primary key';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop.kind IS 'how the hop joins, each kind a subtype holding what only it states: KEY, along a foreign key, in graphitron_occurrence_ordering_key_hop_key; MATCHED, from a function''s result to the landing table''s primary key, its columns matched by name, in graphitron_occurrence_ordering_key_hop_matched. Its columns are paired in graphitron_occurrence_ordering_key_hop_pair either way';
+
+CREATE TABLE graphitron_occurrence_ordering_key_hop_key (
+  graph_name             VARCHAR   NOT NULL,
+  coordinate             VARCHAR   NOT NULL,
+  choice                 VARCHAR   NOT NULL,
+  bound                  VARCHAR   NOT NULL,
+  position               INT       NOT NULL,
+  hop                    INT       NOT NULL,
+  kind                   VARCHAR   NOT NULL,
+  constraint_source_name VARCHAR   NOT NULL,
+  constraint_schema      VARCHAR   NOT NULL,
+  constraint_table       VARCHAR   NOT NULL,
+  constraint_name        VARCHAR   NOT NULL,
+  direction              VARCHAR   NOT NULL,
+  origin                 VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, choice, bound, position, hop),
+  FOREIGN KEY (graph_name, coordinate, choice, bound, position, hop, kind)
+    REFERENCES graphitron_occurrence_ordering_key_hop (graph_name, coordinate, choice, bound, position, hop, kind)
+    ON DELETE CASCADE,
+  FOREIGN KEY (constraint_source_name, constraint_schema, constraint_table, constraint_name)
+    REFERENCES sql_referential_constraint (source_name, table_schema, table_name, constraint_name) ON DELETE CASCADE,
+  CHECK (kind = 'KEY'),
+  CHECK (direction IN ('FORWARD', 'BACKWARD')),
+  CHECK (origin IN ('WRITTEN', 'INFERRED'))
+);
+COMMENT ON TABLE graphitron_occurrence_ordering_key_hop_key IS 'The foreign key a hop of an ordering key''s path rides: one row per KEY hop, the key, the way it runs and whether the element named it. For example Store.films read in its @defaultOrder by the name of each film''s original language rides film_original_language_id_fkey forward, as written.';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_key.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_key.coordinate IS 'the list or connection field occurrence offering the choice';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_key.choice IS 'the choice, as graphitron_occurrence_ordering_choice spells it';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_key.bound IS 'the table the occurrence binds';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_key.position IS 'the key''s place in the choice';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_key.hop IS 'the hop''s place in the path, completing the hop''s key';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_key.kind IS 'always KEY, pinned so the foreign key holds the row to a hop of that kind';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_key.constraint_source_name IS 'the catalog source of the table holding the key';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_key.constraint_schema IS 'that table''s schema';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_key.constraint_table IS 'the table holding the key';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_key.constraint_name IS 'the key''s SQL name';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_key.direction IS 'FORWARD from the table holding the key to the table it references, BACKWARD the other way';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_key.origin IS 'WRITTEN where the element names the key, INFERRED where it names a table and the key is the one joining the hop''s two tables';
+
+CREATE TABLE graphitron_occurrence_ordering_key_hop_matched (
+  graph_name             VARCHAR   NOT NULL,
+  coordinate             VARCHAR   NOT NULL,
+  choice                 VARCHAR   NOT NULL,
+  bound                  VARCHAR   NOT NULL,
+  position               INT       NOT NULL,
+  hop                    INT       NOT NULL,
+  kind                   VARCHAR   NOT NULL,
+  constraint_source_name VARCHAR   NOT NULL,
+  constraint_schema      VARCHAR   NOT NULL,
+  constraint_table       VARCHAR   NOT NULL,
+  constraint_name        VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, choice, bound, position, hop),
+  FOREIGN KEY (graph_name, coordinate, choice, bound, position, hop, kind)
+    REFERENCES graphitron_occurrence_ordering_key_hop (graph_name, coordinate, choice, bound, position, hop, kind)
+    ON DELETE CASCADE,
+  FOREIGN KEY (constraint_source_name, constraint_schema, constraint_table, constraint_name)
+    REFERENCES sql_primary_key (source_name, table_schema, table_name, constraint_name) ON DELETE CASCADE,
+  CHECK (kind = 'MATCHED')
+);
+COMMENT ON TABLE graphitron_occurrence_ordering_key_hop_matched IS 'The primary key a hop of an ordering key''s path matches a function''s result to: one row per MATCHED hop, the landing table''s primary key. For example Query.filmsForActor ordered by the title of each row''s film hops from films_for_actor''s result to film on film_pkey, the result''s film_id matched by name.';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_matched.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_matched.coordinate IS 'the list or connection field occurrence offering the choice';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_matched.choice IS 'the choice, as graphitron_occurrence_ordering_choice spells it';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_matched.bound IS 'the table the occurrence binds';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_matched.position IS 'the key''s place in the choice';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_matched.hop IS 'the hop''s place in the path, completing the hop''s key';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_matched.kind IS 'always MATCHED, pinned so the foreign key holds the row to a hop of that kind';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_matched.constraint_source_name IS 'the catalog source of the landing table';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_matched.constraint_schema IS 'that table''s schema';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_matched.constraint_table IS 'the landing table, whose primary key this is';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_matched.constraint_name IS 'the primary key''s SQL name; which columns of the result match it is sql_name_matched_key_column''s to say, paired in graphitron_occurrence_ordering_key_hop_pair';
+
+CREATE TABLE graphitron_occurrence_ordering_key_hop_pair (
+  graph_name       VARCHAR   NOT NULL,
+  coordinate       VARCHAR   NOT NULL,
+  choice           VARCHAR   NOT NULL,
+  bound            VARCHAR   NOT NULL,
+  position         INT       NOT NULL,
+  hop              INT       NOT NULL,
+  ordinal          INT       NOT NULL,
+  from_source_name VARCHAR   NOT NULL,
+  from_schema      VARCHAR   NOT NULL,
+  from_table       VARCHAR   NOT NULL,
+  from_column      VARCHAR   NOT NULL,
+  to_source_name   VARCHAR   NOT NULL,
+  to_schema        VARCHAR   NOT NULL,
+  to_table         VARCHAR   NOT NULL,
+  to_column        VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, choice, bound, position, hop, ordinal),
+  -- The hop with its two tables, so each column is on the table its side of the hop names.
+  FOREIGN KEY (graph_name, coordinate, choice, bound, position, hop,
+               from_source_name, from_schema, from_table, to_source_name, to_schema, to_table)
+    REFERENCES graphitron_occurrence_ordering_key_hop (graph_name, coordinate, choice, bound, position, hop,
+               from_source_name, from_schema, from_table, to_source_name, to_schema, to_table)
+    ON DELETE CASCADE,
+  FOREIGN KEY (from_source_name, from_schema, from_table, from_column)
+    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE,
+  FOREIGN KEY (to_source_name, to_schema, to_table, to_column)
+    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE,
+  CHECK (ordinal >= 0)
+);
+COMMENT ON TABLE graphitron_occurrence_ordering_key_hop_pair IS 'One pair of columns a hop of an ordering key''s path joins on: one row per hop and column of the key it rides, the column of the table it leaves beside the column of the table it lands on. For example Store.films read by the name of each film''s original language joins film.original_language_id to language.language_id at ordinal 0.';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_pair.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_pair.coordinate IS 'the list or connection field occurrence offering the choice';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_pair.choice IS 'the choice, as graphitron_occurrence_ordering_choice spells it';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_pair.bound IS 'the table the occurrence binds';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_pair.position IS 'the key''s place in the choice';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_pair.hop IS 'the hop''s place in the path';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_pair.ordinal IS 'the pair''s place in the key the hop rides, 0-based: a foreign key''s column position, or the landing primary key''s, completing the pair''s key';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_pair.from_source_name IS 'the catalog source of the table the hop leaves, as on the hop';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_pair.from_schema IS 'that table''s schema';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_pair.from_table IS 'the table the hop leaves';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_pair.from_column IS 'its column the pair joins on';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_pair.to_source_name IS 'the catalog source of the table the hop lands on, as on the hop';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_pair.to_schema IS 'that table''s schema';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_pair.to_table IS 'the table the hop lands on';
+COMMENT ON COLUMN graphitron_occurrence_ordering_key_hop_pair.to_column IS 'its column the pair joins on';
 
 CREATE TABLE graphitron_occurrence_ordering_key_landing (
   graph_name     VARCHAR   NOT NULL,
@@ -14818,6 +14935,9 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-orderings', 'graphitron_occurrence_ordering_index'),
   ('occurrence-orderings', 'graphitron_occurrence_ordering_key'),
   ('occurrence-orderings', 'graphitron_occurrence_ordering_key_hop'),
+  ('occurrence-orderings', 'graphitron_occurrence_ordering_key_hop_key'),
+  ('occurrence-orderings', 'graphitron_occurrence_ordering_key_hop_matched'),
+  ('occurrence-orderings', 'graphitron_occurrence_ordering_key_hop_pair'),
   ('occurrence-orderings', 'graphitron_occurrence_ordering_key_landing'),
   ('occurrence-orderings', 'graphitron_occurrence_ordering_key_column'),
   ('occurrence-orderings', 'graphitron_occurrence_ordering_completion'),
@@ -16048,6 +16168,9 @@ INSERT INTO meta_grain VALUES
   ('occurrence-ordering-key-hop',
    'one hop of the path one ordering key reads its column through, in one graph',
    'graph_name, coordinate, choice, bound, position, hop', 'sdl'),
+  ('occurrence-ordering-key-hop-pair',
+   'one pair of columns one hop of an ordering key''s path joins on, in one graph',
+   'graph_name, coordinate, choice, bound, position, hop, ordinal', 'sdl'),
   ('occurrence-input-order-key',
    'one key at one position of the order one plural routine write keeps, in one graph',
    'graph_name, coordinate, position', 'sdl'),
@@ -16582,7 +16705,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('SORT_KEY_ACROSS_PARTICIPANTS', 'error', 'UNSUPPORTED', 'GRAPHITRON_SORT_KEY_ACROSS_PARTICIPANTS',
    'An ordering of a query-root field over a union or an interface whose participants are on tables of their own sorts by a path, and the read folds each participant''s order into shared slots, one column of its own table each, which such a key has no slot in: sort by columns of the participants'' own tables.'),
   ('SORT_KEY_PATH_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_SORT_KEY_PATH_UNRESOLVED',
-   'A key named in a sort key''s path does not touch the table the path stands on at that hop, the list''s own at the first, so the path does not continue: name a key joining the two tables.'),
+   'An element of a sort key''s path offers no hop from the table the path stands on at that hop, the list''s own at the first: its key does not touch that table, or no key joins it to the table it names, so the path does not continue: name a key joining the two tables.'),
   ('SORT_KEY_COLUMN_OFF_PATH', 'error', 'GRAPHITRON', 'GRAPHITRON_SORT_KEY_COLUMN_OFF_PATH',
    'A sort key''s name is not a column of the table its path lands on, named in the detail: name a column of that table.'),
   ('SORT_KEY_METHOD', 'error', 'GRAPHITRON', 'GRAPHITRON_SORT_KEY_METHOD',
@@ -16664,7 +16787,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('REREAD_OF_DELETED_ROWS', 'error', 'GRAPHITRON', 'GRAPHITRON_REREAD_OF_DELETED_ROWS',
    'A field re-reads the rows a delete removed, and they are gone once it runs: a delete hands back the keys of its rows, so return their ids.'),
   ('ROUTE_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_ROUTE_AMBIGUOUS',
-   'A step reaches its destination by more than one route, a chain link naming a table two keys reach or a field with no path written between two tables more than one foreign key joins, so the generator has a join to emit and nothing to pick it by; naming the foreign key settles it.'),
+   'A step reaches its destination by more than one route, a chain link or a sort key''s path element naming a table two keys reach, or a field with no path written between two tables more than one foreign key joins, so the generator has a join to emit and nothing to pick it by; naming the foreign key settles it.'),
   ('REFERENCE_FOR_DUPLICATE_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_REFERENCE_FOR_DUPLICATE_TYPE',
    'Two @referenceFor applications on one field name the same type, and only the first one written is used.'),
   ('REFERENCE_FOR_MISPLACED', 'error', 'GRAPHITRON', 'GRAPHITRON_REFERENCE_FOR_MISPLACED',
@@ -18129,9 +18252,21 @@ INSERT INTO meta_relation VALUES
    'For example #tableKey offered by Query.films sorts public.film by film_id ascending at position 0, a COLUMN key.',
    'What a choice resolves to hangs under the choice per bound table, the occurrence''s target binding rather than its source, so a list over several tables states each participant''s keys under its one choice. #tableKey reads a key identifying the row, the primary key, else the narrowest unique key none of whose columns admits NULL, since one that admits NULL lets its NULL rows tie; a table with neither is keyed by every column whose type sorts, so no list is read in no order. A key stores its written direction, a request''s DESC flipping every key at run time. Stated at the occurrence rather than once per written source, so a reader joins one occurrence''s rows; a gate holds the occurrences reading one written source on one table to equal keys and completion. Written by the occurrence-orderings stage after the index, staged; a key whose kind changed takes its subtype with it.'),
   ('graphitron_occurrence_ordering_key_hop', 'occurrence-ordering-key-hop', 'graphitron',
-   'One hop of the path an ordering key reads its column through: one row per key and hop, the foreign key its element names, the way it runs, the tables it joins and whether it reaches one row.',
-   'For example Store.films read in its @defaultOrder by the name of each film''s original language hops once, forward along film_original_language_id_fkey from film to language, to-one.',
-   'A key''s path at the key''s own grain, under the choice and bound table. Written a hop at a time, as the direction of each hop is decided by where the one before it landed.'),
+   'One hop of the path an ordering key reads its column through: one row per key and hop, the tables it joins, whether it reaches one row and how it joins them.',
+   'For example Store.films read in its @defaultOrder by the name of each film''s original language hops once from film to language, to-one, along a foreign key.',
+   'A key''s path at the key''s own grain, under the choice and bound table. Written a hop at a time, as the table each hop leaves is where the one before it landed. A hop is the one candidate its element offers from there: a written foreign key either way, one inferred from a named table so it lands there, a key from a table to itself ridden forward only, or a function''s result matched to the named table''s primary key; none or several is a defect at the element. A supertype with a subtype per way of joining, each keeping its own foreign key into the catalog, and the column pairs stated once beside them so a reader joins without asking the catalog how.'),
+  ('graphitron_occurrence_ordering_key_hop_key', 'occurrence-ordering-key-hop', 'graphitron',
+   'The foreign key a hop of an ordering key''s path rides: one row per KEY hop, the key, the way it runs and whether the element named it.',
+   'For example Store.films read in its @defaultOrder by the name of each film''s original language rides film_original_language_id_fkey forward, as written.',
+   'The KEY subtype of a hop: its foreign key to sql_referential_constraint is what makes its rows foreign keys, and the direction and origin are what only a key hop states. Written by the occurrence-orderings stage after each pass''s hops.'),
+  ('graphitron_occurrence_ordering_key_hop_matched', 'occurrence-ordering-key-hop', 'graphitron',
+   'The primary key a hop of an ordering key''s path matches a function''s result to: one row per MATCHED hop, the landing table''s primary key.',
+   'For example Query.filmsForActor ordered by the title of each row''s film hops from films_for_actor''s result to film on film_pkey, the result''s film_id matched by name.',
+   'The MATCHED subtype of a hop: a function''s result declares no foreign key, so it reaches the named table by that table''s primary key, its columns matched by name, which is to-one by construction. Its foreign key to sql_primary_key is what makes its rows primary keys. Written by the occurrence-orderings stage after each pass''s hops.'),
+  ('graphitron_occurrence_ordering_key_hop_pair', 'occurrence-ordering-key-hop-pair', 'graphitron',
+   'One pair of columns a hop of an ordering key''s path joins on: one row per hop and column of the key it rides, the column of the table it leaves beside the column of the table it lands on.',
+   'For example Store.films read by the name of each film''s original language joins film.original_language_id to language.language_id at ordinal 0.',
+   'How a hop joins, stated once whichever subtype it is, from the side it leaves to the side it lands on, so the emitters render a join from these rows and never turn a key around themselves. Written by the occurrence-orderings stage after each pass''s subtypes.'),
   ('graphitron_occurrence_ordering_key_landing', 'occurrence-ordering-key', 'graphitron',
    'The table a PATH ordering key''s whole path lands on: one row per such key whose every element is a to-one hop and none carries a condition.',
    'For example Store.films read in its @defaultOrder by the name of each film''s original language lands on public.language.',

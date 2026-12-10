@@ -298,13 +298,13 @@ class SupertypeSignatureGateTest {
         // carry theirs: a type reached nearer through one table still hands a second table on from
         // the depth that table is reached at.
         Set.of("graphitron_result_pivot", "graphitron_result_table"),
-        // An order's keys, hops and landings stated per occurrence and bound table beside the same
-        // facts stated per written order: the occurrence relations replace the order ones, which the
-        // walk still reads, so each pair is the same payload under the old key and the new, and comes
+        // An order's keys and landings stated per occurrence and bound table beside the same facts
+        // stated per written order: the occurrence relations replace the order ones, so each pair is
+        // the same payload under the old key and the new, and comes
         // off this roster the day the order relations are deleted. The key columns are no pair: the
-        // occurrence's carries the bound a COLUMN key's column is held to.
+        // occurrence's carries the bound a COLUMN key's column is held to; nor are the hops, the
+        // occurrence's a supertype of the ways a hop joins.
         Set.of("graphitron_occurrence_ordering_key", "graphitron_order_sort_key"),
-        Set.of("graphitron_occurrence_ordering_key_hop", "graphitron_order_sort_key_hop"),
         Set.of("graphitron_occurrence_ordering_key_landing", "graphitron_order_sort_key_landing"));
 
     /**

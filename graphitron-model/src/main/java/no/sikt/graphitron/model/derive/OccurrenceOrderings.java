@@ -20,6 +20,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_IND
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_MATCHED;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_PAIR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_LANDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_COMPLETION;
@@ -49,7 +52,8 @@ import static org.jooq.impl.DSL.noCondition;
  *
  * <p>Beside those, each list's choice set and its default, and what each choice resolves to on each
  * table the list binds, in the same order: the choices and the enum value each names before the
- * ordering naming its default among them, then per bound table the index, the keys, their hops,
+ * ordering naming its default among them, then per bound table the index, the keys, their hops, each
+ * pass of hops followed by the key or primary key each rides and the column pairs it joins on, the
  * landings and columns, and the completion.
  *
  * <p>Last, the keys a plural routine write keeps its input's order by, read off the routine's own
@@ -84,7 +88,13 @@ public final class OccurrenceOrderings {
         replace(dsl, GRAPHITRON_OCCURRENCE_ORDERING_INDEX, "graphitron_occurrence_ordering_index_rule", graph);
         replace(dsl, GRAPHITRON_OCCURRENCE_ORDERING_KEY, "graphitron_occurrence_ordering_key_rule", graph);
         hops(dsl, GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP, GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP.HOP,
-            "graphitron_occurrence_ordering_key_hop_rule", graph);
+            "graphitron_occurrence_ordering_key_hop_rule", graph,
+            new Level(GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_KEY, GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_KEY.HOP,
+                "graphitron_occurrence_ordering_key_hop_key_rule"),
+            new Level(GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_MATCHED, GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_MATCHED.HOP,
+                "graphitron_occurrence_ordering_key_hop_matched_rule"),
+            new Level(GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_PAIR, GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_PAIR.HOP,
+                "graphitron_occurrence_ordering_key_hop_pair_rule"));
         replace(dsl, GRAPHITRON_OCCURRENCE_ORDERING_KEY_LANDING, "graphitron_occurrence_ordering_key_landing_rule",
             graph);
         // A column's bound is generated from its kind, so no writer names it.
@@ -98,24 +108,46 @@ public final class OccurrenceOrderings {
             EntryDefects.SORT_KEY_PATHS, EntryDefects.WRITE_ORDERS);
     }
 
+    /** A relation hanging under a hop, staged a hop at a time after it from {@code rule}. */
+    private record Level(Table<?> table, Field<Integer> hop, String rule) {}
+
     /**
      * A key's hops into {@code h}, a hop at a time: the rule reads the hop before from the table it
      * feeds, so each pass settles the hops whose predecessor the pass before settled, the hop binding
      * {@code ?2} and being the prune's slice: a hop the rule no longer states as it stands goes, and one
-     * it states is inserted where it is not there already. The first hop the rule states none of ends
-     * the path, and every later hop goes with it.
+     * it states is inserted where it is not there already. Each of {@code under}, in order, is then
+     * settled for the same hop from the rows before it. The first hop the rule states none of ends
+     * the path, and every later hop goes with it, what hangs under them by cascade.
      */
-    private static void hops(DSLContext dsl, Table<?> h, Field<Integer> hopField, String rule, String graph) {
-        var key = h.getPrimaryKey().getFields();
-        var columns = List.of(h.fields());
+    private static void hops(DSLContext dsl, Table<?> h, Field<Integer> hopField, String rule, String graph,
+                             Level... under) {
         for (int hop = 0; ; hop++) {
-            int staged = RuleText.fill(dsl, h, key, columns, "graphitron", STAGE, rule, graph, hop);
-            RuleText.prune(dsl, h, columns, staged == 0 ? hopField.ge(hop) : hopField.eq(hop), graph);
+            int staged = hop(dsl, h, hopField, rule, graph, hop, true);
             if (staged == 0) {
                 return;
             }
-            RuleText.merge(dsl, h, key, columns, columns, graph);
+            for (var level : under) {
+                hop(dsl, level.table(), level.hop(), level.rule(), graph, hop, false);
+            }
         }
+    }
+
+    /**
+     * {@code t}'s rows at {@code hop} made those {@code rule} states for it; where {@code drives} and
+     * the rule states none, every later hop's rows go too.
+     *
+     * @return the rows staged
+     */
+    private static int hop(DSLContext dsl, Table<?> t, Field<Integer> hopField, String rule, String graph, int hop,
+                           boolean drives) {
+        var key = t.getPrimaryKey().getFields();
+        var columns = List.of(t.fields());
+        int staged = RuleText.fill(dsl, t, key, columns, "graphitron", STAGE, rule, graph, hop);
+        RuleText.prune(dsl, t, columns, drives && staged == 0 ? hopField.ge(hop) : hopField.eq(hop), graph);
+        if (staged > 0) {
+            RuleText.merge(dsl, t, key, columns, columns, graph);
+        }
+        return staged;
     }
 
     /**

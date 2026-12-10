@@ -51,6 +51,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_COM
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_MATCHED;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_PAIR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
@@ -66,7 +69,6 @@ import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
-import static no.sikt.graphitron.model.Tables.SQL_REFERENTIAL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_ROUTINE;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
@@ -526,6 +528,7 @@ public final class RootQuery {
         var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
         var ok = GRAPHITRON_OCCURRENCE_ORDERING_KEY;
         var okc = GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
+        var hm = GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_MATCHED;
         var gc = GRAPHITRON_CONNECTION;
         var ge = GRAPHITRON_EDGE;
         var te = GRAPHITRON_TABLETYPE.as("te");
@@ -552,10 +555,14 @@ public final class RootQuery {
                     .join(ch).on(ch.GRAPH_NAME.eq(ok.GRAPH_NAME), ch.COORDINATE.eq(ok.COORDINATE), ch.CHOICE.eq(ok.CHOICE))
                     .where(ok.GRAPH_NAME.eq(p.GRAPH_NAME), ok.COORDINATE.eq(p.COORDINATE), readChoice(ch),
                     ok.KIND.ne("COLUMN"),
-                    // A key the store does not state whole: a path landing on no column.
+                    // A key the store does not state whole: a path landing on no column; or one with a hop
+                    // matched from a function's result, which a root's path key does not render yet.
                     notExists(selectOne().from(okc).where(okc.GRAPH_NAME.eq(ok.GRAPH_NAME),
                         okc.COORDINATE.eq(ok.COORDINATE), okc.CHOICE.eq(ok.CHOICE), okc.BOUND.eq(ok.BOUND),
-                        okc.POSITION.eq(ok.POSITION)))))),
+                        okc.POSITION.eq(ok.POSITION)))
+                        .or(exists(selectOne().from(hm).where(hm.GRAPH_NAME.eq(ok.GRAPH_NAME),
+                            hm.COORDINATE.eq(ok.COORDINATE), hm.CHOICE.eq(ok.CHOICE), hm.BOUND.eq(ok.BOUND),
+                            hm.POSITION.eq(ok.POSITION))))))),
                 field(exists(selectOne().from(tt).where(tt.GRAPH_NAME.eq(ft.GRAPH_NAME),
                     tt.TYPE_NAME.eq(ft.TARGET_TYPE_NAME), tt.TABLE_SOURCE_NAME.eq(r.TABLE_SOURCE_NAME),
                     tt.TABLE_SCHEMA.eq(r.TABLE_SCHEMA), tt.TABLE_NAME.eq(r.TABLE_NAME)))),
@@ -1785,60 +1792,49 @@ public final class RootQuery {
     /**
      * Each root's path keys' hops, by occurrence, choice, table and position, in hop order: the table
      * each leaves and the one it reaches, the foreign key it rides as the catalog names it, and its
-     * column pairs from the side it leaves to the side it reaches.
+     * column pairs from the side it leaves to the side it reaches, as the store pairs them.
      */
     private static Map<List<Object>, List<Hop>> sortKeyHops(StoreHandle store) {
         var h = GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP;
+        var hk = GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_KEY;
+        var hp = GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_PAIR;
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var k = SQL_CONSTRAINT;
         var s = SQL_SCHEMA;
-        var rcc = SQL_REFERENTIAL_CONSTRAINT_COLUMN;
-        var hc = SQL_CONSTRAINT_COLUMN.as("hc");
-        var rfc = SQL_CONSTRAINT_COLUMN.as("rfc");
-        var hcol = SQL_COLUMN.as("hcol");
-        var rcol = SQL_COLUMN.as("rcol");
+        var fcol = SQL_COLUMN.as("fcol");
+        var tcol = SQL_COLUMN.as("tcol");
         var out = new LinkedHashMap<List<Object>, List<Hop>>();
         var rows = store.dsl()
-            .select(h.COORDINATE, h.CHOICE, h.POSITION, h.DIRECTION, h.FROM_SOURCE_NAME, h.FROM_SCHEMA, h.FROM_TABLE,
-                h.TO_SOURCE_NAME, h.TO_SCHEMA, h.TO_TABLE, h.CONSTRAINT_SOURCE_NAME, h.CONSTRAINT_SCHEMA,
-                h.CONSTRAINT_TABLE, h.CONSTRAINT_NAME, k.JOOQ_NAME, s.KEYS_CLASS_FQN, h.BOUND)
+            .select(h.COORDINATE, h.CHOICE, h.POSITION, h.HOP, h.FROM_SOURCE_NAME, h.FROM_SCHEMA, h.FROM_TABLE,
+                h.TO_SOURCE_NAME, h.TO_SCHEMA, h.TO_TABLE, k.JOOQ_NAME, s.KEYS_CLASS_FQN, h.BOUND, hk.CONSTRAINT_NAME)
             .from(h)
+            .join(hk).on(hk.GRAPH_NAME.eq(h.GRAPH_NAME), hk.COORDINATE.eq(h.COORDINATE), hk.CHOICE.eq(h.CHOICE),
+                hk.BOUND.eq(h.BOUND), hk.POSITION.eq(h.POSITION), hk.HOP.eq(h.HOP))
             .join(p).on(p.GRAPH_NAME.eq(h.GRAPH_NAME), p.COORDINATE.eq(h.COORDINATE), p.START.eq("ROOT"))
-            .join(k).on(k.SOURCE_NAME.eq(h.CONSTRAINT_SOURCE_NAME), k.TABLE_SCHEMA.eq(h.CONSTRAINT_SCHEMA),
-                k.TABLE_NAME.eq(h.CONSTRAINT_TABLE), k.CONSTRAINT_NAME.eq(h.CONSTRAINT_NAME))
+            .join(k).on(k.SOURCE_NAME.eq(hk.CONSTRAINT_SOURCE_NAME), k.TABLE_SCHEMA.eq(hk.CONSTRAINT_SCHEMA),
+                k.TABLE_NAME.eq(hk.CONSTRAINT_TABLE), k.CONSTRAINT_NAME.eq(hk.CONSTRAINT_NAME))
             .join(s).on(s.SOURCE_NAME.eq(k.SOURCE_NAME), s.TABLE_SCHEMA.eq(k.TABLE_SCHEMA))
             .where(h.GRAPH_NAME.eq(store.graphName()))
             .orderBy(h.COORDINATE, h.CHOICE, h.BOUND, h.POSITION, h.HOP)
             .fetch();
         for (var row : rows) {
-            boolean forward = "FORWARD".equals(row.value4());
-            // The key's columns in its order, the holding table's beside the referenced one's.
             var pairs = store.dsl()
-                .select(hcol.COLUMN_NAME, hcol.JOOQ_NAME, hcol.BINDING_TYPE, hcol.DATABASE_TYPE,
-                    rcol.COLUMN_NAME, rcol.JOOQ_NAME, rcol.BINDING_TYPE, rcol.DATABASE_TYPE)
-                .from(rcc)
-                .join(hc).on(hc.SOURCE_NAME.eq(rcc.SOURCE_NAME), hc.TABLE_SCHEMA.eq(rcc.TABLE_SCHEMA),
-                    hc.TABLE_NAME.eq(rcc.TABLE_NAME), hc.CONSTRAINT_NAME.eq(rcc.CONSTRAINT_NAME),
-                    hc.POSITION.eq(rcc.POSITION))
-                .join(rfc).on(rfc.SOURCE_NAME.eq(rcc.REFERENCED_SOURCE_NAME), rfc.TABLE_SCHEMA.eq(rcc.REFERENCED_SCHEMA),
-                    rfc.TABLE_NAME.eq(rcc.REFERENCED_TABLE), rfc.CONSTRAINT_NAME.eq(rcc.REFERENCED_CONSTRAINT_NAME),
-                    rfc.POSITION.eq(rcc.REFERENCED_POSITION))
-                .join(hcol).on(hcol.SOURCE_NAME.eq(hc.SOURCE_NAME), hcol.TABLE_SCHEMA.eq(hc.TABLE_SCHEMA),
-                    hcol.TABLE_NAME.eq(hc.TABLE_NAME), hcol.COLUMN_NAME.eq(hc.COLUMN_NAME))
-                .join(rcol).on(rcol.SOURCE_NAME.eq(rfc.SOURCE_NAME), rcol.TABLE_SCHEMA.eq(rfc.TABLE_SCHEMA),
-                    rcol.TABLE_NAME.eq(rfc.TABLE_NAME), rcol.COLUMN_NAME.eq(rfc.COLUMN_NAME))
-                .where(rcc.SOURCE_NAME.eq(row.value11()), rcc.TABLE_SCHEMA.eq(row.value12()),
-                    rcc.TABLE_NAME.eq(row.value13()), rcc.CONSTRAINT_NAME.eq(row.value14()))
-                .orderBy(rcc.POSITION)
-                .fetch(r -> {
-                    var holding = new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4());
-                    var referenced = new ColumnRef(r.value5(), r.value6(), r.value7(), r.value8());
-                    return forward ? new Pair(holding, referenced) : new Pair(referenced, holding);
-                });
+                .select(fcol.COLUMN_NAME, fcol.JOOQ_NAME, fcol.BINDING_TYPE, fcol.DATABASE_TYPE,
+                    tcol.COLUMN_NAME, tcol.JOOQ_NAME, tcol.BINDING_TYPE, tcol.DATABASE_TYPE)
+                .from(hp)
+                .join(fcol).on(fcol.SOURCE_NAME.eq(hp.FROM_SOURCE_NAME), fcol.TABLE_SCHEMA.eq(hp.FROM_SCHEMA),
+                    fcol.TABLE_NAME.eq(hp.FROM_TABLE), fcol.COLUMN_NAME.eq(hp.FROM_COLUMN))
+                .join(tcol).on(tcol.SOURCE_NAME.eq(hp.TO_SOURCE_NAME), tcol.TABLE_SCHEMA.eq(hp.TO_SCHEMA),
+                    tcol.TABLE_NAME.eq(hp.TO_TABLE), tcol.COLUMN_NAME.eq(hp.TO_COLUMN))
+                .where(hp.GRAPH_NAME.eq(store.graphName()), hp.COORDINATE.eq(row.value1()), hp.CHOICE.eq(row.value2()),
+                    hp.BOUND.eq(row.value13()), hp.POSITION.eq(row.value3()), hp.HOP.eq(row.value4()))
+                .orderBy(hp.ORDINAL)
+                .fetch(r -> new Pair(new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4()),
+                    new ColumnRef(r.value5(), r.value6(), r.value7(), r.value8())));
             var hop = new Hop(tableRef(store, row.value5(), row.value6(), row.value7()),
                 tableRef(store, row.value8(), row.value9(), row.value10()),
-                new ForeignKeyRef(row.value14(), row.value16(), row.value15()), pairs);
-            out.computeIfAbsent(List.of(row.value1(), row.value2(), row.value17(), row.value3()), x -> new ArrayList<>())
+                new ForeignKeyRef(row.value14(), row.value12(), row.value11()), pairs);
+            out.computeIfAbsent(List.of(row.value1(), row.value2(), row.value13(), row.value3()), x -> new ArrayList<>())
                 .add(hop);
         }
         return out;

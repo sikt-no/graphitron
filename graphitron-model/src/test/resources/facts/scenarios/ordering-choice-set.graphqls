@@ -175,12 +175,26 @@ extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_column
   Address.occupants,     #tableKey,                  public.staff,           0,        COLUMN, staff,           staff_id
   """)
 
-# A path key's hops and the table it lands on, under each occurrence offering the choice.
+# A path key's hops and the table it lands on, under each occurrence offering the choice: the key
+# the element names, its way, and the columns it joins on.
 extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_hop",
     where: "coordinate IN ('Query.filmsChosen', 'Query.filmsPicked')", rows: """
-  coordinate,        choice,                     bound,       position, hop, constraint_name,                direction, from_table, to_table, to_one
-  Query.filmsChosen, FilmSort.ORIGINAL_LANGUAGE, public.film, 0,        0,   film_original_language_id_fkey, FORWARD,   film,       language, TRUE
-  Query.filmsPicked, FilmSort.ORIGINAL_LANGUAGE, public.film, 0,        0,   film_original_language_id_fkey, FORWARD,   film,       language, TRUE
+  coordinate,        choice,                     bound,       position, hop, kind, from_table, to_table, to_one
+  Query.filmsChosen, FilmSort.ORIGINAL_LANGUAGE, public.film, 0,        0,   KEY,  film,       language, TRUE
+  Query.filmsPicked, FilmSort.ORIGINAL_LANGUAGE, public.film, 0,        0,   KEY,  film,       language, TRUE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_hop_key",
+    where: "coordinate IN ('Query.filmsChosen', 'Query.filmsPicked')", rows: """
+  coordinate,        choice,                     hop, constraint_name,                direction, origin
+  Query.filmsChosen, FilmSort.ORIGINAL_LANGUAGE, 0,   film_original_language_id_fkey, FORWARD,   WRITTEN
+  Query.filmsPicked, FilmSort.ORIGINAL_LANGUAGE, 0,   film_original_language_id_fkey, FORWARD,   WRITTEN
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_hop_pair",
+    where: "coordinate = 'Query.filmsChosen'", rows: """
+  choice,                     hop, ordinal, from_table, from_column,          to_table, to_column
+  FilmSort.ORIGINAL_LANGUAGE, 0,   0,       film,       original_language_id, language, language_id
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_landing",

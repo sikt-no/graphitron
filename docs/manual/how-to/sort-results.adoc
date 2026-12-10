@@ -136,7 +136,7 @@ A film with no original language sorts on `NULL`, which sorts last in both direc
 
 Every hop must be *to-one*: each row reaches at most one related row, so each row has exactly one sort key. The build checks this against the jOOQ catalog: a hop is to-one when the columns it joins on cover the primary key or a unique key of the table it reaches. A child-to-parent foreign key passes, and so does a one-to-one extension whose foreign key is itself unique, even when that key admits `NULL`. A hop that can reach several rows fails the build, naming the hop and the direction it fans out in, because ordering by one of many related rows would pick an arbitrary one. There is no opt-out.
 
-A hop may not carry a `condition:`, and every hop names a `key:` or a `table:`; there is no inferred or empty path, so a column name never silently changes table. A rule about which related row counts belongs in a view or a jOOQ computed column (see <<a-value-you-compute>>).
+A hop may not carry a `condition:`, and every hop names a `key:` or a `table:`; there is no empty path, so a column name never silently changes table. A `table:` alone rides the one foreign key joining the table the path stands on to the named table, either way round, as a xref:../reference/directives/reference.adoc[`@reference`] path's element does. Where no key joins them the build fails (`SORT_KEY_PATH_UNRESOLVED`), and where two do it fails at the element (`ROUTE_AMBIGUOUS`): `film` reaches `language` by `language_id` and by `original_language_id`, and naming the `key:` settles it. A rule about which related row counts belongs in a view or a jOOQ computed column (see <<a-value-you-compute>>).
 
 [#a-value-you-compute]
 === A value you compute: a view or a computed column
@@ -159,7 +159,7 @@ A view with a unique key on the parent's id plus a jOOQ synthetic foreign key to
 
 * An entry sets `name:`, and `path:` is only valid beside it; an entry naming `method:` fails the build (`SORT_KEY_METHOD`).
 * On a connection or a list, only the field's own columns count toward identifying a row. A related-table column never does, even when it is that table's primary key, because many rows can share one related row. An order made only of such entries therefore always has the key appended, even when a related column is named like one of the field's own key columns (see <<stable-cursors-and-tie-breakers>>).
-* `path:` is not available on a multi-table interface or union, or over a table-valued function result.
+* `path:` is not available on a multi-table interface or union. A table-valued function's result declares no foreign key, so a `path:` from a `@routine` read's result names a `table:`, which it reaches by that table's primary key, the result's columns of the same names joined to it. A plural `@routine` mutation's order names its result's own columns and takes no `path:` (see xref:../reference/directives/defaultOrder.adoc[`@defaultOrder`]).
 * A to-one `path:` key is an indexed key lookup per row, evaluated for the sort; a computed column costs what its expression costs.
 
 == Collation pitfalls
