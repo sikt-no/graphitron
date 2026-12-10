@@ -37,7 +37,7 @@ extend schema @expectEquals(relation: "graphitron_minted_coinage", rows: """
   PageInfoEdge, Query.films
   """)
 
-extend schema @expectEquals(relation: "graphitron_type_minted", rows: """
+extend schema @expectEquals(relation: "graphitron_type", where: "origin = 'MINTED'", rows: """
   type_name
   PageInfoEdge
   """)

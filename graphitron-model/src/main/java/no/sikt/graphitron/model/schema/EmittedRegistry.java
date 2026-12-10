@@ -70,7 +70,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_MINTED_COINAGE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_ARG;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MINTED;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.multiset;
@@ -127,8 +126,8 @@ import static org.jooq.impl.DSL.val;
  * is a gate's job. What is removed is removed because the store says so: Graphitron's own directives and
  * the support types nothing references are unpublished.
  *
- * <p>The elements are patched on object types only. Every row of {@code graphitron_type_minted} is
- * an {@code OBJECT}, because the macros mint nothing else, so an input object, enum, union,
+ * <p>The elements are patched on object types only. Every {@code MINTED} row of {@code graphitron_type}
+ * is an {@code OBJECT}, because the macros mint nothing else, so an input object, enum, union,
  * interface or scalar reaches the emitted registry as the author wrote it, with only the
  * configured applications and notes added.
  *
@@ -640,7 +639,7 @@ public final class EmittedRegistry {
      */
     private static List<TagNarrowing> narrowings(StoreHandle store) {
         var coinage = GRAPHITRON_MINTED_COINAGE;
-        var minted = GRAPHITRON_TYPE_MINTED;
+        var minted = GRAPHITRON_TYPE;
         var anchored = GRAPHITRON_FIELD;
         var field = GRAPHQL_FIELD;
         // The minted carriers first, fenced by OFFSET 0: joined with the fields in one block, H2
@@ -649,7 +648,8 @@ public final class EmittedRegistry {
             .select(coinage.GRAPH_NAME, coinage.TYPE_NAME, coinage.COORDINATE)
             .from(coinage)
             .join(minted).on(minted.GRAPH_NAME.eq(coinage.GRAPH_NAME)
-                .and(minted.TYPE_NAME.eq(coinage.TYPE_NAME)))
+                .and(minted.TYPE_NAME.eq(coinage.TYPE_NAME))
+                .and(minted.ORIGIN.eq(inline(MINTED))))
             .where(coinage.GRAPH_NAME.eq(store.graphName()))
             .offset(inline(0))
             .asTable("carrier");

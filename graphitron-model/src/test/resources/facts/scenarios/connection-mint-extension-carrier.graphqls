@@ -20,7 +20,7 @@ extend schema @expectEquals(relation: "graphitron_connection_carrier", rows: """
   """)
 
 # One connection and one edge per carrier, and the one page info both share.
-extend schema @expectEquals(relation: "graphitron_type_minted", rows: """
+extend schema @expectEquals(relation: "graphitron_type", where: "origin = 'MINTED'", rows: """
   type_name
   QueryFilmsConnection
   QueryFilmsConnectionEdge

@@ -1616,11 +1616,6 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
       them from the live store codegen boots and writes the generated javadoc, with `@Deprecated` on
       a relation that is dissolving. jOOQ's own `<comments>` configuration would do the same but is
       not in the open-source edition. The principles architect is consulted at take-up.
-    * **`graphitron_type_minted` holds nothing of its own** `open`. It carries only the key and its
-      origin, as the authored and federation type subtypes did before they went; it stays because
-      `EmittedRegistry`'s tag narrowings join it for the minted types and the federation type rule
-      stands down on its names, both of which a `MINTED` filter on `graphitron_type` states. Moving
-      those two readers lets it go the same way, its stage filling `graphitron_type` directly.
     * **A claim's stage restates its kind's family** `open`. `graphitron_claim.stage` follows from
       `kind` through `graphitron_claim_kind.family`; binding claims are a table, producer claims a
       view, type claims nothing.

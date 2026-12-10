@@ -12,7 +12,7 @@ extend schema @expectEquals(relation: "graphitron_connection_carrier", rows: """
   Query,     admitted,   QueryAdmittedConnection
   """)
 
-extend schema @expectEquals(relation: "graphitron_type_minted", rows: """
+extend schema @expectEquals(relation: "graphitron_type", where: "origin = 'MINTED'", rows: """
   type_name
   QueryAdmittedConnection
   QueryAdmittedConnectionEdge

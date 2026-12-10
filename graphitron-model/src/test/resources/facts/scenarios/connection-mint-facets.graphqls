@@ -15,7 +15,7 @@ extend schema @expectEquals(relation: "graphitron_connection_facet", rows: """
   Query,     films,      1,        title,            String,          FALSE,          StringFacetValue
   """)
 
-extend schema @expectEquals(relation: "graphitron_type_minted", rows: """
+extend schema @expectEquals(relation: "graphitron_type", where: "origin = 'MINTED'", rows: """
   type_name
   QueryFilmsConnection
   QueryFilmsConnectionEdge

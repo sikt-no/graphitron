@@ -47,7 +47,7 @@ extend schema @expectEquals(relation: "graphitron_element", where: """
   Film,       NAMED_TYPE,   AUTHORED
   """)
 
-extend schema @assertEmpty(relation: "graphitron_type_minted")
+extend schema @assertEmpty(relation: "graphitron_type", where: "origin = 'MINTED'")
 
 extend schema @tick(ms: 60000)
 

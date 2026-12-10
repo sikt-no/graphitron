@@ -3175,8 +3175,6 @@ CREATE TABLE graphitron_type (
   -- What a subtype references, so a subtype row can only hang under a type of the kind it is for:
   -- a table is an object or an interface, and a node is a table.
   UNIQUE (graph_name, type_name, kind),
-  -- And of the origin it is for: graphitron_type_minted.
-  UNIQUE (graph_name, type_name, origin),
   FOREIGN KEY (graph_name, coordinate, origin)
     REFERENCES graphitron_element (graph_name, coordinate, origin),
   CHECK (kind IN ('OBJECT', 'INTERFACE', 'UNION', 'ENUM', 'INPUT_OBJECT', 'SCALAR')),
@@ -3300,7 +3298,7 @@ COMMENT ON COLUMN graphitron_argument.description IS 'the docstring the generato
 -- What macro expansion mints is stated by views and anchored by MacroExpansion, beside the authored
 -- sets, into the tables above. Per element kind a stored candidate relation holds what the arms mint
 -- before any disagreement between them is resolved, and a minted set states what survives:
--- graphitron_type_minted_candidate and graphitron_type_minted, and the field and argument pairs.
+-- graphitron_type_minted_candidate and graphitron_type's MINTED rows, and the field and argument pairs.
 -- graphitron_minted_coinage says which application coined each minted type. A coordinate the
 -- applications disagree about is withheld from every set, recorded in graphitron_minted_conflict
 -- below and raised as MINTED_NAME_CONTESTED at each application coining it, so no shape enters the
@@ -3466,11 +3464,11 @@ COMMENT ON COLUMN graphitron_voucher_marker.ordinal IS 'the application''s ordin
 --
 -- The type level's origins are staged apart, each from its rule: macro-expansion's
 -- graphitron_type_authored_rule and graphitron_type_minted_rule, and federation-vocabulary's
--- graphitron_type_federation_rule. graphitron_type carries the origin, and only the MINTED one has a
--- table of its own, graphitron_type_minted, which the emitted registry reads; the authored and the
--- federation types hold nothing beyond the key and the origin the supertype's row holds, so their
--- stages fill graphitron_type directly. The field and argument levels keep their sets as views and
--- have no subtype per origin.
+-- graphitron_type_federation_rule. graphitron_type carries the origin, and no origin has a table of
+-- its own: each holds nothing beyond the key and the origin the supertype's row holds, so their
+-- stages fill graphitron_type directly, and a reader of one origin, the emitted registry reading the
+-- minted types, filters the supertype on it. The field and argument levels keep their sets as views
+-- and have no subtype per origin.
 
 CREATE TABLE graphitron_facet_binding (
   graph_name      VARCHAR   NOT NULL,
@@ -3551,7 +3549,7 @@ CREATE TABLE graphitron_type_minted_candidate (
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   CHECK (arm IN ('CONNECTION', 'EDGE', 'PAGE_INFO', 'FACETS', 'BUCKET'))
 );
-COMMENT ON TABLE graphitron_type_minted_candidate IS 'One type one arm of the type mint states for one carrier, before any disagreement between the arms is resolved. For example connectionName: "PageInfo" on films: [Film!]! @asConnection is two PageInfo rows at Query.films, the CONNECTION arm''s and the PAGE_INFO arm''s, whose descriptions disagree, so graphitron_minted_conflict holds PageInfo and graphitron_type_minted does not.';
+COMMENT ON TABLE graphitron_type_minted_candidate IS 'One type one arm of the type mint states for one carrier, before any disagreement between the arms is resolved. For example connectionName: "PageInfo" on films: [Film!]! @asConnection is two PageInfo rows at Query.films, the CONNECTION arm''s and the PAGE_INFO arm''s, whose descriptions disagree, so graphitron_minted_conflict holds PageInfo and graphitron_type holds no MINTED row for it.';
 COMMENT ON COLUMN graphitron_type_minted_candidate.graph_name IS 'the owning graph''s partition, carried from the carrier';
 COMMENT ON COLUMN graphitron_type_minted_candidate.type_name IS 'the type the arm would mint';
 COMMENT ON COLUMN graphitron_type_minted_candidate.coordinate IS 'the minted type''s coordinate, which is its name; what graphitron_minted_conflict counts disagreements at. Generated from type_name, so nothing writes it';
@@ -3570,20 +3568,6 @@ COMMENT ON TABLE graphitron_minted_coinage IS 'Which coordinate coined each type
 COMMENT ON COLUMN graphitron_minted_coinage.graph_name IS 'the owning graph''''s partition, carried from the carrier';
 COMMENT ON COLUMN graphitron_minted_coinage.type_name IS 'the minted type''''s name; not unique here, one name being coinable by several applications';
 COMMENT ON COLUMN graphitron_minted_coinage.coordinate IS 'the application that coined it, spelled as graphitron_element spells one; with the name above, the grain';
-
-CREATE TABLE graphitron_type_minted (
-  graph_name VARCHAR NOT NULL,
-  type_name  VARCHAR NOT NULL,
-  origin     VARCHAR NOT NULL,
-  PRIMARY KEY (graph_name, type_name),
-  FOREIGN KEY (graph_name, type_name, origin)
-    REFERENCES graphitron_type (graph_name, type_name, origin) ON DELETE CASCADE,
-  CHECK (origin = 'MINTED')
-);
-COMMENT ON TABLE graphitron_type_minted IS 'A type the generator works with that macro expansion adds, filling a name no author took: the MINTED subtype of graphitron_type, one row per such type name in the graph. For example QueryFilmsConnection where the author wrote only films: [Film!]! @asConnection.';
-COMMENT ON COLUMN graphitron_type_minted.graph_name IS 'the owning graph''s partition, carried from graphitron_type';
-COMMENT ON COLUMN graphitron_type_minted.type_name IS 'the minted type''s name: a carrier''s connection, its edge, or the page info every carrier states; with the graph, the grain, and the key into graphitron_type';
-COMMENT ON COLUMN graphitron_type_minted.origin IS 'always MINTED, pinned so the foreign key holds the row to a minted type';
 
 CREATE VIEW graphitron_field_authored (graph_name, type_name, field_name, coordinate, ordinal,
                                        type_sdl, named_type, non_null, list_depth, item_non_null,
@@ -14659,7 +14643,6 @@ INSERT INTO meta_stage_write VALUES
   ('macro-expansion', 'graphitron_connection_facet'),
   ('macro-expansion', 'graphitron_inherited_directive'),
   ('macro-expansion', 'graphitron_type'),
-  ('macro-expansion', 'graphitron_type_minted'),
   ('macro-expansion', 'graphitron_type_member'),
   ('macro-expansion', 'graphitron_scalar_class'),
   ('macro-expansion', 'graphitron_type_arrival'),
@@ -18434,7 +18417,7 @@ INSERT INTO meta_relation VALUES
    'The type grain of the emitted population, as a table where it was a view. Two things follow from being a table and neither is available to a union: a relation about a minted type can key here, and a reader can be given an index. The payload is carried rather than joined from graphql_type because a minted type has no row there, so the join would be a left join whose null arm is the whole reason this relation exists. What it does not carry is the declaration site, that being a fact only the transcription can assert. The supertype every type-grained relation keys into by type and kind: a table is a type, and a node is a table.'),
   ('graphitron_type_minted_candidate', 'minted-type-candidate', 'graphitron',
    'One type one arm of the type mint states for one carrier, before any disagreement between the arms is resolved.',
-   'For example connectionName: "PageInfo" on films: [Film!]! @asConnection is two PageInfo rows at Query.films, the CONNECTION arm''s and the PAGE_INFO arm''s, whose descriptions disagree, so graphitron_minted_conflict holds PageInfo and graphitron_type_minted does not.',
+   'For example connectionName: "PageInfo" on films: [Film!]! @asConnection is two PageInfo rows at Query.films, the CONNECTION arm''s and the PAGE_INFO arm''s, whose descriptions disagree, so graphitron_minted_conflict holds PageInfo and graphitron_type holds no MINTED row for it.',
    'The population graphitron_minted_conflict is counted over, and so the one relation of the pair that may hold several readings of one coordinate; its set cannot, a set that excluded the contested coordinates having to be read to find them. Stored because the conflict count and the set both build on it and graphitron_minted_coinage is its projection. Keyed by carrier and arm rather than by payload: the payload carries no key a reader asks by, and one carrier stating one name through two arms is the case a key without the arm would fold into one row and lose the disagreement of.'),
   ('graphitron_field_minted_candidate', 'minted-field-candidate', 'graphitron',
    'One field one arm of the field mint states for one carrier, before any disagreement between the arms is resolved.',
@@ -18444,10 +18427,6 @@ INSERT INTO meta_relation VALUES
    'What the arms of the argument mint state before any disagreement between them is resolved.',
    'For example a carrier whose author already wrote first is one row here and none in graphitron_argument_minted.',
    'On graphitron_type_minted_candidate''s terms, keyed by the argument''s coordinate with no carrier or arm beside it: each arm adds its own argument to its own carrier, so the coordinate names both.'),
-  ('graphitron_type_minted', 'expanded-type', 'graphitron',
-   'A type the generator works with that macro expansion adds, filling a name no author took: the MINTED subtype of graphitron_type, one row per such type name in the graph.',
-   'For example QueryFilmsConnection where the author wrote only films: [Film!]! @asConnection.',
-   'The MINTED slice of graphitron_type as a relation of its own, which the emitted registry reads for the minted types, and disjoint from the authored ones: a mint fills a name nobody took, so no name is in both. Distinct because shared machinery is stated whole by every carrier that wants it, the rows differing in nothing but which carrier wrote them. A name the applications disagree about is in neither slice, graphitron_minted_conflict holding the reason.'),
   ('graphitron_field_authored', 'expanded-field', 'graphitron',
    'One of the two sets graphitron_field is the union of: a field an author declared that no expansion rewrote, carried across whole.',
    'For example the title in type Film { title: String }, where films: [Film!]! @asConnection is not here, the expansion having restated it.',
