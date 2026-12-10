@@ -8,6 +8,7 @@ import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmActor;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmEndorsement;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmsForActor;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Rental;
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.RoleAssignment;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.SplitFilterParent;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.SplitFilterTarget;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Store;
@@ -111,6 +112,15 @@ public final class ReferencePathConditionFixtures {
      */
     public static Condition filmOfActorFilm(FilmsForActor films, Film film) {
         return films.FILM_ID.eq(film.FILM_ID);
+    }
+
+    /**
+     * Hop fixture: a {@code condition:} element written alone out of {@code films_for_actor}'s result
+     * to {@code role_assignment}, a table with no primary key, so a read whose path ends there has no
+     * order of its own and is refused before it runs.
+     */
+    public static Condition roleAssignmentOfActorFilm(FilmsForActor films, RoleAssignment roles) {
+        return roles.HOLDER_ID.eq(films.FILM_ID);
     }
 
     /**

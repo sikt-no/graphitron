@@ -1,8 +1,8 @@
 -- Read order defect rule: the rows the occurrence-orderings stage writes into graphitron_entry_defect.
 -- A list or connection whose rows graphitron reads with no order stated for a table they are on, at
 -- each such table: read inside its parent's query, by a select of its own at the root or split from
--- its parent, or as a routine's result, one row per keyless participant table where the rows are
--- several types'. A lookup answers in its keys' order, the index each row carries back being what it
+-- its parent, or by a routine read, its rows the routine's result or the table a path from it ends on,
+-- one row per keyless participant table where the rows are several types'. A lookup answers in its keys' order, the index each row carries back being what it
 -- is scattered by, so it needs no ORDER BY; a service or a write answers in the order it hands back;
 -- a mutation's routine is a write, whose plural order ROUTINE_WRITE_PLURAL_UNORDERED owns. A child
 -- handed a record over a keyless table has no key to be re-read by, which is NO_KEY_FROM_PARENT's,
@@ -24,9 +24,9 @@ SELECT DISTINCT t.graph_name, el.source_name, el.source_line, el.source_column, 
                 WHERE m.graph_name = f.graph_name AND m.type_name = f.type_name AND m.field_name = f.field_name)
    AND (p.kind IS NULL OR p.kind = 'SELECT'
         OR p.kind = 'ROUTINE'
-           AND EXISTS (SELECT 1 FROM graphitron_routine_result rr
-                        WHERE rr.graph_name = f.graph_name AND rr.type_name = f.type_name
-                          AND rr.field_name = f.field_name))
+           AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
+                            WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name
+                              AND ro.operation = 'MUTATION'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_order r
                     WHERE r.graph_name = t.graph_name AND r.coordinate = t.coordinate AND r.bound = t.bound
                       AND r.kind = 'DEFAULT')

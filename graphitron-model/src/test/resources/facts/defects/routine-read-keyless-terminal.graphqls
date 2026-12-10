@@ -1,0 +1,64 @@
+# A routine read whose @reference path ends on a table with no primary key has no order of its own,
+# as a table's read of it has none: the rows are the table's and not the routine's result, so the
+# read is held to the rule a read of that table is held to, at the root and below it. Query.roles
+# and Query.rolesPage reach role_assignment from films_for_actor's result by a condition: element
+# written alone, a list and a connection, and ActorWithRoles.roles does the same below actor: each
+# is LIST_ORDER_UNDETERMINED, naming the table. The near miss, Query.rolesOrdered, the same path
+# ordered by role_code, draws nothing.
+
+type RoleAssignment @table(name: "role_assignment") {
+  roleCode: String @field(name: "role_code")
+}
+
+type ActorWithRoles @table(name: "actor") {
+  roles(minLength: Int!): [RoleAssignment!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+                                   method: "roleAssignmentOfActorFilm"}}])
+}
+
+type Query {
+  roles(actorId: Int!, minLength: Int!): [RoleAssignment!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+                                   method: "roleAssignmentOfActorFilm"}}])
+  rolesPage(actorId: Int!, minLength: Int!): [RoleAssignment!]! @asConnection
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+                                   method: "roleAssignmentOfActorFilm"}}])
+  rolesOrdered(actorId: Int!, minLength: Int!): [RoleAssignment!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+                                   method: "roleAssignmentOfActorFilm"}}])
+    @defaultOrder(fields: [{name: "role_code"}])
+  actorsWithRoles: [ActorWithRoles!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  source_line, code
+  14,          LIST_ORDER_UNDETERMINED
+  21,          LIST_ORDER_UNDETERMINED
+  25,          LIST_ORDER_UNDETERMINED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'LIST_ORDER_UNDETERMINED'", rows: """
+  code,                    detail
+  LIST_ORDER_UNDETERMINED, public.role_assignment
+  """)
+
+# Each read's rows are role_assignment's, the table the path ends on, which the field binds.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_table",
+    where: "coordinate IN ('Query.roles', 'Query.rolesPage', 'Query.rolesOrdered')", rows: """
+  coordinate,         bound
+  Query.roles,        public.role_assignment
+  Query.rolesOrdered, public.role_assignment
+  Query.rolesPage,    public.role_assignment
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer",
+    where: "coordinate IN ('Query.roles', 'Query.rolesPage', 'Query.rolesOrdered')", rows: """
+  coordinate,         kind
+  Query.roles,        ROUTINE
+  Query.rolesOrdered, ROUTINE
+  Query.rolesPage,    ROUTINE
+  """)
