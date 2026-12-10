@@ -1,7 +1,7 @@
 ---
 id: R1248
-title: "A cold graphitron:generate holds its fact store in memory"
-status: Backlog
+title: "graphitron:generate and graphitron:validate hold their fact store in memory"
+status: Spec
 bucket: dx
 priority: 4
 theme: dev-loop
@@ -10,8 +10,293 @@ created: 2026-12-10
 last-updated: 2026-12-10
 ---
 
-# A cold graphitron:generate holds its fact store in memory
+# graphitron:generate and graphitron:validate hold their fact store in memory
 
 ## Goal
 
-A cold `graphitron:generate` (a fresh `target/`, as every CI run is) no longer pays for a file-backed fact store it will not reuse: measured on a consumer, holding the store in memory cuts the step from 25.1 s to 19.3 s with byte-identical output, and the warm-start path the dev loop relies on keeps its file store. Origin: [issue 589](https://github.com/sikt-no/graphitron/issues/589).
+`graphitron:generate` and `graphitron:validate` hold their fact store in memory for the length of
+the run and write nothing to disk, so a CI build, which always starts from an empty `target/`, stops
+paying for a store file nothing will read again. On the consumer that reported it
+([issue 589](https://github.com/sikt-no/graphitron/issues/589)) the generate step drops from 25.1 s
+to 19.3 s (median of five, ranges not overlapping) and from 65.0 to 53.5 CPU-seconds, with
+byte-identical output. Only the two goals whose store somebody reads afterwards keep one on disk:
+`graphitron:capture`, whose product is the store, and `graphitron:dev`, whose language server and
+query tools read it between rounds.
+
+The *fact store* is the H2 database a run captures the schema, the jOOQ catalog and the classpath
+into, and that the generator then reads. A *warm start* is a run that opens the previous run's store
+file and skips re-reading inputs it can vouch are unchanged. Today every goal opens a file
+(`target/graphitron-model/<stamp>/` for the build goals), which makes a cold run pay H2's page reads,
+per-gatherer commits and a `SHUTDOWN COMPACT` at close, in exchange for a warm start that only the
+same module's next run could use. On the reporter's numbers that exchange loses even when it pays
+out: a warm file run took 21.0 s against 19.3 s cold in memory.
+
+Three further changes follow for a consumer. A build goal can no longer fail on a store it cannot
+open (a directory it cannot create, a file another process holds, a file damaged by hand), because
+it opens none. The diagnostic path changes: a refused `generate` leaves no store behind to query, so
+the way to inspect the facts behind a build is `graphitron:capture`, which exists for that. And the
+in-memory store costs heap: 574 MB peak after GC against 314 MB on file on the reporter's build.
+
+## What reads a build goal's store today
+
+Checked against the tree, confirming the issue's reading:
+
+* `AbstractRewriteMojo.runGenerator` (used by `GenerateMojo` and `ValidateMojo` only) and
+  `AbstractRewriteMojo.runCapture` (used by `CaptureMojo` only) both open
+  `GraphitronModelStore.openAt(ctx.storeDirectory())`, `StoreUse.ONE_CAPTURE`, under the home
+  `AbstractRewriteMojo.resolveStoreDirectory` puts at `<build directory>/graphitron-model`.
+* `DevMojo` overrides `resolveStoreDirectory` with the per-user cache home and opens its own
+  `StoreUse.LONG_LIVED` session store there; its LSP (`StoreAccess`) and MCP readers are handed
+  readers off that store and open nothing themselves. `ModulePlan` replaces the module's `generate`
+  with the dev round, so no dev session ever reads a build goal's store.
+* The only readers of a build goal's file are therefore later runs of a graphitron goal in the same
+  module, of two kinds:
+  - **the next `mvn` invocation without `clean`**, the warm rerun the reporter measured (21.0 s);
+  - **later executions in the same build**, which the issue did not measure.
+    `graphitron-sakila-example` binds eleven `generate` executions in one module, ten of them under
+    the module's artifactId as graph name, so executions two to eleven of a cold reactor build are
+    warm today: each reopens the file the one before it wrote and skips the classpath entries and
+    catalog the previous capture vouched (`ClasspathSourceCapture`, `JooqFactCapture`),
+    source-keyed rows being shared across graphs. A consumer binding `validate` and `generate` in
+    one module is the same mechanism: the second execution reopens the first's file.
+* `GraphitronStore.inMemory()` already describes itself as what a one-shot run should want, and
+  `StoreUse` already lets a use say its file is not kept (`POPULATION`). The test population moved
+  its stores into memory on the same evidence (R1131 step 15: file I/O 31.6% of `graphitron`'s
+  samples on disk, 0.8% in memory, peak heap unchanged).
+
+## Pricing first
+
+Before any code changes, price the arms in this repository, so both kinds of reader are measured
+rather than assumed. The arms are switched by a throwaway local patch that makes `runGenerator` open
+`GraphitronStore.inMemory()` under a system property, the shape of the issue's spike; it is not
+committed.
+
+Method, per the `build-profile` skill: JFR started through `MAVEN_OPTS` with `settings=default`, the
+`jfr-maven-extension`'s `MojoEvent` durations read with `mojos.py` (from `--json`), `BUILD SUCCESS`
+checked on every run, five interleaved pairs with the warm-up pair discarded, median and spread
+quoted. Per run record wall (the `graphitron:generate` events summed), CPU-seconds of the Maven
+process, and peak heap after GC (`jdk.GCHeapSummary`), and hash `target/generated-sources/graphitron`
+so the arms are shown byte-identical.
+
+Three subjects:
+
+1. **One execution, cold:** `mvn graphitron:generate@rewrite-generate -pl :graphitron-sakila-example
+   -Plocal-db -o` with `target/graphitron-model/` deleted before each run. The in-repo analogue of the
+   reporter's case.
+2. **Eleven executions, cold:** `mvn generate-sources -pl :graphitron-sakila-example -Plocal-db -o`,
+   store home deleted before each run. The control for warmth within one build. It also stands in
+   for a consumer's `validate` plus `generate` in one module: that is two executions reopening one
+   file, the mechanism subject 2 exercises ten times over, so it is not priced separately.
+3. **One execution, rerun:** subject 1 with `target/` kept between runs, the file arm warm against
+   the in-memory arm. The control for the next invocation without `clean`.
+
+Separately, peak heap under `mvn install -Plocal-db -T 1C`, both arms, so what a parallel reactor
+pays for the larger store is recorded (see Open forks, heap).
+
+The decision rule: if subject 1 saves outside the spread and subjects 2 and 3 do not regress beyond
+it, the plan below ships as written. If either regresses, the whole item returns to Spec with the
+numbers, and Alf and Filip decide between the options under Open forks.
+
+## Implementation
+
+* **One opener, one decision.** `GraphitronStore` gains an opener keyed by a nullable home: `null`
+  is a private in-memory store (`inMemory()`), a path is `at(path)`. `GraphitronStore.captured`
+  already makes exactly this branch (`directory == null` goes to `capturedInMemory`); it moves into
+  the opener and `captured` calls it, so the branch is stated once. `runGenerator` and `runCapture`
+  both open through it with `ctx.storeDirectory()`, and differ only in what they do with the store.
+* **Each goal's decision lives in its `resolveStoreDirectory` override, and nowhere else.** The base
+  `AbstractRewriteMojo.resolveStoreDirectory` answers `null` (a run that keeps no store);
+  `CaptureMojo` overrides it with today's `<build directory>/graphitron-model`, as `DevMojo`
+  overrides it with the cache home. The private `buildDirectory` helper becomes package-visible for
+  the override. `GenerateMojo` and `ValidateMojo` inherit `null`.
+* **`null` has one meaning.** `RunContext.storeDirectory`'s javadoc says today that there is "no
+  in-memory fallback behind a null", a sentence from the retired fallback in `openAt`, and that the
+  field is populated "from the resolved per-user cache location". It is rewritten: `null` asks for a
+  private in-memory store; a named home that cannot be opened fails, as `openAt` does.
+* **Dead null handling in `DevMojo` goes.** `DevMojo.resolveStoreDirectory` never returns `null`, so
+  the `storeHome != null ? openAt(...) : open(...)` in `execute`, the `storeHome != null` guard on
+  the reap report, and the `ctx.storeDirectory() == null` throw in `storeFor` are unreachable and
+  are deleted; `DevMojo` keeps opening `openAt(home, StoreUse.LONG_LIVED)` directly.
+* **Javadoc and comments describing what is no longer true**, corrected in the same change (prose
+  made to match the code, needing no sign-off): `AbstractRewriteMojo.resolveStoreDirectory`;
+  `DevMojo.resolveStoreDirectory` ("this is the only override of it"); the `DevMojo.execute`
+  comments that say `openAt` falls back to a private in-memory store and that a failure in the open
+  is "reworded by openAt's fallback"; `GraphitronModelStore.openAt(Path)`'s "falling back to a
+  private in-memory store if another process already holds it" and "Concurrent module builds of one
+  workspace share the file" (each module's build store has been its own since they moved under
+  `target/`); and the class javadoc's "takes the in-memory fallback".
+* **Nothing in `graphitron-model`'s behaviour changes.** `GraphitronModelStore.open`, `openAt`, the
+  compaction at the last handle (R914) and `StoreReaper` keep serving `capture` and `dev`.
+* A `target/graphitron-model/` left by an earlier version is never read by `generate` again and goes
+  with `mvn clean`; a release rotates its stamp segment in any case. Nothing sweeps it.
+
+## User documentation (first-client check)
+
+The rule on `docs/manual/reference/mojo-configuration.adoc` § "Where the fact store lives" changes:
+it says all four goals keep a store and there is nothing to configure. Changing a reference page's
+rule is a ruling for Alf or Filip to sign off (`roadmap/workflow.adoc`, "Capturing a ruling is a
+decision"); the issue asks for exactly this decision. Until signed off, the candidate text lives
+here:
+
+> Every goal reads a fact store: the database of facts about your schema, your jOOQ catalog and
+> your classpath that the generator answers from. Where it lives depends on whether anything reads
+> it after the run.
+>
+> `generate` and `validate` hold it in memory and discard it when the run ends. Nothing reads their
+> store afterwards, and a CI build, which starts from an empty `target/`, would pay to write it on
+> every run. There is nothing to configure. The store is held on the Maven JVM's heap for the
+> length of the run, so a build that runs several Graphitron modules in parallel needs heap for each.
+>
+> `capture` exists to leave a store behind. It writes one under the module's build directory, at
+> `target/graphitron-model/`, removed by `mvn clean`. Run it when you want to query the facts behind
+> a build, for instance after `generate` refused a schema.
+>
+> `dev` keeps its store in your per-user cache, because a session's store is shared: its language
+> server and query tools answer from it between builds, so it has to survive a `mvn clean`. That is
+> the one case worth a parameter, and `<storeDirectory>` on the `dev` goal is it.
+>
+> The store never holds anything that cannot be rebuilt from your sources, so deleting it is always
+> safe.
+
+Elsewhere on the same page: the `capture` row of the Goals table gains "and leaves it under
+`target/graphitron-model/`", and the `storeDirectory` row's closing "why the three build goals have
+none" becomes "why the build goals have none". The page's `:description:` names goals and parameter
+counts, none of which change, so it stays.
+
+`docs/manual/how-to/dev-loop.adoc`, the paragraph on running builds beside a dev session, quotes a
+warning that no code emits any more and describes a cache the build shares with the session, which
+it has not since the build goals' stores moved under `target/`. It becomes one sentence: a build in
+the same checkout never opens the session's store, so the two do not contend.
+
+`docs/architecture/explanation/fact-model.adoc`, the materialized-views passage: "the fact store is
+file-backed and persists warm across builds" becomes "a goal that keeps its store (`dev`, `capture`)
+keeps it in a file that persists across runs", which still rules the feature out; and the
+`LOCAL TEMPORARY` paragraph's "a store the language server, the MCP server and concurrent module
+builds all hold sessions on" drops the module builds, which have not shared a store since each got
+its own under `target/`.
+
+## Retired vocabulary
+
+For the Done gate's retirement sweep, over javadoc, comments, `.adoc` and roadmap bodies:
+
+* "could not use the shared fact store for this workspace" (the warning `dev-loop.adoc` quotes).
+* The in-memory fallback of `openAt`: "falls back to a private in-memory store", "takes the
+  in-memory fallback", "reworded by openAt's fallback", "no in-memory fallback behind a null".
+* A build goal's warm start: "All four goals read and write a fact store, which is what lets a run
+  start from the previous run's rows", "persists warm across builds", and a build store shared by
+  "concurrent module builds" of a workspace.
+* "the three build goals" (the `storeDirectory` row).
+
+## Tests
+
+* **Invoker IT (real Maven):** `graphitron-maven-plugin/src/it/basic-generate/verify.groovy` asserts
+  that `target/graphitron-model` does not exist after the run: the goal left no store. The existing
+  `capture-only` IT keeps asserting exactly one `store.mv.db` under that home, which pins that
+  `capture` still writes one.
+* **Four IT assertions become vacuous and are deleted.** `jooq-below-minimum`,
+  `plugin-block-mediated-jooq`, `plugin-block-second-jooq` and `plugin-block-transitive-jooq` run
+  `generate` and assert `target/graphitron-model` absent as evidence that the refusal ran before the
+  store opened. A `generate` never creates that directory now, so the assertion would pass with the
+  check moved after the open; their other assertions (the refusal's message, nothing generated)
+  stay. The ordering still matters where a file is opened: for `dev` it is pinned by
+  `DevMojoTest.aRefusedRealmFailsBeforeTheStoreOpens`; for `capture` it is the first statement of
+  `runCapture` and is not pinned by a test today, which this item leaves as it is.
+* **Unit tier:** `DevMojoTest.resolveStoreDirectory_isTheUserCacheAndNotTheBuildDirectory` already
+  pins `CaptureMojo`'s home against the dev home and keeps passing through the override; a case
+  beside it pins that `GenerateMojo` and `ValidateMojo` resolve no home, which is now the value the
+  shared opener reads to decide.
+* **Compilation and execution tiers, unchanged:** `graphitron-sakila-example`'s eleven executions
+  now generate from in-memory stores, and its compile and `GraphQLQueryTest` runs are the evidence
+  that output is unaffected on the multi-execution shape.
+* No pipeline-tier test: no relation, rule or defect changes.
+
+## Acceptance evidence
+
+The pricing above, re-run on the implementing branch against trunk for all three subjects and the
+`-T 1C` heap reading, quoted in the In Review handover with medians, spreads, CPU-seconds, peak heap
+and the generated-sources hashes. Subject 1 shows a saving outside the spread; subjects 2 and 3 show
+no regression outside it. The reporter's own figure is the consumer evidence and is not
+reproducible here; the issue reply asks them to re-measure on the release that carries this.
+
+## Open forks
+
+**If subject 2 or 3 regresses (Alf and Filip decide).** The options are to make per-source capture
+cheaper, so a cold classpath and catalog reading costs less than the file I/O it replaces (the
+direction R1131 already takes), or to accept the regression for our eleven-graph fixture, whose
+shape few consumers share. Reading Maven's plan to keep a file when a later execution will reopen
+it is not offered: placement would depend on an inferred input, the plan knows nothing of
+command-line goals or of the next invocation, and the manual could not explain it. Nor is a
+JVM-wide in-memory store shared by a module's executions: nothing tells a mojo which execution is
+the module's last, so the store would live until JVM exit, which under `mvnd` is never.
+
+**An opt-in parameter (the issue's option 2).** Not recommended: it contradicts the manual's
+"nothing to configure", and the reporter's numbers show in-memory winning on a warm rerun too.
+
+**Heap (open question for Alf and Filip).** Maven's JVM keeps its default heap, so a consumer
+building several Graphitron modules with `-T` pays for each module's store at once, without being
+told. Recommendation: the `-T 1C` peak is recorded in the handover but is not a gate, and the manual
+says the cost in one sentence (the draft above does). The alternative is to make a bound on that
+peak part of the decision rule; that needs a number nobody has stated.
+
+**Warm reruns for build goals later.** R1131 step 14's "Tier 1" (an unchanged reading skips the
+anchor phase and the derivation) is stated as the dev loop's precondition, not the build goals'.
+If it lands and a build goal should get its payoff, that decision revisits this one with numbers.
+
+## Relation to other items
+
+* **R914** (Done): compaction at the last handle stays for `capture` and `dev`; build goals stop
+  paying it.
+* **R917** (store too large to service): build goals can no longer meet such a store, so its scope
+  narrows to `dev`, `capture` and a pinned `-Dgraphitron.store.directory`. No conflict.
+* **R919** (two processes in one checkout both keep a warm store): **proposed for discard in this
+  change, for Alf and Filip to sign off.** Its goal is that `graphitron:dev` beside `quarkus:dev`
+  "gets a warm start in both". `quarkus:dev` runs the module's `graphitron:generate`, and this item
+  rules that `generate` never starts warm, so that goal becomes unreachable by decision rather than
+  narrowed. If signed off, the change that lands this item deletes R919's file and records the
+  discard in the changelog with this item as the reason; if not, R919 needs a new goal before it
+  can be specced.
+* **R937** (compaction on every close): removes every `graphitron:generate` from its exposure,
+  leaving `dev`, `capture` and the language-server and MCP shutdowns.
+* **R938** (view count at every open): an in-memory open executes the DDL every run, as a cold
+  file open does; the reporter's numbers already include it. No change to that item.
+* **R1131** (clean build under five minutes): `graphitron-sakila-example`'s `graphitron:generate`
+  was 113.5 s of a measured clean build (`build-profile` skill), so subject 2 also prices this item's
+  effect on our own verification build.
+
+## Out of scope
+
+The issue's other lever, snapshotting `graphitron_result_rule` once per round in `Results`, is a
+capture cost and not a store-backing one. On trunk `Results.derive` already stages the rule's rows
+once per depth (`RuleText.fill` into its stage) and fills the levels from the stage, so it appears
+to have landed in another form since the issue's commit; re-measure before filing anything.
+
+## Architect consultation
+
+`principles-architect`, consulted by the coordinating session on the first draft (2026-12-10). It
+found the direction sound and "nothing in `graphitron-model` changes" correct. Its points and what
+was done with each:
+
+1. **The split was stated twice** (`runGenerator` hard-coding `inMemory()` while the resolver
+   returned a `null` nothing read, so the unit test pinned a dead value); one opener reading
+   `ctx.storeDirectory()`, lifted from `GraphitronStore.captured`, so each goal decides only in its
+   resolver. *Adopted:* Implementation, first two bullets; the unit test now pins the value the
+   opener reads.
+2. **`null` must have one meaning**, and `RunContext`'s javadoc contradicts it (the earlier draft
+   wrongly said it already agreed); delete `DevMojo`'s dead null branches and sweep the fallback
+   prose in `openAt` and `DevMojo`. *Adopted:* Implementation, bullets three to five; the false
+   claim is gone.
+3. **Four ITs become vacuous** where they assert the store home absent as evidence of
+   check-before-open. *Adopted:* deleted, with the reason, and where the ordering stays pinned (`dev`)
+   or unpinned (`capture`) named under Tests.
+4. **Price the warm rerun; say whether subject 2 stands in for validate-plus-generate; put heap in
+   the rule or say it is not a gate; regress returns the whole item to Spec.** *Adopted:* subject 3
+   added; subject 2 stated as standing in, with the reason; heap is an open question for Alf and
+   Filip with a recommendation, plus a `-T 1C` reading; the regress branch returns the whole item.
+5. **Reading Maven's plan is the weaker fallback.** *Adopted:* removed; the regress options are now
+   cheaper per-source capture or accepting the fixture's regression, for Alf and Filip.
+6. **R919 is answered, not narrowed**, and should be proposed for discard. *Adopted as a proposal:*
+   recorded under Relation to other items for sign-off; R919's file is not touched by this spec.
+7. **Prose and retired vocabulary**: the `storeDirectory` row, the page's `:description:`,
+   `fact-model.adoc`'s two passages, `openAt`'s "concurrent module builds", and a `Retired
+   vocabulary` section. *Adapted:* all adopted except the `:description:`, which names goals and
+   parameter counts that do not change, so it stays.

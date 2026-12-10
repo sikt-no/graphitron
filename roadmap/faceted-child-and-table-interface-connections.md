@@ -1,7 +1,7 @@
 ---
 id: R1246
-title: "@asFacet on batched child connections and table-interface connections, with the referenced row on each facet value"
-status: Backlog
+title: "@asFacet on batched child connections and table-interface connections"
+status: Spec
 bucket: feature
 priority: 4
 theme: pagination
@@ -10,8 +10,98 @@ created: 2026-12-10
 last-updated: 2026-12-10
 ---
 
-# @asFacet on batched child connections and table-interface connections, with the referenced row on each facet value
+# @asFacet on batched child connections and table-interface connections
 
 ## Goal
 
-An `@asFacet` argument works on a child connection batched over its parents (an `@asConnection` field on a `@table` type reached through `@reference`) and on a connection over a single-table interface with `@discriminate`, both refused today with `FACETED_CONNECTION_UNSUPPORTED`; and a facet value can carry the row its key references, so a client gets a display name beside the count without a second round trip. Origin: [issue 597](https://github.com/sikt-no/graphitron/issues/597).
+A filter field marked `@asFacet` (a facet: the connection gains a `facets` field listing, per value of that field's column, how many rows the rest of the filter matches) builds and returns per-parent counts on a child connection, one under a non-root type that graphitron fetches in one batch for all its parents, and counts on a connection whose element is a `@table` interface (one table, its implementing types told apart by a `@discriminate` column), at the root or as a child. Both are refused today with `FACETED_CONNECTION_UNSUPPORTED`. Unions, interfaces over several tables and connections whose rows a `@routine` supplies stay refused. Origin: [issue 597](https://github.com/sikt-no/graphitron/issues/597); the issue's other ask, a display name on each facet value, is R1251.
+
+The reporter's schema has both shapes at once (`Sakshendelse` is a `@table` interface over `SAKSHENDELSE`, discriminated on `HENDELSESTYPE`):
+
+```graphql
+extend type Sak {
+  hendelser(filter: SakshendelserFilterInput, orderBy: SakshendelserOrderByInput @orderBy): [Sakshendelse!]
+    @asConnection(defaultFirstValue: 10)
+    @reference(path: [{key: "sakshendelse__sakshendelse_sakslogg_fk"}])
+}
+
+input SakshendelserFilterInput {
+  hendelsestyper: [String!] @field(name: "HENDELSESTYPE") @asFacet
+  fraTidspunkt: DateTime
+  tilTidspunkt: DateTime
+}
+```
+
+When this lands, `{ saker { hendelser(filter: {fraTidspunkt: "..."}) { facets { hendelsestyper { value count } } } } }` returns, for each `Sak` separately, the event types occurring on it with their counts under the date filter, computed for every `Sak` of a batch in one statement; a row whose `HENDELSESTYPE` no implementing type declares is in no bucket, as it is in no page.
+
+## Current state
+
+- The refusal is the second arm of `graphitron_occurrence_facet_entry_defect_rule.sql` (graphitron-model, occurrence-producers stage): a faceted producer is refused unless it is a root `Query` field, over a `graphitron_tabletype` whose kind is `OBJECT`, not read by a `@routine`. The legacy walk repeats the gate in `GraphitronSchemaBuilder.unsupportedFacetCarrierReason`, whose own javadoc says the store's defect stops the build first, and checks reference facets in `unsupportedReferenceFacetReason` (no primary key; `@condition(override: true)` replacing the facet's own filter).
+- The root faceted connection binds a `FacetPlan` (`ResultShape.Connection.facets`) and `RootLauncherRenderer.connectionBody` renders `facetBindings` plus `ConnectionConstruction.facetsOf`, whose closure calls the generated `ConnectionHelper.facetBuckets`: one `UNION ALL` of per-facet `GROUP BY` arms, each under `facetBase` and every other facet's own condition. `RootLauncherRenderer.discriminatedConnectionBody` binds none, and `LauncherCommands.interfaceResultOf`, `interfaceChildResultOf` and `batchedResultOf` pass a null plan.
+- The store reads each faceted root's facets in `RootQuery.facets` (with `RootQuery.facetSteps`), restricted to producers with `start = 'ROOT'`, and `LauncherCommands.storeFacetPlanOf` / `rootCatalogRow` read it.
+- The facet condition fragments exist for child coordinates already: `ConditionUnitRenderer` renders `<field>FacetBaseCondition` and one `<field>Facet_<g>Condition` per facet for every condition row with facet terms (`ConditionQuery.Row.facetBase` / `facetOwn`), root or not.
+- Both of the issue's shapes go through one renderer. A child connection is always batched (`asConnection.adoc`: `@splitQuery` is inferred), and the plain arm (`BatchedRowsFragments.connectionTail`) and the discriminated arm (`discriminatedConnectionTail`) share `windowedPageTail`, which pages per parent with `ROW_NUMBER() OVER (PARTITION BY __idx__)` and builds `totalCount` from a `countSource` grouped by `__idx__` once per batch, through the generated `ConnectionHelper.BatchCounts` (`ConnectionHelperClassGenerator.batchCountsClass`) and `scatterConnectionByIdx` (`SplitRowsMethodEmitter.buildScatterConnectionByIdxHelper`). Per-parent facets are the same move, grouping by `(__idx__, value)`.
+- Two predicates sit outside the glue the facet base reuses, and without them the counts disagree with the page: the batched path's per-hop `@reference` filters (`BatchedRowsFragments.whereCondition` ANDs them before the glue), and a discriminated connection's known-value restriction (`DiscriminatedTableFragments.projection` ANDs `discriminator IN (...)` into `condition` only).
+
+## Where this lands: a bridge on the walk's launchers
+
+Every symbol phase 1 widens is on R1228's delete list: `RootQuery.facets`, `LauncherCommands.storeFacetPlanOf` / `hopOf`, `FacetPlan` and `ResultShape.Connection`, `BatchedRowsFragments.windowedPageTail`, `RootLauncherRenderer.discriminatedConnectionBody`, and the walk's facet checks. That is deliberate: the reporter needs this before the store-rendered launchers land, and the shapes it extends are the ones serving facets today. What keeps it from being lost at the flip is that the same change amends the nodes that retire those symbols, so their scope names what this item adds. The implementing commit adds, in `roadmap/emitters-read-the-store.md`:
+
+- to "A faceted root connection is rendered from its own query": "Its query is the facets query keyed by producing occurrence that already serves batched and discriminated producers; the flip renders a child's per-parent facets and a discriminated connection's, whose base carries the known-value restriction, from it as well."
+- to "A discriminated root is rendered from its own query": "Its facets come with it, the facet base carrying the same known-value restriction as the page."
+- to "A batched child's fetcher is emitted from the store, on its stated connection": "A faceted child connection's facets are per parent, one statement per batch grouped on the parent's index, the `BatchFacets` shape; L4's load keeps it."
+- to "The runtime connection vocabulary goes": "The facet plans the batched and discriminated arms bind go with it."
+
+and, in `roadmap/derived-read-cost-is-a-shape-problem.md`, to R876's "A connection's facets are a producer of their own": "Its start is root or child, a child's facets per parent, and its element a table-bound object or `@table` interface."
+
+`BatchFacets` (below) is the runtime shape L4 keeps, so it is not throwaway.
+
+## Implementation
+
+Store:
+
+- **Refusal, stated positively.** Move the `FACETED_CONNECTION_UNSUPPORTED` arm into a rule file of its own (the facet entry rule is already a five-arm union) and state it as: a faceted producer is refused unless it is one that now builds a facet plan, that is, its `graphitron_occurrence_producer.kind` is `SELECT`, its `start` is `ROOT` or `CHILD`, and its element is a `graphitron_tabletype` of kind `OBJECT` or `INTERFACE`. Every emitter consuming that shape is audited in the same commit: a shape the predicate admits that no arm renders facets for (a tenant fan-out child, if the store states one as a connection producer; a connection under a nesting type, which reaches the batched arm through its table-bound ancestor; a split child whose path starts at a `@routine`, which the store states as a `SELECT` producer, not a `ROUTINE` one) is either served or kept out of the predicate, and each answer is pinned by a fact row.
+- **Routine.** The `FACETED_ROUTINE_CONNECTION_UNSUPPORTED` arm drops its `graphql_root_operation` join, so a faceted routine connection anywhere gets the specific code.
+- **Reference-facet checks move to the store.** The two checks in `unsupportedReferenceFacetReason` become defects in the occurrence-producers stage, at the producing field, beside `FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED` and in a rule file of their own: a `@reference` facet on a producer whose element table has no `sql_primary_key` row, and one under `@condition(override: true)` on the field or its filter argument (`graphitron_occurrence_condition.override_written`). New codes `FACET_REFERENCE_WITHOUT_PRIMARY_KEY` and `FACET_REFERENCE_UNDER_CONDITION_OVERRIDE`, catalogue rows in `graphitron-model.sql`, guidance fragments under `graphitron-model/src/main/resources/no/sikt/graphitron/model/defects/`. The interface element's table is checked like an object's.
+- **Messages.** Rewrite the catalogue rows and the fragments `FACETED_CONNECTION_UNSUPPORTED.adoc` and `FACETED_ROUTINE_CONNECTION_UNSUPPORTED.adoc` to say what is generated now.
+
+Walk: delete `unsupportedFacetCarrierReason` and `unsupportedReferenceFacetReason`, with their call in `rejectFacetMisuse`. The store refuses first, so the walk keeps no copy.
+
+Emit reader: move `RootQuery.facets` and `RootQuery.facetSteps` (and the `Facet` / `FacetStep` records) out of `RootQuery` into a facets query of their own, `FacetsQuery`, keyed by producing occurrence and covering every producer the predicate above admits. `LauncherCommands.storeFacetPlanOf`, `rootCatalogRow` and the batched and interface result shapes read it; `RootQuery` no longer carries facets. This is the first half of R1228's faceted-root node, done early so no reader widens the shared root verdict that node deletes.
+
+Plan: `batchedResultOf`, `interfaceChildResultOf` and `interfaceResultOf` build the `FacetPlan` from `FacetsQuery` through `facetPlanOf`, as the root does, with the element table's primary key as `distinctKey`. `FacetPlan` carries everything the arms read; no new plan type.
+
+Render:
+
+- **One facet base per arm, beside the arm's own WHERE.** In `BatchedRowsFragments`, split `whereCondition` into its hop-filter part and its glue part; `where` is their conjunction and the facet base is the hop-filter part AND the base glue. In both discriminated arms (root and batched), emit the known-value restriction into a local of its own, ANDed into `condition` and into the facet base.
+- **Root interface.** `discriminatedConnectionBody` binds `facetBindings` over the base table local and passes `facetsOf`, as `connectionBody` does.
+- **Batched.** `windowedPageTail` binds the facet base, the per-facet conditions and the specs, each arm's source being the bridge-and-parent-join topology the count source reads (a `@reference` facet joining its reach onto the terminal alias, as `RootLauncherRenderer.reachedSource` does), and hands the scatter a per-batch facets object beside `countSource`. `scatterConnectionByIdx` passes each parent its slot, and the connection's facets closure reads it.
+- **Runtime** (`ConnectionHelperClassGenerator`): a `BatchFacets` beside `BatchCounts`, with its contract: one statement the first time any parent's `facets` resolves, then answered from memory, a failure kept and rethrown per slot. Its statement is `facetBuckets`'s `UNION ALL`, each arm also selecting and grouping on `__idx__`; `facetBuckets` is refactored so the root and the batch build arms, decode and sort through one method, the batch adding the idx column. One DataLoader serves one response path, so a batch has one selection; the memo records the facet labels it computed so a slot asking for another set recomputes rather than misreads.
+- **`ConnectionConstruction`:** factor the record-building half of `facetsOf` out so the batched closure reuses it; `tail` then stops throwing for a faceted batched producer.
+
+Docs: `asFacet.adoc` § Constraints, the bullet "Facets are generated only on root `Query` connections ..." becomes "Facets are generated on connections over a `@table`-bound object or interface, at the root or under another type; a child connection's counts are per parent, computed for every parent of a batch in one statement. A connection over a union or an interface spanning several tables is `FACETED_CONNECTION_UNSUPPORTED`." The bullets on the primary key and `@condition(override: true)` link the two new codes. One sentence under the canonical example says a child connection's `facets` count that parent's rows only, and a `@table` interface's only rows of a known `@discriminator` value.
+
+## Tests
+
+- **Pipeline**, graphitron-model fact documents:
+  - `facts/defects/faceted-connection-unsupported.graphqls` rewritten: `Store.customers` and a `@table` interface connection (root and child) become near misses; a union connection, a multi-table interface connection, and each shape the emitter audit keeps out are refused rows.
+  - A child `@routine` faceted connection claims `FACETED_ROUTINE_CONNECTION_UNSUPPORTED`.
+  - One defect document each for `FACET_REFERENCE_WITHOUT_PRIMARY_KEY` and `FACET_REFERENCE_UNDER_CONDITION_OVERRIDE`, with near misses, replacing the walk's coverage of those checks.
+  - A scenario stating a faceted child connection and a faceted `@table` interface connection, claiming the rows `FacetsQuery` reads for each producing occurrence.
+- **Compilation**, graphitron-sakila-example: faceted twins of `Film.actorsConnection` (plain batched child, one column facet and one `@reference` facet), of `Film.filmContentsConnection` (batched over `Content`, a facet on `CONTENT_TYPE`) and of `Query.allContentConnection` (root interface).
+- **Execution**, `GraphQLQueryTest`: per-parent counts for two films in one request equal what filtering on each value returns for each film, and the batch issues one facet statement; a second filter is applied filter-minus-self per parent; a `@reference` facet on the child counts distinct rows per parent; on `Content`, a row whose `content_type` names no participant (`PODCAST`, inserted under a key the test chose) is in no bucket and no page; the facet base honours a child path's hop filter.
+- **Unit**, graphitron: `BatchFacetsTest` beside `ConnectionHelperClassGenerator`'s tests compiles the emitted helper through `EmittedCodeHarness.compileFilesStrictly` and calls `BatchFacets` and the idx arm of the refactored `facetBuckets` against the database (`@ExecutionTier`): an index with no rows gets empty lists, one statement serves every slot, a failure is rethrown by later slots without re-running.
+
+## Open forks
+
+1. **Tenant fan-out children.** If the store can state a faceted connection producer under fan-out tenancy, recommendation: keep it out of the predicate (a defect row) rather than serve it here; the fan-out scatter merges rows across tenants and per-tenant buckets would need merging too. The audit settles whether it can arise.
+
+## Architect consultation
+
+`principles-architect` was run by the coordinating session on the first draft (which also held what is now R1251). Points concerning this item:
+
+1. *Phase 1 lands on the legacy walk, every widened symbol on R1228's delete list; say so and amend R1228's four nodes and R876's facets node.* Adopted: § "Where this lands" states it and gives the sentence the implementing change adds to each node. I am not editing those items now; the implementing change does.
+2. *Do not widen `RootQuery.facets` by dropping the `ROOT` filter; move facets out of the shared root verdict into a query keyed by producing occurrence.* Adopted: `FacetsQuery`, read by both launchers.
+3. *Delete the walk's carrier gate rather than copy the store predicate into it; move the reference-facet checks into the store as defects in a rule file of their own, then delete the Java.* Adopted: two new codes, their own rule file, both Java methods deleted.
+4. *State the narrowed refusal positively, from store facts, pin admitted and refused shapes, audit consuming emitters in the same commit.* Adopted, with the tenant fan-out case left as open fork 1 because I could not confirm from the tree whether the store states such a producer.
+9. *Defect fragments change with the messages; unit tests compile through `EmittedCodeHarness.compileFilesStrictly`; name the class.* Adopted: both fragments named, two new fragments, `BatchFacetsTest`.
