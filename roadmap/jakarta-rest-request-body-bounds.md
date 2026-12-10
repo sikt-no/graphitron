@@ -1,7 +1,7 @@
 ---
 id: R1257
 title: "graphitron-jakarta-rest refuses trailing JSON data and bounds the request body size"
-status: Ready
+status: In Progress
 bucket: bug
 priority: 5
 theme: runtime-connection
