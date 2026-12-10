@@ -1,7 +1,7 @@
 ---
 id: R1248
 title: "graphitron:generate and graphitron:validate hold their fact store in memory"
-status: Ready
+status: In Progress
 bucket: dx
 priority: 4
 theme: dev-loop
