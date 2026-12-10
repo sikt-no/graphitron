@@ -221,9 +221,13 @@ its details by the defect's key and joins them in their order where it renders t
 does so through one renderer, `EntryDefectVerdict`, so the build, the editor and the MCP server word a
 defect alike and show it as one finding however many things it names. The `diagnostic` view keeps a
 row per defect and leaves the details out of its message; the language server and the MCP
-diagnostics tool read them beside the row and quote them after the statement. What a message adds
-beyond the defect's own details is the renderer's too: the ids a `<lint>` block may disable, which
-an unknown id's message lists, are read from the vocabularies when the message is rendered.
+diagnostics tool read them beside the row and quote them after the statement. What an entry
+defect's message adds beyond its own details, read off what the store already holds, is
+`graphitron_entry_defect_hint`'s, which the build and the `diagnostic` view both append: the columns
+an unresolved filter name could have meant, or the members a session handle offers where an
+`argMapping` entry names one it does not. A configuration defect has no hint, so what its message
+adds is the renderer's: the ids a `<lint>` block may disable, which an unknown id's message lists,
+are read from the vocabularies when the message is rendered.
 
 A defect often has more to say than a code and a string. Where it does, its owner adds a relation
 keyed by the defect's key plus whatever the detail is about, with a foreign key to

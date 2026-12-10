@@ -499,8 +499,7 @@ public class GraphQLRewriteGenerator {
      * The store's error-severity defects as build errors. A class a code reference names that the
      * reading did not read, or a supertype it did not read, is explained from the classpath: the
      * dependency that carries it and that the module does not declare, which the defect itself
-     * cannot know. An unknown {@code $session} member is explained by the members the handle does
-     * offer.
+     * cannot know.
      */
     private List<ValidationError> storedRefusals() {
         var nameability = new ClasspathNameability(ctx.classpathRoots());
@@ -511,7 +510,6 @@ public class GraphQLRewriteGenerator {
                         instanceof ClasspathNameability.Verdict.Rejected rejected
                     ? rejected.reason()
                     : null;
-                case "SESSION_MEMBER_UNKNOWN" -> EntryDefectVerdict.offeredMembers(store.dsl(), store.graphName());
                 case "ARGMAPPING_KEY_COLUMN_UNRESOLVED" -> EntryDefectVerdict.keyColumns(store.dsl(), store.graphName(), row);
                 default -> null;
             }))

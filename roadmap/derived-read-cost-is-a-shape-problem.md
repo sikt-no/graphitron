@@ -241,7 +241,6 @@ shown an error on a schema that generates, and validate can then fail on them.
 * **A condition method over untyped tables resolves** `open`. A condition-only element whose method takes `Table<?>` steps from where the walk stands,
   as the generator calls it.
 * **sis draws no entry defect the generator accepts** `open`. Of the 34 sis drew, the 5 `OUTCOME_FIELD_NON_NULL` were ours and are fixed; the 19 `NODE_ID_TYPE_NAME_NOT_NODE` name federation stubs sis writes `@node(resolvable: false)` once graphitron reads it, the 8 `COLUMN_UNRESOLVED` on a nesting type's deprecated `id: ID!`, keys a legacy split query needed, stay refused, the generator now refusing them too, and are sis's to fix by dropping the fields (fs-plattform MR 6639), and the 2 `NODE_ID_LANDS_ON_TABLE` are fs-plattform MR 6636 (Alf, 2026-11-07).
-* **An unknown `$session` member's defect states what the handle offers** `open`. A detail relation under the defect holds one row per member the handle offers, as `graphitron_entry_defect_table` holds `TABLE_AMBIGUOUS`'s candidates, and the build's message reads it instead of querying `graphitron_session_handle_member` when it renders.
 
 ### The path replaces the walk it was built to retire `open`
 

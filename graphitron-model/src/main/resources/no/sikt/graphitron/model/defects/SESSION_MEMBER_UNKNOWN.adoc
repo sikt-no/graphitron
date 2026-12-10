@@ -1,4 +1,4 @@
-Reported at the `argMapping` entry, the detail naming the member written after `$session.`.
+Reported at the `argMapping` entry, the detail naming the member written after `$session.`, and the message listing the members the handle does offer: `brukerId: $session.nope` against a handle with components `brukerId` and `sokerId` reads `(nope); the handle offers: brukerId, sokerId`.
 
 A member is read off the handle class itself: a record's components, or the public no-argument `getX()` and `isX()` methods the class declares. Accessors it inherits and public fields offer no member, so a name that exists only there is unknown too.
 

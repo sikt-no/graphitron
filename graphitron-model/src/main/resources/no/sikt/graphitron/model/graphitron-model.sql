@@ -7682,88 +7682,6 @@ COMMENT ON COLUMN graphitron_entry_defect_column.column_name IS 'the column the 
 -- and a walk refusal's read alike (Alf, 2026-11-19).
 CREATE ALIAS GRAPHITRON_LEVENSHTEIN FOR 'no.sikt.graphitron.store.functions.StoreFunctions.levenshtein';
 
--- What a defect's message suggests beside its statement: for a COLUMN_UNRESOLVED, the five columns
--- of the tables its name was looked for in (graphitron_entry_defect_table) nearest the spelling,
--- nearest first and case-blind, as the walk's refusal suggested them. Ranked here so every reader of
--- the defect, the build and the diagnostic view alike, shows one text (Alf, 2026-11-19). Display
--- material only: nothing joins, groups or filters on the hint, and each candidate is picked by its
--- rank rather than aggregated.
-CREATE VIEW graphitron_entry_defect_hint
-  (graph_name, source_name, source_line, source_column, code, hint) AS
-WITH candidate (graph_name, source_name, source_line, source_column, code, column_name, distance) AS (
-  SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column, d.code, sc.column_name,
-         GRAPHITRON_LEVENSHTEIN(LOWER(g.detail), LOWER(sc.column_name))
-    FROM graphitron_entry_defect d
-    JOIN graphitron_defect_detail g
-      ON g.graph_name = d.graph_name AND g.place = d.place AND g.code = d.code AND g.stage = d.stage
-    JOIN graphitron_entry_defect_table et
-      ON et.graph_name = d.graph_name AND et.source_name = d.source_name
-     AND et.source_line = d.source_line AND et.source_column = d.source_column AND et.code = d.code
-    JOIN sql_column sc
-      ON sc.source_name = et.table_source_name AND sc.table_schema = et.table_schema
-     AND sc.table_name = et.table_name
-   WHERE d.code = 'COLUMN_UNRESOLVED' AND g.detail IS NOT NULL
-)
-SELECT DISTINCT c.graph_name, c.source_name, c.source_line, c.source_column, c.code,
-       '; did you mean: ' || (SELECT x.column_name FROM candidate x
-           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
-             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
-           ORDER BY x.distance, x.column_name FETCH NEXT 1 ROWS ONLY)
-       || COALESCE(', ' || (SELECT x.column_name FROM candidate x
-           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
-             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
-           ORDER BY x.distance, x.column_name OFFSET 1 ROWS FETCH NEXT 1 ROWS ONLY), '')
-       || COALESCE(', ' || (SELECT x.column_name FROM candidate x
-           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
-             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
-           ORDER BY x.distance, x.column_name OFFSET 2 ROWS FETCH NEXT 1 ROWS ONLY), '')
-       || COALESCE(', ' || (SELECT x.column_name FROM candidate x
-           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
-             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
-           ORDER BY x.distance, x.column_name OFFSET 3 ROWS FETCH NEXT 1 ROWS ONLY), '')
-       || COALESCE(', ' || (SELECT x.column_name FROM candidate x
-           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
-             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
-           ORDER BY x.distance, x.column_name OFFSET 4 ROWS FETCH NEXT 1 ROWS ONLY), '')
-  FROM candidate c
-UNION ALL
--- For a VALIDATION_COLUMN_UNCHECKED, the columns its validation cannot check
--- (graphitron_entry_defect_column), by name, the first five and how many more.
-SELECT DISTINCT c.graph_name, c.source_name, c.source_line, c.source_column, c.code,
-       '; columns with no getter: ' || (SELECT x.column_name FROM graphitron_entry_defect_column x
-           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
-             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
-           ORDER BY x.column_name FETCH NEXT 1 ROWS ONLY)
-       || COALESCE(', ' || (SELECT x.column_name FROM graphitron_entry_defect_column x
-           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
-             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
-           ORDER BY x.column_name OFFSET 1 ROWS FETCH NEXT 1 ROWS ONLY), '')
-       || COALESCE(', ' || (SELECT x.column_name FROM graphitron_entry_defect_column x
-           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
-             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
-           ORDER BY x.column_name OFFSET 2 ROWS FETCH NEXT 1 ROWS ONLY), '')
-       || COALESCE(', ' || (SELECT x.column_name FROM graphitron_entry_defect_column x
-           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
-             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
-           ORDER BY x.column_name OFFSET 3 ROWS FETCH NEXT 1 ROWS ONLY), '')
-       || COALESCE(', ' || (SELECT x.column_name FROM graphitron_entry_defect_column x
-           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
-             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
-           ORDER BY x.column_name OFFSET 4 ROWS FETCH NEXT 1 ROWS ONLY), '')
-       || CASE WHEN EXISTS (SELECT 1 FROM graphitron_entry_defect_column x
-           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
-             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
-           ORDER BY x.column_name OFFSET 5 ROWS FETCH NEXT 1 ROWS ONLY) THEN ' and more' ELSE '' END
-  FROM graphitron_entry_defect_column c
- WHERE c.code = 'VALIDATION_COLUMN_UNCHECKED';
-COMMENT ON VIEW graphitron_entry_defect_hint IS 'What a defect''s message suggests beside its statement: one row per position and code that has a suggestion. For example Query.filmsBy(bogus:)''s COLUMN_UNRESOLVED suggests the film columns nearest bogus.';
--- COMMENT ON COLUMN graphitron_entry_defect_hint.graph_name IS 'the owning graph''s partition, carried from the defect';
--- COMMENT ON COLUMN graphitron_entry_defect_hint.source_name IS 'the defect''s file';
--- COMMENT ON COLUMN graphitron_entry_defect_hint.source_line IS 'the defect''s line, 1-based';
--- COMMENT ON COLUMN graphitron_entry_defect_hint.source_column IS 'the defect''s column, 1-based';
--- COMMENT ON COLUMN graphitron_entry_defect_hint.code IS 'the defect''s code; with the four columns before it, the finding';
--- COMMENT ON COLUMN graphitron_entry_defect_hint.hint IS 'the suggestion as a message appends it, for example ''; did you mean: title, film_id''';
-
 -- The @routine a field's written path steps through, under a claim defect it is in: a path step and
 -- no claim, so it has a detail of its own.
 CREATE TABLE graphitron_entry_defect_path_step (
@@ -9641,6 +9559,114 @@ COMMENT ON COLUMN graphitron_session_handle_member.source_name IS 'the entry the
 COMMENT ON COLUMN graphitron_session_handle_member.class_name IS 'the handle class, the class the slot is offered by';
 COMMENT ON COLUMN graphitron_session_handle_member.method_name IS 'the accessor, with the descriptor the key of the slot it reads through';
 COMMENT ON COLUMN graphitron_session_handle_member.descriptor IS 'the accessor''s descriptor, completing the slot''s key';
+
+-- What a defect's message suggests beside its statement: for a COLUMN_UNRESOLVED, the five columns
+-- of the tables its name was looked for in (graphitron_entry_defect_table) nearest the spelling,
+-- nearest first and case-blind, as the walk's refusal suggested them. Ranked here so every reader of
+-- the defect, the build and the diagnostic view alike, shows one text (Alf, 2026-11-19). Display
+-- material only: nothing joins, groups or filters on the hint, and each candidate is picked by its
+-- rank rather than aggregated. Declared after graphitron_session_handle_member, which an arm reads.
+CREATE VIEW graphitron_entry_defect_hint
+  (graph_name, source_name, source_line, source_column, code, hint) AS
+WITH candidate (graph_name, source_name, source_line, source_column, code, column_name, distance) AS (
+  SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column, d.code, sc.column_name,
+         GRAPHITRON_LEVENSHTEIN(LOWER(g.detail), LOWER(sc.column_name))
+    FROM graphitron_entry_defect d
+    JOIN graphitron_defect_detail g
+      ON g.graph_name = d.graph_name AND g.place = d.place AND g.code = d.code AND g.stage = d.stage
+    JOIN graphitron_entry_defect_table et
+      ON et.graph_name = d.graph_name AND et.source_name = d.source_name
+     AND et.source_line = d.source_line AND et.source_column = d.source_column AND et.code = d.code
+    JOIN sql_column sc
+      ON sc.source_name = et.table_source_name AND sc.table_schema = et.table_schema
+     AND sc.table_name = et.table_name
+   WHERE d.code = 'COLUMN_UNRESOLVED' AND g.detail IS NOT NULL
+)
+SELECT DISTINCT c.graph_name, c.source_name, c.source_line, c.source_column, c.code,
+       '; did you mean: ' || (SELECT x.column_name FROM candidate x
+           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
+             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
+           ORDER BY x.distance, x.column_name FETCH NEXT 1 ROWS ONLY)
+       || COALESCE(', ' || (SELECT x.column_name FROM candidate x
+           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
+             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
+           ORDER BY x.distance, x.column_name OFFSET 1 ROWS FETCH NEXT 1 ROWS ONLY), '')
+       || COALESCE(', ' || (SELECT x.column_name FROM candidate x
+           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
+             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
+           ORDER BY x.distance, x.column_name OFFSET 2 ROWS FETCH NEXT 1 ROWS ONLY), '')
+       || COALESCE(', ' || (SELECT x.column_name FROM candidate x
+           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
+             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
+           ORDER BY x.distance, x.column_name OFFSET 3 ROWS FETCH NEXT 1 ROWS ONLY), '')
+       || COALESCE(', ' || (SELECT x.column_name FROM candidate x
+           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
+             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
+           ORDER BY x.distance, x.column_name OFFSET 4 ROWS FETCH NEXT 1 ROWS ONLY), '')
+  FROM candidate c
+UNION ALL
+-- For a VALIDATION_COLUMN_UNCHECKED, the columns its validation cannot check
+-- (graphitron_entry_defect_column), by name, the first five and how many more.
+SELECT DISTINCT c.graph_name, c.source_name, c.source_line, c.source_column, c.code,
+       '; columns with no getter: ' || (SELECT x.column_name FROM graphitron_entry_defect_column x
+           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
+             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
+           ORDER BY x.column_name FETCH NEXT 1 ROWS ONLY)
+       || COALESCE(', ' || (SELECT x.column_name FROM graphitron_entry_defect_column x
+           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
+             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
+           ORDER BY x.column_name OFFSET 1 ROWS FETCH NEXT 1 ROWS ONLY), '')
+       || COALESCE(', ' || (SELECT x.column_name FROM graphitron_entry_defect_column x
+           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
+             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
+           ORDER BY x.column_name OFFSET 2 ROWS FETCH NEXT 1 ROWS ONLY), '')
+       || COALESCE(', ' || (SELECT x.column_name FROM graphitron_entry_defect_column x
+           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
+             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
+           ORDER BY x.column_name OFFSET 3 ROWS FETCH NEXT 1 ROWS ONLY), '')
+       || COALESCE(', ' || (SELECT x.column_name FROM graphitron_entry_defect_column x
+           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
+             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
+           ORDER BY x.column_name OFFSET 4 ROWS FETCH NEXT 1 ROWS ONLY), '')
+       || CASE WHEN EXISTS (SELECT 1 FROM graphitron_entry_defect_column x
+           WHERE x.graph_name = c.graph_name AND x.source_name = c.source_name
+             AND x.source_line = c.source_line AND x.source_column = c.source_column AND x.code = c.code
+           ORDER BY x.column_name OFFSET 5 ROWS FETCH NEXT 1 ROWS ONLY) THEN ' and more' ELSE '' END
+   FROM graphitron_entry_defect_column c
+ WHERE c.code = 'VALIDATION_COLUMN_UNCHECKED'
+UNION ALL
+-- For a SESSION_MEMBER_UNKNOWN, the members the graph's session handle does offer
+-- (graphitron_session_handle_member), by name, the first five and how many more, so the author can
+-- pick one. A member two accessors offer is named once. Nothing where the handle offers none.
+SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column, d.code,
+       '; the handle offers: ' || (SELECT DISTINCT m.member_name FROM graphitron_session_handle_member m
+           WHERE m.graph_name = d.graph_name
+           ORDER BY m.member_name FETCH NEXT 1 ROWS ONLY)
+       || COALESCE(', ' || (SELECT DISTINCT m.member_name FROM graphitron_session_handle_member m
+           WHERE m.graph_name = d.graph_name
+           ORDER BY m.member_name OFFSET 1 ROWS FETCH NEXT 1 ROWS ONLY), '')
+       || COALESCE(', ' || (SELECT DISTINCT m.member_name FROM graphitron_session_handle_member m
+           WHERE m.graph_name = d.graph_name
+           ORDER BY m.member_name OFFSET 2 ROWS FETCH NEXT 1 ROWS ONLY), '')
+       || COALESCE(', ' || (SELECT DISTINCT m.member_name FROM graphitron_session_handle_member m
+           WHERE m.graph_name = d.graph_name
+           ORDER BY m.member_name OFFSET 3 ROWS FETCH NEXT 1 ROWS ONLY), '')
+       || COALESCE(', ' || (SELECT DISTINCT m.member_name FROM graphitron_session_handle_member m
+           WHERE m.graph_name = d.graph_name
+           ORDER BY m.member_name OFFSET 4 ROWS FETCH NEXT 1 ROWS ONLY), '')
+       || CASE WHEN EXISTS (SELECT DISTINCT m.member_name FROM graphitron_session_handle_member m
+           WHERE m.graph_name = d.graph_name
+           ORDER BY m.member_name OFFSET 5 ROWS FETCH NEXT 1 ROWS ONLY) THEN ' and more' ELSE '' END
+  FROM graphitron_entry_defect d
+ WHERE d.code = 'SESSION_MEMBER_UNKNOWN'
+   AND EXISTS (SELECT 1 FROM graphitron_session_handle_member m WHERE m.graph_name = d.graph_name);
+COMMENT ON VIEW graphitron_entry_defect_hint IS 'What a defect''s message suggests beside its statement: one row per position and code that has a suggestion. For example Query.filmsBy(bogus:)''s COLUMN_UNRESOLVED suggests the film columns nearest bogus, and brukerId: $session.nope''s SESSION_MEMBER_UNKNOWN the members the session handle offers.';
+-- COMMENT ON COLUMN graphitron_entry_defect_hint.graph_name IS 'the owning graph''s partition, carried from the defect';
+-- COMMENT ON COLUMN graphitron_entry_defect_hint.source_name IS 'the defect''s file';
+-- COMMENT ON COLUMN graphitron_entry_defect_hint.source_line IS 'the defect''s line, 1-based';
+-- COMMENT ON COLUMN graphitron_entry_defect_hint.source_column IS 'the defect''s column, 1-based';
+-- COMMENT ON COLUMN graphitron_entry_defect_hint.code IS 'the defect''s code; with the four columns before it, the finding';
+-- COMMENT ON COLUMN graphitron_entry_defect_hint.hint IS 'the suggestion as a message appends it, for example ''; did you mean: title, film_id''';
 
 
 CREATE TABLE graphitron_outbox_routine_target (
@@ -17969,8 +17995,8 @@ INSERT INTO meta_relation VALUES
    'A routine below a root and not split is a step of the field''s path and no claim, yet no claim can share a field with it, so the conflict it is in names it beside the claims. Keyed by the defect and the step''s written position, with a foreign key to each.'),
   ('graphitron_entry_defect_hint', 'graphitron-entry-defect-finding', 'graphitron',
    'What a defect''s message suggests beside its statement: one row per position and code that has a suggestion.',
-   'For example Query.filmsBy(bogus:)''s COLUMN_UNRESOLVED suggests the film columns nearest bogus.',
-   'A view the build and the diagnostic view both read, so the two show one text (Alf, 2026-11-19): the candidates are the rows of graphitron_entry_defect_table under the defect, and only their ranking, by GRAPHITRON_LEVENSHTEIN, is computed here, display material nothing joins, groups or filters on; a VALIDATION_COLUMN_UNCHECKED names the rows of graphitron_entry_defect_column under it.'),
+   'For example Query.filmsBy(bogus:)''s COLUMN_UNRESOLVED suggests the film columns nearest bogus, and brukerId: $session.nope''s SESSION_MEMBER_UNKNOWN the members the session handle offers.',
+   'A view the build and the diagnostic view both read, so the two show one text (Alf, 2026-11-19): the candidates are the rows of graphitron_entry_defect_table under the defect, and only their ranking, by GRAPHITRON_LEVENSHTEIN, is computed here, display material nothing joins, groups or filters on; a VALIDATION_COLUMN_UNCHECKED names the rows of graphitron_entry_defect_column under it; a SESSION_MEMBER_UNKNOWN names the members graphitron_session_handle_member holds for the graph, a vocabulary the graph states once rather than a copy under each defect.'),
   ('graphitron_entry_defect_site', 'graphitron-entry-defect-finding', 'graphitron',
    'One finding an author reads, with the element its position is about: one row per position and code over the stages that raised it, and the coordinate, type and field an editor or a report names it by.',
    'For example a READ_SURFACE_ON_WRITE row at the @orderBy written on Mutation.rentFilm reads Mutation.rentFilm, Mutation and rentFilm here.',

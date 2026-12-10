@@ -40,3 +40,10 @@ extend schema @expectEquals(relation: "graphitron_argmapping_pair_session_member
   Query.brukerUnknown,   brukerId,    nope
   Query.sokerPrimitive,  sokerId,     sokerId
   """)
+
+# The unknown member's message lists what the handle does offer, read by the build and the
+# diagnostic view alike.
+extend schema @expectEquals(relation: "graphitron_entry_defect_hint", where: "code = 'SESSION_MEMBER_UNKNOWN'", rows: """
+  code,                   hint
+  SESSION_MEMBER_UNKNOWN, "; the handle offers: brukerId, sokerId"
+  """)

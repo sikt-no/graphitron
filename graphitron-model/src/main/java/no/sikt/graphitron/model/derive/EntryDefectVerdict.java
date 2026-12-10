@@ -21,7 +21,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_DETAIL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_HINT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_SITE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_SESSION_HANDLE_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SUPPRESSED_DEFECT_CODE;
 import static no.sikt.graphitron.model.Tables.LINT_RULE;
 import static org.jooq.impl.DSL.selectOne;
@@ -42,7 +41,7 @@ public final class EntryDefectVerdict {
 
     /** Every relation this component's statements name. */
     public static final Set<Table<?>> READS = Set.of(GRAPHITRON_ENTRY_DEFECT_SITE, GRAPHITRON_DEFECT_TYPE,
-        GRAPHITRON_SESSION_HANDLE_MEMBER, GRAPHITRON_ENTRY_DEFECT_HINT,
+        GRAPHITRON_ENTRY_DEFECT_HINT,
         GRAPHITRON_CONFIGURATION_DEFECT, GRAPHITRON_DEFECT_DETAIL, GRAPHITRON_SUPPRESSED_DEFECT_CODE,
         LINT_RULE, DIAGNOSTIC);
 
@@ -203,20 +202,6 @@ public final class EntryDefectVerdict {
         }
         at += statement.length();
         return message.substring(0, at) + " (" + detail + ")" + message.substring(at);
-    }
-
-    /**
-     * What an unknown {@code $session} member's message adds: the members the graph's handle does
-     * offer, so the author can pick one.
-     */
-    public static String offeredMembers(DSLContext dsl, String graphName) {
-        var m = GRAPHITRON_SESSION_HANDLE_MEMBER;
-        var offered = dsl.selectDistinct(m.MEMBER_NAME)
-            .from(m)
-            .where(m.GRAPH_NAME.eq(graphName))
-            .orderBy(m.MEMBER_NAME)
-            .fetch(m.MEMBER_NAME);
-        return "The handle offers " + (offered.isEmpty() ? "no members." : String.join(", ", offered) + ".");
     }
 
     /**
