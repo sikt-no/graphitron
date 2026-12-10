@@ -46,9 +46,9 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R736` | The classifier trace goes silent mid-fork: resetForTesting(null) in @AfterEach truncates leaf-coverage by test ordering | Spec | 2026-08-19 | [plan](trace-writer-disabled-for-rest-of-fork.md) |
 | `R1232` | @construct builds a type from the current context through argMapping <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Ready | 2026-12-03 <sub>created 2026-12-02</sub> | [plan](construct-builds-a-type-from-the-current-context.md) |
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
-| `R1247` | The prefix on an unclaimed failure of a transactionControl: SERVICE field is under the consumer's control | Ready | 2026-12-10 | [plan](service-failed-prefix-under-consumer-control.md) |
 | `R1248` | graphitron:generate and graphitron:validate hold their fact store in memory | Ready | 2026-12-10 | [plan](generate-cold-run-store-in-memory.md) |
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
+| `R1247` | The prefix on an unclaimed failure of a transactionControl: SERVICE field is under the consumer's control | In Progress | 2026-12-10 | [plan](service-failed-prefix-under-consumer-control.md) |
 | `R1251` | A facet value can carry the row its key references <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Spec | 2026-12-10 | [plan](facet-value-carries-referenced-row.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
@@ -636,7 +636,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R423` [**redaction reference id derives from OTel trace_id (via MDC) when present**](redaction-reference-id-from-otel-traceid.md) — Backlog, enhancement
 - `R1147` [**A claimed exception with no message nulls the whole errors list**](claimed-error-without-message-nulls-errors.md) — Backlog, bug
 - `R397` [**Let bare-entity query fields host @error so decode and other client errors route through handlers**](error-directive-on-query-fields.md) — Backlog, architecture
-- `R1247` [**The prefix on an unclaimed failure of a transactionControl: SERVICE field is under the consumer's control**](service-failed-prefix-under-consumer-control.md) — Ready, feature
+- `R1247` [**The prefix on an unclaimed failure of a transactionControl: SERVICE field is under the consumer's control**](service-failed-prefix-under-consumer-control.md) — In Progress, feature
 - `R778` [**Collapse the four verbatim copies of the CamelCase to SCREAMING_SNAKE transform**](screaming-snake-transform-single-spelling.md) — Backlog, cleanup
 - `R536` [**Retire the always-empty ErrorChannel.Mapped slots on the polymorphic and table-interface @service variants**](always-empty-service-channel-slots.md) — Backlog, cleanup
 - `R274` [**OutcomeType carries its success projection so the error-arm invariant lives on the carrier**](outcometype-carry-success-projection.md) — Backlog, structural
