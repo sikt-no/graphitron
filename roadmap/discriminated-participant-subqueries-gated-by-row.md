@@ -1,13 +1,13 @@
 ---
 id: R1237
 title: "Discriminated-interface participant subqueries run only for rows of that participant"
-status: Spec
+status: Ready
 bucket: bug
 priority: 3
 theme: interface-union
 depends-on: []
 created: 2026-12-07
-last-updated: 2026-12-08
+last-updated: 2026-12-10
 ---
 
 # Discriminated-interface participant subqueries run only for rows of that participant
@@ -66,7 +66,7 @@ What Postgres does with it: a WHERE conjunct inside a correlated subquery that r
    - the query returns the ownership verdict per arm, beside `aliasOwner`;
    - the emitter's anchor `$project` takes the same parameter and ANDs it into the correlated arms that verdict marks;
    - its splice helper (the `fields, grouped, table, env, rkPath` method) is unchanged.
-4. `ProjectionCall` / `ProjectionCalls`: the anchor call builders take the gate expression. Every existing caller passes `DSL.noCondition()`: `RootReadEmitter`, `QueryNodeEmitter`, `BatchedRowsFragments`, `RootLauncherRenderer`, `ReentryRowsFragments`, `SelectMethodBody`, `MultiTablePolymorphicEmitter`, and both renderers' own anchor calls.
+4. `ProjectionCall` / `ProjectionCalls`: the anchor call builders take the gate expression. Every existing caller passes `DSL.noCondition()`: `RootReadEmitter`, `QueryNodeEmitter`, `BatchedRowsFragments`, `RootLauncherRenderer`, `ReentryRowsFragments`, `SelectMethodBody`, `MultiTablePolymorphicEmitter`, `LiftEmitter.lift`, and both renderers' own anchor calls.
 5. `DiscriminatedTableFragments.fieldsList` and `LiftEmitter.discriminatedLift` pass the participant's discriminator equality. The store-fed lift applies the same ownership rule from the start. Its current refusals (no interface-declared field off the shared table, no participant nesting, no shared-alias names) keep shared-alias terms out of it today, so an "always gate" shortcut there would reopen the wrong-answer case once those refusals are lifted.
 6. `docs/manual/reference/directives/discriminate.adoc`: the paragraph that describes the gate for `FilmContent.rating` alone is restated in author terms:
    - every correlated read a participant declares itself (object references, condition hops, lists) runs only for that participant's rows;
