@@ -1325,6 +1325,14 @@ parallelises a module's tests is priced against that before it is tried.
     to 20:30. Still open: the class sets the model's test phase, and what is left of a capture is
     led by each new store planning its statements cold (18% of capture samples), `ANALYZE`
     sampling (10%) and jOOQ rendering the remaining plain SQL twice (7 to 8%).
+    Second cut 2026-12-10: the stage statements `RuleText` composes are composed once a shape and
+    a stage filled from a select is a typed insert, about 5% of capture time (58 captures,
+    interleaved pairs: 80.9 / 76.1 / 76.3 s to 70.2 / 73.4 / 72.5 s, load 6 to 8), below a full
+    build's run-to-run noise. Keeping the shape-verify queries out of the writer's statement cache
+    was tried and gained nothing (the cache walk went from 6.6% to 6.3% of capture samples).
+    Emptying stage tables before commit has a ceiling near 1.8%. What leads now is H2 planning
+    statements cold in each new store, 29 to 44% of capture samples: fewer or smaller statements,
+    or fewer stores priced against parallelism.
 45. **RulePlanGateTest does not grow with every rule.** Open, filed 2026-12-08. Five tests, 132 s on
     2026-12-07 and 178 s on 2026-12-08, about 36 s a test and rising as rules land, since each test
     sweeps every rule's plan. First ask which of its five checks a rule's own capture or a cheaper
