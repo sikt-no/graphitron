@@ -1,4 +1,4 @@
-"When a nesting field is absent, stated per occurrence from its column-mapped fields: a column field is absent where its column is null, a keyed reference where a column of its first step's key on the parent's side is, and an inner nesting field by the same rule. Film.facts has non-null column fields, so it is absent where any of those is (ANY); Film.extras has only nullable ones, a reference and an inner nesting field among them, so it is absent where all are (ALL). ProjectNote.about's reference steps on a two-column key, each column its own row. Customer.contact's condition-only reference takes no part, nor do FilmFacts's and FilmRated's @externalField or CityPlace's @service, and Language.names, with no column-mapped field at all, is never absent."
+"When the query can prove a nesting field absent, stated per occurrence from its members, its fields. A member is provable where the parent's row decides it: a column field is absent where its column is null, a keyed reference where a column of its first step's key on the parent's side is, and an inner nesting field where it is provably absent itself. Every other member is unprovable, and the query runs none to decide. Film.facts has non-null provable members, so it is absent where any of those is (ANY); Film.extras has only nullable ones, a reference and an inner nesting field among them, all provable, so it is absent where all are (ALL). ProjectNote.about's reference steps on a two-column key, each column its own row. FilmFacts's @externalField is unprovable and nullable, so beside its non-null provable members it does not decide. Customer.contact's condition-only reference and City.place's @service are unprovable beside a nullable column, and Language.names has no provable member at all, so none of these is ever absent. Language.labels holds an @externalField beside a nullable column, so it is never absent; Language.tagged holds one beside a non-null column, which decides alone (ANY). Language.outer holds the never-absent names beside a nullable column, so it is never absent; Language.mixed holds it beside a non-null column (ANY); and Film.wrapper holds the provable, non-null facts (ANY)."
 
 type Film @table(name: "film") {
   title: String!
@@ -6,6 +6,13 @@ type Film @table(name: "film") {
   facts: FilmFacts
   "Only nullable fields: absent where all of them are."
   extras: FilmExtras
+  "A non-null nesting field that is provably absent: absent where it is."
+  wrapper: FilmWrapper
+}
+
+type FilmWrapper {
+  facts: FilmFacts!
+  description: String
 }
 
 type FilmFacts {
@@ -13,7 +20,7 @@ type FilmFacts {
   releaseYear: Int! @field(name: "release_year")
   "Nullable, so it is column-mapped but does not make the object absent."
   description: String
-  "An @externalField takes no part: no absence column."
+  "An @externalField is unprovable; nullable beside non-null provable members, it does not decide."
   lowerTitle: String @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmExtensions"})
 }
 
@@ -27,8 +34,6 @@ type FilmExtras {
 
 type FilmRated {
   textRating: String @field(name: "text_rating")
-  "An @externalField in an inner nesting field takes no part either."
-  lowerTitle: String @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmExtensions"})
 }
 
 type ProjectNote @table(name: "project_note") {
@@ -58,20 +63,50 @@ type CustomerContact {
 type Address @table(name: "address") { address: String }
 
 type City @table(name: "city") {
-  "Absent where its one column-mapped field is."
+  "A @service beside a nullable column: never absent."
   place: CityPlace
 }
 
 type CityPlace {
   name: String @field(name: "CITY")
-  "A @service takes no part: no absence column."
+  "A @service is unprovable: the query does not call it to decide."
   lowercase: String @service(service: {
     className: "no.sikt.graphitron.rewrite.test.services.CityService", method: "cityLowercase"})
 }
 
 type Language @table(name: "language") {
   name: String
-  "No column-mapped field: never absent."
+  "No provable member: never absent."
+  names: LanguageNames
+  "An @externalField beside a nullable column: never absent."
+  labels: LanguageLabels
+  "An @externalField beside a non-null column: absent where the column is null."
+  tagged: LanguageTagged
+  "A never-absent nesting field beside a nullable column: never absent."
+  outer: LanguageOuter
+  "A never-absent nesting field beside a non-null column: absent where the column is null."
+  mixed: LanguageMixed
+}
+
+type LanguageLabels {
+  name: String
+  english: String @externalField(reference: {
+    className: "no.sikt.graphitron.rewrite.test.extensions.PivotNestingHostExtensions", method: "englishName"})
+}
+
+type LanguageTagged {
+  name: String!
+  english: String @externalField(reference: {
+    className: "no.sikt.graphitron.rewrite.test.extensions.PivotNestingHostExtensions", method: "englishName"})
+}
+
+type LanguageOuter {
+  name: String
+  names: LanguageNames
+}
+
+type LanguageMixed {
+  name: String!
   names: LanguageNames
 }
 
@@ -102,15 +137,26 @@ extend schema @expectEquals(relation: "graphitron_occurrence_absence_column", ro
   ProjectNote.about.body,        ProjectNote.about,  project_note, body
   Customer.contact.email,        Customer.contact,   customer,     email
   City.place.name,               City.place,         city,         city
+  Film.wrapper.facts.length,         Film.wrapper.facts, film,     length
+  Film.wrapper.facts.releaseYear,    Film.wrapper.facts, film,     release_year
+  Film.wrapper.facts.description,    Film.wrapper.facts, film,     description
+  Film.wrapper.description,      Film.wrapper,       film,         description
+  Language.labels.name,          Language.labels,    language,     name
+  Language.tagged.name,          Language.tagged,    language,     name
+  Language.outer.name,           Language.outer,     language,     name
+  Language.mixed.name,           Language.mixed,     language,     name
   """)
 
-# Each nesting occurrence that can be absent; Language.names cannot.
+# Each nesting occurrence the query can prove absent; Customer.contact, City.place, Language.names,
+# Language.labels and Language.outer it cannot.
 extend schema @expectEquals(relation: "graphitron_occurrence_nesting_absence", rows: """
-  coordinate,         mode
-  Film.facts,         ANY
-  Film.extras,        ALL
-  Film.extras.rated,  ALL
-  ProjectNote.about,  ANY
-  Customer.contact,   ALL
-  City.place,         ALL
+  coordinate,          mode
+  Film.facts,          ANY
+  Film.extras,         ALL
+  Film.extras.rated,   ALL
+  Film.wrapper,        ANY
+  Film.wrapper.facts,  ANY
+  ProjectNote.about,   ANY
+  Language.tagged,     ANY
+  Language.mixed,      ANY
   """)

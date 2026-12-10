@@ -239,8 +239,9 @@ consider an sql query a private thing and each emitter should have its own").
     `code-generation-triggers.adoc`; `graphitron_occurrence_nesting_absence` gives a nesting
     occurrence's mode and `graphitron_occurrence_absence_column` the parent-row columns whose null
     makes a member absent, and `ProjectionEmitter` projects one flag per nesting occurrence,
-    censused (`7eda4ced12`, `1eb8ddd140`). A node id member lands with R1232, which lifts the
-    refusal of a foreign `@nodeId` on a type bound to no table.
+    censused (`7eda4ced12`, `1eb8ddd140`). The absence is decided only where the query can prove it,
+    a depth at a time from the deepest nesting occurrence; a node id, an `@externalField` and a
+    `@service` are unprovable members, run by nothing to decide it.
   * **A nesting type and the units that nest it are emitted from the store, censused** `open`.
     A nesting type's fetchers read the row as the unit writes it, so they flip together with the
     unit of every parent that reaches the type, and not before. `ProjectionFlip` decides the flip
@@ -288,11 +289,8 @@ consider an sql query a private thing and each emitter should have its own").
     `@discriminate` page names. An `@externalField` is rendered from the store: the emitter reads
     `graphitron_occurrence_expression` for the table its method takes and
     `graphitron_occurrence_call_method` under its call for the method, and calls the method on the
-    unit's row under today's result-key formula. Left (`EXPRESSION_ABSENCE`): an `@externalField`
-    beneath a nullable nesting field, which the walk counts toward whether the object is null and
-    the stored absence does not, utdanningsregisteret's shape among them. Closed: an `@externalField`
-    or a `@service` takes no part in the stored nesting absence and counts on the reader's side
-    instead, the nesting fetcher keeping the object where the selection asks for one, so the hold goes.
+    unit's row under today's result-key formula, beneath a nullable nesting field too, where the
+    expression is an unprovable member of the nesting's absence.
   * **A child read inline is emitted from the store** `blocked`, on "An inline list is emitted from the store in its stated or chosen order" and "A single child is looked up by its keys". A
     `NESTED` occurrence read down a path rather than off its parent's row, a table-bound type joined
     or listed, or a plain type over a routine's rows, is rendered by `ProjectionEmitter` as a single

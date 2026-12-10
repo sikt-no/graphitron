@@ -589,21 +589,20 @@ self-referencing key or fails. The fix for a schema that meets the refusal is in
 
 A single child's absence is decided in the query that reads it, never in its fetcher. A table-bound
 child is absent exactly when its read finds no row; a reached row whose columns are all null is an
-object with null fields. A nesting field is absent by its column-mapped fields: a column field is
-absent when its column is null, a keyed reference, single or list, when any column of its first
-step's key on the parent's side is, and an inner nesting field by this same rule. Where the nesting
-type has non-null column-mapped fields the object is absent when any of them is, and otherwise when
-all of them are. No other field takes part, neither an `@externalField`, a `@service`, polymorphic,
-`@pivot` or routine-reached child nor a reference joined by a condition alone; a type with no
-column-mapped field is never absent. What the query selects decides only whether a field taking no
-part is asked for: such a field, at any depth beneath the nesting field through inner nesting fields
-that take part, keeps the object where it is asked for, since what it holds is not decided by the
-row's columns, and an object absent with none of them asked for answers null. An `@externalField`
-is not computed to decide absence, so an unselected one costs nothing. An absent object
+object with null fields. A nesting field is absent only where the query can prove it from the
+parent's row. A provable member is a column field, absent when its column is null; a keyed
+reference, single or list, absent when any column of its first step's key on the parent's side is;
+or an inner nesting field provably absent by this same rule. Every other member is unprovable: an
+`@externalField`, a `@service`, a node id, a polymorphic, `@pivot` or routine-reached child, a
+reference joined by a condition alone, and an inner nesting field that is never absent. The query
+runs no unprovable member to decide. Where the nesting type has a non-null provable member the
+object is absent when any non-null provable member is; a non-null unprovable member that answers
+null makes the object null by GraphQL's non-null rule. Otherwise the object is absent only when it
+has a provable member, no unprovable one, and all of them are absent. A type with no provable member
+is never absent, and what the query selects plays no part. An absent object
 answers null whatever the field's nullability, so on a non-null field it raises the error a
 non-null null does. The projection states each nesting occurrence's absence as one boolean column,
-derived from the stored facts, and the fetcher returns null where it is set and the selection asks
-for no field taking no part. Until a nesting type
+derived from the stored facts, and the fetcher returns null where it is set. Until a nesting type
 flips to the store its fetcher keeps the walk's presence check, which
 xref:../../manual/how-to/map-types-to-tables.adoc#single-object-null[the manual] describes.
 A root single read answers by the same rule: a field of `Query` returning one table-bound object is

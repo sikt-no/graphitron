@@ -45,57 +45,18 @@ public final class ProjectionFlip {
 
     /**
      * A nesting field of a flipped unit, whose fetcher the store emits: its coordinate, the type whose
-     * unit projects it and the field names down to it, whether the unit projects its absence, and the
-     * selection paths beneath it that keep the object where it is absent ({@link #keepsOf}).
+     * unit projects it and the field names down to it, and whether the unit projects its absence.
      */
-    public record Nesting(String coordinate, String unitType, List<String> chain, boolean absent, List<String> keeps) {
+    public record Nesting(String coordinate, String unitType, List<String> chain, boolean absent) {
         public Nesting {
             Objects.requireNonNull(coordinate, "coordinate");
             Objects.requireNonNull(unitType, "unitType");
             chain = List.copyOf(chain);
-            keeps = List.copyOf(keeps);
-        }
-
-        /** The nesting field {@code arm} of {@code unitType}'s unit, as the store states it. */
-        public static Nesting of(String unitType, ProjectionQuery.Arm arm) {
-            return new Nesting(arm.coordinate(), unitType, arm.chain(), arm.absence() != null, keepsOf(arm));
         }
 
         /** The field's name, the last of its chain. */
         public String field() {
             return chain.get(chain.size() - 1);
-        }
-
-        /** Whether its fetcher reads the selection: it can be absent and a field asked for can keep it. */
-        public boolean readsSelection() {
-            return absent && !keeps.isEmpty();
-        }
-    }
-
-    /**
-     * The selection paths beneath the nesting field {@code nesting}, each a field name or names apart
-     * by {@code /} as graphql-java's selection set spells them, that keep the object where the store
-     * states it absent: each field taking no part in its absence, one with no absence columns that is
-     * no nesting field stated absent of its own, an {@code @externalField} or a {@code @service}
-     * among them. Beneath an inner nesting field that takes part, its own such fields, since asking
-     * for one keeps the inner object and so the object holding it. Empty where the nesting field is
-     * never absent.
-     */
-    public static List<String> keepsOf(ProjectionQuery.Arm nesting) {
-        if (nesting.absence() == null) return List.of();
-        var keeps = new ArrayList<String>();
-        keepsOf(nesting, "", keeps);
-        return List.copyOf(keeps);
-    }
-
-    private static void keepsOf(ProjectionQuery.Arm nesting, String prefix, List<String> keeps) {
-        for (var field : nesting.nested()) {
-            if (nesting.absence().columns().containsKey(field.coordinate())) continue;
-            if (field.nesting() && field.absence() != null) {
-                keepsOf(field, prefix + field.field() + "/", keeps);
-            } else {
-                keeps.add(prefix + field.field());
-            }
         }
     }
 
@@ -179,7 +140,7 @@ public final class ProjectionFlip {
             orders.put(type, orderMethods(units.get(type)));
             for (var arm : units.get(type).arms()) {
                 if (arm.nesting()) {
-                    nestings.put(arm.coordinate(), Nesting.of(type, arm));
+                    nestings.put(arm.coordinate(), new Nesting(arm.coordinate(), type, arm.chain(), arm.absence() != null));
                 }
             }
         }

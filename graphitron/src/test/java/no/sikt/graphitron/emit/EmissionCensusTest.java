@@ -386,18 +386,20 @@ class EmissionCensusTest {
             // FilmInlineBundle and PresenceHoldings.
             .containsEntry("ANY", List.of("Film.filmDetails", "Film.info", "Film.inlineBundle",
                 "PresenceHost.holdings", "PresenceHost.holdingsSplit"))
-            // Only nullable ones, columns, keyed references and scalars down a keyed path, an
-            // @externalField beside them taking no part, as in HostLabelsMixed.
-            .containsEntry("ALL", List.of("Customer.location", "FanAlpha.alphaPlacement",
+            // Only nullable ones, each provable: columns, keyed references and scalars down a keyed path.
+            .containsEntry("ALL", List.of("FanAlpha.alphaPlacement",
                 "FanBeta.betaPlacement", "Film.blurb", "Film.detailsForMethod", "Film.info.meta",
-                "Film.original", "Film.projected", "Film.projected.inner", "Film.sameRowNested",
-                "Film.spoken", "Film.summary", "PivotNestingHost.labels", "PivotNestingHost.labelsMixed",
+                "Film.original", "Film.sameRowNested",
+                "Film.spoken", "Film.summary", "PivotNestingHost.labels",
                 "PivotNestingHost.labelsRequired", "PivotNestingHost.origin", "PivotNestingHost.texts",
-                "PresenceHost.detailRefs", "Store.location"))
-            // No column-mapped field: @service fields, a reference joined by a condition alone, and
-            // @externalField fields only.
-            .containsEntry("NEVER", List.of("Actor.categoryCounts", "NamedCity.names",
-                "PivotNestingHost.labelsComputed"))
+                "PresenceHost.detailRefs"))
+            // No provable member, @service fields, a reference joined by a condition alone and
+            // @externalField fields only; or only nullable members, one of them unprovable: an
+            // @externalField beside columns, as in HostLabelsMixed and the locations' occupant
+            // address, or Film.projected's inner nesting field, never absent itself.
+            .containsEntry("NEVER", List.of("Actor.categoryCounts", "Customer.location", "Film.projected",
+                "Film.projected.inner", "NamedCity.names", "PivotNestingHost.labelsComputed",
+                "PivotNestingHost.labelsMixed", "Store.location"))
             .containsOnlyKeys("ANY", "ALL", "NEVER");
     }
 

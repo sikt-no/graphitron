@@ -235,49 +235,21 @@ public final class ProjectionEmitter {
     }
 
     /**
-     * The fetcher of a nesting field whose unit the store emits: the row it is projected on, or null
-     * where its unit projects its absence, the row states it absent and the selection beneath it asks
-     * for no field taking no part in that absence ({@link ProjectionFlip.Nesting#keeps}). One the
-     * store states no absence for is never absent. It reads {@code (Object source)} where the
-     * selection cannot keep the object, and {@code (DataFetchingEnvironment env)} where it can
-     * ({@link ProjectionFlip.Nesting#readsSelection}).
+     * The fetcher of a nesting field whose unit the store emits, {@code public static Object
+     * <field>(Object source)}: the row it is projected on, or null where its unit projects its
+     * absence and the row states it absent. One the store states no absence for is never absent.
      */
     public static MethodSpec nestingFetcher(String outputPackage, ProjectionFlip.Nesting nesting) {
         var method = MethodSpec.methodBuilder(nesting.field())
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(Object.class);
+            .returns(Object.class)
+            .addParameter(Object.class, "source");
         if (!nesting.absent()) {
-            return method.addParameter(Object.class, "source").addStatement("return source").build();
+            return method.addStatement("return source").build();
         }
-        var absent = CodeBlock.of("$T.TRUE.equals((($T) source).get($T.$L, $T.class))", Boolean.class, RECORD,
-            unitClass(outputPackage, nesting.unitType()), absenceConstant(nesting.chain()), Boolean.class);
-        if (!nesting.readsSelection()) {
-            return method.addParameter(Object.class, "source")
-                .addStatement("return $L ? null : source", absent).build();
-        }
-        var paths = CodeBlock.join(nesting.keeps().stream().map(p -> CodeBlock.of("$S", p)).toList(), ", ");
-        return method.addParameter(ENV, "env")
-            .addStatement("$T source = env.getSource()", Object.class)
-            .beginControlFlow("if (!$L)", absent)
-            .addStatement("return source")
-            .endControlFlow()
-            // A field taking no part in the absence keeps the object where it is asked for.
-            .addStatement("return env.getSelectionSet().containsAnyOf($L) ? source : null", paths)
-            .build();
-    }
-
-    /**
-     * What registers {@link #nestingFetcher}'s method on {@code fetchersClass}, as that method reads:
-     * the bare reference where it takes the environment, the light read in {@code <outputPackage>.util}
-     * where it takes its source alone.
-     */
-    public static CodeBlock nestingRegistration(String outputPackage, ClassName fetchersClass,
-                                                ProjectionFlip.Nesting nesting) {
-        if (nesting.readsSelection()) {
-            return CodeBlock.of("$T::$L", fetchersClass, nesting.field());
-        }
-        return CodeBlock.of("new $T<>($T::$L)", ClassName.get(outputPackage + ".util", "LightFetcher"),
-            fetchersClass, nesting.field());
+        return method.addStatement("return $T.TRUE.equals((($T) source).get($T.$L, $T.class)) ? null : source",
+            Boolean.class, RECORD, unitClass(outputPackage, nesting.unitType()), absenceConstant(nesting.chain()),
+            Boolean.class).build();
     }
 
     /** The nesting arms among {@code arms} and beneath them that can be absent, each before those it nests. */

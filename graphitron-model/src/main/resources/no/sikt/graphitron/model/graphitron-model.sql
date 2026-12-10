@@ -10397,23 +10397,6 @@ COMMENT ON COLUMN graphitron_occurrence_absence_column.table_schema IS 'the pare
 COMMENT ON COLUMN graphitron_occurrence_absence_column.table_name IS 'the parent''s table, whose row the nesting field reads';
 COMMENT ON COLUMN graphitron_occurrence_absence_column.column_name IS 'the column: a column field''s own, or a column of its first step''s key on the parent''s side, each of a key''s columns its own row, any of them null making the field absent';
 
--- Whether a nesting occurrence can be absent, and by any or all of its fields being so.
-CREATE TABLE graphitron_occurrence_absence_reach (
-  graph_name VARCHAR   NOT NULL,
-  coordinate VARCHAR   NOT NULL,
-  depth      INT       NOT NULL,
-  PRIMARY KEY (graph_name, coordinate),
-  -- The nesting occurrence reached, so its going takes the row with it; the stage's prune removes one
-  -- a reading no longer reaches.
-  FOREIGN KEY (graph_name, coordinate)
-    REFERENCES graphitron_occurrence_nesting (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (depth >= 0)
-);
-COMMENT ON TABLE graphitron_occurrence_absence_reach IS 'A nesting occurrence that holds a field with absence columns, or a nesting field that does, at any depth through nesting fields alone: one row per such occurrence. For example where Film.extras holds the nesting field facts, whose length is absent where film.length is null, Film.extras.facts is reached at depth 0 and Film.extras at depth 1.';
-COMMENT ON COLUMN graphitron_occurrence_absence_reach.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_absence_reach.coordinate IS 'the nesting occurrence reached; with the graph, the key and a reference into graphitron_occurrence_nesting';
-COMMENT ON COLUMN graphitron_occurrence_absence_reach.depth IS 'the fewest steps up the nesting chain the occurrence is from one holding a field with absence columns, 0 for such an occurrence itself: the stage states the reach a depth at a time. Not part of the key, an occurrence being reached once';
-
 CREATE TABLE graphitron_occurrence_nesting_absence (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
@@ -10423,10 +10406,10 @@ CREATE TABLE graphitron_occurrence_nesting_absence (
     REFERENCES graphitron_occurrence_nesting (graph_name, coordinate) ON DELETE CASCADE,
   CHECK (mode IN ('ANY', 'ALL'))
 );
-COMMENT ON TABLE graphitron_occurrence_nesting_absence IS 'A nesting occurrence that can be absent, and whether any or all of its column-mapped fields being absent makes it so: one row per such occurrence. For example Film.facts, whose FilmFacts has the non-null length, is ANY, and Film.extras, whose fields are all nullable, is ALL.';
+COMMENT ON TABLE graphitron_occurrence_nesting_absence IS 'A nesting occurrence the query can prove absent, and whether any or all of its provable members being absent makes it so: one row per such occurrence. For example Film.facts, whose FilmFacts has the non-null length, is ANY, and Film.extras, whose fields are all nullable and each provable, is ALL; Language.names, holding only an @externalField, has none.';
 COMMENT ON COLUMN graphitron_occurrence_nesting_absence.graph_name IS 'the owning graph''s partition, carried from the nesting occurrence';
-COMMENT ON COLUMN graphitron_occurrence_nesting_absence.coordinate IS 'the nesting occurrence; with the graph, the key and a reference into graphitron_occurrence_nesting. A nesting occurrence with no column-mapped field, no field with graphitron_occurrence_absence_column rows and no nesting field of its own with a row here, has none and is never absent';
-COMMENT ON COLUMN graphitron_occurrence_nesting_absence.mode IS 'ANY where a column-mapped field is non-null: the object is absent when any of its non-null column-mapped fields is; ALL otherwise: absent when all its column-mapped fields are. A column-mapped field is one with graphitron_occurrence_absence_column rows, or a nesting field of its own with a row here';
+COMMENT ON COLUMN graphitron_occurrence_nesting_absence.coordinate IS 'the nesting occurrence; with the graph, the key and a reference into graphitron_occurrence_nesting. A member is a field of it, provable where it has graphitron_occurrence_absence_column rows or is a nesting field with a row here. A nesting occurrence with no provable member, or with an unprovable member and no non-null provable one, has none and is never absent: the query runs no unprovable member to decide';
+COMMENT ON COLUMN graphitron_occurrence_nesting_absence.mode IS 'ANY where a provable member is non-null: the object is absent when any of its non-null provable members is; ALL otherwise, every member being provable: absent when all of them are';
 
 CREATE TABLE graphitron_occurrence_producer (
   graph_name VARCHAR   NOT NULL,
@@ -14975,7 +14958,6 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_column_conversion'),
   ('occurrence-bindings', 'graphitron_occurrence_nesting'),
   ('occurrence-bindings', 'graphitron_occurrence_absence_column'),
-  ('occurrence-bindings', 'graphitron_occurrence_absence_reach'),
   ('occurrence-bindings', 'graphitron_occurrence_nesting_absence'),
   ('occurrence-bindings', 'graphitron_occurrence_expression'),
   ('occurrence-bindings', 'graphitron_occurrence_node_id'),
@@ -17623,14 +17605,10 @@ INSERT INTO meta_relation VALUES
    'One parent-row column whose null makes a field occurrence under a nesting field absent: one row per occurrence and column.',
    'For example Film.facts.length is absent where film.length is null, and ProjectNote.about.project where either of project_note.org_id and project_note.project_id is, the two columns of its first step''s key.',
    'What makes each field of a nesting type absent at one occurrence, stated once for the projection, which reads a nesting occurrence''s absence off the parent''s row, rather than each reader telling a column field, a keyed reference and the fields that take no part apart again. Keyed at the field''s occurrence, since a nesting type''s fields read its parent''s row differently at each parent. Written by occurrence-bindings once the column bindings and the nesting fields are, the join paths it reads being occurrence-depths''.'),
-  ('graphitron_occurrence_absence_reach', 'graph-occurrence', 'graphitron',
-   'A nesting occurrence that holds a field with absence columns, or a nesting field that does, at any depth through nesting fields alone: one row per such occurrence.',
-   'For example where Film.extras holds the nesting field facts, whose length is absent where film.length is null, Film.extras.facts is reached at depth 0 and Film.extras at depth 1.',
-   'A closure the nesting absence rule spelled as a recursive common table expression, which it read twice, for the occurrences that can be absent and for the nesting fields among their column-mapped fields. A closure is stepped a depth at a time, as the stepped relations are: written by occurrence-bindings after graphitron_occurrence_absence_column, which seeds it at depth 0, each step reading the depth above alone, and before graphitron_occurrence_nesting_absence, which reads it.'),
   ('graphitron_occurrence_nesting_absence', 'graph-occurrence', 'graphitron',
-   'A nesting occurrence that can be absent, and whether any or all of its column-mapped fields being absent makes it so: one row per such occurrence.',
-   'For example Film.facts, whose FilmFacts has the non-null length, is ANY, and Film.extras, whose fields are all nullable, is ALL.',
-   'When a nesting field answers null, decided in the query by the rule code-generation-triggers.adoc states, and stated once per occurrence so the projection writes one boolean for it and the nesting fetcher reads that, rather than either judging the type''s fields again. No row is never absent. Written by occurrence-bindings after graphitron_occurrence_absence_column, which it closes over: an inner nesting field is column-mapped where it can be absent itself.'),
+   'A nesting occurrence the query can prove absent, and whether any or all of its provable members being absent makes it so: one row per such occurrence.',
+   'For example Film.facts, whose FilmFacts has the non-null length, is ANY, and Film.extras, whose fields are all nullable and each provable, is ALL; Language.names, holding only an @externalField, has none.',
+   'When a nesting field answers null, decided in the query by the rule code-generation-triggers.adoc states, and stated once per occurrence so the projection writes one boolean for it and the nesting fetcher reads that, rather than either judging the type''s fields again. No row is never absent. Written by occurrence-bindings after graphitron_occurrence_absence_column, a depth at a time from the deepest, each depth reading the rows of the depths below: a nesting field is a provable member where it has a row itself.'),
   ('graphitron_occurrence_projection', 'occurrence-projection', 'graphitron',
    'A field occurrence read in a table-bound type''s projection, and the type: one row per such occurrence.',
    'For example Film.title is read in Film''s projection, and so is Film.details.length, details being a nesting field read off the film row, while Film.actors.name is read in Actor''s.',

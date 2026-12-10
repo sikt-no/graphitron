@@ -1,4 +1,4 @@
-"A nesting field that can be absent only through the nesting fields beneath it, three deep. Film.shelf.section.facts holds the column fields, so it is reached at depth 0 and absent where its non-null length is null (ANY); Film.shelf.section holds no column field of its own, only facts, so it is reached one step up at depth 1, and Film.shelf, holding only section, two steps up at depth 2. Each inner nesting field is nullable, so each outer one is absent where all of its column-mapped fields are (ALL). The case nesting-absence.graphqls leaves out: there every nesting occurrence that can be absent holds a column field itself."
+"A nesting field that can be absent only through the nesting fields beneath it, three deep. Film.shelf.section.facts holds the column fields, so it is absent where its non-null length is null (ANY); Film.shelf.section holds no column field of its own, only facts, which is provable, and Film.shelf holds a column field beside section, whose decision lies two levels down. Each inner nesting field is nullable, so each outer one is absent where all of its provable members are (ALL). The query decides each a depth at a time from the deepest, so section is decided before shelf whichever of shelf's members is nearer a column. The case nesting-absence.graphqls leaves out: there every nesting occurrence that can be absent holds a column field itself."
 
 type Film @table(name: "film") {
   title: String!
@@ -7,11 +7,13 @@ type Film @table(name: "film") {
 }
 
 type FilmShelf {
-  "No column field of its own: absent only through facts."
+  "A column field one step down, beside a nesting field decided further down."
+  label: String @field(name: "description")
   section: FilmShelfSection
 }
 
 type FilmShelfSection {
+  "No column field of its own: absent only through facts."
   facts: FilmShelfFacts
 }
 
@@ -30,18 +32,10 @@ extend schema @expectEquals(relation: "graphitron_occurrence_absence_column", ro
   coordinate,                            nesting_coordinate,        table_name, column_name
   Film.shelf.section.facts.length,       Film.shelf.section.facts,  film,       length
   Film.shelf.section.facts.description,  Film.shelf.section.facts,  film,       description
+  Film.shelf.label,                      Film.shelf,                film,       description
   """)
 
-# The reach up the nesting chain: the occurrence holding the column fields at depth 0, each nesting
-# parent one step further.
-extend schema @expectEquals(relation: "graphitron_occurrence_absence_reach", rows: """
-  coordinate,                depth
-  Film.shelf.section.facts,  0
-  Film.shelf.section,        1
-  Film.shelf,                2
-  """)
-
-# Each nesting occurrence that can be absent, and by any or all of its column-mapped fields.
+# Each nesting occurrence the query can prove absent, and by any or all of its provable members.
 extend schema @expectEquals(relation: "graphitron_occurrence_nesting_absence", rows: """
   coordinate,                mode
   Film.shelf.section.facts,  ANY
