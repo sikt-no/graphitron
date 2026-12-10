@@ -75,6 +75,10 @@ The `unmatchedMessage` bullet in `error-channel.adoc` § "Choosing what the clie
 >
 > It is the client-facing text of a fault you did not plan for, so do not put the exception's message in it unless you know what it contains. (The rest of the bullet, on `ZeroRowsMatchedException`, is unchanged.)
 
+## Retired vocabulary
+
+- `SERVICE_FAILED_PREFIX` (`ErrorRouterClassGenerator`): the constant moves to `ConnectionRuntimeClassGenerator.SERVICE_FAILED_NOTICE`, the default `unmatchedMessage`'s, and the router composes nothing after the hook answers. A sweep greps for the old name and for prose saying the router or graphitron "prepends" the sentence.
+
 ## Decisions
 
 1. **The default carries the sentence; no new hook method.** The issue offered three shapes. Putting the sentence in the default `unmatchedMessage` (its option 1) is the one that makes `FetcherErrorResponse` true to its own contract, one method per piece of client text with the defaults as the only spelling of it, and it needs no new hook method because the predicate is already public. A separate `serviceControlledNotice` default method (option 2) would add a second override point for one sentence and leave graphitron composing a message a consumer believes it owns. Moving the sentence to the log only (option 3) takes the information from every client, including those whose UI wants it, and changes the default for consumers who asked for nothing. The cost of the chosen shape is that a consumer overriding `unmatchedMessage` without falling back to `super` loses the notice unless it asks the predicate; "The break" above, the log line and the manual's example cover that.
