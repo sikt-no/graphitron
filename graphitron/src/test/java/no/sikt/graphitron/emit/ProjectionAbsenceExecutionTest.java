@@ -36,9 +36,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * non-null fields read length and release_year, is absent where either is null and present where only
  * its nullable description is; Film.extras, all of whose fields are nullable, is absent only where its
  * description, its original language's key and its inner nesting field rated all are; rated is absent
- * where its text_rating is null. The flags are projected whatever the selection. Facts's fetcher answers
- * null where its flag is set, unless the selection asks for its {@code @externalField} lowerTitle, which
- * takes no part in the absence and so keeps the object, its value computed off the row.
+ * where its text_rating is null. Film.wrapper, holding the non-null facts, is absent where facts is.
+ * The flags are projected whatever the selection, and facts's fetcher answers null where its flag is
+ * set whatever the selection asks for, its {@code @externalField} lowerTitle too, which the query does
+ * not run to decide.
  */
 @ExecutionTier
 class ProjectionAbsenceExecutionTest {
@@ -55,6 +56,8 @@ class ProjectionAbsenceExecutionTest {
     private static String facts;
     private static String extras;
     private static String rated;
+    private static String wrapper;
+    private static String wrapperFacts;
 
     @BeforeAll
     static void emit() throws Exception {
@@ -68,7 +71,7 @@ class ProjectionAbsenceExecutionTest {
         var arm = units.get("Film").arms().stream().filter(a -> a.field().equals("facts")).findFirst().orElseThrow();
         compiled.put(PACKAGE + ".fetchers.FilmFetchers", TypeSpec.classBuilder("FilmFetchers")
             .addModifiers(javax.lang.model.element.Modifier.PUBLIC)
-            .addMethod(ProjectionEmitter.nestingFetcher(PACKAGE, ProjectionFlip.Nesting.of("Film", arm)))
+            .addMethod(ProjectionEmitter.nestingFetcher(PACKAGE, new ProjectionFlip.Nesting(arm.coordinate(), "Film", arm.chain(), arm.absence() != null)))
             .build());
         for (TypeSpec spec : SelectionOccurrencesClassGenerator.generate(PACKAGE)) {
             compiled.put(PACKAGE + ".util." + spec.name(), spec);
@@ -83,9 +86,11 @@ class ProjectionAbsenceExecutionTest {
         var unit = harness.load(PACKAGE + ".types.Film");
         project = unit.getMethod("$project", Map.class, FILM.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
         facts = (String) unit.getField("ABSENT$facts").get(null);
-        factsFetcher = harness.load(PACKAGE + ".fetchers.FilmFetchers").getMethod("facts", DataFetchingEnvironment.class);
+        factsFetcher = harness.load(PACKAGE + ".fetchers.FilmFetchers").getMethod("facts", Object.class);
         extras = (String) unit.getField("ABSENT$extras").get(null);
         rated = (String) unit.getField("ABSENT$extras$rated").get(null);
+        wrapper = (String) unit.getField("ABSENT$wrapper").get(null);
+        wrapperFacts = (String) unit.getField("ABSENT$wrapper$facts").get(null);
     }
 
     @AfterAll
@@ -96,14 +101,14 @@ class ProjectionAbsenceExecutionTest {
     @Test
     @DisplayName("every column null: each nesting occurrence is absent")
     void allNull() throws Exception {
-        assertThat(flags(film -> film)).containsExactly(true, true, true);
+        assertThat(flags(film -> film)).containsExactly(true, true, true, true, true);
     }
 
     @Test
     @DisplayName("partly null: a non-null field's column null makes facts absent, one nullable field present keeps extras")
     void partlyNull() throws Exception {
         assertThat(flags(film -> film.set(FILM.LENGTH, (short) 100).set(FILM.DESCRIPTION, "set")))
-            .containsExactly(true, false, true);
+            .containsExactly(true, false, true, true, true);
     }
 
     @Test
@@ -111,21 +116,21 @@ class ProjectionAbsenceExecutionTest {
     void aNonNullFieldsColumnNull() throws Exception {
         assertThat(flags(film -> film.set(FILM.RELEASE_YEAR, 2006).set(FILM.DESCRIPTION, "set")
             .set(FILM.ORIGINAL_LANGUAGE_ID, 1).set(FILM.TEXT_RATING, "PG")))
-            .containsExactly(true, false, false);
+            .containsExactly(true, false, false, true, true);
     }
 
     @Test
     @DisplayName("a nullable field's column null leaves the object present where its non-null ones are set")
     void aNullableFieldsColumnNull() throws Exception {
         assertThat(flags(film -> film.set(FILM.LENGTH, (short) 100).set(FILM.RELEASE_YEAR, 2006)))
-            .containsExactly(false, true, true);
+            .containsExactly(false, true, true, false, false);
     }
 
     @Test
     @DisplayName("a keyed reference alone keeps an object of nullable fields present")
     void aKeyedReferenceAlone() throws Exception {
         assertThat(flags(film -> film.set(FILM.ORIGINAL_LANGUAGE_ID, 1)))
-            .containsExactly(true, false, true);
+            .containsExactly(true, false, true, true, true);
     }
 
     @Test
@@ -133,28 +138,24 @@ class ProjectionAbsenceExecutionTest {
     void projectedWhateverTheSelection() throws Exception {
         @SuppressWarnings("unchecked")
         var fields = (List<Field<?>>) project.invoke(null, Map.of(), FILM, null, org.jooq.impl.DSL.noCondition());
-        assertThat(fields).extracting(Field::getName).containsExactlyInAnyOrder(facts, extras, rated);
-        assertThat(List.of(facts, extras, rated))
-            .containsExactly("__absent_Film$facts", "__absent_Film$extras", "__absent_Film$extras/rated");
+        assertThat(fields).extracting(Field::getName)
+            .containsExactlyInAnyOrder(facts, extras, rated, wrapper, wrapperFacts);
+        assertThat(List.of(facts, extras, rated, wrapper, wrapperFacts))
+            .containsExactly("__absent_Film$facts", "__absent_Film$extras", "__absent_Film$extras/rated",
+                "__absent_Film$wrapper", "__absent_Film$wrapper/facts");
     }
 
     @Test
-    @DisplayName("facts absent, only fields taking part asked for: null, though its @externalField would compute a value")
-    void absentWhereOnlyFieldsTakingPartAreAsked() throws Exception {
-        var answer = facts(field("facts", field("length"), field("releaseYear")));
-        assertThat(answer.flag()).as("facts's flag").isTrue();
-        assertThat(answer.fetched()).as("what facts's fetcher answers").isNull();
+    @DisplayName("facts absent: null whatever the selection asks for, its @externalField too, which the query does not run to decide")
+    void absentWhateverTheSelection() throws Exception {
+        for (var selected : List.of(field("facts", field("length"), field("releaseYear")),
+                                    field("facts", field("length"), field("lowerTitle")))) {
+            var answer = facts(selected);
+            assertThat(answer.flag()).as("facts's flag").isTrue();
+            assertThat(answer.fetched()).as("what facts's fetcher answers").isNull();
+        }
         assertThat(facts(field("facts", field("lowerTitle"))).row().get("__rk_facts/lowerTitle"))
             .as("lowerTitle on the same row").isEqualTo("absence");
-    }
-
-    @Test
-    @DisplayName("facts absent, its @externalField asked for: the object, holding the expression's value")
-    void keptWhereItsExternalFieldIsAsked() throws Exception {
-        var answer = facts(field("facts", field("length"), field("lowerTitle")));
-        assertThat(answer.flag()).as("facts's flag").isTrue();
-        assertThat(answer.fetched()).as("what facts's fetcher answers").isSameAs(answer.row());
-        assertThat(answer.row().get("__rk_facts/lowerTitle")).as("lowerTitle").isEqualTo("absence");
     }
 
     /** A film row's facts flag, what facts's fetcher answers for {@code selected}, and the row it reads. */
@@ -174,7 +175,7 @@ class ProjectionAbsenceExecutionTest {
                 @SuppressWarnings("unchecked")
                 var fields = (List<Field<?>>) project.invoke(null, grouped(selected), FILM, null, org.jooq.impl.DSL.noCondition());
                 var row = dsl.select(fields).from(FILM).where(FILM.FILM_ID.eq(id)).fetchOne();
-                read.set(new Answer(row.get(facts, Boolean.class), factsFetcher.invoke(null, env(row, selected)), row));
+                read.set(new Answer(row.get(facts, Boolean.class), factsFetcher.invoke(null, row), row));
                 throw new RolledBack();
             });
         } catch (RolledBack expected) {
@@ -185,24 +186,13 @@ class ProjectionAbsenceExecutionTest {
         return read.get();
     }
 
-    /** The environment facts's fetcher is called with: the row as its source, the selection beneath {@code selected}. */
-    private static DataFetchingEnvironment env(Object source, SelectedField selected) {
-        return (DataFetchingEnvironment) Proxy.newProxyInstance(ProjectionAbsenceExecutionTest.class.getClassLoader(),
-            new Class<?>[] {DataFetchingEnvironment.class},
-            (proxy, method, args) -> switch (method.getName()) {
-                case "getSource" -> source;
-                case "getSelectionSet" -> selected.getSelectionSet();
-                default -> throw new UnsupportedOperationException(method.getName());
-            });
-    }
-
     /** What a film row writes besides its title and language. */
     private interface Written {
         org.jooq.InsertSetMoreStep<?> on(org.jooq.InsertSetMoreStep<?> film);
     }
 
     /**
-     * The facts, extras and extras.rated flags the unit projects for a film row {@code written}
+     * The facts, extras, extras.rated, wrapper and wrapper.facts flags the unit projects for a film row {@code written}
      * sets, the row written in a transaction rolled back once they are read.
      */
     private static List<Boolean> flags(Written written) throws Exception {
@@ -217,7 +207,8 @@ class ProjectionAbsenceExecutionTest {
                 var fields = (List<Field<?>>) project.invoke(null, grouped(field("title")), FILM, null, org.jooq.impl.DSL.noCondition());
                 var row = dsl.select(fields).from(FILM).where(FILM.FILM_ID.eq(id)).fetchOne();
                 read.set(List.of(row.get(facts, Boolean.class), row.get(extras, Boolean.class),
-                    row.get(rated, Boolean.class)));
+                    row.get(rated, Boolean.class), row.get(wrapper, Boolean.class),
+                    row.get(wrapperFacts, Boolean.class)));
                 throw new RolledBack();
             });
         } catch (RolledBack expected) {

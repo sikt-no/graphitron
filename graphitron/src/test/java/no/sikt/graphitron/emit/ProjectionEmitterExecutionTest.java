@@ -322,10 +322,9 @@ class ProjectionEmitterExecutionTest {
     @Test
     @DisplayName("a field selected under two response keys projects its column once")
     void aliasedTwice() throws Exception {
-        // Film.facts's absence is projected whatever the selection, so it stands beside the title.
+        // Film.facts holds an @externalField, so it is never absent and projects no flag beside the title.
         var fields = fields(grouped(field("title"), aliased("again", "title")));
-        assertThat(fields).hasSize(2).startsWith(FILM.TITLE);
-        assertThat(fields.get(1).getName()).isEqualTo("__absent_Film$facts");
+        assertThat(fields).containsExactly(FILM.TITLE);
     }
 
     @Test
@@ -346,7 +345,7 @@ class ProjectionEmitterExecutionTest {
     }
 
     @Test
-    @DisplayName("a node's nullable nesting field named like a daterange column is rendered, never absent, its bounds' expressions taking no part")
+    @DisplayName("a node's nullable nesting field named like a daterange column is rendered, never absent, its bounds' expressions unprovable")
     void aNodesNestingFieldNamedLikeARange() {
         var region = FACTS.read("scenarios/node-nesting-field-named-like-a-range",
             graph -> ProjectionQuery.read(graph.handle()).get("Region"));
