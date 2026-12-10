@@ -62,6 +62,30 @@ Support the list rather than refuse it (fork 1 below). The change is in the read
 - **Execution.** In `graphitron-sakila-example`, a fixture beside `outboxAssignFilmActors` taking a list of input objects with `@nodeId` fields, and a case in `ServiceOutboxExecutionTest` sending it through GraphQL and reading the message: the ids as the client sent them, in order, and a key column decoded per element. This is the issue's case end to end.
 - `FillEmitter`'s existing emitted-code tests (`FillEmitterTest`) cover the walk's move into `ArgumentReads` and its change of rendered form; no new case is needed there.
 
+## As implemented
+
+Everything in the plan landed; this records where the build differs from it, and the evidence for the Done gate.
+
+- **Fork choices.** Support (fork 1), nested arrays (fork 2), `null` at the element's place (fork 3), as recommended.
+- **The walk.** `ArgumentReads.throughLists` renders the per-element walk as statements, at any depth, with no limits of its own, and takes its landing as statements too (`ArgumentReads.Landing`). `ArgumentReads.reached` is the outbox's rule down to a step (absent unless every step was sent; a list must also be non-null), and `ArgumentReads.value` now renders the same `instanceof Map` chain through it. `FillEmitter` puts the walk in a named private helper per fill (`read<coordinate>_<position>`), since its read must be an expression at the parameter's declaration; `OutboxEmitter` renders it inline, its companion already being statements. `FillEmitter`'s limits stay where they were, and its lists above the landing are read through one helper.
+- **The reader rows.** `OutboxQuery.Leaf` carries `steps`, the lists above the landing, and `landingIsList` as separate components, read off `graphitron_occurrence_argument_step` by a correlated MULTISET on the key's `landing_coordinate`. `FillQuery.Landing` keeps its one `lists` set: splitting it is left for whoever next touches that row.
+- **Key column past an id.** The decode is the walk's landing, chosen at generation by `key_position` and the landing's `is_list`: an `if` block decoding one id, or a loop decoding each id of a list. The run-time `instanceof Collection` branch and the lambda local are gone.
+- **Tests, as named in the plan.**
+  - Pipeline: `scenarios/outbox-node-id.graphqls` gains `refs: [CastRef]` and the keys `eachFilm`, `eachFilmId`, `eachActors`, `eachActorIds` (the plan's names collided with the message's existing keys), with a claim on the landings' `graphitron_occurrence_argument_step` rows; `scenarios/outbox-argument-through-list.graphqls` states one, two and three lists through `Mutation.listed`.
+  - Unit: `OutboxArgumentEmitterExecutionTest`, eight cases on PostgreSQL, every case the plan lists plus an id that does not decode.
+  - Execution: `outboxLinkFilmActors` in the sakila example (it reuses `MutationScopeService.writeOne`, so no new service class) and `ServiceOutboxExecutionTest.aPathThroughAListOfInputObjects_readsEachElement_inTheOrderSent`.
+  - `FillEmitterTest`'s probes now carry the helpers a fill emits; its cases are unchanged.
+
+### Open question for Alf or Filip
+
+A key column named past an id gives `null` where the value is no id of the node, as it did before this item, now per element. A `@service` parameter's decode refuses such an id as a client error instead, so one wire format has two failure modes. The reference row now states the payload's (`docs/manual/reference/directives/outbox.adoc`), and the unit test pins it. Whether a payload key should refuse it too is a ruling, not taken here.
+
+## Retired vocabulary
+
+- `OutboxQuery.Leaf.segments()`
+- `OutboxEmitter.addArgument`, and the key-column trim in `argumentLeaf`
+- `FillEmitter.step` and `FillEmitter.lifted`, the nested ternary of stream lambdas a path through lists was read by
+
 ## Open forks
 
 1. **Support, or refuse.** Recommended: support. The `@outbox` spec drafted it, the store states the cardinality, a `@service` parameter reads a scalar through a list element by element today, and the change is a reader column and a walk the generator already renders elsewhere. The alternative is a refusal: the key rule's argument arm leaves out a landing with a `graphitron_occurrence_list_element` row (or the key-column landing's), and the misfit rule's `rl` join covers argument paths as well as `$result.`, so the existing "through a list, where a key holds one value" detail fires at the entry. It is about as much work and takes away a documented capability, so it is the fallback only if the reviewer judges the payload shape (fork 2) unsettled enough to wait for R1201.
@@ -88,3 +112,13 @@ The coordinating session consulted `principles-architect` on the first draft. It
 7. **Claim the steps the emitter newly reads, and use the `outbox-node-id` keystone for the id case.** Adopted. The id cases extend `scenarios/outbox-node-id.graphqls`; the new document carries only the scalar and depth cases, and the claims are on `graphitron_occurrence_argument_step`. I chose extending the keystone over pulling it in with `@withFacts`, since the new id cases are one more argument on the mutation it already states.
 8. **Say that R1201 does not make this throwaway.** Adopted as a line under Relation to other items.
 
+### Before handover
+
+Consulted again on the implementation as first committed. What it raised and what was done with it:
+
+1. **The key-column decode was still an expression** (a lambda local, and a stream over a list of ids), because the walk took its landing as one expression. Taken: the landing is statements, and the decode an `if` block or a loop.
+2. **What an id that does not decode gives is decided in the emitter and written nowhere**, and differs from a parameter's decode, which refuses it. Partly taken: the reference row and a unit test now state today's behaviour; whether to refuse is raised above as a question for Alf or Filip.
+3. **`reached` repeated `value`'s `instanceof Map` chain.** Taken: one chain, its last-step test an `AtLast`.
+4. **One `lists` set carried two facts**, the lists to walk and whether the landing is one, split by position in five places. Taken for the outbox's `Leaf` and inside `FillEmitter`; `FillQuery.Landing` keeps one set.
+5. **`FillEmitter`'s helper per fill** is the readability rule's own escape for an expression site, and the outbox inlining the same walk follows from its call site. No change.
+6. **A `Retired vocabulary` section** was missing. Taken.
