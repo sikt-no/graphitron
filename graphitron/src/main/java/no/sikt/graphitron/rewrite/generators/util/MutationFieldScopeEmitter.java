@@ -997,7 +997,7 @@ final class MutationFieldScopeEmitter {
      * messages on it and releases it at once.
      */
     static MethodSpec writeOnFreshConnection(ClassName self, ClassName provider, ClassName pinnedConnection,
-                                             TypeName keyType, String acquireExpression, boolean handled) {
+                                             TypeName keyType, String acquireExpression) {
         var fieldScope = self.nestedClass(FIELD_SCOPE_CLASS_NAME);
         var future = ParameterizedTypeName.get(COMPLETABLE_FUTURE, pinnedConnection);
         var timeUnit = ClassName.get("java.util.concurrent", "TimeUnit");
@@ -1062,23 +1062,16 @@ final class MutationFieldScopeEmitter {
             .addStatement("return")
             .endControlFlow()
             .beginControlFlow("try")
-            .addStatement("$T dsl = $T.using(pinned.connection(), pinned.dialect(), pinned.settings())",
-                DSL_CONTEXT, ClassName.get("org.jooq.impl", "DSL"))
-            .addStatement("dsl.configuration().set(new $T(pinned.connection(), commitPolicy, this::warnAutocommitWrite))",
-                provider);
-        if (handled) {
-            builder.beginControlFlow("if (pinned.handle() != null)")
-                .addStatement("dsl.configuration().data($S, pinned.handle())",
-                    no.sikt.graphitron.emit.SessionIdentityRows.HANDLE_DATA_KEY)
-                .endControlFlow();
-        }
+            .addStatement("$T dsl = mint(pinned, new $T(pinned.connection(), commitPolicy, this::warnAutocommitWrite))",
+                DSL_CONTEXT, provider);
         return builder
             .addStatement("write.write(dsl, claimed)")
             .nextControlFlow("finally")
             .addStatement("pinned.release()")
             .endControlFlow()
             .addJavadoc("Writes a field's failure messages on a fresh connection for {@code k}, acquired and\n"
-                + "mounted as {@code entryFor} mints one but outside it: no entry is registered, so the\n"
+                + "mounted as {@code entryFor} mints one, through the same {@code mint}, but outside it: no\n"
+                + "entry is registered, so the\n"
                 + "refusal of a timed-out tenant there stays as it is, and the connection is released as\n"
                 + "soon as the messages are written. One attempt, on the runtime's outbox executor, waited\n"
                 + "on for at most {@code outboxAcquisitionTimeout}, so settle never stalls the next field\n"

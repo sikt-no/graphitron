@@ -7,6 +7,7 @@ import no.sikt.graphitron.rewrite.session.SessionIdentityFixtures;
 import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
 import no.sikt.graphitron.rewrite.test.tier.UnitTier;
 import org.jooq.SQLDialect;
+import org.jooq.conf.Settings;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -292,6 +293,77 @@ class OwnedConnectionsGeneratorTest {
     }
 
     @Test
+    void sessionHandle_ofAContext_readsTheLeasesHandle_andNamesTheEscapeHatchWhereThereIsNone() throws Throwable {
+        Object tc = newOwnedConnections(Map.of("A", fakeDataSource("A", false)));
+        Method read = ownedConnectionsClass.getMethod("sessionHandle", org.jooq.DSLContext.class);
+
+        Object dsl = dslForReturning(tc, "A");
+        assertThat(read.invoke(null, dsl)).isEqualTo("handle:{}");
+        assertThat(read.invoke(null, ((org.jooq.DSLContext) dsl).configuration().derive().dsl()))
+            .as("a context derived from a minted one, as inside a transactionResult, answers the same handle")
+            .isEqualTo("handle:{}");
+
+        assertThatThrownBy(() -> invoke(() -> read.invoke(null, org.jooq.impl.DSL.using(SQLDialect.POSTGRES))))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("Graphitron.newExecutionInput(dsl, ...)")
+            .hasMessageContaining("lease gave none");
+    }
+
+    @Test
+    void mint_derivesEachContextFromTheBase_withItsListenersAndData_andGraphitronsOwnValues() throws Throwable {
+        org.jooq.ExecuteListener listener = new org.jooq.ExecuteListener() {};
+        var base = new org.jooq.impl.DefaultConfiguration().set(listener);
+        base.data("app", "value");
+        Object runtime = withConfiguration(newRuntime(), base);
+        Object tc = newOwnedConnections(runtime, source(Map.of("A", fakeDataSource("A", false))));
+
+        var configuration = ((org.jooq.DSLContext) dslForReturning(tc, "A")).configuration();
+
+        assertThat(configuration.executeListenerProviders())
+            .extracting(org.jooq.ExecuteListenerProvider::provide)
+            .contains(listener);
+        assertThat(configuration.data("app")).isEqualTo("value");
+        assertThat(configuration.transactionProvider().getClass().getSimpleName())
+            .isEqualTo("GraphitronTransactionProvider");
+        assertThat(configuration.dialect()).isEqualTo(SQLDialect.POSTGRES);
+        assertThat(configuration.data(no.sikt.graphitron.emit.SessionIdentityRows.HANDLE_DATA_KEY))
+            .isEqualTo("handle:{}");
+        assertThat(base.data()).as("the base's own data is not written").containsOnlyKeys("app");
+        assertThat(base.transactionProvider().getClass()).isEqualTo(org.jooq.impl.DefaultTransactionProvider.class);
+    }
+
+    @Test
+    void mint_aContextMintedAfterAnotherChangedItsSettingsAndData_hasTheRuntimesAndTheBases() throws Throwable {
+        Object runtime = withConfiguration(newRuntime(), new org.jooq.impl.DefaultConfiguration());
+        Object tc = newOwnedConnections(runtime,
+            source(Map.of("A", fakeDataSource("A", false), "B", fakeDataSource("B", false))));
+
+        var first = ((org.jooq.DSLContext) dslForReturning(tc, "A")).configuration();
+        first.settings().setRenderFormatted(true);
+        first.data("request", "A's");
+        var second = ((org.jooq.DSLContext) dslForReturning(tc, "B")).configuration();
+
+        assertThat(second.settings().isRenderFormatted()).isFalse();
+        assertThat(second.data("request")).isNull();
+        assertThat(((Settings) runtimeClass.getMethod("settings").invoke(runtime)).isRenderFormatted()).isFalse();
+    }
+
+    @Test
+    void mint_theLeasesOwnDialectAndSettingsWinOverTheRuntimesWithABasePresent() throws Throwable {
+        var base = new org.jooq.impl.DefaultConfiguration().set(SQLDialect.POSTGRES);
+        Object runtime = withConfiguration(newRuntime(), base);
+        Settings own = new Settings().withRenderFormatted(true);
+        Object tc = newOwnedConnections(runtime, ownLeaseSource(SQLDialect.MYSQL, own));
+
+        var configuration = ((org.jooq.DSLContext) dslForReturning(tc, "A")).configuration();
+
+        assertThat(configuration.dialect()).isEqualTo(SQLDialect.MYSQL);
+        assertThat(configuration.settings()).isEqualTo(own);
+        assertThat(configuration.data(no.sikt.graphitron.emit.SessionIdentityRows.HANDLE_DATA_KEY))
+            .isEqualTo("own-handle");
+    }
+
+    @Test
     void keyedDslFor_onTheEscapeHatch_answersTheKeyWithNoPartsWithTheSuppliedContext_andRefusesAKeyWithParts()
             throws Throwable {
         var supplied = org.jooq.impl.DSL.using(SQLDialect.POSTGRES);
@@ -393,6 +465,33 @@ class OwnedConnectionsGeneratorTest {
         var pools = new LinkedHashMap<String, DataSource>(tenantPools);
         pools.putIfAbsent(RecordingSource.DEFAULT, fakeDataSource(RecordingSource.DEFAULT, false));
         return RecordingSource.create(harness, SCHEMA_PACKAGE, "{}", pools);
+    }
+
+    private static Object withConfiguration(Object runtime, org.jooq.Configuration base) throws Throwable {
+        return invoke(() -> runtimeClass.getMethod("withConfiguration", org.jooq.Configuration.class)
+            .invoke(runtime, base));
+    }
+
+    /**
+     * A source whose every lease names its own {@code dialect} and {@code settings}, with the handle
+     * {@code "own-handle"}, over a connection that arrives in autocommit and mounts nothing.
+     */
+    private Object ownLeaseSource(SQLDialect dialect, Settings settings) {
+        Class<?> leaseClass = harness.load(SCHEMA_PACKAGE + ".Lease");
+        Class<?> releaseClass = harness.load(SCHEMA_PACKAGE + ".Lease$Release");
+        Connection connection = (Connection) Proxy.newProxyInstance(harness.classLoader(),
+            new Class<?>[]{Connection.class}, (proxy, method, args) -> switch (method.getName()) {
+                case "getAutoCommit" -> true;
+                case "isClosed" -> false;
+                default -> objectMethodOrDefault(proxy, method, args, "own");
+            });
+        Object release = Proxy.newProxyInstance(harness.classLoader(), new Class<?>[]{releaseClass},
+            (proxy, method, args) -> objectMethodOrDefault(proxy, method, args, "ownRelease"));
+        return Proxy.newProxyInstance(harness.classLoader(), new Class<?>[]{sourceClass()},
+            (proxy, method, args) -> method.getName().equals("acquire")
+                ? leaseClass.getMethod("of", Connection.class, String.class, SQLDialect.class, Settings.class,
+                    releaseClass).invoke(null, connection, "own-handle", dialect, settings, release)
+                : objectMethodOrDefault(proxy, method, args, "ownSource"));
     }
 
     private Object newOwnedConnections(Map<String, DataSource> tenantPools) throws Throwable {

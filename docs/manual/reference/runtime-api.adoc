@@ -217,6 +217,37 @@ xref:../how-to/error-channel.adoc#unmatched-exceptions[How-to: Error channel] co
 
 In a schema with an xref:directives/outbox.adoc#on-failure[`@outbox(on: ERROR)`] message, `GraphitronRuntime` also has `withOutboxAcquisitionTimeout(Duration)`, returning a copy of the runtime, and `outboxAcquisitionTimeout()`. It bounds the wait for a fresh connection to write a field's failure messages on, when the field's transaction cost it its own: past it the messages are not written and the loss is logged. The default is five seconds (`DEFAULT_OUTBOX_ACQUISITION_TIMEOUT`); the timeout must be positive. The acquisition runs on the fan-out executor in a `<tenantColumn>` build and otherwise on a small pool of daemon threads the runtime creates on first use and never shuts down, so an idle pool holds no application open. Your `DataSource`'s own login timeout does not bound a wait for a free pooled connection, which is why this is a setting of its own.
 
+[#with-configuration]
+=== Your jOOQ configuration: `withConfiguration(base)`
+
+Beside the hooks, which are callbacks, the runtime takes one value: the jOOQ `Configuration` you would have built a `DSLContext` from. Give it once, at wiring:
+
+[source,java]
+----
+var base = new DefaultConfiguration()
+    .set(new QueryMetricsListener())
+    .set(new AppRecordMapperProvider());
+var runtime = Graphitron.runtime(SQLDialect.POSTGRES, settings).withConfiguration(base);
+----
+
+Every context Graphitron creates over a leased connection is derived from it, so its listeners, converters, providers and data reach every statement Graphitron runs and every context your services are handed, transactions included. Graphitron supplies what owned connections own: the connection (your lease's), the transaction provider, the dialect and `Settings` (the runtime's, or the lease's own) and, in a build whose `<sessionState>` names a `<handle>`, the session handle. Leave those unset on the base: `withConfiguration` throws `IllegalArgumentException`, naming each it found, for a base that sets a connection or a `DataSource`, a transaction provider, a dialect or `Settings` other than the runtime's, or data under the key Graphitron keeps the session handle under. Everything else is yours, as on the escape hatch, including a converter or `VisitListener` that changes what Graphitron's SQL means. Each context gets its own copy of the base's data and `Settings`, so nothing one request changes reaches another. The base is application-wide: one base serves every request, and code that holds only the context reads the request's identity through the session handle (below).
+
+A `TransactionListener` on the base sees the transactions code opens with `transaction(...)`, savepoints included; it does not see the transaction Graphitron opens for a mutation field.
+
+[#session-handle]
+=== Reading the session handle from a context: `Graphitron.sessionHandle(ctx)`
+
+In a build whose `<sessionState>` names a `<handle>`, `Graphitron.sessionHandle(ctx)` returns the handle of the connection `ctx` runs on, typed as your handle class: the value `$session` bindings receive. At a `@service` or `@condition` method bind `$session` or `$session.<member>` in `argMapping` (xref:mojo-configuration.adoc#session-identity[Session identity]); use `sessionHandle` from code further down that holds only the `DSLContext`, ideally behind one helper of your own:
+
+[source,java]
+----
+static Innlogging innlogging(DSLContext ctx) {
+    return Graphitron.sessionHandle(ctx).innlogging();
+}
+----
+
+It throws `IllegalStateException` on a context Graphitron did not create (the escape hatch) and on one whose lease carried no handle. The handle is one object per connection, shared by every context derived for it, the one inside a `transactionResult` included, so a value the request must change after the lease (an applicant provisioned on first write) is a mutable member of your handle.
+
 == See also
 
 * xref:directives/index.adoc[Directive reference] is the SDL-driven half of what generated code looks like; this page is the SDL-independent half.

@@ -295,6 +295,13 @@ type Query {
         className: "no.sikt.graphitron.rewrite.test.services.SessionIdentityService",
         method: "mountedClaimsEcho"
     }, contextArguments: ["claims"])
+    # The owned path's base configuration and the facade's session handle read
+    # (OwnedConfigurationExecutionTest): the service records the context it is given, and the one
+    # inside a transaction it opens, under the marker, for the test to read.
+    contextProbe(marker: String!): String @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.ContextProbeService",
+        method: "recordInAndInsideATransaction"
+    })
     # Producer for FilmDetailsCarrier: returns the film records as a list, binding the carrier to
     # FilmRecord (JooqTableRecordType) by reflection. Drives the record-sourced BatchedTableField /
     # Lookup-keyed batched-read multi-parent DataLoader-batching tests.
@@ -7068,6 +7075,20 @@ type Mutation {
             className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
             method: "writeThenReturnAFailingPayload"
         })
+    # The owned path's base configuration (OwnedConfigurationExecutionTest): the contexts inside a
+    # mutation field's transaction, and a service-controlled write outside any transaction, which
+    # carries no @outbox message and which the runtime still warns about with a base present.
+    contextProbeMutation(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.ContextProbeService",
+            method: "recordInAndInsideATransaction"
+        })
+    contextProbeWriteOutside(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.ContextProbeService",
+            method: "writeOutsideATransactionWithABase"
+        }, transactionControl: SERVICE)
+        @outbox(argMapping: "marker: marker")
 }
 
 # The @error channel of Mutation.scopeWriteTwiceThenRefuse: the claimed exception becomes payload data,

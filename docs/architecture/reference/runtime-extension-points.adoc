@@ -42,6 +42,10 @@ var engine  = runtime.newGraphQL(Graphitron.buildSchema()).build();
 `Graphitron.runtime(dialect, settings)` is the same with the jOOQ `Settings` (a
 schema or render mapping) that reach every context Graphitron mints over a
 leased connection.
+`runtime.withConfiguration(base)` derives every such context from your own jOOQ
+`Configuration`, so its listeners, converters, providers and data reach them; the
+runtime sets the connection, transaction provider, dialect and `Settings` on each,
+and refuses a base that sets any of those.
 
 `runtime.newGraphQL(schema)` attaches the connection-lifecycle instrumentation,
 so you register nothing else. To add your own instrumentation (for example
@@ -618,18 +622,25 @@ time).
 The sections below describe standard capabilities that compose naturally with
 `GraphitronContext`. They are not Graphitron-specific extension points: they
 work because `getDslContext` gives you full control over the `DSLContext` and
-its configuration.
+its configuration. On the owned-connection path Graphitron creates each
+`DSLContext` itself, deriving it from the base `Configuration` you hand the
+runtime once with `GraphitronRuntime.withConfiguration(base)`
+(xref:../../manual/reference/runtime-api.adoc#with-configuration[runtime API reference]),
+so the same capabilities reach it there.
 
 *Where each concern belongs.* Three layers, in order of preference:
 
 * *jOOQ `Configuration`* for cross-cutting jOOQ behaviour: type converters,
   forced types, `RecordMapperProvider`, naming strategies. Configured once
-  per app and shared by every `DSLContext` you return from `getDslContext`.
+  per app and shared by every `DSLContext` you return from `getDslContext`;
+  on the owned path, the base given to `withConfiguration`, from which every
+  context over a leased connection is derived.
 * *The `DSLContext` you pass into `Graphitron.newExecutionInput`* for per-request
   decisions: which tenant's `DSLContext` to use, which session variables to
   `SET LOCAL`, which connection to acquire. Anything that varies
   request-by-request gets composed at request entry and threaded through the
-  factory.
+  factory. On the owned path this layer is the request's `ConnectionSource` and
+  the leases it returns.
 * *Schema directives* (`@condition`, `@reference`) for
   predicates and joins that are part of the schema's business semantics.
   Anything a schema author should be able to read in the SDL belongs here,
@@ -649,7 +660,11 @@ decisions inside the holder, ride into the holder via the `DSLContext`'s
 by your `getDslContext` implementation, and `Configuration.settings()` plus registered
 `Converter` / `RecordMapperProvider` carry cross-cutting jOOQ behaviour. For
 SDL-visible per-request arguments, prefer a static method that takes the value via
-`getContextArgument`. The single-`(DSLContext)` constructor contract is a deliberate
+`getContextArgument`. On the owned path `Configuration.data(key)` carries what the base
+given to `withConfiguration` carries, one base for every request, which each context copies;
+the request's identity is on the session handle, read with `Graphitron.sessionHandle(ctx)`
+where no `$session` binding reaches.
+The single-`(DSLContext)` constructor contract is a deliberate
 constraint, mirroring the legacy generator: every per-request seam already exists on
 `Configuration` or in the SDL, so a wider holder ctor would duplicate plumbing
 without adding capability.
@@ -671,6 +686,13 @@ config.set(new DefaultRecordMapperProvider());
 DSLContext ctx = DSL.using(config);
 ----
 
+On the owned path, build the same `Configuration` without the connection,
+dialect or `Settings` and hand it to the runtime instead:
+`Graphitron.runtime(SQLDialect.POSTGRES).withConfiguration(config)`. The
+runtime refuses a base that sets what owned connections own (the connection or
+`DataSource`, the transaction provider, a dialect or `Settings` other than its
+own), since it sets those on every context it derives.
+
 See the https://www.jooq.org/doc/latest/manual/sql-building/dsl-context/custom-settings/[jOOQ Configuration documentation]
 for the full set of options.
 
@@ -680,7 +702,11 @@ for the full set of options.
 lifecycle points (before rendering, before execution, after execution, etc.).
 Most applications do not need this: it is mainly useful for SQL logging,
 metrics collection, or query rewriting. Register a listener on
-`DefaultConfiguration` before creating the `DSLContext`; see the
+`DefaultConfiguration` before creating the `DSLContext`, or on the owned path on
+the base given to `withConfiguration`, where it sees every statement Graphitron
+runs and every statement a service runs, transactions included; a
+`TransactionListener` there sees the transactions code opens with
+`transaction(...)`, not the one Graphitron opens for a mutation field. See the
 https://www.jooq.org/doc/latest/manual/sql-execution/execute-listeners/[jOOQ ExecuteListener documentation]
 for the full lifecycle and available hooks.
 

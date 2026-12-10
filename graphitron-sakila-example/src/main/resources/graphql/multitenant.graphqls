@@ -493,4 +493,10 @@ extend type Film {
         method: "mountedSessionNumber",
         argMapping: "number: $session.sessionNo"
     })
+    # The facade's session handle read under fan-out (TenantFanOutExecutionTest): each tenant's
+    # batch records its own connection's context under a token every film in the batch answers.
+    contextToken: String @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.ContextProbeService",
+        method: "recordFilmContexts"
+    })
 }

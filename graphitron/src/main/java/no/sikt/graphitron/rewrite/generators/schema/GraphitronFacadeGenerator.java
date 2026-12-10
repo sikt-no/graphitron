@@ -250,6 +250,26 @@ public final class GraphitronFacadeGenerator {
             .addMethod(runtimeWithSettings)
             .addMethod(schemaSdl(graphQLSchema, outputPackage, federationLink, usesOneOf))
             .addMethod(requestRejection);
+        // In a build whose mount returns a handle, code that holds only a DSLContext reads it here,
+        // typed, through the carrier's guarded read.
+        identity.handleType().ifPresent(handleType -> classBuilder.addMethod(
+            MethodSpec.methodBuilder("sessionHandle")
+                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                .returns(handleType)
+                .addParameter(dslContext, "ctx")
+                .addStatement("return $T.sessionHandle(ctx)", ownedConnections)
+                .addJavadoc("The session handle of the connection {@code ctx} runs on, typed as the handle class:\n"
+                    + "the value {@code $$session} bindings receive. At a {@code @service} or {@code @condition}\n"
+                    + "method bind {@code $$session} or {@code $$session.<member>} in {@code argMapping}; use this\n"
+                    + "from code further down that holds only the {@code DSLContext}. The handle is one object\n"
+                    + "per connection, shared by every context derived for it, so a value the request must\n"
+                    + "change after the lease is a mutable member of the handle.\n"
+                    + "@param ctx a context Graphitron created over a leased connection, or one derived from it,\n"
+                    + "such as the one inside a {@code transactionResult}\n"
+                    + "@return the lease's handle\n"
+                    + "@throws IllegalStateException on a context Graphitron did not create (the escape hatch)\n"
+                    + "and on one whose lease carried no handle\n")
+                .build()));
 
         if (federationLink) {
             var SCHEMA_TRANSFORMER = ClassName.get("com.apollographql.federation.graphqljava", "SchemaTransformer");

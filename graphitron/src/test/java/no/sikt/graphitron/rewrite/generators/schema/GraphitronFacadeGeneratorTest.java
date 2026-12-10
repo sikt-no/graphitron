@@ -89,6 +89,26 @@ class GraphitronFacadeGeneratorTest {
         assertThat(method.returnType().toString()).isEqualTo("java.util.Optional<java.lang.Throwable>");
     }
 
+    @Test
+    void sessionHandle_isWrittenOnlyInAHandleBuild_typedAsTheHandleClass() {
+        var handle = com.palantir.javapoet.ClassName.get("com.example.auth", "Innlogging");
+        var handled = GraphitronFacadeGenerator.generate(emptySchema(), "com.example", false, false,
+            no.sikt.graphitron.rewrite.session.SessionIdentityFixtures.handled(handle), false, true).get(0);
+        var read = handled.methodSpecs().stream().filter(m -> m.name().equals("sessionHandle")).toList();
+        assertThat(read).hasSize(1);
+        assertThat(read.get(0).modifiers()).contains(Modifier.PUBLIC, Modifier.STATIC);
+        assertThat(read.get(0).returnType()).isEqualTo(handle);
+        assertThat(read.get(0).parameters()).extracting(p -> p.type().toString())
+            .containsExactly("org.jooq.DSLContext");
+
+        for (var identity : List.of(no.sikt.graphitron.emit.SessionIdentityRows.empty(),
+                no.sikt.graphitron.emit.SessionIdentityRows.handleLess())) {
+            var spec = GraphitronFacadeGenerator.generate(emptySchema(), "com.example", false, false,
+                identity, false, true).get(0);
+            assertThat(spec.methodSpecs()).extracting(m -> m.name()).doesNotContain("sessionHandle");
+        }
+    }
+
     @ParameterizedTest(name = "federationLink={0}, usesOneOf={1}")
     @CsvSource({"false, false", "true, false", "true, true"})
     void schemaSdl_isPublicStaticTakingTheSchemaReturningString(boolean federationLink, boolean usesOneOf) {

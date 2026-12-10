@@ -209,6 +209,11 @@ public final class ConnectionRuntimeClassGenerator {
     private static final ClassName DSL_CONTEXT = ClassName.get("org.jooq", "DSLContext");
     private static final ClassName DSL = ClassName.get("org.jooq.impl", "DSL");
     private static final ClassName CONFIGURATION = ClassName.get("org.jooq", "Configuration");
+    private static final ClassName DEFAULT_CONFIGURATION = ClassName.get("org.jooq.impl", "DefaultConfiguration");
+    private static final ClassName NO_CONNECTION_PROVIDER = ClassName.get("org.jooq.impl", "NoConnectionProvider");
+    private static final ClassName DEFAULT_TRANSACTION_PROVIDER =
+        ClassName.get("org.jooq.impl", "DefaultTransactionProvider");
+    private static final ClassName SETTINGS_TOOLS = ClassName.get("org.jooq.conf", "SettingsTools");
     private static final ClassName DATA_TYPE = ClassName.get("org.jooq", "DataType");
     private static final ClassName DATA_FETCHING_ENVIRONMENT = ClassName.get("graphql.schema", "DataFetchingEnvironment");
     private static final ClassName DATA_ACCESS_EXCEPTION = ClassName.get("org.jooq.exception", "DataAccessException");
@@ -362,7 +367,7 @@ public final class ConnectionRuntimeClassGenerator {
         units.add(runtime(runtime, pinnedConnection, instrumentation, fetcherErrorLog, fetcherErrorResponse,
             batchSizeLimit, multiTenant,
             vouches ? ClassName.get(schemaPackage, no.sikt.graphitron.emit.VoucherRuntime.KEYS) : null,
-            failureMessages, connectionKey, connectionSource, vouchedValueLimit));
+            failureMessages, connectionKey, connectionSource, vouchedValueLimit, handleType != null));
         units.add(ownedConnections(ownedConnections, runtime, pinnedConnection, provider, commitPolicy, tenantKey,
             multiTenant, identity, tenantColumn, errorRouter, columnValues, acquisitionFailed,
             keyNotPermitted, connectionSource, keyType, connectionKey, failureMessages, requestRejected,
@@ -697,6 +702,70 @@ public final class ConnectionRuntimeClassGenerator {
     }
 
     /**
+     * What the carrier's mint replaces on every context it derives from the consumer's base
+     * configuration, and so what {@code GraphitronRuntime.withConfiguration} refuses a base for
+     * setting. One list emits both: each value's statement in the mint, run in this order on the
+     * derived {@code configuration}, and its arm in the wiring-time check, run against
+     * {@code base}. A value the mint sets through this list is refused at wiring by the same
+     * entry; that the mint's body sets nothing outside the loop is held by review of that one
+     * method, not by a check. A listener of Graphitron's own is appended ({@code setAppending})
+     * rather than set, so it replaces nothing and has no entry. Everything else on the base is the consumer's, as on the escape hatch.
+     *
+     * <p>Each value's statement reads the mint's {@code pinned} and {@code provider}; each arm reads
+     * {@code base} and the runtime's {@code dialect} and {@code settings} fields, and names what it
+     * found.
+     */
+    enum MintedValue {
+        CONNECTION(
+            CodeBlock.of("configuration.set(pinned.connection());\n"),
+            CodeBlock.of("!(base.connectionProvider() instanceof $T)", NO_CONNECTION_PROVIDER),
+            CodeBlock.of("$S + base.connectionProvider().getClass().getName() + $S",
+                "a connection or a DataSource (", ")")),
+        DIALECT(
+            CodeBlock.of("configuration.set(pinned.dialect());\n"),
+            CodeBlock.of("base.dialect() != $T.DEFAULT && base.dialect() != dialect", SQL_DIALECT),
+            CodeBlock.of("$S + base.dialect() + $S + dialect + $S", "the dialect ", " (the runtime's is ", ")")),
+        SETTINGS(
+            CodeBlock.of("configuration.set(pinned.settings());\n"),
+            CodeBlock.of("!base.settings().equals($T.defaultSettings()) && !base.settings().equals(settings)",
+                SETTINGS_TOOLS),
+            CodeBlock.of("$S", "Settings other than jOOQ's defaults and the runtime's")),
+        TRANSACTION_PROVIDER(
+            CodeBlock.of("configuration.set(provider);\n"),
+            CodeBlock.of("base.transactionProvider().getClass() != $T.class", DEFAULT_TRANSACTION_PROVIDER),
+            CodeBlock.of("$S + base.transactionProvider().getClass().getName() + $S",
+                "a transaction provider (", ")")),
+        SESSION_HANDLE(
+            CodeBlock.builder()
+                .beginControlFlow("if (pinned.handle() != null)")
+                .addStatement("configuration.data($S, pinned.handle())", SessionIdentityRows.HANDLE_DATA_KEY)
+                .endControlFlow()
+                .build(),
+            CodeBlock.of("base.data($S) != null", SessionIdentityRows.HANDLE_DATA_KEY),
+            CodeBlock.of("$S", "data under the key Graphitron writes the session handle under"));
+
+        /** The mint's statement for this value, on the derived {@code configuration}. */
+        final CodeBlock mint;
+        /** The condition under which {@code base} sets this value. */
+        final CodeBlock setOnBase;
+        /** The text the refusal names this value by, as found on {@code base}. */
+        final CodeBlock found;
+
+        MintedValue(CodeBlock mint, CodeBlock setOnBase, CodeBlock found) {
+            this.mint = mint;
+            this.setOnBase = setOnBase;
+            this.found = found;
+        }
+
+        /** The values a build's mint sets: the session handle only where the mount returns one. */
+        static List<MintedValue> of(boolean handled) {
+            return java.util.Arrays.stream(values())
+                .filter(v -> handled || v != SESSION_HANDLE)
+                .toList();
+        }
+    }
+
+    /**
      * The application-scoped runtime: the jOOQ dialect and {@code Settings} every context Graphitron
      * mints over a leased connection renders with (unless the lease names its own), the same-thread
      * executor {@code Connection.abort} runs on, and the consumer's application-scoped callbacks. It
@@ -711,7 +780,7 @@ public final class ConnectionRuntimeClassGenerator {
                                     ClassName fetcherErrorLog, ClassName fetcherErrorResponse,
                                     ClassName batchSizeLimit, boolean multiTenant, ClassName voucherKeys,
                                     boolean failureMessages, ClassName connectionKey, ClassName connectionSource,
-                                    ClassName vouchedValueLimit) {
+                                    ClassName vouchedValueLimit, boolean handled) {
         // In a graph with failure messages the copy constructor carries the outbox acquisition bound
         // after the batch size limit, so every wither hands it on.
         String outboxArg = failureMessages ? ", outboxAcquisitionTimeout" : "";
@@ -728,7 +797,9 @@ public final class ConnectionRuntimeClassGenerator {
             String delegated = delegating.apply(call);
             return delegated.substring(0, delegated.length() - 1) + limitArg + ")";
         };
-        String head = "dialect, settings" + (multiTenant ? ", fanOutExecutor, fanOutTimeout" : "");
+        // What every wither hands the copy constructor first: the constructor's own values and the base.
+        String constructed = "dialect, settings" + (multiTenant ? ", fanOutExecutor, fanOutTimeout" : "");
+        String head = constructed + ", configuration";
 
         var dialectField = FieldSpec.builder(SQL_DIALECT, "dialect", Modifier.PRIVATE, Modifier.FINAL)
             .addJavadoc("The dialect every context over a leased connection renders with, unless the lease\n"
@@ -762,6 +833,10 @@ public final class ConnectionRuntimeClassGenerator {
         var fanOutTimeoutField = FieldSpec.builder(DURATION, "fanOutTimeout", Modifier.PRIVATE, Modifier.FINAL)
             .addJavadoc("The per-scatter deadline, enforced by the scatter join whichever executor runs the\n"
                 + "workers.\n")
+            .build();
+        var configurationField = FieldSpec.builder(CONFIGURATION, "configuration", Modifier.PRIVATE, Modifier.FINAL)
+            .addJavadoc("The base every context over a leased connection is derived from: the consumer's, set by\n"
+                + "{@link #withConfiguration}, or an empty {@code DefaultConfiguration}.\n")
             .build();
         var fetcherErrorLogField = FieldSpec.builder(fetcherErrorLog, "fetcherErrorLog", Modifier.PRIVATE, Modifier.FINAL)
             .addJavadoc("The consumer's log for fetcher exceptions, or {@code null} for Graphitron's default\n"
@@ -803,7 +878,8 @@ public final class ConnectionRuntimeClassGenerator {
         if (voucherKeys != null) {
             canonicalBuilder.addStatement("this.voucherKeys = $T.requireNonNull(voucherKeys, $S)", OBJECTS, "voucherKeys");
         }
-        canonicalBuilder.addStatement("this.fetcherErrorLog = null")
+        canonicalBuilder.addStatement("this.configuration = new $T()", DEFAULT_CONFIGURATION)
+            .addStatement("this.fetcherErrorLog = null")
             .addStatement("this.fetcherErrorResponse = null")
             .addStatement("this.batchSizeLimit = null");
         if (vouchedValueLimit != null) {
@@ -837,7 +913,8 @@ public final class ConnectionRuntimeClassGenerator {
                 .addParameter(EXECUTOR, "fanOutExecutor")
                 .addParameter(DURATION, "fanOutTimeout");
         }
-        copyBuilder.addParameter(fetcherErrorLog, "fetcherErrorLog")
+        copyBuilder.addParameter(CONFIGURATION, "configuration")
+            .addParameter(fetcherErrorLog, "fetcherErrorLog")
             .addParameter(fetcherErrorResponse, "fetcherErrorResponse")
             .addParameter(batchSizeLimit, "batchSizeLimit");
         if (failureMessages) {
@@ -857,6 +934,7 @@ public final class ConnectionRuntimeClassGenerator {
                 .addStatement("this.fanOutTimeout = fanOutTimeout");
         }
         var copyConstructor = copyBuilder
+            .addStatement("this.configuration = configuration")
             .addStatement("this.fetcherErrorLog = fetcherErrorLog")
             .addStatement("this.fetcherErrorResponse = fetcherErrorResponse")
             .addStatement("this.batchSizeLimit = batchSizeLimit")
@@ -939,6 +1017,46 @@ public final class ConnectionRuntimeClassGenerator {
                     + "{@value #DEFAULT_VOUCHED_VALUE_LIMIT} values per vouched-for set.\n")
                 .build();
         }
+        var withConfiguration = MethodSpec.methodBuilder("withConfiguration")
+            .addModifiers(Modifier.PUBLIC)
+            .returns(runtime)
+            .addParameter(CONFIGURATION, "base")
+            .addStatement("$T.requireNonNull(base, $S)", OBJECTS, "base")
+            .addStatement("$T<$T> owned = new $T<>()", LIST, String.class, ARRAY_LIST);
+        for (var value : MintedValue.of(handled)) {
+            withConfiguration.beginControlFlow("if ($L)", value.setOnBase)
+                .addStatement("owned.add($L)", value.found)
+                .endControlFlow();
+        }
+        withConfiguration.beginControlFlow("if (!owned.isEmpty())")
+            .addStatement("throw new $T($S + $T.join($S, owned) + $S)", IllegalArgumentException.class,
+                "The base configuration sets what Graphitron sets on every context over a leased connection: ",
+                String.class, ", ",
+                ". Leave it unset on the base: the connection and the session handle are the lease's, the"
+                    + " transaction provider Graphitron's, and the dialect and Settings the lease's or the runtime's.")
+            .endControlFlow()
+            .addStatement(copying.apply("return new $T(" + constructed + ", base, fetcherErrorLog,"
+                + " fetcherErrorResponse, batchSizeLimit" + outboxArg + ")"), runtime)
+            .addJavadoc("A copy of this runtime whose contexts over a leased connection are each derived from\n"
+                + "{@code base}, so its listeners, converters, providers and data reach every statement\n"
+                + "Graphitron runs and every context a service is handed, transactions included. Graphitron\n"
+                + "sets what owned connections own on each: the lease's connection, its own transaction\n"
+                + "provider, the dialect and {@code Settings} (the lease's, else this runtime's)"
+                + (handled ? ", and the lease's\nsession handle" : "") + ". Each context has its own copy of"
+                + " the base's data and\n{@code Settings}, so nothing one request changes reaches another."
+                + " One base serves every\nrequest. The copy shares everything else with this runtime;"
+                + " this runtime is unchanged.\n"
+                + "@param base the consumer's jOOQ configuration; must not be {@code null}\n"
+                + "@return a runtime deriving every context from {@code base}\n"
+                + "@throws IllegalArgumentException if {@code base} sets a connection or a {@code DataSource},\n"
+                + "a transaction provider, a dialect other than the runtime's, {@code Settings} other than\n"
+                + "jOOQ's defaults or the runtime's" + (handled ? ", or data under the session handle's key" : "")
+                + "; the message names each it found\n");
+        var configurationAccessor = MethodSpec.methodBuilder("configuration")
+            .returns(CONFIGURATION)
+            .addStatement("return configuration")
+            .addJavadoc("The base the carrier derives every context over a leased connection from.\n")
+            .build();
         var fetcherErrorLogAccessor = MethodSpec.methodBuilder("fetcherErrorLog")
             .addModifiers(Modifier.PUBLIC)
             .returns(ParameterizedTypeName.get(OPTIONAL, fetcherErrorLog))
@@ -1123,7 +1241,8 @@ public final class ConnectionRuntimeClassGenerator {
                 + "callbacks it holds are the consumer's application-scoped {@code FetcherErrorLog}\n"
                 + "({@link #withFetcherErrorLog}), {@code FetcherErrorResponse}\n"
                 + "({@link #withFetcherErrorResponse}) and {@code BatchSizeLimit}\n"
-                + "({@link #withBatchSizeLimit}).\n");
+                + "({@link #withBatchSizeLimit}); beside them it holds the jOOQ configuration every context over\n"
+                + "a leased connection is derived from ({@link #withConfiguration}).\n");
         if (multiTenant) {
             builder.addField(defaultFanOutConcurrencyField)
                 .addField(defaultFanOutTimeoutField);
@@ -1135,7 +1254,8 @@ public final class ConnectionRuntimeClassGenerator {
             builder.addField(fanOutExecutorField)
                 .addField(fanOutTimeoutField);
         }
-        builder.addField(fetcherErrorLogField)
+        builder.addField(configurationField)
+            .addField(fetcherErrorLogField)
             .addField(fetcherErrorResponseField)
             .addField(batchSizeLimitField);
         if (failureMessages) {
@@ -1178,6 +1298,8 @@ public final class ConnectionRuntimeClassGenerator {
             .addMethod(acquire)
             .addMethod(newGraphQL)
             .addMethod(newGraphQLWithInstrumentations)
+            .addMethod(withConfiguration.build())
+            .addMethod(configurationAccessor)
             .addMethod(withFetcherErrorLog)
             .addMethod(fetcherErrorLogAccessor)
             .addMethod(withFetcherErrorResponse)
@@ -1227,7 +1349,7 @@ public final class ConnectionRuntimeClassGenerator {
                     "outboxAcquisitionTimeout must be positive, got: ")
                 .endControlFlow()
                 .addStatement(delegating.apply("return new $T(dialect, settings" + fanOut
-                    + ", fetcherErrorLog, fetcherErrorResponse, batchSizeLimit, timeout)"), runtime)
+                    + ", configuration, fetcherErrorLog, fetcherErrorResponse, batchSizeLimit, timeout)"), runtime)
                 .addJavadoc("A copy of this runtime that waits at most {@code timeout} for a fresh connection to\n"
                     + "write a mutation field's {@code @outbox(on: ERROR)} messages on, when the field's\n"
                     + "transaction cost it its own (a tenant that timed out, or a session the database ended\n"
@@ -1315,7 +1437,9 @@ public final class ConnectionRuntimeClassGenerator {
      * acquisition after that point is refused, in both topologies, and a pin that was in flight
      * when the carrier closed is aborted rather than handed out or leaked.
      *
-     * <p>The {@code DSL.using(...) + TransactionProvider} binding lives here, single-sourced, so
+     * <p>The binding of a context to its connection and transaction provider lives here,
+     * single-sourced in the carrier's {@code mint}, which {@code entryFor} and the write of a
+     * field's failure messages on a fresh connection both call, so
      * the many per-field routing sites consume {@code dslFor(key)} / {@code getDslContext(env)}
      * and never re-emit the binding (only <em>which key</em> and <em>where it routes</em> are
      * schema-shaped). The payload is retained once, by this carrier: lazy acquisition means any
@@ -1536,21 +1660,14 @@ public final class ConnectionRuntimeClassGenerator {
             .beginControlFlow("try")
             .addComment("Per-key single acquisition: exactly one pin per key, the map's one minting")
             .addComment("mechanism. The whole entry is minted here: lease the key's connection from the")
-            .addComment("request's source, bind a DSLContext to it through the lease's dialect and settings, swap in one")
-            .addComment("transaction provider (one per pinned connection, so its scope stack is the only")
-            .addComment("record of open transactions on that connection). jOOQ's single-connection provider treats release as a")
-            .addComment("no-op, so the runtime keeps sole ownership of close/evict.")
+            .addComment("request's source and mint its DSLContext with one transaction provider (one per")
+            .addComment("pinned connection, so its scope stack is the only record of open transactions on")
+            .addComment("that connection). jOOQ's single-connection provider treats release as a no-op, so")
+            .addComment("the runtime keeps sole ownership of close/evict.")
             .addCode("entry = entries.computeIfAbsent(key, k -> {\n")
             .addCode("    $T pinned = $L;\n", pinnedConnection, acquisition)
-            .addCode("    $T dsl = $T.using(pinned.connection(), pinned.dialect(), pinned.settings());\n",
-                DSL_CONTEXT, DSL)
             .addCode("    $T provider = new $T(pinned.connection(), commitPolicy, this::warnAutocommitWrite);\n", provider, provider)
-            .addCode("    dsl.configuration().set(provider);\n");
-        if (handled) {
-            entryForBuilder.addCode("    if (pinned.handle() != null) {\n")
-                .addCode("        dsl.configuration().data($S, pinned.handle());\n", SessionIdentityRows.HANDLE_DATA_KEY)
-                .addCode("    }\n");
-        }
+            .addCode("    $T dsl = mint(pinned, provider);\n", DSL_CONTEXT);
         if (multiTenant) {
             entryForBuilder
                 .addCode("    $T minted = new Entry(pinned, dsl, provider, slot);\n", entryType)
@@ -1617,6 +1734,26 @@ public final class ConnectionRuntimeClassGenerator {
                         + "or found; it gets {@code null} where the join timed it out before it bound, and then\n"
                         + "runs nothing. Every other caller passes {@code null}.\n"
                     : ""))
+            .build();
+        var mintBuilder = MethodSpec.methodBuilder("mint")
+            .addModifiers(Modifier.PRIVATE)
+            .returns(DSL_CONTEXT)
+            .addParameter(pinnedConnection, "pinned")
+            .addParameter(provider, "provider")
+            .addStatement("$T configuration = runtime.configuration().derive()", CONFIGURATION);
+        for (var value : MintedValue.of(handled)) {
+            mintBuilder.addCode(value.mint);
+        }
+        var mint = mintBuilder
+            .addStatement("return $T.using(configuration)", DSL)
+            .addJavadoc("The context over {@code pinned}: derived from the runtime's base configuration, with\n"
+                + "what owned connections own set on it, the lease's connection, its dialect and\n"
+                + "{@code Settings} (the lease's, else the runtime's), {@code provider} as its transaction\n"
+                + "provider" + (handled ? ", and the lease's session handle in its data" : "") + ". The\n"
+                + "runtime refuses a base that sets any of these, so nothing here replaces the consumer's;\n"
+                + "the base's listeners, converters, providers and data are on the context as the base has\n"
+                + "them, the data and {@code Settings} as this context's own copies. Every context the\n"
+                + "carrier creates over a leased connection is minted here.\n")
             .build();
         var entryForKey = MethodSpec.methodBuilder("entryFor")
             .addModifiers(Modifier.PRIVATE)
@@ -1812,6 +1949,7 @@ public final class ConnectionRuntimeClassGenerator {
         carrier.addField(closedField);
         carrier.addMethod(constructor)
             .addMethod(entryFor)
+            .addMethod(mint)
             .addMethod(reject);
         if (multiTenant) {
             carrier.addMethod(entryForKey);
@@ -1947,7 +2085,7 @@ public final class ConnectionRuntimeClassGenerator {
                 .addMethod(MutationFieldScopeEmitter.afterRollback(self, keyType, multiTenant, true))
                 .addMethod(MutationFieldScopeEmitter.dropped(self))
                 .addMethod(MutationFieldScopeEmitter.writeOnFreshConnection(self, provider, pinnedConnection, keyType,
-                    freshAcquisition, handled))
+                    freshAcquisition))
                 .addMethod(MutationFieldScopeEmitter.endedOverTransaction());
         }
         carrier.addMethod(MethodSpec.methodBuilder("requestRejection")
@@ -1958,7 +2096,7 @@ public final class ConnectionRuntimeClassGenerator {
                 + "instrumentation when the operation completes, to throw it in place of the result.\n")
             .build());
         if (handled) {
-            carrier.addMethod(sessionHandleAccessor(handleType));
+            carrier.addMethods(sessionHandleAccessors(handleType));
             for (var member : identity.handle().orElseThrow().members()) {
                 carrier.addMethod(sessionMemberAccessor(member));
             }
@@ -4016,25 +4154,41 @@ public final class ConnectionRuntimeClassGenerator {
     }
 
     /**
-     * {@code static <handleType> sessionHandle(DSLContext dsl, String fieldCoordinate)}: the
-     * guarded handle read every {@code $session}-bound call site routes through. The handle is
-     * written into the pinned connection's per-{@code Configuration} data map at mint, so a
-     * missing entry means graphitron never mounted this connection: the operation ran on a
-     * caller-supplied {@code DSLContext} (the escape-hatch factory), whose pooled provider makes
-     * identity not merely unmounted but unmountable. The build cannot see which factory the
-     * caller used, so this is the one {@code $session} failure that is runtime rather than
-     * build-time, and it fails loudly in {@link #ofEnvironment of(env)}'s idiom instead of
-     * binding a null into a service parameter meant to carry mounted identity.
+     * The carrier's reads of the session handle a context carries: the guarded read, which takes
+     * the failure message, and the two public reads through it. {@code sessionHandle(dsl,
+     * fieldCoordinate)} is what every {@code $session}-bound call site routes through, its message
+     * naming the field; {@code sessionHandle(dsl)} is what {@code Graphitron.sessionHandle(ctx)}
+     * delegates to, for code that holds only the context. The handle is written into the pinned
+     * connection's per-{@code Configuration} data map at mint, so a missing entry means Graphitron
+     * did not mint this context over a lease with a handle: the lease gave none, or the operation
+     * ran on a caller-supplied {@code DSLContext} (the escape-hatch factory), which cannot carry
+     * one. The build cannot see which factory the caller used, so this is the one {@code $session}
+     * failure that is runtime rather than build-time, and it fails loudly in
+     * {@link #ofEnvironment of(env)}'s idiom instead of handing out a null meant to carry mounted
+     * identity. Both messages are composed here, so no call site inlines one.
      */
-    private static MethodSpec sessionHandleAccessor(TypeName handleType) {
-        return MethodSpec.methodBuilder("sessionHandle")
+    private static List<MethodSpec> sessionHandleAccessors(TypeName handleType) {
+        var supplier = ParameterizedTypeName.get(ClassName.get("java.util.function", "Supplier"),
+            ClassName.get(String.class));
+        var guarded = MethodSpec.methodBuilder("guardedSessionHandle")
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .returns(handleType)
+            .addParameter(DSL_CONTEXT, "dsl")
+            .addParameter(supplier, "absent")
+            .addStatement("Object handle = dsl.configuration().data($S)", SessionIdentityRows.HANDLE_DATA_KEY)
+            .beginControlFlow("if (handle == null)")
+            .addStatement("throw new $T(absent.get())", IllegalStateException.class)
+            .endControlFlow()
+            .addStatement("return ($T) handle", handleType)
+            .addJavadoc("The session handle riding {@code dsl}'s per-{@code Configuration} data map, written at\n"
+                + "mint; throws {@code IllegalStateException} with {@code absent}'s message when there is none.\n")
+            .build();
+        var forField = MethodSpec.methodBuilder("sessionHandle")
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(handleType)
             .addParameter(DSL_CONTEXT, "dsl")
             .addParameter(String.class, "fieldCoordinate")
-            .addStatement("Object handle = dsl.configuration().data($S)", SessionIdentityRows.HANDLE_DATA_KEY)
-            .beginControlFlow("if (handle == null)")
-            .addStatement("throw new $T($S + fieldCoordinate + $S)", IllegalStateException.class,
+            .addStatement("return guardedSessionHandle(dsl, () -> $S + fieldCoordinate + $S)",
                 "Field '",
                 "' binds a parameter to " + ArgMappingSigil.SESSION_LITERAL + ", but this DSLContext"
                     + " carries no session handle: the connection source's lease gave none, or the operation"
@@ -4042,15 +4196,27 @@ public final class ConnectionRuntimeClassGenerator {
                     + " cannot carry one. Build it with Graphitron.newOwnedExecutionInput(source, ...),"
                     + " execute it through GraphitronRuntime.newGraphQL(schema), and lease each connection"
                     + " with its handle.")
-            .endControlFlow()
-            .addStatement("return ($T) handle", handleType)
-            .addJavadoc("The mounted session handle riding {@code dsl}'s per-{@code Configuration} data map,\n"
-                + "written at mint by the owned acquisition path. Fails loudly when absent: only owned\n"
-                + "acquisition mounts, so a missing handle means the operation ran on a caller-supplied\n"
-                + "DSLContext (the escape hatch), which cannot carry mounted identity.\n"
+            .addJavadoc("The mounted session handle a {@code $$session}-bound call site reads, through the guarded\n"
+                + "read. Fails loudly when absent, naming the field.\n"
                 + "@param dsl the call site's resolved per-connection context\n"
                 + "@param fieldCoordinate the {@code $$session}-binding field, for the failure message\n")
             .build();
+        var forContext = MethodSpec.methodBuilder("sessionHandle")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(handleType)
+            .addParameter(DSL_CONTEXT, "dsl")
+            .addStatement("return guardedSessionHandle(dsl, () -> $S)",
+                "This DSLContext carries no session handle: Graphitron did not create it over a leased"
+                    + " connection (a caller-supplied DSLContext, Graphitron.newExecutionInput(dsl, ...), carries"
+                    + " none), or the connection source's lease gave none. Lease each connection with its handle"
+                    + " and execute through GraphitronRuntime.newGraphQL(schema) with"
+                    + " Graphitron.newOwnedExecutionInput(source, ...).")
+            .addJavadoc("The session handle of the connection {@code dsl} runs on, through the guarded read: the\n"
+                + "value {@code $$session} bindings receive. What {@code Graphitron.sessionHandle(ctx)} delegates to.\n"
+                + "Fails loudly on a context Graphitron did not create and on one whose lease carried no handle.\n"
+                + "@param dsl a context Graphitron created over a leased connection, or one derived from it\n")
+            .build();
+        return List.of(guarded, forField, forContext);
     }
 
     /** The generated carrier's {@code ClassName}: {@code <outputPackage>.schema.OwnedConnections}. */
@@ -4066,7 +4232,7 @@ public final class ConnectionRuntimeClassGenerator {
     /**
      * {@code static <memberType> sessionMember_<name>(DSLContext dsl, String fieldCoordinate)}: the
      * guarded read of one handle member that a {@code $session.<member>} binding routes through. It
-     * is {@link #sessionHandleAccessor}'s guarded handle plus the member's own accessor, so the
+     * is {@link #sessionHandleAccessors}' guarded handle plus the member's own accessor, so the
      * join of the authored member name and the decoded member lives here and nowhere in the
      * call-site emitters, which name only the member.
      */

@@ -230,6 +230,36 @@ class TenantFanOutExecutionTest {
     }
 
     @Test
+    void facadeSessionHandleReadUnderFanOut_eachTenantsContextAnswersItsOwnLeasesHandle() {
+        // Graphitron.sessionHandle(ctx) from code holding only the context: each tenant's batch
+        // records its own connection's context under a token its films answer, and the facade read on it
+        // must answer the handle that tenant's lease carried, the one the $session binding beside
+        // it receives.
+        var result = graphql.execute(Graphitron
+            .newOwnedExecutionInput(source("{\"sub\":\"fanout-user\"}"))
+            .query("{ filmsEverywhere { title mountedPrincipal contextToken } }")
+            .build());
+
+        assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
+        Map<String, Object> data = result.getData();
+        var films = (List<Map<String, Object>>) data.get("filmsEverywhere");
+        var handleByToken = new java.util.LinkedHashMap<String, String>();
+        for (var film : films) {
+            handleByToken.computeIfAbsent((String) film.get("contextToken"), token -> {
+                var contexts = no.sikt.graphitron.rewrite.test.services.ContextProbeService.takeContexts(token);
+                assertThat(contexts).as("one context recorded per batch").hasSize(1);
+                var handle = Graphitron.sessionHandle(contexts.get(0));
+                return handle.getPrincipal() + "#" + handle.getSessionNo();
+            });
+        }
+        assertThat(films).allSatisfy(film -> assertThat(handleByToken.get((String) film.get("contextToken")))
+            .as("the facade read answers what the $session binding receives on the same connection")
+            .isEqualTo(film.get("mountedPrincipal")));
+        assertThat(handleByToken.values()).as("one batch, and so one context, per tenant; two tenants, two handles")
+            .hasSize(2).doesNotHaveDuplicates();
+    }
+
+    @Test
     void sessionMemberBoundServiceUnderFanOut_eachTenantReadsItsOwnSessionNumber() {
         // $session.sessionNo under fan-out: the member read goes through each call's own
         // connection (the statement's dsl), so tenant 1's rows see a number from its 1000s range

@@ -397,6 +397,32 @@ class OutboxFailureExecutionTest {
     }
 
     @Test
+    void theFreshConnectionAFailureMessageIsWrittenOn_isDerivedFromTheRuntimesBase() {
+        var title = marker();
+        var a = alias();
+        var dataSource = dataSource();
+        dataSource.setOptions("-c idle_in_transaction_session_timeout=300");
+        var written = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        var base = new org.jooq.impl.DefaultConfiguration().set(new org.jooq.ExecuteListener() {
+            @Override
+            public void executeEnd(org.jooq.ExecuteContext ctx) {
+                if (ctx.sqlException() == null && ctx.query() != null) {
+                    written.add(ctx.query().toString());
+                }
+            }
+        });
+        var engine = engine(Graphitron.runtime(SQLDialect.POSTGRES).withConfiguration(base), dataSource,
+            whilePayloadResolves(a, () -> sleep(1_000)));
+
+        executeOnADyingSession(engine, "mutation { " + insert(a, "{title: \"" + title + "\", languageId: 1}") + " }", a);
+
+        assertThat(failures(title)).as("the old session is gone, so the message went on a fresh connection")
+            .hasSize(1);
+        assertThat(written).as("the base's listener saw the message written there")
+            .anyMatch(sql -> sql.contains("outbox") && sql.contains(FAILED) && sql.contains(title));
+    }
+
+    @Test
     void aSessionTheServerEndedOverTheTransaction_isReadFromSettlesProbe_whenNothingElseRanAfter() {
         // No payload field reads the database after the pause, so the first statement on the dead
         // session is settle's own probe, and that is what names the transaction.

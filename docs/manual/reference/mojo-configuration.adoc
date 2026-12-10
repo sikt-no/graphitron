@@ -380,6 +380,8 @@ The members you can name are the ones the handle type _declares_, not the ones i
 
 Every one of these is checked at build time, and a mismatch names both declarations: the parameter's and the member's. Binding `$session` without a configured session identity, naming a member the handle does not have, naming one two members share, binding a type that does not match, or configuring a handle with no `<handle>` type to read from are all build failures at the `argMapping` pair.
 
+Code further down, which holds only the `DSLContext` a service method was handed, reads the same handle with `Graphitron.sessionHandle(ctx)`, typed as your handle class; see xref:runtime-api.adoc#session-handle[Reading the session handle from a context].
+
 Under tenant fan-out each `@service` call sees its own tenant's handle. A `@condition` that reads `$session` is not supported on a `@tenantFanOut` field or in a subtree projected under one, because a fanned statement is built before any tenant's connection exists, so there is no handle to read; the build fails naming both coordinates. Bind the value in a `@service` there instead. A session-reading condition also cannot be used in the filter of a multi-table interface or union field, whose per-participant statements are built without it.
 
 === The tenant slot

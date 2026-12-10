@@ -755,6 +755,106 @@ class ConnectionRuntimeClassGeneratorTest {
         }).isInstanceOf(NullPointerException.class);
     }
 
+    /**
+     * A base that sets {@code value}, one arm per value the mint sets. The switch is exhaustive, so
+     * a value added to the list fails this test's compilation until it says how a base sets it.
+     */
+    private Object baseSetting(ConnectionRuntimeClassGenerator.MintedValue value) {
+        var base = new org.jooq.impl.DefaultConfiguration();
+        return switch (value) {
+            case CONNECTION -> base.set(fakeDataSource());
+            case DIALECT -> base.set(SQLDialect.MYSQL);
+            case SETTINGS -> base.set(new Settings().withRenderFormatted(true));
+            case TRANSACTION_PROVIDER -> base.set((org.jooq.TransactionProvider) Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[]{org.jooq.TransactionProvider.class},
+                (proxy, method, args) -> objectMethodOrDefault(proxy, method, args, "ownProvider")));
+            case SESSION_HANDLE -> {
+                base.data(SessionIdentityRows.HANDLE_DATA_KEY, "planted");
+                yield base;
+            }
+        };
+    }
+
+    /** What the refusal names for {@code value}'s base, as found there. */
+    private static String found(ConnectionRuntimeClassGenerator.MintedValue value) {
+        return switch (value) {
+            case CONNECTION -> "a connection or a DataSource (org.jooq.impl.DataSourceConnectionProvider)";
+            case DIALECT -> "the dialect MYSQL (the runtime's is POSTGRES)";
+            case SETTINGS -> "Settings other than jOOQ's defaults and the runtime's";
+            case TRANSACTION_PROVIDER -> "a transaction provider (";
+            case SESSION_HANDLE -> "data under the key Graphitron writes the session handle under";
+        };
+    }
+
+    private Object withConfiguration(Object runtime, Object base) throws Throwable {
+        try {
+            return runtimeClass.getMethod("withConfiguration", org.jooq.Configuration.class).invoke(runtime, base);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(ConnectionRuntimeClassGenerator.MintedValue.class)
+    void withConfiguration_refusesABaseSettingAValueTheMintSets_namingIt(
+            ConnectionRuntimeClassGenerator.MintedValue value) throws Throwable {
+        Object runtime = newRuntime();
+        Object base = baseSetting(value);
+
+        assertThatThrownBy(() -> withConfiguration(runtime, base))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining(found(value));
+    }
+
+    @Test
+    void withConfiguration_refusesABaseOverAConnection_andNamesEveryValueItSets() throws Throwable {
+        var base = new org.jooq.impl.DefaultConfiguration()
+            .set(fakeDataSource().getConnection())
+            .set(SQLDialect.MYSQL);
+
+        assertThatThrownBy(() -> withConfiguration(newRuntime(), base))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("a connection or a DataSource (org.jooq.impl.DefaultConnectionProvider)")
+            .hasMessageContaining(found(ConnectionRuntimeClassGenerator.MintedValue.DIALECT));
+    }
+
+    @Test
+    void withConfiguration_acceptsListenersProvidersAndData_andTheRuntimesOwnDialectAndSettings() throws Throwable {
+        Settings settings = new Settings().withRenderFormatted(true);
+        Object runtime = runtimeClass.getConstructor(SQLDialect.class, Settings.class)
+            .newInstance(SQLDialect.POSTGRES, settings);
+        org.jooq.ExecuteListener listener = new org.jooq.ExecuteListener() {};
+        var base = new org.jooq.impl.DefaultConfiguration()
+            .set(listener)
+            .set(new org.jooq.impl.DefaultRecordMapperProvider())
+            .set(SQLDialect.POSTGRES)
+            .set(new Settings().withRenderFormatted(true));
+        base.data("app", "value");
+
+        Object copy = withConfiguration(runtime, base);
+
+        Method configuration = Accessible.method(runtimeClass, "configuration");
+        assertThat(configuration.invoke(copy)).isSameAs(base);
+        assertThat(configuration.invoke(runtime))
+            .as("the runtime the copy was made from keeps its own empty base")
+            .isNotSameAs(base);
+        assertThat(runtimeClass.getMethod("settings").invoke(copy)).isSameAs(settings);
+        assertThatThrownBy(() -> withConfiguration(runtime, null)).isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void theWithersCarryTheBase() throws Throwable {
+        Class<?> logClass = harness.load(SCHEMA_PACKAGE + "." + ConnectionRuntimeClassGenerator.FETCHER_ERROR_LOG_CLASS_NAME);
+        Object log = Proxy.newProxyInstance(harness.classLoader(), new Class<?>[]{logClass},
+            (proxy, method, args) -> objectMethodOrDefault(proxy, method, args, "recordingLog"));
+        var base = new org.jooq.impl.DefaultConfiguration();
+
+        Object logged = runtimeClass.getMethod("withFetcherErrorLog", logClass)
+            .invoke(withConfiguration(newRuntime(), base), log);
+
+        assertThat(Accessible.method(runtimeClass, "configuration").invoke(logged)).isSameAs(base);
+    }
+
     private static TypeSpec unit(List<TypeSpec> units, String name) {
         return units.stream().filter(u -> u.name().equals(name)).findFirst().orElseThrow();
     }
