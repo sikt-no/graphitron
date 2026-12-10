@@ -23,6 +23,25 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
                       AND cr.directive_name = da.directive_name AND cr.ordinal = da.ordinal
                       AND cr.named_method IS NOT NULL))
 UNION ALL
+-- A condition a path element writes that names no method to call, at the condition as written: one
+-- naming no className writes no code reference, and one naming no method a reference with none. The
+-- condition is the method's, and a path element defaults neither name, so there is none; the rule is
+-- the one CONDITION_WITHOUT_METHOD states for a @condition. Read off what was written: the object value
+-- at an element's condition field, and the reference the decode wrote at the same position. Every
+-- path element, a sort key's included, so a reader asking for a condition method under an element
+-- misses no condition an author wrote.
+SELECT v.graph_name, v.source_name, v.source_line, v.source_column, 'CONDITION_WITHOUT_METHOD' AS code,
+       CAST(NULL AS VARCHAR) AS detail, 'directive-applications' AS stage
+  FROM graphql_ast_value_entry v
+  JOIN graphitron_ast_reference_element_entry e
+    ON e.graph_name = v.graph_name AND e.source_name = v.source_name
+   AND e.source_line = v.parent_line AND e.source_column = v.parent_column
+ WHERE v.graph_name = ?1 AND (v.object_field_name = 'condition' AND v.kind = 'OBJECT'
+   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_code_reference_entry c
+                    WHERE c.graph_name = v.graph_name AND c.source_name = v.source_name
+                      AND c.source_line = v.source_line AND c.source_column = v.source_column
+                      AND c.method IS NOT NULL))
+UNION ALL
 -- A @service with no method to call, at the @service as written: a service: naming no className or
 -- no method. The field's value is the method's, and @service defaults neither name, so there is none;
 -- a service: left out altogether is the schema's to refuse, the argument being required. Read off

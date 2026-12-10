@@ -1,0 +1,56 @@
+# A path element's condition that names no method to call is CONDITION_WITHOUT_METHOD at the condition
+# as written, the rule a @condition breaks the same way. Neither name has a default, so a condition with
+# no className and one with no method each draw it, on a @reference path of a field and of an argument,
+# a @referenceFor path, and a sort key's path. The *Complete fields are the near miss: the same element
+# naming both draws nothing.
+
+type Film @table(name: "film") { title: String }
+type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
+type Address @table(name: "address") { address: String }
+
+type Customer @table(name: "customer") {
+  addressNoClass: Address
+    @reference(path: [{table: "address", condition: {method: "agreeingOnBoth"}}])
+  addressNoMethod: Address
+    @reference(path: [{table: "address", condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ConditionMethodRouteFixtures"}}])
+  addressComplete: Address
+    @reference(path: [{table: "address", condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ConditionMethodRouteFixtures",
+        method: "agreeingOnBoth"}}])
+}
+
+type Language @table(name: "language") {
+  name: String
+  filmsSortedNoClass: [Film!]!
+    @defaultOrder(fields: [{name: "title", path: [{table: "language", condition: {method: "agreeingOnBoth"}}]}])
+}
+
+type Query {
+  customers(
+    noClass: String @reference(path: [{table: "address", condition: {method: "agreeingOnBoth"}}])
+  ): [Customer!]!
+}
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                     coordinate
+  CONDITION_WITHOUT_METHOD, Customer.addressNoClass
+  CONDITION_WITHOUT_METHOD, Customer.addressNoMethod
+  CONDITION_WITHOUT_METHOD, Language.filmsSortedNoClass
+  CONDITION_WITHOUT_METHOD, Query.customers(noClass:)
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  code,                     coordinate
+  CONDITION_WITHOUT_METHOD, Customer.addressComplete
+  """)
+
+# At the condition object as written, the position its code reference holds where it has one: the
+# object value under the element, not the element.
+extend schema @expectEquals(relation: "graphitron_entry_defect", where: "code = 'CONDITION_WITHOUT_METHOD'", rows: """
+  source_line, source_column
+  13,          53
+  15,          53
+  26,          82
+  31,          69
+  """)

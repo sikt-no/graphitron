@@ -1,5 +1,15 @@
-Reported at the `@condition`, on a field, an argument or an input field.
+Reported at the `@condition`, on a field, an argument or an input field; and at the `condition:` of a path element, in a `@reference` or `@referenceFor` path or an `@order` field's path.
 
 Graphitron adds the predicate the named method returns to the query, and neither the class nor the method has a default. A `@condition` with no `condition:` argument, or one missing `className:` or `method:`, names no method to call. This holds with `override: true` too, since the method is what stands in for the predicates the override suppresses.
 
-*Next step.* Write `condition: {className: "...", method: "..."}` with both names, or remove the `@condition`. See xref:directives/condition.adoc[`@condition`].
+A path element's `condition:` is the same rule. Written without `className:` or without `method:`, it names no method, so the hop has no condition to join or filter by:
+
+[source,graphql]
+----
+type Film @table(name: "film") {
+  actors: [Actor!]! @reference(path: [{table: "film_actor"}, {table: "actor",
+      condition: {method: "liveActor"}}])
+}
+----
+
+*Next step.* Write `condition: {className: "...", method: "..."}` with both names, or remove the `condition:` (or the `@condition`). See xref:directives/condition.adoc[`@condition`] and xref:directives/reference.adoc[`@reference`].

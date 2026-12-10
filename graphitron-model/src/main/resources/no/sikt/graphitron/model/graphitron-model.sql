@@ -17193,7 +17193,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('MUTATION_WITHOUT_VERB', 'error', 'GRAPHITRON', 'GRAPHITRON_MUTATION_WITHOUT_VERB',
    '@mutation names the write graphitron generates by its typeName, and without one there is no write to generate.'),
   ('CONDITION_WITHOUT_METHOD', 'error', 'GRAPHITRON', 'GRAPHITRON_CONDITION_WITHOUT_METHOD',
-   '@condition adds the predicate of the method its condition: names by className and method, and defaults neither, so without both there is no predicate to add.'),
+   'A condition adds the predicate of the method it names by className and method, on a @condition or on a path element, and neither name has a default, so without both there is no predicate to add.'),
   ('NODE_ID_TABLE_WITHOUT_RECORD', 'error', 'UNSUPPORTED', 'GRAPHITRON_NODE_ID_TABLE_WITHOUT_RECORD',
    'A node id is decoded into its node''s key through the node table''s generated record, and jOOQ generated none for this table: generate records for it, or take the id somewhere it is not decoded.'),
   ('NODE_ID_PARTICIPANT_WITHOUT_NODE', 'error', 'UNSUPPORTED', 'GRAPHITRON_NODE_ID_PARTICIPANT_WITHOUT_NODE',
