@@ -27,9 +27,9 @@ SELECT DISTINCT t.graph_name, el.source_name, el.source_line, el.source_column, 
            AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
                             WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name
                               AND ro.operation = 'MUTATION'))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_order r
-                    WHERE r.graph_name = t.graph_name AND r.coordinate = t.coordinate AND r.bound = t.bound
-                      AND r.kind = 'DEFAULT')
+   AND NOT EXISTS (SELECT 1 FROM sql_primary_key pk
+                    WHERE pk.source_name = t.table_source_name AND pk.table_schema = t.table_schema
+                      AND pk.table_name = t.table_name)
    AND NOT EXISTS (SELECT 1 FROM graphql_directive_application d
                     WHERE d.graph_name = o.graph_name AND d.coordinate = o.element_coordinate
                       AND d.directive_name = 'defaultOrder')
@@ -44,51 +44,48 @@ SELECT DISTINCT t.graph_name, el.source_name, el.source_line, el.source_column, 
 UNION ALL
 -- An order over a read whose rows are several tables', the participants' sort keys differing in count,
 -- or at one position in the column's database or bound Java type: the branches sort together by
--- position, so each position takes one type, though the columns' names may differ. An order that is
--- each participant's own primary key on every one is the keys', not compared here. Each participant's
+-- position, so each position takes one type, though the columns' names may differ. A choice is
+-- written once and read on each participant's table, so it reads the primary key on every one or on
+-- none; one that does is the keys', not compared here. Each participant's
 -- whole primary key follows the written keys (Alf, 2026-11-28), and those keys are compared by
 -- PARTICIPANT_KEYS_DIFFER_IN_ARITY and PARTICIPANT_KEYS_DIFFER_IN_TYPE, so the completed keys line up
 -- wherever both pass.
-SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 'ORDER_POSITIONS_DISAGREE',
-       r.coordinate, 'occurrence-orderings'
-  FROM graphitron_occurrence_order r
-  JOIN graphitron_order gor
-    ON gor.graph_name = r.graph_name AND gor.order_kind = r.order_kind AND gor.choice = r.order_choice
-   AND gor.read_source_name = r.read_source_name AND gor.read_schema = r.read_schema
-   AND gor.read_table = r.read_table
+SELECT DISTINCT c.graph_name, ra.source_name, ra.source_line, ra.source_column, 'ORDER_POSITIONS_DISAGREE',
+       c.coordinate, 'occurrence-orderings'
+  FROM graphitron_occurrence_ordering_choice c
   JOIN graphitron_directive_application_authored ra
-    ON ra.graph_name = r.graph_name AND ra.coordinate = gor.choice
-   AND ra.directive_name = gor.application_directive AND ra.ordinal = gor.application_ordinal
-  JOIN graphitron_occurrence_order s
-    ON s.graph_name = r.graph_name AND s.coordinate = r.coordinate AND s.order_kind = r.order_kind AND s.choice = r.choice
-   AND s.bound <> r.bound
-  -- What each participant's order sorts by, the order's own.
-  JOIN graphitron_order ro
-    ON ro.graph_name = r.graph_name AND ro.order_kind = r.order_kind AND ro.choice = r.order_choice AND ro.read_source_name = r.read_source_name
-   AND ro.read_schema = r.read_schema AND ro.read_table = r.read_table
-  JOIN graphitron_order so
-    ON so.graph_name = s.graph_name AND so.order_kind = s.order_kind AND so.choice = s.order_choice AND so.read_source_name = s.read_source_name
-   AND so.read_schema = s.read_schema AND so.read_table = s.read_table
- WHERE r.graph_name = ?1 AND (ro.surface <> 'PRIMARY_KEY' OR so.surface <> 'PRIMARY_KEY')
-   AND ((SELECT COUNT(*) FROM graphitron_order_sort_key k
-          WHERE k.graph_name = r.graph_name AND k.order_kind = r.order_kind AND k.choice = r.order_choice AND k.read_source_name = r.read_source_name
-   AND k.read_schema = r.read_schema AND k.read_table = r.read_table)
-        <> (SELECT COUNT(*) FROM graphitron_order_sort_key k
-             WHERE k.graph_name = s.graph_name AND k.order_kind = s.order_kind AND k.choice = s.order_choice AND k.read_source_name = s.read_source_name
-   AND k.read_schema = s.read_schema AND k.read_table = s.read_table)
-     OR EXISTS (SELECT 1 FROM graphitron_order_sort_key_column a
+    ON ra.graph_name = c.graph_name AND ra.coordinate = c.choice
+   AND ra.directive_name IN ('defaultOrder', 'order', 'index')
+  LEFT JOIN graphitron_ast_order_entry oe
+    ON oe.graph_name = ra.graph_name AND oe.source_name = ra.source_name
+   AND oe.source_line = ra.source_line AND oe.source_column = ra.source_column
+  JOIN graphitron_occurrence_binding_table r ON r.graph_name = c.graph_name AND r.coordinate = c.coordinate
+  JOIN graphitron_occurrence_binding_table s
+    ON s.graph_name = r.graph_name AND s.coordinate = r.coordinate AND s.bound <> r.bound
+ WHERE c.graph_name = ?1 AND c.kind <> 'TABLE_KEY'
+   AND (ra.directive_name <> 'index'
+        OR NOT EXISTS (SELECT 1 FROM graphql_directive_application d
+                        WHERE d.graph_name = ra.graph_name AND d.coordinate = ra.coordinate
+                          AND d.directive_name = 'order'))
+   AND (oe.surface IS NULL OR oe.surface <> 'PRIMARY_KEY')
+   AND ((SELECT COUNT(*) FROM graphitron_occurrence_ordering_key k
+          WHERE k.graph_name = c.graph_name AND k.coordinate = c.coordinate AND k.choice = c.choice
+            AND k.bound = r.bound)
+        <> (SELECT COUNT(*) FROM graphitron_occurrence_ordering_key k
+             WHERE k.graph_name = c.graph_name AND k.coordinate = c.coordinate AND k.choice = c.choice
+               AND k.bound = s.bound)
+     OR EXISTS (SELECT 1 FROM graphitron_occurrence_ordering_key_column a
                   JOIN sql_column ca
                     ON ca.source_name = a.table_source_name AND ca.table_schema = a.table_schema
                    AND ca.table_name = a.table_name AND ca.column_name = a.column_name
-                  JOIN graphitron_order_sort_key_column b
-                    ON b.graph_name = s.graph_name AND b.order_kind = s.order_kind AND b.choice = s.order_choice
-                   AND b.read_source_name = s.read_source_name AND b.read_schema = s.read_schema
-                   AND b.read_table = s.read_table AND b.position = a.position
+                  JOIN graphitron_occurrence_ordering_key_column b
+                    ON b.graph_name = a.graph_name AND b.coordinate = a.coordinate AND b.choice = a.choice
+                   AND b.bound = s.bound AND b.position = a.position
                   JOIN sql_column cb
                     ON cb.source_name = b.table_source_name AND cb.table_schema = b.table_schema
                    AND cb.table_name = b.table_name AND cb.column_name = b.column_name
-                 WHERE a.graph_name = r.graph_name AND a.order_kind = r.order_kind AND a.choice = r.order_choice AND a.read_source_name = r.read_source_name
-   AND a.read_schema = r.read_schema AND a.read_table = r.read_table
+                 WHERE a.graph_name = c.graph_name AND a.coordinate = c.coordinate AND a.choice = c.choice
+                   AND a.bound = r.bound
                    AND (ca.database_type IS DISTINCT FROM cb.database_type
                         OR ca.binding_type IS DISTINCT FROM cb.binding_type)))
 UNION ALL
