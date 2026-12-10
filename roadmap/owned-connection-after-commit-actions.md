@@ -14,7 +14,7 @@ last-updated: 2026-12-10
 
 ## Goal
 
-On owned connections, code running inside a transaction Graphitron owns registers an action with `Graphitron.afterCommit(ctx, action)`, and Graphitron runs it once that transaction has really committed: after a mutation field commits, after the outermost commit of a transaction a `transactionControl: SERVICE` service opens, and never after a rollback or under the dev mode that commits nothing. A consumer that wakes an in-process job runner, invalidates a cache or publishes an in-process event once its writes are visible gets a supported place to do it, which a jOOQ `TransactionListener` cannot be on this path. Origin: [issue 586](https://github.com/sikt-no/graphitron/issues/586), whose other need, the consumer's jOOQ configuration on Graphitron's contexts, is R1250.
+On owned connections, code running inside a transaction Graphitron owns registers an action with `Graphitron.afterCommit(ctx, action)`, and Graphitron runs it once that transaction has really committed: after a mutation field commits, after the outermost commit of a transaction a `transactionControl: SERVICE` service opens, and never after a rollback or under the rollback-only dev mode. A consumer that wakes an in-process job runner, invalidates a cache or publishes an in-process event once its writes are visible gets a supported place to do it, which a jOOQ `TransactionListener` cannot be on this path. Origin: [issue 586](https://github.com/sikt-no/graphitron/issues/586), whose other need, the consumer's jOOQ configuration on Graphitron's contexts, is R1250.
 
 Terms used throughout. *Owned connections* is the runtime path where Graphitron leases connections from the consumer's `ConnectionSource`, creates the `DSLContext` over each and owns each mutation field's transaction; the *escape hatch* is the path where the consumer passes its own `DSLContext` and owns its transactions. `transactionControl: SERVICE` on a `@service` means Graphitron opens no transaction for the field and the service opens its own. `CommitPolicy.ROLLBACK_ONLY` is the dev-execution mode, where each field is a savepoint in one operation transaction that is discarded at the end. A *scope* is one entry on the transaction provider's stack: `TopLevel` for a real transaction, `Savepointed` for a savepoint.
 
@@ -32,7 +32,7 @@ The reporter's case, waking a runner after commit, already has a database-native
 
 What the database route costs: a listening connection per application instance, held outside the pool, and an action that is a signal rather than code. What `afterCommit` costs: a permanent runtime contract on the provider, and service code that calls the generated `Graphitron` facade, which before R1250's `sessionHandle` no service did; the user documentation therefore recommends wrapping it behind one interface of the consumer's own.
 
-Recommendation: keep this item at Backlog with this spec until the reporter says whether the database route serves `Jobbvekking`. Build it when an in-process action is needed, one that runs code in the application after commit rather than signalling a listener; the spec below is that design.
+Decision (Filip, 2026-12-10): build it, for an in-process action, one that runs code in the application after commit rather than signalling a listener, without waiting for the reporter's answer on whether the database route serves `Jobbvekking`. The database route stays the documented alternative for a consumer whose need is to wake a process that listens. The spec below is the design.
 
 ## User documentation (draft)
 
@@ -45,25 +45,25 @@ The first client of the design. It goes into `docs/architecture/reference/runtim
 > Graphitron.afterCommit(ctx, jobRunner::wake);
 > ```
 >
-> Inside a mutation field's transaction it runs after the field commits; inside a transaction a `transactionControl: SERVICE` service opens, after that transaction commits. Registered inside a nested `transaction(...)`, it waits for the outermost commit, and is dropped if the nested scope rolls back. It is dropped when the transaction rolls back, and under `CommitPolicy.ROLLBACK_ONLY`, where nothing commits. With no transaction open the write it follows has already committed, so it runs at once: register it after the write it depends on. Actions run in the order registered, on the thread that committed, before the next field starts, so hand slow work to an executor. An action that throws changes nothing that has committed: it is logged as an ERROR naming the action's class and the class of what it threw, and the remaining actions run. On a `DSLContext` Graphitron did not create (the escape hatch) `afterCommit` throws `IllegalStateException`; use a `TransactionListener` there.
+> Inside a mutation field's transaction it runs after the field commits; inside a transaction a `transactionControl: SERVICE` service opens, after that transaction commits. Registered inside a nested `transaction(...)`, it waits for the outermost commit, and is dropped if the nested scope rolls back. It is dropped when the transaction rolls back. Under `CommitPolicy.ROLLBACK_ONLY` every action is dropped, wherever it is registered. Otherwise, with no transaction open, the write it follows has already committed, so it runs at once: register it after the write it depends on. Actions run in the order registered, on the thread that committed, before the next field starts, so hand slow work to an executor. An action that throws changes nothing that has committed: it is logged as an ERROR naming the action's class and the class of what it threw, and the remaining actions run. On a `DSLContext` Graphitron did not create (the escape hatch) `afterCommit` throws `IllegalStateException`; use a `TransactionListener` there.
 >
 > Call it from one place of your own, an interface your services depend on, so they do not import the generated facade. If what you need after a commit is to wake a process that listens, `pg_notify` on PostgreSQL or `DBMS_ALERT.SIGNAL` on Oracle, issued in the transaction, does it with no callback.
 
 ## Plan
 
-* **One scope state, beside R1129's.** R1129 gives each outermost scope a `wrote` flag and the knowledge of whether its first-write steps ran. This item puts that and the after-commit actions in one per-scope state object held by the `Scope` entry (`TopLevel`, `Savepointed`), so the provider keeps one record of what a scope has done and owes. Whichever of the two writes the state object first, the other adds its fields to it; with this item depending on R1129, R1129 introduces it and this item adds the action list.
+* **One scope state, beside R1129's.** R1129 marks each outermost scope `wrote` and tracks which of its first-write steps have run; its plan does not say where that state is held. This item puts that state and the after-commit actions in one per-scope state object held by the `Scope` entry (`TopLevel`, `Savepointed`), so the provider keeps one record of what a scope has done and owes. R1129 lands first: where it left its per-scope fields on the `Scope` entry itself, this item gathers them into the state object; where it already introduced one, this item adds the action list to it.
 * **A separate scope-registered list, not a third step timing.** R1129's steps (`FIRST_WRITE_OR_COMMIT`, `BEFORE_COMMIT`) are installed by Graphitron, for the runtime's lifetime or around a service call, apply to every outermost scope, and run inside the transaction. An after-commit action is registered by consumer code at run time on one particular scope, follows that scope through savepoint releases, and runs after the transaction is over. A third timing value on a step would still need a per-scope registration and the hand-up rule, so the step vocabulary would carry two lifecycles under one name. The actions are therefore a list on the scope state, run by the same close path as the steps.
 * **One close path.** `commit(ctx)` (jOOQ's, for a transaction code opens), `rollback(ctx)` and `end(scope, failed)` (the carrier's, for a field's scope) all reach the provider's private `close(scope, failed)`, R1055's factoring, which this item makes the single place a scope's state is settled, in this order:
   * on success of a `TopLevel` scope: R1129's unrun `FIRST_WRITE_OR_COMMIT` steps where the scope wrote, then its `BEFORE_COMMIT` steps, then the JDBC commit and the autocommit re-assertion, then the pop, then the after-commit actions in registration order. A throw before the commit leaves the scope open for the rollback that follows, as today;
-  * on success of a `Savepointed` scope: the release and the pop, then its actions are appended to the scope below, or dropped when there is none (the field's scope under `ROLLBACK_ONLY`);
-  * on failure of any scope: the rollback and the pop, and its actions are dropped.
+  * on success of a `Savepointed` scope: the release and the pop, then its actions are appended to the scope below. There always is one: under `COMMIT` the bottom of the stack is a `TopLevel`, and under `ROLLBACK_ONLY` no scope holds any action (see Registration);
+  * on failure of any scope: the pop, then the rollback, and its actions are dropped.
   The pop ordering `commit` and `end` keep today (pop only once the close succeeded on success, pop first on failure) is unchanged; the actions run after the pop on success, so an action that opens a transaction of its own on the context starts from an empty stack.
-* **Registration.** `GraphitronTransactionProvider.afterCommit(Runnable)` appends to the innermost scope's actions, or runs the action at once when no scope is open. The consumer entry point is `Graphitron.afterCommit(DSLContext ctx, Runnable action)` on the facade (`GraphitronFacadeGenerator`, beside `requestRejection`), which resolves `GraphitronTransactionProvider.of(ctx)` and delegates, throwing `IllegalStateException` naming the escape hatch where that is `null`. Emitted in every owned build, Java 17.
+* **Registration.** `GraphitronTransactionProvider.afterCommit(Runnable)` appends to the innermost scope's actions, or runs the action at once when no scope is open. Under `CommitPolicy.ROLLBACK_ONLY` it drops the action, whatever the stack holds. The decision is made on the policy, which is fixed at construction, not by asking the connection: under `ROLLBACK_ONLY` an empty stack does not mean the write committed, because after the first field's savepoint closes the operation transaction stays open with autocommit off until `PinnedConnection.release` discards it. The consumer entry point is `Graphitron.afterCommit(DSLContext ctx, Runnable action)` on the facade (`GraphitronFacadeGenerator`, beside `requestRejection`), which resolves `GraphitronTransactionProvider.of(ctx)` and delegates, throwing `IllegalStateException` naming the escape hatch where that is `null`. Emitted in every owned build, Java 17.
 * **A throwing action.** Caught, logged as one ERROR line naming the action's class and the thrown class, and the remaining actions run; the field's result, already committed, stands.
 * **Multi-connection fields.** Each connection has its own provider, so each connection's actions run after that connection commits, in the order the carrier commits them.
 * **No request needed.** An action is a closure, so this item does not need the request's `GraphQLContext` in the carrier; R1129 adds it for its hook.
 * **The hook rule, restated by what a hook decides.** `runtime-api.adoc` § Consumer hooks on `GraphitronRuntime` says "a hook that throws never fails the request". `VouchedValueLimit` already fails closed and R1129's `MutationHook` fails its field, so a third named exception is the wrong shape. The implementing change rewrites the passage to: a hook that tunes a default (`FetcherErrorLog`, `FetcherErrorResponse`, `BatchSizeLimit`) fails open, the default standing and one ERROR line logged; a hook whose effect the request relies on fails closed (`VouchedValueLimit` admits nothing, a `MutationHook` that throws fails its field); an after-commit action runs after the outcome is settled, so it fails nothing and is logged. If R1129 has already restated the passage by decision, this item adds only the after-commit sentence.
-* **Passages this changes.** The provider's javadoc ("knows nothing about hooks, handles, or payloads", as R1129 leaves it) says it runs the actions registered on its scopes. `runtime-extension-points.adoc`'s owned-path transactions section gains the owned counterpart of its escape-hatch `TransactionListener` sentence.
+* **Passages this changes.** The provider's javadoc ("knows nothing about hooks, handles, or payloads", as R1129 leaves it) says it runs the actions registered on its scopes. `runtime-extension-points.adoc`'s owned-path transactions section gains the owned counterpart of its escape-hatch `TransactionListener` sentence, and its `ROLLBACK_ONLY` paragraph states that every after-commit action is dropped.
 
 ## Tests
 
@@ -71,7 +71,8 @@ Unit tier, `GraphitronTransactionProviderGeneratorTest` over the emitted provide
 
 * An action registered in a top-level scope runs after the commit, not before, and after the pop; it is dropped on rollback.
 * One registered in a savepoint runs after the outermost commit; it is dropped when the savepoint rolls back and the outer scope commits.
-* With no scope open it runs at once; under `ROLLBACK_ONLY` it never runs.
+* Under `COMMIT`, with no scope open, it runs at once.
+* Under `ROLLBACK_ONLY` it never runs: not when registered inside a field's scope or a nested `transaction(...)`, and not when registered with the stack empty after an earlier field's `end`, while the operation transaction is still open.
 * A throwing action is logged and the next one runs.
 * With R1129's hook installed, the order on a written top-level scope is hook, `BEFORE_COMMIT` step, commit, action.
 
@@ -79,16 +80,16 @@ Execution tier, in `graphitron-sakila-example` beside `MutationScopeExecutionTes
 
 * An action registered by a mutation `@service` reads, on a separate connection, the row the field wrote: it ran after the commit. A field that rolls back runs none.
 * A `transactionControl: SERVICE` service that commits twice runs each transaction's actions after that commit.
-* Under `ROLLBACK_ONLY` no action runs; in the multi-tenant fixture an action on a tenant's context runs after that tenant's connection commits.
+* Under `ROLLBACK_ONLY` no action runs, including one a `transactionControl: SERVICE` service registers after its `transaction(...)` returns; in the multi-tenant fixture an action on a tenant's context runs after that tenant's connection commits.
 * `Graphitron.afterCommit` on an escape-hatch `DSLContext` throws.
 
 Compilation tier: the sakila example compiles the facade method at `<release>17</release>`.
 
 ## Open forks
 
-* **Build it at all** (above). Recommended: hold until the reporter answers; build for an in-process action.
-* **Under `ROLLBACK_ONLY`.** Recommended: drop, since nothing commits and a woken runner would find nothing.
-* **No scope open.** Recommended: run at once, since the write has committed in autocommit. The alternative, refusing, would make the same service code fail on a Query field and work on a Mutation field.
+* **Build it at all.** Decided: build it, for an in-process action (see "Whether to build it").
+* **Under `ROLLBACK_ONLY`.** Settled by the registration rule: every action is dropped, decided on the policy.
+* **No scope open, under `COMMIT`.** Recommended: run at once, since under `COMMIT` an empty stack means autocommit, so the write has committed. The alternative, refusing, would make the same service code fail on a Query field and work on a Mutation field.
 
 ## Architect consultation
 
@@ -99,6 +100,12 @@ Compilation tier: the sakila example compiles the facade method at `<release>17<
 5. **Restate the throwing-hook rule once by what the hook decides, coordinated with R1129.** Adopted: the restated passage is written out above, with what the change does whichever order the two land in.
 
 Kept as the architect found them clean: dropping actions under `ROLLBACK_ONLY`, and the test tiers.
+
+Consulted again on the round 1 revision, on the registration rule under `ROLLBACK_ONLY` (drop on the policy, or ask `getAutoCommit()` when the stack is empty):
+
+1. **Decide on the policy.** `CommitPolicy` is fixed provider configuration, and the provider's `getAutoCommit()` reads interrogate only state Graphitron asserted; reading the connection to rediscover the policy would make the consumer-facing rule carry an exception. Adopted: registration drops on the policy, and every successful `Savepointed` close has a scope below it, stated as an invariant rather than kept as a defensive arm.
+2. **"Where nothing commits" claims too much.** Under `ROLLBACK_ONLY` a service-controlled field's first acquisition already starts the discarded transaction, so the only committed write whose action is dropped is one in a Query operation. Adopted: the user documentation states the drop without that reason.
+3. **The passages the change touches.** Adopted: the user documentation, the close-path bullet, the open forks, both test tiers, and the `ROLLBACK_ONLY` paragraph in `runtime-extension-points.adoc`.
 
 ## Reviewer findings
 
@@ -114,3 +121,10 @@ Non-blocking:
 
 * The close-path bullet lists the failure arm as "the rollback and the pop", and the next sentence keeps today's pop-first order on failure. The second sentence is the one meant; the list reads the other way.
 * R1129's plan marks a scope `wrote` but does not mention a shared per-scope state object, so "R1129 introduces it" is this item's expectation rather than R1129's text. The `depends-on:` edge orders the work, so whichever plan is revised next can make the two agree.
+
+### Author response to round 1 (2026-12-10)
+
+1. Settled by decision: Filip rules to build it for an in-process action without waiting for the reporter. "Whether to build it" records the decision and the "Build it at all" fork is closed.
+2. Registration drops every action under `ROLLBACK_ONLY`, decided on the policy rather than the stack. The user documentation, the close path (whose `Savepointed` arm now always has a scope below), the open forks and both test tiers follow, and the unit tier gains the empty-stack case after an earlier field's `end`. The architect's second consultation is recorded above.
+
+Non-blocking: the failure arm now reads pop then rollback, and the state-object bullet states what R1129's plan does and does not say.
