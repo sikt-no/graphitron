@@ -1,0 +1,30 @@
+# A begin message is written before the field writes, so it has no result to read and no error:
+# $result and $error on an on: BEGIN each misfit, the detail giving that reason.
+
+extend schema @withConfiguration(outboxTable: "outbox", outboxBegin: true)
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+type Film @table(name: "film") { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  readsResult(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+    @outbox(on: BEGIN, argMapping: "value: $result")
+  readsError(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+    @outbox(on: BEGIN, argMapping: "kind: $error.__typename")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                     coordinate
+  ARGMAPPING_SOURCE_MISFIT, Mutation.readsError
+  ARGMAPPING_SOURCE_MISFIT, Mutation.readsResult
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'ARGMAPPING_SOURCE_MISFIT'", rows: """
+  code,                     detail
+  ARGMAPPING_SOURCE_MISFIT, "kind: $error.__typename (a begin message is written before the field writes)"
+  ARGMAPPING_SOURCE_MISFIT, "value: $result (a begin message is written before the field writes)"
+  """)

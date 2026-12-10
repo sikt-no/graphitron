@@ -1,0 +1,22 @@
+# on: BEGIN overrides the configured begin message, and a build without <begin> writes none, so
+# the override is refused; nor does the field get a context.
+
+extend schema @withConfiguration(outboxTable: "outbox")
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+type Film @table(name: "film") { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  overriding(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+    @outbox(on: BEGIN, argMapping: "marker: marker")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                        coordinate
+  OUTBOX_BEGIN_NOT_CONFIGURED, Mutation.overriding
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_outbox_context")

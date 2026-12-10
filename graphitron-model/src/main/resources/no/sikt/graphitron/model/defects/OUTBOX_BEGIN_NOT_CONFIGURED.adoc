@@ -1,0 +1,5 @@
+Reported at the `@outbox(on: BEGIN)`.
+
+`on: BEGIN` overrides what the configured begin message carries for one field, and begin messages are turned on for the whole build by `<begin>` in the plugin's `<outbox>` block. Without it no field writes a begin message, so the override has nothing to override.
+
+*Next step.* Add `<begin>` to the `<outbox>` block, or remove the `@outbox(on: BEGIN)`. See xref:mojo-configuration.adoc#transactional-outbox[Transactional outbox].

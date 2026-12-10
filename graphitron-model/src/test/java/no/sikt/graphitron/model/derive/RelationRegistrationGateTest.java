@@ -445,6 +445,9 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_outbox_payload_key", Arm.DERIVED);
         registrations.put("graphitron_outbox_written_key", Arm.DERIVED);
         registrations.put("graphitron_outbox_key", Arm.DERIVED);
+        registrations.put("graphitron_outbox_context", Arm.DERIVED);
+        registrations.put("graphitron_outbox_context_applied", Arm.DERIVED);
+        registrations.put("graphitron_outbox_context_continuation", Arm.DERIVED);
         registrations.put("graphitron_producer_routine", Arm.DERIVED);
         registrations.put("graphitron_producer_service", Arm.DERIVED);
         registrations.put("graphitron_service_holder", Arm.DERIVED);

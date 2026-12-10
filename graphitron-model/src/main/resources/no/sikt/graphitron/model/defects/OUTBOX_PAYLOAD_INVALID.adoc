@@ -1,5 +1,7 @@
-Reported at every `@outbox`, since the plugin configuration has no position in the schema; the detail names the first offending entry as `key: source`.
+Reported at every `@outbox`, since the plugin configuration has no position in the schema; the detail names the first offending entry as `key: source`, the common payload's before the begin payload's, or says that no key reads `$scope.executionId`.
 
-The `<outbox>` block's `<payload>` goes on every message, whichever field writes it, so it can read only what every field has: `$scope` members and `$session.<member>`. An argument or `$result` belongs to one field. Each key carries one value, so a key named twice would lose one.
+The `<outbox>` block's `<payload>` goes on every message, whichever field writes it, so it can read only what every field has: `$scope` members and `$session.<member>`. An argument or `$result` belongs to one field. `<begin><payload>` goes on every configured begin message the same way, beside the common payload. Each key carries one value, so a key named twice, in one payload or in both, would lose one.
 
-*Next step.* Correct the entry in `<payload>`: read a `$scope` or `$session` member there, move a field's own value into that field's `@outbox(argMapping:)`, or remove the repeated key. See xref:mojo-configuration.adoc#transactional-outbox[Transactional outbox].
+A field whose `@service` owns its transactions writes its begin message, its continuations and its success messages in transactions of their own. A reader joins them by the execution they belong to, so with `<begin>` configured the common payload carries a key reading `$scope.executionId`.
+
+*Next step.* Correct the entry in `<payload>` or `<begin><payload>`: read a `$scope` or `$session` member there, move a field's own value into that field's `@outbox(argMapping:)`, or remove the repeated key. Where the detail says so, add a key reading `$scope.executionId` to `<payload>`. See xref:mojo-configuration.adoc#transactional-outbox[Transactional outbox].

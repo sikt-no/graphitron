@@ -3,8 +3,8 @@
 -- entry's position.
 -- A source found that cannot fill the place it binds, here a payload key: the whole session handle,
 -- a member whose yield JSON cannot carry, a landed $result path that reads no node id, column or
--- value the message can take, $result on a message written before or after the call's value
--- exists, $error on a SUCCESS one, or an $error the field's errors field does not resolve, or a
+-- value the message can take, $result or $error on a begin message, written before the field
+-- writes, $result on a message written before or after the call's value exists, $error on a SUCCESS one, or an $error the field's errors field does not resolve, or a
 -- field without one. A source not found is a defect of its sigil, raised where its facts are. The detail is the entry and why.
 SELECT u.graph_name,
        u.source_name,
@@ -14,7 +14,10 @@ SELECT u.graph_name,
        'ARGMAPPING_SOURCE_MISFIT' AS code,
        'outbox' AS stage,
        u.key_name || ': ' || u.bound_to || ' ('
-         || CASE WHEN u.written_in = 'AFTER_FIELD' AND LEFT(u.bound_to, 7) = '$result'
+         || CASE WHEN u.written_in IN ('BEFORE_WRITE', 'TRANSACTION_START')
+                      AND (LEFT(u.bound_to, 7) = '$result' OR LEFT(u.bound_to, 6) = '$error')
+                   THEN 'a begin message is written before the field writes'
+                 WHEN u.written_in = 'AFTER_FIELD' AND LEFT(u.bound_to, 7) = '$result'
                    THEN 'an ERROR message is written after the rollback, when nothing the call wrote is left'
                  WHEN u.written_in = 'SERVICE_COMMIT' AND LEFT(u.bound_to, 7) = '$result'
                    THEN 'a message written in each transaction the service commits is written before the service returns, so there is no returned value to read'

@@ -1,0 +1,22 @@
+# An applied on: BEGIN replaces the configured begin payload, so its keys never meet that payload's
+# on one message: a key the begin payload names conflicts with no message mapping naming it too.
+
+extend schema @withConfiguration(
+  outboxTable: "outbox",
+  outboxBegin: true,
+  outboxBeginPayload: "marker: $scope.coordinate"
+)
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+type Film @table(name: "film") { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  write(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+    @outbox(argMapping: "marker: marker")
+    @outbox(on: BEGIN, argMapping: "marker: marker")
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

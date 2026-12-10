@@ -1,0 +1,41 @@
+# An empty <begin/> turns begin messages on with the common payload only, under the coordinate
+# followed by .begin. A field whose service owns its transactions writes its begin message first in
+# each transaction the service opens, and every transaction after the one it committed in opens with
+# the continuation, under the begin event followed by .cont.
+
+extend schema @withConfiguration(
+  outboxTable: "outbox",
+  outboxPayload: "execution: $scope.executionId",
+  outboxBegin: true
+)
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+type Film @table(name: "film") { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  writeInField(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+    @outbox(argMapping: "marker: marker")
+  writeOwn(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"}, transactionControl: SERVICE)
+    @outbox(argMapping: "marker: marker")
+}
+
+extend schema @assertEmpty(relation: "graphitron_outbox_payload_key", where: "payload = 'BEGIN'")
+
+extend schema @expectEquals(relation: "graphitron_outbox_context", rows: """
+  coordinate,            source,     event,                       written_in
+  Mutation.writeInField, CONFIGURED, Mutation.writeInField.begin, BEFORE_WRITE
+  Mutation.writeOwn,     CONFIGURED, Mutation.writeOwn.begin,     TRANSACTION_START
+  """)
+
+extend schema @expectEquals(relation: "graphitron_outbox_context_continuation", rows: """
+  coordinate,        event
+  Mutation.writeOwn, Mutation.writeOwn.begin.cont
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_outbox_context_applied")
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

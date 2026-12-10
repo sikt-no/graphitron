@@ -1,0 +1,25 @@
+# A key both configured payloads name would carry two values on a configured begin message, so the
+# common payload's entry is reported first.
+
+extend schema @withConfiguration(
+  outboxTable: "outbox",
+  outboxPayload: "operation: $scope.operationName, execution: $scope.executionId",
+  outboxBegin: true,
+  outboxBeginPayload: "operation: $scope.alias"
+)
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+type Film @table(name: "film") { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  writeInField(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+    @outbox(argMapping: "marker: marker")
+}
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'OUTBOX_PAYLOAD_INVALID'", rows: """
+  code,                   detail
+  OUTBOX_PAYLOAD_INVALID, "operation: $scope.operationName"
+  """)

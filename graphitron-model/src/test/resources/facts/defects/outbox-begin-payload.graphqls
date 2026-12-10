@@ -1,0 +1,32 @@
+# The begin payload is judged as the common one is, at every @outbox, the first offending entry
+# named: here an argument source, which no configured payload can read, ahead of a key the begin
+# payload names twice. The common payload's executionId requirement for a field whose service owns
+# its transactions waits for the entries to be fixed.
+
+extend schema @withConfiguration(
+  outboxTable: "outbox",
+  outboxPayload: "operation: $scope.operationName",
+  outboxBegin: true,
+  outboxBeginPayload: "bad: marker, where: $scope.coordinate, where: $scope.alias"
+)
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+type Film @table(name: "film") { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  writeOwn(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"}, transactionControl: SERVICE)
+    @outbox(argMapping: "marker: marker")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                   coordinate
+  OUTBOX_PAYLOAD_INVALID, Mutation.writeOwn
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'OUTBOX_PAYLOAD_INVALID'", rows: """
+  code,                   detail
+  OUTBOX_PAYLOAD_INVALID, "bad: marker"
+  """)

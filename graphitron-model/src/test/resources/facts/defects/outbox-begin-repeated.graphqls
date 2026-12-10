@@ -1,0 +1,26 @@
+# A field's transaction opens with one begin message: a second on: BEGIN on the field is refused at
+# itself, and the context records the first.
+
+extend schema @withConfiguration(outboxTable: "outbox", outboxBegin: true)
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+type Film @table(name: "film") { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  twice(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+    @outbox(on: BEGIN, event: "First", argMapping: "marker: marker")
+    @outbox(on: BEGIN, event: "Second", argMapping: "marker: marker")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                  coordinate
+  OUTBOX_BEGIN_REPEATED, Mutation.twice
+  """)
+
+extend schema @expectEquals(relation: "graphitron_outbox_context_applied", rows: """
+  coordinate,     ordinal
+  Mutation.twice, 0
+  """)

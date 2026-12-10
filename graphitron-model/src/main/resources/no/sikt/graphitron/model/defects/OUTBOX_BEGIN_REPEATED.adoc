@@ -1,0 +1,5 @@
+Reported at each `@outbox(on: BEGIN)` on a field after its first.
+
+A field's transaction opens with one begin message, the context a reader of the database's change log reads the row changes after it by. A second `on: BEGIN` on the field would be a second context for the same changes.
+
+*Next step.* Keep one `@outbox(on: BEGIN)` on the field and remove the others. See xref:directives/outbox.adoc[`@outbox`].

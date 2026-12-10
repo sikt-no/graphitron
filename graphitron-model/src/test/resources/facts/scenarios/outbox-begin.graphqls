@@ -1,0 +1,76 @@
+# With <begin> configured, every field with an @outbox opens its transaction with a begin message:
+# the configured one, whose keys are the graph's BEGIN and COMMON payload keys, resolved once, or the
+# field's own on: BEGIN, a message row with its own keys beside the COMMON ones. The context states
+# which, under which event and where. A field with only a SUCCESS or only an ERROR message gets the
+# configured context all the same, and a field without @outbox none. An applied on: BEGIN without an
+# event takes the configured one. The common payload and a message mapping both read executionId,
+# a member of the $scope catalogue (defects/outbox-scope-member-unknown has one that is not).
+
+extend schema @withConfiguration(
+  sessionState: true,
+  sessionHandle: "no.sikt.graphitron.rewrite.test.services.FilmKeySummary",
+  outboxTable: "outbox",
+  outboxPayload: "operation: $scope.operationName, execution: $scope.executionId",
+  outboxBegin: true,
+  outboxBeginEvent: "Context",
+  outboxBeginPayload: "who: $session.label"
+)
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+type Film @table(name: "film") { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  onlySuccess(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+    @outbox(argMapping: "marker: marker")
+  onlyError(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+    @outbox(on: ERROR, argMapping: "marker: marker")
+  overriding(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+    @outbox(on: BEGIN, argMapping: "marker: marker, by: $session.label, where: $scope.executionId")
+    @outbox(argMapping: "marker: marker")
+  withoutOutbox(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+}
+
+extend schema @expectEquals(relation: "graphitron_outbox_payload_key", rows: """
+  payload, position, key_name,  fill,           source_path
+  BEGIN,   0,        who,       SESSION_MEMBER, label
+  COMMON,  0,        operation, SCOPE,          operationName
+  COMMON,  1,        execution, SCOPE,          executionId
+  """)
+
+extend schema @expectEquals(relation: "graphitron_outbox_context", rows: """
+  coordinate,           source,     event,   written_in
+  Mutation.onlyError,   CONFIGURED, Context, BEFORE_WRITE
+  Mutation.onlySuccess, CONFIGURED, Context, BEFORE_WRITE
+  Mutation.overriding,  APPLIED,    Context, BEFORE_WRITE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_outbox_context_applied", rows: """
+  coordinate,          ordinal
+  Mutation.overriding, 0
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_outbox_context_continuation")
+
+# The applied begin message is a message row, whose event and placement the context repeats.
+extend schema @expectEquals(relation: "graphitron_outbox_message", where: "outcome = 'BEGIN'", rows: """
+  coordinate,          ordinal, outcome, event,   written_in
+  Mutation.overriding, 0,       BEGIN,   Context, BEFORE_WRITE
+  """)
+
+# Its own keys, an argument, a session member and a scope member, and the common payload's.
+extend schema @expectEquals(relation: "graphitron_outbox_key", where: "coordinate = 'Mutation.overriding' AND ordinal = 0", rows: """
+  key_name,  origin,  position, fill,           source_path
+  marker,    MESSAGE, 0,        ARGUMENT,       marker
+  by,        MESSAGE, 1,        SESSION_MEMBER, label
+  where,     MESSAGE, 2,        SCOPE,          executionId
+  operation, COMMON,  0,        SCOPE,          operationName
+  execution, COMMON,  1,        SCOPE,          executionId
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

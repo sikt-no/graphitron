@@ -9440,27 +9440,30 @@ CREATE TABLE graphitron_outbox_message (
   FOREIGN KEY (occurrence_graph_ref, occurrence_coordinate_ref)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE SET NULL,
   CHECK (directive_name = 'outbox'),
-  CHECK (outcome IN ('SUCCESS', 'ERROR')),
-  CHECK (written_in IN ('FIELD_TRANSACTION', 'SERVICE_COMMIT', 'AFTER_FIELD')),
-  -- Timing follows outcome row by row: a failure message is always written after the field.
+  CHECK (outcome IN ('BEGIN', 'SUCCESS', 'ERROR')),
+  CHECK (written_in IN ('BEFORE_WRITE', 'TRANSACTION_START', 'FIELD_TRANSACTION', 'SERVICE_COMMIT',
+                        'AFTER_FIELD')),
+  -- Timing follows outcome row by row: a failure message is always written after the field, and a
+  -- begin message always before the field writes.
   CHECK ((outcome = 'ERROR') = (written_in = 'AFTER_FIELD')),
+  CHECK ((outcome = 'BEGIN') = (written_in IN ('BEFORE_WRITE', 'TRANSACTION_START'))),
   CHECK (occurrence_graph_ref IS NULL OR occurrence_graph_ref = graph_name),
   CHECK (occurrence_coordinate_ref IS NULL OR occurrence_coordinate_ref = coordinate)
 );
 CREATE INDEX graphitron_outbox_message_event_ix ON graphitron_outbox_message (graph_name, event);
-COMMENT ON TABLE graphitron_outbox_message IS 'One @outbox message: one application of @outbox on a field, the message the field''s call writes on the outcome the application names, when it succeeds or when it fails. For example @outbox(event: "FilmCreated") on Mutation.createFilm is the SUCCESS message at ordinal 0 of Mutation.createFilm, with the event FilmCreated, and an @outbox(on: ERROR) beside it the ERROR message at ordinal 1, with the event Mutation.createFilm.failed.';
+COMMENT ON TABLE graphitron_outbox_message IS 'One @outbox message: one application of @outbox on a field, the message the field''s call writes at the moment the application names, before it writes, when it succeeds or when it fails. For example @outbox(event: "FilmCreated") on Mutation.createFilm is the SUCCESS message at ordinal 0 of Mutation.createFilm, with the event FilmCreated, and an @outbox(on: ERROR) beside it the ERROR message at ordinal 1, with the event Mutation.createFilm.failed.';
 COMMENT ON COLUMN graphitron_outbox_message.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_outbox_message.coordinate IS 'the field the @outbox is written on, Type.field';
 COMMENT ON COLUMN graphitron_outbox_message.directive_name IS 'always outbox; part of the reference to the application the message is';
 COMMENT ON COLUMN graphitron_outbox_message.ordinal IS 'which @outbox on the field, in the order they are written; with the graph and the coordinate, the key';
-COMMENT ON COLUMN graphitron_outbox_message.outcome IS 'the outcome the message is written on: SUCCESS, the field succeeded, where the application says so or says nothing; ERROR, the field failed. The one fact the emitter, the defects and the docs read, rather than each working it out from the on argument';
-COMMENT ON COLUMN graphitron_outbox_message.event IS 'the event the message is published under: the one written, else the field''s coordinate on a SUCCESS message and the coordinate followed by .failed on an ERROR one';
+COMMENT ON COLUMN graphitron_outbox_message.outcome IS 'the moment the message is written at: BEGIN, before the field writes, where the application says on: BEGIN; SUCCESS, the field succeeded, where the application says so or says nothing; ERROR, the field failed. The one fact the emitter, the defects and the docs read, rather than each working it out from the on argument';
+COMMENT ON COLUMN graphitron_outbox_message.event IS 'the event the message is published under: the one written, else the field''s coordinate on a SUCCESS message, the coordinate followed by .failed on an ERROR one, and on a BEGIN one the configured <begin> event, else the coordinate followed by .begin';
 COMMENT ON COLUMN graphitron_outbox_message.source_name IS 'the document the application is written in';
 COMMENT ON COLUMN graphitron_outbox_message.source_line IS 'the line the application is written on';
 COMMENT ON COLUMN graphitron_outbox_message.source_column IS 'the column the application starts at; with the document and the line, where a defect of the message is reported';
 COMMENT ON COLUMN graphitron_outbox_message.occurrence_graph_ref IS 'the graph again where the field has an occurrence, null where none reaches it; the first half of the reference to the call the message is written by';
 COMMENT ON COLUMN graphitron_outbox_message.occurrence_coordinate_ref IS 'the field''s occurrence, the call whose producer writes the message, or null where no occurrence reaches the field';
-COMMENT ON COLUMN graphitron_outbox_message.written_in IS 'where the generated code writes the message on the owned path: FIELD_TRANSACTION, a SUCCESS message written in the field''s own transaction after its write, so it can read what the write returned; SERVICE_COMMIT, a SUCCESS message of a field whose service owns its transactions (graphitron_occurrence_producer_service.owns_transactions), written as the last statements of every outermost transaction the service commits, before the service returns; AFTER_FIELD, an ERROR message, written after the field rolled back, in a transaction of its own. The store cannot see the path, which the deployment chooses: off the owned path a SERVICE_COMMIT message is written once, after the service returns, in a transaction of its own, and $result is refused on it there too. The one fact the emitter, the key rule, the defects and the docs read, rather than each working the timing out from the outcome and the service';
+COMMENT ON COLUMN graphitron_outbox_message.written_in IS 'where the generated code writes the message on the owned path: BEFORE_WRITE, a BEGIN message written as the first statement of the field''s own transaction; TRANSACTION_START, a BEGIN message of a field whose service owns its transactions, written first in the first transaction the service opens, a continuation following in each later one; FIELD_TRANSACTION, a SUCCESS message written in the field''s own transaction after its write, so it can read what the write returned; SERVICE_COMMIT, a SUCCESS message of a field whose service owns its transactions (graphitron_occurrence_producer_service.owns_transactions), written as the last statements of every outermost transaction the service commits, before the service returns; AFTER_FIELD, an ERROR message, written after the field rolled back, in a transaction of its own. The store cannot see the path, which the deployment chooses: off the owned path a SERVICE_COMMIT message is written once, after the service returns, in a transaction of its own, and $result is refused on it there too. The one fact the emitter, the key rule, the defects and the docs read, rather than each working the timing out from the outcome and the service';
 
 CREATE TABLE graphitron_outbox_target (
   graph_name           VARCHAR   NOT NULL,
@@ -11309,6 +11312,56 @@ COMMENT ON COLUMN graphitron_outbox_written_key.key_name IS 'the payload key as 
 COMMENT ON COLUMN graphitron_outbox_written_key.origin IS 'MESSAGE where the @outbox''s own argMapping writes it, COMMON where the configured common payload does';
 COMMENT ON COLUMN graphitron_outbox_written_key.position IS 'the writing entry''s 0-based place in its mapping: the argMapping string''s for a MESSAGE key, the common payload''s for a COMMON one';
 COMMENT ON COLUMN graphitron_outbox_written_key.bound_to IS 'the writing entry''s right side as written: a sigil with its path, or an argument path';
+
+-- The context of each field with an @outbox in a graph that configures begin messages: the begin
+-- message its transaction opens with, the field's own or the configured one.
+CREATE TABLE graphitron_outbox_context (
+  graph_name VARCHAR NOT NULL,
+  coordinate VARCHAR NOT NULL,
+  source     VARCHAR NOT NULL,
+  event      VARCHAR NOT NULL,
+  written_in VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name) REFERENCES store_graph_outbox_begin (graph_name) ON DELETE CASCADE,
+  CHECK (source IN ('APPLIED', 'CONFIGURED')),
+  CHECK (written_in IN ('BEFORE_WRITE', 'TRANSACTION_START'))
+);
+COMMENT ON TABLE graphitron_outbox_context IS 'The begin message one field with an @outbox opens its transaction with, in a graph that configures begin messages. For example <begin><event>Context</event></begin> gives Mutation.createFilm a CONFIGURED context under the event Context, and an @outbox(on: BEGIN) on it an APPLIED one instead.';
+COMMENT ON COLUMN graphitron_outbox_context.graph_name IS 'the owning graph''s partition, anchored by its begin configuration';
+COMMENT ON COLUMN graphitron_outbox_context.coordinate IS 'the field, Type.field';
+COMMENT ON COLUMN graphitron_outbox_context.source IS 'whose begin message it is: APPLIED, the field''s own on: BEGIN, whose message row holds its keys; CONFIGURED, the <begin> configuration''s, whose keys are the graph''s payload keys';
+COMMENT ON COLUMN graphitron_outbox_context.event IS 'the event the begin message is published under, the applied message''s, else the configured one, else the coordinate followed by .begin';
+COMMENT ON COLUMN graphitron_outbox_context.written_in IS 'where it is written: BEFORE_WRITE, first in the field''s transaction; TRANSACTION_START, first in each transaction a service that owns its transactions opens, the continuation in every one after the first';
+
+-- The field's own on: BEGIN an applied context is.
+CREATE TABLE graphitron_outbox_context_applied (
+  graph_name VARCHAR NOT NULL,
+  coordinate VARCHAR NOT NULL,
+  ordinal    INT     NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_outbox_context (graph_name, coordinate) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, coordinate, ordinal)
+    REFERENCES graphitron_outbox_message (graph_name, coordinate, ordinal) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_outbox_context_applied IS 'The message an APPLIED context is: the field''s own on: BEGIN, the first by ordinal. For example @outbox(on: BEGIN, argMapping: "film: in.id") at ordinal 1 of Mutation.createFilm gives one row naming ordinal 1.';
+COMMENT ON COLUMN graphitron_outbox_context_applied.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_outbox_context_applied.coordinate IS 'the field, Type.field';
+COMMENT ON COLUMN graphitron_outbox_context_applied.ordinal IS 'the BEGIN message''s ordinal, whose keys the begin message carries';
+
+-- The continuation a context written first in each transaction a service opens is followed by.
+CREATE TABLE graphitron_outbox_context_continuation (
+  graph_name VARCHAR NOT NULL,
+  coordinate VARCHAR NOT NULL,
+  event      VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_outbox_context (graph_name, coordinate) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_outbox_context_continuation IS 'The continuation message of a TRANSACTION_START context: written first in every transaction the service opens after the one its begin message committed in, with the begin message''s keys. For example a CONFIGURED context of Mutation.writeOwn under Context gives one row with the event Context.cont.';
+COMMENT ON COLUMN graphitron_outbox_context_continuation.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_outbox_context_continuation.coordinate IS 'the field, Type.field';
+COMMENT ON COLUMN graphitron_outbox_context_continuation.event IS 'the event it is published under, the context''s followed by .cont';
 
 -- The classes a value an outbox payload carries may have, which the key rule asks a session member's,
 -- a service result's and a returned member's class against.
@@ -15094,6 +15147,9 @@ INSERT INTO meta_stage_write VALUES
   ('outbox', 'graphitron_entry_defect'),
   ('outbox', 'graphitron_defect'),
   ('outbox', 'graphitron_defect_detail'),
+  ('outbox', 'graphitron_outbox_context'),
+  ('outbox', 'graphitron_outbox_context_applied'),
+  ('outbox', 'graphitron_outbox_context_continuation'),
   ('outbox', 'graphitron_outbox_key'),
   ('outbox', 'graphitron_outbox_message'),
   ('outbox', 'graphitron_outbox_named_table'),
@@ -15968,6 +16024,9 @@ INSERT INTO meta_grain VALUES
   ('outbox-message-key',
    'one key of one @outbox message''s payload, in one graph',
    'graph_name, coordinate, ordinal, key_name', 'sdl'),
+  ('outbox-context',
+   'one field with an @outbox, in one graph that configures begin messages',
+   'graph_name, coordinate', 'sdl'),
   ('graph-outbox',
    'one graph whose build configures an outbox for its @outbox fields',
    'graph_name', 'configuration'),
@@ -17184,17 +17243,23 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('DEFAULT_PAGE_SIZE_ABOVE_MAXIMUM', 'error', 'GRAPHITRON', 'GRAPHITRON_DEFAULT_PAGE_SIZE_ABOVE_MAXIMUM',
    'A connection''s default page size is larger than the build''s <maxAllowedPageSize>, so the schema advertises a default no request can receive, every page being served at the maximum: lower the default, or raise the maximum.'),
   ('OUTBOX_NOT_A_WRITE', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_NOT_A_WRITE',
-   'An @outbox writes a message when a write succeeds, so it belongs on a mutation field that writes a table with @mutation (INSERT, UPDATE or DELETE), or on a mutation field a @service answers: move it onto one, or remove it.'),
+   'An @outbox writes a message about a write, before it, when it succeeds or when it fails, so it belongs on a mutation field that writes a table with @mutation (INSERT, UPDATE or DELETE), or on a mutation field a @service answers: move it onto one, or remove it.'),
   ('OUTBOX_NO_TARGET', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_NO_TARGET',
    'An @outbox needs somewhere to write its message, and the build configures no <outbox> block naming a <table> or a <function>: add one to the plugin configuration.'),
   ('OUTBOX_TARGET_INVALID', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_TARGET_INVALID',
    'The <outbox> block cannot be used as written: fix the configuration the detail names.'),
   ('OUTBOX_DUPLICATE_EVENT', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_DUPLICATE_EVENT',
-   'Two @outbox in the schema carry the same event, given or defaulted to the field''s coordinate on a SUCCESS message and to the coordinate followed by .failed on an ERROR one, so a consumer could not tell their messages apart: give each its own event.'),
+   'Two SUCCESS or ERROR @outbox in the schema carry the same event, given or defaulted to the field''s coordinate on a SUCCESS message and to the coordinate followed by .failed on an ERROR one, so a consumer could not tell their messages apart: give each its own event.'),
   ('OUTBOX_KEY_CONFLICT', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_KEY_CONFLICT',
    'A payload key is bound twice in one argMapping, or is also a key of the configured common payload, so one of the two values would be lost: rename or remove one.'),
   ('OUTBOX_PAYLOAD_INVALID', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_PAYLOAD_INVALID',
-   'The <outbox> block''s <payload> binds a key to a source a common payload cannot read, or names a key twice: it reads $scope members and $session members only, and every key is its own.'),
+   'A payload the <outbox> block configures, <payload> or <begin><payload>, binds a key to a source it cannot read, names a key twice, or shares a key with the other; or a field whose service owns its transactions has no common key reading $scope.executionId, which joins its messages: a configured payload reads $scope members and $session members only, and every key is its own.'),
+  ('OUTBOX_BEGIN_REPEATED', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_BEGIN_REPEATED',
+   'A field has more than one @outbox(on: BEGIN), and its transaction opens with one begin message: keep one.'),
+  ('OUTBOX_BEGIN_NOT_CONFIGURED', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_BEGIN_NOT_CONFIGURED',
+   'An @outbox(on: BEGIN) overrides the configured begin message, and the <outbox> block configures no <begin>: add one, or remove the override.'),
+  ('OUTBOX_BEGIN_ON_DML_UNSUPPORTED', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_BEGIN_ON_DML_UNSUPPORTED',
+   'With <begin> configured, a field that writes a table with @mutation and carries an @outbox cannot be generated yet: its begin message has no place in the write''s transaction. Answer the field with a @service, or leave <begin> out.'),
   ('PIVOT_AT_ROOT', 'error', 'GRAPHITRON', 'GRAPHITRON_PIVOT_AT_ROOT',
    'A root field, of a query or a mutation, carries @pivot, which folds an aggregate of the rows its path reaches into its parent''s row, and a root field has no parent row: move the field onto a @table type and read it from there.'),
   ('SUBSCRIPTION_FIELD', 'error', 'UNSUPPORTED', 'GRAPHITRON_SUBSCRIPTION_FIELD',
@@ -18184,6 +18249,18 @@ INSERT INTO meta_relation VALUES
    'The outbox table of one graph, resolved: the table the configuration names and the columns its two roles land in, the event''s type and its payload.',
    'For example <outbox><table>outbox</table></outbox> over a table with a primary key, a type and a payload column, and defaults for its other columns gives one row naming it and the two columns; a configuration that resolves to no one such table has no row and is a defect at each @outbox.',
    'Stored by the outbox stage from graphitron_outbox_target''s rule, one row per graph, so its readers, the outbox defects and OutboxQuery, read a row rather than resolving the configuration against the catalog again. A view over the configuration and the catalog, both read before the graphitron gatherer anchors, so the rule is stated once and nothing stores its answer: one row per graph, the key the configuration already has. The table resolves through the graph''s own sources, so a sibling graph''s tables never answer, and an unqualified name must be unambiguous. A role the configuration does not bind takes its own name. A message is a business event, so graphitron fills its type and its payload and nothing else: the table needs a primary key, which is the id a consumer drops a second delivery by, and every other NOT NULL column needs a default, the event''s id and timestamp being the database''s to fill. Routing and keying are the relay''s.'),
+  ('graphitron_outbox_context', 'outbox-context', 'graphitron',
+   'The begin message one field with an @outbox opens its transaction with, in a graph that configures begin messages: the field''s own on: BEGIN, or the configured one.',
+   'For example <begin><event>Context</event></begin> gives Mutation.createFilm a CONFIGURED context under the event Context, and an @outbox(on: BEGIN) on it an APPLIED one instead.',
+   'Stated once per field because the emitter needs one answer to what the field''s transaction opens with, whether the field wrote an on: BEGIN or not: a configured begin message is no directive application, so it has no message row, and its event and placement are decided here as the message rule decides an applied one''s. Written by the outbox stage after the keys, cascading from the begin configuration, so a graph that drops <begin> drops every context.'),
+  ('graphitron_outbox_context_applied', 'outbox-context', 'graphitron',
+   'The message an APPLIED context is: the field''s own on: BEGIN, the first by ordinal.',
+   'For example @outbox(on: BEGIN, argMapping: "film: in.id") at ordinal 1 of Mutation.createFilm gives one row naming ordinal 1.',
+   'A subtype of the context rather than a nullable column on it, since only an applied context has a message row to name; the emitter reads the begin message''s keys through it. Its rule writes a row exactly for an APPLIED context, which the fact documents pin; carrying the source into the key would restate the context row for no reader.'),
+  ('graphitron_outbox_context_continuation', 'outbox-context', 'graphitron',
+   'The continuation message of a TRANSACTION_START context, written first in every transaction the service opens after the one its begin message committed in.',
+   'For example a CONFIGURED context of Mutation.writeOwn under Context gives one row with the event Context.cont.',
+   'A subtype of the context rather than a nullable column on it, since only a context written in a service''s own transactions has one; it has no keys of its own, the continuation carrying the begin message''s. Its rule writes a row exactly for a TRANSACTION_START context, which the fact documents pin.'),
   ('graphitron_outbox_payload_key', 'graph-outbox-payload-position', 'graphitron',
    'One entry of a configured outbox payload a fill reaches: a member of $scope, or the one member of the session handle its spelling names.',
    'For example <payload>actor: $session.userId, operation: $scope.operationName</payload> gives actor filled by the session member userId and operation by the scope member operationName.',

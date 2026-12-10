@@ -9,6 +9,9 @@ import org.jooq.Table;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_CONTEXT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_CONTEXT_APPLIED;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_CONTEXT_CONTINUATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_MESSAGE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_NAMED_TABLE;
@@ -47,7 +50,27 @@ public final class Outboxes {
         payloadKeys(dsl, graph);
         writtenKeys(dsl, graph);
         keys(dsl, graph);
+        contexts(dsl, graph);
         EntryDefects.derive(dsl, graph, EntryDefects.OUTBOX_PARTS, EntryDefects.OUTBOX);
+    }
+
+    /**
+     * Each field's context in a graph that configures begin messages, after the messages it reads its
+     * applied begin message from, then its two subtypes.
+     */
+    private static void contexts(DSLContext dsl, String graph) {
+        var c = GRAPHITRON_OUTBOX_CONTEXT;
+        RuleText.stage(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE),
+            List.of(c.GRAPH_NAME, c.COORDINATE, c.SOURCE, c.EVENT, c.WRITTEN_IN),
+            noCondition(), "graphitron", "outbox", "graphitron_outbox_context_rule", graph);
+        var a = GRAPHITRON_OUTBOX_CONTEXT_APPLIED;
+        RuleText.stage(dsl, a, List.of(a.GRAPH_NAME, a.COORDINATE),
+            List.of(a.GRAPH_NAME, a.COORDINATE, a.ORDINAL),
+            noCondition(), "graphitron", "outbox", "graphitron_outbox_context_applied_rule", graph);
+        var n = GRAPHITRON_OUTBOX_CONTEXT_CONTINUATION;
+        RuleText.stage(dsl, n, List.of(n.GRAPH_NAME, n.COORDINATE),
+            List.of(n.GRAPH_NAME, n.COORDINATE, n.EVENT),
+            noCondition(), "graphitron", "outbox", "graphitron_outbox_context_continuation_rule", graph);
     }
 
     private static void messages(DSLContext dsl, String graph) {
