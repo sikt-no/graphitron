@@ -33,14 +33,25 @@ SELECT d.coordinate AS need_coordinate, d.target_type AS need_target_type, r.gra
 (
 -- The element itself, with no destination, whether or not it allows a move: what a stop reports,
 -- with whether the element names anything. A @routine moves from wherever the path stands, so one
--- with no move names no routine with a generated call.
+-- with no move names no routine with a generated call. A condition names something where its code
+-- reference, written inside the element, has a condition method among its overloads.
 SELECT el.graph_name, el.claim_coordinate, el.claim_target_type, el.position, el.place,
        el.source_name, el.element_line, el.element_column, el.as_name,
        CASE WHEN el.has_key OR el.has_table
-              OR EXISTS (SELECT 1 FROM graphitron_path_element_method m
-                          WHERE m.graph_name = el.graph_name AND m.source_name = el.source_name
-                            AND m.source_line = el.element_line
-                            AND m.source_column = el.element_column)
+              OR EXISTS (SELECT 1 FROM graphql_ast_entry ae
+                           JOIN graphitron_code_reference cr
+                             ON cr.graph_name = ae.graph_name AND cr.source_name = ae.source_name
+                            AND cr.source_line = ae.source_line AND cr.source_column = ae.source_column
+                           JOIN graphitron_code_reference_overload o
+                             ON o.graph_name = cr.graph_name AND o.coordinate = cr.coordinate
+                            AND o.directive_name = cr.directive_name AND o.ordinal = cr.ordinal
+                            AND o.owner = cr.owner
+                           JOIN code_condition_method cm
+                             ON cm.source_name = o.source_name AND cm.class_name = o.class_name
+                            AND cm.method_name = o.method_name AND cm.descriptor = o.descriptor
+                          WHERE ae.graph_name = el.graph_name AND ae.source_name = el.source_name
+                            AND ae.parent_line = el.element_line
+                            AND ae.parent_column = el.element_column)
             THEN TRUE ELSE FALSE END,
        el.last_element,
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
@@ -136,7 +147,9 @@ UNION ALL
 (
 -- A condition alone: its method's second parameter names where it lands, one move per table it
 -- names, and its first, where it names a table, is the only table it departs; a first parameter
--- naming no table departs any.
+-- naming no table departs any. Its methods are the condition methods among the overloads of the
+-- code reference written inside the element, the reference's position having the element's as
+-- its parent.
 SELECT DISTINCT el.graph_name, el.claim_coordinate, el.claim_target_type, el.position, el.place,
        el.source_name, el.element_line, el.element_column, el.as_name, CAST(NULL AS BOOLEAN), CAST(NULL AS BOOLEAN),
        d.source_name, d.table_schema, d.table_name,
@@ -145,8 +158,22 @@ SELECT DISTINCT el.graph_name, el.claim_coordinate, el.claim_target_type, el.pos
        CAST(NULL AS BOOLEAN), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
        CAST(NULL AS VARCHAR)
   FROM graphitron_join_path_claim_element el
-  JOIN graphitron_path_element_method pm
-    ON pm.graph_name = el.graph_name AND pm.source_name = el.source_name
+  JOIN (SELECT ae.source_name, ae.parent_line, ae.parent_column, o.source_name, o.class_name,
+               o.method_name, o.descriptor
+          FROM graphitron_code_reference cr
+          JOIN graphql_ast_entry ae
+            ON ae.graph_name = cr.graph_name AND ae.source_name = cr.source_name
+           AND ae.source_line = cr.source_line AND ae.source_column = cr.source_column
+          JOIN graphitron_code_reference_overload o
+            ON o.graph_name = cr.graph_name AND o.coordinate = cr.coordinate
+           AND o.directive_name = cr.directive_name AND o.ordinal = cr.ordinal AND o.owner = cr.owner
+          JOIN code_condition_method cm
+            ON cm.source_name = o.source_name AND cm.class_name = o.class_name
+           AND cm.method_name = o.method_name AND cm.descriptor = o.descriptor
+         WHERE cr.graph_name = ?1)
+       pm (source_name, source_line, source_column, method_source_name, method_class_name,
+           method_name, method_descriptor)
+    ON pm.source_name = el.source_name
    AND pm.source_line = el.element_line AND pm.source_column = el.element_column
   JOIN code_method_parameter ap
     ON ap.source_name = pm.method_source_name AND ap.class_name = pm.method_class_name

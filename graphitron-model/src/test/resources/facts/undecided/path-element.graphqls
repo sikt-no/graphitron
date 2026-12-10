@@ -115,7 +115,10 @@ extend schema @expectEquals(relation: "graphitron_path_element_key", where: """
   film_actor_note,   film_actor_note_actor_id_film_id_fkey, INFERRED_FOREIGN_KEY
   """)
 
-extend schema @expectEquals(relation: "graphitron_path_element_method", rows: """
-  method_class_name,                                                         method_name
+extend schema @expectEquals(relation: "graphitron_code_reference_overload", where: """
+  coordinate = 'Film.byCondition' AND (source_name, class_name, method_name, descriptor) IN (
+    SELECT source_name, class_name, method_name, descriptor FROM code_condition_method)
+  """, rows: """
+  class_name,                                                                method_name
   no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures, filmActorsViaCondition
   """)

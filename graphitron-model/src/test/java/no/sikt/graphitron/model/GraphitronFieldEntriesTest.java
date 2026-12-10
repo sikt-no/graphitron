@@ -154,12 +154,10 @@ class GraphitronFieldEntriesTest {
                 .as("and only the first names a table, the second naming nothing at all")
                 .containsExactly(0);
             var condition = GRAPHITRON_AST_REFERENCE_CONDITION_STEP_ENTRY;
-            assertThat(dsl.select(condition.CLASS_NAME, condition.METHOD)
-                    .from(condition).where(condition.GRAPH_NAME.eq(graph)).fetch())
-                .extracting(r -> r.value1(), r -> r.value2())
-                .as("a condition naming no class is still the condition the author wrote, its "
-                    + "method kept, the missing class a detection's to state")
-                .containsExactly(tuple(null, "liveActor"));
+            assertThat(dsl.fetchCount(condition, condition.GRAPH_NAME.eq(graph)))
+                .as("a condition naming no class is still the condition the author wrote, the "
+                    + "missing class a detection's to state")
+                .isEqualTo(1);
         });
     }
 

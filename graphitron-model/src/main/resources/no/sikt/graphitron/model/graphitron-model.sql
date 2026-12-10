@@ -2137,21 +2137,17 @@ CREATE TABLE graphitron_ast_reference_condition_step_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  class_name               VARCHAR,
-  method                   VARCHAR,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
     REFERENCES graphitron_ast_reference_element_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_ast_reference_condition_step_entry IS 'The condition a path element of a @reference or @referenceFor application names, at any site, at its position in the list, as written. For example {table: "actor", condition: {className: "no.example.Conditions", method: "liveActor"}} gives one row here and one in the table relation.';
+COMMENT ON TABLE graphitron_ast_reference_condition_step_entry IS 'A path element of a @reference or @referenceFor application writes a condition, at any site, at its position in the list. For example {table: "actor", condition: {className: "no.example.Conditions", method: "liveActor"}} gives one row here and one in the table relation.';
 COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.source_name IS 'the file the element was written in';
 COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.source_line IS 'source line of the element this row decodes, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.source_column IS 'source column of the same. The four columns are the element''s key in graphitron_ast_reference_element_entry, which holds the application it was written in and the index it was written at';
-COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.class_name IS 'the className of the element''s condition reference, as written, or null where the author wrote a condition naming none: a row exists exactly where a condition object was written, and the reference''s className is optional in the vocabulary, so a condition with no class is a detection''s to state rather than a condition lost. This is the one arm of an element that reaches the classpath rather than the catalog';
-COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.method IS 'the method of the same, as written, or NULL where none was';
 
 CREATE TABLE graphitron_ast_reference_for_entry (
   graph_name    VARCHAR NOT NULL,
@@ -6227,33 +6223,6 @@ COMMENT ON COLUMN graphitron_path_element_matched_key.constraint_schema IS 'the 
 COMMENT ON COLUMN graphitron_path_element_matched_key.constraint_table IS 'the table the element names, whose primary key this is';
 COMMENT ON COLUMN graphitron_path_element_matched_key.constraint_name IS 'the key''s SQL name. With the three columns before it, sql_primary_key''s key and the constraint it names; which function''s result matches it is sql_name_matched_key_column''s to say, the function the path departs being no part of the key';
 COMMENT ON COLUMN graphitron_path_element_matched_key.kind IS 'always MATCHED_PRIMARY_KEY, pinned so the foreign key holds the row to a key of that kind';
-
-CREATE TABLE graphitron_path_element_method (
-  graph_name         VARCHAR NOT NULL,
-  source_name        VARCHAR NOT NULL,
-  source_line        INT     NOT NULL,
-  source_column      INT     NOT NULL,
-  method_source_name VARCHAR NOT NULL,
-  method_class_name  VARCHAR NOT NULL,
-  method_name        VARCHAR NOT NULL,
-  method_descriptor  VARCHAR NOT NULL,
-  PRIMARY KEY (graph_name, source_name, source_line, source_column,
-               method_source_name, method_class_name, method_name, method_descriptor),
-  FOREIGN KEY (graph_name, source_name, source_line, source_column)
-    REFERENCES graphitron_ast_reference_condition_step_entry (graph_name, source_name, source_line, source_column)
-    ON DELETE CASCADE,
-  FOREIGN KEY (method_source_name, method_class_name, method_name, method_descriptor)
-    REFERENCES code_condition_method (source_name, class_name, method_name, descriptor) ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_path_element_method IS 'A condition method a path element names: one row per element and candidate method. For example {condition: {className: "no.example.Conditions", method: "liveActor"}} names that class''s liveActor, one row per overload.';
-COMMENT ON COLUMN graphitron_path_element_method.graph_name IS 'the owning graph''s partition, carried from the element''s entry';
-COMMENT ON COLUMN graphitron_path_element_method.source_name IS 'the file the element was written in';
-COMMENT ON COLUMN graphitron_path_element_method.source_line IS 'the element''s source line, 1-based';
-COMMENT ON COLUMN graphitron_path_element_method.source_column IS 'the element''s source column. With the three columns before it, the element''s key in graphitron_ast_reference_condition_step_entry, which holds the class and method this row resolves';
-COMMENT ON COLUMN graphitron_path_element_method.method_source_name IS 'the classpath entry the method was read from';
-COMMENT ON COLUMN graphitron_path_element_method.method_class_name IS 'the class declaring the method';
-COMMENT ON COLUMN graphitron_path_element_method.method_name IS 'the method';
-COMMENT ON COLUMN graphitron_path_element_method.method_descriptor IS 'the method''s descriptor, telling overloads apart. With the three columns before it, code_condition_method''s key';
 
 CREATE TABLE graphitron_path_element_routine (
   graph_name          VARCHAR NOT NULL,
@@ -14690,7 +14659,6 @@ INSERT INTO meta_stage_write VALUES
   ('path-elements', 'graphitron_path_element_inferred_key'),
   ('path-elements', 'graphitron_path_element_key'),
   ('path-elements', 'graphitron_path_element_matched_key'),
-  ('path-elements', 'graphitron_path_element_method'),
   ('path-elements', 'graphitron_path_element_routine'),
   ('path-elements', 'graphitron_path_element_table'),
   ('path-elements', 'graphitron_path_element_written_key'),
@@ -16238,9 +16206,6 @@ INSERT INTO meta_grain VALUES
   ('path-element-routine-candidate',
    'one routine a path element names, in one graph',
    'graph_name, source_name, source_line, source_column, routine_source_name, table_schema, routine_name', 'catalog'),
-  ('path-element-method-candidate',
-   'one condition method a path element names, in one graph',
-   'graph_name, source_name, source_line, source_column, method_source_name, method_class_name, method_name, method_descriptor', 'classpath'),
   ('spelled-table-candidate',
    'one author spelling resolved to one catalog table, in one graph',
    'graph_name, spelling, table_source_name, table_schema, table_name', 'catalog'),
@@ -18251,9 +18216,9 @@ INSERT INTO meta_relation VALUES
    'For example the second element of @reference(path: [{table: "film_actor"}, {table: "actor", key: "film_actor_actor_id_fk"}]) gives one row.',
    'A path element states a table, a key, a condition, or several of those at once, and each stated fact is a row of its own relation at the element''s shared position. That is what makes every column here total: the alternative is one relation of nine nullable columns whose legal combinations no constraint over that shape could state, which is the shape the @error handlers were split to avoid. A reader wanting the whole element joins the three on the position; a reader wanting only the tables a path names reads one relation and no predicate. Both directives that carry a path, at every site they are written at, write here: an element is one input type wherever it is spelled, and which directive and which site it sits under are facts of its application, reached through the element''s value entry, rather than of the element. So a rule over path elements is written once per fact and reads one relation. Whether the named constraint exists is a question for the catalog and belongs where the resolving happens.'),
   ('graphitron_ast_reference_condition_step_entry', 'sdl-written-value', 'graphitron',
-   'The condition a path element of a @reference or @referenceFor application names, at any site, at its position in the list, as written.',
+   'A path element of a @reference or @referenceFor application writes a condition, at any site, at its position in the list.',
    'For example {table: "actor", condition: {className: "no.example.Conditions", method: "liveActor"}} gives one row here and one in the table relation.',
-   'A path element states a table, a key, a condition, or several of those at once, and each stated fact is a row of its own relation at the element''s shared position. That is what makes every column here total: the alternative is one relation of nine nullable columns whose legal combinations no constraint over that shape could state, which is the shape the @error handlers were split to avoid. A reader wanting the whole element joins the three on the position; a reader wanting only the tables a path names reads one relation and no predicate. Both directives that carry a path, at every site they are written at, write here: an element is one input type wherever it is spelled, and which directive and which site it sits under are facts of its application, reached through the element''s value entry, rather than of the element. So a rule over path elements is written once per fact and reads one relation. This is the one arm of an element that reaches the classpath where the others reach the catalog, which is why it carries a class and a method rather than a qualified name.'),
+   'A path element states a table, a key, a condition, or several of those at once, and each stated fact is a row of its own relation at the element''s shared position. That is what makes every column here total: the alternative is one relation of nine nullable columns whose legal combinations no constraint over that shape could state, which is the shape the @error handlers were split to avoid. A reader wanting the whole element joins the three on the position; a reader wanting only the tables a path names reads one relation and no predicate. Both directives that carry a path, at every site they are written at, write here: an element is one input type wherever it is spelled, and which directive and which site it sits under are facts of its application, reached through the element''s value entry, rather than of the element. So a rule over path elements is written once per fact and reads one relation. The class and method a condition names are a code reference''s, stated once by graphitron_ast_code_reference_entry for every site that writes one, so this row says only that a condition was written here.'),
   ('graphitron_ast_connection_entry', 'sdl-declaration-site', 'graphitron',
    'What an @asConnection application says: the page size the field defaults to and the Connection type name it overrides, as written.',
    'For example films: [Film!] @asConnection(defaultFirstValue: 25) gives one row reading 25.',
@@ -18611,10 +18576,6 @@ INSERT INTO meta_relation VALUES
    'A routine a path element names: one row per @routine element and candidate routine with a generated call.',
    'For example @routine(name: "films_for_actor") names public.films_for_actor, whose call is the Routines method filmsForActor.',
    'What a @routine element names, resolved from its spelling once and keyed by the element, as a table element is in graphitron_path_element_table, so every reader of a path starts from the element it holds. One row per candidate; none or several is a defect at the element.'),
-  ('graphitron_path_element_method', 'path-element-method-candidate', 'graphitron',
-   'A condition method a path element names: one row per element and candidate method.',
-   'For example {condition: {className: "no.example.Conditions", method: "liveActor"}} names that class''s liveActor, one row per overload.',
-   'What an element names, resolved once against the condition methods the graph''s classpath declares. A method alone is the steps join, its signature saying which tables it joins; beside a key or a table it is a filter on that step. One row per overload, the generator choosing among them by the arguments it maps.'),
   ('graphitron_spelled_table', 'spelled-table-candidate', 'graphitron',
    'How a written table name resolves against the catalog census: one row per candidate table, keyed on the spelling itself rather than on any one site that wrote it.',
    'For example a schema writing @table(name: "film") and a @reference path element naming film draws one row between them, and a name two schemas both declare draws two rows saying two candidates.',

@@ -245,7 +245,7 @@ public final class GraphitronAstEntries {
      * only the relation the rows land in differs.
      */
     record Step(Node<?> application, ObjectValue node, String tableRef, String keyRef,
-                boolean conditionWritten, String className, String method) {}
+                boolean conditionWritten) {}
 
     /** The path elements of {@code applications}, each naming the element it decodes. */
     static List<Step> steps(List<Directive> applications) {
@@ -264,8 +264,7 @@ public final class GraphitronAstEntries {
 
     private static Step step(Node<?> application, ObjectValue node) {
         return new Step(application, node, stringOf(inside(node, "table")), stringOf(inside(node, "key")),
-            inside(node, "condition") instanceof ObjectValue, inside(node, "condition", "className"),
-            inside(node, "condition", "method"));
+            inside(node, "condition") instanceof ObjectValue);
     }
 
     /**

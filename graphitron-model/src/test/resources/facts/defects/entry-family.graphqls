@@ -58,7 +58,14 @@ extend schema @expectEquals(relation: "graphitron_ast_reference_key_step_entry",
 
 extend schema @expectEquals(relation: "graphitron_ast_reference_condition_step_entry",
     where: "source_name LIKE '%extension.graphqls' AND source_line BETWEEN 6 AND 10", rows: """
-  source_line, source_column, class_name,            method
-  8,           9,             no.example.Conditions, liveAgency
+  source_line, source_column
+  8,           9
+  """)
+
+# What the condition names is the code reference's, at the condition object inside the element.
+extend schema @expectEquals(relation: "graphitron_ast_code_reference_entry",
+    where: "source_name LIKE '%extension.graphqls' AND source_line BETWEEN 6 AND 10", rows: """
+  source_line, source_column, class_name,            method,     argument_name, argument_index
+  9,           21,            no.example.Conditions, liveAgency, path,          1
   """)
 

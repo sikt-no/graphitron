@@ -21,6 +21,7 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static no.sikt.graphitron.model.Tables.CODE_CONDITION_METHOD;
 import static no.sikt.graphitron.model.Tables.CODE_METHOD_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_SITE;
@@ -28,6 +29,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_PAIR_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_PATH_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ROUTINE_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE_OVERLOAD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
@@ -50,7 +53,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_TO_ONE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STOP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_WRITTEN_KEY;
@@ -61,6 +63,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ELEMENT_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ROOT_OPERATION;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
@@ -76,6 +79,7 @@ import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.condition;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.notExists;
+import static org.jooq.impl.DSL.row;
 import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.when;
 
@@ -769,6 +773,9 @@ public final class Steps {
                     tcol.TABLE_NAME.eq(toTable), tcol.COLUMN_NAME.eq(toColumn)));
     }
 
+    /** One condition method a condition element names, by its {@code code_method} key. */
+    private record Method(String source, String className, String method, String descriptor) {}
+
     /** One declaration a condition step could call, with how exactly it takes each end. */
     private record Candidate(String source, String className, String method, String descriptor,
                              boolean fromExact, boolean toExact, String fromType, String toType) {}
@@ -785,16 +792,29 @@ public final class Steps {
      * the element names; candidates exact at the two ends apart with none exact at both are
      * {@code CONDITION_OVERLOAD_TIE}, naming the competing declarations. The methods are staged and
      * pruned of the depth's rows the stage lacks.
+     *
+     * <p>The declarations an element names are the condition methods among the overloads of the code
+     * reference written inside it, the reference's position having the element's as its parent.
      */
     private static void methods(DSLContext dsl, String graph, int depth,
             Defects found, List<WrittenStep> written, Map<DefectKey, String> defects) {
-        var pm = GRAPHITRON_PATH_ELEMENT_METHOD;
-        var named = new LinkedHashMap<Pos, List<Object[]>>();
-        dsl.select(pm.SOURCE_NAME, pm.SOURCE_LINE, pm.SOURCE_COLUMN, pm.METHOD_SOURCE_NAME,
-                pm.METHOD_CLASS_NAME, pm.METHOD_NAME, pm.METHOD_DESCRIPTOR)
-            .from(pm).where(pm.GRAPH_NAME.eq(graph))
+        var cr = GRAPHITRON_CODE_REFERENCE;
+        var ae = GRAPHQL_AST_ENTRY;
+        var o = GRAPHITRON_CODE_REFERENCE_OVERLOAD;
+        var cm = CODE_CONDITION_METHOD;
+        var named = new LinkedHashMap<Pos, List<Method>>();
+        dsl.selectDistinct(ae.SOURCE_NAME, ae.PARENT_LINE, ae.PARENT_COLUMN, o.SOURCE_NAME,
+                o.CLASS_NAME, o.METHOD_NAME, o.DESCRIPTOR)
+            .from(cr)
+            .join(ae).on(ae.GRAPH_NAME.eq(cr.GRAPH_NAME), ae.SOURCE_NAME.eq(cr.SOURCE_NAME),
+                ae.SOURCE_LINE.eq(cr.SOURCE_LINE), ae.SOURCE_COLUMN.eq(cr.SOURCE_COLUMN))
+            .join(o).on(o.GRAPH_NAME.eq(cr.GRAPH_NAME), o.COORDINATE.eq(cr.COORDINATE),
+                o.DIRECTIVE_NAME.eq(cr.DIRECTIVE_NAME), o.ORDINAL.eq(cr.ORDINAL), o.OWNER.eq(cr.OWNER))
+            .join(cm).on(cm.SOURCE_NAME.eq(o.SOURCE_NAME), cm.CLASS_NAME.eq(o.CLASS_NAME),
+                cm.METHOD_NAME.eq(o.METHOD_NAME), cm.DESCRIPTOR.eq(o.DESCRIPTOR))
+            .where(cr.GRAPH_NAME.eq(graph), ae.PARENT_LINE.isNotNull())
             .forEach(r -> named.computeIfAbsent(new Pos(r.value1(), r.value2(), r.value3()),
-                x -> new ArrayList<>()).add(new Object[] {r.value4(), r.value5(), r.value6(), r.value7()}));
+                x -> new ArrayList<>()).add(new Method(r.value4(), r.value5(), r.value6(), r.value7())));
         var byPair = new LinkedHashMap<Pair, List<WrittenStep>>();
         for (var step : written) {
             if (named.containsKey(step.element())) {
@@ -807,7 +827,7 @@ public final class Steps {
         var tied = new LinkedHashMap<Pos, TreeSet<String>>();
         for (var entry : byPair.entrySet()) {
             var pair = entry.getKey();
-            var candidates = candidates(dsl, graph, pair);
+            var candidates = candidates(dsl, pair, named.get(pair.element()));
             String pairText = pair.from().name() + " to " + pair.to().name();
             if (candidates.isEmpty()) {
                 noOverload.computeIfAbsent(pair.element(), x -> new TreeSet<>()).add(pairText);
@@ -859,35 +879,31 @@ public final class Steps {
         return parts;
     }
 
-    /** The two-parameter declarations of a condition element's methods taking a pair's two tables. */
-    private static List<Candidate> candidates(DSLContext dsl, String graph, Pair pair) {
-        var pm = GRAPHITRON_PATH_ELEMENT_METHOD;
+    /** The two-parameter declarations among a condition element's methods taking a pair's two tables. */
+    private static List<Candidate> candidates(DSLContext dsl, Pair pair, List<Method> methods) {
         var ft = SQL_TABLE.as("ft");
         var tt = SQL_TABLE.as("tt");
         var dp = CODE_METHOD_PARAMETER.as("dp");
         var ap = CODE_METHOD_PARAMETER.as("ap");
         var xp = CODE_METHOD_PARAMETER.as("xp");
-        return dsl.select(pm.METHOD_SOURCE_NAME, pm.METHOD_CLASS_NAME, pm.METHOD_NAME,
-                pm.METHOD_DESCRIPTOR, dp.ERASED_CLASS, ft.CLASS_FQN, ap.ERASED_CLASS, tt.CLASS_FQN,
+        return dsl.select(dp.SOURCE_NAME, dp.CLASS_NAME, dp.METHOD_NAME, dp.DESCRIPTOR,
+                dp.ERASED_CLASS, ft.CLASS_FQN, ap.ERASED_CLASS, tt.CLASS_FQN,
                 dp.PARAMETER_TYPE, ap.PARAMETER_TYPE)
-            .from(pm)
+            .from(dp)
             .join(ft).on(ft.SOURCE_NAME.eq(pair.from().source()), ft.TABLE_SCHEMA.eq(pair.from().schema()),
                 ft.TABLE_NAME.eq(pair.from().name()))
             .join(tt).on(tt.SOURCE_NAME.eq(pair.to().source()), tt.TABLE_SCHEMA.eq(pair.to().schema()),
                 tt.TABLE_NAME.eq(pair.to().name()))
-            .join(dp).on(dp.SOURCE_NAME.eq(pm.METHOD_SOURCE_NAME), dp.CLASS_NAME.eq(pm.METHOD_CLASS_NAME),
-                dp.METHOD_NAME.eq(pm.METHOD_NAME), dp.DESCRIPTOR.eq(pm.METHOD_DESCRIPTOR),
-                dp.POSITION.eq(0))
-            .join(ap).on(ap.SOURCE_NAME.eq(pm.METHOD_SOURCE_NAME), ap.CLASS_NAME.eq(pm.METHOD_CLASS_NAME),
-                ap.METHOD_NAME.eq(pm.METHOD_NAME), ap.DESCRIPTOR.eq(pm.METHOD_DESCRIPTOR),
-                ap.POSITION.eq(1))
-            .where(pm.GRAPH_NAME.eq(graph), pm.SOURCE_NAME.eq(pair.element().source()),
-                pm.SOURCE_LINE.eq(pair.element().line()), pm.SOURCE_COLUMN.eq(pair.element().column()))
+            .join(ap).on(ap.SOURCE_NAME.eq(dp.SOURCE_NAME), ap.CLASS_NAME.eq(dp.CLASS_NAME),
+                ap.METHOD_NAME.eq(dp.METHOD_NAME), ap.DESCRIPTOR.eq(dp.DESCRIPTOR), ap.POSITION.eq(1))
+            .where(row(dp.SOURCE_NAME, dp.CLASS_NAME, dp.METHOD_NAME, dp.DESCRIPTOR).in(methods.stream()
+                .map(m -> row(m.source(), m.className(), m.method(), m.descriptor())).toList()))
+            .and(dp.POSITION.eq(0))
             .and(dp.ERASED_CLASS.eq(ft.CLASS_FQN).or(dp.ROLE.eq("TABLE_ANY")))
             .and(ap.ERASED_CLASS.eq(tt.CLASS_FQN).or(ap.ROLE.eq("TABLE_ANY")))
-            .and(notExists(selectOne().from(xp).where(xp.SOURCE_NAME.eq(pm.METHOD_SOURCE_NAME),
-                xp.CLASS_NAME.eq(pm.METHOD_CLASS_NAME), xp.METHOD_NAME.eq(pm.METHOD_NAME),
-                xp.DESCRIPTOR.eq(pm.METHOD_DESCRIPTOR), xp.POSITION.eq(2))))
+            .and(notExists(selectOne().from(xp).where(xp.SOURCE_NAME.eq(dp.SOURCE_NAME),
+                xp.CLASS_NAME.eq(dp.CLASS_NAME), xp.METHOD_NAME.eq(dp.METHOD_NAME),
+                xp.DESCRIPTOR.eq(dp.DESCRIPTOR), xp.POSITION.eq(2))))
             .fetch(r -> new Candidate(r.value1(), r.value2(), r.value3(), r.value4(),
                 Objects.equals(r.value5(), r.value6()), Objects.equals(r.value7(), r.value8()),
                 r.value9(), r.value10()));
@@ -1115,7 +1131,10 @@ public final class Steps {
      * That shape is not supported, so it stays the defect, with the remedy in its detail.
      */
     private static void wildcardArrivals(DSLContext dsl, String graph, Map<DefectKey, String> defects) {
-        var pm = GRAPHITRON_PATH_ELEMENT_METHOD;
+        var cr = GRAPHITRON_CODE_REFERENCE;
+        var ae = GRAPHQL_AST_ENTRY;
+        var o = GRAPHITRON_CODE_REFERENCE_OVERLOAD;
+        var cm = CODE_CONDITION_METHOD;
         var ap = CODE_METHOD_PARAMETER;
         var k = GRAPHITRON_PATH_ELEMENT_WRITTEN_KEY;
         var pk = GRAPHITRON_PATH_ELEMENT_WRITTEN_PRIMARY_KEY;
@@ -1125,12 +1144,19 @@ public final class Steps {
                 continue;
             }
             var pos = key.pos();
-            boolean wildcard = dsl.fetchExists(dsl.selectOne().from(pm)
-                .join(ap).on(ap.SOURCE_NAME.eq(pm.METHOD_SOURCE_NAME), ap.CLASS_NAME.eq(pm.METHOD_CLASS_NAME),
-                    ap.METHOD_NAME.eq(pm.METHOD_NAME), ap.DESCRIPTOR.eq(pm.METHOD_DESCRIPTOR),
+            // A condition method among the overloads of the code reference written inside the element.
+            boolean wildcard = dsl.fetchExists(dsl.selectOne().from(ae)
+                .join(cr).on(cr.GRAPH_NAME.eq(ae.GRAPH_NAME), cr.SOURCE_NAME.eq(ae.SOURCE_NAME),
+                    cr.SOURCE_LINE.eq(ae.SOURCE_LINE), cr.SOURCE_COLUMN.eq(ae.SOURCE_COLUMN))
+                .join(o).on(o.GRAPH_NAME.eq(cr.GRAPH_NAME), o.COORDINATE.eq(cr.COORDINATE),
+                    o.DIRECTIVE_NAME.eq(cr.DIRECTIVE_NAME), o.ORDINAL.eq(cr.ORDINAL), o.OWNER.eq(cr.OWNER))
+                .join(cm).on(cm.SOURCE_NAME.eq(o.SOURCE_NAME), cm.CLASS_NAME.eq(o.CLASS_NAME),
+                    cm.METHOD_NAME.eq(o.METHOD_NAME), cm.DESCRIPTOR.eq(o.DESCRIPTOR))
+                .join(ap).on(ap.SOURCE_NAME.eq(o.SOURCE_NAME), ap.CLASS_NAME.eq(o.CLASS_NAME),
+                    ap.METHOD_NAME.eq(o.METHOD_NAME), ap.DESCRIPTOR.eq(o.DESCRIPTOR),
                     ap.POSITION.eq(1), ap.ROLE.eq("TABLE_ANY"))
-                .where(pm.GRAPH_NAME.eq(graph), pm.SOURCE_NAME.eq(pos.source()),
-                    pm.SOURCE_LINE.eq(pos.line()), pm.SOURCE_COLUMN.eq(pos.column()))
+                .where(ae.GRAPH_NAME.eq(graph), ae.SOURCE_NAME.eq(pos.source()),
+                    ae.PARENT_LINE.eq(pos.line()), ae.PARENT_COLUMN.eq(pos.column()))
                 .andNotExists(selectOne().from(k).where(k.GRAPH_NAME.eq(graph),
                     k.SOURCE_NAME.eq(pos.source()), k.SOURCE_LINE.eq(pos.line()),
                     k.SOURCE_COLUMN.eq(pos.column())))

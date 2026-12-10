@@ -148,11 +148,8 @@ final class GraphitronReferencePathEntries {
             step -> val(graph, t.GRAPH_NAME),
             step -> GraphQLAstEntries.sourceName(step.node()),
             step -> GraphQLAstEntries.sourceLine(step.node()),
-            step -> GraphQLAstEntries.sourceColumn(step.node()),
-            step -> val(step.className(), t.CLASS_NAME),
-            step -> val(step.method(), t.METHOD)));
-        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.CLASS_NAME,
-            t.METHOD), rows);
+            step -> GraphQLAstEntries.sourceColumn(step.node())));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN), rows);
     }
 
     private static void referencesFor(GraphitronEntryStage stage, String graph,

@@ -12,7 +12,6 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_INFERRED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_MATCHED_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_WRITTEN_KEY;
@@ -24,12 +23,12 @@ import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.selectOne;
 
 /**
- * The capture-cadence writer of what each path element names: {@code graphitron_path_element_table},
- * {@code _method} and {@code _routine}, and the key an element rides, {@code graphitron_path_element_key}
+ * The capture-cadence writer of what each path element names: {@code graphitron_path_element_table}
+ * and {@code _routine}, and the key an element rides, {@code graphitron_path_element_key}
  * with a subtype per kind, one row per element and candidate, each staged from its rule beside it.
  *
- * <p>Reads the element entries, written before the first stage, and the catalog and classpath
- * families, written before this gatherer starts, so it runs at the base of the stages resolving
+ * <p>Reads the element entries, written before the first stage, and the catalog family, written
+ * before this gatherer starts, so it runs at the base of the stages resolving
  * written references. The tables an element names are staged first, since an inferred or a matched
  * key hangs off the candidate table it comes from. A candidate the reading names again is left as it
  * is, so a relation keyed into these cascades only what is really gone.
@@ -48,11 +47,6 @@ public final class PathElements {
             List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.TABLE_SOURCE_NAME,
                 t.TABLE_SCHEMA, t.TABLE_NAME),
             noCondition(), GATHERER, STAGE, "graphitron_path_element_table_rule", graphName);
-        var m = GRAPHITRON_PATH_ELEMENT_METHOD;
-        RuleText.stage(dsl, m, m.getPrimaryKey().getFields(),
-            List.of(m.GRAPH_NAME, m.SOURCE_NAME, m.SOURCE_LINE, m.SOURCE_COLUMN, m.METHOD_SOURCE_NAME,
-                m.METHOD_CLASS_NAME, m.METHOD_NAME, m.METHOD_DESCRIPTOR),
-            noCondition(), GATHERER, STAGE, "graphitron_path_element_method_rule", graphName);
         var r = GRAPHITRON_PATH_ELEMENT_ROUTINE;
         RuleText.stage(dsl, r, r.getPrimaryKey().getFields(),
             List.of(r.GRAPH_NAME, r.SOURCE_NAME, r.SOURCE_LINE, r.SOURCE_COLUMN, r.ROUTINE_SOURCE_NAME,

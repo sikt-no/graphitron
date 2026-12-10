@@ -546,7 +546,6 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_path_element_inferred_key", Arm.DERIVED);
         registrations.put("graphitron_path_element_matched_key", Arm.DERIVED);
         registrations.put("graphitron_path_element_table", Arm.DERIVED);
-        registrations.put("graphitron_path_element_method", Arm.DERIVED);
         registrations.put("graphitron_path_element_routine", Arm.DERIVED);
         registrations.put("graphitron_routine_result", Arm.DERIVED);
         registrations.put("graphitron_facet_binding", Arm.DERIVED);

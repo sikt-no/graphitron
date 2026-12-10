@@ -79,8 +79,6 @@ the node that ends it. No node adds in an area with an open subtract here unless
 subtract's prerequisite, and a node that adds says which line it retires.
 
 * `graphitron_path_element_*` beside the join path's steps. Ends at "Nothing resolves a path but the walk".
-* The code reference in the twins' columns beside `graphitron_ast_code_reference_entry`. Ends at
-  "The per-site copies and coordinate-keyed entries go".
 * The name-match join in `sql_name_matched_key_column` and in
   `BuildContext.synthesizeNameMatchedJoin`. Ends at "`sql_name_matched_key_column` is gone".
 * A field's departure table in the occurrence's source and in `graphitron_result_table`. Ends at "An object result is lifted onto a key row".
@@ -469,10 +467,6 @@ The terms *result set*, *page*, *cursor position* and *how the result set was pr
 A directive naming Java code or a routine is resolved once, by the graphitron anchor against the
 classpath and catalog, and every reader reads that resolution rather than a view of its own.
 
-* **The per-site copies and coordinate-keyed entries go** `blocked`, on "A path element's condition reads its reference's overloads".
-  What is left is `graphitron_ast_reference_condition_step_entry`'s class and method, whose one
-  reader is `graphitron_path_element_method_rule`; they go with that relation, and the step stays a
-  key-only row saying a condition was written there, which four rules read.
 * **`sql_name_matched_key_column` is gone** `blocked`, on the child below. With `NameMatchedKeys`,
   and `fact-model.adoc` stops citing it; the walk's name-match step reads it today and moves too, and
   so does `graphitron_join_path_step_to_one_rule`'s arm answering a name-matched step to-one, which
@@ -511,11 +505,6 @@ its own adding only what is its own (a condition's table, a service's `DSLContex
 parameters, a child routine's column), and no rule branches on the call kind. Found by a survey of
 the call relations on 2026-12-05; the facts come first, the rules after.
 
-* **A path element's condition reads its reference's overloads** `open`. A condition written in a
-  path is a `graphitron_code_reference` row, owner `path.N`, whose overloads
-  `graphitron_code_reference_overload` states; `graphitron_join_path_step_rule` and the walk's
-  `Steps` read them by the reference's key with `code_condition_method`, and
-  `graphitron_path_element_method`, the same overload set keyed on the element's position, goes.
 * **A value place and slot have one owner** `open`. Written after every kind's bindings, so the twin
   producer and condition rules and `stated_by` go; with "A value slot reads its class off its place".
   The call relations' other twins wait on the same single owner: the two pair rules
