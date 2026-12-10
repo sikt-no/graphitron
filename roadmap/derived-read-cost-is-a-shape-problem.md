@@ -946,8 +946,8 @@ and one omission is a likely bug. The census, the 18 omissions and the reasoning
     argument or input field matching no column at its path's end is `COLUMN_UNRESOLVED` only where
     no call parameter binds it.
 * **The generator emits from an argument only when no call binds it** `blocked`, on "What binds an argument is stated".
-  `override:` is no longer read, and `graphitron_ast_field_condition_entry`, the store's only typed copy
-  of a written `override:` on a field, has its reader or goes. What goes: the `enclosingOverride` cascade in `ClassifyContext`,
+  `override:` is no longer read, and `graphitron_ast_condition_entry`, the store's only typed copy
+  of a written `override:`, has its reader or goes. What goes: the `enclosingOverride` cascade in `ClassifyContext`,
   `InputFieldResolver` and `FieldBuilder`, `suppressedByFieldOverride` on `ArgumentRef`,
   the `override` axis of `ConditionFactVisitor` and `ArgConditionRef`, and the walk's refusals that
   turn on it (the `override: false` column miss in `BuildContext`, the mutation-input and `@nodeId`
@@ -4105,6 +4105,12 @@ two subjects were the instruction and decode-hop rules, went with them, and with
 reader was the node-id decode rule. The pairing a path riding a foreign key equates is
 `graphitron_join_path_step_column`'s, per step, and the captured pairing it rests on
 `sql_referential_constraint_column`'s.
+
+**The condition decode's two sites** (2026-12-10). `graphitron_ast_field_condition_entry` and
+`graphitron_ast_input_value_condition_entry`, merged into `graphitron_ast_condition_entry`, one
+relation for every site a `@condition` is written at, keyed by the application's position as the two
+were. With the class, method and argMapping gone to the code reference and the pair relation, all
+either held was the override flag, and the site told them apart and nothing else.
 
 ## Owed, not done here
 

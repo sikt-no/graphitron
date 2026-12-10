@@ -182,7 +182,7 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND NOT (jp.target_source_name = nt.table_source_name AND jp.target_schema = nt.table_schema
             AND jp.target_table = nt.table_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_authored dc
-                     JOIN graphitron_ast_input_value_condition_entry ce
+                     JOIN graphitron_ast_condition_entry ce
                        ON ce.graph_name = dc.graph_name AND ce.source_name = dc.source_name
                       AND ce.source_line = dc.source_line AND ce.source_column = dc.source_column
                     WHERE dc.graph_name = cl.graph_name AND dc.coordinate = cl.coordinate

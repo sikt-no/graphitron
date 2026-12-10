@@ -125,7 +125,6 @@ class RelationRegistrationGateTest {
             // The decode of a field-site application, on the same terms: keyed by the position of
             // the @ token, so an application repeated on one field is repeated rows here where
             // GraphitronSchema holds one binding per field under an ordinal it assigned.
-            "graphitron_ast_field_condition_entry",
             "graphitron_ast_connection_entry",
             "graphitron_ast_mutation_entry",
             "graphitron_ast_service_entry",
@@ -140,6 +139,9 @@ class RelationRegistrationGateTest {
             // them at the sites each one covers, the fact document entry-family at an input value.
             "graphitron_ast_binding_entry", "graphitron_ast_node_id_entry",
             "graphitron_ast_foreign_node_id_entry", "graphitron_ast_foreign_node_id_keycolumn_entry",
+            // A @condition's override, read off every site on the same terms. The fact documents
+            // condition-filter and condition-without-method pin it at all three sites.
+            "graphitron_ast_condition_entry",
             // Every entry of every argMapping, read off the vocabulary's name for one; pinned by the
             // fact document argmapping-pair.graphqls, one mapping per directive that takes one. A
             // string that does not parse instead, pinned by argmapping-unparseable.graphqls.
@@ -166,11 +168,6 @@ class RelationRegistrationGateTest {
             // and over the bundled vocabulary, which declares two of its own.
             "graphitron_ast_input_value_deprecated_entry",
             "graphitron_deprecated",
-            // And of an input-value application, where the two paths do not even agree on which
-            // relation the row belongs to: GraphitronSchema routes an input object's field down its
-            // field path, and the parser calls it an input value, so there is no population here to
-            // compare. The fact documents condition-filter and decode-replaced-in-place pin them.
-            "graphitron_ast_input_value_condition_entry",
             // And of an enum-value application, the sorting vocabulary read where it was written.
             // Keyed by the position of the @ token like every entry above it, where GraphitronSchema
             // holds one sort specification per enum value, so a value carrying two applications is

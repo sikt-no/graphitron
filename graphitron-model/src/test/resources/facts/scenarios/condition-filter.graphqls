@@ -299,11 +299,14 @@ extend schema @expectEquals(relation: "graphitron_occurrence_value_slot",
   Query.filmsByTitleOverridden(title:), PARAMETER, CONDITION, java.lang.String, FALSE,      FALSE,        EXACT,        TRUE
   """)
 
-# What each @condition says beside the method it names, as written, by the site it sits on: an object
-# field's in one relation, an argument's or an input object field's in the other, and an override the
-# author did not write NULL rather than the definition's false.
-extend schema @expectEquals(relation: "graphitron_ast_field_condition_entry", rows: """
+# What each @condition says beside the method it names, as written, wherever it sits: an object
+# field's, an argument's and an input object field's in one relation, and an override the author did
+# not write NULL rather than the definition's false.
+extend schema @expectEquals(relation: "graphitron_ast_condition_entry", rows: """
   source_line, override
+  66,          TRUE
+  106,         TRUE
+  110,         TRUE
   115,         TRUE
   119,         TRUE
   123,
@@ -311,24 +314,17 @@ extend schema @expectEquals(relation: "graphitron_ast_field_condition_entry", ro
   144,         TRUE
   154,         TRUE
   161,         TRUE
-  """)
-
-extend schema @expectEquals(relation: "graphitron_ast_input_value_condition_entry", rows: """
-  source_line, override
-  66,          TRUE
-  106,         TRUE
-  110,         TRUE
-  350,         TRUE
-  357,
-  364,         TRUE
-  371,         TRUE
-  378,
-  385,         TRUE
-  392,
-  414,         TRUE
-  424,         TRUE
-  431,         TRUE
-  440,         TRUE
+  346,         TRUE
+  353,
+  360,         TRUE
+  367,         TRUE
+  374,
+  381,         TRUE
+  388,
+  410,         TRUE
+  420,         TRUE
+  427,         TRUE
+  436,         TRUE
   """)
 
 # An argument's or input field's own @condition over a @reference path is called on the table the
@@ -480,15 +476,15 @@ extend schema @expectEquals(relation: "graphitron_ast_code_reference_entry", whe
   144,         filmsOfLanguages
   154,         filmsOfLanguagesWithOriginal
   161,         filmsOfLanguages
-  350,         addressDistrictAlberta
-  357,         addressDistrictAlberta
-  364,         addressInAlberta
-  371,         cityNamed
-  378,         residentInactive
-  385,         residentInactive
-  392,         residentInactiveById
-  414,         contentFilmTitlePrefix
-  424,         addressDistrictAlberta
-  431,         addressInDistrict
-  440,         contentTitlePrefix
+  346,         addressDistrictAlberta
+  353,         addressDistrictAlberta
+  360,         addressInAlberta
+  367,         cityNamed
+  374,         residentInactive
+  381,         residentInactive
+  388,         residentInactiveById
+  410,         contentFilmTitlePrefix
+  420,         addressDistrictAlberta
+  427,         addressInDistrict
+  436,         contentTitlePrefix
   """)

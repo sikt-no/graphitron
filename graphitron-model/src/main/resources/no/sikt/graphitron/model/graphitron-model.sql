@@ -91,7 +91,7 @@ CREATE TABLE store_graph (
   configuration_stamp VARCHAR,
   PRIMARY KEY (graph_name)
 );
-COMMENT ON TABLE store_graph IS 'A graph the store holds: the anchor of the graph_name partition dimension, one row per module ever captured into this store. Two discriminators keep the DDL''s FK conventions readable against this relation. First, why the SDL roots carry an FK here while the SDL-to-store_source FK was declined: the graph is ambient before the walk begins and NOT NULL on every row, while the source rows are a summary collected last and nullable at schema-level sites, so the FK doctrine admits one and not the other. Second: any derivation joining an SDL fact to a catalog or classpath fact (graphitron_ast_field_condition_entry''s class name against code_class, graphitron_ast_table_entry''s table reference against sql_table) is underdetermined in a shared store until a membership relation says which sources are the joining graph''s; store_graph_source below is that relation, landed with its first consumer (the inferred claim view), and such a join scopes its catalog side through it.';
+COMMENT ON TABLE store_graph IS 'A graph the store holds: the anchor of the graph_name partition dimension, one row per module ever captured into this store. Two discriminators keep the DDL''s FK conventions readable against this relation. First, why the SDL roots carry an FK here while the SDL-to-store_source FK was declined: the graph is ambient before the walk begins and NOT NULL on every row, while the source rows are a summary collected last and nullable at schema-level sites, so the FK doctrine admits one and not the other. Second: any derivation joining an SDL fact to a catalog or classpath fact (graphitron_ast_code_reference_entry''s class name against code_class, graphitron_ast_table_entry''s table reference against sql_table) is underdetermined in a shared store until a membership relation says which sources are the joining graph''s; store_graph_source below is that relation, landed with its first consumer (the inferred claim view), and such a join scopes its catalog side through it.';
 COMMENT ON COLUMN store_graph.graph_name IS 'the graph''s configured name (the Maven <graphName> parameter, defaulting to the module''s artifactId); the value every partitioned key leads with';
 COMMENT ON COLUMN store_graph.base_dir IS 'the capturing run''s base directory, absolute and normalized. NOT NULL and deliberately not grouped with the nullable build-identity pair: every run has a directory (RunContext requires basedir of every caller) even when it has no build file, and this column is what the ownership check reads when a run''s graph_name is already recorded against a different directory';
 COMMENT ON COLUMN store_graph.build_file_path IS 'the module''s build file (its pom), absolute and normalized; NULL on a programmatic run with no build file';
@@ -2007,7 +2007,7 @@ COMMENT ON COLUMN graphitron_ast_node_id_entry.source_line IS 'source line of th
 COMMENT ON COLUMN graphitron_ast_node_id_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
 COMMENT ON COLUMN graphitron_ast_node_id_entry.node_type_ref IS 'the typeName argument as written, or NULL on a bare @nodeId. The row is what says the directive was applied and the NULL is what says the author left the type to be inferred, which is a resolution over other relations and none of this one''s';
 
-CREATE TABLE graphitron_ast_field_condition_entry (
+CREATE TABLE graphitron_ast_condition_entry (
   graph_name    VARCHAR NOT NULL,
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
@@ -2019,12 +2019,12 @@ CREATE TABLE graphitron_ast_field_condition_entry (
     REFERENCES graphql_ast_directive_application_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_ast_field_condition_entry IS 'What a @condition application on an output field says beyond the code it names: whether it overrides the field''s own predicate, as written. For example summary: String @condition(condition: {className: "no.example.Conditions", method: "visibleFilm"}, override: true) gives one row reading TRUE.';
-COMMENT ON COLUMN graphitron_ast_field_condition_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
-COMMENT ON COLUMN graphitron_ast_field_condition_entry.source_name IS 'the file the application was written in';
-COMMENT ON COLUMN graphitron_ast_field_condition_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
-COMMENT ON COLUMN graphitron_ast_field_condition_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_field_condition_entry.override IS 'the override argument as written, or NULL where the author wrote none. The definition''s own default is not supplied here: what an omitted argument falls back to stands in graphql_directive_argument.default_value_sdl, and filling it in would lose the difference between a default taken and a value written';
+COMMENT ON TABLE graphitron_ast_condition_entry IS 'What a @condition application says beyond the code it names: whether it overrides the predicate the element would build, as written, wherever it was written. For example summary: String @condition(condition: {className: "no.example.Conditions", method: "visibleFilm"}, override: true) gives one row reading TRUE, and the same on an argument without override: one reading NULL.';
+COMMENT ON COLUMN graphitron_ast_condition_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
+COMMENT ON COLUMN graphitron_ast_condition_entry.source_name IS 'the file the application was written in';
+COMMENT ON COLUMN graphitron_ast_condition_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
+COMMENT ON COLUMN graphitron_ast_condition_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds, the element it was written on and through it the site among what that row reaches';
+COMMENT ON COLUMN graphitron_ast_condition_entry.override IS 'the override argument as written, or NULL where the author wrote none. The definition''s default of false is not filled in here: it stands in graphql_directive_argument.default_value_sdl, and writing it would lose the difference between a default taken and a value written';
 
 -- The path family: @reference and @referenceFor both carry path: [ReferenceElement!]!, at a field,
 -- an argument and an input field alike, so their applications and their elements are decoded here
@@ -2627,26 +2627,8 @@ COMMENT ON COLUMN graphitron_ast_vouched_for_entry.nested IS 'whether the select
 -- graphql_ast_directive_application_entry's key. Four of the site's nine directive names get no
 -- relation: @lookupKey, @orderBy, @asFacet and @tenant declare no argument at all, so a row would
 -- carry its key and repeat what the applied-directive row says. @reference's only argument is its path, so
--- the steps get the relation and the application does not.
-CREATE TABLE graphitron_ast_input_value_condition_entry (
-  graph_name    VARCHAR NOT NULL,
-  source_name   VARCHAR NOT NULL,
-  source_line   INT     NOT NULL,
-  source_column INT     NOT NULL,
-  override      BOOLEAN,
-  PRIMARY KEY (graph_name, source_name, source_line, source_column),
-  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
-  FOREIGN KEY (graph_name, source_name, source_line, source_column)
-    REFERENCES graphql_ast_directive_application_entry (graph_name, source_name, source_line, source_column)
-    ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_ast_input_value_condition_entry IS 'What a @condition application on an input value says beyond the code it names: whether it overrides the predicate the value would build, as written. For example scope: ID @condition(condition: {className: "no.example.Conditions", method: "inScope"}, override: true) gives one row reading TRUE.';
-COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
-COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.source_name IS 'the file the application was written in';
-COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
-COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.override IS 'the override argument as written, or NULL where the author wrote none. The definition''s default of false is not filled in here: it stands in graphql_directive_argument.default_value_sdl, and writing it would lose the difference between a default taken and a value written';
-
+-- the steps get the relation and the application does not. @condition, @field and @nodeId say one
+-- thing at every site they are written at, so each is decoded once for all of them, above.
 CREATE TABLE graphitron_ast_input_value_deprecated_entry (
   graph_name    VARCHAR NOT NULL,
   source_name   VARCHAR NOT NULL,
@@ -18204,10 +18186,10 @@ INSERT INTO meta_relation VALUES
    'What a @nodeId application naming a node of this subgraph says: the node type the identifier belongs to, as written, wherever it was written.',
    'For example id: ID! @nodeId(typeName: "Film") on an output field and actorId: ID @nodeId on an input field give one row each, the first reading Film and the second naming no type.',
    'A decode of one directive application, keyed by the application''s own position, on graphitron_ast_binding_entry''s terms: one relation for every site, the site being one join away. Whether an identifier is encoded or decoded follows from that site and is the binding''s question, not a property of what was written. The type name is nullable and nothing here supplies what an omitted one deduces to, the containing type on a plain field and the table''s node type on a referenced one being resolutions over other relations; a NULL is what says the author left the deduction to the build.'),
-  ('graphitron_ast_field_condition_entry', 'sdl-declaration-site', 'graphitron',
-   'What a @condition application on an output field says beyond the code it names: whether it overrides the field''s own predicate, as written.',
-   'For example summary: String @condition(condition: {className: "no.example.Conditions", method: "visibleFilm"}, override: true) gives one row reading TRUE.',
-   'A decode of one directive application, keyed by the application''s own position, so the field it was written on and the file are one join away rather than columns here. Written where the application names a class, as the code reference is; the class and method themselves are graphitron_ast_code_reference_entry''s, stated once for every site, and the mapping graphitron_ast_argmapping_pair_entry''s. The override flag is nullable and the definition''s own default is not filled in: what an omitted argument falls back to already stands in graphql_directive_argument.default_value_sdl, and supplying it here would lose the difference between a default taken and a value written, which is exactly the difference a reader reporting on an author''s intent needs.'),
+  ('graphitron_ast_condition_entry', 'sdl-declaration-site', 'graphitron',
+   'What a @condition application says beyond the code it names: whether it overrides the predicate the element would build, as written, wherever it was written.',
+   'For example summary: String @condition(condition: {className: "no.example.Conditions", method: "visibleFilm"}, override: true) gives one row reading TRUE, and the same on an argument without override: one reading NULL.',
+   'A decode of one directive application, keyed by the application''s own position, on graphitron_ast_binding_entry''s terms: one relation for every site the definition admits, an output field, an argument and an input field, the site being one join away. It was two relations, one per site, and once the class, method and argMapping each carried had gone to graphitron_ast_code_reference_entry and graphitron_ast_argmapping_pair_entry, stated once for every site, what was left was one column under the same key, which the site told apart and nothing else. Written where the application names a class, as the code reference is. The override flag is nullable and the definition''s own default is not filled in: what an omitted argument falls back to already stands in graphql_directive_argument.default_value_sdl, and supplying it here would lose the difference between a default taken and a value written, which is exactly the difference a reader reporting on an author''s intent needs.'),
   ('graphitron_ast_reference_entry', 'sdl-declaration-site', 'graphitron',
    'One application of a directive that carries a path, @reference or @referenceFor, at whichever site it was written.',
    'For example @reference(path: [{table: "film_actor"}, {table: "actor"}]) on Film.actors gives one row at its at sign.',
@@ -18357,10 +18339,6 @@ INSERT INTO meta_relation VALUES
    'One fields element of an @order or @defaultOrder application, at its position in the list, as written.',
    'For example fields: [{name: "title", collate: "xdanish_ai"}] gives one row at position 0.',
    'A list argument becomes rows rather than a column, and here the order is the answer: the position an element was written at is the sort order the author asked for, so a reader takes it from the key rather than from parsing a literal. FieldSort is the element type the directive definition declares, so an element of some other shape makes the whole application one @order does not admit and none of it is transcribed. Each field of the element becomes a column, all three nullable because an element may write only its name and because a NULL direction is what says the element takes the enclosing application''s, filling one in being a loss of which of the two the author wrote.'),
-  ('graphitron_ast_input_value_condition_entry', 'sdl-declaration-site', 'graphitron',
-   'What a @condition application on an input value says beyond the code it names: whether it overrides the predicate the value would build, as written.',
-   'For example scope: ID @condition(condition: {className: "no.example.Conditions", method: "inScope"}, override: true) gives one row reading TRUE.',
-   'A decode of one directive application, keyed by the application''s own position, and written where the application names a class, as the code reference is; the class and method themselves are graphitron_ast_code_reference_entry''s, stated once for every site, and the mapping graphitron_ast_argmapping_pair_entry''s. The override argument is NULL where the author wrote none rather than carrying the definition''s false, which keeps the difference between a default taken and a value written; the default itself stands in graphql_directive_argument.default_value_sdl. The context arguments are a relation of their own, one row per list position, so deleting this row takes them.'),
   ('graphitron_minted_conflict', 'minted-conflict', 'graphitron',
    'A coordinate several macro applications would mint and disagree about: one row per contested coordinate in the graph.',
    'For example two carriers naming one connection through connectionName over different element types disagree about that connection''s own nodes field, which draws a row here, no row in graphitron_field, and a MINTED_NAME_CONTESTED defect at each carrier.',

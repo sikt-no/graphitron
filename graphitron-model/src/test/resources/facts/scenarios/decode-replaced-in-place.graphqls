@@ -13,7 +13,7 @@ extend schema @expectEquals(relation: "graphql_ast_directive_application_entry",
   condition, 7,           23
   """)
 
-extend schema @expectEquals(relation: "graphitron_ast_input_value_condition_entry", rows: """
+extend schema @expectEquals(relation: "graphitron_ast_condition_entry", rows: """
   source_line, source_column
   7,           23
   """)
@@ -37,7 +37,7 @@ extend schema @expectEquals(relation: "graphql_ast_directive_application_entry",
   """)
 
 # The condition it replaced is not a fact any more, and what the author wrote instead is.
-extend schema @assertEmpty(relation: "graphitron_ast_input_value_condition_entry")
+extend schema @assertEmpty(relation: "graphitron_ast_condition_entry")
 extend schema @assertEmpty(relation: "graphitron_ast_code_reference_entry", where: "argument_name = 'condition'")
 
 extend schema @expectEquals(relation: "graphitron_ast_binding_entry", rows: """

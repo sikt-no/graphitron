@@ -23,9 +23,9 @@ extend schema @assertEmpty(relation: "graphitron_ast_binding_entry", where: """
     FROM graphql_ast_directive_application_entry a WHERE a.graph_name = graphitron_ast_binding_entry.graph_name
     AND a.name IN ('orderBy', 'lookupKey', 'asFacet'))
   """)
-extend schema @assertEmpty(relation: "graphitron_ast_input_value_condition_entry", where: """
+extend schema @assertEmpty(relation: "graphitron_ast_condition_entry", where: """
   (source_name, source_line, source_column) IN (SELECT a.source_name, a.source_line, a.source_column
-    FROM graphql_ast_directive_application_entry a WHERE a.graph_name = graphitron_ast_input_value_condition_entry.graph_name
+    FROM graphql_ast_directive_application_entry a WHERE a.graph_name = graphitron_ast_condition_entry.graph_name
     AND a.name IN ('orderBy', 'lookupKey', 'asFacet'))
   """)
 extend schema @assertEmpty(relation: "graphitron_ast_reference_for_entry", where: """

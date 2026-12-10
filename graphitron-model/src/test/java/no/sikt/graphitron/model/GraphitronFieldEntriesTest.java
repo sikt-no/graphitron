@@ -48,9 +48,9 @@ import static org.assertj.core.api.Assertions.tuple;
  * writer had to assign.
  *
  * <p>What the decode writes for a schema the generator accepts is stated by fact documents:
- * {@code scenarios/condition-filter} states each {@code @condition} at the site it sits on, an
- * object field's in the field site's relation and an input object field's in the input-value
- * site's, with an override the author did not write as NULL. The cases here hold what no document
+ * {@code scenarios/condition-filter} states each {@code @condition} wherever it sits, an object
+ * field's and an input object field's in the one relation, with an override the author did not
+ * write as NULL. The cases here hold what no document
  * does: an application the generator refuses, or a shape no document writes.
  */
 class GraphitronFieldEntriesTest {

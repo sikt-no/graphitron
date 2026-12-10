@@ -5,11 +5,8 @@ import org.jooq.Rows;
 
 import java.util.List;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_INPUT_VALUE_CONDITION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_INPUT_VALUE_DEPRECATED_ENTRY;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.applied;
-import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.bool;
-import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.naming;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.string;
 import static org.jooq.impl.DSL.val;
 
@@ -28,13 +25,14 @@ import static org.jooq.impl.DSL.val;
  * carries no graphitron directive in any corpus we read, though it is not empty: the bundled
  * vocabulary deprecates {@code @asConnection(connectionName:)}.
  *
- * <p>Nine directive names reach this site and two get a relation here. {@code @lookupKey},
- * {@code @orderBy}, {@code @asFacet} and {@code @tenant} declare no argument at all, so a row for
- * any of them would carry its key and nothing else, which is what the applied-directive row
- * already says. {@code @reference} and {@code @referenceFor} are the path family's, written for
- * every site at once by {@link GraphitronReferencePathEntries}, and {@code @field} and
- * {@code @nodeId} by {@link GraphitronBindingEntries}.
- * Neither repeatable directive carries an ordinal, each application standing at its own at sign.
+ * <p>Nine graphitron directive names reach this site and none is decoded here; what is, is
+ * {@code @deprecated}. {@code @lookupKey}, {@code @orderBy}, {@code @asFacet} and {@code @tenant}
+ * declare no argument at all, so a row for any of them would carry its key and nothing else, which
+ * is what the applied-directive row already says. {@code @reference} and {@code @referenceFor} are
+ * the path family's, written for every site at once by {@link GraphitronReferencePathEntries},
+ * {@code @field} and {@code @nodeId} by {@link GraphitronBindingEntries}, and {@code @condition} by
+ * {@link GraphitronConditionEntries}.
+ * Neither repeatable path directive carries an ordinal, each application standing at its own at sign.
  *
  * @see GraphitronAstEntries for what every site's decode holds in common
  */
@@ -48,35 +46,8 @@ final class GraphitronInputValueEntries {
      */
     static void write(GraphitronEntryStage stage, String graph,
                       List<GraphQLAstEntries.Nested<Directive>> applications) {
-        conditions(stage, graph, naming(applied(applications, "condition"), "condition"));
-
         deprecations(stage, graph, applied(applications, "deprecated"));
     }
-
-    private static void conditions(GraphitronEntryStage stage, String graph,
-                                   List<Directive> applications) {
-        var t = GRAPHITRON_AST_INPUT_VALUE_CONDITION_ENTRY;
-        var rows = applications.stream().collect(Rows.toRowList(
-            application -> val(graph, t.GRAPH_NAME),
-            application -> GraphQLAstEntries.sourceName(application),
-            application -> GraphQLAstEntries.sourceLine(application),
-            application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(bool(application, "override"), t.OVERRIDE)));
-        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.OVERRIDE), rows);
-    }
-
-    // ------------------------------------------- one step, as many rows as the author made claims
-
-
-
-
-
-
-
-
-
-
-
 
     /**
      * What a {@code @deprecated} application on an input value says.

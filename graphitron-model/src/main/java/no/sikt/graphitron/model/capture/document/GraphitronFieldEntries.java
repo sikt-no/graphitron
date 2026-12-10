@@ -8,7 +8,6 @@ import org.jooq.Rows;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_CONNECTION_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_FIELD_CONDITION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_MUTATION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_OUTBOX_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ROUTINE_ENTRY;
@@ -16,7 +15,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_SERVICE_ENTRY;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.applied;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.bool;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.integer;
-import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.naming;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.string;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.token;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.wrote;
@@ -35,14 +33,15 @@ import static org.jooq.impl.DSL.val;
  * how the walk this replaces routed them, and it follows from the key: an entry references the AST
  * row it decodes, and those rows are in different relations.
  *
- * <p>Of the directive names that reach this site, six get a relation here.
+ * <p>Of the directive names that reach this site, five get a relation here.
  * {@code @service}'s is its transaction control alone, the code it names being the code-reference
  * decode's. {@code @externalField} and {@code @pivot} get none, nothing reading a decode of them:
  * each application and its arguments stand in the {@code graphql_ast_} relations. {@code @splitQuery} and {@code @tenantFanOut}
  * declare no argument, so a row for either would carry its key and nothing else, which is what the
  * applied-directive row already says. {@code @reference} and {@code @referenceFor} are the path family's, written for
  * every site at once by {@link GraphitronReferencePathEntries}, {@code @field} and
- * {@code @nodeId} by {@link GraphitronBindingEntries}, and {@code @defaultOrder} by
+ * {@code @nodeId} by {@link GraphitronBindingEntries}, {@code @condition} by
+ * {@link GraphitronConditionEntries}, and {@code @defaultOrder} by
  * {@link GraphitronOrderEntries}, the decode it shares with {@code @order}.
  *
  * @see GraphitronAstEntries for what every site's decode holds in common
@@ -57,7 +56,6 @@ final class GraphitronFieldEntries {
      */
     static void write(GraphitronEntryStage stage, String graph,
                       List<GraphQLAstEntries.Nested<Directive>> applications) {
-        conditions(stage, graph, naming(applied(applications, "condition"), "condition"));
         connections(stage, graph, applied(applications, "asConnection"));
         mutations(stage, graph, token(applied(applications, "mutation"), "typeName"));
         services(stage, graph, applied(applications, "service"));
@@ -65,18 +63,6 @@ final class GraphitronFieldEntries {
         var routineApplications = wrote(applied(applications, "routine"), "name");
         routines(stage, graph, routineApplications);
         outboxes(stage, graph, applied(applications, "outbox"));
-    }
-
-    private static void conditions(GraphitronEntryStage stage, String graph,
-                                   List<Directive> applications) {
-        var t = GRAPHITRON_AST_FIELD_CONDITION_ENTRY;
-        var rows = applications.stream().collect(Rows.toRowList(
-            application -> val(graph, t.GRAPH_NAME),
-            application -> GraphQLAstEntries.sourceName(application),
-            application -> GraphQLAstEntries.sourceLine(application),
-            application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(bool(application, "override"), t.OVERRIDE)));
-        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.OVERRIDE), rows);
     }
 
     private static void connections(GraphitronEntryStage stage, String graph,

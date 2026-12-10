@@ -280,7 +280,7 @@ SELECT da.graph_name,
                                          AND s2.to_table = k2.table_name
                                          AND s2.to_column = k2.column_name))
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_authored dc
-                     JOIN graphitron_ast_input_value_condition_entry ce
+                     JOIN graphitron_ast_condition_entry ce
                        ON ce.graph_name = dc.graph_name AND ce.source_name = dc.source_name
                       AND ce.source_line = dc.source_line AND ce.source_column = dc.source_column
                     WHERE dc.graph_name = cl.graph_name AND dc.coordinate = cl.coordinate

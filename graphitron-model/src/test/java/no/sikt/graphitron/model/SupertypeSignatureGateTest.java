@@ -248,10 +248,6 @@ class SupertypeSignatureGateTest {
         // resolved member of each pair goes with it, and the row comes off this roster. Until then
         // the roster is the ledger of what that commit has to delete, which is why the pairs are
         // spelled out here rather than exempted by a rule over the name.
-        // A @condition's override flag, at the output-field site and the input-value site. The class,
-        // method and argMapping they once each carried are the code reference's and the pair
-        // relation's, stated once for every site; what is left is one column under two keys.
-        Set.of("graphitron_ast_field_condition_entry", "graphitron_ast_input_value_condition_entry"),
         // What the step split leaves in place of the two wide relations, one per arm now that both
         // directives and every site write the same arm to one relation. The table arm sits with
         // @table, because naming a table is one fact wherever it is written, and the condition arm

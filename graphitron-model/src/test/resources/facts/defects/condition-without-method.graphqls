@@ -57,12 +57,15 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   CONDITION_WITHOUT_METHOD, FilmConditionFilter.complete
   """)
 
-# What the input-value decode records of each, as written: an override the author did not write is
-# NULL rather than the definition's false; one naming no class has no reference and writes no row.
-extend schema @expectEquals(relation: "graphitron_ast_input_value_condition_entry", rows: """
+# What the decode records of each, as written, at all three places in one relation: an override the
+# author did not write is NULL rather than the definition's false; one naming no class has no
+# reference and writes no row.
+extend schema @expectEquals(relation: "graphitron_ast_condition_entry", rows: """
   source_line, override
   13,
   15,          TRUE
+  23,
+  25,          TRUE
   31,
   33,          TRUE
   """)

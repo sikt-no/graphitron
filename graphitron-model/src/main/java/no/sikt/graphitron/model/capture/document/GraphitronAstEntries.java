@@ -29,13 +29,11 @@ import static graphql.language.AstPrinter.printAstCompact;
  * and in which file, is one join away rather than a column.
  *
  * <p>One writer per site, because which kind of node an application sits on is settled while
- * walking the document and a key names one table. A directive the definition admits at more than
- * one site therefore decodes into more than one relation, and the relations are told apart by the
- * one they hang from rather than by a discriminator: {@code @condition} on an output field and on
- * an argument are different populations with different consumers, and the site is already the key.
- * Where what was written is the same fact at every site, as a {@code @field}'s name or a
- * {@code @nodeId}'s type is, one writer reads every site and one relation holds it, the site being
- * a join away rather than a reason to split.
+ * walking the document and a key names one table. Where what was written is the same fact at every
+ * site, as a {@code @field}'s name, a {@code @nodeId}'s type or a {@code @condition}'s override is,
+ * one writer reads every site and one relation holds it, the site being a join away rather than a
+ * reason to split: a relation per site would differ only in which applications it holds, which the
+ * key already reaches, and every reader wanting more than one site would put them back together.
  *
  * <p>Nothing here resolves, and nothing is quarantined. A written name is cut where its grammar
  * cuts it and kept as typed otherwise; a value of some other shape decodes to null, every argument
@@ -73,13 +71,14 @@ public final class GraphitronAstEntries {
         orders.addAll(applied(onEnumValues, "order"));
         GraphitronOrderEntries.write(stage, graph, orders);
         GraphitronSchemaEntries.write(stage, graph, onSchemas);
-        // The writers that are not a site's: a code reference, an argMapping, a path, a @field's name
-        // and a @nodeId's type are each the same fact wherever they are written, so they are read off
-        // every application at once.
+        // The writers that are not a site's: a code reference, an argMapping, a path, a @field's name,
+        // a @nodeId's type and a @condition's override are each the same fact wherever they are
+        // written, so they are read off every application at once.
         var everywhere = new ArrayList<GraphQLAstEntries.Nested<Directive>>();
         List.of(onTypes, onFields, onInputValues, onEnumValues, onSchemas).forEach(everywhere::addAll);
         GraphitronCodeReferenceEntries.write(stage, graph, everywhere);
         GraphitronBindingEntries.write(stage, graph, everywhere);
+        GraphitronConditionEntries.write(stage, graph, everywhere);
         GraphitronReferencePathEntries.write(stage, graph, everywhere);
         GraphitronArgMappingEntries.write(stage, graph, everywhere);
     }
