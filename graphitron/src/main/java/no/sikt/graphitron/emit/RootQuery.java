@@ -5,6 +5,9 @@ import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.model.jooq.ForeignKeyRef;
 import no.sikt.graphitron.model.jooq.TableRef;
 import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.tables.GraphitronOccurrenceOrdering;
+import no.sikt.graphitron.model.tables.GraphitronOccurrenceOrderingChoice;
+import org.jooq.Field;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -42,7 +45,12 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_CARRIED;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_COMPLETION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
@@ -51,10 +59,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_NOD
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READ_SCOPE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_COMPLETION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_HOP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_INPUT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
@@ -412,9 +416,9 @@ public final class RootQuery {
     }
 
     /**
-     * The order a root list is read in where the client picks none, as {@code graphitron_order} keys it:
-     * its kind and name, which name its method, and the table it is read against, which names the unit
-     * holding the method ({@link OrderMethodEmitter#className}).
+     * The order a root list is read in where the client picks none, as {@link OrderMethodQuery} names
+     * it: its kind and name, which name its method, and the table it is read against, which names the
+     * unit holding the method ({@link OrderMethodEmitter#className}).
      */
     public record DefaultOrder(String kind, String choice, TableRef table) {
         public DefaultOrder {
@@ -519,8 +523,9 @@ public final class RootQuery {
         var rsc = GRAPHITRON_OCCURRENCE_READ_SCOPE;
         var oc = GRAPHITRON_OCCURRENCE_CONNECTION;
         var da = GRAPHITRON_DIRECTIVE_APPLICATION;
-        var od = GRAPHITRON_OCCURRENCE_ORDER;
-        var sk = GRAPHITRON_ORDER_SORT_KEY;
+        var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
+        var ok = GRAPHITRON_OCCURRENCE_ORDERING_KEY;
+        var okc = GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
         var gc = GRAPHITRON_CONNECTION;
         var ge = GRAPHITRON_EDGE;
         var te = GRAPHITRON_TABLETYPE.as("te");
@@ -541,19 +546,16 @@ public final class RootQuery {
                     rsc.COORDINATE.eq(p.COORDINATE))),
                 field(exists(selectOne().from(da).where(da.GRAPH_NAME.eq(f.GRAPH_NAME), da.COORDINATE.eq(f.COORDINATE),
                     da.DIRECTIVE_NAME.eq("pivot")))),
-                field(exists(selectOne().from(od).where(od.GRAPH_NAME.eq(p.GRAPH_NAME), od.COORDINATE.eq(p.COORDINATE),
-                    od.KIND.ne("DEFAULT")))),
-                field(exists(selectOne().from(od).join(sk).on(sk.GRAPH_NAME.eq(od.GRAPH_NAME), sk.ORDER_KIND.eq(od.ORDER_KIND), sk.CHOICE.eq(od.ORDER_CHOICE), sk.READ_SOURCE_NAME.eq(od.READ_SOURCE_NAME), sk.READ_SCHEMA.eq(od.READ_SCHEMA), sk.READ_TABLE.eq(od.READ_TABLE))
-                    .where(od.GRAPH_NAME.eq(p.GRAPH_NAME), od.COORDINATE.eq(p.COORDINATE),
-                    sk.KIND.ne("COLUMN"),
+                field(exists(selectOne().from(ch).where(ch.GRAPH_NAME.eq(p.GRAPH_NAME), ch.COORDINATE.eq(p.COORDINATE),
+                    ch.KIND.eq("ENUM_VALUE")))),
+                field(exists(selectOne().from(ok)
+                    .join(ch).on(ch.GRAPH_NAME.eq(ok.GRAPH_NAME), ch.COORDINATE.eq(ok.COORDINATE), ch.CHOICE.eq(ok.CHOICE))
+                    .where(ok.GRAPH_NAME.eq(p.GRAPH_NAME), ok.COORDINATE.eq(p.COORDINATE), readChoice(ch),
+                    ok.KIND.ne("COLUMN"),
                     // A key the store does not state whole: a path landing on no column.
-                    notExists(selectOne().from(GRAPHITRON_ORDER_SORT_KEY_COLUMN).where(
-                        GRAPHITRON_ORDER_SORT_KEY_COLUMN.GRAPH_NAME.eq(sk.GRAPH_NAME),
-                        GRAPHITRON_ORDER_SORT_KEY_COLUMN.ORDER_KIND.eq(sk.ORDER_KIND), GRAPHITRON_ORDER_SORT_KEY_COLUMN.CHOICE.eq(sk.CHOICE),
-                        GRAPHITRON_ORDER_SORT_KEY_COLUMN.READ_SOURCE_NAME.eq(sk.READ_SOURCE_NAME),
-                        GRAPHITRON_ORDER_SORT_KEY_COLUMN.READ_SCHEMA.eq(sk.READ_SCHEMA),
-                        GRAPHITRON_ORDER_SORT_KEY_COLUMN.READ_TABLE.eq(sk.READ_TABLE),
-                        GRAPHITRON_ORDER_SORT_KEY_COLUMN.POSITION.eq(sk.POSITION)))))),
+                    notExists(selectOne().from(okc).where(okc.GRAPH_NAME.eq(ok.GRAPH_NAME),
+                        okc.COORDINATE.eq(ok.COORDINATE), okc.CHOICE.eq(ok.CHOICE), okc.BOUND.eq(ok.BOUND),
+                        okc.POSITION.eq(ok.POSITION)))))),
                 field(exists(selectOne().from(tt).where(tt.GRAPH_NAME.eq(ft.GRAPH_NAME),
                     tt.TYPE_NAME.eq(ft.TARGET_TYPE_NAME), tt.TABLE_SOURCE_NAME.eq(r.TABLE_SOURCE_NAME),
                     tt.TABLE_SCHEMA.eq(r.TABLE_SCHEMA), tt.TABLE_NAME.eq(r.TABLE_NAME)))),
@@ -859,13 +861,11 @@ public final class RootQuery {
             .where(x.GRAPH_NAME.eq(graph), x.COORDINATE.eq(coordinate), x.RECOGNIZED_BY.eq("TABLE"))
             .orderBy(x.PARTICIPANT_TYPE)
             .fetch();
-        var sk = GRAPHITRON_ORDER_SORT_KEY;
-        var od = GRAPHITRON_OCCURRENCE_ORDER;
-        if (store.dsl().fetchExists(selectOne().from(od)
-                .join(sk).on(sk.GRAPH_NAME.eq(od.GRAPH_NAME), sk.ORDER_KIND.eq(od.ORDER_KIND), sk.CHOICE.eq(od.ORDER_CHOICE),
-                    sk.READ_SOURCE_NAME.eq(od.READ_SOURCE_NAME), sk.READ_SCHEMA.eq(od.READ_SCHEMA),
-                    sk.READ_TABLE.eq(od.READ_TABLE))
-                .where(od.GRAPH_NAME.eq(graph), od.COORDINATE.eq(coordinate), sk.KIND.ne("COLUMN")))) {
+        var ok = GRAPHITRON_OCCURRENCE_ORDERING_KEY;
+        var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
+        if (store.dsl().fetchExists(selectOne().from(ok)
+                .join(ch).on(ch.GRAPH_NAME.eq(ok.GRAPH_NAME), ch.COORDINATE.eq(ok.COORDINATE), ch.CHOICE.eq(ok.CHOICE))
+                .where(ok.GRAPH_NAME.eq(graph), ok.COORDINATE.eq(coordinate), readChoice(ch), ok.KIND.ne("COLUMN")))) {
             return new NotYet(coordinate, Reason.SORT_KEY_NOT_A_COLUMN);
         }
         var rsc = GRAPHITRON_OCCURRENCE_READ_SCOPE;
@@ -963,32 +963,40 @@ public final class RootQuery {
     private static Ordered ordered(StoreHandle store, String coordinate, Map<String, Branch> typeByBound,
                                    boolean connection) {
         var graph = store.graphName();
-        var od = GRAPHITRON_OCCURRENCE_ORDER;
-        var sk = GRAPHITRON_ORDER_SORT_KEY;
-        var kc = GRAPHITRON_ORDER_SORT_KEY_COLUMN;
+        var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
+        var o = GRAPHITRON_OCCURRENCE_ORDERING;
+        var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
+        var k = GRAPHITRON_OCCURRENCE_ORDERING_KEY;
+        var kc = GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
         var ev = GRAPHITRON_ENUM_VALUE;
         var c = SQL_COLUMN;
         var rows = store.dsl()
-            .select(od.CHOICE, od.KIND, ev.VALUE_NAME, od.BOUND, sk.POSITION, sk.DIRECTION, sk.COLLATION,
-                c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE, c.NULLABLE)
-            .from(od)
-            .leftJoin(ev).on(ev.GRAPH_NAME.eq(od.GRAPH_NAME), ev.COORDINATE.eq(od.CHOICE), od.KIND.eq("CHOICE"))
-            .leftJoin(sk).on(sk.GRAPH_NAME.eq(od.GRAPH_NAME), sk.ORDER_KIND.eq(od.ORDER_KIND), sk.CHOICE.eq(od.ORDER_CHOICE), sk.READ_SOURCE_NAME.eq(od.READ_SOURCE_NAME), sk.READ_SCHEMA.eq(od.READ_SCHEMA), sk.READ_TABLE.eq(od.READ_TABLE))
-            .leftJoin(kc).on(kc.GRAPH_NAME.eq(sk.GRAPH_NAME), kc.ORDER_KIND.eq(sk.ORDER_KIND), kc.CHOICE.eq(sk.CHOICE), kc.READ_SOURCE_NAME.eq(sk.READ_SOURCE_NAME), kc.READ_SCHEMA.eq(sk.READ_SCHEMA), kc.READ_TABLE.eq(sk.READ_TABLE), kc.POSITION.eq(sk.POSITION))
+            .select(ch.CHOICE, ch.KIND, ev.VALUE_NAME, bt.BOUND, k.POSITION, k.DIRECTION, k.COLLATION,
+                c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE, c.NULLABLE,
+                field(ch.CHOICE.eq(o.DEFAULT_CHOICE)), o.DEFAULT_DIRECTION)
+            .from(ch)
+            .join(o).on(o.GRAPH_NAME.eq(ch.GRAPH_NAME), o.COORDINATE.eq(ch.COORDINATE))
+            .join(bt).on(bt.GRAPH_NAME.eq(ch.GRAPH_NAME), bt.COORDINATE.eq(ch.COORDINATE))
+            .leftJoin(ev).on(ev.GRAPH_NAME.eq(ch.GRAPH_NAME), ev.COORDINATE.eq(ch.CHOICE), ch.KIND.eq("ENUM_VALUE"))
+            .leftJoin(k).on(k.GRAPH_NAME.eq(ch.GRAPH_NAME), k.COORDINATE.eq(ch.COORDINATE), k.CHOICE.eq(ch.CHOICE),
+                k.BOUND.eq(bt.BOUND))
+            .leftJoin(kc).on(kc.GRAPH_NAME.eq(k.GRAPH_NAME), kc.COORDINATE.eq(k.COORDINATE), kc.CHOICE.eq(k.CHOICE),
+                kc.BOUND.eq(k.BOUND), kc.POSITION.eq(k.POSITION))
             .leftJoin(c).on(c.SOURCE_NAME.eq(kc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
                 c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
-            .where(od.GRAPH_NAME.eq(graph), od.COORDINATE.eq(coordinate))
-            .orderBy(od.KIND.desc(), ev.ORDINAL, od.BOUND, sk.POSITION)
+            .where(ch.GRAPH_NAME.eq(graph), ch.COORDINATE.eq(coordinate), readChoice(ch))
+            .orderBy(ev.ORDINAL.nullsFirst(), ch.CHOICE, bt.BOUND, k.POSITION)
             .fetch(r -> new SortRow(r.value1(), r.value2(), r.value3(), r.value4(),
                 r.value8() == null ? null : new Key(new ColumnRef(r.value8(), r.value9(), r.value10(), r.value11()),
-                    Boolean.TRUE.equals(r.value12()), r.value6(), r.value7())));
-        // Each order, by its choice, in the enum's order after the default, its keys by bound.
+                    Boolean.TRUE.equals(r.value12()), r.value6(), r.value7()),
+                Boolean.TRUE.equals(r.value13()), "DESC".equals(r.value14())));
+        // Each order, by its choice, the enum's values in the enum's order, its keys by bound.
         var byChoice = new LinkedHashMap<String, LinkedHashMap<String, List<Key>>>();
         var kindOf = new LinkedHashMap<String, SortRow>();
         for (var row : rows) {
             kindOf.putIfAbsent(row.choice(), row);
-            var byBound = byChoice.computeIfAbsent(row.choice(), k -> new LinkedHashMap<>());
-            var keys = byBound.computeIfAbsent(row.bound(), k -> new ArrayList<>());
+            var byBound = byChoice.computeIfAbsent(row.choice(), x -> new LinkedHashMap<>());
+            var keys = byBound.computeIfAbsent(row.bound(), x -> new ArrayList<>());
             if (row.key() != null) {
                 keys.add(row.key());
             }
@@ -997,10 +1005,13 @@ public final class RootQuery {
         var named = new ArrayList<Order>();
         for (var entry : byChoice.entrySet()) {
             var head = kindOf.get(entry.getKey());
-            if ("CHOICE".equals(head.kind())) {
+            if ("ENUM_VALUE".equals(head.kind())) {
                 named.add(order(coordinate, head.valueName(), entry.getValue(), typeByBound));
-            } else {
-                base = order(coordinate, null, entry.getValue(), typeByBound);
+            }
+            if (head.isDefault()) {
+                var byBound = new LinkedHashMap<String, List<Key>>();
+                entry.getValue().forEach((bound, keys) -> byBound.put(bound, directed(keys, head.descending())));
+                base = order(coordinate, null, byBound, typeByBound);
             }
         }
         if (base == null) {
@@ -1013,8 +1024,34 @@ public final class RootQuery {
         return new Ordered(argument, base, argument == null ? List.of() : named);
     }
 
-    /** One stored order row of a root over several tables: its choice, kind and enum value, its table, and one key. */
-    private record SortRow(String choice, String kind, String valueName, String bound, Key key) {}
+    /**
+     * One stored order row of a root over several tables: its choice, kind and enum value, its table, one
+     * key, and whether the choice is the default and read descending as such.
+     */
+    private record SortRow(String choice, String kind, String valueName, String bound, Key key, boolean isDefault,
+                           boolean descending) {}
+
+    /**
+     * The default's keys as it is read: its written directions, each turned where the default is read
+     * descending, as a request asking for it descending turns them.
+     */
+    private static List<Key> directed(List<Key> keys, boolean descending) {
+        if (!descending) {
+            return keys;
+        }
+        return keys.stream().map(key -> new Key(key.column(), key.nullable(),
+            "DESC".equals(key.direction()) ? "ASC" : "DESC", key.collation(), key.derived())).toList();
+    }
+
+    /**
+     * The choices a root reads: each value its {@code @orderBy} argument's sort enum offers, and its
+     * default, the one it is read in where the client picks none.
+     */
+    private static org.jooq.Condition readChoice(GraphitronOccurrenceOrderingChoice ch) {
+        var o = GRAPHITRON_OCCURRENCE_ORDERING;
+        return ch.KIND.eq("ENUM_VALUE").or(exists(selectOne().from(o).where(o.GRAPH_NAME.eq(ch.GRAPH_NAME),
+            o.COORDINATE.eq(ch.COORDINATE), o.DEFAULT_CHOICE.eq(ch.CHOICE))));
+    }
 
     /** One order over several tables from its keys by bound: on every table's own key, or by position. */
     private static Order order(String coordinate, String name, Map<String, List<Key>> byBound,
@@ -1063,18 +1100,17 @@ public final class RootQuery {
 
     /** The {@code @orderBy} argument a root over several tables offers its orders by, {@code null} where it has none. */
     private static OrderArgument orderArgument(StoreHandle store, String coordinate) {
-        var od = GRAPHITRON_OCCURRENCE_ORDER;
+        var o = GRAPHITRON_OCCURRENCE_ORDERING;
         var ao = GRAPHITRON_OCCURRENCE.as("ao");
         var ga = GRAPHITRON_ARGUMENT;
         var oi = GRAPHITRON_ORDER_INPUT;
         return store.dsl()
-            .selectDistinct(ao.NAME, ga.NAMED_TYPE, ga.NON_NULL, oi.SORT_FIELD_NAME, oi.DIRECTION_FIELD_NAME)
-            .from(od)
-            .join(ao).on(ao.GRAPH_NAME.eq(od.GRAPH_NAME), ao.COORDINATE.eq(od.ARGUMENT_COORDINATE))
+            .select(ao.NAME, ga.NAMED_TYPE, ga.NON_NULL, oi.SORT_FIELD_NAME, oi.DIRECTION_FIELD_NAME)
+            .from(o)
+            .join(ao).on(ao.GRAPH_NAME.eq(o.GRAPH_NAME), ao.COORDINATE.eq(o.ARGUMENT_COORDINATE))
             .join(ga).on(ga.GRAPH_NAME.eq(ao.GRAPH_NAME), ga.COORDINATE.eq(ao.ELEMENT_COORDINATE))
             .join(oi).on(oi.GRAPH_NAME.eq(ga.GRAPH_NAME), oi.TYPE_NAME.eq(ga.NAMED_TYPE))
-            .where(od.GRAPH_NAME.eq(store.graphName()), od.COORDINATE.eq(coordinate), od.KIND.eq("CHOICE"))
-            .limit(1)
+            .where(o.GRAPH_NAME.eq(store.graphName()), o.COORDINATE.eq(coordinate), offersChoice(o))
             .fetchOne(r -> new OrderArgument(r.value1(), r.value2(), Boolean.TRUE.equals(r.value3()), r.value4(),
                 r.value5()));
     }
@@ -1084,15 +1120,16 @@ public final class RootQuery {
      * choice's keys in sequence, then the row-key columns the store completes it with.
      */
     private static Map<String, Choice> choices(StoreHandle store) {
-        var od = GRAPHITRON_OCCURRENCE_ORDER;
+        var o = GRAPHITRON_OCCURRENCE_ORDERING;
+        var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var ao = GRAPHITRON_OCCURRENCE.as("ao");
         var ga = GRAPHITRON_ARGUMENT;
         var oi = GRAPHITRON_ORDER_INPUT;
         var ev = GRAPHITRON_ENUM_VALUE;
-        var sk = GRAPHITRON_ORDER_SORT_KEY;
-        var kc = GRAPHITRON_ORDER_SORT_KEY_COLUMN;
-        var sc = GRAPHITRON_ORDER_COMPLETION;
+        var k = GRAPHITRON_OCCURRENCE_ORDERING_KEY;
+        var kc = GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
+        var sc = GRAPHITRON_OCCURRENCE_ORDERING_COMPLETION;
         var c = SQL_COLUMN;
         record Head(String argument, String inputType, boolean nonNull, String sortField, String directionField) {}
         var heads = new LinkedHashMap<String, Head>();
@@ -1100,47 +1137,46 @@ public final class RootQuery {
         // The argument, read whether or not its choices sort by columns: a choice with a path key
         // still takes one order, and the sort-key check holds it back.
         store.dsl()
-            .selectDistinct(od.COORDINATE, ao.NAME, ga.NAMED_TYPE, ga.NON_NULL, oi.SORT_FIELD_NAME,
-                oi.DIRECTION_FIELD_NAME)
-            .from(od)
-            .join(p).on(p.GRAPH_NAME.eq(od.GRAPH_NAME), p.COORDINATE.eq(od.COORDINATE), p.START.eq("ROOT"))
-            .join(ao).on(ao.GRAPH_NAME.eq(od.GRAPH_NAME), ao.COORDINATE.eq(od.ARGUMENT_COORDINATE))
+            .select(o.COORDINATE, ao.NAME, ga.NAMED_TYPE, ga.NON_NULL, oi.SORT_FIELD_NAME, oi.DIRECTION_FIELD_NAME)
+            .from(o)
+            .join(p).on(p.GRAPH_NAME.eq(o.GRAPH_NAME), p.COORDINATE.eq(o.COORDINATE), p.START.eq("ROOT"))
+            .join(ao).on(ao.GRAPH_NAME.eq(o.GRAPH_NAME), ao.COORDINATE.eq(o.ARGUMENT_COORDINATE))
             .join(ga).on(ga.GRAPH_NAME.eq(ao.GRAPH_NAME), ga.COORDINATE.eq(ao.ELEMENT_COORDINATE))
             .join(oi).on(oi.GRAPH_NAME.eq(ga.GRAPH_NAME), oi.TYPE_NAME.eq(ga.NAMED_TYPE))
-            .where(od.GRAPH_NAME.eq(store.graphName()), od.KIND.eq("CHOICE"))
-            .orderBy(od.COORDINATE)
+            .where(o.GRAPH_NAME.eq(store.graphName()), offersChoice(o))
+            .orderBy(o.COORDINATE)
             .forEach(row -> heads.putIfAbsent(row.value1(), new Head(row.value2(), row.value3(),
                 Boolean.TRUE.equals(row.value4()), row.value5(), row.value6())));
         var hops = sortKeyHops(store);
         store.dsl()
-            .select(od.COORDINATE, ev.VALUE_NAME, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE,
-                c.NULLABLE, sk.DIRECTION, sk.COLLATION, sk.KIND, sk.CHOICE, sk.POSITION)
-            .from(od)
-            .join(p).on(p.GRAPH_NAME.eq(od.GRAPH_NAME), p.COORDINATE.eq(od.COORDINATE), p.START.eq("ROOT"))
-            .join(ev).on(ev.GRAPH_NAME.eq(od.GRAPH_NAME), ev.COORDINATE.eq(od.CHOICE))
-            .join(sk).on(sk.GRAPH_NAME.eq(od.GRAPH_NAME), sk.ORDER_KIND.eq(od.ORDER_KIND), sk.CHOICE.eq(od.ORDER_CHOICE), sk.READ_SOURCE_NAME.eq(od.READ_SOURCE_NAME), sk.READ_SCHEMA.eq(od.READ_SCHEMA), sk.READ_TABLE.eq(od.READ_TABLE))
-            .leftJoin(kc).on(kc.GRAPH_NAME.eq(sk.GRAPH_NAME), kc.ORDER_KIND.eq(sk.ORDER_KIND), kc.CHOICE.eq(sk.CHOICE), kc.READ_SOURCE_NAME.eq(sk.READ_SOURCE_NAME), kc.READ_SCHEMA.eq(sk.READ_SCHEMA), kc.READ_TABLE.eq(sk.READ_TABLE), kc.POSITION.eq(sk.POSITION))
+            .select(ch.COORDINATE, ev.VALUE_NAME, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE,
+                c.NULLABLE, k.DIRECTION, k.COLLATION, k.KIND, k.CHOICE, k.BOUND, k.POSITION)
+            .from(ch)
+            .join(p).on(p.GRAPH_NAME.eq(ch.GRAPH_NAME), p.COORDINATE.eq(ch.COORDINATE), p.START.eq("ROOT"))
+            .join(ev).on(ev.GRAPH_NAME.eq(ch.GRAPH_NAME), ev.COORDINATE.eq(ch.CHOICE))
+            .join(k).on(k.GRAPH_NAME.eq(ch.GRAPH_NAME), k.COORDINATE.eq(ch.COORDINATE), k.CHOICE.eq(ch.CHOICE))
+            .leftJoin(kc).on(kc.GRAPH_NAME.eq(k.GRAPH_NAME), kc.COORDINATE.eq(k.COORDINATE), kc.CHOICE.eq(k.CHOICE),
+                kc.BOUND.eq(k.BOUND), kc.POSITION.eq(k.POSITION))
             .leftJoin(c).on(c.SOURCE_NAME.eq(kc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
                 c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
-            .where(od.GRAPH_NAME.eq(store.graphName()), od.KIND.eq("CHOICE"))
-            .orderBy(od.COORDINATE, ev.ORDINAL, sk.POSITION)
-            .forEach(row -> keys.computeIfAbsent(row.value1(), k -> new LinkedHashMap<>())
-                .computeIfAbsent(row.value2(), k -> new ArrayList<>())
+            .where(ch.GRAPH_NAME.eq(store.graphName()), ch.KIND.eq("ENUM_VALUE"))
+            .orderBy(ch.COORDINATE, ev.ORDINAL, k.POSITION, k.BOUND)
+            .forEach(row -> keys.computeIfAbsent(row.value1(), x -> new LinkedHashMap<>())
+                .computeIfAbsent(row.value2(), x -> new ArrayList<>())
                 .add(keyOf(row.value3() == null ? null : new ColumnRef(row.value3(), row.value4(), row.value5(),
                         row.value6()), Boolean.TRUE.equals(row.value7()), row.value8(), row.value9(), row.value10(),
-                    List.of(row.value1(), row.value11(), row.value12()), hops)));
+                    List.of(row.value1(), row.value11(), row.value12(), row.value13()), hops)));
         store.dsl()
-            .select(od.COORDINATE, ev.VALUE_NAME, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE,
+            .select(ch.COORDINATE, ev.VALUE_NAME, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE,
                 sc.DIRECTION)
-            .from(od)
-            .join(sc).on(sc.GRAPH_NAME.eq(od.GRAPH_NAME), sc.ORDER_KIND.eq(od.ORDER_KIND), sc.CHOICE.eq(od.ORDER_CHOICE),
-                sc.READ_SOURCE_NAME.eq(od.READ_SOURCE_NAME), sc.READ_SCHEMA.eq(od.READ_SCHEMA),
-                sc.READ_TABLE.eq(od.READ_TABLE))
-            .join(ev).on(ev.GRAPH_NAME.eq(od.GRAPH_NAME), ev.COORDINATE.eq(od.CHOICE))
-            .join(c).on(c.SOURCE_NAME.eq(sc.READ_SOURCE_NAME), c.TABLE_SCHEMA.eq(sc.READ_SCHEMA),
-                c.TABLE_NAME.eq(sc.READ_TABLE), c.COLUMN_NAME.eq(sc.COLUMN_NAME))
-            .where(od.GRAPH_NAME.eq(store.graphName()), od.KIND.eq("CHOICE"), oneTable(od))
-            .orderBy(od.COORDINATE, ev.ORDINAL, sc.POSITION)
+            .from(ch)
+            .join(sc).on(sc.GRAPH_NAME.eq(ch.GRAPH_NAME), sc.COORDINATE.eq(ch.COORDINATE), sc.CHOICE.eq(ch.CHOICE))
+            .join(ev).on(ev.GRAPH_NAME.eq(ch.GRAPH_NAME), ev.COORDINATE.eq(ch.CHOICE))
+            .join(c).on(c.SOURCE_NAME.eq(sc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(sc.TABLE_SCHEMA),
+                c.TABLE_NAME.eq(sc.TABLE_NAME), c.COLUMN_NAME.eq(sc.COLUMN_NAME))
+            .where(ch.GRAPH_NAME.eq(store.graphName()), ch.KIND.eq("ENUM_VALUE"),
+                oneTable(sc.GRAPH_NAME, sc.COORDINATE, sc.BOUND))
+            .orderBy(ch.COORDINATE, ev.ORDINAL, sc.POSITION)
             .forEach(row -> {
                 var byValue = keys.get(row.value1());
                 if (byValue != null && byValue.containsKey(row.value2())) {
@@ -1721,10 +1757,17 @@ public final class RootQuery {
      * The occurrence reads one table: a read over several appends each participant's whole primary key
      * instead of its order's completion.
      */
-    private static org.jooq.Condition oneTable(no.sikt.graphitron.model.tables.GraphitronOccurrenceOrder od) {
-        var other = GRAPHITRON_OCCURRENCE_ORDER.as("other_bound");
-        return notExists(selectOne().from(other).where(other.GRAPH_NAME.eq(od.GRAPH_NAME),
-            other.COORDINATE.eq(od.COORDINATE), other.BOUND.ne(od.BOUND)));
+    private static org.jooq.Condition oneTable(Field<String> graph, Field<String> coordinate, Field<String> bound) {
+        var other = GRAPHITRON_OCCURRENCE_BINDING_TABLE.as("other_bound");
+        return notExists(selectOne().from(other).where(other.GRAPH_NAME.eq(graph),
+            other.COORDINATE.eq(coordinate), other.BOUND.ne(bound)));
+    }
+
+    /** The occurrence's {@code @orderBy} argument offers a choice: a value of its sort enum the store reads as one. */
+    private static org.jooq.Condition offersChoice(GraphitronOccurrenceOrdering o) {
+        var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
+        return o.ARGUMENT_COORDINATE.isNotNull().and(exists(selectOne().from(ch).where(
+            ch.GRAPH_NAME.eq(o.GRAPH_NAME), ch.COORDINATE.eq(o.COORDINATE), ch.KIND.eq("ENUM_VALUE"))));
     }
 
     /**
@@ -1740,13 +1783,12 @@ public final class RootQuery {
     }
 
     /**
-     * Each root's path keys' hops, by occurrence, choice and position, in hop order: the table each
-     * leaves and the one it reaches, the foreign key it rides as the catalog names it, and its column
-     * pairs from the side it leaves to the side it reaches.
+     * Each root's path keys' hops, by occurrence, choice, table and position, in hop order: the table
+     * each leaves and the one it reaches, the foreign key it rides as the catalog names it, and its
+     * column pairs from the side it leaves to the side it reaches.
      */
     private static Map<List<Object>, List<Hop>> sortKeyHops(StoreHandle store) {
-        var h = GRAPHITRON_ORDER_SORT_KEY_HOP;
-        var od = GRAPHITRON_OCCURRENCE_ORDER;
+        var h = GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP;
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var k = SQL_CONSTRAINT;
         var s = SQL_SCHEMA;
@@ -1757,18 +1799,16 @@ public final class RootQuery {
         var rcol = SQL_COLUMN.as("rcol");
         var out = new LinkedHashMap<List<Object>, List<Hop>>();
         var rows = store.dsl()
-            .select(od.COORDINATE, h.CHOICE, h.POSITION, h.DIRECTION, h.FROM_SOURCE_NAME, h.FROM_SCHEMA, h.FROM_TABLE,
+            .select(h.COORDINATE, h.CHOICE, h.POSITION, h.DIRECTION, h.FROM_SOURCE_NAME, h.FROM_SCHEMA, h.FROM_TABLE,
                 h.TO_SOURCE_NAME, h.TO_SCHEMA, h.TO_TABLE, h.CONSTRAINT_SOURCE_NAME, h.CONSTRAINT_SCHEMA,
-                h.CONSTRAINT_TABLE, h.CONSTRAINT_NAME, k.JOOQ_NAME, s.KEYS_CLASS_FQN)
+                h.CONSTRAINT_TABLE, h.CONSTRAINT_NAME, k.JOOQ_NAME, s.KEYS_CLASS_FQN, h.BOUND)
             .from(h)
-            // The occurrences reading the order the hop belongs to, each a root's.
-            .join(od).on(od.GRAPH_NAME.eq(h.GRAPH_NAME), od.ORDER_KIND.eq(h.ORDER_KIND), od.ORDER_CHOICE.eq(h.CHOICE), od.READ_SOURCE_NAME.eq(h.READ_SOURCE_NAME), od.READ_SCHEMA.eq(h.READ_SCHEMA), od.READ_TABLE.eq(h.READ_TABLE))
-            .join(p).on(p.GRAPH_NAME.eq(od.GRAPH_NAME), p.COORDINATE.eq(od.COORDINATE), p.START.eq("ROOT"))
+            .join(p).on(p.GRAPH_NAME.eq(h.GRAPH_NAME), p.COORDINATE.eq(h.COORDINATE), p.START.eq("ROOT"))
             .join(k).on(k.SOURCE_NAME.eq(h.CONSTRAINT_SOURCE_NAME), k.TABLE_SCHEMA.eq(h.CONSTRAINT_SCHEMA),
                 k.TABLE_NAME.eq(h.CONSTRAINT_TABLE), k.CONSTRAINT_NAME.eq(h.CONSTRAINT_NAME))
             .join(s).on(s.SOURCE_NAME.eq(k.SOURCE_NAME), s.TABLE_SCHEMA.eq(k.TABLE_SCHEMA))
             .where(h.GRAPH_NAME.eq(store.graphName()))
-            .orderBy(od.COORDINATE, h.CHOICE, h.POSITION, h.HOP)
+            .orderBy(h.COORDINATE, h.CHOICE, h.BOUND, h.POSITION, h.HOP)
             .fetch();
         for (var row : rows) {
             boolean forward = "FORWARD".equals(row.value4());
@@ -1798,62 +1838,79 @@ public final class RootQuery {
             var hop = new Hop(tableRef(store, row.value5(), row.value6(), row.value7()),
                 tableRef(store, row.value8(), row.value9(), row.value10()),
                 new ForeignKeyRef(row.value14(), row.value16(), row.value15()), pairs);
-            out.computeIfAbsent(List.of(row.value1(), row.value2(), row.value3()), x -> new ArrayList<>()).add(hop);
+            out.computeIfAbsent(List.of(row.value1(), row.value2(), row.value17(), row.value3()), x -> new ArrayList<>())
+                .add(hop);
         }
         return out;
     }
 
     /**
-     * Each root list's default order: its written keys in sequence, then the row-key columns the store
-     * completes it with. A completing column identifies the row, so it sorts no nulls apart. Into
-     * {@code defaults} goes each root's default order as {@code graphitron_order} keys it.
+     * Each root list's default order, the choice it is read in where the client picks none: its written
+     * keys in sequence, then the row-key columns the store completes it with, each turned where the
+     * default is read descending. A completing column identifies the row, so it sorts no nulls apart.
+     * Into {@code defaults} goes each root's default order as {@link OrderMethodQuery} names its method:
+     * the table's key by its primary key's constraint, any other choice by how it is spelled.
      */
     private static Map<String, List<Key>> orders(StoreHandle store, Map<String, DefaultOrder> defaults) {
-        var od = GRAPHITRON_OCCURRENCE_ORDER;
-        var sk = GRAPHITRON_ORDER_SORT_KEY;
-        var kc = GRAPHITRON_ORDER_SORT_KEY_COLUMN;
-        var sc = GRAPHITRON_ORDER_COMPLETION;
+        var o = GRAPHITRON_OCCURRENCE_ORDERING;
+        var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
+        var k = GRAPHITRON_OCCURRENCE_ORDERING_KEY;
+        var kc = GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
+        var sc = GRAPHITRON_OCCURRENCE_ORDERING_COMPLETION;
+        var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
+        var pk = SQL_PRIMARY_KEY;
         var c = SQL_COLUMN;
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var out = new LinkedHashMap<String, List<Key>>();
+        var descending = new java.util.HashSet<String>();
         var hops = sortKeyHops(store);
         store.dsl()
-            .select(od.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE, c.NULLABLE,
-                sk.DIRECTION, sk.COLLATION, sk.KIND, sk.CHOICE, sk.POSITION, od.ORDER_KIND, od.READ_SOURCE_NAME,
-                od.READ_SCHEMA, od.READ_TABLE)
-            .from(od)
-            .join(p).on(p.GRAPH_NAME.eq(od.GRAPH_NAME), p.COORDINATE.eq(od.COORDINATE), p.START.eq("ROOT"))
-            .join(sk).on(sk.GRAPH_NAME.eq(od.GRAPH_NAME), sk.ORDER_KIND.eq(od.ORDER_KIND), sk.CHOICE.eq(od.ORDER_CHOICE), sk.READ_SOURCE_NAME.eq(od.READ_SOURCE_NAME), sk.READ_SCHEMA.eq(od.READ_SCHEMA), sk.READ_TABLE.eq(od.READ_TABLE))
-            .leftJoin(kc).on(kc.GRAPH_NAME.eq(sk.GRAPH_NAME), kc.ORDER_KIND.eq(sk.ORDER_KIND), kc.CHOICE.eq(sk.CHOICE), kc.READ_SOURCE_NAME.eq(sk.READ_SOURCE_NAME), kc.READ_SCHEMA.eq(sk.READ_SCHEMA), kc.READ_TABLE.eq(sk.READ_TABLE), kc.POSITION.eq(sk.POSITION))
+            .select(o.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE, c.NULLABLE,
+                k.DIRECTION, k.COLLATION, k.KIND, k.CHOICE, k.BOUND, k.POSITION, ch.KIND, pk.CONSTRAINT_NAME,
+                bt.TABLE_SOURCE_NAME, bt.TABLE_SCHEMA, bt.TABLE_NAME, o.DEFAULT_DIRECTION)
+            .from(o)
+            .join(p).on(p.GRAPH_NAME.eq(o.GRAPH_NAME), p.COORDINATE.eq(o.COORDINATE), p.START.eq("ROOT"))
+            .join(ch).on(ch.GRAPH_NAME.eq(o.GRAPH_NAME), ch.COORDINATE.eq(o.COORDINATE), ch.CHOICE.eq(o.DEFAULT_CHOICE))
+            .join(k).on(k.GRAPH_NAME.eq(ch.GRAPH_NAME), k.COORDINATE.eq(ch.COORDINATE), k.CHOICE.eq(ch.CHOICE))
+            .join(bt).on(bt.GRAPH_NAME.eq(k.GRAPH_NAME), bt.COORDINATE.eq(k.COORDINATE), bt.BOUND.eq(k.BOUND))
+            .leftJoin(pk).on(pk.SOURCE_NAME.eq(bt.TABLE_SOURCE_NAME), pk.TABLE_SCHEMA.eq(bt.TABLE_SCHEMA),
+                pk.TABLE_NAME.eq(bt.TABLE_NAME))
+            .leftJoin(kc).on(kc.GRAPH_NAME.eq(k.GRAPH_NAME), kc.COORDINATE.eq(k.COORDINATE), kc.CHOICE.eq(k.CHOICE),
+                kc.BOUND.eq(k.BOUND), kc.POSITION.eq(k.POSITION))
             .leftJoin(c).on(c.SOURCE_NAME.eq(kc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
                 c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
-            .where(od.GRAPH_NAME.eq(store.graphName()), od.KIND.eq("DEFAULT"))
-            .orderBy(od.COORDINATE, sk.POSITION)
+            .where(o.GRAPH_NAME.eq(store.graphName()))
+            .orderBy(o.COORDINATE, k.POSITION, k.BOUND)
             .forEach(row -> {
-                out.computeIfAbsent(row.value1(), k -> new ArrayList<>()).add(keyOf(
+                out.computeIfAbsent(row.value1(), x -> new ArrayList<>()).add(keyOf(
                     row.value2() == null ? null : new ColumnRef(row.value2(), row.value3(), row.value4(), row.value5()),
                     Boolean.TRUE.equals(row.value6()), row.value7(), row.value8(), row.value9(),
-                    List.of(row.value1(), row.value10(), row.value11()), hops));
+                    List.of(row.value1(), row.value10(), row.value11(), row.value12()), hops));
+                if ("DESC".equals(row.value18())) {
+                    descending.add(row.value1());
+                }
                 if (!defaults.containsKey(row.value1())) {
-                    var table = tableRef(store, row.value13(), row.value14(), row.value15());
-                    if (table != null) {
-                        defaults.put(row.value1(), new DefaultOrder(row.value12(), row.value10(), table));
+                    var table = tableRef(store, row.value15(), row.value16(), row.value17());
+                    boolean tableKey = "TABLE_KEY".equals(row.value13());
+                    if (table != null && (!tableKey || row.value14() != null)) {
+                        defaults.put(row.value1(), tableKey
+                            ? new DefaultOrder("PRIMARY_KEY", row.value14(), table)
+                            : new DefaultOrder("WRITTEN", row.value10(), table));
                     }
                 }
             });
         store.dsl()
-            .select(od.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE, sc.DIRECTION)
-            .from(od)
-            .join(sc).on(sc.GRAPH_NAME.eq(od.GRAPH_NAME), sc.ORDER_KIND.eq(od.ORDER_KIND), sc.CHOICE.eq(od.ORDER_CHOICE),
-                sc.READ_SOURCE_NAME.eq(od.READ_SOURCE_NAME), sc.READ_SCHEMA.eq(od.READ_SCHEMA),
-                sc.READ_TABLE.eq(od.READ_TABLE))
-            .join(p).on(p.GRAPH_NAME.eq(od.GRAPH_NAME), p.COORDINATE.eq(od.COORDINATE), p.START.eq("ROOT"))
-            .join(c).on(c.SOURCE_NAME.eq(sc.READ_SOURCE_NAME), c.TABLE_SCHEMA.eq(sc.READ_SCHEMA),
-                c.TABLE_NAME.eq(sc.READ_TABLE), c.COLUMN_NAME.eq(sc.COLUMN_NAME))
-            .where(od.GRAPH_NAME.eq(store.graphName()), od.KIND.eq("DEFAULT"), oneTable(od))
-            .orderBy(od.COORDINATE, sc.POSITION)
-            .forEach(row -> out.computeIfAbsent(row.value1(), k -> new ArrayList<>()).add(new Key(
+            .select(o.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE, sc.DIRECTION)
+            .from(o)
+            .join(sc).on(sc.GRAPH_NAME.eq(o.GRAPH_NAME), sc.COORDINATE.eq(o.COORDINATE), sc.CHOICE.eq(o.DEFAULT_CHOICE))
+            .join(p).on(p.GRAPH_NAME.eq(o.GRAPH_NAME), p.COORDINATE.eq(o.COORDINATE), p.START.eq("ROOT"))
+            .join(c).on(c.SOURCE_NAME.eq(sc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(sc.TABLE_SCHEMA),
+                c.TABLE_NAME.eq(sc.TABLE_NAME), c.COLUMN_NAME.eq(sc.COLUMN_NAME))
+            .where(o.GRAPH_NAME.eq(store.graphName()), oneTable(sc.GRAPH_NAME, sc.COORDINATE, sc.BOUND))
+            .orderBy(o.COORDINATE, sc.POSITION)
+            .forEach(row -> out.computeIfAbsent(row.value1(), x -> new ArrayList<>()).add(new Key(
                 new ColumnRef(row.value2(), row.value3(), row.value4(), row.value5()), false, row.value6(), null)));
+        descending.forEach(coordinate -> out.computeIfPresent(coordinate, (x, keys) -> directed(keys, true)));
         return out;
     }
 
