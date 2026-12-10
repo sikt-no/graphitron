@@ -21,7 +21,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.UnaryOperator;
 
 /**
  * Emits the companion method of one {@code @outbox}-carrying write coordinate, and the call to it,
@@ -614,22 +613,16 @@ public final class OutboxEmitter {
     private static CodeBlock argumentLeaf(Row row, Leaf leaf, String entries, CodeBlock key, String local,
                                           String outputPackage) {
         var steps = leaf.steps();
-        int last = steps.size() - 1;
-        int firstList = leaf.lists().stream().filter(i -> i < last).mapToInt(Integer::intValue).min().orElse(-1);
-        var b = CodeBlock.builder();
-        UnaryOperator<CodeBlock> landing = landing(b, row, leaf, local, outputPackage, leaf.lists().contains(last));
         var root = CodeBlock.of("$L", argLocal(steps.getFirst()));
-        if (firstList < 0) {
-            var reached = ArgumentReads.reached(steps, last, root, local, true);
-            return b.beginControlFlow("if ($L)", reached.condition())
-                .addStatement("$L.add($L.value($L($L)))", entries, key, JSON_VALUE_HELPER,
-                    landing.apply(reached.value()))
-                .endControlFlow()
-                .build();
-        }
-        var reached = ArgumentReads.reached(steps, firstList, root, local, false);
+        var landing = landing(row, leaf, outputPackage);
+        // Down to the first list, or to the landing where there is none, the key is absent unless every
+        // step was sent; a list must be there to be read, while the landing may have been sent as null.
+        int firstList = leaf.lists().stream().mapToInt(Integer::intValue).min().orElse(steps.size() - 1);
+        var reached = ArgumentReads.reached(steps, firstList, root, local,
+            leaf.lists().isEmpty() ? ArgumentReads.AtLast.SENT : ArgumentReads.AtLast.NON_NULL);
         String read = local + "_read";
-        return b.beginControlFlow("if ($L)", reached.condition())
+        return CodeBlock.builder()
+            .beginControlFlow("if ($L)", reached.condition())
             .add(ArgumentReads.throughLists(steps, leaf.lists(), firstList, reached.value(), read, landing))
             .addStatement("$L.add($L.value($L($L)))", entries, key, JSON_VALUE_HELPER, read)
             .endControlFlow()
@@ -639,13 +632,19 @@ public final class OutboxEmitter {
     /**
      * What an argument key renders at its landing: the value as the client sent it, or, where the key
      * names a key column past a node id, that column decoded out of the id, or out of each id where
-     * the landing is a list of them, an id that does not decode giving {@code null}. The decode is a
-     * local of its own, declared into {@code b} ahead of the read.
+     * the landing is a list of them, in the list's order. A value that is no id, or an id that does
+     * not decode as one of the node's, gives {@code null}.
+     *
+     * <pre>{@code
+     * if (value instanceof String id) {
+     *     Object[] key = NodeIdEncoder.decodeColumns("FilmActor", id, FILM_ACTOR.ACTOR_ID, FILM_ACTOR.FILM_ID);
+     *     into = key == null ? null : key[0];
+     * }
+     * }</pre>
      */
-    private static UnaryOperator<CodeBlock> landing(CodeBlock.Builder b, Row row, Leaf leaf, String local,
-                                                    String outputPackage, boolean listOfIds) {
+    private static ArgumentReads.Landing landing(Row row, Leaf leaf, String outputPackage) {
         if (leaf.keyPosition() == null) {
-            return UnaryOperator.identity();
+            return ArgumentReads.Landing.asIs();
         }
         var node = row.nodeKeys().get(leaf.nodeType());
         if (node == null) {
@@ -656,17 +655,37 @@ public final class OutboxEmitter {
         var tables = ClassName.bestGuess(node.table().constantsClassName());
         var columns = CodeBlock.join(node.columns().stream()
             .map(c -> CodeBlock.of("$T.$L.$L", tables, node.table().javaFieldName(), c.javaName())).toList(), ", ");
-        String decode = local + "_decode";
-        b.addStatement("$T<$T, $T> $L = $L_id -> { $T[] $L_k = $L_id instanceof $T $L_s"
-                + " ? $T.decodeColumns($S, $L_s, $L) : null; return $L_k == null ? null : $L_k[$L]; }",
-            java.util.function.Function.class, Object.class, Object.class, decode, local, Object.class, local,
-            local, String.class, local, encoder, node.typeId(), local, columns, local, local, leaf.keyPosition());
-        if (!listOfIds) {
-            return value -> CodeBlock.of("$L.apply($L)", decode, value);
+        ArgumentReads.Landing decode = (value, into, names) -> {
+            String id = names.get();
+            String decoded = names.get();
+            return CodeBlock.builder()
+                .beginControlFlow("if ($L instanceof $T $L)", value, String.class, id)
+                .addStatement("$T[] $L = $T.decodeColumns($S, $L, $L)", Object.class, decoded, encoder,
+                    node.typeId(), id, columns)
+                .addStatement("$L = $L == null ? null : $L[$L]", into, decoded, decoded, leaf.keyPosition())
+                .endControlFlow()
+                .build();
+        };
+        if (!leaf.landingIsList()) {
+            return decode;
         }
-        String ids = local + "_ids";
-        return value -> CodeBlock.of("$L instanceof $T<?> $L ? $L.stream().map($L).toList() : null",
-            value, LIST, ids, ids, decode);
+        return (value, into, names) -> {
+            String ids = names.get();
+            String out = names.get();
+            String id = names.get();
+            String each = names.get();
+            return CodeBlock.builder()
+                .beginControlFlow("if ($L instanceof $T<?> $L)", value, LIST, ids)
+                .addStatement("$T<$T> $L = new $T<>($L.size())", LIST, Object.class, out, ARRAY_LIST, ids)
+                .beginControlFlow("for ($T $L : $L)", Object.class, id, ids)
+                .addStatement("$T $L = null", Object.class, each)
+                .add(decode.assign(CodeBlock.of("$L", id), each, names))
+                .addStatement("$L.add($L)", out, each)
+                .endControlFlow()
+                .addStatement("$L = $L", into, out)
+                .endControlFlow()
+                .build();
+        };
     }
 
     /** The encoded node id(s) of the written rows: a value, or an array of them for a list result. */

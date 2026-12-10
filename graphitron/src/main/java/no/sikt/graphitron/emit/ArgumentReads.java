@@ -8,7 +8,7 @@ import com.palantir.javapoet.TypeName;
 
 import java.util.List;
 import java.util.Set;
-import java.util.function.UnaryOperator;
+import java.util.function.Supplier;
 
 /**
  * How a client's value is read off the fetch into a local, from plain values: the local's type, its
@@ -35,58 +35,83 @@ final class ArgumentReads {
         if (path.size() == 1) {
             return CodeBlock.of("$T $L = env.getArgument($S)", type, local, path.getFirst());
         }
-        var read = CodeBlock.builder().add("env.getArgument($S) instanceof $T<?, ?> map1", path.getFirst(), MAP);
-        for (int i = 1; i < path.size() - 1; i++) {
-            read.add(" && map$L.get($S) instanceof $T<?, ?> map$L", i, path.get(i), MAP, i + 1);
-        }
-        int last = path.size() - 1;
+        var reached = reached(path, path.size() - 1, CodeBlock.of("env.getArgument($S)", path.getFirst()), "map",
+            AtLast.ANY);
         // Boxed, since an absent level reads null; a primitive parameter unboxes it at the call.
         var boxed = type.box();
-        var value = CodeBlock.of("$L ? ($T) map$L.get($S) : null", read.build(), boxed, last, path.get(last));
-        return declare(boxed, local, value);
+        return declare(boxed, local, CodeBlock.of("$L ? ($T) $L : null", reached.condition(), boxed, reached.value()));
     }
 
     /** A value reached through input objects: the condition that it is there, and the value under it. */
     record Reached(CodeBlock condition, CodeBlock value) {}
 
+    /** What the condition of {@link #reached} asks of the value at the step it reaches. */
+    enum AtLast {
+        /** Nothing: the value is read, {@code null} where it is left out. */
+        ANY,
+        /** That it was sent, an explicit {@code null} included. */
+        SENT,
+        /** That it was sent and is not {@code null}. */
+        NON_NULL
+    }
+
     /**
-     * The value at step {@code to} of {@code steps}, reached through input objects only, so that a
-     * value left out on the way is told apart from one sent: what an outbox payload key reads, where
-     * a key left out is absent rather than {@code null}. {@code root} is the argument's own value,
-     * read as {@code steps}' first name. Each step above {@code to} fails the condition where it is
-     * left out, {@code null}, or no input object. Where {@code nullAtLast} the value at {@code to} may
-     * be an explicit {@code null}, and only its being left out fails the condition; otherwise a
-     * {@code null} there fails it too. The pattern locals are named off {@code local}.
+     * The value at step {@code to} of {@code steps}, reached through input objects only. {@code root}
+     * is the argument's own value, read as {@code steps}' first name. Each step above {@code to} fails
+     * the condition where it is left out, {@code null}, or no input object, and {@code atLast} says
+     * what the value at {@code to} must be besides: an outbox payload key asks that it was
+     * {@link AtLast#SENT sent}, since a key left out is absent rather than {@code null}. The pattern
+     * locals are named off {@code local}. Where {@code to} is the argument itself and {@code atLast}
+     * asks nothing, the condition is {@code true}.
+     *
+     * <pre>{@code
+     * root instanceof Map<?, ?> local_1 && local_1.get("b") instanceof Map<?, ?> local_2 && local_2.containsKey("c")
+     * }</pre>
      */
-    static Reached reached(List<String> steps, int to, CodeBlock root, String local, boolean nullAtLast) {
-        if (to == 0) {
-            return new Reached(nullAtLast ? CodeBlock.of("env.containsArgument($S)", steps.getFirst())
-                : CodeBlock.of("$L != null", root), root);
-        }
-        // root instanceof Map<?, ?> l_1 && l_1.get("b") instanceof Map<?, ?> l_2 && l_2.containsKey("c")
-        var condition = CodeBlock.builder();
+    static Reached reached(List<String> steps, int to, CodeBlock root, String local, AtLast atLast) {
+        var conditions = new java.util.ArrayList<CodeBlock>();
         var current = root;
+        String last = null;
         for (int i = 1; i <= to; i++) {
-            String pattern = local + "_" + i;
-            condition.add(i == 1 ? "$L instanceof $T<?, ?> $L" : " && $L instanceof $T<?, ?> $L", current, MAP, pattern);
-            current = CodeBlock.of("$L.get($S)", pattern, steps.get(i));
+            last = local + "_" + i;
+            conditions.add(CodeBlock.of("$L instanceof $T<?, ?> $L", current, MAP, last));
+            current = CodeBlock.of("$L.get($S)", last, steps.get(i));
         }
-        String last = local + "_" + to;
-        condition.add(nullAtLast ? CodeBlock.of(" && $L.containsKey($S)", last, steps.get(to))
-            : CodeBlock.of(" && $L != null", current));
-        return new Reached(condition.build(), current);
+        switch (atLast) {
+            case ANY -> { }
+            case SENT -> conditions.add(to == 0 ? CodeBlock.of("env.containsArgument($S)", steps.getFirst())
+                : CodeBlock.of("$L.containsKey($S)", last, steps.get(to)));
+            case NON_NULL -> conditions.add(CodeBlock.of("$L != null", current));
+        }
+        return new Reached(conditions.isEmpty() ? CodeBlock.of("true") : CodeBlock.join(conditions, " && "),
+            current);
+    }
+
+    /**
+     * What a walk renders at its last step: statements assigning {@code into} what the value there,
+     * {@code value}, gives. A local of its own is named by {@code names}, so it cannot collide with
+     * the walk's.
+     */
+    @FunctionalInterface
+    interface Landing {
+        CodeBlock assign(CodeBlock value, String into, Supplier<String> names);
+
+        /** The value as it is. */
+        static Landing asIs() {
+            return (value, into, names) -> CodeBlock.builder().addStatement("$L = $L", into, value).build();
+        }
     }
 
     /**
      * Statements declaring {@code target}, an {@code Object}, as the value at the last of
-     * {@code steps}, read from {@code value}, the value at step {@code from}. A step in {@code lists}
-     * above the last is read once per element, into a list of what each element gives in the list's
-     * order, one list deeper for each such step; a step that is no list is an input object, stepped
-     * into by the next name. Where a level is absent, left out, {@code null} or not what its step
-     * declares, the value at its depth is {@code null}: {@code target} where it is above the first
-     * list, the element's place in its list below it. At the last step {@code landing} is rendered
-     * over the value there, whatever its type, a list included. Any number of lists is walked; a
-     * caller with a limit of its own states it.
+     * {@code steps}, read from {@code value}, the value at step {@code from}. Each position in
+     * {@code lists}, every one of them above the last step, is a list read once per element, into a
+     * list of what each element gives in the list's order, one list deeper for each such step; any
+     * other step above the last is an input object, stepped into by the next name. Where a level is
+     * absent, left out, {@code null} or not what its step declares, the value at its depth is
+     * {@code null}: {@code target} where it is above the first list, the element's place in its list
+     * below it. At the last step {@code landing} renders the value there, whatever its type, a list
+     * included. Any number of lists is walked; a caller with a limit of its own states it.
      *
      * <pre>{@code
      * Object read = null;
@@ -104,20 +129,19 @@ final class ArgumentReads {
      * }</pre>
      */
     static CodeBlock throughLists(List<String> steps, Set<Integer> lists, int from, CodeBlock value,
-                                  String target, UnaryOperator<CodeBlock> landing) {
+                                  String target, Landing landing) {
+        if (lists.stream().anyMatch(i -> i < from || i >= steps.size() - 1)) {
+            throw new IllegalArgumentException("lists " + lists + " lie outside the steps walked, " + from
+                + " up to the last of " + steps);
+        }
         var b = CodeBlock.builder().addStatement("$T $L = null", Object.class, target);
-        new Walk(steps, lists, target, landing, b).at(from, value, target);
+        new Walk(steps, lists, target, landing, b, new int[]{0}).at(from, value, target);
         return b.build();
     }
 
     /** The statements {@link #throughLists} renders, one level at a time, its locals numbered off its target. */
-    private record Walk(List<String> steps, Set<Integer> lists, String prefix, UnaryOperator<CodeBlock> landing,
+    private record Walk(List<String> steps, Set<Integer> lists, String prefix, Landing landing,
                         CodeBlock.Builder b, int[] names) {
-
-        Walk(List<String> steps, Set<Integer> lists, String prefix, UnaryOperator<CodeBlock> landing,
-             CodeBlock.Builder b) {
-            this(steps, lists, prefix, landing, b, new int[]{0});
-        }
 
         private String name() {
             return prefix + "_" + ++names[0];
@@ -126,7 +150,7 @@ final class ArgumentReads {
         /** Assigns {@code into} the value read from {@code value}, the value at step {@code at}. */
         void at(int at, CodeBlock value, String into) {
             if (at == steps.size() - 1) {
-                b.addStatement("$L = $L", into, landing.apply(value));
+                b.add(landing.assign(value, into, this::name));
                 return;
             }
             if (!lists.contains(at)) {

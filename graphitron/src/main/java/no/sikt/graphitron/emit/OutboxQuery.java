@@ -102,12 +102,14 @@ public final class OutboxQuery {
      * {@code keyPosition} is the position in {@code nodeType}'s key of the column an {@code ARGUMENT}
      * names past a node id, which the key decodes; null where the argument is carried as sent.
      * {@code steps} are, for an {@code ARGUMENT}, the names from the argument down to the occurrence
-     * its path lands on, the node id where a key column is named past one, and {@code lists} the
-     * positions among them whose value is a list; both are empty for every other kind.
+     * its path lands on, the node id where a key column is named past one; {@code lists} the
+     * positions above that landing whose value is a list, each read once per element; and
+     * {@code landingIsList} whether the landing's own value is one. The steps and the lists are empty,
+     * and the landing no list, for every other kind.
      */
     public record Leaf(String key, Origin origin, LeafKind kind, String path, Column column,
                        String nodeType, Integer keyPosition, List<Accessor> accessors,
-                       List<String> steps, Set<Integer> lists) {
+                       List<String> steps, Set<Integer> lists, boolean landingIsList) {
         public Leaf {
             Objects.requireNonNull(key, "key");
             Objects.requireNonNull(origin, "origin");
@@ -117,6 +119,11 @@ public final class OutboxQuery {
             lists = Set.copyOf(lists);
             if (kind == LeafKind.ARGUMENT && steps.isEmpty()) {
                 throw new IllegalStateException("the argument key " + key + " states no step its path lands through");
+            }
+            int last = steps.size() - 1;
+            if (lists.stream().anyMatch(i -> i < 0 || i >= last)) {
+                throw new IllegalStateException("the argument key " + key + " lists " + lists
+                    + ", not all above its landing at " + last);
             }
         }
     }
@@ -502,9 +509,10 @@ public final class OutboxQuery {
                         ? accessors(store, coordinate, m.ordinal(), l.key(), kind == LeafKind.RESULT_NODE_ID)
                         : List.of(),
                     l.steps().stream().map(RawStep::name).toList(),
-                    java.util.stream.IntStream.range(0, l.steps().size())
+                    java.util.stream.IntStream.range(0, l.steps().size() - 1)
                         .filter(i -> l.steps().get(i).isList()).boxed()
-                        .collect(java.util.stream.Collectors.toSet()));
+                        .collect(java.util.stream.Collectors.toSet()),
+                    !l.steps().isEmpty() && l.steps().getLast().isList());
             })
             .toList());
     }

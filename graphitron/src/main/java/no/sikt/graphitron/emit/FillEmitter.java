@@ -299,7 +299,16 @@ public final class FillEmitter {
      * each element of which the rest of the path is read from.
      */
     private static boolean liftsThroughList(FillQuery.Landing landing) {
-        return landing.lists().stream().anyMatch(i -> i < landing.path().size() - 1);
+        return !listsAbove(landing).isEmpty();
+    }
+
+    /**
+     * The positions of {@code landing}'s path above its last step whose value is a list, each read
+     * once per element; the landing's own position, a list or not, is the value it hands over.
+     */
+    private static Set<Integer> listsAbove(FillQuery.Landing landing) {
+        return landing.lists().stream().filter(i -> i < landing.path().size() - 1)
+            .collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
     /**
@@ -320,9 +329,9 @@ public final class FillEmitter {
 
     /** Whether {@code type} is a {@code List} for each of at most two lists {@code landing} is read through. */
     private static boolean listedForEachLift(FillQuery.Landing landing, TypeName type) {
-        long lifts = landing.lists().stream().filter(i -> i < landing.path().size() - 1).count();
+        int lifts = listsAbove(landing).size();
         var level = type;
-        for (long i = 0; i < lifts; i++) {
+        for (int i = 0; i < lifts; i++) {
             if (elementOf(level).equals(level)) return false;
             level = elementOf(level);
         }
@@ -364,8 +373,8 @@ public final class FillEmitter {
                 .addMember("value", "$S", "unchecked").build());
         }
         helpers.add(method
-            .addCode(ArgumentReads.throughLists(landing.path(), landing.lists(), 0, CodeBlock.of("wire"), "read",
-                value -> CodeBlock.of("($T) $L", leaf, value)))
+            .addCode(ArgumentReads.throughLists(landing.path(), listsAbove(landing), 0, CodeBlock.of("wire"), "read",
+                (value, into, names) -> CodeBlock.builder().addStatement("$L = ($T) $L", into, leaf, value).build()))
             .addStatement("return read")
             .build());
         return ArgumentReads.declare(type, local,
@@ -378,8 +387,8 @@ public final class FillEmitter {
      */
     private static TypeName elementsOf(TypeName type, FillQuery.Landing landing) {
         var leaf = type;
-        long lifts = landing.lists().stream().filter(i -> i < landing.path().size() - 1).count();
-        for (long i = 0; i < lifts; i++) {
+        int lifts = listsAbove(landing).size();
+        for (int i = 0; i < lifts; i++) {
             leaf = elementOf(leaf);
         }
         return leaf.box();
