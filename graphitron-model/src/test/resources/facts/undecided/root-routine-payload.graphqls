@@ -1,0 +1,37 @@
+# A Query-root @routine read returning a payload: an object with no table of its own, whose data
+# field reads the routine's rows. The store states it valid, the routine's producer handing an
+# object, OBJECT, and the data field re-reading, a LOOKUP, the films the routine's result reaches by
+# film's key, a list of film's records. Undecided by ruling (Alf, 2026-12-10, "a perfectly reasonable shape"):
+# the generator refuses it today, binding no return for a payload carrier at a routine, and it
+# moves to scenarios when the store's root read renders it.
+
+type Film @table(name: "film") { title: String }
+
+type FilmsPayload { films: [Film] }
+
+type Query {
+  wrapped(actorId: Int!, minLength: Int!): FilmsPayload
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect")
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer",
+    where: "coordinate LIKE 'Query.%'", rows: """
+  coordinate,          kind
+  Query.wrapped,       ROUTINE
+  Query.wrapped.films, LOOKUP
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_result",
+    where: "coordinate LIKE 'Query.%'", rows: """
+  coordinate,          shape
+  Query.wrapped,       OBJECT
+  Query.wrapped.films, RECORD_LIST
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_step",
+    where: "coordinate = 'Query.wrapped.films'", rows: """
+  coordinate,          target_type, position, from_table,      to_table
+  Query.wrapped.films, Film,        0,        films_for_actor, film
+  """)
