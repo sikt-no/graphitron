@@ -45,11 +45,6 @@ SELECT x.graph_name, x.order_kind, x.choice, x.read_source_name, x.read_schema, 
         ON p.graph_name = k.graph_name AND p.order_kind = k.order_kind AND p.choice = k.choice AND p.read_source_name = k.read_source_name
    AND p.read_schema = k.read_schema AND p.read_table = k.read_table AND p.position = k.position AND p.hop = e.position - 1
      WHERE k.graph_name = ?1 AND e.position = ?2 AND k.kind = 'PATH' AND (e.position = 0 OR p.hop IS NOT NULL)
-       -- An order reading a function's result, a plural routine write's, which a path leaves; that
-       -- refusal is ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN's, at the field.
-       AND NOT EXISTS (SELECT 1 FROM sql_table ft
-                        WHERE ft.source_name = r.read_source_name AND ft.table_schema = r.read_schema
-                          AND ft.table_name = r.read_table AND ft.table_type = 'FUNCTION')
        -- An element whose name meets one key, an ambiguous one being the element's own defect.
        AND NOT EXISTS (SELECT 1 FROM graphitron_path_element_written_key o
                         WHERE o.graph_name = pek.graph_name AND o.source_name = pek.source_name

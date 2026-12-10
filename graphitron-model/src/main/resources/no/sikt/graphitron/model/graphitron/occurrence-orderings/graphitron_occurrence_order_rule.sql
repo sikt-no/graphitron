@@ -5,15 +5,12 @@
 -- argument's sort enum carrying @order or the deprecated @index. Only a field's first @orderBy
 -- argument states choices: a second is refused, ORDER_ARGUMENT_REPEATED. The surface is the one the decode
 -- read, where exactly one is written; an application writing none or several states no order. A
--- routine writing a plural identifying mutation answers its function's rows, which have no order of
--- their own: its default is the one written, its names resolved on the function's result by the
--- rules below, and never the primary key of the table the field reads, which says nothing of the
--- order the routine hands its rows back in.
+-- routine writing a plural identifying mutation keeps the order its input gives, which the write side
+-- states, so it has none here: the primary key of the table the field reads says nothing of the order
+-- the routine hands its rows back in.
 SELECT written.graph_name, written.coordinate, written.bound, written.choice, written.kind,
        written.argument_coordinate, written.order_kind, written.order_choice,
-       COALESCE(fn.source_name, bt.table_source_name) AS read_source_name,
-       COALESCE(fn.table_schema, bt.table_schema) AS read_schema,
-       COALESCE(fn.table_name, bt.table_name) AS read_table
+       bt.table_source_name AS read_source_name, bt.table_schema AS read_schema, bt.table_name AS read_table
   FROM (
     SELECT t.graph_name, t.coordinate, t.bound, o.element_coordinate, 'DEFAULT',
            oe.surface, oe.direction,
@@ -48,14 +45,6 @@ SELECT written.graph_name, written.coordinate, written.bound, written.choice, wr
        AND NOT EXISTS (SELECT 1 FROM graphql_directive_application d
                         WHERE d.graph_name = o.graph_name AND d.coordinate = o.element_coordinate
                           AND d.directive_name = 'defaultOrder')
-       AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_input_order io
-                          JOIN graphitron_occurrence_producer_routine pr
-                            ON pr.graph_name = io.graph_name AND pr.coordinate = io.coordinate
-                          JOIN sql_table ft
-                            ON ft.source_name = pr.routine_source_name AND ft.table_schema = pr.table_schema
-                           AND ft.table_name = pr.routine_name AND ft.table_type = 'FUNCTION'
-                         WHERE io.graph_name = t.graph_name AND io.coordinate = t.coordinate
-                           AND io.declared_by = 'WRITE_SHAPE')
     UNION ALL
     SELECT t.graph_name, t.coordinate, t.bound, ev.coordinate, 'CHOICE',
            oe.surface, oe.direction,
@@ -136,14 +125,14 @@ SELECT written.graph_name, written.coordinate, written.bound, written.choice, wr
              application_directive, application_ordinal, argument_coordinate, order_kind, order_choice)
   JOIN graphitron_occurrence_binding_table bt
     ON bt.graph_name = written.graph_name AND bt.coordinate = written.coordinate AND bt.bound = written.bound
-  -- A routine writing a plural identifying mutation answers its function's rows, so its orders read the
-  -- function's result: the one place an order's table is decided.
-  LEFT JOIN graphitron_occurrence_input_order io
-    ON io.graph_name = written.graph_name AND io.coordinate = written.coordinate
-   AND io.declared_by = 'WRITE_SHAPE'
-  LEFT JOIN graphitron_occurrence_producer_routine pr
-    ON pr.graph_name = io.graph_name AND pr.coordinate = io.coordinate
-  LEFT JOIN sql_table fn
-    ON fn.source_name = pr.routine_source_name AND fn.table_schema = pr.table_schema
-   AND fn.table_name = pr.routine_name AND fn.table_type = 'FUNCTION'
  WHERE written.surface IS NOT NULL
+   -- A routine writing a plural identifying mutation keeps the order its input gives, which the write
+   -- side states, graphitron_occurrence_input_order_key; it has no order here.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_input_order io
+                     JOIN graphitron_occurrence_producer_routine pr
+                       ON pr.graph_name = io.graph_name AND pr.coordinate = io.coordinate
+                     JOIN sql_table ft
+                       ON ft.source_name = pr.routine_source_name AND ft.table_schema = pr.table_schema
+                      AND ft.table_name = pr.routine_name AND ft.table_type = 'FUNCTION'
+                    WHERE io.graph_name = written.graph_name AND io.coordinate = written.coordinate
+                      AND io.declared_by = 'WRITE_SHAPE')

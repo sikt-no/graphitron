@@ -5,7 +5,7 @@
 -- primary key, with no order written at all; and an order over several tables' rows whose tables'
 -- keys do not line up by position.
 -- Each arm here reports at the written order, so it reads graphitron_order, one row however many
--- occurrences read it, and leaves a plural routine write's order to the write order rule beside it.
+-- occurrences read it; a plural routine write's order is the write order rule's beside it.
 -- A primary key the table a read's order reads lacks.
 SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 'ORDER_PRIMARY_KEY_MISSING' AS code,
        r.read_schema || '.' || r.read_table AS detail, 'occurrence-orderings' AS stage
@@ -17,13 +17,6 @@ SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 
    AND NOT EXISTS (SELECT 1 FROM sql_primary_key pk
                     WHERE pk.source_name = r.read_source_name AND pk.table_schema = r.read_schema
                       AND pk.table_name = r.read_table)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_input_order io
-                     JOIN graphitron_occurrence o ON o.graph_name = io.graph_name AND o.coordinate = io.coordinate
-                     JOIN graphitron_occurrence_producer_routine pr
-                       ON pr.graph_name = io.graph_name AND pr.coordinate = io.coordinate
-                    WHERE io.graph_name = r.graph_name AND io.declared_by = 'WRITE_SHAPE'
-                      AND o.element_coordinate = r.choice AND pr.routine_source_name = r.read_source_name
-                      AND pr.table_schema = r.read_schema AND pr.routine_name = r.read_table)
 UNION ALL
 SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 'ELEMENT_UNRESOLVED',
        COALESCE(oe.index_ref, ie.index_ref), 'occurrence-orderings'
@@ -41,13 +34,6 @@ SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 
    AND NOT EXISTS (SELECT 1 FROM graphitron_order_index oi
                     WHERE oi.graph_name = r.graph_name AND oi.order_kind = r.order_kind AND oi.choice = r.choice AND oi.read_source_name = r.read_source_name
    AND oi.read_schema = r.read_schema AND oi.read_table = r.read_table)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_input_order io
-                     JOIN graphitron_occurrence o ON o.graph_name = io.graph_name AND o.coordinate = io.coordinate
-                     JOIN graphitron_occurrence_producer_routine pr
-                       ON pr.graph_name = io.graph_name AND pr.coordinate = io.coordinate
-                    WHERE io.graph_name = r.graph_name AND io.declared_by = 'WRITE_SHAPE'
-                      AND o.element_coordinate = r.choice AND pr.routine_source_name = r.read_source_name
-                      AND pr.table_schema = r.read_schema AND pr.routine_name = r.read_table)
 UNION ALL
 SELECT DISTINCT k.graph_name, fe.source_name, fe.source_line, fe.source_column, 'COLUMN_UNRESOLVED',
        fe.name_ref, 'occurrence-orderings'
@@ -66,13 +52,6 @@ SELECT DISTINCT k.graph_name, fe.source_name, fe.source_line, fe.source_column, 
    AND NOT EXISTS (SELECT 1 FROM graphitron_order_sort_key_column c
                     WHERE c.graph_name = k.graph_name AND c.order_kind = k.order_kind AND c.choice = k.choice AND c.read_source_name = k.read_source_name
    AND c.read_schema = k.read_schema AND c.read_table = k.read_table AND c.position = k.position)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_input_order io
-                     JOIN graphitron_occurrence o ON o.graph_name = io.graph_name AND o.coordinate = io.coordinate
-                     JOIN graphitron_occurrence_producer_routine pr
-                       ON pr.graph_name = io.graph_name AND pr.coordinate = io.coordinate
-                    WHERE io.graph_name = r.graph_name AND io.declared_by = 'WRITE_SHAPE'
-                      AND o.element_coordinate = r.choice AND pr.routine_source_name = r.read_source_name
-                      AND pr.table_schema = r.read_schema AND pr.routine_name = r.read_table)
 UNION ALL
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_INPUT_SHAPE',
        a.named_type, 'occurrence-orderings'

@@ -27,10 +27,8 @@ SELECT k.graph_name, k.order_kind, k.choice, k.read_source_name, k.read_schema, 
    AND ic.table_name = oi.index_table AND ic.index_name = oi.index_name AND ic.position = k.position
  WHERE k.graph_name = ?1 AND k.kind = 'COLUMN'
 UNION ALL
--- A written element's name, at the one column its spelling reaches on the table the order reads: the
--- table the field reads, or a plural routine write's function table, whose result's own columns state
--- the order it keeps, a column of the table the field reads being unable to say which element of the
--- input a row answers.
+-- A written element's name, at the one column its spelling reaches on the table the order reads, the
+-- table the field reads.
 SELECT k.graph_name, k.order_kind, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, k.kind, sp.source_name, sp.table_schema,
        sp.table_name, sp.column_name
   FROM graphitron_order_sort_key k

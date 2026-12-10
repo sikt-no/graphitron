@@ -27,11 +27,6 @@ SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 
     ON c.graph_name = e.graph_name AND c.source_name = e.source_name
    AND c.source_line = e.source_line AND c.source_column = e.source_column
  WHERE r.graph_name = ?1 AND k.kind = 'PATH'
-   -- An order reading a function's result, a plural routine write's, which a path leaves; that
-   -- refusal is ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN's, at the field.
-   AND NOT EXISTS (SELECT 1 FROM sql_table ft
-                   WHERE ft.source_name = r.read_source_name AND ft.table_schema = r.read_schema
-                     AND ft.table_name = r.read_table AND ft.table_type = 'FUNCTION')
 UNION ALL
 -- A hop of a sort key's path reaching many rows of the table it lands on.
 SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_PATH_TO_MANY',
@@ -85,11 +80,6 @@ SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 
    AND NOT EXISTS (SELECT 1 FROM graphitron_order_sort_key_hop h
                     WHERE h.graph_name = k.graph_name AND h.order_kind = k.order_kind AND h.choice = k.choice AND h.read_source_name = k.read_source_name
    AND h.read_schema = k.read_schema AND h.read_table = k.read_table AND h.position = k.position AND h.hop = e.position)
-   -- An order reading a function's result, a plural routine write's, which a path leaves; that
-   -- refusal is ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN's, at the field.
-   AND NOT EXISTS (SELECT 1 FROM sql_table ft
-                   WHERE ft.source_name = r.read_source_name AND ft.table_schema = r.read_schema
-                     AND ft.table_name = r.read_table AND ft.table_type = 'FUNCTION')
 UNION ALL
 -- A sort key's whole path landing on a table with no column its name spells.
 SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_COLUMN_OFF_PATH',

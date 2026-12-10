@@ -45,10 +45,12 @@ extend schema @expectEquals(relation: "graphitron_occurrence_input_order", rows:
   Mutation.rentFilmsUnordered,    Mutation.rentFilmsUnordered(inventoryIds:),    WRITE_SHAPE
   """)
 
-extend schema @expectEquals(relation: "graphitron_order_sort_key_column",
-    where: "choice LIKE 'Mutation.%'", rows: """
-  choice,                    table_name,          column_name
-  Mutation.rentFilmsInOrder, rent_films_in_order, input_index
+# The order a routine write keeps is stated on the write side, at the routine's result: only the
+# column the result has.
+extend schema @expectEquals(relation: "graphitron_occurrence_input_order_key",
+    where: "coordinate LIKE 'Mutation.%'", rows: """
+  coordinate,                position, table_name,          column_name
+  Mutation.rentFilmsInOrder, 0,        rent_films_in_order, input_index
   """)
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
@@ -79,13 +81,11 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect", rows: """
   33,          SORT_KEY_COLUMN_OFF_PATH
   """)
 
-# The table each order reads, stated on the order: the routine's function result for every plural
-# routine write, and the table the field reads for a plain list. A root list of rentals reads rental.
+# The table each read's order reads, stated on the order: the table the field reads, so a root list
+# of rentals reads rental. A plural routine write has no read order: the write side states its order.
 extend schema @expectEquals(relation: "graphitron_occurrence_order",
     where: "coordinate IN ('Mutation.rentFilmsInOrder', 'Mutation.rentFilmsByRentalDate', 'Query.rentals')", rows: """
   coordinate,                     read_schema, read_table
-  Mutation.rentFilmsByRentalDate, public,      rent_films_in_order
-  Mutation.rentFilmsInOrder,      public,      rent_films_in_order
   Query.rentals,                  public,      rental
   """)
 

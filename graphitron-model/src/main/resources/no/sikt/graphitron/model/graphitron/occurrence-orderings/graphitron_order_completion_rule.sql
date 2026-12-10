@@ -5,9 +5,8 @@
 -- whose own-table columns list the primary key or such a unique key in full is complete as written, a
 -- key read down a path counting for nothing; a type's node key completes nothing. The columns follow the
 -- written keys in the row key's order and the direction of the last written key, so a uniform order
--- stays uniform. A plural routine write's order is read on its function's result, which has no key, so
--- it is completed by nothing. A read over several tables appends each participant's whole primary key
--- instead, which its reader takes from the catalog.
+-- stays uniform. A read over several tables appends each participant's whole primary key instead,
+-- which its reader takes from the catalog.
 -- The primary key.
 SELECT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read_schema, r.read_table, rk.position,
        last.direction, rk.column_name

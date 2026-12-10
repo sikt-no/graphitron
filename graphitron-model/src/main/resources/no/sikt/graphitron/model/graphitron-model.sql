@@ -12569,7 +12569,7 @@ COMMENT ON COLUMN graphitron_order.order_kind IS 'WRITTEN, an order an author wr
 COMMENT ON COLUMN graphitron_order.choice IS 'the order''s name, completing the key with the kind: for a WRITTEN order the coordinate it is written at, a field''s for its @defaultOrder, an enum value''s for a choice; for the PRIMARY_KEY order the primary key constraint''s name';
 COMMENT ON COLUMN graphitron_order.read_source_name IS 'the catalog source of the table the order''s names resolve against';
 COMMENT ON COLUMN graphitron_order.read_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_order.read_table IS 'the table the order''s names, keys and index resolve against, completing the key: the table a field reads, or a plural routine write''s function table';
+COMMENT ON COLUMN graphitron_order.read_table IS 'the table the order''s names, keys and index resolve against, completing the key: the table a field reads';
 COMMENT ON COLUMN graphitron_order.application_directive IS 'the directive the order is written in, defaultOrder, order or index, at the choice''s coordinate; null exactly for the PRIMARY_KEY order, which nobody wrote';
 COMMENT ON COLUMN graphitron_order.application_ordinal IS 'the application''s ordinal at the choice''s coordinate, null with the directive';
 COMMENT ON COLUMN graphitron_order.surface IS 'what the order sorts by: PRIMARY_KEY, the table''s primary key, written primaryKey: true or the order nobody wrote; INDEX, a database index''s columns; FIELDS, the elements written';
@@ -12607,7 +12607,7 @@ CREATE TABLE graphitron_occurrence_order (
 COMMENT ON TABLE graphitron_occurrence_order IS 'One order a table-bound list or connection can be read in: one row per field occurrence, table it reads, and order, the default and each choice its @orderBy argument offers. For example Query.films reads public.film by default in primary-key order, and with an @orderBy over FilmSort also in each of FilmSort.TITLE and FilmSort.FILM_ID.';
 COMMENT ON COLUMN graphitron_occurrence_order.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_order.coordinate IS 'the list or connection field occurrence, inline, split or at the root alike';
-COMMENT ON COLUMN graphitron_occurrence_order.bound IS 'the table the field reads, as its TABLE binding spells it, which the order''s names resolve against, but for a routine behind a plural identifying mutation, graphitron_occurrence_input_order''s WRITE_SHAPE, whose names resolve against the routine''s function table; one per participant table where the field reads several';
+COMMENT ON COLUMN graphitron_occurrence_order.bound IS 'the table the field reads, as its TABLE binding spells it, which the order''s names resolve against; one per participant table where the field reads several';
 COMMENT ON COLUMN graphitron_occurrence_order.choice IS 'the coordinate the order is stated at, completing the key: the field''s own declared coordinate for its default, written or not, and the enum value''s for a choice. Which application it is written in, what it sorts by and in which direction are graphitron_order''s, at the choice and the table read';
 COMMENT ON COLUMN graphitron_occurrence_order.kind IS 'DEFAULT, the order the field is read in when the client asks for none, or CHOICE, one the client selects through the @orderBy argument';
 COMMENT ON COLUMN graphitron_occurrence_order.argument_coordinate IS 'the @orderBy argument occurrence a CHOICE is picked through, beneath the field occurrence, for example Query.films(order:); null exactly for a DEFAULT';
@@ -12615,7 +12615,7 @@ COMMENT ON COLUMN graphitron_occurrence_order.order_kind IS 'the kind of the ord
 COMMENT ON COLUMN graphitron_occurrence_order.order_choice IS 'the name of the order the occurrence reads, as graphitron_order keys it: the choice for a written order, the primary key constraint''s name for the order nobody wrote';
 COMMENT ON COLUMN graphitron_occurrence_order.read_source_name IS 'the catalog source of the table the order''s names resolve against';
 COMMENT ON COLUMN graphitron_occurrence_order.read_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_occurrence_order.read_table IS 'the table the order''s names, keys and index resolve against, which with the choice names the graphitron_order this occurrence reads it in: the table the field reads, bound''s, but for a routine behind a plural identifying mutation, graphitron_occurrence_input_order''s WRITE_SHAPE, the routine''s function table, whose result the order keeps';
+COMMENT ON COLUMN graphitron_occurrence_order.read_table IS 'the table the order''s names, keys and index resolve against, which with the choice names the graphitron_order this occurrence reads it in: the table the field reads, bound''s';
 
 CREATE TABLE graphitron_order_index (
   graph_name        VARCHAR   NOT NULL,

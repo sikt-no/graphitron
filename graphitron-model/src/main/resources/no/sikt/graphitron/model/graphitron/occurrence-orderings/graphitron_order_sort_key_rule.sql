@@ -3,9 +3,7 @@
 -- index's in their own order, each in the application's direction; and the elements written, each by
 -- the shape the decode decided, a column or a column read through a path. What a key reads is its
 -- subtype's: a COLUMN key whose name reaches no column has no subtype row and is refused. An element
--- of no legal shape, or naming a method, which is refused, states no key. A
--- plural routine write's order is read on the function's result, which has no primary key, so a
--- primaryKey: true there states no key and ORDER_PRIMARY_KEY_MISSING refuses it.
+-- of no legal shape, or naming a method, which is refused, states no key.
 -- A primary key's columns, in its order.
 SELECT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read_schema, r.read_table, cc.position, 'COLUMN' AS kind,
        COALESCE(r.direction, 'ASC') AS direction, CAST(NULL AS VARCHAR) AS collation
