@@ -682,13 +682,26 @@ consider an sql query a private thing and each emitter should have its own").
     columns and it carries no condition, else the source's table. Origin stays apart from how the key
     is read (`read`) and how many keys a parent holds (`arity`). A fact document claims a first hop, a
     conditioned first hop and a self-referencing key, and the page's rule changes with it.
-  * **L2. One keyed derived table renders every store-side batch** `open`. A plain-value helper, the
-    spike's `KeyedValues`, builds the derived table for `RootReadEmitter`'s lookup, `QueryNodeEmitter`,
-    `LiftEmitter` and the split query, `SplitRowsMethodEmitter` and the batched-rows fragments it
-    renders through, whose parent input is the same keyed derived table; `LiftEmitter`'s `FOUND`
-    marker and parent column go. Its index column takes
-    the declared `__idx__` alias, and it builds rows without an unchecked generic array cast.
-  * **L3. A batched list or single child is loaded from the store** `blocked`, on L1, L2 and "The
+  * **L2. One keyed derived table renders every store-side batch** `blocked`, on L2a, L2b and L2c. A
+    plain-value helper, the spike's `KeyedValues`, builds the derived table for `RootReadEmitter`'s
+    lookup, `QueryNodeEmitter`, `LiftEmitter` and the split query, `SplitRowsMethodEmitter` and the
+    batched-rows fragments it renders through, whose parent input is the same keyed derived table;
+    `LiftEmitter`'s `FOUND` marker and parent column go. Its index column takes the declared `__idx__`
+    alias, and it builds rows without an unchecked generic array cast. Split along risk on take-up
+    (architect, 2026-12-10); the spike branch is not on origin, so `KeyedValues` is designed afresh.
+    * **L2a. `KeyedValues` renders the root lookup's and `Query.node`'s derived table** `open`. It owns
+      the `__idx__` label, the cells and the `ON` predicate, and builds rows by `Rows.toRowArray` over
+      one typed key row per position; `RootReadEmitter`'s inline copy and `OrderKeys.LOOKUP_INDEX_ALIAS`
+      go, and `ValuesJoinRowBuilder`'s cell and `ON` spelling delegate to it while walk callers last.
+    * **L2b. A lift reads a local `KeyedValues` table** `blocked`, on L2a and a ruling for Alf or Filip.
+      The `<Table>Source` class and `PARENT` go, `SERVICE_KEY_TOO_WIDE_UNSUPPORTED` counting the key
+      `+ 1`; `FOUND` goes only if a row gone after a filtered or to-many hop may answer nothing rather
+      than a null (`code-generation-triggers.adoc`, the routine-write paragraph), decided once on
+      `LiftQuery.Row` and pinned first by an execution test of a gone and a filtered row.
+    * **L2c. The split query's parent input is `KeyedValues`** `blocked`, on L2a. `BatchedRowsFragments`'
+      `parentInput` and the index `SplitRowsMethodEmitter` reads move, then every mechanical walk caller,
+      `ValuesJoinRowBuilder` going or listed under "Retired vocabulary"; `batch-lookups.adoc` follows.
+  * **L3. A batched list or single child is loaded from the store** `blocked`, on L2 and "The
     root query fetchers are emitted from the store". It calls whichever `$project` unit the flip
     chose (Alf, 2026-11-25). A loader is named by the response path, and by the tenant where the
     connection is routed; the arguments are held by the loader, not used to name it, so two aliases
