@@ -1,7 +1,7 @@
 ---
 id: R1249
 title: "@outbox argMapping through a list of input objects carries every element's value, or is refused at build"
-status: Spec
+status: Ready
 bucket: bug
 priority: 3
 theme: mutation-write
