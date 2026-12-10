@@ -7,7 +7,7 @@ priority: 1
 theme: model-cleanup
 depends-on: []
 created: 2026-12-01
-last-updated: 2026-12-09
+last-updated: 2026-12-10
 ---
 
 # Generated code is emitted from the store, each emitter owning its query and its side of every seam
@@ -441,6 +441,24 @@ consider an sql query a private thing and each emitter should have its own").
     `GeneratorStrategy`'s, so it is captured, not spelled from a formula. The swap stays inside the order method, its signature over the generated table class
     unchanged, so no caller changes with it. FS main writes no `path:` order, so it serves sakila
     and later schemas.
+  * **A table-only step in a sort key's path infers its key** `open`. A
+    table-only step in a sort key's path infers its key as a join path's does, and a function's result
+    can match the given table on its primary key columns. Today an element naming a table and no key
+    (`path: [{table: "language"}]`) states no hop and no refusal, for a table's read and a routine
+    read's alike, so the root read holds the read back as `SORT_KEY_NOT_A_COLUMN`; and the three
+    path-key rules skip an order read off a function's result, deferring to
+    `ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN`, which fires on a routine read's default order too and
+    on no `@orderBy` choice. The join path's inference is not a relation to read: it is arms of
+    `graphitron_join_path_step`'s rule over claim elements, walked per need by `Steps`, which raises
+    `NO_ROUTE_FROM_DEPARTURE` and `ROUTE_AMBIGUOUS`. A hop the order states is a foreign key's
+    (`graphitron_order_sort_key_hop` references `sql_referential_constraint`, and `RootQuery.Hop`
+    and `LauncherCommands.hopOf` join on it), so a primary-key match out of a function's result has
+    no row to be stated in and no join the root read renders. Closing it: the inference as an
+    element-level relation both paths read, a hop supertype with a key subtype and a matched-key one,
+    the root read joining a matched hop by its column pairs, and the skips and
+    `ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN` narrowed to a routine write, so a read draws one code.
+    "The generator's key-projection route goes" waits on it: a routine read with such a path key is
+    held back to the walk's routine chain today.
   * **A narrowed inline list is emitted from the store** `open`.
     An inline list an argument besides its `@orderBy` or a `@condition` narrows is the census's
     `NARROWED_LIST` line: the multiset renders no filter yet. It reads the conditions and the
@@ -555,6 +573,9 @@ consider an sql query a private thing and each emitter should have its own").
     * **A root routine parameter filled from a generated scalar's component is the store's** `open`. The shared renderer takes `SCALAR_COMPONENT` already; the store defers it at a Query root as `GENERATED_SCALAR_SITE_UNSUPPORTED` (`defects/generated-scalar-binding`, `Query.filmsByRoutine`), and `generatedScalar.adoc` and `routine.adoc` say components reach mutation-root routines only. Lifting the deferral at a Query root, a Query-root case in `scenarios/generated-scalar-call` and a component case in `RootReadEmitterRoutineTest`, with both manual pages, closes it.
     * **A root routine read filtered on another table is the store's** `done`. A routine's path step is a join, never a filter, its conditions going in its ON (Alf, 2026-12-09): `RootReadEmitter` renders each step's condition methods there beside its column pairs, so a step written as a condition alone is a join on its condition, and `ROUTINE_HOP` is gone. A condition method stated off the rows' table is a generator-bug throw: the store states a root's signature on the table its field binds, which `scenarios/root-routine-page` pins for a routine read filtered on film, on a `@reference` to language and by a `@condition`.
     * **A root read across a tenant's tables and global ones is emitted from the store** `blocked`, on "A read across a tenant's tables and global ones is decided in the store". The multi-tenant example's `filmHoldings` is held back as `TENANTED` until then.
+    * **A Query-root routine read in a tenant graph is routed** `open`. The store states no read scope, connection or route for a Query-root `@routine`: `graphitron_occurrence_read_scope` reads root `SELECT` and `LOOKUP` producers alone, `graphitron_occurrence_connection` and the route defects take a root `ROUTINE` producer only on the mutation root. So in a graph with a tenant column such a read runs on the default connection, unrouted, whatever tables its routine reads; the walk's `LauncherCommands.routineRow` hard-codes `TenantStrategy.Single` alike. No example reaches it, the multi-tenant example's one routine being a mutation's. Stating the read's scope and connection as a table read's are stated, and routing the store's root read by them, closes it.
+    * **A Query-root routine read returning a payload is rendered from the store** `open`. A Query-root `@routine` returning an object with no table, whose data field reads the routine's rows (`Query.wrapped: FilmsPayload` in `undecided/root-routine-payload`), is a valid shape. The store states it valid, the routine's producer `OBJECT` and the data field a `LOOKUP` of film's records; `RootQuery` holds it back as `NOT_ONE_TABLE`, and the walk refuses it in `RoutineDirectiveResolver.bindReturn` ("a payload-carrier return has no binding to take"), so today it is a build error from the walk. Rendering it from the store moves the document to `scenarios`.
+    * **A read of a table with no identifying key reads its #tableKey order** `open`. The store states `#tableKey` for a table with no primary key, every sortable column in column order (`graphitron_occurrence_ordering_key`), and the root read reads `graphitron_occurrence_order` alone, so `LIST_ORDER_UNDETERMINED` refuses a read of such a table with no order written, a table's read and a routine read's alike (`defects/ordering-refusals` ~252, `defects/routine-read-keyless-terminal`). Lifting the refusal means the emitters read the stated key.
 
 * **A connection's producer returns the connection, and its fields read it** `open`.
   The producers return the class generated for their connection type, built from `ConnectionsQuery`
