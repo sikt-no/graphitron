@@ -10,6 +10,7 @@ SELECT k.graph_name,
        c.table_schema AS constraint_schema,
        c.table_name AS constraint_table,
        c.constraint_name,
+       'WRITTEN_FOREIGN_KEY' AS kind,
        'SQL_NAME' AS matched_by
   FROM graphitron_ast_reference_key_step_entry k
   JOIN store_graph_source m ON m.graph_name = k.graph_name
@@ -28,6 +29,7 @@ SELECT k.graph_name,
        c.table_schema AS constraint_schema,
        c.table_name AS constraint_table,
        c.constraint_name,
+       'WRITTEN_FOREIGN_KEY' AS kind,
        'JOOQ_NAME' AS matched_by
   FROM graphitron_ast_reference_key_step_entry k
   JOIN store_graph_source m ON m.graph_name = k.graph_name

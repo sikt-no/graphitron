@@ -182,10 +182,15 @@ class SupertypeSignatureGateTest {
         // as the value's coordinate and so names the value by its key.
         // The defect supertype is one too: its payload is the kind of place its subtype states, and
         // what each kind says is its subtype's, its details a relation at its key.
+        // The key a path element rides is one on the same terms: its payload is how the element comes
+        // to ride the key, and an inferred and a matched key carry that kind alone beside the key their
+        // foreign keys pin, what each says beyond it being a catalog row it references.
         Set.of("graphitron_occurrence_binding", "graphitron_occurrence_node_id_slot_member",
             "graphitron_payload_data_field", "graphitron_producer_candidate",
             "graphitron_ast_generated_scalar_entry", "graphitron_occurrence_ordering_choice",
-            "graphitron_occurrence_ordering_choice_value", "graphitron_defect"),
+            "graphitron_occurrence_ordering_choice_value", "graphitron_defect",
+            "graphitron_path_element_key", "graphitron_path_element_inferred_key",
+            "graphitron_path_element_matched_key"),
         // A call and the methods it could make, whose payload is the call's kind alone: a candidate is
         // stated before the pin that decides which call exists, so it cannot key into the call, and
         // the call keeps the kind its subtypes key on. Two grains, not one fact under two keys.
@@ -223,13 +228,12 @@ class SupertypeSignatureGateTest {
         // than being siblings of it, and a supertype would fold a cache back into its source.
         Set.of("graphitron_carrier_directive", "graphitron_configured_tag",
                "graphitron_inherited_directive", "graphql_directive_application_arg"),
-        // What a key: spelling names, under the two kinds of key it can name: a foreign key, keyed by
-        // the constraint, and a table's own primary key, keyed by the table. The shared payload is
-        // only which namespace the spelling matched in. No supertype is owed: each relation's
-        // foreign key into the catalog (sql_referential_constraint, sql_primary_key) is the integrity
-        // rule saying what kind of key its rows are, and a relation over both would trade those for
-        // a kind column and a nullable half of its key.
-        Set.of("graphitron_path_element_key", "graphitron_path_element_primary_key"),
+        // What a key: spelling names, under the two kinds of key it can name, a foreign key and a
+        // table's own primary key: subtypes of graphitron_path_element_key, which both reference by
+        // their key and kind. What they share beyond it is which namespace the spelling matched in,
+        // which only a written key states; no relation is owed for it, a written subtype per kind of
+        // key keeping its own foreign key into the catalog.
+        Set.of("graphitron_path_element_written_key", "graphitron_path_element_written_primary_key"),
         // The legacy key-columns array is a second positional list of a table's columns, the same
         // payload as the current one under the same key.
         // The tenant column names one column of a table, as each of these names its columns, keyed

@@ -28,8 +28,8 @@ type Query {
   filmActors: [FilmActor]
 }
 
-extend schema @expectEquals(relation: "graphitron_path_element_primary_key", rows: """
-  source_column, table_name, matched_by
+extend schema @expectEquals(relation: "graphitron_path_element_written_primary_key", rows: """
+  source_column, constraint_table, matched_by
   36,            film,       SQL_NAME
   46,            film,       SQL_NAME
   39,            film_actor, SQL_NAME

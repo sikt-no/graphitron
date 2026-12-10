@@ -8,7 +8,7 @@ SELECT d.coordinate AS need_coordinate, d.target_type AS need_target_type, r.gra
        r.element_line, r.element_column, r.as_name, r.resolved, r.last_element, r.from_source_name,
        r.from_schema, r.from_table, r.to_source_name, r.to_schema, r.to_table, r.move,
        r.constraint_source_name, r.constraint_schema, r.constraint_table, r.constraint_name,
-       r.fk_on_from, r.routine_source_name, r.routine_schema, r.routine_name
+       r.fk_on_from, r.key_kind, r.routine_source_name, r.routine_schema, r.routine_name
   -- Where each need stands before the position ?3: its start at position 0, and the step it took at
   -- the position before after that.
   FROM (SELECT n.graph_name, n.coordinate, n.target_type, n.start_source_name, n.start_schema,
@@ -46,12 +46,14 @@ SELECT el.graph_name, el.claim_coordinate, el.claim_target_type, el.position, el
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-       CAST(NULL AS BOOLEAN), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
+       CAST(NULL AS BOOLEAN), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
+       CAST(NULL AS VARCHAR)
   FROM graphitron_join_path_claim_element el
  WHERE el.graph_name = ?1 AND el.position = ?3
 UNION ALL
--- A written key's moves, as graphitron_join_path_key_move states them: away from its declaring table
--- or toward it, a key from a table to itself by whether the field reads one row or many.
+-- A key's moves, written or inferred, as graphitron_join_path_key_move states them: a written key
+-- away from its declaring table or toward it, an inferred one landing on the table the element names,
+-- a key from a table to itself by whether the field reads one row or many.
 SELECT el.graph_name, el.claim_coordinate, el.claim_target_type, el.position, el.place,
        el.source_name, el.element_line, el.element_column, el.as_name, CAST(NULL AS BOOLEAN), CAST(NULL AS BOOLEAN),
        CASE WHEN m.fk_on_from THEN rc.source_name ELSE rc.referenced_source_name END,
@@ -61,7 +63,7 @@ SELECT el.graph_name, el.claim_coordinate, el.claim_target_type, el.position, el
        CASE WHEN m.fk_on_from THEN rc.referenced_schema ELSE rc.table_schema END,
        CASE WHEN m.fk_on_from THEN rc.referenced_table ELSE rc.table_name END, 'KEY',
        rc.source_name, rc.table_schema, rc.table_name, rc.constraint_name, m.fk_on_from,
-       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
+       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), m.key_kind
   FROM graphitron_join_path_claim_element el
   JOIN graphitron_join_path_key_move m
     ON m.graph_name = el.graph_name AND m.claim_coordinate = el.claim_coordinate
@@ -77,12 +79,13 @@ UNION ALL
 -- reading one row.
 SELECT el.graph_name, el.claim_coordinate, el.claim_target_type, el.position, el.place,
        el.source_name, el.element_line, el.element_column, el.as_name, CAST(NULL AS BOOLEAN), CAST(NULL AS BOOLEAN),
-       pk.table_source_name, pk.table_schema, pk.table_name,
-       pk.table_source_name, pk.table_schema, pk.table_name, 'PRIMARY_KEY',
+       pk.constraint_source_name, pk.constraint_schema, pk.constraint_table,
+       pk.constraint_source_name, pk.constraint_schema, pk.constraint_table, 'PRIMARY_KEY',
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-       CAST(NULL AS BOOLEAN), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
+       CAST(NULL AS BOOLEAN), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
+       CAST(NULL AS VARCHAR)
   FROM graphitron_join_path_claim_element el
-  JOIN graphitron_path_element_primary_key pk
+  JOIN graphitron_path_element_written_primary_key pk
     ON pk.graph_name = el.graph_name AND pk.source_name = el.source_name
    AND pk.source_line = el.element_line AND pk.source_column = el.element_column
   JOIN graphitron_join_path_claim c
@@ -90,72 +93,27 @@ SELECT el.graph_name, el.claim_coordinate, el.claim_target_type, el.position, el
    AND c.target_type = el.claim_target_type
  WHERE el.graph_name = ?1 AND el.position = ?3 AND el.sole AND c.single_valued
 UNION ALL
--- A table, reached over each foreign key it declares toward the table the path stands at.
-SELECT el.graph_name, el.claim_coordinate, el.claim_target_type, el.position, el.place,
-       el.source_name, el.element_line, el.element_column, el.as_name, CAST(NULL AS BOOLEAN), CAST(NULL AS BOOLEAN),
-       rc.referenced_source_name, rc.referenced_schema, rc.referenced_table,
-       t.table_source_name, t.table_schema, t.table_name, 'INFERRED_KEY',
-       rc.source_name, rc.table_schema, rc.table_name, rc.constraint_name, FALSE,
-       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
-  FROM graphitron_join_path_claim_element el
-  JOIN graphitron_path_element_table t
-    ON t.graph_name = el.graph_name AND t.source_name = el.source_name
-   AND t.source_line = el.element_line AND t.source_column = el.element_column
-  JOIN sql_referential_constraint rc
-    ON rc.source_name = t.table_source_name AND rc.table_schema = t.table_schema
-   AND rc.table_name = t.table_name
-  JOIN graphitron_join_path_claim c
-    ON c.graph_name = el.graph_name AND c.element_coordinate = el.claim_coordinate
-   AND c.target_type = el.claim_target_type
- WHERE el.graph_name = ?1 AND el.position = ?3 AND NOT el.has_key
-   AND (NOT (rc.source_name = rc.referenced_source_name AND rc.table_schema = rc.referenced_schema
-             AND rc.table_name = rc.referenced_table)
-        OR NOT c.single_valued)
-)
-)
-UNION ALL
-(
-(
--- A table, reached over each foreign key the table the path stands at declares toward it.
-SELECT el.graph_name, el.claim_coordinate, el.claim_target_type, el.position, el.place,
-       el.source_name, el.element_line, el.element_column, el.as_name, CAST(NULL AS BOOLEAN), CAST(NULL AS BOOLEAN),
-       rc.source_name, rc.table_schema, rc.table_name,
-       t.table_source_name, t.table_schema, t.table_name, 'INFERRED_KEY',
-       rc.source_name, rc.table_schema, rc.table_name, rc.constraint_name, TRUE,
-       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
-  FROM graphitron_join_path_claim_element el
-  JOIN graphitron_path_element_table t
-    ON t.graph_name = el.graph_name AND t.source_name = el.source_name
-   AND t.source_line = el.element_line AND t.source_column = el.element_column
-  JOIN sql_referential_constraint rc
-    ON rc.referenced_source_name = t.table_source_name AND rc.referenced_schema = t.table_schema
-   AND rc.referenced_table = t.table_name
-  JOIN graphitron_join_path_claim c
-    ON c.graph_name = el.graph_name AND c.element_coordinate = el.claim_coordinate
-   AND c.target_type = el.claim_target_type
- WHERE el.graph_name = ?1 AND el.position = ?3 AND NOT el.has_key
-   AND (NOT (rc.source_name = rc.referenced_source_name AND rc.table_schema = rc.referenced_schema
-             AND rc.table_name = rc.referenced_table)
-        OR c.single_valued)
-UNION ALL
 -- A table, reached from a function's derived table by the named table's primary key, its columns
--- matched by name among the derived table's.
+-- matched by name among the derived table's, as graphitron_path_element_matched_key states it.
 SELECT DISTINCT el.graph_name, el.claim_coordinate, el.claim_target_type, el.position, el.place,
        el.source_name, el.element_line, el.element_column, el.as_name, CAST(NULL AS BOOLEAN), CAST(NULL AS BOOLEAN),
        n.source_name, n.table_schema, n.table_name,
-       t.table_source_name, t.table_schema, t.table_name, 'MATCHED_KEY',
+       mk.constraint_source_name, mk.constraint_schema, mk.constraint_table, 'MATCHED_KEY',
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-       CAST(NULL AS BOOLEAN), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
+       CAST(NULL AS BOOLEAN), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
+       CAST(NULL AS VARCHAR)
   FROM graphitron_join_path_claim_element el
-  JOIN graphitron_path_element_table t
-    ON t.graph_name = el.graph_name AND t.source_name = el.source_name
-   AND t.source_line = el.element_line AND t.source_column = el.element_column
+  JOIN graphitron_path_element_matched_key mk
+    ON mk.graph_name = el.graph_name AND mk.source_name = el.source_name
+   AND mk.source_line = el.element_line AND mk.source_column = el.element_column
   JOIN sql_name_matched_key_column n
-    ON n.to_source_name = t.table_source_name AND n.to_schema = t.table_schema
-   AND n.to_table = t.table_name
- WHERE el.graph_name = ?1 AND el.position = ?3 AND NOT el.has_key
+    ON n.to_source_name = mk.constraint_source_name AND n.to_schema = mk.constraint_schema
+   AND n.to_table = mk.constraint_table
+ WHERE el.graph_name = ?1 AND el.position = ?3
+)
 )
 UNION ALL
+(
 (
 -- A @routine: a call made from whichever table the path stands at, landing on its function's
 -- derived table, one move per routine the element names.
@@ -164,7 +122,8 @@ SELECT el.graph_name, el.claim_coordinate, el.claim_target_type, el.position, el
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
        fn.source_name, fn.table_schema, fn.table_name, 'ROUTINE',
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-       CAST(NULL AS BOOLEAN), er.routine_source_name, er.table_schema, er.routine_name
+       CAST(NULL AS BOOLEAN), er.routine_source_name, er.table_schema, er.routine_name,
+       CAST(NULL AS VARCHAR)
   FROM graphitron_join_path_claim_element el
   JOIN graphitron_path_element_routine er
     ON er.graph_name = el.graph_name AND er.source_name = el.source_name
@@ -183,7 +142,8 @@ SELECT DISTINCT el.graph_name, el.claim_coordinate, el.claim_target_type, el.pos
        d.source_name, d.table_schema, d.table_name,
        arrives.source_name, arrives.table_schema, arrives.table_name, 'METHOD',
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-       CAST(NULL AS BOOLEAN), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
+       CAST(NULL AS BOOLEAN), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
+       CAST(NULL AS VARCHAR)
   FROM graphitron_join_path_claim_element el
   JOIN graphitron_path_element_method pm
     ON pm.graph_name = el.graph_name AND pm.source_name = el.source_name
@@ -211,7 +171,8 @@ SELECT DISTINCT cl.graph_name, cl.element_coordinate, cl.target_type,
        n.source_name, n.table_schema, n.table_name,
        b.table_source_name, b.table_schema, b.table_name, 'MATCHED_KEY',
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-       CAST(NULL AS BOOLEAN), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
+       CAST(NULL AS BOOLEAN), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
+       CAST(NULL AS VARCHAR)
   FROM graphitron_join_path_claim cl
   LEFT JOIN graphitron_field f
     ON f.graph_name = cl.graph_name AND f.coordinate = cl.element_coordinate
@@ -238,7 +199,7 @@ SELECT DISTINCT cl.graph_name, cl.element_coordinate, cl.target_type,
             element_source_name, element_line, element_column, as_name, resolved, last_element,
             from_source_name, from_schema, from_table, to_source_name, to_schema, to_table, move,
             constraint_source_name, constraint_schema, constraint_table, constraint_name, fk_on_from,
-            routine_source_name, routine_schema, routine_name)
+            routine_source_name, routine_schema, routine_name, key_kind)
     ON r.graph_name = cr.graph_name AND r.claim_coordinate = cr.claim_coordinate
    AND r.claim_target_type = cr.claim_target_type
    AND (r.from_table IS NULL

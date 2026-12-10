@@ -74,7 +74,7 @@ SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 
   JOIN graphitron_ast_reference_element_entry e
     ON e.graph_name = fe.graph_name AND e.source_name = fe.source_name
    AND e.application_line = fe.source_line AND e.application_column = fe.source_column
-  JOIN graphitron_path_element_key pek
+  JOIN graphitron_path_element_written_key pek
     ON pek.graph_name = e.graph_name AND pek.source_name = e.source_name
    AND pek.source_line = e.source_line AND pek.source_column = e.source_column
  WHERE r.graph_name = ?1 AND k.kind = 'PATH'

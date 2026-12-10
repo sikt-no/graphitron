@@ -24,7 +24,7 @@ extend schema @expectEquals(relation: "graphitron_ast_path_entry", rows: """
   0,     9,            32
   """)
 
-extend schema @expectEquals(relation: "graphitron_path_element_key", rows: """
+extend schema @expectEquals(relation: "graphitron_path_element_written_key", rows: """
   source_line, source_column, constraint_table, constraint_name,      matched_by
   9,           32,            address,          address_city_id_fkey, SQL_NAME
   """)
@@ -53,7 +53,7 @@ extend schema @expectEquals(relation: "graphitron_ast_path_entry", rows: """
   """)
 
 # The key named at 9:32 is the new hop's; the old hop's key moved with it.
-extend schema @expectEquals(relation: "graphitron_path_element_key", rows: """
+extend schema @expectEquals(relation: "graphitron_path_element_written_key", rows: """
   source_line, source_column, constraint_table, constraint_name,          matched_by
   9,           32,            customer,         customer_address_id_fkey, SQL_NAME
   9,           67,            address,          address_city_id_fkey,     SQL_NAME

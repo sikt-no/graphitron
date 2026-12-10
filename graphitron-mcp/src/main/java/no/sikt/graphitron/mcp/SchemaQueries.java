@@ -54,8 +54,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STOP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_TABLE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_PRIMARY_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_WRITTEN_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_WRITTEN_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_BACKING;
 import static no.sikt.graphitron.model.Tables.CODE_METHOD_PARAMETER;
 import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
@@ -817,8 +817,8 @@ final class SchemaQueries {
         var cl = GRAPHITRON_JOIN_PATH_CLAIMED;
         var c = GRAPHITRON_JOIN_PATH_CLAIM;
         var ap = GRAPHITRON_AST_PATH_ENTRY;
-        var e = GRAPHITRON_PATH_ELEMENT_KEY;
-        var pe = GRAPHITRON_PATH_ELEMENT_PRIMARY_KEY;
+        var e = GRAPHITRON_PATH_ELEMENT_WRITTEN_KEY;
+        var pe = GRAPHITRON_PATH_ELEMENT_WRITTEN_PRIMARY_KEY;
         var sp = SQL_PRIMARY_KEY;
         Field<String> keySchema = k.CONSTRAINT_SCHEMA;
         Field<String> keyTable = k.CONSTRAINT_TABLE;
@@ -865,9 +865,9 @@ final class SchemaQueries {
                     e.CONSTRAINT_NAME.eq(k.CONSTRAINT_NAME))
                 .leftJoin(pe).on(pe.GRAPH_NAME.eq(ap.GRAPH_NAME), pe.SOURCE_NAME.eq(ap.SOURCE_NAME),
                     pe.SOURCE_LINE.eq(ap.ELEMENT_LINE), pe.SOURCE_COLUMN.eq(ap.ELEMENT_COLUMN),
-                    pe.TABLE_SOURCE_NAME.eq(pk.TABLE_SOURCE_NAME),
-                    pe.TABLE_SCHEMA.eq(pk.TABLE_SCHEMA),
-                    pe.TABLE_NAME.eq(pk.TABLE_NAME))
+                    pe.CONSTRAINT_SOURCE_NAME.eq(pk.TABLE_SOURCE_NAME),
+                    pe.CONSTRAINT_SCHEMA.eq(pk.TABLE_SCHEMA),
+                    pe.CONSTRAINT_TABLE.eq(pk.TABLE_NAME))
                 .where(onOccurrenceOfField(o))
                 .orderBy(coalesce(s.ELEMENT_PLACE, s.POSITION).asc(),
                     qualified(s.FROM_SCHEMA, s.FROM_TABLE).asc(), qualified(s.TO_SCHEMA, s.TO_TABLE).asc()))

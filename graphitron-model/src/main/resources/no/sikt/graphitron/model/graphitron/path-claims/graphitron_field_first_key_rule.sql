@@ -1,4 +1,4 @@
--- A field's own claim whose first element offers foreign keys and no primary key, with the key moves
+-- A field's own claim whose first element offers written foreign keys and no primary key, with the key moves
 -- leaving the declaring type's table there.
 SELECT c.graph_name,
        c.element_coordinate,
@@ -14,7 +14,7 @@ SELECT c.graph_name,
   JOIN graphitron_tabletype dt ON dt.graph_name = f.graph_name AND dt.type_name = f.type_name
   JOIN graphitron_join_path_key_move m
     ON m.graph_name = c.graph_name AND m.claim_coordinate = c.element_coordinate
-   AND m.claim_target_type = c.target_type AND m.position = 0
+   AND m.claim_target_type = c.target_type AND m.position = 0 AND m.key_kind = 'WRITTEN'
   JOIN sql_referential_constraint rc
     ON rc.source_name = m.constraint_source_name AND rc.table_schema = m.constraint_schema
    AND rc.table_name = m.constraint_table AND rc.constraint_name = m.constraint_name
@@ -25,7 +25,7 @@ SELECT c.graph_name,
             ELSE rc.referenced_source_name = dt.table_source_name
                  AND rc.referenced_schema = dt.table_schema AND rc.referenced_table = dt.table_name END
    AND NOT EXISTS (SELECT 1 FROM graphitron_ast_path_entry e
-                     JOIN graphitron_path_element_primary_key pk
+                     JOIN graphitron_path_element_written_primary_key pk
                        ON pk.graph_name = e.graph_name AND pk.source_name = e.source_name
                       AND pk.source_line = e.element_line AND pk.source_column = e.element_column
                     WHERE e.graph_name = c.graph_name AND e.source_name = c.source_name

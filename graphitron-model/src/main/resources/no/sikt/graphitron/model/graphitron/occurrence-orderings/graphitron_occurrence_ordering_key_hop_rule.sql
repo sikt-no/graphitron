@@ -38,7 +38,7 @@ SELECT x.graph_name, x.coordinate, x.choice, x.bound, x.position, x.hop,
       JOIN graphitron_ast_reference_element_entry e
         ON e.graph_name = fe.graph_name AND e.source_name = fe.source_name
        AND e.application_line = fe.source_line AND e.application_column = fe.source_column
-      JOIN graphitron_path_element_key pek
+      JOIN graphitron_path_element_written_key pek
         ON pek.graph_name = e.graph_name AND pek.source_name = e.source_name
        AND pek.source_line = e.source_line AND pek.source_column = e.source_column
       LEFT JOIN graphitron_occurrence_ordering_key_hop p
@@ -46,7 +46,7 @@ SELECT x.graph_name, x.coordinate, x.choice, x.bound, x.position, x.hop,
        AND p.bound = k.bound AND p.position = k.position AND p.hop = e.position - 1
      WHERE k.graph_name = ?1 AND e.position = ?2 AND k.kind = 'PATH' AND (e.position = 0 OR p.hop IS NOT NULL)
        -- An element whose name meets one key, an ambiguous one being the element's own defect.
-       AND NOT EXISTS (SELECT 1 FROM graphitron_path_element_key o
+       AND NOT EXISTS (SELECT 1 FROM graphitron_path_element_written_key o
                         WHERE o.graph_name = pek.graph_name AND o.source_name = pek.source_name
                           AND o.source_line = pek.source_line AND o.source_column = pek.source_column
                           AND (o.constraint_source_name, o.constraint_schema, o.constraint_table,

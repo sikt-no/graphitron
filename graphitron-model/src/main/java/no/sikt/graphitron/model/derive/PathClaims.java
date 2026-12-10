@@ -235,7 +235,7 @@ public final class PathClaims {
         RuleText.stage(dsl, m, m.getPrimaryKey().getFields(),
             List.of(m.GRAPH_NAME, m.CLAIM_COORDINATE, m.CLAIM_TARGET_TYPE, m.POSITION,
                 m.CONSTRAINT_SOURCE_NAME, m.CONSTRAINT_SCHEMA, m.CONSTRAINT_TABLE, m.CONSTRAINT_NAME,
-                m.FK_ON_FROM),
+                m.FK_ON_FROM, m.KEY_KIND),
             noCondition(), "graphitron", "path-claims", "graphitron_join_path_key_move_rule", graphName);
     }
 }

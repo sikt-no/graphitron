@@ -4749,7 +4749,7 @@ COMMENT ON COLUMN sql_constraint.table_schema_upper IS 'the upper-cased form of 
 COMMENT ON COLUMN sql_constraint.constraint_name_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against the name half of an authored key reference. Generated, so nothing writes it and nothing can. Fold only where an authored spelling meets a catalog name. Two values of one family are compared exactly, and a comparison that does want a fold on both sides reaches this column by joining sql_constraint on its key rather than by having it forwarded through a derived view';
 COMMENT ON COLUMN sql_constraint.jooq_name_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against the name half of an authored key reference, eligible only where no SQL constraint name answers it. NULL where jooq_name is, which is the constraint that resolves to no constant and therefore matches no reference. Generated, so nothing writes it and nothing can. Fold only where an authored spelling meets a catalog name. Two values of one family are compared exactly, and a comparison that does want a fold on both sides reaches this column by joining sql_constraint on its key rather than by having it forwarded through a derived view';
 CREATE INDEX sql_constraint_name_upper_ix ON sql_constraint (constraint_name_upper, source_name);
-COMMENT ON INDEX sql_constraint_name_upper_ix IS 'A written key meets the catalog by its folded SQL name, the primary key leading with the source and the table and so serving none of it. Measured on a sis capture of 2026-10-21, 453 key elements against 1737 constraints: graphitron_path_element_key''s rule took 0.6 to 1.7 s with no index here and 8 to 80 ms with this one and its jOOQ-name sibling.';
+COMMENT ON INDEX sql_constraint_name_upper_ix IS 'A written key meets the catalog by its folded SQL name, the primary key leading with the source and the table and so serving none of it. Measured on a sis capture of 2026-10-21, 453 key elements against 1737 constraints: graphitron_path_element_written_key''s rule took 0.6 to 1.7 s with no index here and 8 to 80 ms with this one and its jOOQ-name sibling.';
 CREATE INDEX sql_constraint_jooq_name_upper_ix ON sql_constraint (jooq_name_upper, source_name);
 COMMENT ON INDEX sql_constraint_jooq_name_upper_ix IS 'The same match by the folded Keys constant, which a written key falls back to where no SQL name answers it, and which opptak writes for most of its keys.';
 
@@ -4781,6 +4781,9 @@ CREATE TABLE sql_primary_key (
   constraint_name VARCHAR NOT NULL,
   constraint_type VARCHAR NOT NULL DEFAULT 'PRIMARY KEY',
   PRIMARY KEY (source_name, table_schema, table_name),
+  -- The key with the constraint's name beside it, which the primary key already makes unique; it is
+  -- here so a relation naming a table's primary key by its constraint can reference it.
+  UNIQUE (source_name, table_schema, table_name, constraint_name),
   FOREIGN KEY (source_name, table_schema, table_name, constraint_name, constraint_type)
     REFERENCES sql_constraint (source_name, table_schema, table_name, constraint_name, constraint_type) ON DELETE CASCADE,
   CHECK (constraint_type = 'PRIMARY KEY')
@@ -6099,10 +6102,51 @@ CREATE TABLE graphitron_path_element_key (
   constraint_schema      VARCHAR NOT NULL,
   constraint_table       VARCHAR NOT NULL,
   constraint_name        VARCHAR NOT NULL,
+  kind                   VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, source_name, source_line, source_column,
+               constraint_source_name, constraint_schema, constraint_table, constraint_name),
+  -- What each subtype references, so a subtype's row hangs only under a key of its kind.
+  UNIQUE (graph_name, source_name, source_line, source_column,
+          constraint_source_name, constraint_schema, constraint_table, constraint_name, kind),
+  CHECK (kind IN ('WRITTEN_FOREIGN_KEY', 'WRITTEN_PRIMARY_KEY', 'INFERRED_FOREIGN_KEY', 'MATCHED_PRIMARY_KEY')),
+  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+    REFERENCES graphitron_ast_reference_element_entry (graph_name, source_name, source_line, source_column)
+    ON DELETE CASCADE,
+  FOREIGN KEY (constraint_source_name, constraint_schema, constraint_table, constraint_name)
+    REFERENCES sql_constraint (source_name, table_schema, table_name, constraint_name)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_path_element_key IS 'The key a path element rides: one row per element and candidate key. For example {key: "film_actor_actor_id_fkey"} rides public.film_actor''s key to actor as written, and {table: "language"} rides each foreign key between language and a neighbour, inferred.';
+COMMENT ON COLUMN graphitron_path_element_key.graph_name IS 'the owning graph''s partition, carried from the element''s entry';
+COMMENT ON COLUMN graphitron_path_element_key.source_name IS 'the file the element was written in';
+COMMENT ON COLUMN graphitron_path_element_key.source_line IS 'the element''s source line, 1-based';
+COMMENT ON COLUMN graphitron_path_element_key.source_column IS 'the element''s source column. With the three columns before it, the element''s key in graphitron_ast_reference_element_entry';
+COMMENT ON COLUMN graphitron_path_element_key.constraint_source_name IS 'the catalog partition of the table holding the key';
+COMMENT ON COLUMN graphitron_path_element_key.constraint_schema IS 'the SQL schema of the table holding the key';
+COMMENT ON COLUMN graphitron_path_element_key.constraint_table IS 'the table holding the key: the referencing side of a foreign key, the keyed table of a primary key';
+COMMENT ON COLUMN graphitron_path_element_key.constraint_name IS 'the key''s SQL name. With the three columns before it, sql_constraint''s key';
+COMMENT ON COLUMN graphitron_path_element_key.kind IS 'how the element comes to ride the key, each kind a subtype holding what only it states: WRITTEN_FOREIGN_KEY, a foreign key its key: spelling names, in graphitron_path_element_written_key; WRITTEN_PRIMARY_KEY, a table''s own primary key its key: spelling names, in graphitron_path_element_written_primary_key; INFERRED_FOREIGN_KEY, a foreign key between the table it names and a neighbour, in graphitron_path_element_inferred_key; MATCHED_PRIMARY_KEY, the named table''s primary key, which a function''s result matches by column name, in graphitron_path_element_matched_key';
+
+CREATE TABLE graphitron_path_element_written_key (
+  graph_name             VARCHAR NOT NULL,
+  source_name            VARCHAR NOT NULL,
+  source_line            INT     NOT NULL,
+  source_column          INT     NOT NULL,
+  constraint_source_name VARCHAR NOT NULL,
+  constraint_schema      VARCHAR NOT NULL,
+  constraint_table       VARCHAR NOT NULL,
+  constraint_name        VARCHAR NOT NULL,
+  kind                   VARCHAR NOT NULL,
   matched_by             VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column,
                constraint_source_name, constraint_schema, constraint_table, constraint_name),
+  CHECK (kind = 'WRITTEN_FOREIGN_KEY'),
   CHECK (matched_by IN ('SQL_NAME', 'JOOQ_NAME')),
+  FOREIGN KEY (graph_name, source_name, source_line, source_column,
+               constraint_source_name, constraint_schema, constraint_table, constraint_name, kind)
+    REFERENCES graphitron_path_element_key (graph_name, source_name, source_line, source_column,
+               constraint_source_name, constraint_schema, constraint_table, constraint_name, kind)
+    ON DELETE CASCADE,
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
     REFERENCES graphitron_ast_reference_key_step_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE,
@@ -6110,45 +6154,56 @@ CREATE TABLE graphitron_path_element_key (
     REFERENCES sql_referential_constraint (source_name, table_schema, table_name, constraint_name)
     ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_path_element_key IS 'A foreign key a path element names: one row per element and candidate key. For example {key: "film_actor_actor_id_fkey"} names public.film_actor''s key to actor, and an unqualified {key: "note_event_fk"} names both schemas'' note_event_fk.';
-COMMENT ON COLUMN graphitron_path_element_key.graph_name IS 'the owning graph''s partition, carried from the element''s entry';
-COMMENT ON COLUMN graphitron_path_element_key.source_name IS 'the file the element was written in';
-COMMENT ON COLUMN graphitron_path_element_key.source_line IS 'the element''s source line, 1-based';
-COMMENT ON COLUMN graphitron_path_element_key.source_column IS 'the element''s source column. With the three columns before it, the element''s key in graphitron_ast_reference_key_step_entry, which holds the spelling this row resolves';
-COMMENT ON COLUMN graphitron_path_element_key.constraint_source_name IS 'the catalog partition of the table holding the key';
-COMMENT ON COLUMN graphitron_path_element_key.constraint_schema IS 'the SQL schema of the table holding the key';
-COMMENT ON COLUMN graphitron_path_element_key.constraint_table IS 'the table holding the key, the referencing side';
-COMMENT ON COLUMN graphitron_path_element_key.constraint_name IS 'the key''s SQL name. With the three columns before it, sql_referential_constraint''s key';
-COMMENT ON COLUMN graphitron_path_element_key.matched_by IS 'which name the written spelling matched: SQL_NAME, the key''s SQL name, or JOOQ_NAME, the generated Keys constant, which answers only where no SQL name in the graph''s catalogs does. The editor and the MCP server say which an author wrote';
+COMMENT ON TABLE graphitron_path_element_written_key IS 'A foreign key a path element''s key: spelling names: one row per element and candidate key. For example {key: "film_actor_actor_id_fkey"} names public.film_actor''s key to actor, and an unqualified {key: "note_event_fk"} names both schemas'' note_event_fk.';
+COMMENT ON COLUMN graphitron_path_element_written_key.graph_name IS 'the owning graph''s partition, carried from the element''s entry';
+COMMENT ON COLUMN graphitron_path_element_written_key.source_name IS 'the file the element was written in';
+COMMENT ON COLUMN graphitron_path_element_written_key.source_line IS 'the element''s source line, 1-based';
+COMMENT ON COLUMN graphitron_path_element_written_key.source_column IS 'the element''s source column. With the three columns before it, the element''s key in graphitron_ast_reference_key_step_entry, which holds the spelling this row resolves';
+COMMENT ON COLUMN graphitron_path_element_written_key.constraint_source_name IS 'the catalog partition of the table holding the key';
+COMMENT ON COLUMN graphitron_path_element_written_key.constraint_schema IS 'the SQL schema of the table holding the key';
+COMMENT ON COLUMN graphitron_path_element_written_key.constraint_table IS 'the table holding the key, the referencing side';
+COMMENT ON COLUMN graphitron_path_element_written_key.constraint_name IS 'the key''s SQL name. With the three columns before it, sql_referential_constraint''s key';
+COMMENT ON COLUMN graphitron_path_element_written_key.kind IS 'always WRITTEN_FOREIGN_KEY, pinned so the foreign key holds the row to a key of that kind';
+COMMENT ON COLUMN graphitron_path_element_written_key.matched_by IS 'which name the written spelling matched: SQL_NAME, the key''s SQL name, or JOOQ_NAME, the generated Keys constant, which answers only where no SQL name in the graph''s catalogs does. The editor and the MCP server say which an author wrote';
 
-CREATE TABLE graphitron_path_element_primary_key (
-  graph_name        VARCHAR NOT NULL,
-  source_name       VARCHAR NOT NULL,
-  source_line       INT     NOT NULL,
-  source_column     INT     NOT NULL,
-  table_source_name VARCHAR NOT NULL,
-  table_schema      VARCHAR NOT NULL,
-  table_name        VARCHAR NOT NULL,
-  matched_by        VARCHAR NOT NULL,
+CREATE TABLE graphitron_path_element_written_primary_key (
+  graph_name             VARCHAR NOT NULL,
+  source_name            VARCHAR NOT NULL,
+  source_line            INT     NOT NULL,
+  source_column          INT     NOT NULL,
+  constraint_source_name VARCHAR NOT NULL,
+  constraint_schema      VARCHAR NOT NULL,
+  constraint_table       VARCHAR NOT NULL,
+  constraint_name        VARCHAR NOT NULL,
+  kind                   VARCHAR NOT NULL,
+  matched_by             VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column,
-               table_source_name, table_schema, table_name),
+               constraint_source_name, constraint_schema, constraint_table, constraint_name),
+  CHECK (kind = 'WRITTEN_PRIMARY_KEY'),
   CHECK (matched_by IN ('SQL_NAME', 'JOOQ_NAME')),
+  FOREIGN KEY (graph_name, source_name, source_line, source_column,
+               constraint_source_name, constraint_schema, constraint_table, constraint_name, kind)
+    REFERENCES graphitron_path_element_key (graph_name, source_name, source_line, source_column,
+               constraint_source_name, constraint_schema, constraint_table, constraint_name, kind)
+    ON DELETE CASCADE,
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
     REFERENCES graphitron_ast_reference_key_step_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE,
-  FOREIGN KEY (table_source_name, table_schema, table_name)
-    REFERENCES sql_primary_key (source_name, table_schema, table_name)
+  FOREIGN KEY (constraint_source_name, constraint_schema, constraint_table, constraint_name)
+    REFERENCES sql_primary_key (source_name, table_schema, table_name, constraint_name)
     ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_path_element_primary_key IS 'A table''s own primary key a path element names: one row per element whose key: spelling names a table''s primary key, per candidate key. For example {key: "film_pkey"} names public.film''s primary key, which joins each film row to itself.';
-COMMENT ON COLUMN graphitron_path_element_primary_key.graph_name IS 'the owning graph''s partition, carried from the element''s entry';
-COMMENT ON COLUMN graphitron_path_element_primary_key.source_name IS 'the file the element was written in';
-COMMENT ON COLUMN graphitron_path_element_primary_key.source_line IS 'the element''s source line, 1-based';
-COMMENT ON COLUMN graphitron_path_element_primary_key.source_column IS 'the element''s source column. With the three columns before it, the element''s key in graphitron_ast_reference_key_step_entry, which holds the spelling this row resolves';
-COMMENT ON COLUMN graphitron_path_element_primary_key.table_source_name IS 'the catalog partition of the table whose primary key the element names';
-COMMENT ON COLUMN graphitron_path_element_primary_key.table_schema IS 'the SQL schema of that table';
-COMMENT ON COLUMN graphitron_path_element_primary_key.table_name IS 'the table whose primary key the element names. With the two columns before it, sql_primary_key''s key, which names the constraint';
-COMMENT ON COLUMN graphitron_path_element_primary_key.matched_by IS 'which name the written spelling matched: SQL_NAME, the key''s SQL name, or JOOQ_NAME, the generated Keys constant, which answers only where no primary key''s SQL name in the graph''s catalogs does. The editor and the MCP server say which an author wrote';
+COMMENT ON TABLE graphitron_path_element_written_primary_key IS 'A table''s own primary key a path element''s key: spelling names: one row per element and candidate key. For example {key: "film_pkey"} names public.film''s primary key, which joins each film row to itself.';
+COMMENT ON COLUMN graphitron_path_element_written_primary_key.graph_name IS 'the owning graph''s partition, carried from the element''s entry';
+COMMENT ON COLUMN graphitron_path_element_written_primary_key.source_name IS 'the file the element was written in';
+COMMENT ON COLUMN graphitron_path_element_written_primary_key.source_line IS 'the element''s source line, 1-based';
+COMMENT ON COLUMN graphitron_path_element_written_primary_key.source_column IS 'the element''s source column. With the three columns before it, the element''s key in graphitron_ast_reference_key_step_entry, which holds the spelling this row resolves';
+COMMENT ON COLUMN graphitron_path_element_written_primary_key.constraint_source_name IS 'the catalog partition of the table holding the key';
+COMMENT ON COLUMN graphitron_path_element_written_primary_key.constraint_schema IS 'the SQL schema of the table holding the key';
+COMMENT ON COLUMN graphitron_path_element_written_primary_key.constraint_table IS 'the table whose primary key the element names';
+COMMENT ON COLUMN graphitron_path_element_written_primary_key.constraint_name IS 'the key''s SQL name. With the three columns before it, sql_primary_key''s key and the constraint it names';
+COMMENT ON COLUMN graphitron_path_element_written_primary_key.kind IS 'always WRITTEN_PRIMARY_KEY, pinned so the foreign key holds the row to a key of that kind';
+COMMENT ON COLUMN graphitron_path_element_written_primary_key.matched_by IS 'which name the written spelling matched: SQL_NAME, the key''s SQL name, or JOOQ_NAME, the generated Keys constant, which answers only where no primary key''s SQL name in the graph''s catalogs does. The editor and the MCP server say which an author wrote';
 
 CREATE TABLE graphitron_path_element_table (
   graph_name        VARCHAR NOT NULL,
@@ -6174,6 +6229,92 @@ COMMENT ON COLUMN graphitron_path_element_table.source_column IS 'the element''s
 COMMENT ON COLUMN graphitron_path_element_table.table_source_name IS 'the named table''s catalog partition';
 COMMENT ON COLUMN graphitron_path_element_table.table_schema IS 'the named table''s SQL schema';
 COMMENT ON COLUMN graphitron_path_element_table.table_name IS 'the named table''s SQL name. With the two columns before it, sql_table''s key';
+
+CREATE TABLE graphitron_path_element_inferred_key (
+  graph_name             VARCHAR NOT NULL,
+  source_name            VARCHAR NOT NULL,
+  source_line            INT     NOT NULL,
+  source_column          INT     NOT NULL,
+  constraint_source_name VARCHAR NOT NULL,
+  constraint_schema      VARCHAR NOT NULL,
+  constraint_table       VARCHAR NOT NULL,
+  constraint_name        VARCHAR NOT NULL,
+  table_source_name      VARCHAR NOT NULL,
+  table_schema           VARCHAR NOT NULL,
+  table_name             VARCHAR NOT NULL,
+  kind                   VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, source_name, source_line, source_column,
+               constraint_source_name, constraint_schema, constraint_table, constraint_name,
+               table_source_name, table_schema, table_name),
+  CHECK (kind = 'INFERRED_FOREIGN_KEY'),
+  FOREIGN KEY (graph_name, source_name, source_line, source_column,
+               constraint_source_name, constraint_schema, constraint_table, constraint_name, kind)
+    REFERENCES graphitron_path_element_key (graph_name, source_name, source_line, source_column,
+               constraint_source_name, constraint_schema, constraint_table, constraint_name, kind)
+    ON DELETE CASCADE,
+  -- The candidate table the key is inferred from, so a candidate the element no longer names takes
+  -- its keys with it.
+  FOREIGN KEY (graph_name, source_name, source_line, source_column, table_source_name, table_schema, table_name)
+    REFERENCES graphitron_path_element_table (graph_name, source_name, source_line, source_column,
+               table_source_name, table_schema, table_name)
+    ON DELETE CASCADE,
+  FOREIGN KEY (constraint_source_name, constraint_schema, constraint_table, constraint_name)
+    REFERENCES sql_referential_constraint (source_name, table_schema, table_name, constraint_name)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_path_element_inferred_key IS 'A foreign key a path element naming a table and no key rides, inferred: one row per element, candidate table and foreign key between that table and a neighbour. For example {table: "film_actor"} rides film_actor_actor_id_fkey and film_actor_film_id_fkey, which it declares, and {table: "language"} each key referencing language.';
+COMMENT ON COLUMN graphitron_path_element_inferred_key.graph_name IS 'the owning graph''s partition, carried from the element''s entry';
+COMMENT ON COLUMN graphitron_path_element_inferred_key.source_name IS 'the file the element was written in';
+COMMENT ON COLUMN graphitron_path_element_inferred_key.source_line IS 'the element''s source line, 1-based';
+COMMENT ON COLUMN graphitron_path_element_inferred_key.source_column IS 'the element''s source column. With the three columns before it, the element''s key in graphitron_ast_reference_table_step_entry, which holds the table spelling this row infers from';
+COMMENT ON COLUMN graphitron_path_element_inferred_key.constraint_source_name IS 'the catalog partition of the table holding the key';
+COMMENT ON COLUMN graphitron_path_element_inferred_key.constraint_schema IS 'the SQL schema of the table holding the key';
+COMMENT ON COLUMN graphitron_path_element_inferred_key.constraint_table IS 'the table holding the key, the referencing side: the named table, the neighbour, or both where the key references its own table';
+COMMENT ON COLUMN graphitron_path_element_inferred_key.constraint_name IS 'the key''s SQL name. With the three columns before it, sql_referential_constraint''s key';
+COMMENT ON COLUMN graphitron_path_element_inferred_key.table_source_name IS 'the catalog partition of the table the element names';
+COMMENT ON COLUMN graphitron_path_element_inferred_key.table_schema IS 'the SQL schema of the table the element names';
+COMMENT ON COLUMN graphitron_path_element_inferred_key.table_name IS 'the table the element names, which the key either declares or references. With the six columns naming the element and this table, graphitron_path_element_table''s key: a step riding the key lands here';
+COMMENT ON COLUMN graphitron_path_element_inferred_key.kind IS 'always INFERRED_FOREIGN_KEY, pinned so the foreign key holds the row to a key of that kind';
+
+CREATE TABLE graphitron_path_element_matched_key (
+  graph_name             VARCHAR NOT NULL,
+  source_name            VARCHAR NOT NULL,
+  source_line            INT     NOT NULL,
+  source_column          INT     NOT NULL,
+  constraint_source_name VARCHAR NOT NULL,
+  constraint_schema      VARCHAR NOT NULL,
+  constraint_table       VARCHAR NOT NULL,
+  constraint_name        VARCHAR NOT NULL,
+  kind                   VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, source_name, source_line, source_column,
+               constraint_source_name, constraint_schema, constraint_table, constraint_name),
+  CHECK (kind = 'MATCHED_PRIMARY_KEY'),
+  FOREIGN KEY (graph_name, source_name, source_line, source_column,
+               constraint_source_name, constraint_schema, constraint_table, constraint_name, kind)
+    REFERENCES graphitron_path_element_key (graph_name, source_name, source_line, source_column,
+               constraint_source_name, constraint_schema, constraint_table, constraint_name, kind)
+    ON DELETE CASCADE,
+  -- The candidate table whose primary key it is, so a candidate the element no longer names takes
+  -- its key with it.
+  FOREIGN KEY (graph_name, source_name, source_line, source_column,
+               constraint_source_name, constraint_schema, constraint_table)
+    REFERENCES graphitron_path_element_table (graph_name, source_name, source_line, source_column,
+               table_source_name, table_schema, table_name)
+    ON DELETE CASCADE,
+  FOREIGN KEY (constraint_source_name, constraint_schema, constraint_table, constraint_name)
+    REFERENCES sql_primary_key (source_name, table_schema, table_name, constraint_name)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_path_element_matched_key IS 'The primary key of a table a path element naming a table and no key names, which a function''s result matches by column name: one row per element and candidate table some function''s result matches so. For example {table: "film"} after a @routine whose result exposes film_id rides film_pkey, the result''s film_id joined to film''s.';
+COMMENT ON COLUMN graphitron_path_element_matched_key.graph_name IS 'the owning graph''s partition, carried from the element''s entry';
+COMMENT ON COLUMN graphitron_path_element_matched_key.source_name IS 'the file the element was written in';
+COMMENT ON COLUMN graphitron_path_element_matched_key.source_line IS 'the element''s source line, 1-based';
+COMMENT ON COLUMN graphitron_path_element_matched_key.source_column IS 'the element''s source column. With the three columns before it, the element''s key in graphitron_ast_reference_table_step_entry, which holds the table spelling this row matches from';
+COMMENT ON COLUMN graphitron_path_element_matched_key.constraint_source_name IS 'the catalog partition of the table holding the key';
+COMMENT ON COLUMN graphitron_path_element_matched_key.constraint_schema IS 'the SQL schema of the table holding the key';
+COMMENT ON COLUMN graphitron_path_element_matched_key.constraint_table IS 'the table the element names, whose primary key this is';
+COMMENT ON COLUMN graphitron_path_element_matched_key.constraint_name IS 'the key''s SQL name. With the three columns before it, sql_primary_key''s key and the constraint it names; which function''s result matches it is sql_name_matched_key_column''s to say, the function the path departs being no part of the key';
+COMMENT ON COLUMN graphitron_path_element_matched_key.kind IS 'always MATCHED_PRIMARY_KEY, pinned so the foreign key holds the row to a key of that kind';
 
 CREATE TABLE graphitron_path_element_method (
   graph_name         VARCHAR NOT NULL,
@@ -8312,9 +8453,9 @@ COMMENT ON COLUMN graphitron_join_path_claim.target_graph_ref IS 'the graph half
 COMMENT ON COLUMN graphitron_join_path_claim.target_type_ref IS 'the type half of the target type''s key, equal to target_type while the type stands; null where the type named is none the graph has';
 
 -- The foreign keys a written element offers to ride, in each direction it may be ridden, judged once
--- for every departure a walk may stand at: a key is ridden away from its declaring table or toward
--- it, and one from a table to itself away only where the claim's field reads one row and toward
--- only where it reads many.
+-- for every departure a walk may stand at: a written key is ridden away from its declaring table or
+-- toward it, an inferred key only so it lands on the table the element names, and one from a table to
+-- itself away only where the claim's field reads one row and toward only where it reads many.
 CREATE TABLE graphitron_join_path_key_move (
   graph_name             VARCHAR   NOT NULL,
   claim_coordinate       VARCHAR   NOT NULL,
@@ -8325,8 +8466,10 @@ CREATE TABLE graphitron_join_path_key_move (
   constraint_table       VARCHAR   NOT NULL,
   constraint_name        VARCHAR   NOT NULL,
   fk_on_from             BOOLEAN   NOT NULL,
+  key_kind               VARCHAR   NOT NULL,
   PRIMARY KEY (graph_name, claim_coordinate, claim_target_type, position, constraint_source_name,
                constraint_schema, constraint_table, constraint_name, fk_on_from),
+  CHECK (key_kind IN ('WRITTEN', 'INFERRED')),
   FOREIGN KEY (graph_name, claim_coordinate, claim_target_type)
     REFERENCES graphitron_join_path_claim (graph_name, element_coordinate, target_type) ON DELETE CASCADE,
   FOREIGN KEY (constraint_source_name, constraint_schema, constraint_table, constraint_name)
@@ -8334,7 +8477,7 @@ CREATE TABLE graphitron_join_path_key_move (
     ON DELETE CASCADE,
   CHECK (position >= 0)
 );
-COMMENT ON TABLE graphitron_join_path_key_move IS 'One way a written element''s foreign key may be ridden: one row per claim, position and key move a written element offers. For example {key: "film_actor_film_id_fkey"} on Film.actors offers the key toward its declaring table film_actor, from film; a key from a table to itself offers one direction, by whether the field reads one row or many.';
+COMMENT ON TABLE graphitron_join_path_key_move IS 'One way a written element''s foreign key may be ridden: one row per claim, position and key move a written element offers. For example {key: "film_actor_film_id_fkey"} on Film.actors offers the key toward its declaring table film_actor, from film, and {table: "language"} each inferred key referencing language; a key from a table to itself offers one direction, by whether the field reads one row or many.';
 COMMENT ON COLUMN graphitron_join_path_key_move.graph_name IS 'the owning graph''s partition, carried from the claim';
 COMMENT ON COLUMN graphitron_join_path_key_move.claim_coordinate IS 'the declared element the path is written on, as graphitron_join_path_claim.element_coordinate';
 COMMENT ON COLUMN graphitron_join_path_key_move.claim_target_type IS 'the type the claim reaches; with the coordinate, the claim';
@@ -8344,6 +8487,7 @@ COMMENT ON COLUMN graphitron_join_path_key_move.constraint_schema IS 'the SQL sc
 COMMENT ON COLUMN graphitron_join_path_key_move.constraint_table IS 'the table holding the key, the referencing side, whichever way it is ridden';
 COMMENT ON COLUMN graphitron_join_path_key_move.constraint_name IS 'the key''s SQL name; with the three columns before it, sql_referential_constraint''s key';
 COMMENT ON COLUMN graphitron_join_path_key_move.fk_on_from IS 'TRUE where the move leaves the key''s declaring table for the table it references, FALSE where it arrives at the declaring table from the referenced one';
+COMMENT ON COLUMN graphitron_join_path_key_move.key_kind IS 'how the element rides the key, as graphitron_path_element_key''s subtypes say: WRITTEN, a foreign key its key: spelling names; INFERRED, a foreign key between the table it names and a neighbour, ridden only so it lands on the named table';
 
 CREATE TABLE graphitron_join_path_claim_element (
   graph_name        VARCHAR   NOT NULL,
@@ -8377,7 +8521,7 @@ COMMENT ON COLUMN graphitron_join_path_claim_element.element_column IS 'the elem
 COMMENT ON COLUMN graphitron_join_path_claim_element.as_name IS 'the alias the element writes for the table it reaches, null where it writes none';
 COMMENT ON COLUMN graphitron_join_path_claim_element.last_element IS 'TRUE where no element follows it in its list';
 COMMENT ON COLUMN graphitron_join_path_claim_element.sole IS 'TRUE where it is the list''s only element, at place 0 with none at place 1';
-COMMENT ON COLUMN graphitron_join_path_claim_element.has_key IS 'TRUE where it names a key: a foreign key, as graphitron_path_element_key holds, or a table''s primary key, as graphitron_path_element_primary_key holds';
+COMMENT ON COLUMN graphitron_join_path_claim_element.has_key IS 'TRUE where its key: spelling names a key it resolves: a foreign key, as graphitron_path_element_written_key holds, or a table''s primary key, as graphitron_path_element_written_primary_key holds';
 COMMENT ON COLUMN graphitron_join_path_claim_element.has_table IS 'TRUE where it names a table, as graphitron_path_element_table holds';
 
 -- The foreign key an output field's path starts with from its declaring type's own table, judged
@@ -14816,11 +14960,14 @@ INSERT INTO meta_stage_write VALUES
   ('spelled-tables', 'graphitron_defect'),
   ('spelled-tables', 'graphitron_defect_detail'),
   ('spelled-tables', 'graphitron_entry_defect_table'),
+  ('path-elements', 'graphitron_path_element_inferred_key'),
   ('path-elements', 'graphitron_path_element_key'),
+  ('path-elements', 'graphitron_path_element_matched_key'),
   ('path-elements', 'graphitron_path_element_method'),
-  ('path-elements', 'graphitron_path_element_primary_key'),
   ('path-elements', 'graphitron_path_element_routine'),
   ('path-elements', 'graphitron_path_element_table'),
+  ('path-elements', 'graphitron_path_element_written_key'),
+  ('path-elements', 'graphitron_path_element_written_primary_key'),
   ('routine-results', 'graphitron_routine_result'),
   ('occurrences', 'graphitron_occurrence'),
   ('occurrences', 'graphitron_occurrence_chain'),
@@ -16352,11 +16499,11 @@ INSERT INTO meta_grain VALUES
    'one formal argument of one directive definition in one graph',
    'graph_name, directive_name, argument_name', 'sdl'),
   ('path-element-key-candidate',
-   'one key a path element names, in one graph',
+   'one key a path element rides, in one graph',
    'graph_name, source_name, source_line, source_column, constraint_source_name, constraint_schema, constraint_table, constraint_name', 'catalog'),
-  ('path-element-primary-key-candidate',
-   'one table''s primary key a path element names, in one graph',
-   'graph_name, source_name, source_line, source_column, table_source_name, table_schema, table_name', 'catalog'),
+  ('path-element-inferred-key-candidate',
+   'one foreign key between one table a path element names and a neighbour, in one graph',
+   'graph_name, source_name, source_line, source_column, constraint_source_name, constraint_schema, constraint_table, constraint_name, table_source_name, table_schema, table_name', 'catalog'),
   ('path-element-table-candidate',
    'one table a path element names, in one graph',
    'graph_name, source_name, source_line, source_column, table_source_name, table_schema, table_name', 'catalog'),
@@ -17285,8 +17432,8 @@ INSERT INTO meta_relation VALUES
    'What a written element is at its claim, its position and whether it is the last, the only one, a key or a table, depends on the claim and the written list alone, never on where a walk stands; the step rule''s every move reads it, so it is stated once here, beside the key moves at the same claim and position, rather than derived again at every position of every depth.'),
   ('graphitron_join_path_key_move', 'path-key-move', 'graphitron',
    'One way a written element''s foreign key may be ridden: one row per claim, position and key move a written element offers.',
-   'For example {key: "film_actor_film_id_fkey"} on Film.actors offers the key toward its declaring table film_actor, from film; a key from a table to itself offers one direction, by whether the field reads one row or many.',
-   'Which way a written key is ridden from a table depends on the key and the claim''s field alone, never on where a walk stands, so it is judged once here rather than per departure in the walk: the step rule reads its key moves from this, and a field''s first key from its declaring type''s table is counted off it, one statement of the moves for both.'),
+   'For example {key: "film_actor_film_id_fkey"} on Film.actors offers the key toward its declaring table film_actor, from film, and {table: "language"} each inferred key referencing language; a key from a table to itself offers one direction, by whether the field reads one row or many.',
+   'Which way a key is ridden from a table depends on the key, the element and the claim''s field alone, never on where a walk stands, so it is judged once here rather than per departure in the walk: the step rule reads its key moves from this, written and inferred alike, and a field''s first written key from its declaring type''s table is counted off it, one statement of the moves for both. An inferred key lands on the table the element names, the element saying nothing about where it departs.'),
   ('graphitron_claim_contender', 'claim-contender', 'graphitron',
    'One kind of claim that contends at a declared element when the claims standing there are weighed against each other: one row per element and kind.',
    'For example a field carrying @service and @lookupKey has a SERVICE and a LOOKUP row, and a field whose written path steps through a @routine no claim holds has a ROUTINE row beside its producer''s.',
@@ -18758,17 +18905,29 @@ INSERT INTO meta_relation VALUES
    'For example an InventoryItem whose legacyKeyColumns leave out its current key column inventory_id gives one NODE_LEGACY_KEY_MISSES_KEY_COLUMN row whose detail is inventory_id.',
    'The negative half of the stage that writes graphitron_node_legacy_keycolumn, written by the same evaluation of the rules so the two halves cannot disagree: a type id gets a shape exactly when none of the types answering to it has a row here. The rule view reads these rows to place each defect at the @node or @table the author edits, rather than restating the rules in SQL beside the stage that already applied them.'),
   ('graphitron_path_element_key', 'path-element-key-candidate', 'graphitron',
-   'A foreign key a path element names: one row per element and candidate key.',
+   'The key a path element rides: one row per element and candidate key.',
+   'For example {key: "film_actor_actor_id_fkey"} rides public.film_actor''s key to actor as written, and {table: "language"} rides each foreign key between language and a neighbour, inferred.',
+   'Every way an element comes to ride a key stated once at the element, so a join path and a sort key''s path read the same candidates rather than each inferring its own. A supertype with a subtype per kind: a written foreign key, a written primary key, an inferred foreign key and a matched primary key, each subtype keeping its own foreign key into the catalog relation that says what kind of key its rows are, and the supertype referencing sql_constraint, which every kind of key is a row of. The kind sits on the supertype beside a UNIQUE the subtypes reference, so a subtype''s row hangs only under a key of its kind. One row per candidate rather than a decline: which candidate a step rides is the reader''s question, asked from where it stands, and none or several left is a defect at the step.'),
+  ('graphitron_path_element_written_key', 'path-element-key-candidate', 'graphitron',
+   'A foreign key a path element''s key: spelling names: one row per element and candidate key.',
    'For example {key: "film_actor_actor_id_fkey"} names public.film_actor''s key to actor, and an unqualified {key: "note_event_fk"} names both schemas'' note_event_fk.',
-   'What an element names, resolved from its spelling once so spelling lives only in the entry, and in the author''s terms, a key being what the author named. One row per candidate rather than a decline: the generator narrows a name two schemas share by the table its walk stands at, so the walk narrows here too, and none or several left is a defect at the step. Keyed by the element, so it is the same at every site.'),
-  ('graphitron_path_element_primary_key', 'path-element-primary-key-candidate', 'graphitron',
-   'A table''s own primary key a path element names: one row per element whose key: spelling names a table''s primary key, per candidate key.',
+   'What a key: spelling names, resolved once so spelling lives only in the entry, in the author''s terms, a key being what the author named. Its foreign key to sql_referential_constraint is the integrity rule that makes its rows foreign keys, and the namespace the spelling matched in is what only a written key states. One row per candidate: the walk narrows a name two schemas share by the table it stands at.'),
+  ('graphitron_path_element_written_primary_key', 'path-element-key-candidate', 'graphitron',
+   'A table''s own primary key a path element''s key: spelling names: one row per element and candidate key.',
    'For example {key: "film_pkey"} names public.film''s primary key, which joins each film row to itself.',
-   'The key: spelling a field writes to read its parent''s own row through a @table return type on the same table: the identity join. A sibling of graphitron_path_element_key rather than a widening of it, because that relation''s foreign key to sql_referential_constraint is the integrity rule that makes its rows foreign keys, and a kind column would trade it away. Keyed by the element and the table, the constraint name being sql_primary_key''s to say. Whether the walk may ride it is the walk''s question: only as a path''s only element on a field reading one row.'),
+   'The key: spelling a field writes to read its parent''s own row through a @table return type on the same table: the identity join. Its foreign key to sql_primary_key is the integrity rule that makes its rows primary keys, so it is a subtype beside the written foreign key rather than a kind column on one relation over both. Whether the walk may ride it is the walk''s question: only as a path''s only element on a field reading one row.'),
   ('graphitron_path_element_table', 'path-element-table-candidate', 'graphitron',
    'A table a path element names: one row per element and candidate table.',
    'For example {table: "film_actor"} names public.film_actor, and {table: "multischema_a.note"} names that schema''s note alone.',
    'What an element names, resolved from its spelling once and keyed by the element rather than by the spelling as graphitron_spelled_table is, so a reader starts from the element it holds. One row per candidate; the walk takes the one key from where it stands to the named table, and an element naming no table or several is a defect.'),
+  ('graphitron_path_element_inferred_key', 'path-element-inferred-key-candidate', 'graphitron',
+   'A foreign key a path element naming a table and no key rides, inferred: one row per element, candidate table and foreign key between that table and a neighbour.',
+   'For example {table: "film_actor"} rides film_actor_actor_id_fkey and film_actor_film_id_fkey, which it declares, and {table: "language"} each key referencing language.',
+   'An element naming a table and no key it resolves rides a foreign key between that table and the table the path stands at. Which neighbour that is the element cannot say, so every key touching the named table is a candidate, keyed by the candidate table it was inferred from and cascading with it; the reader standing at a table keeps the keys landing on the named table from there, and one left is the step. Stated once so a join path and a sort key''s path infer alike.'),
+  ('graphitron_path_element_matched_key', 'path-element-key-candidate', 'graphitron',
+   'The primary key of a table a path element naming a table and no key names, which a function''s result matches by column name: one row per element and candidate table some function''s result matches so.',
+   'For example {table: "film"} after a @routine whose result exposes film_id rides film_pkey, the result''s film_id joined to film''s.',
+   'A function''s result declares no foreign key, so a step leaving one reaches the named table by that table''s primary key, its columns matched by name among the result''s. The key is the named table''s; which function''s result matches it is sql_name_matched_key_column''s to say, read by the reader standing at that result, so the departing function is no part of the row. Only a table some result matches is a row.'),
   ('graphitron_routine_result', 'graph-field', 'graphitron',
    'Where a field''s path ends on a @routine: one row per field whose last written element is a @routine naming one routine, with the function whose result the rows of the type it returns are.',
    'For example Actor.films over @routine(name: "films_for_actor") returns ActorFilm, whose rows are films_for_actor''s result; a mutation''s @routine is a write and draws no row.',

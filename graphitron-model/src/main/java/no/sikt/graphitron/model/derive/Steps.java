@@ -50,11 +50,11 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_TO_ONE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STOP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_METHOD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_TABLE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_WRITTEN_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_WRITTEN_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_FOLLOWED_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_INHERITED_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_TABLE;
@@ -158,7 +158,7 @@ public final class Steps {
 
     /** One move a position allows, as the step rule states it. */
     private record Move(Tbl to, String kind, Tbl constraintTable, String constraintName,
-                        Tbl routine) {}
+                        Tbl routine, String keyKind) {}
 
     /** A defect's key: where and what. */
     private record DefectKey(Pos pos, String code) {}
@@ -402,7 +402,8 @@ public final class Steps {
                     row.get("MOVE", String.class),
                     tbl(row, "CONSTRAINT_SOURCE_NAME", "CONSTRAINT_SCHEMA", "CONSTRAINT_TABLE"),
                     row.get("CONSTRAINT_NAME", String.class),
-                    tbl(row, "ROUTINE_SOURCE_NAME", "ROUTINE_SCHEMA", "ROUTINE_NAME")));
+                    tbl(row, "ROUTINE_SOURCE_NAME", "ROUTINE_SCHEMA", "ROUTINE_NAME"),
+                    row.get("KEY_KIND", String.class)));
             }
             var need = entry.getKey();
             if (element != null && walk.landing != null
@@ -441,10 +442,9 @@ public final class Steps {
                 asName, from.source(), from.schema(), from.name(), to.source(), to.schema(), to.name()});
             Object[] stepKey = {graph, need.coordinate(), need.targetType(), position};
             switch (move.kind()) {
-                case "KEY", "INFERRED_KEY" -> {
+                case "KEY" -> {
                     var c = move.constraintTable();
-                    var kind = move.kind().equals("KEY") ? "WRITTEN" : "INFERRED";
-                    taken.keys().add(concat(stepKey, kind, c.source(), c.schema(), c.name(),
+                    taken.keys().add(concat(stepKey, move.keyKind(), c.source(), c.schema(), c.name(),
                         move.constraintName(), c.source(), c.schema(), c.name(), move.constraintName()));
                 }
                 case "PRIMARY_KEY" -> taken.primaryKeys().add(concat(stepKey, from.source(), from.schema(),
@@ -1117,8 +1117,8 @@ public final class Steps {
     private static void wildcardArrivals(DSLContext dsl, String graph, Map<DefectKey, String> defects) {
         var pm = GRAPHITRON_PATH_ELEMENT_METHOD;
         var ap = CODE_METHOD_PARAMETER;
-        var k = GRAPHITRON_PATH_ELEMENT_KEY;
-        var pk = GRAPHITRON_PATH_ELEMENT_PRIMARY_KEY;
+        var k = GRAPHITRON_PATH_ELEMENT_WRITTEN_KEY;
+        var pk = GRAPHITRON_PATH_ELEMENT_WRITTEN_PRIMARY_KEY;
         var t = GRAPHITRON_PATH_ELEMENT_TABLE;
         for (var key : List.copyOf(defects.keySet())) {
             if (!key.code().equals(NO_ROUTE_FROM_DEPARTURE)) {

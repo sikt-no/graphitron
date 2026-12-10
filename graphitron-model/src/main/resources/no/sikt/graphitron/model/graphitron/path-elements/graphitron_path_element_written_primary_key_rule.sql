@@ -1,4 +1,4 @@
--- The precedence graphitron_path_element_key_rule states for a foreign key, over primary keys: a
+-- The precedence graphitron_path_element_written_key_rule states for a foreign key, over primary keys: a
 -- written name is a primary key's SQL name wherever one in the graph's catalogs answers it, and only
 -- where none does is it the generated Keys constant. A schema written before the name binds the
 -- schema of the key's table.
@@ -6,9 +6,11 @@ SELECT k.graph_name,
        k.source_name,
        k.source_line,
        k.source_column,
-       p.source_name AS table_source_name,
-       p.table_schema,
-       p.table_name,
+       p.source_name AS constraint_source_name,
+       p.table_schema AS constraint_schema,
+       p.table_name AS constraint_table,
+       p.constraint_name,
+       'WRITTEN_PRIMARY_KEY' AS kind,
        'SQL_NAME' AS matched_by
   FROM graphitron_ast_reference_key_step_entry k
   JOIN store_graph_source m ON m.graph_name = k.graph_name
@@ -23,9 +25,11 @@ SELECT k.graph_name,
        k.source_name,
        k.source_line,
        k.source_column,
-       p.source_name AS table_source_name,
-       p.table_schema,
-       p.table_name,
+       p.source_name AS constraint_source_name,
+       p.table_schema AS constraint_schema,
+       p.table_name AS constraint_table,
+       p.constraint_name,
+       'WRITTEN_PRIMARY_KEY' AS kind,
        'JOOQ_NAME' AS matched_by
   FROM graphitron_ast_reference_key_step_entry k
   JOIN store_graph_source m ON m.graph_name = k.graph_name

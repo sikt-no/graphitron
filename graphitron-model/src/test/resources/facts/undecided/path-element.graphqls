@@ -27,7 +27,7 @@ type Note @table(name: "multischema_a.note") {
 type Query { films: [Film!]! notes: [Note!]! }
 
 # The SQL name.
-extend schema @expectEquals(relation: "graphitron_path_element_key", where: """
+extend schema @expectEquals(relation: "graphitron_path_element_written_key", where: """
   (graph_name, source_name, source_line, source_column) IN (
     SELECT graph_name, source_name, source_line, source_column
       FROM graphitron_ast_reference_key_step_entry WHERE key_ref = 'film_language_id_fkey')
@@ -37,7 +37,7 @@ extend schema @expectEquals(relation: "graphitron_path_element_key", where: """
   """)
 
 # The Keys constant, where no SQL name answers.
-extend schema @expectEquals(relation: "graphitron_path_element_key", where: """
+extend schema @expectEquals(relation: "graphitron_path_element_written_key", where: """
   (graph_name, source_name, source_line, source_column) IN (
     SELECT graph_name, source_name, source_line, source_column
       FROM graphitron_ast_reference_key_step_entry WHERE key_ref = 'FILM__FILM_LANGUAGE_ID_FKEY')
@@ -47,7 +47,7 @@ extend schema @expectEquals(relation: "graphitron_path_element_key", where: """
   """)
 
 # The Keys constant with its schema, as opptak writes most of its keys.
-extend schema @expectEquals(relation: "graphitron_path_element_key", where: """
+extend schema @expectEquals(relation: "graphitron_path_element_written_key", where: """
   (graph_name, source_name, source_line, source_column) IN (
     SELECT graph_name, source_name, source_line, source_column
       FROM graphitron_ast_reference_key_step_entry WHERE key_ref = 'public.FILM__FILM_LANGUAGE_ID_FKEY')
@@ -57,7 +57,7 @@ extend schema @expectEquals(relation: "graphitron_path_element_key", where: """
   """)
 
 # The SQL name with its schema.
-extend schema @expectEquals(relation: "graphitron_path_element_key", where: """
+extend schema @expectEquals(relation: "graphitron_path_element_written_key", where: """
   (graph_name, source_name, source_line, source_column) IN (
     SELECT graph_name, source_name, source_line, source_column
       FROM graphitron_ast_reference_key_step_entry WHERE key_ref = 'public.film_language_id_fkey')
@@ -66,7 +66,7 @@ extend schema @expectEquals(relation: "graphitron_path_element_key", where: """
   public,            film,             film_language_id_fkey, SQL_NAME
   """)
 
-extend schema @expectEquals(relation: "graphitron_path_element_key", where: """
+extend schema @expectEquals(relation: "graphitron_path_element_written_key", where: """
   (graph_name, source_name, source_line, source_column) IN (
     SELECT graph_name, source_name, source_line, source_column
       FROM graphitron_ast_reference_key_step_entry WHERE key_ref = 'note_event_fk')
@@ -76,7 +76,7 @@ extend schema @expectEquals(relation: "graphitron_path_element_key", where: """
   multischema_b,     note,             note_event_fk,   SQL_NAME
   """)
 
-extend schema @expectEquals(relation: "graphitron_path_element_key", where: """
+extend schema @expectEquals(relation: "graphitron_path_element_written_key", where: """
   (graph_name, source_name, source_line, source_column) IN (
     SELECT graph_name, source_name, source_line, source_column
       FROM graphitron_ast_reference_key_step_entry WHERE key_ref = 'multischema_a.note_event_fk')
@@ -85,7 +85,7 @@ extend schema @expectEquals(relation: "graphitron_path_element_key", where: """
   multischema_a,     note,             note_event_fk,   SQL_NAME
   """)
 
-extend schema @assertEmpty(relation: "graphitron_path_element_key", where: """
+extend schema @assertEmpty(relation: "graphitron_path_element_written_key", where: """
   (graph_name, source_name, source_line, source_column) IN (
     SELECT graph_name, source_name, source_line, source_column
       FROM graphitron_ast_reference_key_step_entry WHERE key_ref = 'no_such_fkey')
@@ -99,6 +99,20 @@ extend schema @expectEquals(relation: "graphitron_path_element_table", where: ""
   table_schema, table_name
   public,       actor
   public,       film_actor
+  """)
+
+# A table named with no key rides, inferred, each foreign key it declares or another table declares
+# toward it, every one a candidate; the walk keeps those landing on it from where it stands.
+extend schema @expectEquals(relation: "graphitron_path_element_key", where: """
+  (graph_name, source_name, source_line, source_column) IN (
+    SELECT graph_name, source_name, source_line, source_column
+      FROM graphitron_ast_reference_table_step_entry WHERE table_ref = 'film_actor')
+  """, rows: """
+  constraint_table,  constraint_name,                       kind
+  film_actor,        film_actor_actor_id_fkey,              INFERRED_FOREIGN_KEY
+  film_actor,        film_actor_film_id_fkey,               INFERRED_FOREIGN_KEY
+  film_actor_credit, film_actor_credit_pair_fkey,           INFERRED_FOREIGN_KEY
+  film_actor_note,   film_actor_note_actor_id_film_id_fkey, INFERRED_FOREIGN_KEY
   """)
 
 extend schema @expectEquals(relation: "graphitron_path_element_method", rows: """

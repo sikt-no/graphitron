@@ -172,7 +172,7 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_key",
   """)
 
 # Each key written is matched by its SQL name.
-extend schema @expectEquals(relation: "graphitron_path_element_key", rows: """
+extend schema @expectEquals(relation: "graphitron_path_element_written_key", rows: """
   source_line, constraint_name,          matched_by
   13,          film_language_id_fkey,    SQL_NAME
   15,          film_actor_film_id_fkey,  SQL_NAME
