@@ -108,6 +108,18 @@ class OrderMethodEmitterTest {
         if (harness != null) harness.close();
     }
 
+    @Test
+    void aKeylessTablesKeyHasNoMethodYet() {
+        // role_assignment has no primary key; RoleHolder.rolesUnordered reads it in #tableKey, its every
+        // sortable column, and RoleHolder.rolesOrdered in its @defaultOrder.
+        var orders = FACTS.read("defects/ordering-refusals", graph -> OrderMethodQuery.read(graph.handle()));
+        assertThat(orders)
+            .filteredOn(order -> order.table().tableName().equals("role_assignment"))
+            .extracting(order -> order.kind() + " " + order.choice())
+            .contains("WRITTEN RoleHolder.rolesOrdered")
+            .noneMatch(order -> order.startsWith("PRIMARY_KEY"));
+    }
+
     /**
      * The calls a connection's page makes, written as a consumer would: the page the connection helper
      * requests over the order's sort fields, its cursor fields and the selection, and the order's own
