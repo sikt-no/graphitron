@@ -131,3 +131,18 @@ Pipeline tier: `MutationHook`'s signature is three parameters, or four when the 
 ## Open questions
 
 * Whether the hook's emission should depend on anything in the store. Today it is emitted unconditionally in every owned build, which fits that no schema fact governs it; no page states a rule either way.
+
+## Reviewer findings
+
+### Round 1: Spec → Ready, revisions requested (session_01WkW2JJFiP6mekykcwbRePJ, 2026-12-10)
+
+The goal is grounded in a named consumer (FS admissions' event log) and the two choices it turns on hold: running the hook only in a transaction that wrote answers the consumer's volume objection, and running it before the first write puts the context message ahead of the row changes in the WAL, which is what lets a reader enrich them as they stream. One contract with two trigger points (first jOOQ write, else commit) is clean, and the uses it cannot promise (`SET LOCAL`, `lock_timeout`) are kept out of the documentation. The shape follows `FetcherErrorLog` (an emitted interface registered on the runtime, no reflection, no runtime jar), and the symbols it builds on are in the tree (`RoutineWriteQuery`, `AutocommitWrites`, the provider's `preCommit`, `ServiceEmission`, `store_graph_session_handle`). The tests pin ordering by `txid` and WAL position. One finding holds it at Spec.
+
+1. **A routine call counted as a write contradicts the goal's "a transaction that writes nothing gets no call".** The listener takes every `ROUTINE` as a write. A service in a mutation that calls a read-only database function through jOOQ (a lookup) then runs the hook, and on PostgreSQL the hook's message assigns the transaction an id it would not otherwise have had. What would satisfy: decide routines one way and say so, either leaving them to the commit-time probe (`pg_current_xact_id_if_assigned()` answers whether the routine wrote), at the cost of the message coming last for a procedure that writes, or keeping `ROUTINE` as a write and stating in the goal and the user documentation that a routine call counts as one.
+
+Non-blocking:
+
+* Under `ROLLBACK_ONLY` the fallback runs on the scope's own flag alone, so a write graphitron cannot see (raw JDBC, a `select` of a function that writes) gets no hook in that mode. Probably right for a development mode; one sentence in the user documentation makes the contract exact.
+* The probe `pg_current_xact_id_if_assigned()` needs PostgreSQL 13 or later, and `withMutationHook` refuses by dialect family only. State the minimum version, or refuse a dialect older than it.
+* The open question can be closed rather than left: emit `MutationHook`, `MutationScope` and `MutationHookException` only when the schema has a mutation root, a fact the store already states, so a build without mutations carries no hook it cannot trigger and the emitter reads what it emits from the store.
+* Name the `ExecuteListener` phase the hook runs in for the first write (`executeStart` runs the hook's statements between the write's prepare and execute, fine in JDBC but worth stating); the re-entry unit test already covers the rest.
