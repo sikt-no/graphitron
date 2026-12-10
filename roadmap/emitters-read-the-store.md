@@ -70,11 +70,11 @@ The walk's read path is gone
     │   ├── A root list in its default order calls its order's method (done)
     │   ├── A child list in its default order calls its order's method
     │   ├── A list's orders are a choice set with its default among them
-    │   │   └── S0, S0a, S0c, S1 done → S3 readers → S4 delete; S0b after the walk
+    │   │   └── S0, S0a, S0c, S1, S3 done → S4 delete; S0b after the walk
     │   ├── The root's @orderBy helper calls its choices' order methods
     │   ├── A child list's choices call their order methods
     │   └── A connection page calls its order's method
-    └── A sort key's table element infers its key at the element (R876)
+    └── A sort key's table element infers its key at the element (R876) (done)
 ```
 
 Every other branch is a supporting track: worked when it unblocks this path, or when its own cost or
@@ -409,21 +409,25 @@ consider an sql query a private thing and each emitter should have its own").
       * **S1. The ordering relations are written beside the old** `done` (`904b273fad`).
         `graphitron_occurrence_ordering`, `graphitron_occurrence_ordering_choice` and the choice's
         per-table children, keyed on the binding table, for reads only, claimed by fact documents.
-      * **The routine write's input position has a relation of its own** `open`. The input order a
-        write reads its rows in (`WRITE_SHAPE`, `LOOKUP_KEY`) is no list's order;
-        `graphitron_occurrence_input_order` states it and its readers move off the old order
-        relations before S4.
-      * **How a mutation's result list is ordered** `open`, a question for Alf. The order model covers
-        reads; a write's returned list has no stated order, and `@defaultOrder` on a mutation is
-        left as it is until this is settled.
+      * **The routine write's input position has a relation of its own** `done` (`508eeb066b`,
+        `05ca94ed12`). The input order a write reads its rows in (`WRITE_SHAPE`, `LOOKUP_KEY`) is no
+        list's order; `graphitron_occurrence_input_order` states it, and the old order relations
+        state no order for a plural routine write.
+      * **How a mutation's result list is ordered** `done` (`d18de58d3a`). A plural mutation answers
+        in the order of its input; a plural `@routine` write returning a table states the order its
+        result keeps with `@defaultOrder` over the result's own columns; any other write answers in
+        the order it hands its rows back, and `@defaultOrder` there is `DEFAULT_ORDER_ON_MUTATION`.
+        `defaultOrder.adoc` § On a plural mutation backed by a routine states it.
       * **S2. Every choice follows the request's direction** `done` (`ade5101130`). A descending
         request turns each key from its written direction, `NULL`s kept last, in the store's and
         the walk's helpers. The walk's `uniformAsc` on `OrderBySpec.Fixed` and
         `PolymorphicOrdering.SlotOrder` is now read by nothing and goes with the walk's read path.
-      * **S3. The readers move to the ordering relations, one at a time** `open`.
-        `OrderMethodQuery`, then `RootQuery` with the helper below, `ProjectionQuery`,
-        `RoutineWriteQuery` and the ordering defect rules, each censused.
-      * **S4. The old order relations are deleted** `blocked`, on S3.
+      * **S3. The readers move to the ordering relations, one at a time** `done` (`0c765638ed`,
+        `bac3fa624c`, `9d2dd7364a`, `3688c9b30f`, `02e55fc29f`). `OrderMethodQuery`, `RootQuery`,
+        `ProjectionQuery`, `RoutineWriteQuery` and the ordering defect rules read the occurrence
+        ordering relations; outside their own writers nothing reads `graphitron_order`,
+        `graphitron_occurrence_order` or the `graphitron_order_sort_key` family.
+      * **S4. The old order relations are deleted** `open`.
     * **The root's `@orderBy` helper calls its choices' order methods** `open`.
       It is a dispatch, one call per choice with the request's direction and the default's call when
       the client gives none; roots with a connection page keep today's helper until the page calls
@@ -447,7 +451,7 @@ consider an sql query a private thing and each emitter should have its own").
     `GeneratorStrategy`'s, so it is captured, not spelled from a formula. The swap stays inside the order method, its signature over the generated table class
     unchanged, so no caller changes with it. FS main writes no `path:` order, so it serves sakila
     and later schemas.
-  * **A table-only step in a sort key's path infers its key** `open`. A
+  * **A table-only step in a sort key's path infers its key** `done` (`3688c9b30f`, `b6bd14bb59`). A
     table-only step in a sort key's path infers its key as a join path's does, and a function's result
     can match the given table on its primary key columns. Today an element naming a table and no key
     (`path: [{table: "language"}]`) states no hop and no refusal, for a table's read and a routine
@@ -463,8 +467,9 @@ consider an sql query a private thing and each emitter should have its own").
     element-level relation both paths read, a hop supertype with a key subtype and a matched-key one,
     the root read joining a matched hop by its column pairs, and the skips and
     `ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN` narrowed to a routine write, so a read draws one code.
-    "The generator's key-projection route goes" waits on it: a routine read with such a path key is
-    held back to the walk's routine chain today.
+    "The generator's key-projection route goes" waited on it. Landed as that closing: a hop supertype
+    with a key and a matched subtype and its column pairs, `SORT_KEY_PATH_UNRESOLVED` and
+    `ROUTE_AMBIGUOUS` raised at the element, and a routine read's matched path rendered at the root.
   * **A narrowed inline list is emitted from the store** `open`.
     An inline list an argument besides its `@orderBy` or a `@condition` narrows is the census's
     `NARROWED_LIST` line: the multiset renders no filter yet. It reads the conditions and the
@@ -576,7 +581,7 @@ consider an sql query a private thing and each emitter should have its own").
       `FetcherEmitter`, `FetcherQuery` and `FetcherConnections`, in a `refactor` commit of their own now;
       `RootFrame` is not renamed but goes with `RootQuery`.
 
-* **The walk's root read arm retires, but for the fan-out** `open`. Every root `Query` read is rendered by the emitter whose own query admits it, the walk keeping only a `@tenantFanOut` read, and each reason `RootQuery` holds a root back for that the store already refuses becomes a generator-bug throw naming the coordinate, as the lookup arms did at `c78fff42`. The example schemas hold back one tenanted read (the root censuses in `EmissionCensusTest`), and six reasons no example reaches (`POLYMORPHIC`, `JOINED_DETAIL`, `NO_ORDER`, `PIVOT`, `SORT_KEY_NOT_A_COLUMN`, `NOT_ONE_TABLE`) are each a store refusal or a shape still to state; the walk's refusals at a root are stored at `d797ae1860`. Refused by the store already, so a throw now: `PIVOT` (`PIVOT_AT_ROOT`) and `SORT_KEY_NOT_A_COLUMN` on a root over several tables (`SORT_KEY_ACROSS_PARTICIPANTS`). Shape still to state: `SORT_KEY_NOT_A_COLUMN` on one table, through "A path key joins through the generated path class". `JOINED_DETAIL`, `NO_ORDER` and `POLYMORPHIC` are decided each by a fact document of its case, and `NOT_ONE_TABLE`, which seven sites raise, is split before any of it throws.
+* **The walk's root read arm retires, but for the fan-out** `open`. Every root `Query` read is rendered by the emitter whose own query admits it, the walk keeping only a `@tenantFanOut` read, and each reason `RootQuery` holds a root back for that the store already refuses becomes a generator-bug throw naming the coordinate, as the lookup arms did at `c78fff42`. The example schemas hold back one tenanted read (the root censuses in `EmissionCensusTest`), and six reasons no example reaches (`POLYMORPHIC`, `JOINED_DETAIL`, `NO_ORDER`, `PIVOT`, `SORT_KEY_NOT_A_COLUMN`, `NOT_ONE_TABLE`) are each a store refusal or a shape still to state; the walk's refusals at a root are stored at `d797ae1860`. Refused by the store already, so a throw now: `PIVOT` (`PIVOT_AT_ROOT`). `SORT_KEY_NOT_A_COLUMN` is gone (`b6bd14bb59`): a root over several tables throws on a path key (`SORT_KEY_ACROSS_PARTICIPANTS`), and on one table every path key lands on a column or is refused. `JOINED_DETAIL`, `NO_ORDER` and `POLYMORPHIC` are decided each by a fact document of its case, and `NOT_ONE_TABLE`, which seven sites raise, is split before any of it throws.
     * **A root read of a query type not named Query gets its fetcher** `open`. With `schema { query: Api }` the store states `Api.allFilms` as an emitted root read, framed, and the walk classifies no field there (`FieldBuilder` reads the query root as the type named `Query`), so no fetcher is rendered for it and the field answers nothing. Rendering each root its emitter's query admits closes it; the closure check in `TypeFetcherGenerator` skips such a root until then.
     * **A type named like a root that the schema does not bind generates as an ordinary type** `open`. With `schema { query: Query }` beside `type Mutation @table(name: "film")`, the store states no mutation root (`graphql_root_operation` reads the written definition alone), and the walk still takes `Mutation` for the mutation root by its name (`TypeBuilder`'s root names, `FieldBuilder`, `RecordBindingResolver`, `GraphitronSchemaClassGenerator`), so a field returning it is refused as returning no Graphitron type and its fields as mutation fields without `@mutation`. Alf, 2026-12-01: "If we specify the root operation type name for Query then we must specify all root operation types." Dispatching by what the store states closes it; the scenario pinning such a schema waits for it.
     * **A root routine read as a connection or in a chosen order is the store's** `done`. `recentFilmsForActorConnection`, `tilgangerConnection` and `tilgangerSortert` are rendered by the store's root read through the same connection and order code a table's read takes, the routine's call its FROM and the table its rows are read off what the order, seek and count read; `ROUTINE_SHAPE` is gone. `scenarios/root-routine-page` pins a page over the routine's own rows, one over the films a step reaches and an `@orderBy` read, and `RootReadEmitterRoutineTest` runs each, the catalog terminus counted over the joined chain. A faceted routine connection, whose facets the faceted fetcher would group over the bare result table, is deferred in the store as `FACETED_ROUTINE_CONNECTION_UNSUPPORTED` (Alf, 2026-12-09) and is a generator-bug throw in `RootQuery`.
@@ -1215,6 +1220,17 @@ Recorded as each node lands.
 * `RootQuery.Reason.ROUTINE_HOP`, `RootQuery.RoutineHop.filters` and a routine step's condition as a
   filter in the read's `WHERE`: a step is a join, its condition methods `RoutineHop.methods` in its
   `ON`.
+* `graphitron_path_element_primary_key`: folded into `graphitron_path_element_key`, whose kinds
+  name a written primary key beside the written, inferred and matched keys.
+* The sort-key step rule's inline inference arms: a path element's inferred and matched keys are
+  `graphitron_path_element_key` rows both paths read.
+* `RootQuery.Reason.SORT_KEY_NOT_A_COLUMN`: a path key lands on a column or is refused, and a root
+  over several tables reading one throws.
+* `graphitron_occurrence_ordering_key_hop` as a plain foreign-key relation: it is the supertype of
+  `graphitron_occurrence_ordering_key_hop_key` and `graphitron_occurrence_ordering_key_hop_matched`,
+  its pairs in `graphitron_occurrence_ordering_key_hop_pair`.
+* The `FUNCTION` skips in the path-key rules: the occurrence ordering relations are reads only, and
+  `ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN` fires on a routine write alone.
 
 ## Reviewer findings
 
