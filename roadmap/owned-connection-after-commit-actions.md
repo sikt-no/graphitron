@@ -101,3 +101,16 @@ Compilation tier: the sakila example compiles the facade method at `<release>17<
 Kept as the architect found them clean: dropping actions under `ROLLBACK_ONLY`, and the test tiers.
 
 ## Reviewer findings
+
+### Round 1: Spec → Ready, revisions requested (session_01FY5UvtwBozQsKt7pZgSdZ7, 2026-12-10)
+
+The goal is clear: on owned connections, service code gets one call that runs an in-process action once the transaction it is in has really committed, and never after a rollback or under the dev mode. The code the spec names exists as named, and the design extends the provider's scope stack and its `close(scope, failed)` path rather than standing a parallel mechanism beside them. Two findings hold it at Spec.
+
+1. **Question 1: whether to build it is still open, and the spec's own answer rules out Ready.** "Whether to build it" recommends keeping the item at Backlog until the reporter says whether `pg_notify` / `DBMS_ALERT.SIGNAL` serves `Jobbvekking`, and the first open fork, "Build it at all", has the same recommendation. Accepting that recommendation is incompatible with Ready, and setting it aside would be a reviewer deciding the fork. What would satisfy: record the decision, either the reporter's answer or Alf's or Filip's ruling to build for an in-process action anyway, and close the fork so the Goal states an outcome someone has decided to deliver. If the answer is still pending, move the item back to Backlog, where the spec itself says it belongs.
+
+2. **Question 2: under `ROLLBACK_ONLY`, the registration rule runs actions over writes that will be discarded.** Registration runs an action at once "when no scope is open", on the premise that with no scope open the write has already committed. That premise holds under `COMMIT`, where `settle` turns autocommit back on. It does not hold under `ROLLBACK_ONLY`. There `open()` turns autocommit off once and every field scope is a `Savepointed` one, so after the first field's `end` the stack is empty while the operation transaction stays open until `PinnedConnection.release` discards it. A `transactionControl: SERVICE` service that registers after its `transaction(...)` returns, or service code in any later field, would therefore run its action at once over uncommitted work. That contradicts the user documentation ("dropped ... under `CommitPolicy.ROLLBACK_ONLY`") and the third unit-test bullet. The Savepointed-with-nothing-below arm of the close path covers only actions registered inside a scope. What would satisfy: state the registration rule under `ROLLBACK_ONLY` (for example, drop whenever the policy is `ROLLBACK_ONLY`, whatever the stack holds), and add a test for it: under `ROLLBACK_ONLY`, an action registered with no scope open after an earlier field has written does not run.
+
+Non-blocking:
+
+* The close-path bullet lists the failure arm as "the rollback and the pop", and the next sentence keeps today's pop-first order on failure. The second sentence is the one meant; the list reads the other way.
+* R1129's plan marks a scope `wrote` but does not mention a shared per-scope state object, so "R1129 introduces it" is this item's expectation rather than R1129's text. The `depends-on:` edge orders the work, so whichever plan is revised next can make the two agree.
