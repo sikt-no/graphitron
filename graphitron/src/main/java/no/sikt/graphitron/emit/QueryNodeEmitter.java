@@ -13,7 +13,6 @@ import no.sikt.graphitron.model.read.StoreHandle;
 import javax.lang.model.element.Modifier;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Function;
 
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTPUT;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_TENANT_COLUMN;
@@ -98,9 +97,6 @@ public final class QueryNodeEmitter {
     private static final ClassName DSL = ClassName.get("org.jooq.impl", "DSL");
     private static final ClassName DATA_LOADER = ClassName.get("org.dataloader", "DataLoader");
     private static final ClassName BATCH_LOADER_ENV = ClassName.get("org.dataloader", "BatchLoaderEnvironment");
-
-    /** The directive a too-wide key traces back to in the row builder's arity message. */
-    private static final String DIRECTIVE_CONTEXT = "@node";
 
     private QueryNodeEmitter() {}
 
@@ -354,32 +350,30 @@ public final class QueryNodeEmitter {
     }
 
     /**
-     * {@code select<Type>(bindings, env, dsl, result)}: one {@code VALUES (idx, key...)} join over the
+     * {@code select<Type>(bindings, env, dsl, result)}: one {@code VALUES (__idx__, key...)} join over the
      * node's table, its rows scattered back to {@code result[idx]}.
      */
     private static MethodSpec select(NodeQuery.Node node, Runtime runtime) {
         var tableClass = ClassName.bestGuess(node.tableClass());
         var typeClass = ClassName.get(runtime.typesPackage(), node.typeName());
         String tableLocal = "t";
-        String inputAlias = decapitalize(node.typeName()) + "NodeInput";
-        List<ColumnRef> columns = node.keyColumns();
-        Function<ColumnRef, ColumnRef> column = Function.identity();
+        var input = new KeyedValues(decapitalize(node.typeName()) + "NodeInput", CodeBlock.of("$L", tableLocal),
+            node.keyColumns());
 
         var b = CodeBlock.builder();
         b.addStatement("if (bindings.isEmpty()) return");
         b.addStatement("$T $L = $T.$L", tableClass, tableLocal, tableClass, node.tableField());
-        ValuesJoinRowBuilder.emitRowArrayDecl(b, columns, column, DIRECTIVE_CONTEXT, "rows", "bindings.size()");
-        b.beginControlFlow("for (int i = 0; i < bindings.size(); i++)");
-        b.addStatement("Object[] binding = bindings.get(i)");
-        b.addStatement("int idx = (int) binding[0]");
+        // Each binding is its slot in the result and its key's column values, decoded off the id.
+        b.addStatement("$T<$T> keys = new $T<>(bindings.size())", LIST, input.keyRowType(), ARRAY_LIST);
+        b.beginControlFlow("for ($T binding : bindings)", ArrayTypeName.of(ClassName.get(Object.class)));
         b.addStatement("Object[] cols = (Object[]) binding[1]");
-        CodeBlock cells = ValuesJoinRowBuilder.cellsCode(
-            columns, column, CodeBlock.of("$T.val(idx, $T.class)", DSL, Integer.class), tableLocal,
-            (ignored, idx) -> CodeBlock.of("cols[$L]", idx));
-        b.addStatement("rows[i] = $T.row($L)", DSL, cells);
+        var values = new ArrayList<CodeBlock>();
+        for (int j = 0; j < node.keyColumns().size(); j++) {
+            values.add(CodeBlock.of("cols[$L]", j));
+        }
+        b.addStatement("keys.add($L)", input.keyRow(values));
         b.endControlFlow();
-        b.addStatement("$T<?> input = $T.values(rows).as($L)",
-            TABLE, DSL, ValuesJoinRowBuilder.aliasArgs(columns, column, inputAlias));
+        b.add(input.declare("input", CodeBlock.of("bindings.size()"), CodeBlock.of("(int) bindings.get(i)[0]"), "keys"));
 
         // The env is the node field's, whose immediate fields carry every node type's fragment fields,
         // so the selection is restricted to this type.
@@ -394,11 +388,11 @@ public final class QueryNodeEmitter {
                 CodeBlock.of("$L", tableLocal), ProjectionCalls.NO_ROW_GATE));
         b.addStatement("fields.add($T.inline($S).as($S))", DSL, node.typeName(), runtime.typenameColumn());
         var fieldOfInteger = ParameterizedTypeName.get(FIELD, ClassName.get(Integer.class));
-        b.addStatement("$T idxCol = input.field($S, $T.class)", fieldOfInteger, "idx", Integer.class);
+        b.addStatement("$T idxCol = $L", fieldOfInteger, KeyedValues.index("input"));
         b.addStatement("fields.add(idxCol)");
         b.addStatement("$T condition = $T.noCondition()", CONDITION, DSL);
         b.beginControlFlow("for ($T r : dsl.select(fields).from($L).join(input).on($L).where(condition).orderBy(idxCol).fetch())",
-            RECORD, tableLocal, ValuesJoinRowBuilder.onCondition(columns, column, tableLocal, "input"));
+            RECORD, tableLocal, input.on("input"));
         b.addStatement("result[r.get(idxCol)] = r");
         b.endControlFlow();
         return MethodSpec.methodBuilder("select" + node.typeName())

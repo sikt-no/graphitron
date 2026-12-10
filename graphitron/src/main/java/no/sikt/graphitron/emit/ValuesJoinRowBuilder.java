@@ -17,12 +17,12 @@ import java.util.function.Function;
  * Shared row-construction core for the emitters that produce
  * {@code VALUES (idx, c1, …) JOIN <table> … ORDER BY idx} SELECTs:
  * {@code LookupRows} (root and inline-child lookup paths), {@code SelectMethodBody} (federated
- * {@code _entities} dispatch), {@link QueryNodeEmitter} ({@code Query.node} / {@code Query.nodes}),
+ * {@code _entities} dispatch),
  * and the parent-input {@code VALUES} cells of the DataLoader rows methods
  * ({@code SplitRowsMethodEmitter} and {@code MultiTablePolymorphicEmitter}'s batched arms).
- * Here in {@code emit} so a store-reading emitter and the walk's renderers share one spelling.
- * All routes go through {@link #cellsCode}, so every VALUES cell in the generator binds as
- * {@code DSL.val(value, col.getDataType())} through the column's registered Converter.
+ * The walk's renderers' builder; a store-reading emitter declares its derived table through
+ * {@link KeyedValues}, which spells every cell ({@link KeyedValues#cell}) and the join predicate
+ * ({@link KeyedValues#on(CodeBlock, List, String)}), this class delegating to it for both.
  *
  * <p>What that renders is the binding's decision, not this builder's. For the key and lookup
  * columns these routes actually serve it is a plain JDBC bind with no SQL {@code CAST}, which is
@@ -134,11 +134,9 @@ public final class ValuesJoinRowBuilder {
                                           CodeBlock idxCellExpr, CodeBlock tableExpr,
                                           BiFunction<S, Integer, CodeBlock> valueExpr) {
         var cells = CodeBlock.builder().add("$L", idxCellExpr);
-        ClassName dsl = ClassName.get("org.jooq.impl", "DSL");
         for (int i = 0; i < slots.size(); i++) {
             S slot = slots.get(i);
-            cells.add(", $T.val($L, $L.$L.getDataType())",
-                dsl, valueExpr.apply(slot, i), tableExpr, column.apply(slot).javaName());
+            cells.add(", $L", KeyedValues.cell(tableExpr, column.apply(slot), valueExpr.apply(slot, i)));
         }
         return cells.build();
     }
@@ -192,15 +190,7 @@ public final class ValuesJoinRowBuilder {
      */
     public static <S> CodeBlock onCondition(List<S> slots, Function<S, ColumnRef> column,
                                             CodeBlock tableExpr, String inputLocal) {
-        var on = CodeBlock.builder();
-        for (int i = 0; i < slots.size(); i++) {
-            ColumnRef col = column.apply(slots.get(i));
-            var operand = CodeBlock.of("$L.field($S, $L.$L.getDataType())",
-                inputLocal, col.sqlName(), tableExpr, col.javaName());
-            var eq = ColumnComparison.equalityAgainstField(tableExpr, col, col, operand);
-            on.add(i == 0 ? "$L" : ".and($L)", eq);
-        }
-        return on.build();
+        return KeyedValues.on(tableExpr, slots.stream().map(column).toList(), inputLocal);
     }
 
     /** Convenience: array type {@code Row<N+1>[]} for a {@code returns} declaration on a helper method. */

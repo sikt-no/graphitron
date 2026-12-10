@@ -1,6 +1,5 @@
 package no.sikt.graphitron.render;
 
-import no.sikt.graphitron.emit.ValuesJoinRowBuilder;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.TypeName;
@@ -27,7 +26,7 @@ import no.sikt.graphitron.model.jooq.TableRef;
  * DataLoader parent-input predicates. Those are so many spellings of one question, and a type
  * check copied into each would leave no structural reason the next site picks it up. Routing them
  * through one producer is the shape the tree already uses for this class of problem, the way every
- * {@code VALUES} cell in the generator goes through {@link ValuesJoinRowBuilder#cellsCode}.
+ * {@code VALUES} cell in the generator goes through {@link no.sikt.graphitron.emit.KeyedValues#cell}.
  *
  * <h2>The rule</h2>
  *

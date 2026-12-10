@@ -57,16 +57,10 @@ public final class RootReadEmitter {
     private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
     private static final ClassName ARRAYS = ClassName.get("java.util", "Arrays");
 
-    /**
-     * jOOQ's typed rows stop at {@code Row22}, and a lookup's row carries its key's index before its key
-     * columns, so a lookup keys on at most 21 columns; the store refuses a wider one.
-     */
-    private static final int MAX_ROW_ARITY = 22;
-
     /** The locals a body declares itself, which no parameter's local may take. */
     private static final Set<String> TAKEN = Set.of("dsl", "env", "condition", "orderBy", "ordering", "extraFields",
         "first", "last", "after", "before", "page", "result", "pageCondition", "selectFields", "n", "rows", "i",
-        "input", "flat", "out", "r", "idx", "ordered");
+        "input", "keys", "flat", "out", "r", "idx", "ordered");
 
     private RootReadEmitter() {}
 
@@ -225,7 +219,7 @@ public final class RootReadEmitter {
 
     /**
      * A lookup's list: the rows its keys match, fetched with no order, the key index the source states
-     * selected beside the projection under {@link OrderKeys#LOOKUP_INDEX_ALIAS}, each row placed at
+     * selected beside the projection under its label {@link KeyedValues#INDEX}, each row placed at
      * that index among the slots the source states, so the answer holds one slot per key in key order.
      * A key no row matched leaves its slot {@code null}, and a key several rows match keeps the first
      * the database yields, since a lookup's key columns need not be unique; a key given twice is
@@ -234,7 +228,7 @@ public final class RootReadEmitter {
     private static CodeBlock keyedList(Source source, Shape.KeyedList keyed, CodeBlock projection) {
         var code = CodeBlock.builder();
         code.addStatement("$T selectFields = new $T<>($L)", FIELD_LIST, ARRAY_LIST, projection);
-        code.addStatement("selectFields.add($L.as($S))", keyed.indexField(), OrderKeys.LOOKUP_INDEX_ALIAS);
+        code.addStatement("selectFields.add($L)", keyed.indexField());
         code.add("$T flat = dsl\n", RESULT_OF_RECORD).indent()
             .add(".select(selectFields)\n")
             .add(".from($L)\n", source.from())
@@ -242,7 +236,7 @@ public final class RootReadEmitter {
             .add(".fetch();\n").unindent();
         code.addStatement("$T[] out = new $T[$L]", RECORD, RECORD, keyed.slotCount());
         code.beginControlFlow("for ($T r : flat)", RECORD)
-            .addStatement("int idx = r.get($S, $T.class)", OrderKeys.LOOKUP_INDEX_ALIAS, Integer.class)
+            .addStatement("int idx = r.get($S, $T.class)", KeyedValues.INDEX, Integer.class)
             .beginControlFlow("if (out[idx] == null)")
             .addStatement("out[idx] = r")
             .endControlFlow()
@@ -545,50 +539,27 @@ public final class RootReadEmitter {
                 }
             }
         }
-        if (cells.size() + 1 > MAX_ROW_ARITY) {
+        if (cells.size() > KeyedValues.MAX_KEY_COLUMNS) {
             throw new IllegalStateException("Graphitron generator bug (root read): the lookup " + root.coordinate()
                 + " keys on " + cells.size() + " columns, more than jOOQ's typed rows carry beside the key's index,"
                 + " which the store refuses");
         }
 
-        // Row{k+1}<Integer, T1..Tk>[] rows, filled one key at a time.
-        var typeArgs = new ArrayList<TypeName>();
-        typeArgs.add(ClassName.get(Integer.class));
-        cells.forEach(cell -> typeArgs.add(CatalogRefs.columnType(cell.column())));
-        var rowClass = ClassName.get("org.jooq", "Row" + (cells.size() + 1));
-        var rowType = ParameterizedTypeName.get(rowClass, typeArgs.toArray(TypeName[]::new));
-        var recordType = ParameterizedTypeName.get(ClassName.get("org.jooq", "Record" + (cells.size() + 1)),
-            typeArgs.toArray(TypeName[]::new));
-        declarations.add("@$T({$S, $S})\n", SuppressWarnings.class, "unchecked", "rawtypes");
-        declarations.addStatement("$T[] rows = ($T[]) new $T[n]", rowType, rowType, rowClass);
+        // One typed key row per position, its decodes first, then the derived table collected from
+        // them, its index column first, each key column labelled by the SQL name of the column it
+        // lands on.
+        var input = new KeyedValues(root.fieldName() + "Input", CodeBlock.of("$L", table),
+            cells.stream().map(KeyCell::column).toList());
+        declarations.addStatement("$T<$T> keys = new $T<>(n)", LIST, input.keyRowType(), ARRAY_LIST);
         declarations.beginControlFlow("for (int i = 0; i < n; i++)");
         declarations.add(decoded.build());
-        var row = CodeBlock.builder().add("$T.inline(i)", DSL);
-        for (var cell : cells) {
-            row.add(", $T.val($L, $L.$L.getDataType())", DSL, cell.value(), table, cell.column().javaName());
-        }
-        declarations.addStatement("rows[i] = $T.row($L)", DSL, row.build());
+        declarations.addStatement("keys.add($L)", input.keyRow(cells.stream().map(KeyCell::value).toList()));
         declarations.endControlFlow();
+        declarations.add(input.declare("input", CodeBlock.of("n"), CodeBlock.of("i"), "keys"));
 
-        // The rows as a table, its index column first, each key column labelled by the SQL name of the
-        // column it lands on.
-        String index = "idx";
-        var labels = CodeBlock.builder().add("$S, $S", root.fieldName() + "Input", index);
-        cells.forEach(cell -> labels.add(", $S", cell.column().sqlName()));
-        declarations.addStatement("$T input = $T.values(rows).as($L)",
-            ParameterizedTypeName.get(ClassName.get("org.jooq", "Table"), recordType), DSL, labels.build());
-
-        var on = new ArrayList<CodeBlock>();
-        for (var cell : cells) {
-            var operand = CodeBlock.of("input.field($S, $L.$L.getDataType())", cell.column().sqlName(), table,
-                cell.column().javaName());
-            on.add(ColumnComparison.equalityAgainstField(table, cell.column(), cell.column(), operand));
-        }
-        var joined = CodeBlock.builder().add("$L", on.getFirst());
-        on.stream().skip(1).forEach(eq -> joined.add(".and($L)", eq));
-        var from = CodeBlock.of("$L.join(input).on($L)", table, joined.build());
+        var from = CodeBlock.of("$L.join(input).on($L)", table, input.on("input"));
         Shape shape = root.list()
-            ? new Shape.KeyedList(CodeBlock.of("n"), CodeBlock.of("input.field($S)", index))
+            ? new Shape.KeyedList(CodeBlock.of("n"), KeyedValues.index("input"))
             : new Shape.Stated();
         return new Source(declarations.build(), table, from, shape);
     }

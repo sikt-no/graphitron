@@ -102,8 +102,8 @@ public final class ReservedAliases {
     /**
      * The scatter key: an input VALUES table's index column projected under a synthetic name and
      * read back by the per-class scatter helpers that place each flat row at its key's position,
-     * written by the batched launcher body (regrouping per DataLoader key). A root lookup's read
-     * spells the same name as {@link no.sikt.graphitron.emit.OrderKeys#LOOKUP_INDEX_ALIAS}.
+     * written by the batched launcher body (regrouping per DataLoader key). A store-side derived
+     * table labels its index column the same, {@link no.sikt.graphitron.emit.KeyedValues#INDEX}.
      */
     public static final String IDX = "__idx__";
 
