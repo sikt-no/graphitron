@@ -1,7 +1,7 @@
 ---
 id: R1255
 title: "A cold capture costs close to what a warm one does"
-status: Backlog
+status: Spec
 bucket: dx
 priority: 4
 theme: dev-loop
@@ -26,21 +26,340 @@ hold `generate` and `validate` stores in memory without making either case slowe
 done when R1248's subjects 2 and 3, re-measured cold in memory, show no regression outside the
 spread against the file store.
 
+Nothing changes in what a capture writes: the rows of a cold capture and a warm one are the same,
+as they are today. What changes is how a cold store gets there. The two subjects regress for
+different reasons, measured below. One execution rerun (subject 3) loses most to the anchor phase
+planning its statements against tables no analysis has reached, which a warm store never does
+because H2 keeps the last run's statistics across a reopen. Eleven executions (subject 2) lose
+almost all of it to the code gatherer writing the whole classpath's code rows into every one of
+eleven fresh stores, where on file executions two to eleven find them already written.
+
 ## Where the gap is
 
-R1248's pricing (2026-12-10, trunk `d74b6ce`) counted execution samples under
-`ModelCapture.capture` on one rerun pair, `settings=default`, so a count rather than a profile: 963
-cold in memory against 465 warm on file. By gatherer, cold against warm: `GraphitronAstCapture` 593
-against 415, `CodeCapture` 199 against under 3, `GraphQLAstCapture` 50, `ClasspathSourceCapture` 34
-against 3, `JooqFactCapture` 26 and `FederationCapture` 25, the last three against under 3 each. So
-`CodeCapture` and the graphitron AST anchoring are the two to start from; the classpath and catalog
-readings are small. The method and the measuring harness are R1248's "Pricing first" section.
+### Subject 3: one execution, rerun
+
+Measured 2026-12-10 on trunk `304935c` by the session that specced this item, in a 4-core sandbox,
+so the absolute figures are lower than R1248's workstation figures and only the ratios carry over.
+Subject: R1248's subject 3, `mvn graphitron:generate@rewrite-generate -pl :graphitron-sakila-example
+-Plocal-db -o`, the `graphitron:generate` `MojoEvent` duration read with the `build-profile` skill's
+`mojos.py`, JFR at `settings=default`, arms interleaved, the first round discarded, median and
+[range] of the other seven. Every run ended in `BUILD SUCCESS`. The arms were switched by
+throwaway probes that are not committed (a property-gated `GraphitronStore.inMemory()` in
+`AbstractRewriteMojo.runGenerator`, as R1248 priced with, and the two `ANALYZE` probes below).
+
+[cols="3,1,1"]
+|===
+| Arm | `generate` (s) | against warm
+
+| cold, store in memory | 25.0 [23.2-27.7] | +7.1
+| cold in memory, whole-store `ANALYZE SAMPLE_SIZE 1000` before every anchor stage | 20.8 [20.3-21.2] | +2.9
+| cold in memory, one `ANALYZE` of the changed tables just before `GraphitronAstCapture` | 22.5 [19.6-24.3] | +4.6
+| warm, the previous run's file store | 17.9 [17.1-19.3] |
+|===
+
+Statistics during the anchor phase are worth about 4 s of the 7 s gap even when the probe pays a
+whole-store analysis forty times over. One analysis at the gatherer boundary is not a substitute:
+its runs fall in two groups, about 19.7 s and about 23.5 s, so a plan chosen from statistics on the
+base facts alone, with every derived table still empty, flips from run to run.
+
+Where the samples go, one run per arm at `settings=profile` (a count of execution samples under
+`ModelCapture.capture`, attributed to the first graphitron caller outside `RuleText` and the sink;
+single runs, so differences of a few dozen are noise):
+
+[cols="3,1,1,1"]
+|===
+| Caller | cold | cold, analysed per stage | warm
+
+| `EntryDefects.fill` (the entry-defect rules) | 337 | 89 | 112
+| `OccurrenceProducers.writeResults` | 95 | 1 | 2
+| `GraphitronCodeReferences.overloads` | 33 | 0 | 1
+| the probe's own `ANALYZE` | 0 | 172 | 0
+| `CodeCapture`, all of it | 247 | 278 | 6
+| of which `CodeCapture.Staged.replace` (stage fill 61, merge 74) | 140 | 136 | 0
+| `GraphQLAstCapture` | 112 | 83 | 0
+| `ClasspathSourceCapture` | 49 | 75 | 9
+| `FederationCapture` | 35 | 33 | 1
+| `JooqFactCapture` | 25 | 42 | 3
+| H2 planning, every caller | 152 | 153 | 172
+| total | 1437 | 1212 | 726
+|===
+
+Three readings follow.
+
+* **The largest part is three statement families planned without statistics.** `EntryDefects.fill`
+  spends the same on planning in every arm (55, 52 and 58 samples) and three times as much
+  executing cold, so the cold plan is a different plan, not a slower planning of the same one.
+  This is the hazard `docs/architecture/explanation/fact-model.adoc` names in its paragraph on the
+  retired per-stage cadence: "The anchor phase's stages run inside their gatherer's transaction
+  with no such cadence, so the hazard measured here is theirs to price wherever one of them reads
+  what an earlier one wrote on a cold store." This item prices it.
+* **The second part is the code gatherer writing into an empty store as though it held rows.**
+  `CodeCapture.Staged.replace` stages every row and merges the stage into a slice that holds
+  nothing. A graph's first reading already skips that (fact-model.adoc, "A graph's first reading
+  skips the prune and the merge wherever they could do nothing"), but a relation keyed by a
+  classpath entry or a catalog source "always stages", because it may hold another graph's rows.
+* **What is left is reading the inputs:** classfiles, documents, the catalog. Warm skips it because
+  each source is vouched unchanged; cold has to do it, and this item does not claim it.
+
+**What is not here.** H2 planning is the same cold and warm (152 against 172 samples): both arms are
+a fresh JVM and a fresh session, so both plan every statement once. That cost leads a test capture
+(R1131's work-queue item 44, "H2 planning statements cold in each new store, 29 to 44% of capture
+samples") and stays R1131's. This item claims only what a warm store skips or plans better.
+
+### Subject 2: eleven executions, cold
+
+R1248's subject 2, `mvn generate-sources -pl :graphitron-sakila-example -Plocal-db -o` with the
+store home deleted, the eleven `graphitron:generate` `MojoEvent`s summed. Two runs an arm only, and
+the file arm alone moved 13 s between its two runs, so these say which way, not how much:
+
+[cols="3,1,1"]
+|===
+| Arm | run 1 (s) | run 2 (s)
+
+| file store, executions two to eleven warm | 86.6 | 73.0
+| every execution cold in memory | 94.9 | 84.7
+| every execution cold in memory, analysed before every anchor stage | 96.3 | 90.2
+|===
+
+Statistics buy nothing here. One profiled run an arm (`settings=profile`, samples under
+`ModelCapture.capture` summed over the eleven) says where it goes instead: 6221 samples in memory
+against 3780 on file, and the whole difference is the code gatherer.
+
+[cols="3,1,1"]
+|===
+| Caller | memory | file
+
+| `CodeCapture`, all of it | 2839 | 389
+| of which `CodeCapture.Staged.replace` | 1647 | 163
+| of which the code anchor stages (`GraphClasses.naming`, `GraphClasses.derive`, `ClassExits.write`, `CodeCapture.deliveryOf`) | 570 | 74
+| `ClasspathSourceCapture` | 319 | 69
+| `JooqFactCapture` | 196 | 38
+| `GraphitronAstCapture` | 2492 | 2688
+| of which `EntryDefects.fill` | 916 | 922
+|===
+
+What the code gatherer writes, counted in the store one cold execution left: 8,542 classes (one
+`store_class_file`, `code_class` and `code_classpath_class` row each), 35,160 `code_method` rows,
+30,138 `code_method_parameter`, 13,337 `code_read_slot` and 8,907 `code_service_method` rows, about
+120,000 rows in all, the same for every execution of the module because its classpath is the same.
+On file the second execution finds every entry unchanged and writes none of it; in memory every
+execution writes all of it again, so the first-reading insert below is subject 2's main lever and
+statistics are subject 3's.
+
+Two features of this module inflate the count against a consumer's, and are recorded so the
+acceptance runs can be read: every module of the reactor is read as a sibling whether declared or
+not (`AbstractRewriteMojo`'s classification, by design, so an author can name an undeclared
+sibling's class and be told to declare it), which here puts `graphitron-model` (2,136 classes),
+`graphitron` (711) and `graphitron-lsp` (144) into the example's capture; and R1248's protocol
+deletes only the store home, so the module's own `target/classes` from an earlier compile (2,176
+classes) is read too, where a `clean` CI build reads an empty directory. Neither is this item's to
+change.
+
+## Implementation
+
+### The three misplanned statement families are fixed underneath their readers
+
+Subject 3's lever. First find what each plan turns on, then fix the stored relation it misplans
+on. Do not add a statistics mechanism to the pipeline until this has been tried.
+
+* **Name the statements.** `EntryDefects.fill` runs all of a stage's entry-defect rules into one
+  stage table, so first split its 337 samples by rule (`RuleText` names the rule; time each rule's
+  fill cold in isolation, as the `store-performance` skill does). R1131's item 17 ranked
+  `occurrence-producers`, `occurrence-depth-defects` and `occurrence-builds` as the widest entry-defect
+  rules to *plan*; whether the same rules are the ones that *execute* badly cold is to be measured,
+  not assumed. `OccurrenceProducers.writeResults` and `GraphitronCodeReferences.overloads` are
+  already single statement families.
+* **Compare executed plans, cold against analysed.** Capture `graphitron-sakila-example`'s main
+  graph cold into an in-memory store, stop before the anchor phase (or capture with the anchor
+  phase and re-run the statement), and take `EXPLAIN ANALYZE` of each named statement once with no
+  statistics and once after `ANALYZE`. Compare the text with `scanCount` removed, per fact-model.adoc
+  ("Compare the executed plan, and compare its text rather than a reduction of it"); a bare
+  `EXPLAIN` renders the wrong plan on this schema.
+* **Fix the relation the plan flips on.** The expected remedy is the one fact-model.adoc records
+  for the reference-step hop table: a key on the relation the reader joins, leading with the
+  columns it joins on, which took most of the same no-statistics cliff there. Where the flip is a
+  column the default selectivity misprices, declare a selectivity for it only if the model's shape
+  bounds its distinctness, as `GraphPartition.DECLARED_SELECTIVITY` does for `graph_name`: a
+  subtype-identifying column (a `stage`, a `kind`, an `origin`) qualifies, a value read off a
+  representative capture does not. The declaration's own javadoc rules that out ("Correcting it to
+  a measurement is how the cliff it exists to remove comes back").
+* **Re-measure the arm.** The single-execution subject cold in memory, against the per-stage probe
+  arm above as the ceiling, both on the same machine and base. If the fixes reach the probe's arm
+  within its spread, this part is done.
+  If a residual remains spread over many statements that no key reaches, stop and take it to the
+  open fork below rather than adding the cadence back.
+
+### A slice whose parent row this reading inserted is inserted, not staged and merged
+
+Subject 2's main lever and part of subject 3's. Today the first-reading insert reaches one grain,
+the graph. fact-model.adoc justifies always staging a relation keyed by no graph by what it may
+hold: it "holds what other graphs' readings wrote". That reason fails wherever the slice's parent
+row is new, so the rule is stated once, over every parent a slice hangs on: **a slice whose parent
+row this reading inserted holds nothing to prune or merge, so its first write inserts.** The store
+has three such parents, each keying relations by a foreign key with `ON DELETE CASCADE`:
+
+* the graph (`store_graph`), as today;
+* the source (`store_source`): a classpath entry's or a catalog source's rows, `code_class`,
+  `code_method`, `code_class_exit` and the rest of the code family among them;
+* the ordered classpath (`code_classpath`): `code_classpath_entry` and `code_classpath_class`,
+  which the code anchor stages write and which neither the graph's flag nor a source's reaches.
+
+No third flag beside the graph's: one decision, made at each parent's insert and carried for the
+reading as `RuleText.firstReading` carries the graph's today (run-scoped configuration data, not a
+relation and not a new column, since statistics and first writes are facts about this run, not
+about any corpus). The graph's existing decision becomes one case of it.
+
+* **Decided where the parent row is inserted.** `ModelCapture.writeGraph` for the graph, as today.
+  `ClasspathSourceCapture` and `JooqFactCapture` write the source row and this graph's claim; a
+  source whose row the reading inserts (rather than finds) has no rows in any relation keyed by it.
+  Sessions share sources (fact-model.adoc: one source "is one set of facts whoever reads it"), so a
+  source's decision is the source's, never the graph's; and `store_class_file` is split between
+  owners by `read_by`, so the first write of each owner's slice of a new source is the one that
+  inserts. Likewise the classpath row where the code gatherer inserts it.
+* **Where it applies.** `CodeCapture.Staged.replace` and `addAbsent` (140 samples in subject 3,
+  1,647 across subject 2's eleven), the code anchor stages that write `code_classpath_class` and
+  `code_class_exit` (570 against 74 in subject 2), and the catalog's and the classpath reading's own
+  source-keyed writes in `JooqFactCapture` and `ClasspathSourceCapture`, wherever they stage through
+  `RuleText`. `EntryVersions.moving` and `EntryVersions.move` still run: a new entry gaining
+  versioned rows is exactly what they record. Sized from subject 3's split of `Staged.replace`
+  (stage fill 61, merge 74), the insert removes a little over half of it; the stages' share is to
+  be measured.
+* **Prose owed in the same change.** fact-model.adoc's paragraph "A graph's first reading skips the
+  prune and the merge wherever they could do nothing" is restated as the rule above, with its
+  sentence "A relation keyed by no graph, a classpath entry's or a catalog source's, holds what
+  other graphs' readings wrote and always stages" replaced by the source and classpath cases and
+  the reason they hold. The `RuleText.firstReading` javadoc ("The slices keyed by no graph, a
+  classpath entry's, a catalog source's, write through the overloads that take no graph and are
+  never affected") and `CodeCapture`'s class javadoc ("Staged rather than marked: a reading states
+  every row of the entries it opened, prunes what they no longer declare and merges the rest") are
+  corrected to match. These change no rule an author sees and no ruling, so they need no sign-off.
+
+## Open forks
+
+**If both parts land and subject 2 still regresses (for Alf and Filip).** What is left is a cost
+of store lifetime, not of the code family: eleven stores each write the same 120,000 rows, which
+the model is built to share ("one classpath entry or one catalog source is one set of facts
+whoever reads it", fact-model.adoc). R1248 has already weighed store lifetime: it refuses a JVM-wide
+store shared by a module's executions, with its reason, and it names the remaining option, to
+accept the regression for an eleven-graph fixture "whose shape few consumers share". That is the
+fork the numbers go to. Cutting what the code arms admit would cut warm captures and every
+consumer's to fix a cost of this fixture's shape; if it is ever asked, it is a separate question
+and comes after R1248's, under two constraints: an admission must depend on the entry alone, never
+on which graph read it, and the refusal that names an undeclared sibling to declare reads
+`code_class` rows of that entry.
+
+**If the key fixes leave a residual no key reaches (for Alf and Filip, not planned by default).**
+The alternative is to give a cold anchor phase statistics between stages: analyse the tables
+written since the last analysis before each stage, in the writer's session. H2 commits the
+transaction as a side effect of `ANALYZE`, so the anchor stages would become commit points inside
+`GraphitronAstCapture`'s transaction. That is the cadence fact-model.adoc records as retired with
+the derivation gatherer's steps, and it strains the ruling in the same page that "Each gatherer
+commits its own family as one consistent boundary" (Alf, 2026-11-27). In its favour: a failed
+gatherer's earlier commits already stand, the reader guard keeps readers off an unfinished graph,
+and a failed first reading makes the next reading stage. Whether stage commits inside one gatherer
+still meet "each gatherer should be consistent" is a candidate ruling, and the passage to change
+would be that paragraph. Two conditions if it is taken: the predicate is asked of the gatherer's
+own tables at capture start, as the retired cadence did, not of whether the graph is new (a new
+graph in a store holding others has useful statistics already); and no anchor stage may commit
+rows keyed by no graph ahead of the record of reading that vouches for them
+(`docs/architecture/explanation/modeling-discipline.adoc`, "A record of reading commits after what
+it vouches for").
+
+## Tests
+
+* **`FirstReadingInsertTest`** today holds every relation keyed by graph to the same rows whether
+  the reading inserts or stages. It is extended to every relation keyed by source or by classpath:
+  a capture whose sources and classpath are new to the store, run with `RuleText.ALWAYS_STAGE` and
+  without, writes the same rows into every such relation. Plus the case the decision is easy to get
+  wrong in: a second graph capturing into a store that already holds the sources stages them, and
+  the store's rows equal what a single graph's capture leaves. This is the test that carries
+  subject 2, so it is the one the reviewer should read first.
+* **A plan claim for each fixed statement.** Whatever key or declaration fixes a statement is held
+  where the store already holds plan expectations: `RulePlanGateTest` (or what R1131 item 45 makes
+  of it) refuses a rule probing by `graph_name` alone; a statement this item fixes gets the same
+  kind of check on its cold plan, so the cliff cannot come back unnoticed. The implementer chooses
+  the cheapest place to state it; it is not a new timing test.
+* Nothing here changes generated output; the existing compilation and execution tiers and the
+  generated-sources hash in the acceptance runs are the check that it does not.
+
+## Acceptance evidence
+
+R1248's pricing, all three subjects, re-run on the implementing branch with R1248's throwaway
+in-memory switch: subjects 2 and 3 cold in memory show no regression outside the spread against
+the file store, `target/generated-sources` hashing identically in every run. Quoted in the In
+Review handover with medians, spreads and CPU-seconds, beside the same subjects on trunk. The
+single-execution split above, re-taken, shows which of the two parts bought what. Subject 2 is
+also run once from `mvn clean generate-sources`, for information rather than as the gate: it is the
+CI case, without the module's earlier compile output on the classpath.
+
+If the two parts land and subject 2 still regresses, the handover says so with the remainder split
+by gatherer, and the open fork on the code family's volume goes to Alf and Filip with those numbers;
+this item does not grow a third part on its own.
+
+## Other solutions we've considered
+
+* **Statistics between stages, as the plan.** Measured as the probe above: it buys most of the
+  gap, but its first cost is a ruling on gatherer consistency and its second is an analysis per
+  stage. Three statement families carry about 85% of what it buys, so a fix under those three is
+  tried first; the cadence is the open fork.
+* **Selectivities recorded from a representative capture and declared at store creation.** No
+  commits and deterministic plans, but they are population numbers: right for one schema, a
+  maintained artifact, and exactly what `GraphPartition`'s declaration is written to refuse.
+* **Rules that plan well with no statistics at all.** R876's "every rule view is simple" goes
+  there, and R1131 item 17 handed it the widest rules. It is the larger program and another item's;
+  this item's key fixes are narrower and do not conflict with it.
+* **Fewer classfiles read cold** (a prefilter in `ClassfileCensus`, or reading only what the schema
+  names). Not where the cost is: the census's own frames are a handful of samples. `CodeCapture`'s
+  cold cost is writing rows, which the second part addresses.
 
 ## Relation to other items
 
-* **R1248** (Spec) depends on this: Alf and Filip chose, on 2026-12-10, to make cold capture cheaper
-  first rather than accept the regression.
-* **R1131** (In Progress) names what leads a capture now as H2 planning statements cold in each new
-  store, 29 to 44% of capture samples. An in-memory store is a new store on every run, so that lever
-  serves this goal too; whoever specs this item reads R1131's steps 44 and 17 first and claims only
-  what they leave, rather than a second attack on the same statements.
+* **R1248** (Spec) depends on this. When this lands, R1248's pricing is run again; if subjects 2
+  and 3 no longer regress, R1248 ships as written.
+* **R1131** (In Progress): cold H2 planning (its item 44) is common to cold and warm captures and
+  stays R1131's; this item claims none of it. Its item 17 (the widest entry-defect rules) handed
+  the rules' shape to R876; this item's key fixes sit underneath those rules and are measured
+  against their execution, not their planning.
+* **R876**: "No view reads a view, and every rule view is simple" is the long-run answer to plans
+  that depend on statistics. Nothing here pre-empts it.
+
+## Architect consultation
+
+`principles-architect`, consulted at take-up (2026-12-10) on a first design with two parts: a
+per-stage analysis in a first reading, and the source-grain first-reading insert. Its points and
+what was done with each:
+
+1. **Find what the three statements' plans turn on before choosing a mechanism.** Most of the gain
+   sits in three statement families, the probe cost 172 of the roughly 400 samples it saved, and on
+   the hop table a key leading with the join columns took most of the same cliff. *Adopted:* the
+   first plan section is now that diagnosis and a key fix; the per-stage analysis moved to Open
+   forks.
+2. **Selectivities from a recorded capture contradict `GraphPartition`'s basis.** *Adopted:*
+   rejected under Other solutions; a declaration is allowed only where the model's shape bounds a
+   column's distinctness, and only if the plan comparison shows a flip on such a column.
+3. **Per-stage commits bring back a retired cadence and strain a ruling.** *Adopted:* the cadence
+   is an open fork for Alf and Filip, naming the paragraph it would change and the
+   record-of-reading constraint.
+4. **"First reading" is the wrong predicate for statistics:** a new graph in a populated store has
+   them. *Adopted:* the open fork states the predicate as the gatherer's own tables at capture
+   start.
+5. **The source-grain insert extends the first-reading shape cleanly, and owes prose and a test.**
+   Decide per source at its claim, per owner's slice. *Adopted:* the second plan section, its prose
+   list and the `FirstReadingInsertTest` extension.
+6. **No relation or key records "first".** Statistics are engine state, not a fact, and carrying a
+   decision for one run as `RuleText` does is the existing shape. *Adopted.*
+
+**After subject 2 was priced** (same day, the same consultation resumed on the reweighted draft):
+
+7. **The subject 2 residual is a cost of store lifetime, not of the code family:** the rows are
+   one set of facts per source by design, and R1248 already weighed store lifetime and named the
+   accept option. *Adopted:* the open fork now points at R1248's accept option; an admission cut is
+   recorded only as a later, separate question with the two constraints it named (decided per
+   entry alone; the undeclared-sibling refusal reads `code_class`).
+8. **The code anchor stages write relations keyed by an ordered classpath, a third grain neither
+   flag reaches; state one rule over every parent rather than adding a third flag.** *Adopted:* the
+   second plan section is now that rule over graph, source and classpath, and the test extension
+   covers classpath-keyed relations.
+
+Nothing in this design dissolves an existing mechanism: the end-of-capture analysis, the skip of it
+on an unchanged reading and `GraphPartition`'s declaration all stay.
