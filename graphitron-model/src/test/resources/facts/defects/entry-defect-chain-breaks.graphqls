@@ -5,7 +5,7 @@
 # routes all depart elsewhere is unreachable; a chain arriving somewhere other than its target
 # breaks at its last link, whether its last element names a key or a table and whether the target is
 # a table type or a single-table interface; and a chain on a field with no table target is reported
-# once.
+# once. An unresolved element's detail is the name it wrote, so the message says what was not found.
 
 type Film @table(name: "film") {
   language: Language @reference(path: [{table: "language"}])
@@ -54,4 +54,9 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   NO_ROUTE_TO_TARGET,             Actor.wrongMedia
   REFERENCE_WITHOUT_TARGET_TABLE, Film.loose
   ELEMENT_UNRESOLVED,             Actor.broken
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'ELEMENT_UNRESOLVED'", rows: """
+  code,               part, detail
+  ELEMENT_UNRESOLVED, 0,    no_such_constraint
   """)

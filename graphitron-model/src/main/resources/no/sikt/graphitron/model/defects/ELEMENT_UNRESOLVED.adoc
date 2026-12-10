@@ -1,4 +1,4 @@
-Reported at the element that names what is missing: a `@reference` path element (its `key`, `table` or `condition`), a `@routine`, or the `index` an ordering names, the detail giving the name where there is one.
+Reported at the element that names what is missing: a `@reference` path element (its `key`, `table` or `condition`), a `@routine`, or the `index` an ordering names. The detail is the name the element wrote, the key, table, routine, condition `class.method` or index, so `@reference(path: [{key: "no_such_fk"}])` reads `(no_such_fk)`; a blank name has no detail.
 
 Graphitron generates each join, call and sort from what the jOOQ catalog and the classpath declare: a foreign key, a table, a condition method, a routine jOOQ generated a call for, an index. A name matching none of these, or matching the wrong kind of object, such as a table where a routine is expected, leaves nothing to generate from. A path stops at the first such element, and only that element is reported.
 

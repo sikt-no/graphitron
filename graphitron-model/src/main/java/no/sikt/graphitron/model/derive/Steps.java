@@ -109,6 +109,8 @@ import static org.jooq.impl.DSL.when;
  * as its second parameter, {@code NO_ROUTE_TO_TARGET} where a walk takes every step and
  * ends off its target, {@code ELEMENT_UNRESOLVED} too at a root field's leading {@code @routine}
  * naming no routine, which no walk stands on, {@code PARAMETER_UNFILLED}, and the two overload defects.
+ * An {@code ELEMENT_UNRESOLVED}'s detail is the name the element wrote, the key, table, routine or
+ * condition method that was not found.
  * Each depth adds its defects to the stage's {@link Defects}, an overload defect's detail naming the
  * pairs of every depth, and {@link #writeDefects} stages them once the last depth is walked, the
  * stage being the slice it prunes: a defect carries no depth to slice by.
@@ -1177,11 +1179,38 @@ public final class Steps {
      * stage table lacks: the stage's last statement, after its last depth.
      */
     public static void writeDefects(DSLContext dsl, String graph, Defects found) {
+        var spellings = unresolvedSpellings(dsl, graph, found);
         var rows = new ArrayList<Object[]>();
         found.found.forEach((k, detail) -> rows.add(new Object[] {graph, k.pos().source(), k.pos().line(),
-            k.pos().column(), k.code(), detail, STAGE}));
+            k.pos().column(), k.code(),
+            detail == null && k.code().equals(ELEMENT_UNRESOLVED) ? spellings.get(k.pos()) : detail, STAGE}));
         RuleText.fill(dsl, GRAPHITRON_ENTRY_DEFECT, EntryDefects.STAGE_KEY, EntryDefects.DEFECT_COLUMNS, rows);
         EntryDefects.stage(dsl, graph, STAGE);
+    }
+
+    /**
+     * What each element the walk reports {@code ELEMENT_UNRESOLVED} at names, as written, by its
+     * position: the detail that tells the author which name was not found. Read only where the walk
+     * reported one.
+     */
+    private static Map<Pos, String> unresolvedSpellings(DSLContext dsl, String graph, Defects found) {
+        var positions = found.found.keySet().stream()
+            .filter(k -> k.code().equals(ELEMENT_UNRESOLVED))
+            .map(DefectKey::pos)
+            .collect(Collectors.toSet());
+        var out = new LinkedHashMap<Pos, String>();
+        if (positions.isEmpty()) {
+            return out;
+        }
+        dsl.selectFrom(RuleText.table("graphitron", STAGE, "graphitron_join_path_element_spelling_rule", graph))
+            .forEach(r -> {
+                var pos = new Pos(r.get("SOURCE_NAME", String.class), r.get("ELEMENT_LINE", Integer.class),
+                    r.get("ELEMENT_COLUMN", Integer.class));
+                if (positions.contains(pos)) {
+                    out.put(pos, r.get("SPELLING", String.class));
+                }
+            });
+        return out;
     }
 
     /**
