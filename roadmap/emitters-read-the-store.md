@@ -971,7 +971,17 @@ the store is not, each emitter's query being its own.
     are rendered from the store", whose readers it is.
   * **A DML write's fetcher is emitted from the store** `open`. The store states the write
     (`graphitron_occurrence_producer_write`) and has no DML emitter; it releases "A write payload's
-    union carrier generates" and "A multi-row write returning a list emits a list".
+    union carrier generates" and "A multi-row write returning a list emits a list". Its transaction
+    body renders each companion the store states for the write: an `@outbox` begin message before
+    the write, once per call, and the success message after it.
+    * **A DML write's transaction body is emitted from the store** `open`. An emitter under `emit`
+      renders the `OwnedScope.transactionResult` body of every DML write the walk renders today, through
+      `renderTransactionalKeyFetch` (single row, encoded key, the re-entry two-step) and `perRowLoop`
+      (bulk insert, bulk delete): the begin companions, the write, then `OutboxEmitter`'s success
+      companion with what was written. The walk's DML arms hand it the statement they render, as the
+      service arm calls `ServiceEmission`, and the walk's `OutboxHook` goes. The statements stay the
+      walk's until the parent node lands. It gives R1256 the place for its begin message on a DML
+      field, lifting the deferral R1256 stores there.
   * **A polymorphic field's fetcher is emitted from the store** `open`. `DiscriminatedQuery` and
     `PolymorphicLiftQuery` exist; a polymorphic child is L5.
   * **The errors field's fetcher is emitted from the store** `open`. `ErrorChannelRelation` states
