@@ -1,7 +1,7 @@
 ---
 id: R1257
 title: "graphitron-jakarta-rest refuses trailing JSON data and bounds the request body size"
-status: Backlog
+status: Spec
 bucket: bug
 priority: 5
 theme: runtime-connection
@@ -20,10 +20,44 @@ A GraphQL request that reaches `graphitron-jakarta-rest` is parsed and admitted 
 
 `GraphqlHttpHandler.doPost` binds the body with `JSONB.fromJson(body, GraphqlRequest.class)`, and `parseMapParam` does the same for the GET parameters. Yasson stops at the end of the first JSON value and ignores the rest, so `{"query":"{ __typename }"} x` executes and answers `200`. Separately, `GraphqlEndpoint.Request.post` and `GraphqlResource` take the body as a `String`, so the Jakarta REST runtime buffers the whole body before the handler sees it; the only bound is the container's global one (`quarkus.http.limits.max-body-size` in Quarkus), which a subgraph that also accepts large uploads on other routes cannot set low.
 
-## Sketch (to be settled at Spec)
+## Decisions
 
-* **Trailing data.** Read the input with JSON-P (`jakarta.json.stream.JsonParser`, already on the classpath through JSON-B): one value, then require end of input, then bind. The refusal sits beside the existing `JsonbException` arm and reuses its message, so a client sees no new error shape. Same check for `parseMapParam`.
-* **Body size.** A new `GraphitronApplication` SPI method, say `maxRequestBytes()`, defaulting to 2 MB (Apollo Router's default). The POST entry points read the body as an `InputStream` through a counting, bounded reader, so the bound holds for a chunked body; a `Content-Length` over the limit is refused without reading. The `413` is shaped in the media type the request negotiated, like the handler's other request errors. The `String`-taking `GraphqlHttpHandler.post` overloads are public API of a locator-mounted endpoint; whether they stay beside stream-taking ones, or the bound applies to them only by length, is a Spec decision.
-* **Unread body.** When the handler answers before the body is read, the container may keep queuing what the client sends (opptak's filter discards the rest and closes an HTTP/1 connection). Spec decides whether the handler drains-and-closes or the manual tells a consumer what to configure.
-* **Java 17.** The module's main sources compile at `<release>17</release>`; the implementation must stay within it.
-* **Tests.** Execution-tier cases beside `RequestNumberBoundsTest` in `graphitron-sakila-example`: trailing data on POST and on each GET parameter answers `422` with the invalid-JSON message; a body just under the limit executes; one over it answers `413` with and without `Content-Length` (chunked); an application overriding the limit is honoured.
+Settled with Alf when the item was taken up:
+
+1. Trailing data after the one JSON value, in a POST body or a GET `variables`/`extensions` parameter, is refused through the existing `422` invalid-JSON arms. No new error shape.
+2. The limit is a `GraphitronApplication` default method, `maxRequestBytes()`, 2 MB by default. Over the limit answers `413` in the negotiated media type, before the input supplier or the engine runs.
+3. The `String`-taking `GraphqlHttpHandler.post` overloads stay and are not deprecated; they are the convenient form for tests. They apply the same limit (by UTF-8 byte length) so behaviour is the same on both paths, and their javadoc says plainly that the body is already in memory, so they give no memory protection. Nothing built into the library routes a request through them.
+4. A `413` answered before the body has been read to its end closes the connection (`Connection: close`) rather than draining the rest.
+5. The module stays at `<release>17</release>`; nothing here needs more.
+
+## Implementation
+
+All request admission stays in `GraphqlHttpHandler`, beside `doPost`; the endpoint classes keep holding no behaviour.
+
+* **One decode helper.** A private helper reads exactly one JSON value with JSON-P (`jakarta.json.stream.JsonParser`), refuses the input if the parser has any event left before end of input, then binds the value through the existing `JSONB`. Both decode sites go through it: the POST body (today `JSONB.fromJson(body, GraphqlRequest.class)` in `doPost`) and `parseMapParam` (GET `variables`/`extensions`). Each site keeps its current message: "Request body is not valid JSON." and "The 'variables'/'extensions' parameter is not valid JSON."
+* **Stream-taking POST overloads.** `GraphqlHttpHandler` gains public `post(InputStream body, HttpHeaders headers, ...)` overloads mirroring the existing four-way matrix (with or without an `OperationPolicy`, with or without a `Supplier<ExecutionInput.Builder>`), so a consumer that mounts the handler from its own resource gets the same bound as the built-in endpoint. The stream path:
+  * refuses a `Content-Length` header over the limit without reading the body;
+  * otherwise reads through a byte-counting `FilterInputStream` that stops at limit + 1 byte, so the bound holds for a chunked body without `Content-Length`;
+  * answers either refusal as `413` (`"The request body is larger than <n> bytes."`), shaped like the handler's other request errors (`requestError`, legacy `application/json` vs `application/graphql-response+json`) and carrying `Connection: close`;
+  * then decodes through the helper above.
+  The `String` overloads check the byte length against the same limit and answer the same `413`, then join the same path.
+* **Built-in endpoint.** `GraphqlEndpoint.Request.post` takes `InputStream` instead of `String` and makes one call into the stream overload. `GraphqlResource` is a locator returning `Request`, so this is the only built-in POST entry point that changes. The class javadoc's worked example of a consumer-owned resource switches to `InputStream body`.
+* **The SPI method.** `GraphitronApplication.maxRequestBytes()`, default `2 * 1024 * 1024`, read at the use site as `application.maxRequestBytes()` like the handler's other `application.*` reads. A consumer overrides it the same way as `graphiqlEnabled()`; its javadoc says how it relates to the container's global body limit (`quarkus.http.limits.max-body-size` in Quarkus): the container limit stays the outer bound, this one is per endpoint. An override that throws or returns a non-positive value is contained the way `newReference` and `redactedMessage` are: one ERROR line naming the class, and the default applies.
+* **Documented rules.** Two bullets in the handler's class javadoc "Properties" list, beside the number bounds: trailing data is a `422`; a body over `maxRequestBytes()` is a `413` with `Connection: close`, and the `String` overloads' caveat.
+
+## Tests
+
+Execution tier, in `graphitron-sakila-example/src/test/java/no/sikt/graphitron/sakila/example/app/` beside `RequestNumberBoundsTest`:
+
+* `{"query":"{ __typename }"} x` on POST answers `422` with the invalid-JSON message; the same trailing data on the GET `variables` and on the GET `extensions` parameter answers `422` with the parameter message; under legacy `Accept: application/json` all three answer `200` with the error body.
+* A body just under the limit executes; one just over it answers `413` both when it carries `Content-Length` and when it is sent chunked with no `Content-Length` (the test must make sure the header is absent, or the stream bound is never exercised). The `413` carries `Connection: close` and the negotiated media type.
+* An application that overrides `maxRequestBytes()` is honoured, through the existing test seam for SPI overrides (`FaultInjectingGraphitronApplication`, or a sibling of it).
+* The `String` overload answers the same `413` for an over-limit string.
+
+## Open question for Alf and Filip
+
+No manual reference page states the HTTP runtime's request rules today; the comparable number bounds live only in `GraphqlHttpHandler`'s class javadoc. The new `413` and the 2 MB default change what a consumer sees, which argues for a manual page. Whether to open one under `docs/manual/reference/` is their call; until they decide, this item puts the rules in the javadoc as above and does not open the page by default.
+
+## Architect consult (taken up)
+
+The `principles-architect` raised, and the plan above takes up: the limit belongs as an SPI default method (the handler is container-built with no constructor to pass it through), not as a parallel handler setting; `GraphqlResource` has no POST of its own, so only `Request.post` changes; the bounding lives in the handler so the endpoint stays free of behaviour; consumer-mounted handlers need public stream overloads mirroring the existing matrix, or they keep the unprotected path; one decode helper for both sites; containment of a throwing override, following `newReference`; the chunked test must send no `Content-Length`; and the manual-page question, left to Alf and Filip. It noted that nothing in the repo is deleted by this; what it lets go is opptak's own `/graphql` resource and `Content-Length` filter. The commit type when it lands is `feat`, since it adds refusals.
