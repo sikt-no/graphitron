@@ -29,11 +29,11 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R851` | Retire @classified, @classifiedType and @commits: the corpus asserts relations, not leaves <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-10-29 <sub>created 2026-08-27</sub> | [plan](corpus-directives-to-expect-equals.md) |
 | `R836` | The fact schema's prose is written for its author, not its reader | Spec | 2026-08-26 | [plan](fact-schema-prose-plain-language.md) |
 | `R941` | The owner-read gate resolves a declared relation through the register, so a registration cannot hide a family crossing | Spec | 2026-09-09 | [plan](owner-read-gate-skips-registered-rule-bodies.md) |
-| `R1249` | @outbox argMapping through a list of input objects carries every element's value, or is refused at build | Ready | 2026-12-10 | [plan](outbox-argmapping-through-input-list.md) |
 | `R1206` | A class in a declared dependency is nameable where the schema names it | Ready | 2026-11-24 | [plan](declared-dependency-class-nameable.md) |
 | `R838` | Agents write archeological, deliberation-narrating javadoc; the conventions and guards only cover roadmap citations | Ready | 2026-08-26 | [plan](declarative-comment-style.md) |
 | `R1168` | An error handler that an earlier handler shadows is reported, as a warning or an error <sub>blocked by: [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)</sub> | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](shadowed-error-handler-is-reported.md) |
 | `R1167` | Error-channel dispatch routes every throw where Graphitron 9 routed it | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](error-dispatch-matches-graphitron-9.md) |
+| `R1249` | @outbox argMapping through a list of input objects carries every element's value, or is refused at build | In Progress | 2026-12-10 | [plan](outbox-argmapping-through-input-list.md) |
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
 | `R1237` | Discriminated-interface participant subqueries run only for rows of that participant | In Progress | 2026-12-10 <sub>created 2026-12-07</sub> | [plan](discriminated-participant-subqueries-gated-by-row.md) |
 | `R1250` | On owned connections Graphitron's DSLContexts carry the consumer's jOOQ configuration and expose the session handle | In Progress | 2026-12-10 | [plan](owned-connection-dslcontext-enrichment.md) |
@@ -610,7 +610,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 ### mutation-write
 
-- `R1249` [**@outbox argMapping through a list of input objects carries every element's value, or is refused at build**](outbox-argmapping-through-input-list.md) — Ready, bug
+- `R1249` [**@outbox argMapping through a list of input objects carries every element's value, or is refused at build**](outbox-argmapping-through-input-list.md) — In Progress, bug
 - `R820` [**An authored index on the field census named-type coordinate**](graphql-field-named-type-index.md) — Backlog, store
 - `R829` [**The payload-returning UPDATE arms cross-partition agreement check has no compile or execution coverage**](payload-update-straddle-execution-coverage.md) — Backlog, bug
 - `R821` [**The payload-returning UPDATE arms emit no within-SET value-agreement check**](payload-update-within-set-agreement.md) — Backlog, bug
