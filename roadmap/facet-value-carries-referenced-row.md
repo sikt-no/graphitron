@@ -1,7 +1,7 @@
 ---
 id: R1251
 title: "A facet value can carry the row its key references"
-status: Spec
+status: Ready
 bucket: feature
 priority: 5
 theme: pagination
@@ -64,7 +64,7 @@ With `FACET_REFERENCE_NOT_A_TABLE_TYPE` that makes three new codes, each with a 
 
 Mint: a referencing binding's bucket gains a third field. It is named the referenced type's name in lower camel case, typed by it, and non-null exactly when the value is. Every minted field fills a `graphitron_connection_position`, so the catalogue gains `REFERENCE`, of role `BUCKET`, `GRAPHITRON` requirement, and no fixed field name, its field being named by the type it carries. The catalogue's `CHECK ((field_name IS NULL) = (role = 'FACETS'))` becomes "no fixed field name exactly at `FACET` and `REFERENCE`": the two positions whose field is named by what it carries. `graphitron_field_minted_candidate_rule.sql` gains the arm, beside the `VALUE` and `COUNT` ones, reading `graphitron_connection_facet.referenced_type_name`.
 
-Position: `graphitron_field_position_rule.sql` states positions for a connection's, its edge's and its page info's fields only, so no bucket field has a row there today. It gains a bucket arm: each surviving minted bucket field's position, read off its `graphitron_field_minted_candidate` row (arm `BUCKET`) joined to `graphitron_field`, so a contested coordinate states none. That adds `VALUE` and `COUNT` rows beside `REFERENCE`. The relation's two readers, the macro-expansion defect rule and the producer candidate rule, match positions by name, and none of them names a bucket position.
+Position: `graphitron_field_position_rule.sql` states positions for a connection's, its edge's and its page info's fields only, so no bucket field has a row there today. It gains a bucket arm: each surviving minted bucket field's position, read off its `graphitron_field_minted_candidate` row (arm `BUCKET`) joined to `graphitron_field`, so a contested coordinate states none. That adds `VALUE` and `COUNT` rows beside `REFERENCE`. The relation's three readers never meet a bucket row: the macro-expansion defect rule and the producer candidate rule match positions by name, and none of them names a bucket position, and `ConnectionsQuery.read` reads only the rows of connection and edge types.
 
 Producer: the field's key is what its parent bucket holds, not values a caller supplies, so it is a child `SELECT` kept by a lift. It is not a `LOOKUP`: by `code-generation-triggers.adoc` a `LOOKUP` is keyed by the values the caller supplies. And R1228's node L8, "A lookup is a plural identifying field", strips the `LOOKUP` arms that cover parent-keyed re-reads today. The store's record-backed arm could not classify the field in any case: in `graphitron_producer_candidate_rule.sql` that arm needs a `graphitron_type_backing` class for the parent type, and the bucket, a generated record absent at capture, has none.
 - The rule gains an arm beside its `COUNT` and `FACETS` ones, both of which classify by the position a field fills: a field filling `REFERENCE` is a `SELECT`. This adds to the field-grain producer family, which R1228's L12 marks deprecated. Nothing classifies at the occurrence grain yet, so this is the smallest change, and the arm moves to the occurrence grain whenever `COUNT` and `FACETS` do.
@@ -87,7 +87,8 @@ Order: `OccurrenceLifts.write` moves from second place in `OccurrenceBindings.de
 Readers of a `VALUE` lift: `development-principles.adoc` asks that every reader of a relaxed shape be audited in the same commit. Each reader below either handles `VALUE` or provably never meets it:
 - in occurrence-depth-defects, `graphitron_occurrence_depth_entry_defect_rule.sql` (`MANY_KEYS_INTO_ONE` reads every lift);
 - `outbox/graphitron_outbox_key_rule.sql`;
-- the condition-parent-keys rules (`graphitron_occurrence_condition_parent_keys_rule.sql`, its pair defect rule, `graphitron_condition_parent_keys_fill_rule.sql`).
+- the condition-parent-keys rules (`graphitron_occurrence_condition_parent_keys_rule.sql`, its pair defect rule, `graphitron_condition_parent_keys_fill_rule.sql`);
+- in occurrence-depth-defects, `graphitron_occurrence_routine_write_entry_defect_rule.sql`, which reads only `COLUMNS` lifts, and `graphitron_occurrence_result_shape_entry_defect_rule.sql`, which reads lifts only under a `SERVICE` producer or on a `CONNECTION` result, neither of which a `VALUE` lift is.
 
 The emitters need nothing. `FrameQuery.read` selects only `SERVICE` and `ROOT` producers, and `ProjectionQuery.liftColumns`, `ConditionQuery` and `RoutineWriteQuery` already filter on `COLUMNS`.
 

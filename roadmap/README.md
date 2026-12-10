@@ -49,7 +49,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
 | `R1247` | The prefix on an unclaimed failure of a transactionControl: SERVICE field is under the consumer's control | In Progress | 2026-12-10 | [plan](service-failed-prefix-under-consumer-control.md) |
 | `R1248` | graphitron:generate and graphitron:validate hold their fact store in memory | In Progress | 2026-12-10 | [plan](generate-cold-run-store-in-memory.md) |
-| `R1251` | A facet value can carry the row its key references <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Spec | 2026-12-10 | [plan](facet-value-carries-referenced-row.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
 | `R381` | LSP-guided @reference path authoring | Spec | 2026-08-06 <sub>created 2026-06-25</sub> | [plan](lsp-reference-path-authoring.md) |
@@ -57,6 +56,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R282` | Scope and type the FK candidate hint on the record-FK and synthesis-miss surfaces | Spec | 2026-07-22 <sub>created 2026-06-08</sub> | [plan](fk-key-hint-sibling-scope.md) |
 | `R1096` | Select a translated text column by the request language (Accept-Language) <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-10-23 | [plan](request-language-column-selection.md) |
 | `R810` | Transitional surfaces say so where a reader arrives, and say why | Spec | 2026-08-22 | [plan](transitional-surfaces-say-so.md) |
+| `R1251` | A facet value can carry the row its key references <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Ready | 2026-12-10 | [plan](facet-value-carries-referenced-row.md) |
 | `R1137` | A rejected @error type cascades into misleading diagnostics on the types around it | Ready | 2026-10-31 <sub>created 2026-10-30</sub> | [plan](rejected-type-cascades-into-secondary-diagnostics.md) |
 | `R1217` | An argMapping binds a node id as sent with encoded(...) | Ready | 2026-11-30 | [plan](argmapping-binds-encoded-node-id.md) |
 | `R555` | Deprecate @externalField: fold the computed-field shape into @service | Ready | 2026-08-06 <sub>created 2026-07-28</sub> | [plan](deprecate-externalfield-fold-into-service.md) |
@@ -647,7 +647,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 ### pagination
 
 - `R1246` [**@asFacet on batched child connections and table-interface connections**](faceted-child-and-table-interface-connections.md) — Spec, feature
-- `R1251` [**A facet value can carry the row its key references**](facet-value-carries-referenced-row.md) — Spec, feature, blocked by [emitters-read-the-store](emitters-read-the-store.md)
+- `R1251` [**A facet value can carry the row its key references**](facet-value-carries-referenced-row.md) — Ready, feature, blocked by [emitters-read-the-store](emitters-read-the-store.md)
 - `R297` [**Collapse the shareable boolean on ConnectionType/EdgeType/PageInfoType; read federation flags off schemaType()**](collapse-connection-shareable-boolean.md) — Backlog, tech-debt
 - `R10` [**Drop the assembled-schema rebuild in favour of per-variant graphql-java forms**](drop-assembled-schema-rebuild.md) — Backlog, cleanup
 - `R208` [**Retire the @asConnection(connectionName:) deprecated argument**](retire-connection-name-override.md) — Backlog, cleanup
