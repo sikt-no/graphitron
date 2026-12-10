@@ -1,7 +1,7 @@
 ---
 id: R1256
 title: "With begin messages configured, every mutation field with @outbox writes one before its writes, so a change-data-capture reader has the context before the row changes"
-status: Spec
+status: Ready
 bucket: feature
 priority: 5
 theme: runtime-connection
@@ -329,3 +329,7 @@ Reviewed with the `principles-architect` consulted a third time. Every round-2 p
 5. **Fold in: prose and pins.** The `OUTBOX_PAYLOAD_INVALID` catalogue description in `graphitron-model.sql` covers `<begin><payload>`, the shared key and the `$scope.executionId` requirement, and belongs in the Implementation list. Have the `outbox-begin` scenario's common payload and one message mapping read `$scope.executionId`, with one unknown member still raising `SCOPE_MEMBER_UNKNOWN`, so the catalogue join is pinned through all three readers.
 
    > **Response:** The `OUTBOX_PAYLOAD_INVALID` catalogue description is in the Implementation list with what it now covers, and the `outbox-begin` scenario reads `$scope.executionId` in its common payload and one message mapping, with one unknown member raising `SCOPE_MEMBER_UNKNOWN`.
+
+### Round 4 (Spec → Ready: signed off)
+
+The two round-3 corrections are made as proposed (the common payload resolved once, through `graphitron_outbox_payload_key` and a copying arm in the key rule; `graphitron_outbox_scope_member` stated and `store_graph_outbox_begin` owned by `store`), and points 3-5 are folded in; nothing else in the design moved. The `principles-architect` was consulted on each of the three earlier rounds and what it raised is answered in the responses above. Signed off for Ready.
