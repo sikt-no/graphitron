@@ -144,7 +144,13 @@ by accessor calls on an object, `ACCESSOR`. A path's origin says where it came f
 | Written on an interface's field, and followed by each implementation's field.
 
 | `INFERRED`
-| Nothing was written, and the path rides the one foreign key between the two tables.
+| Nothing was written, and the path rides the one foreign key between the two tables. Where
+  several join them and exactly one references a node key constraint, the primary key or unique
+  constraint whose columns are exactly the key columns of a node bound to the referenced table, the
+  path rides that one; none or several such keys leave the need unmet. The rule looks at the
+  referenced table, so both directions ride the same key; it applies only where a node is bound
+  there, never picks between two nodes over one table, and leaves a self-referencing key and a
+  written `{table:}` element to their one-key rule.
 
 | `EMPTY`
 | The path ends where it starts: a column on its own table, a plain type nested in its parent's
@@ -188,7 +194,8 @@ rules], and a rule changes in the same commit as its code and that page.
   `@nodeId` only, since a jOOQ record does not nest; anywhere else it is a defect.
 * `@nodeId(typeName:)` is bound to its node's table, so it always has a path from the bound table
   to it, inferred exactly as between two table-bound output types: one foreign key, either direction,
-  one hop; none or several is `NODE_ID_LANDS_ON_TABLE` and the author writes it. Inference never
+  one hop, where several are told apart by the node-key rule of the `INFERRED` row above; otherwise
+  none or several is `NODE_ID_LANDS_ON_TABLE` and the author writes it. Inference never
   spans hops, and a self-referencing key is never inferred on an input. Where the node's table is
   the bound table and nothing is written, there is no path: the id is the record's own key.
 * A bare `@nodeId` takes its node from a table: the one node over it, none being
