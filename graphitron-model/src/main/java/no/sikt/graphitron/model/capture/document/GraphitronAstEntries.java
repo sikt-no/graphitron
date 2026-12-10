@@ -244,8 +244,7 @@ public final class GraphitronAstEntries {
      * element identically, and both are written at more than one site, so the decode is shared and
      * only the relation the rows land in differs.
      */
-    record Step(Node<?> application, ObjectValue node, String tableRef, String keyRef,
-                boolean conditionWritten) {}
+    record Step(Node<?> application, ObjectValue node, String tableRef, String keyRef) {}
 
     /** The path elements of {@code applications}, each naming the element it decodes. */
     static List<Step> steps(List<Directive> applications) {
@@ -263,8 +262,7 @@ public final class GraphitronAstEntries {
     }
 
     private static Step step(Node<?> application, ObjectValue node) {
-        return new Step(application, node, stringOf(inside(node, "table")), stringOf(inside(node, "key")),
-            inside(node, "condition") instanceof ObjectValue);
+        return new Step(application, node, stringOf(inside(node, "table")), stringOf(inside(node, "key")));
     }
 
     /**
@@ -281,15 +279,6 @@ public final class GraphitronAstEntries {
 
     static List<Step> tabled(List<Step> steps) {
         return steps.stream().filter(step -> step.tableRef() != null).toList();
-    }
-
-    /**
-     * The steps that wrote a condition object, whatever it holds. A reference's {@code className} is
-     * optional in the vocabulary, so a condition naming only a method is legal and is still a
-     * condition the author wrote; that it names no class is a detection's to state.
-     */
-    static List<Step> conditioned(List<Step> steps) {
-        return steps.stream().filter(Step::conditionWritten).toList();
     }
 
     /**

@@ -5,7 +5,9 @@
 -- over several tables, which has no slot for it. Raised by the occurrence-orderings stage beside its
 -- order rule rather than as arms of it, H2 holding a parsed copy of a union at every level of its
 -- nesting.
--- A sort key's path element writing a condition: an ordering path follows key joins only.
+-- A sort key's path element writing a condition: an ordering path follows key joins only. The
+-- condition is the code reference written inside the element naming a method; one naming none is
+-- CONDITION_WITHOUT_METHOD's.
 SELECT DISTINCT k.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_PATH_CONDITION' AS code,
        CAST(NULL AS VARCHAR) AS detail, 'occurrence-orderings' AS stage
   FROM graphitron_occurrence_ordering_key k
@@ -19,10 +21,14 @@ SELECT DISTINCT k.graph_name, fe.source_name, fe.source_line, fe.source_column, 
   JOIN graphitron_ast_reference_element_entry e
     ON e.graph_name = fe.graph_name AND e.source_name = fe.source_name
    AND e.application_line = fe.source_line AND e.application_column = fe.source_column
-  JOIN graphitron_ast_reference_condition_step_entry c
-    ON c.graph_name = e.graph_name AND c.source_name = e.source_name
-   AND c.source_line = e.source_line AND c.source_column = e.source_column
  WHERE k.graph_name = ?1 AND k.kind = 'PATH'
+   AND EXISTS (SELECT 1 FROM graphql_ast_entry ae
+                 JOIN graphitron_ast_code_reference_entry c
+                   ON c.graph_name = ae.graph_name AND c.source_name = ae.source_name
+                  AND c.source_line = ae.source_line AND c.source_column = ae.source_column
+                WHERE ae.graph_name = e.graph_name AND ae.source_name = e.source_name
+                  AND ae.parent_line = e.source_line AND ae.parent_column = e.source_column
+                  AND c.method IS NOT NULL)
 UNION ALL
 -- A hop of a sort key's path reaching many rows of the table it lands on, which only a foreign key
 -- ridden backward can.

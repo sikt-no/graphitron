@@ -154,7 +154,6 @@ class RelationRegistrationGateTest {
             "graphitron_ast_reference_element_entry",
             "graphitron_ast_reference_key_step_entry",
             "graphitron_ast_reference_table_step_entry",
-            "graphitron_ast_reference_condition_step_entry",
             "graphitron_ast_reference_for_entry",
             // The same paths composed per field in written order, which capture sees whole.
             "graphitron_ast_field_path_entry",

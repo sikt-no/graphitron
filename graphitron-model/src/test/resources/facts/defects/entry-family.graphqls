@@ -40,7 +40,7 @@ extend schema @assertEmpty(relation: "graphitron_ast_node_id_entry", where: """
   """)
 
 # One path element, as many rows as the author made claims: Query.actorsByAgency(agencyId:)'s second
-# element names a table, a key and a condition, and writes into the three step relations at the one
+# element names a table, a key and a condition, and writes into the two step relations at the one
 # position the element was written at, while the first names a table alone. Each relation stays
 # total, so a resolution picks its arm by the relation a row is in.
 extend schema @expectEquals(relation: "graphitron_ast_reference_table_step_entry",
@@ -56,10 +56,12 @@ extend schema @expectEquals(relation: "graphitron_ast_reference_key_step_entry",
   8,           9,             actor_agency_fk
   """)
 
-extend schema @expectEquals(relation: "graphitron_ast_reference_condition_step_entry",
-    where: "source_name LIKE '%extension.graphqls' AND source_line BETWEEN 6 AND 10", rows: """
-  source_line, source_column
-  8,           9
+# That the element writes a condition at all is the object value at its condition field, under the
+# element's position, whatever the object names.
+extend schema @expectEquals(relation: "graphql_ast_value_entry",
+    where: "source_name LIKE '%extension.graphqls' AND object_field_name = 'condition' AND parent_line BETWEEN 6 AND 10", rows: """
+  parent_line, parent_column, source_line, source_column, kind
+  8,           9,             9,           21,            OBJECT
   """)
 
 # What the condition names is the code reference's, at the condition object inside the element.

@@ -28,13 +28,13 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_CONDITION_STEP_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_ELEMENT_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_KEY_STEP_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_TABLE_STEP_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_DIRECTIVE_APPLICATION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_VALUE_ENTRY;
 import static no.sikt.graphitron.model.test.ElementOrder.writtenAt;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -110,8 +110,8 @@ class GraphitronFieldEntriesTest {
      * An entry captures and does not judge. A path element naming none of a table, a key and a
      * condition is legal, every field of the element being optional, and it is still an element of
      * its path: a row at its index under the application that wrote it. A condition naming a method
-     * and no class is legal too, the reference's class being optional, and it is a condition row. Which elements name anything
-     * is what the step relations say, and what is wrong with the rest is a detection's to state. A
+     * and no class is legal too, the reference's class being optional, and it is the object value at the element's condition field. Which elements name anything
+     * is what the step relations and that value say, and what is wrong with the rest is a detection's to state. A
      * field the element type does not declare is another matter: the definition does not admit it,
      * so assembly reports it and the application is not transcribed, on {@code DirectiveLegality}'s
      * terms.
@@ -153,11 +153,18 @@ class GraphitronFieldEntriesTest {
                     .fetch(element.POSITION))
                 .as("and only the first names a table, the second naming nothing at all")
                 .containsExactly(0);
-            var condition = GRAPHITRON_AST_REFERENCE_CONDITION_STEP_ENTRY;
-            assertThat(dsl.fetchCount(condition, condition.GRAPH_NAME.eq(graph)))
-                .as("a condition naming no class is still the condition the author wrote, the "
-                    + "missing class a detection's to state")
-                .isEqualTo(1);
+            var value = GRAPHQL_AST_VALUE_ENTRY;
+            assertThat(dsl.select(element.POSITION).from(value)
+                    .join(element).on(element.GRAPH_NAME.eq(value.GRAPH_NAME),
+                        element.SOURCE_NAME.eq(value.SOURCE_NAME),
+                        element.SOURCE_LINE.eq(value.PARENT_LINE),
+                        element.SOURCE_COLUMN.eq(value.PARENT_COLUMN))
+                    .where(value.GRAPH_NAME.eq(graph), value.OBJECT_FIELD_NAME.eq("condition"),
+                        value.KIND.eq("OBJECT"))
+                    .fetch(element.POSITION))
+                .as("a condition naming no class is still the condition the author wrote, the object "
+                    + "value under the fourth element, the missing class a detection's to state")
+                .containsExactly(3);
         });
     }
 

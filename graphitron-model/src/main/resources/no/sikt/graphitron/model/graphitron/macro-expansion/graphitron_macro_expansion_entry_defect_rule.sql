@@ -3,8 +3,11 @@
 -- A condition on the step out of a @routine write's result, at the element that writes it. The
 -- write's statement holds its locks and joins nothing onward, so what it returns is re-read by its
 -- key in a statement of its own, which the function's result is not part of for a condition to
--- join from; a later step's condition joins two tables of that statement and is no defect.
-SELECT ce.graph_name, ce.source_name, ce.source_line, ce.source_column,
+-- join from; a later step's condition joins two tables of that statement and is no defect. The
+-- condition is the code reference written inside the element naming a method; one naming none is
+-- CONDITION_WITHOUT_METHOD's.
+SELECT first_step.graph_name, first_step.source_name, first_step.element_line AS source_line,
+       first_step.element_column AS source_column,
        'CONDITION_ON_WRITE_RESULT' AS code, CAST(NULL AS VARCHAR) AS detail, 'macro-expansion' AS stage
   FROM graphitron_field gf
   JOIN graphql_root_operation ro
@@ -21,10 +24,15 @@ SELECT ce.graph_name, ce.source_name, ce.source_line, ce.source_column,
     ON first_step.graph_name = head.graph_name AND first_step.source_name = head.source_name
    AND first_step.anchor_line = head.anchor_line AND first_step.anchor_column = head.anchor_column
    AND first_step.place = 1
-  JOIN graphitron_ast_reference_condition_step_entry ce
-    ON ce.graph_name = first_step.graph_name AND ce.source_name = first_step.source_name
-   AND ce.source_line = first_step.element_line AND ce.source_column = first_step.element_column
  WHERE gf.graph_name = ?1
+   AND EXISTS (SELECT 1 FROM graphql_ast_entry ae
+                 JOIN graphitron_ast_code_reference_entry ce
+                   ON ce.graph_name = ae.graph_name AND ce.source_name = ae.source_name
+                  AND ce.source_line = ae.source_line AND ce.source_column = ae.source_column
+                WHERE ae.graph_name = first_step.graph_name AND ae.source_name = first_step.source_name
+                  AND ae.parent_line = first_step.element_line
+                  AND ae.parent_column = first_step.element_column
+                  AND ce.method IS NOT NULL)
 UNION ALL
 -- A paginated return on a write, at the @routine heading a mutation-root field's chain, its
 -- graphitron_root_routine_head row. Stated for every write and not only for the chain shape:

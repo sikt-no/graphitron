@@ -33,10 +33,14 @@ SELECT k.graph_name, k.coordinate, k.choice, k.bound, k.position, k.kind,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_ordering_key_hop m
                     WHERE m.graph_name = k.graph_name AND m.coordinate = k.coordinate AND m.choice = k.choice
                       AND m.bound = k.bound AND m.position = k.position AND NOT m.to_one)
-   -- No element carrying a condition.
+   -- No element carrying a condition: a code reference written inside it naming a method.
    AND NOT EXISTS (SELECT 1 FROM graphitron_ast_reference_element_entry ce
-                     JOIN graphitron_ast_reference_condition_step_entry c
-                       ON c.graph_name = ce.graph_name AND c.source_name = ce.source_name
-                      AND c.source_line = ce.source_line AND c.source_column = ce.source_column
+                     JOIN graphql_ast_entry ae
+                       ON ae.graph_name = ce.graph_name AND ae.source_name = ce.source_name
+                      AND ae.parent_line = ce.source_line AND ae.parent_column = ce.source_column
+                     JOIN graphitron_ast_code_reference_entry c
+                       ON c.graph_name = ae.graph_name AND c.source_name = ae.source_name
+                      AND c.source_line = ae.source_line AND c.source_column = ae.source_column
+                      AND c.method IS NOT NULL
                     WHERE ce.graph_name = fe.graph_name AND ce.source_name = fe.source_name
                       AND ce.application_line = fe.source_line AND ce.application_column = fe.source_column)

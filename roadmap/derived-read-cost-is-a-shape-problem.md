@@ -4089,6 +4089,14 @@ relation for every site a `@condition` is written at, keyed by the application's
 were. With the class, method and argMapping gone to the code reference and the pair relation, all
 either held was the override flag, and the site told them apart and nothing else.
 
+**The path element's condition step** (2026-12-10). `graphitron_ast_reference_condition_step_entry`,
+key-only since its class and method went to the code reference, with its grain row, its registration
+gate entry, `GraphitronReferencePathEntries.conditionSteps`, `GraphitronAstEntries.conditioned` and
+`Step.conditionWritten`. That an element writes a condition is a code reference naming a method
+written inside it, which the two ordering landing rules, the sort key path defect rule and the
+write-result condition defect ask for by the element's position; a condition naming no class or no
+method writes none and is refused as `CONDITION_WITHOUT_METHOD`.
+
 ## Owed, not done here
 
 Found while writing the discipline down, verified, and not fixed. Recorded so they are findable

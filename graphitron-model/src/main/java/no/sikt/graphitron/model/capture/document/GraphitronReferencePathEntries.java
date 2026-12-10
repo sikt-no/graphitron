@@ -15,14 +15,12 @@ import java.util.Map;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_FIELD_PATH_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_PATH_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_CONDITION_STEP_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_ELEMENT_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_FOR_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_KEY_STEP_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_TABLE_STEP_ENTRY;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.applied;
-import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.conditioned;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.keyed;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.listedIn;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.listedUnder;
@@ -48,11 +46,9 @@ import static org.jooq.impl.DSL.val;
  * {@code @referenceFor}'s {@code type} is the one argument the two directives do not share, so it
  * adds a row to the application's decode.
  *
- * <p>A segment is a key, a table or a method call, and an element naming several is a row in each
- * at one position, so every relation stays total. A method-call segment is written the way method
- * calls are written elsewhere, class, method and argMapping as the author typed them, and its own
- * relation is what says the method is a join at this position: a {@code @condition} names a method
- * too, but a different kind of one, and the two change apart.
+ * <p>An element naming both a table and a key is a row in each at one position, so every relation
+ * stays total. A condition written at an element is decoded nowhere here: it is the code reference
+ * written inside the element, and one naming no class or no method is refused for lacking one.
  */
 final class GraphitronReferencePathEntries {
 
@@ -79,7 +75,6 @@ final class GraphitronReferencePathEntries {
         steps.addAll(stepsUnder(sortFields, "path"));
         tableSteps(stage, graph, tabled(steps));
         keySteps(stage, graph, keyed(steps));
-        conditionSteps(stage, graph, conditioned(steps));
         referencesFor(stage, graph, referenceFor);
         fieldPaths(stage, graph, composed(applications));
         paths(stage, graph, anchored(applications));
@@ -139,17 +134,6 @@ final class GraphitronReferencePathEntries {
             step -> val(QualifiedNameGrammar.namePart(step.keyRef()), t.KEY_REF_NAME_PART)));
         stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.KEY_REF,
             t.KEY_REF_NAMESPACE_PART, t.KEY_REF_NAME_PART), rows);
-    }
-
-    private static void conditionSteps(GraphitronEntryStage stage, String graph,
-                                       List<GraphitronAstEntries.Step> steps) {
-        var t = GRAPHITRON_AST_REFERENCE_CONDITION_STEP_ENTRY;
-        var rows = steps.stream().collect(Rows.toRowList(
-            step -> val(graph, t.GRAPH_NAME),
-            step -> GraphQLAstEntries.sourceName(step.node()),
-            step -> GraphQLAstEntries.sourceLine(step.node()),
-            step -> GraphQLAstEntries.sourceColumn(step.node())));
-        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN), rows);
     }
 
     private static void referencesFor(GraphitronEntryStage stage, String graph,
