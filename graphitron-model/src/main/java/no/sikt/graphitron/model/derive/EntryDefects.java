@@ -210,6 +210,14 @@ public final class EntryDefects {
         Rule.file("graphitron", "occurrence-orderings", "graphitron_occurrence_sort_key_path_entry_defect_rule");
 
     /**
+     * What the default order written on a plural routine write cannot state, raised by
+     * {@link OccurrenceOrderings} beside {@link #ORDERINGS}, read off the write's own keys rather than
+     * the orders a read is read in.
+     */
+    public static final Rule WRITE_ORDERS =
+        Rule.file("graphitron", "occurrence-orderings", "graphitron_occurrence_write_order_entry_defect_rule");
+
+    /**
      * The node id slot defects' rule, {@link OccurrenceBuilds}: where a decoded id meets the parameter
      * or member taking it. The stage raises its member fill, parameter build and node id landing
      * families from rules of their own beside it, so no rule nests a union deeper than seven.

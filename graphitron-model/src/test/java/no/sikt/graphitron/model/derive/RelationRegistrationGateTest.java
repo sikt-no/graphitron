@@ -490,6 +490,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_ordering_key_landing", Arm.DERIVED);
         registrations.put("graphitron_occurrence_ordering_key_column", Arm.DERIVED);
         registrations.put("graphitron_occurrence_ordering_completion", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_input_order_key", Arm.DERIVED);
         registrations.put("graphitron_occurrence_call_parameter_pair", Arm.DERIVED);
         registrations.put("graphitron_argmapping_landing_key_column", Arm.DERIVED);
         registrations.put("graphitron_occurrence_call_parameter", Arm.DERIVED);

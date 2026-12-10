@@ -2,7 +2,9 @@
 # answered with one item per element. A root lookup whose @lookupKey argument is a list declares it, and so
 # does a bulk insert on the mutation root taking one list argument and returning a list, by its shape
 # alone. A list argument without @lookupKey on a query field is a filter, which promises no such
-# order, and declares nothing.
+# order, and declares nothing. A routine write returning a table declares it by its shape too, and the
+# @defaultOrder written on the field states the order its routine's result keeps: each element naming a
+# column of the result is one key, at the element's position, in its own direction or else ascending.
 
 type Film @table(name: "film") {
   title: String
@@ -13,6 +15,10 @@ input FilmInput {
   languageId: Int @field(name: "language_id")
 }
 
+type Rental @table(name: "rental") {
+  rentalId: Int! @field(name: "rental_id")
+}
+
 type Query {
   filmsByKey(film_id: [Int!] @lookupKey): [Film]!
   filmsFiltered(film_id: [Int!]): [Film!]!
@@ -20,12 +26,23 @@ type Query {
 
 type Mutation {
   createFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: INSERT)
+  rentFilmsInOrder(inventoryIds: [Int!]!, customerId: Int!): [Rental!]!
+    @routine(name: "rent_films_in_order", argMapping: "pInventoryIds: inventoryIds, pCustomerId: customerId")
+    @reference(path: [{table: "rental"}])
+    @defaultOrder(fields: [{name: "input_index"}, {name: "rental_id", direction: DESC}])
 }
 
 extend schema @expectEquals(relation: "graphitron_occurrence_input_order", rows: """
   coordinate,           argument_coordinate,           declared_by
   Mutation.createFilms, Mutation.createFilms(in:),     WRITE_SHAPE
+  Mutation.rentFilmsInOrder, Mutation.rentFilmsInOrder(inventoryIds:), WRITE_SHAPE
   Query.filmsByKey,     Query.filmsByKey(film_id:),    LOOKUP_KEY
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_input_order_key", rows: """
+  coordinate,                position, direction, table_name,          column_name
+  Mutation.rentFilmsInOrder, 0,        ASC,       rent_films_in_order, input_index
+  Mutation.rentFilmsInOrder, 1,        DESC,      rent_films_in_order, rental_id
   """)
 
 extend schema @assertAbsent(relation: "graphitron_occurrence_input_order", rows: """

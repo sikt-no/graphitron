@@ -1,0 +1,46 @@
+# The default order written on a plural routine write is read on the routine's result, a function's,
+# which has no primary key and no index: a @defaultOrder writing either is refused at its application,
+# the primary key with the result named, the index with its own name. A fields element naming no
+# column of the result is refused at the element, its place a gap among the write's keys, and the one
+# naming a column beside it is still a key. Each field still states an order, so none is refused as
+# unordered. customerId beside the list keeps each field plural.
+
+type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
+
+type Query {
+  rentals: [Rental]
+}
+
+type Mutation {
+  rentFilmsByPrimaryKey(inventoryIds: [Int!]!, customerId: Int!): [Rental!]!
+    @routine(name: "rent_films_in_order", argMapping: "pInventoryIds: inventoryIds, pCustomerId: customerId")
+    @reference(path: [{table: "rental"}])
+    @defaultOrder(primaryKey: true)
+  rentFilmsByIndex(inventoryIds: [Int!]!, customerId: Int!): [Rental!]!
+    @routine(name: "rent_films_in_order", argMapping: "pInventoryIds: inventoryIds, pCustomerId: customerId")
+    @reference(path: [{table: "rental"}])
+    @defaultOrder(index: "idx_fk_inventory_id")
+  rentFilmsByGap(inventoryIds: [Int!]!, customerId: Int!): [Rental!]!
+    @routine(name: "rent_films_in_order", argMapping: "pInventoryIds: inventoryIds, pCustomerId: customerId")
+    @reference(path: [{table: "rental"}])
+    @defaultOrder(fields: [{name: "rental_date"}, {name: "input_index"}])
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect", where: "stage IN ('occurrence-orderings', 'occurrence-depth-defects')", rows: """
+  source_line, code
+  18,          ORDER_PRIMARY_KEY_MISSING
+  22,          ELEMENT_UNRESOLVED
+  26,          COLUMN_UNRESOLVED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('ORDER_PRIMARY_KEY_MISSING', 'ELEMENT_UNRESOLVED', 'COLUMN_UNRESOLVED')", rows: """
+  code,                      detail
+  ORDER_PRIMARY_KEY_MISSING, public.rent_films_in_order
+  ELEMENT_UNRESOLVED,        idx_fk_inventory_id
+  COLUMN_UNRESOLVED,         rental_date
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_input_order_key", rows: """
+  coordinate,              position, direction, column_name
+  Mutation.rentFilmsByGap, 1,        ASC,       input_index
+  """)

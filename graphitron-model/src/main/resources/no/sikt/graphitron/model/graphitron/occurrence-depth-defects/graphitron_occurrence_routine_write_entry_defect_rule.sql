@@ -171,30 +171,31 @@ SELECT io.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_occurrence ao ON ao.graph_name = io.graph_name AND ao.coordinate = io.argument_coordinate
   JOIN graphitron_argument a ON a.graph_name = ao.graph_name AND a.coordinate = ao.element_coordinate
  WHERE io.graph_name = ?1 AND io.declared_by = 'WRITE_SHAPE'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_order r
-                    WHERE r.graph_name = io.graph_name AND r.coordinate = io.coordinate AND r.kind = 'DEFAULT')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_authored d
+                    WHERE d.graph_name = o.graph_name AND d.coordinate = o.element_coordinate
+                      AND d.directive_name = 'defaultOrder')
 UNION ALL
 -- A fields element with a path: in the default order of a plural identifying mutation behind a
 -- routine returning a table, at the field: the order is the routine's result's, read by its own
 -- columns, and such an element names none of them. The detail is the element's name. One naming a
 -- method is SORT_KEY_METHOD's.
-SELECT DISTINCT r.graph_name, el.source_name, el.source_line, el.source_column,
+SELECT DISTINCT io.graph_name, el.source_name, el.source_line, el.source_column,
        'ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN', fe.name_ref, 'occurrence-depth-defects'
-  FROM graphitron_occurrence_order r
-  JOIN graphitron_order gor
-    ON gor.graph_name = r.graph_name AND gor.order_kind = r.order_kind AND gor.choice = r.order_choice
-   AND gor.read_source_name = r.read_source_name AND gor.read_schema = r.read_schema
-   AND gor.read_table = r.read_table
-  -- The order reads a function's result, which only a plural routine write's does.
+  FROM graphitron_occurrence_input_order io
+  JOIN graphitron_occurrence_producer_routine pr
+    ON pr.graph_name = io.graph_name AND pr.coordinate = io.coordinate
   JOIN sql_table ft
-    ON ft.source_name = r.read_source_name AND ft.table_schema = r.read_schema
-   AND ft.table_name = r.read_table AND ft.table_type = 'FUNCTION'
-  JOIN graphitron_directive_application_authored ra
-    ON ra.graph_name = r.graph_name AND ra.coordinate = gor.choice
-   AND ra.directive_name = gor.application_directive AND ra.ordinal = gor.application_ordinal
-  JOIN graphitron_ast_order_field_entry fe
-    ON fe.graph_name = r.graph_name AND fe.source_name = ra.source_name
-   AND fe.application_line = ra.source_line AND fe.application_column = ra.source_column
-  JOIN graphitron_occurrence o ON o.graph_name = r.graph_name AND o.coordinate = r.coordinate
+    ON ft.source_name = pr.routine_source_name AND ft.table_schema = pr.table_schema
+   AND ft.table_name = pr.routine_name AND ft.table_type = 'FUNCTION'
+  JOIN graphitron_occurrence o ON o.graph_name = io.graph_name AND o.coordinate = io.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
- WHERE r.graph_name = ?1 AND r.kind = 'DEFAULT' AND gor.surface = 'FIELDS' AND fe.shape = 'PATH'
+  JOIN graphitron_directive_application_authored da
+    ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
+   AND da.directive_name = 'defaultOrder'
+  JOIN graphitron_ast_order_entry oe
+    ON oe.graph_name = da.graph_name AND oe.source_name = da.source_name
+   AND oe.source_line = da.source_line AND oe.source_column = da.source_column
+  JOIN graphitron_ast_order_field_entry fe
+    ON fe.graph_name = oe.graph_name AND fe.source_name = oe.source_name
+   AND fe.application_line = oe.source_line AND fe.application_column = oe.source_column
+ WHERE io.graph_name = ?1 AND io.declared_by = 'WRITE_SHAPE' AND oe.surface = 'FIELDS' AND fe.shape = 'PATH'

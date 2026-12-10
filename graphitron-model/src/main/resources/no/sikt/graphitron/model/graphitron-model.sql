@@ -11232,6 +11232,8 @@ CREATE TABLE graphitron_occurrence_producer_routine (
   table_schema        VARCHAR   NOT NULL,
   routine_name        VARCHAR   NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
+  -- What graphitron_occurrence_input_order_key references, so a write's key reads the routine's own result.
+  UNIQUE (graph_name, coordinate, routine_source_name, table_schema, routine_name),
   FOREIGN KEY (graph_name, coordinate, kind)
     REFERENCES graphitron_occurrence_producer (graph_name, coordinate, kind) ON DELETE CASCADE,
   FOREIGN KEY (routine_source_name, table_schema, routine_name)
@@ -12489,6 +12491,8 @@ CREATE TABLE graphitron_occurrence_input_order (
   argument_coordinate VARCHAR   NOT NULL,
   declared_by         VARCHAR   NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
+  -- What graphitron_occurrence_input_order_key references, so a key can only hang under a write's order.
+  UNIQUE (graph_name, coordinate, declared_by),
   -- The producer owing the order, so the row goes with what it runs.
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence_producer (graph_name, coordinate) ON DELETE CASCADE,
@@ -13136,6 +13140,41 @@ COMMENT ON COLUMN graphitron_occurrence_ordering_completion.table_source_name IS
 COMMENT ON COLUMN graphitron_occurrence_ordering_completion.table_schema IS 'the bound table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_ordering_completion.table_name IS 'the bound table';
 COMMENT ON COLUMN graphitron_occurrence_ordering_completion.column_name IS 'the bound table''s column, as the catalog spells it';
+
+CREATE TABLE graphitron_occurrence_input_order_key (
+  graph_name        VARCHAR   NOT NULL,
+  coordinate        VARCHAR   NOT NULL,
+  declared_by       VARCHAR   NOT NULL,
+  position          INT       NOT NULL,
+  direction         VARCHAR   NOT NULL,
+  table_source_name VARCHAR   NOT NULL,
+  table_schema      VARCHAR   NOT NULL,
+  table_name        VARCHAR   NOT NULL,
+  column_name       VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, position),
+  -- The plural write owing its input's order, pinned to WRITE_SHAPE: a lookup keeps its keys' order.
+  FOREIGN KEY (graph_name, coordinate, declared_by)
+    REFERENCES graphitron_occurrence_input_order (graph_name, coordinate, declared_by) ON DELETE CASCADE,
+  -- The routine the write calls, so the key's table is the routine's own result.
+  FOREIGN KEY (graph_name, coordinate, table_source_name, table_schema, table_name)
+    REFERENCES graphitron_occurrence_producer_routine (graph_name, coordinate, routine_source_name, table_schema, routine_name)
+    ON DELETE CASCADE,
+  FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
+    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE,
+  CHECK (declared_by = 'WRITE_SHAPE'),
+  CHECK (direction IN ('ASC', 'DESC')),
+  CHECK (position >= 0)
+);
+COMMENT ON TABLE graphitron_occurrence_input_order_key IS 'One key the default order written on a plural routine write sorts the routine''s result by: one row per WRITE_SHAPE input order and position of a written fields element that names a column of that result. For example Mutation.rentFilmsInOrder written @defaultOrder(fields: [{name: "input_index"}]) sorts rent_films_in_order by input_index at 0.';
+COMMENT ON COLUMN graphitron_occurrence_input_order_key.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_input_order_key.coordinate IS 'the plural write''s producing occurrence, as graphitron_occurrence_input_order keys it';
+COMMENT ON COLUMN graphitron_occurrence_input_order_key.declared_by IS 'always WRITE_SHAPE, pinned so the foreign key holds the row to a write''s input order';
+COMMENT ON COLUMN graphitron_occurrence_input_order_key.position IS 'the written element''s place among the @defaultOrder''s fields, completing the key; an element naming no column of the result leaves a gap, refused at the element';
+COMMENT ON COLUMN graphitron_occurrence_input_order_key.direction IS 'the element''s written direction, else the application''s, else ASC';
+COMMENT ON COLUMN graphitron_occurrence_input_order_key.table_source_name IS 'the catalog source of the routine''s result, the routine''s own';
+COMMENT ON COLUMN graphitron_occurrence_input_order_key.table_schema IS 'the routine''s schema';
+COMMENT ON COLUMN graphitron_occurrence_input_order_key.table_name IS 'the routine''s result, the function table named as the routine';
+COMMENT ON COLUMN graphitron_occurrence_input_order_key.column_name IS 'the result''s column the element''s name reaches, as the catalog spells it';
 
 CREATE VIEW intent_argmapping_bound_parameter_type
   (graph_name, source_name, source_line, source_column, position, target_name, java_type,
@@ -14818,6 +14857,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-orderings', 'graphitron_occurrence_ordering_key_landing'),
   ('occurrence-orderings', 'graphitron_occurrence_ordering_key_column'),
   ('occurrence-orderings', 'graphitron_occurrence_ordering_completion'),
+  ('occurrence-orderings', 'graphitron_occurrence_input_order_key'),
   ('occurrence-bindings', 'graphitron_entry_defect'),
   ('occurrence-bindings', 'graphitron_condition_parent_keys_fill'),
   ('occurrence-bindings', 'graphitron_defect'),
@@ -16043,6 +16083,9 @@ INSERT INTO meta_grain VALUES
   ('occurrence-ordering-key-hop',
    'one hop of the path one ordering key reads its column through, in one graph',
    'graph_name, coordinate, choice, bound, position, hop', 'sdl'),
+  ('occurrence-input-order-key',
+   'one key at one position of the order one plural routine write keeps, in one graph',
+   'graph_name, coordinate, position', 'sdl'),
   ('occurrence-identifying-key',
    'one column of one key identifying a row of the one table a list or connection occurrence reads, in one graph',
    'graph_name, coordinate, bound, rank, position', 'sdl'),
@@ -18065,7 +18108,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_input_order', 'graph-occurrence', 'graphitron',
    'One producer owing its answer in the order of its input, a plural identifying field: one row per producing occurrence answering one item per element of a list argument.',
    'For example Query.filmsByKey(film_id: [Int!] @lookupKey) owes its films in the order of film_id, declared by LOOKUP_KEY, and Mutation.createFilms(in: [FilmInput!]!) in the order of in, by WRITE_SHAPE.',
-   'Output keeping the order of its input is owed only by a plural identifying field (Alf, 2026-11-18), and @lookupKey or, on a mutation, the shape of an insert, a delete or a routine write declares one, so it is stated once here and each kind''s reader decides how to keep it: the order rule reads a routine write''s stated order off the routine''s result, and the depth defects refuse a table-returning routine with none. Written by the occurrence-lookup-keys stage after the lookup keys it reads, staged.'),
+   'Output keeping the order of its input is owed only by a plural identifying field (Alf, 2026-11-18), and @lookupKey or, on a mutation, the shape of an insert, a delete or a routine write declares one, so it is stated once here and each kind''s reader decides how to keep it: graphitron_occurrence_input_order_key states a routine write''s written order on the routine''s result, and the depth defects refuse a table-returning routine with none. Written by the occurrence-lookup-keys stage after the lookup keys it reads, staged.'),
   ('graphitron_order', 'order', 'graphitron',
    'One order read against one table: one row per written @defaultOrder, @order or @index and table its names resolve against, and one per table whose primary key a list with no @defaultOrder falls back to, whichever occurrences read it.',
    'For example FilmSort.TITLE read against public.film is one order however many fields take FilmSort, and Query.films and Query.filmRows with no @defaultOrder both read the one order film_pkey of public.film.',
@@ -18138,6 +18181,10 @@ INSERT INTO meta_relation VALUES
    'One row-key column a choice is completed with after its written keys on one table the occurrence binds, so it identifies a row: one row per occurrence, choice, bound table and position in the row key.',
    'For example FilmSort.TITLE offered by Query.films is completed on public.film with film_id, ascending as title is.',
    'The keys a choice owes for identifying a row, stated beside the written ones rather than among them, so each relation is written by one rule: the key #tableKey picks, the table''s primary key, else the unique key sql_constraint.identifies_row marks with the fewest columns and then the first by name, and no node key. Written after the written keys'' columns it reads.'),
+  ('graphitron_occurrence_input_order_key', 'occurrence-input-order-key', 'graphitron',
+   'One key the default order written on a plural routine write sorts the routine''s result by: one row per WRITE_SHAPE input order and position of a written fields element that names a column of that result.',
+   'For example Mutation.rentFilmsInOrder written @defaultOrder(fields: [{name: "input_index"}]) sorts rent_films_in_order by input_index at 0.',
+   'A plural identifying mutation answers in its input''s order unless one is stated, which behind a routine returning a table is the @defaultOrder written on the routine''s result: the result''s own columns say which element of the input a row answers. That order is no list''s choice, so it hangs under the write''s input order rather than the ordering relations, which cover reads. Only column names: a path is refused on a write. Written by the occurrence-orderings stage, staged.'),
   ('graphitron_occurrence_node_id_carried', 'occurrence-node-id-key', 'graphitron',
    'The column a node id''s key position is carried back to on the table its path departs: one row per node id occurrence, node table and key position whose one foreign-key step pairs it.',
    'For example Query.customersByKey(key.store:), a Store id under a customer list, carries the store key at position 0 back to the customer table''s own foreign-key column.',

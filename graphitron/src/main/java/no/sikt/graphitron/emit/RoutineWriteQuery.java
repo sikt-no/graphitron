@@ -19,15 +19,12 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_INPUT_ORDER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_INPUT_ORDER_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ROOT_OPERATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_ROUTINE;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
@@ -695,36 +692,22 @@ public final class RoutineWriteQuery {
 
     /**
      * Each admitted records result that is a plural identifying write, keyed by its
-     * {@code Type.field} coordinate: the keys of the default order stated on its routine's result, in
-     * order. A write is plural identifying where {@code graphitron_occurrence_input_order} holds a
-     * {@code WRITE_SHAPE} row for it; its default order's keys are read where
-     * {@code graphitron_order_sort_key_column} resolves them on the routine's function table. A
-     * write with no such row, or one stating no order there, has no entry, and its capture keeps the
-     * order the routine delivered.
+     * {@code Type.field} coordinate: the keys of the default order written on it, in order, as
+     * {@code graphitron_occurrence_input_order_key} states them on its routine's result. A write with
+     * no key there has no entry, and its capture keeps the order the routine delivered.
      */
     private static Map<String, List<OrderKey>> statedOrders(StoreHandle store, List<Occurrence> admitted) {
-        var io = GRAPHITRON_OCCURRENCE_INPUT_ORDER;
-        var pr = GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
-        var r = GRAPHITRON_OCCURRENCE_ORDER;
-        var k = GRAPHITRON_ORDER_SORT_KEY;
-        var kc = GRAPHITRON_ORDER_SORT_KEY_COLUMN;
+        var k = GRAPHITRON_OCCURRENCE_INPUT_ORDER_KEY;
         var c = SQL_COLUMN;
         var coordinates = admitted.stream().map(o -> o.typeName() + "." + o.fieldName()).toList();
         var byKey = new LinkedHashMap<String, List<OrderKey>>();
         store.dsl()
-            .select(io.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, k.DIRECTION)
-            .from(io)
-            .join(pr).on(pr.GRAPH_NAME.eq(io.GRAPH_NAME), pr.COORDINATE.eq(io.COORDINATE))
-            .join(r).on(r.GRAPH_NAME.eq(io.GRAPH_NAME), r.COORDINATE.eq(io.COORDINATE), r.KIND.eq("DEFAULT"))
-            .join(k).on(k.GRAPH_NAME.eq(r.GRAPH_NAME), k.ORDER_KIND.eq(r.ORDER_KIND), k.CHOICE.eq(r.ORDER_CHOICE), k.READ_SOURCE_NAME.eq(r.READ_SOURCE_NAME), k.READ_SCHEMA.eq(r.READ_SCHEMA), k.READ_TABLE.eq(r.READ_TABLE))
-            .join(kc).on(kc.GRAPH_NAME.eq(k.GRAPH_NAME), kc.ORDER_KIND.eq(k.ORDER_KIND), kc.CHOICE.eq(k.CHOICE), kc.READ_SOURCE_NAME.eq(k.READ_SOURCE_NAME), kc.READ_SCHEMA.eq(k.READ_SCHEMA), kc.READ_TABLE.eq(k.READ_TABLE), kc.POSITION.eq(k.POSITION),
-                kc.TABLE_SOURCE_NAME.eq(pr.ROUTINE_SOURCE_NAME), kc.TABLE_SCHEMA.eq(pr.TABLE_SCHEMA),
-                kc.TABLE_NAME.eq(pr.ROUTINE_NAME))
-            .join(c).on(c.SOURCE_NAME.eq(kc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
-                c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
-            .where(io.GRAPH_NAME.eq(store.graphName()), io.DECLARED_BY.eq("WRITE_SHAPE"),
-                io.COORDINATE.in(coordinates))
-            .orderBy(io.COORDINATE, k.POSITION)
+            .select(k.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, k.DIRECTION)
+            .from(k)
+            .join(c).on(c.SOURCE_NAME.eq(k.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(k.TABLE_SCHEMA),
+                c.TABLE_NAME.eq(k.TABLE_NAME), c.COLUMN_NAME.eq(k.COLUMN_NAME))
+            .where(k.GRAPH_NAME.eq(store.graphName()), k.COORDINATE.in(coordinates))
+            .orderBy(k.COORDINATE, k.POSITION)
             .forEach(row -> byKey.computeIfAbsent(row.value1(), key -> new ArrayList<>())
                 .add(new OrderKey(new Column(row.value2(), row.value3(), row.value4()),
                     "DESC".equals(row.value5()))));

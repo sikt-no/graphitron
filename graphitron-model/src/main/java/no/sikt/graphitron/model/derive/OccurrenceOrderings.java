@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_KEY_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_INPUT_ORDER_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
@@ -50,6 +51,9 @@ import static org.jooq.impl.DSL.noCondition;
  * table the list binds, in the same order: the choices and the enum value each names before the
  * ordering naming its default among them, then per bound table the index, the keys, their hops,
  * landings and columns, and the completion.
+ *
+ * <p>Last, the keys a plural routine write keeps its input's order by, read off the routine's own
+ * result: that order is no list's choice, so it hangs under the write's input order.
  */
 public final class OccurrenceOrderings {
 
@@ -89,8 +93,9 @@ public final class OccurrenceOrderings {
             "graphitron_occurrence_ordering_key_column_rule", graph);
         replace(dsl, GRAPHITRON_OCCURRENCE_ORDERING_COMPLETION, "graphitron_occurrence_ordering_completion_rule",
             graph);
+        replace(dsl, GRAPHITRON_OCCURRENCE_INPUT_ORDER_KEY, "graphitron_occurrence_input_order_key_rule", graph);
         EntryDefects.derive(dsl, graph, EntryDefects.ORDERINGS, EntryDefects.ORDER_DEFAULTS, EntryDefects.READ_ORDERS,
-            EntryDefects.SORT_KEY_PATHS);
+            EntryDefects.SORT_KEY_PATHS, EntryDefects.WRITE_ORDERS);
     }
 
     /**
