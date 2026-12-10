@@ -45,9 +45,9 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R842` | Refused patterns gather in one section instead of a residue in every table | Spec | 2026-08-26 | [plan](refused-patterns-gather-in-one-section.md) |
 | `R736` | The classifier trace goes silent mid-fork: resetForTesting(null) in @AfterEach truncates leaf-coverage by test ordering | Spec | 2026-08-19 | [plan](trace-writer-disabled-for-rest-of-fork.md) |
 | `R1247` | The prefix on an unclaimed failure of a transactionControl: SERVICE field is under the consumer's control | Spec | 2026-12-10 | [plan](service-failed-prefix-under-consumer-control.md) |
-| `R1248` | graphitron:generate and graphitron:validate hold their fact store in memory | Spec | 2026-12-10 | [plan](generate-cold-run-store-in-memory.md) |
 | `R1232` | @construct builds a type from the current context through argMapping <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Ready | 2026-12-03 <sub>created 2026-12-02</sub> | [plan](construct-builds-a-type-from-the-current-context.md) |
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
+| `R1248` | graphitron:generate and graphitron:validate hold their fact store in memory | Ready | 2026-12-10 | [plan](generate-cold-run-store-in-memory.md) |
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
 | `R1251` | A facet value can carry the row its key references <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Spec | 2026-12-10 | [plan](facet-value-carries-referenced-row.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
@@ -706,7 +706,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R637` [**graphitron:dev reports schema-load failures as infrastructure**](dev-schema-load-failure-classification.md) — Backlog, bug
 - `R757` [**A hard-killed dev session leaves a store file that never warms again**](hard-killed-holder-poisons-warm-start.md) — Backlog, cleanup
 - `R919` [**Two processes in one checkout both keep a warm store**](two-processes-one-checkout-keep-warm.md) — Backlog, dx
-- `R1248` [**graphitron:generate and graphitron:validate hold their fact store in memory**](generate-cold-run-store-in-memory.md) — Spec, dx
+- `R1248` [**graphitron:generate and graphitron:validate hold their fact store in memory**](generate-cold-run-store-in-memory.md) — Ready, dx
 - `R470` [**Multilingual embedding for catalog.search (Norwegian catalog comments)**](multilingual-catalog-search-embedding.md) — Backlog, feature
 - `R559` [**Fetcher-to-OwnedConnections recompile edge parity**](tenant-connections-recompile-edge.md) — Backlog, cleanup
 
