@@ -1,7 +1,7 @@
 ---
 id: R1250
 title: "On owned connections Graphitron's DSLContexts carry the consumer's jOOQ configuration and expose the session handle"
-status: Ready
+status: In Progress
 bucket: feature
 priority: 3
 theme: runtime-connection
