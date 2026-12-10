@@ -257,4 +257,32 @@ public interface GraphitronApplication {
     default boolean builtInEndpointEnabled() {
         return true;
     }
+
+    /**
+     * The largest request body, in bytes, that {@link GraphqlHttpHandler} accepts on POST. Defaults to
+     * 2 MiB. A larger body is answered {@code 413} before the input supplier or the engine runs; on
+     * {@link GraphqlEndpoint.Request} (and so on the built-in {@link GraphqlResource}) the body is
+     * read as a stream and the bound holds without reading past it, whether or not the request
+     * carries {@code Content-Length}, so the body is never held in memory beyond the limit.
+     *
+     * <p>This limit is for the GraphQL endpoint alone, so a subgraph that accepts large uploads
+     * elsewhere can still keep GraphQL requests small. The container's own body limit (in Quarkus,
+     * {@code quarkus.http.limits.max-body-size}) stays the outer bound for every route; in Quarkus
+     * it also closes the connection on a declared {@code Content-Length} over it. It rides this SPI
+     * seam for the same reason {@link #graphiqlEnabled()} does.
+     *
+     * <p>What the client sends after the {@code 413} is the container's. Quarkus (measured on 3.39
+     * and 3.40) reads and discards it without holding it, and keeps the connection for the next
+     * request. A client that keeps
+     * sending therefore costs bandwidth, not memory; stopping it is a matter for the HTTP layer, for
+     * every route.
+     *
+     * <p>If an override throws or returns a value below {@code 1}, the handler logs one ERROR line
+     * naming the application class and applies the default.
+     *
+     * @return the largest accepted POST body in bytes; positive
+     */
+    default int maxRequestBytes() {
+        return GraphqlHttpHandler.DEFAULT_MAX_REQUEST_BYTES;
+    }
 }

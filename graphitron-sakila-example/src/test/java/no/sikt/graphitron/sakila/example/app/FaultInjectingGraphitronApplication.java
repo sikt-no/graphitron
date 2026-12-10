@@ -35,7 +35,7 @@ import java.util.Optional;
  * module needs lands here rather than in a second class. Besides the fault branches that name it,
  * that means recording what {@code newExecutionInput()} observed in {@link CallingEnvironment} (the
  * ordering property {@link MountedEndpointTest} pins) and reading
- * {@link #builtInEndpointEnabled()} off a request header, so a test can turn the built-in endpoint
+ * {@link #builtInEndpointEnabled()} and {@link #maxRequestBytes()} off request headers, so a test can turn the built-in endpoint
  * off without a second Quarkus boot. A request carrying {@link #TRACE_HEADER} gets the traced
  * reference and text of {@link TracedErrorText} at both redaction sites: through the
  * {@link #newReference} / {@link #redactedMessage} overrides here, and through the generated
@@ -65,6 +65,12 @@ public class FaultInjectingGraphitronApplication extends SakilaGraphitronApplica
 
     /** {@code off} answers {@code 404} for the GraphiQL page and its assets, built-in or mounted. */
     static final String GRAPHIQL_HEADER = "X-Graphitron-Graphiql";
+
+    /**
+     * {@link #maxRequestBytes()} for one request: a number is returned as it is (so {@code 0} tests
+     * the non-positive fallback), {@code throw} throws, and no header keeps the default.
+     */
+    static final String MAX_REQUEST_BYTES_HEADER = "X-Graphitron-Max-Request-Bytes";
 
     /** The rejected-request hook's modes; see {@link #rejectedRequest(Throwable)}. */
     static final String HOOK_ANSWERS = "hook";
@@ -98,6 +104,18 @@ public class FaultInjectingGraphitronApplication extends SakilaGraphitronApplica
     @Override
     public GraphQL.Builder engineBuilder() {
         return engine(RecordingInstrumentation.INSTANCE);
+    }
+
+    @Override
+    public int maxRequestBytes() {
+        String limit = headers.getHeaderString(MAX_REQUEST_BYTES_HEADER);
+        if (limit == null) {
+            return super.maxRequestBytes();
+        }
+        if ("throw".equals(limit)) {
+            throw new IllegalStateException("maxRequestBytes fault injected by the test");
+        }
+        return Integer.parseInt(limit);
     }
 
     @Override

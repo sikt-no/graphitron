@@ -9,6 +9,10 @@ import graphql.language.OperationDefinition;
 import graphql.parser.Parser;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import jakarta.json.Json;
+import jakarta.json.JsonException;
+import jakarta.json.stream.JsonParser;
+import jakarta.json.stream.JsonParserFactory;
 import jakarta.json.bind.Jsonb;
 import jakarta.json.bind.JsonbBuilder;
 import jakarta.json.bind.JsonbConfig;
@@ -20,8 +24,17 @@ import jakarta.ws.rs.core.Response;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.StringReader;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -116,6 +129,19 @@ import java.util.function.Supplier;
  *       than ten thousand characters between them is answered the same way: the parser's own
  *       limits do not bound them, and it spends time on them out of proportion to the
  *       request.</li>
+ *   <li><b>A request is exactly one JSON object.</b> A POST body, or a GET {@code variables} or
+ *       {@code extensions} parameter, with anything but whitespace after its JSON object is
+ *       answered {@code 422} as invalid JSON ({@code 200} under legacy {@code application/json}),
+ *       and so is one whose top-level value is not an object: a JSON array of operations (a batch)
+ *       is not run, not even its first element.</li>
+ *   <li><b>A POST body is bounded by {@link GraphitronApplication#maxRequestBytes()}.</b> A larger
+ *       body is answered {@code 413}, under legacy {@code application/json} too, before the policy, the input supplier or the engine runs.
+ *       {@link GraphqlEndpoint.Request} reads the body as a stream and refuses it without reading
+ *       past the limit, with or without {@code Content-Length}. The {@code post} methods here take
+ *       the body as a {@code String}, which the container has already read into memory, so on
+ *       them the limit gives the same answer but no memory protection: a consumer that needs the
+ *       protection mounts {@link GraphqlEndpoint#request(Supplier)} instead, as in
+ *       {@link GraphqlEndpoint}'s example.</li>
  *   <li><b>The two verbs carry their rules differently.</b> POST takes the policy the consumer
  *       selects per request; GET carries the specification's {@code 405} rule unconditionally. That
  *       is why there is one {@code get} and two {@code post}s per way of building the input, and no
@@ -142,6 +168,20 @@ public class GraphqlHttpHandler {
      */
     private static final Jsonb JSONB =
         JsonbBuilder.create(new JsonbConfig().withNullValues(true));
+
+    /**
+     * The JSON-P parsers that check a request's shape before {@link #JSONB} binds it, from the same
+     * provider JSON-B resolves. Only their event stream is read, never a value: a JSON-P provider
+     * may refuse to build a long number (Parsson caps one at 1,100 characters), and a long number is
+     * {@code RequestNumbers}' to answer, after binding.
+     */
+    private static final JsonParserFactory JSON_PARSERS = Json.createParserFactory(Map.of());
+
+    /** The default for {@link GraphitronApplication#maxRequestBytes()}: 2 MiB. */
+    static final int DEFAULT_MAX_REQUEST_BYTES = 2 * 1024 * 1024;
+
+    private static final String NOT_JSON = "Request body is not valid JSON.";
+    private static final String NOT_A_REQUEST = "The request body must be a JSON object with a 'query'.";
 
     @Inject GraphqlEngine engine;
     @Inject GraphitronApplication application;
@@ -215,17 +255,81 @@ public class GraphqlHttpHandler {
     private Response doPost(String body, HttpHeaders headers, OperationPolicy policy,
                             Supplier<ExecutionInput.Builder> input) {
         boolean legacy = isLegacy(headers);
+        int limit = maxRequestBytes();
+        // The body is already in memory here, so this bounds behaviour, not memory: a String overload
+        // answers the same 413 the stream read in postBounded does.
+        if (body != null && utf8Length(body) > limit) {
+            return tooLarge(limit, legacy);
+        }
+        return decodeAndExecute(body, legacy, policy, input);
+    }
+
+    /**
+     * Executes a POST body read as a stream, never reading more than
+     * {@link GraphitronApplication#maxRequestBytes()} plus one byte of it: a {@code Content-Length}
+     * over the limit is refused before reading, and a body that runs past the limit without one
+     * (chunked) is refused as soon as it does. Either refusal is a {@code 413}; what the client sends
+     * after it is the container's to discard or refuse. {@link GraphqlEndpoint.Request} is the one caller, so the bound
+     * holds on the built-in endpoint and on every {@link GraphqlEndpoint} mount.
+     *
+     * <p>The body is decoded as UTF-8, JSON's encoding, whatever {@code charset} the request
+     * declares; malformed UTF-8 is answered as invalid JSON.
+     *
+     * @param policy the operation-type policy, or {@code null} for no restriction
+     */
+    Response postBounded(InputStream body, HttpHeaders headers, OperationPolicy policy,
+                         Supplier<ExecutionInput.Builder> input) {
+        Objects.requireNonNull(input, "input");
+        boolean legacy = isLegacy(headers);
+        int limit = maxRequestBytes();
+        if (declaredLengthOver(headers.getHeaderString(HttpHeaders.CONTENT_LENGTH), limit)) {
+            return tooLarge(limit, legacy);
+        }
+        byte[] bytes;
+        try {
+            bytes = body.readNBytes(limit == Integer.MAX_VALUE ? limit : limit + 1);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        if (bytes.length > limit) {
+            return tooLarge(limit, legacy);
+        }
+        String text;
+        try {
+            text = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString();
+        } catch (CharacterCodingException e) {
+            return requestError(422, NOT_JSON, legacy);
+        }
+        return decodeAndExecute(text, legacy, policy, input);
+    }
+
+    /** The POST pipeline after the size bound: shape check, bind, execute. */
+    private Response decodeAndExecute(String body, boolean legacy, OperationPolicy policy,
+                                      Supplier<ExecutionInput.Builder> input) {
         if (isBlank(body)) {
             // Empty/absent body is not a well-formed GraphQL-over-HTTP request -> 422 (and avoids
             // handing a null/blank document to the JSON binder).
-            return requestError(422, "The request body must be a JSON object with a 'query'.", legacy);
+            return requestError(422, NOT_A_REQUEST, legacy);
+        }
+        switch (shapeOf(body)) {
+            case NOT_JSON:
+                return requestError(422, NOT_JSON, legacy);
+            case NOT_AN_OBJECT:
+                // An array (a batch) or a scalar; the binder would take a batch's first element.
+                return requestError(422, NOT_A_REQUEST, legacy);
+            default:
+                break;
         }
         GraphqlRequest request;
         try {
             request = JSONB.fromJson(body, GraphqlRequest.class);
-        } catch (JsonbException e) {
+        } catch (JsonbException | JsonException e) {
             // Not a well-formed GraphQL-over-HTTP request (body is not valid JSON) -> 422.
-            return requestError(422, "Request body is not valid JSON.", legacy);
+            return requestError(422, NOT_JSON, legacy);
         }
         if (request == null || isBlank(request.query())) {
             return requestError(422, "The request must include a 'query' string.", legacy);
@@ -287,7 +391,7 @@ public class GraphqlHttpHandler {
         try {
             variableMap = parseMapParam(variables);
             extensionMap = parseMapParam(extensions);
-        } catch (JsonbException e) {
+        } catch (JsonbException | JsonException e) {
             return requestError(422, "The 'variables'/'extensions' parameter is not valid JSON.", legacy);
         }
         return execute(new GraphqlRequest(query, operationName, variableMap, extensionMap),
@@ -402,9 +506,8 @@ public class GraphqlHttpHandler {
                 // Not downgraded under legacy application/json: this is an HTTP-level rule, not a
                 // GraphQL request error. Only the body's media type follows negotiation.
                 OperationPolicy.Rejection rejection = guard.rejectionFor(operation);
-                Response.ResponseBuilder rejected = Response.status(rejection.status())
-                    .type(responseType(legacy))
-                    .entity(serialise(errorBody(rejection.message())));
+                Response.ResponseBuilder rejected =
+                    httpError(rejection.status(), rejection.message(), legacy);
                 rejection.headers().forEach(rejected::header);
                 return rejected.build();
             }
@@ -594,7 +697,56 @@ public class GraphqlHttpHandler {
         if (isBlank(json)) {
             return null;
         }
+        if (shapeOf(json) != Shape.OBJECT) {
+            // The binder would read an array into a map keyed by null, and ignore trailing data.
+            throw new JsonException("not exactly one JSON object");
+        }
         return JSONB.fromJson(json, Map.class);
+    }
+
+    /** What {@link #shapeOf(String)} found at the top level of a request's JSON. */
+    private enum Shape { OBJECT, NOT_AN_OBJECT, NOT_JSON }
+
+    /**
+     * Whether {@code json} is exactly one JSON object with nothing but whitespace after it. Reads
+     * only the parser's events, building no value, so the binder afterwards sees what it saw before
+     * and a long number still reaches {@code RequestNumbers}. Syntax errors anywhere, trailing data
+     * included, are {@link Shape#NOT_JSON}; a well-formed array or scalar in place of the object is
+     * {@link Shape#NOT_AN_OBJECT}.
+     */
+    private static Shape shapeOf(String json) {
+        try (JsonParser parser = JSON_PARSERS.createParser(new StringReader(json))) {
+            JsonParser.Event first = parser.next();
+            if (first == JsonParser.Event.START_OBJECT || first == JsonParser.Event.START_ARRAY) {
+                skipToEnd(parser);
+            }
+            // Parsson throws on anything but whitespace here; another provider may answer true.
+            if (parser.hasNext()) {
+                return Shape.NOT_JSON;
+            }
+            return first == JsonParser.Event.START_OBJECT ? Shape.OBJECT : Shape.NOT_AN_OBJECT;
+        } catch (JsonException | NoSuchElementException e) {
+            return Shape.NOT_JSON;
+        }
+    }
+
+    /** Advances past the end of the object or array whose start the parser has just read. */
+    private static void skipToEnd(JsonParser parser) {
+        int depth = 1;
+        while (depth > 0) {
+            switch (parser.next()) {
+                case START_OBJECT:
+                case START_ARRAY:
+                    depth++;
+                    break;
+                case END_OBJECT:
+                case END_ARRAY:
+                    depth--;
+                    break;
+                default:
+                    break;
+            }
+        }
     }
 
     private Response requestError(int modernStatus, String message, boolean legacy) {
@@ -602,6 +754,81 @@ public class GraphqlHttpHandler {
             .type(responseType(legacy))
             .entity(serialise(errorBody(message)))
             .build();
+    }
+
+    /**
+     * An error answered at the HTTP level, before anything executes: its status holds under legacy
+     * {@code application/json} too, where {@link #requestError} answers a GraphQL request error as
+     * {@code 200}. Only the body's media type follows negotiation. An operation-policy rejection and
+     * a body over the size limit are such errors.
+     */
+    private static Response.ResponseBuilder httpError(Response.StatusType status, String message,
+                                                      boolean legacy) {
+        return Response.status(status)
+            .type(responseType(legacy))
+            .entity(serialise(errorBody(message)));
+    }
+
+    /**
+     * The {@code 413} for a body over {@code limit}, an {@link #httpError}. It asks for no
+     * {@code Connection: close}: the connection is the container's, and closing while the client
+     * is still sending risks the client seeing a reset instead of this answer. Quarkus (measured
+     * on 3.39 and 3.40) ignores the header from an application anyway, reads and discards the rest
+     * of the body without holding it, and keeps the connection for the client's next request.
+     */
+    private static Response tooLarge(int limit, boolean legacy) {
+        return httpError(Response.Status.REQUEST_ENTITY_TOO_LARGE,
+            "The request body is larger than " + limit + " bytes.", legacy).build();
+    }
+
+    /** {@link GraphitronApplication#maxRequestBytes()}, contained: the default on failure. */
+    private int maxRequestBytes() {
+        int limit;
+        try {
+            limit = application.maxRequestBytes();
+        } catch (Throwable failure) {
+            logOverrideFailure("maxRequestBytes", failure, "using " + DEFAULT_MAX_REQUEST_BYTES);
+            return DEFAULT_MAX_REQUEST_BYTES;
+        }
+        if (limit < 1) {
+            LOGGER.error("{}.maxRequestBytes returned {}; using {}", application.getClass().getName(),
+                limit, DEFAULT_MAX_REQUEST_BYTES);
+            return DEFAULT_MAX_REQUEST_BYTES;
+        }
+        return limit;
+    }
+
+    /** Whether a {@code Content-Length} value declares more than {@code limit} bytes. */
+    private static boolean declaredLengthOver(String contentLength, int limit) {
+        if (contentLength == null) {
+            return false;
+        }
+        try {
+            return Long.parseLong(contentLength.trim()) > limit;
+        } catch (NumberFormatException malformed) {
+            // The container answers a malformed header; the stream read bounds the body regardless.
+            return false;
+        }
+    }
+
+    /** The UTF-8 length of {@code text}, counted without encoding it; a lone surrogate counts 3. */
+    private static long utf8Length(String text) {
+        long length = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c < 0x80) {
+                length += 1;
+            } else if (c < 0x800) {
+                length += 2;
+            } else if (Character.isHighSurrogate(c) && i + 1 < text.length()
+                    && Character.isLowSurrogate(text.charAt(i + 1))) {
+                length += 4;
+                i++;
+            } else {
+                length += 3;
+            }
+        }
+        return length;
     }
 
     private static String serialise(Object payload) {

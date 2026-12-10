@@ -16,6 +16,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriInfo;
 
+import java.io.InputStream;
 import java.util.Objects;
 import java.util.function.Supplier;
 
@@ -130,10 +131,8 @@ public class GraphqlEndpoint {
         @POST
         @Consumes(MediaType.APPLICATION_JSON)
         @Produces({GraphqlHttpHandler.GRAPHQL_RESPONSE_JSON, MediaType.APPLICATION_JSON})
-        public Response post(String body, @Context HttpHeaders headers) {
-            return policy == null
-                ? handler.post(body, headers, input)
-                : handler.post(body, headers, policy, input);
+        public Response post(InputStream body, @Context HttpHeaders headers) {
+            return handler.postBounded(body, headers, policy, input);
         }
 
         @GET
