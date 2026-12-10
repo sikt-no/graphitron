@@ -1,7 +1,7 @@
 ---
 id: R1250
 title: "On owned connections Graphitron's DSLContexts carry the consumer's jOOQ configuration and expose the session handle"
-status: In Progress
+status: In Review
 bucket: feature
 priority: 3
 theme: runtime-connection
@@ -60,8 +60,8 @@ The first client of the design. It goes into `docs/manual/reference/runtime-api.
 ## Plan
 
 * **`withConfiguration`.** `GraphitronRuntime.withConfiguration(Configuration base)` returns a copy, as `withFetcherErrorLog` does; the copy constructor carries the field like the other withers. The check runs there, once, at wiring, and throws `IllegalArgumentException` naming what the base sets: a connection provider other than jOOQ's `NoConnectionProvider`, a transaction provider other than the default jOOQ yields when none is set, a dialect other than `SQLDialect.DEFAULT` or the runtime's, or `Settings` equal neither to jOOQ's defaults nor to the runtime's.
-* **The check and the mint name the same values.** The four values the check refuses are exactly the four the mint sets on every context. The generator holds them as one list that emits both the mint's statements and the check's arms, so a value the mint starts setting is refused at wiring by construction rather than by a reviewer remembering. Everything else on the base is the consumer's to break, as on the escape hatch; that is the stated basis for the list ending there. `Settings` needs no extra guard: jOOQ clones it on `set` and on `derive` (above), so the runtime's instance never reaches a context.
-* **One mint method.** The carrier gains one private method that turns a `PinnedConnection` into its `DSLContext`, and both sites call it: `entryFor` and the failure-message write `MutationFieldScopeEmitter` emits. Without a base it does what `DSL.using(...)` does today; with one it is `base.derive(connection)`. Then, in both cases: the dialect and `Settings` (the lease's, else the runtime's), the transaction provider, the handle under `HANDLE_DATA_KEY`, and any listener of Graphitron's own on the connection's configuration added with `setAppending`, so the base's listeners and Graphitron's both run. The carrier's "single-sourced" javadoc becomes true.
+* **The check and the mint name the same values.** The values the check refuses are exactly the values the mint sets on every context: the connection, the dialect, the `Settings`, the transaction provider and, in a handle build, data under `HANDLE_DATA_KEY` (a base carrying that key would otherwise answer `$session` for a lease with no handle). The generator holds them as one list, `ConnectionRuntimeClassGenerator.MintedValue`, that emits both the mint's statements and the check's arms, so a value the mint sets through the list is refused at wiring by the same entry. That the mint sets nothing outside the loop is held by review of that one method, not by a check. Everything else on the base is the consumer's to break, as on the escape hatch; that is the stated basis for the list ending there. `Settings` needs no extra guard: jOOQ clones it on `set` and on `derive` (above), so the runtime's instance never reaches a context.
+* **One mint method.** The carrier gains one private method that turns a `PinnedConnection` into its `DSLContext`, and both sites call it: `entryFor` and the failure-message write `MutationFieldScopeEmitter` emits. A runtime given no base holds an empty `DefaultConfiguration`, so the mint has one path: `runtime.configuration().derive()`, then each listed value set on it (the lease's connection, the dialect and `Settings` `PinnedConnection` already resolved, the lease's else the runtime's, the transaction provider, the handle under `HANDLE_DATA_KEY`). A listener of Graphitron's own goes on with `setAppending`, so the base's listeners and Graphitron's both run; none exists yet, R1129 adds the first. The carrier's "single-sourced" javadoc becomes true.
 * **`Graphitron.sessionHandle(DSLContext)`.** On the facade (`GraphitronFacadeGenerator`, beside `requestRejection`), emitted only where `SessionIdentityRows.handle()` names a handle, returning that type. It reads `HANDLE_DATA_KEY` through the same guarded read the `$session` call sites use, refactored so the read takes the failure message: the call sites keep theirs, naming the field, and the facade's names the escape hatch and a lease without a handle.
 * **Nothing per request.** No hook runs per request, so nothing here can fail a request, and the request's `GraphQLContext` does not reach the carrier for this item. R1129 adds it for its hook.
 * **Coexistence with R1129.** R1129 installs a provider-owned `ExecuteListener` on the connection's configuration; it is one of Graphitron's own, appended by the mint method after the base's listeners. No `depends-on` edge: whichever lands second puts its listener through the mint method the other wrote.
@@ -71,18 +71,20 @@ The first client of the design. It goes into `docs/manual/reference/runtime-api.
 
 Unit tier, generator tests in `graphitron` that compile the emitted classes:
 
-* `ConnectionRuntimeClassGeneratorTest`: `withConfiguration` refuses a base with a `DataSource`, with a connection, with a transaction provider, with another dialect and with other `Settings`, each naming what it found, and accepts a base carrying listeners, providers and data; the refused values and the values the mint sets come from the one list.
-* `OwnedConnectionsGeneratorTest`: a minted context carries the base's `ExecuteListener` and Graphitron's own; a context minted after another changed its `Settings` in place has the runtime's; a lease's own dialect and `Settings` win over the runtime's with a base present.
+* `ConnectionRuntimeClassGeneratorTest`: `withConfiguration` refuses a base with a `DataSource`, with a connection, with a transaction provider, with another dialect, with other `Settings` and with data under the handle key, each naming what it found, and accepts a base carrying listeners, providers and data; the refusal test is parameterized over `MintedValue` with an exhaustive switch, so a value added to the list fails to compile there until it says how a base sets it.
+* `OwnedConnectionsGeneratorTest`: a minted context carries the base's `ExecuteListener` and data beside Graphitron's transaction provider and the handle; a context minted after another changed its `Settings` in place has the runtime's; a lease's own dialect and `Settings` win over the runtime's with a base present.
 * The facade's `sessionHandle` is emitted only in a handle build, typed as the handle class.
 
 Execution tier, in `graphitron-sakila-example` beside `MutationScopeExecutionTest` and `TransactionProviderExecutionTest`:
 
 * A base `ExecuteListener` records the statements of a query, of a mutation with `@outbox` (the emit included), of a `@service` inside a `transactionResult` it opens, and of a `transactionControl: SERVICE` service; that service's autocommit-write warning still fires.
 * A value on the base's data is read by a query `@service` and inside a mutation `@service`'s `transactionResult`.
-* `Graphitron.sessionHandle(ctx)` returns the lease's handle from a query `@service` and from inside a `transactionResult`; in the multi-tenant fixture (`MutationScopeMultiTenantExecutionTest`) each key's context answers its own lease's handle; on an escape-hatch context it throws.
+* `Graphitron.sessionHandle(ctx)` returns the lease's handle from a query `@service` and from inside a `transactionResult`; in the multi-tenant fixture (`TenantFanOutExecutionTest`, the fan-out over the same `multitenant` schema) each key's context answers its own lease's handle, the one its `$session` binding receives; on an escape-hatch context it throws.
 * The fresh connection a field's `@outbox(on: ERROR)` messages are written on is derived from the base: its listener records the message write.
 
 Compilation tier: the sakila example compiles the emitted runtime and facade at `<release>17</release>`.
+
+The execution cases sit in a new `OwnedConfigurationExecutionTest`, the fresh-connection case in `OutboxFailureExecutionTest` beside the cases that kill a session. `graphitron-sakila-service` cannot name the generated facade, so its `ContextProbeService` records the contexts a service was handed under a marker (or, for the fan-out child, a token each batch mints) and the test reads them; no shared state is set, so no resource lock is needed.
 
 ## Open questions
 
@@ -107,5 +109,19 @@ Compilation tier: the sakila example compiles the emitted runtime and facade at 
 5. **Restate the "a hook that throws never fails the request" rule by what a hook decides instead of adding an exception.** No longer applies here: this item adds no hook that runs per request, so it neither fails a request nor needs an exception to the rule. R1252 carries the restatement.
 
 Kept as the architect found them clean: Graphitron's listeners appended after the consumer's, and folding the two mint sites into one. The per-connection-not-per-field scope point is moot now that nothing here is request-scoped.
+
+At take-up (implementing session):
+
+1. **The handle key is a value the mint replaces, so it belongs on the list.** Adopted as `MintedValue.SESSION_HANDLE`, in handle builds.
+2. **Keep the list dumb; give the runtime an empty base so the mint has one path.** Adopted: an enum whose entries carry the same three things, and an empty `DefaultConfiguration` default (jOOQ 3.20.11 checked: `derive` plus `set(connection)` builds the same `DefaultConnectionProvider` `DSL.using` does).
+3. **The mint is a private instance method on the carrier, taking the provider; the dialect and `Settings` decision stays in `PinnedConnection`.** Adopted.
+4. **Compose both failure messages on the carrier.** Adopted: a private guarded read taking the message, `sessionHandle(dsl, fieldCoordinate)` for call sites and `sessionHandle(dsl)` for the facade.
+
+Before handover:
+
+1. **The item text described the dropped shape.** Fixed above (five values, one mint path, the fan-out test's class).
+2. **The docs stated the open "one road for request data" rule.** Restated as fact (one base serves every request; code holding only the context reads the request's identity through the handle); the rule stays an open question.
+3. **A static probe with a resource lock, never restored.** Replaced with contexts recorded under a key only the asking test uses, so no lock.
+4. **"Nothing after the loop sets a value" has no enforcer.** Labelled review-only in the plan and in `MintedValue`'s javadoc.
 
 ## Reviewer findings

@@ -35,9 +35,9 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1167` | Error-channel dispatch routes every throw where Graphitron 9 routed it | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](error-dispatch-matches-graphitron-9.md) |
 | `R1249` | @outbox argMapping through a list of input objects carries every element's value, or is refused at build | In Progress | 2026-12-10 | [plan](outbox-argmapping-through-input-list.md) |
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
-| `R1250` | On owned connections Graphitron's DSLContexts carry the consumer's jOOQ configuration and expose the session handle | In Progress | 2026-12-10 | [plan](owned-connection-dslcontext-enrichment.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-12-07 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
 | `R1237` | Discriminated-interface participant subqueries run only for rows of that participant | In Review | 2026-12-10 <sub>created 2026-12-07</sub> | [plan](discriminated-participant-subqueries-gated-by-row.md) |
+| `R1250` | On owned connections Graphitron's DSLContexts carry the consumer's jOOQ configuration and expose the session handle | In Review | 2026-12-10 | [plan](owned-connection-dslcontext-enrichment.md) |
 | `R1246` | @asFacet on batched child connections and table-interface connections | Spec | 2026-12-10 | [plan](faceted-child-and-table-interface-connections.md) |
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
 | `R1252` | On owned connections a consumer can run an action after a real commit, never after a rollback <sub>blocked by: [mutation-transaction-hook](mutation-transaction-hook.md)</sub> | Spec | 2026-12-10 | [plan](owned-connection-after-commit-actions.md) |
@@ -657,7 +657,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R1159` [**A rejected mount poisons the pool: abort() eviction hands the dead connection to the next borrower**](evicted-connection-returns-to-pool-dead.md) — Backlog, bug
 - `R664` [**A growth-proof staged builder over the generated ExecutionInput factory**](execution-input-staged-builder.md) — Backlog, dx
 - `R469` [**Enable @defer/incremental delivery on the owned-connection path**](defer-under-owned-connections.md) — Backlog, architecture
-- `R1250` [**On owned connections Graphitron's DSLContexts carry the consumer's jOOQ configuration and expose the session handle**](owned-connection-dslcontext-enrichment.md) — In Progress, feature
+- `R1250` [**On owned connections Graphitron's DSLContexts carry the consumer's jOOQ configuration and expose the session handle**](owned-connection-dslcontext-enrichment.md) — In Review, feature
 - `R468` [**Oracle/RAS execution-tier coverage for session identity hooks**](oracle-ras-session-hook-execution-coverage.md) — Backlog, architecture
 - `R1226` [**The emitted frame's routed connection arms run at the unit tier**](frame-emitter-routed-connection-unit-tier.md) — Backlog, testing
 - `R1223` [**A tenant slot past a node id names the node-id row it rests on, so the connection read stops re-deriving its node type**](tenant-slot-names-its-node-id-row.md) — Backlog, cleanup
