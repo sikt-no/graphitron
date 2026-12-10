@@ -16582,6 +16582,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A condition on the step out of a @routine write''s result: the write''s statement holds its locks and joins nothing onward, so its result is re-read by its key in a statement of its own, which the function''s result is not part of for a condition to join from. Leave the result by a table or a key, and put the condition on a later step.'),
   ('READ_SURFACE_ON_WRITE', 'error', 'GRAPHITRON', 'GRAPHITRON_READ_SURFACE_ON_WRITE',
    'A mutation field carrying @routine writes, and neither write shape has a filter or an ordering to resolve a @condition or an @orderBy against, so the generator emits nothing for one written here; a mutation field carrying @mutation writes too, answering in the order its statement hands its rows back in, so an @orderBy on it is refused as well.'),
+  ('DEFAULT_ORDER_ON_MUTATION', 'error', 'GRAPHITRON', 'GRAPHITRON_DEFAULT_ORDER_ON_MUTATION',
+   'A mutation answers in the order of its input or in the order its write hands its rows back, so @defaultOrder states no order on one; the one exception is a plural write behind a @routine returning a table, whose @defaultOrder names the routine''s result columns that keep the input''s order: remove the @defaultOrder.'),
   ('MULTIPLE_ROUTINE_NODES', 'error', 'GRAPHITRON', 'GRAPHITRON_MULTIPLE_ROUTINE_NODES',
    'A root field carrying more than one @routine calls more than one routine: a mutation writes more than once, and a query calls the second on the first one''s result, and the generator emits one call per root field.'),
   ('SERVICE_TRANSACTION_OUTSIDE_MUTATION', 'error', 'GRAPHITRON', 'GRAPHITRON_SERVICE_TRANSACTION_OUTSIDE_MUTATION',

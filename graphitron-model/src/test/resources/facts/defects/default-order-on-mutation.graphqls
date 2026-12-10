@@ -1,0 +1,45 @@
+# A mutation answers in the order of its input, or in the order its write hands its rows back, so a
+# @defaultOrder on one states no order and is refused at the application: on a plural insert, on a
+# routine write returning one rental, on a routine write returning a list but taking no list, and on
+# a plural write behind a routine returning a scalar rather than a table. The one place it is accepted
+# is a plural write behind a routine returning a table, where it names the result's columns keeping
+# the input's order: rentFilmsInOrder draws nothing.
+
+type Film @table(name: "film") { title: String }
+
+type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
+
+input FilmInput { title: String }
+
+type Query {
+  films: [Film]
+}
+
+type Mutation {
+  createFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: INSERT)
+    @defaultOrder(fields: [{name: "title"}])
+  rentFilm(inventoryId: Int!, customerId: Int!): Rental
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+    @reference(path: [{table: "rental"}])
+    @defaultOrder(fields: [{name: "rental_id"}])
+  rentFilmPair(first: Int!, second: Int!, customerId: Int!): [Rental!]!
+    @routine(name: "rent_films", argMapping: "pFirstInventoryId: first, pSecondInventoryId: second, pCustomerId: customerId")
+    @reference(path: [{table: "rental"}])
+    @defaultOrder(fields: [{name: "rental_id"}])
+  rentalCounts(customerIds: [Int!]!): [Int!]!
+    @routine(name: "rental_count_for_customer", argMapping: "pCustomerId: customerIds")
+    @defaultOrder(primaryKey: true)
+  rentFilmsInOrder(inventoryIds: [Int!]!, customerId: Int!): [Rental!]!
+    @routine(name: "rent_films_in_order", argMapping: "pInventoryIds: inventoryIds, pCustomerId: customerId")
+    @reference(path: [{table: "rental"}])
+    @defaultOrder(fields: [{name: "input_index"}])
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'DEFAULT_ORDER_ON_MUTATION'", rows: """
+  source_line, code
+  20,          DEFAULT_ORDER_ON_MUTATION
+  24,          DEFAULT_ORDER_ON_MUTATION
+  28,          DEFAULT_ORDER_ON_MUTATION
+  31,          DEFAULT_ORDER_ON_MUTATION
+  """)

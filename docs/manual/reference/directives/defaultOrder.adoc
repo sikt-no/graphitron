@@ -99,6 +99,8 @@ Only arguments that are lists count toward the shape, so scalar arguments beside
 * A field of this shape with no `@defaultOrder` fails the build with `ROUTINE_WRITE_PLURAL_UNORDERED`, naming the list argument.
 * An xref:orderBy.adoc[`@orderBy`] argument is not accepted on a `@routine` mutation field (`READ_SURFACE_ON_WRITE`): a client-chosen order would break the order the schema states.
 
+This is the one mutation field `@defaultOrder` is accepted on. On any other field of the mutation type it fails the build at the directive (`DEFAULT_ORDER_ON_MUTATION`): a `@mutation` write, a `@routine` write that returns one row or takes no list argument, a plural write behind a routine that returns no table, or any other mutation. A plural mutation answers in the order of its input, and any other write in the order it hands its rows back.
+
 [#constraints]
 == Constraints
 

@@ -1,0 +1,5 @@
+Reported at the `@defaultOrder`.
+
+A mutation answers in the order of its input, one item per element of its list argument, or, writing no such list, in the order its write hands its rows back. Neither leaves an order for the schema to state, so the directive would be accepted and change nothing. The one exception is a plural write behind a `@routine` returning a table, whose rows come back in no order of their own: there `@defaultOrder` names the columns of the routine's result that keep the input's order.
+
+*Next step.* Remove the `@defaultOrder`. A plural write behind a routine keeps its input's order with `@defaultOrder(fields:)` naming a column of the routine's result, see xref:directives/defaultOrder.adoc#plural-routine-write[On a plural mutation backed by a routine]. A client wanting the written rows in another order reads them back through a query field.
