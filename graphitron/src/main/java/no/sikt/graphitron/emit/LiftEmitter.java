@@ -33,7 +33,7 @@ import java.util.List;
  *         List<? extends Record> lifted) {
  *     if (lifted.isEmpty()) return List.of();
  *     Film target = Tables.FILM.as("target");
- *     return dsl.select(Film.$project(SelectionOccurrences.ownFields(env.getSelectionSet()), target, env))
+ *     return dsl.select(Film.$project(SelectionOccurrences.ownFields(env.getSelectionSet()), target, env, DSL.noCondition()))
  *         .select(target.FILM_ID.as(FilmSource.FOUND))
  *         .from(FilmSource.of(lifted))
  *         .leftJoin(target).on(target.FILM_ID.eq(FilmSource.FILM_ID))
@@ -220,8 +220,8 @@ public final class LiftEmitter {
             .map(name -> CodeBlock.of("$T.restrictTo($T.ownFields(env.getSelectionSet()), $S)",
                 selectionOccurrences, selectionOccurrences, name))
             .orElse(CodeBlock.of("$T.ownFields(env.getSelectionSet())", selectionOccurrences));
-        var project = CodeBlock.of("$T.$$project($L, $L, env$L)", projection, selection, terminal,
-            takesDsl ? ", dsl" : "");
+        var project = ProjectionCalls.fromGrouped(projection, selection, CodeBlock.of("$L", terminal),
+            ProjectionCalls.NO_ROW_GATE, takesDsl);
         var on = new ArrayList<CodeBlock>();
         for (var column : row.key()) {
             on.add(CodeBlock.of("$L.$L.eq($T.$L)", TARGET, column.javaName(), source, column.javaName()));
@@ -364,7 +364,8 @@ public final class LiftEmitter {
      * The lift of a root call's records onto a shared table whose rows a column tells apart, as the
      * participants {@code discriminated} states: each row carries that column under the alias the
      * generated type resolver reads, each participant's projection unit selects its own occurrences
-     * of the fetched field's selection, a participant's field off the shared table is read through
+     * of the fetched field's selection, gated by the participant's value so the correlated reads it
+     * owns run for its rows alone, a participant's field off the shared table is read through
      * its one step for that participant's rows alone where the selection asks for it, and a row
      * whose column holds no participant's value is no row. A record handed back as null, or whose
      * row is gone, is null at its position.
@@ -372,7 +373,7 @@ public final class LiftEmitter {
      * <pre>{@code
      * Set<SelectField<?>> fields = new LinkedHashSet<>();
      * fields.add(DSL.field(target.getQualifiedName().append(DSL.name("content_type")), Object.class).as("__discriminator__"));
-     * fields.addAll(FilmContent.$project(SelectionOccurrences.restrictTo(selection, "FilmContent", Set.of("credits")), target, env));
+     * fields.addAll(FilmContent.$project(SelectionOccurrences.restrictTo(selection, "FilmContent", Set.of("credits")), target, env, <content_type = 'FILM'>));
      * if (<the selection asks FilmContent's rating>) {
      *     Film hop0 = Tables.FILM.as("target_hop0");
      *     fields.add(DSL.field(DSL.select(hop0.RATING).from(hop0)
@@ -443,10 +444,13 @@ public final class LiftEmitter {
         for (var participant : discriminated.participants()) {
             var value = CodeBlock.of("$T.inline($S)", DSL, participant.value());
             values.add(value);
-            builder.addStatement("fields.addAll($T.$$project($T.restrictTo(selection, $S, $T.of($L)), $L, env$L))",
-                projectionOf.apply(participant.typeName()), selectionOccurrences, participant.typeName(),
-                ClassName.get("java.util", "Set"), shared, TARGET,
-                takesDsl.test(participant.typeName()) ? ", dsl" : "");
+            // Gated by the participant's own value, so the reads it owns run for its rows alone.
+            builder.addStatement("fields.addAll($L)", ProjectionCalls.fromGrouped(
+                projectionOf.apply(participant.typeName()),
+                CodeBlock.of("$T.restrictTo(selection, $S, $T.of($L))", selectionOccurrences, participant.typeName(),
+                    ClassName.get("java.util", "Set"), shared),
+                CodeBlock.of("$L", TARGET), CodeBlock.of("$L.eq($L)", column, value),
+                takesDsl.test(participant.typeName())));
             for (var cross : participant.crossFields()) {
                 String alias = TARGET + "_hop" + hop++;
                 var on = new ArrayList<CodeBlock>();

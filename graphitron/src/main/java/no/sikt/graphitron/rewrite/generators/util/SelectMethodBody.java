@@ -123,7 +123,7 @@ final class SelectMethodBody {
                 CodeBlock.of("$T.restrictTo($L, $S)", occurrences,
                     ProjectionCall.envSelection(occurrences, no.sikt.graphitron.emit.ProjectionCalls.SelectionScope.OWN_FIELDS),
                     entity.typeName()),
-                CodeBlock.of("$L", tableLocal)));
+                CodeBlock.of("$L", tableLocal), no.sikt.graphitron.emit.ProjectionCalls.NO_ROW_GATE));
         b.addStatement("fields.add($T.inline($S).as($S))",
             DSL, entity.typeName(), EntityFetcherDispatchClassGenerator.TYPENAME_COLUMN);
 

@@ -95,7 +95,7 @@ public final class ReentryRowsFragments {
         var correlation = source.correlation();
         var select = ProjectionCall.fromLauncher(
             ClassName.get(source.projection().packageName(), source.projection().simpleName()),
-            tableLocal, row);
+            tableLocal, no.sikt.graphitron.emit.ProjectionCalls.NO_ROW_GATE, row);
         var b = CodeBlock.builder()
             .add(dslDeclaration)
             .add(TableLocal.declare(table));

@@ -37,7 +37,7 @@ class ProjectionUnitRendererTest {
     @Test
     void unitKindAndAliasScopeCannotDisagree() {
         var table = filmTable(List.of(col("id", "ID", "java.lang.Integer")));
-        assertThatThrownBy(() -> new ProjectionCommand.AnchorUnit(UNITS.typeClass("Film"), table,
+        assertThatThrownBy(() -> new ProjectionCommand.AnchorUnit("Film", UNITS.typeClass("Film"), table,
                 List.of(resultKeyColumn(AliasScope.spliced()))))
             .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new ProjectionCommand.NestedUnit(UNITS.nestingUnit("Film", "FilmDetails"),

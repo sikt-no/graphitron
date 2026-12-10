@@ -201,7 +201,7 @@ public final class DiscriminatedTableFragments {
     /**
      * The qualified discriminator reference,
      * {@code DSL.field(<tableLocal>.getQualifiedName().append(DSL.name("<sqlName>")), Object.class)},
-     * minted once for every site that reads the column: the three comparison sites here and in
+     * minted once for every site that reads the column: the comparison sites here and in
      * {@link PathFragments#parentColumnEquals}, which attach a typed operand, and
      * {@link #fieldsList}'s routing projection, which attaches an alias instead (the axis split in
      * the class javadoc). Sharing the mint is what keeps the qualification argument one decision
@@ -225,6 +225,20 @@ public final class DiscriminatedTableFragments {
     static CodeBlock discriminatorValue(String tableLocal, ColumnRef discriminator, String value) {
         return CodeBlock.of("$T.val($S, $L.$L.getDataType())",
             DSL, value, tableLocal, discriminator.javaName());
+    }
+
+    /**
+     * The row gate a single-table participant's projection unit is handed: the discriminator equal
+     * to the participant's own value, so the correlated reads the participant owns run for its rows
+     * alone. A participant with no {@code @discriminator} value is handed no gate.
+     */
+    private static CodeBlock participantRowGate(LaunchSource.DiscriminatedTable source, String tableLocal,
+            String value) {
+        if (value == null) {
+            return no.sikt.graphitron.emit.ProjectionCalls.NO_ROW_GATE;
+        }
+        return CodeBlock.of("$L.eq($L)", discriminatorRef(tableLocal, source.discriminatorColumn()),
+            discriminatorValue(tableLocal, source.discriminatorColumn(), value));
     }
 
     /**
@@ -285,7 +299,8 @@ public final class DiscriminatedTableFragments {
                     ProjectionCall.fromGrouped(className(single.projection()),
                         CodeBlock.of("$T.restrictTo($L, $S, $L)", occurrences, SELECTION_LOCAL,
                             single.participant().typeName(), SHARED_ALIAS_FIELDS_LOCAL),
-                        CodeBlock.of("$L", tableLocal)));
+                        CodeBlock.of("$L", tableLocal),
+                        participantRowGate(source, tableLocal, single.participant().discriminatorValue())));
             }
         }
         for (var term : source.baseSlice()) {

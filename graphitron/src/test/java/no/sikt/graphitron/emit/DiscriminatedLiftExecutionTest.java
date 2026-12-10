@@ -148,9 +148,20 @@ class DiscriminatedLiftExecutionTest {
         for (var row : List.of(rows.get(0), rows.get(2))) {
             assertThat(java.util.Arrays.stream(row.fields()).filter(f -> f.getName().equals("shared")).count())
                 .as("a term every participant projects lands in the select once").isEqualTo(1);
-            assertThat(row.get("own_FanAlpha")).isEqualTo("FanAlpha");
-            assertThat(row.get("own_FanBeta")).isEqualTo("FanBeta");
+            assertThat(row.fields()).extracting(org.jooq.Field::getName)
+                .as("each participant's own term rides beside it").contains("own_FanAlpha", "own_FanBeta");
         }
+    }
+
+    @Test
+    void eachParticipantIsHandedItsOwnRowAsTheGate() throws Exception {
+        // The stub reads its own term through the gate it is handed, as a unit's participant-owned
+        // correlated reads do, so a term computed for another participant's row reads null.
+        var rows = lift(List.of(fan(1), fan(2)));
+        assertThat(rows.get(0).get("own_FanAlpha")).as("the alpha row reads alpha's term").isEqualTo("FanAlpha");
+        assertThat(rows.get(0).get("own_FanBeta")).as("and not beta's").isNull();
+        assertThat(rows.get(1).get("own_FanBeta")).as("the beta row reads beta's term").isEqualTo("FanBeta");
+        assertThat(rows.get(1).get("own_FanAlpha")).as("and not alpha's").isNull();
     }
 
     @Test
@@ -197,7 +208,8 @@ class DiscriminatedLiftExecutionTest {
 
     /**
      * A participant's projection unit: the shared row's key, a term every participant projects under
-     * one alias, and one of its own.
+     * one alias, and one of its own, read as a correlated subquery gated by the row gate it is handed,
+     * as a unit gates a read whose alias its type owns.
      */
     private static TypeSpec projectionStub(String type) {
         TypeName fields = ParameterizedTypeName.get(ClassName.get(List.class),
@@ -210,8 +222,10 @@ class DiscriminatedLiftExecutionTest {
                 .addParameter(ParameterizedTypeName.get(ClassName.get("org.jooq", "Table"),
                     WildcardTypeName.subtypeOf(Object.class)), "table")
                 .addParameter(ClassName.get(DataFetchingEnvironment.class), "env")
-                .addStatement("return $T.of(table.field($S), $T.inline($S).as($S), $T.inline($S).as($S))", List.class,
-                    "fan_base_id", dsl, "shared", "shared", dsl, type, "own_" + type)
+                .addParameter(ClassName.get("org.jooq", "Condition"), "rowGate")
+                .addStatement("return $T.of(table.field($S), $T.inline($S).as($S), "
+                        + "$T.field($T.select($T.inline($S)).where(rowGate)).as($S))", List.class,
+                    "fan_base_id", dsl, "shared", "shared", dsl, dsl, dsl, type, "own_" + type)
                 .build())
             .build();
     }

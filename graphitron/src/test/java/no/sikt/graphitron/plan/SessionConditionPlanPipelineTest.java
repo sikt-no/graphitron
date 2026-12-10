@@ -96,11 +96,11 @@ class SessionConditionPlanPipelineTest {
         var byName = units.stream().collect(java.util.stream.Collectors.toMap(TypeSpec::name, t -> t));
 
         assertThat(project(byName.get("Store")).parameters()).extracting(p -> p.name())
-            .containsExactly("grouped", "table", "env", "dsl");
+            .containsExactly("grouped", "table", "env", "rowGate", "dsl");
         assertThat(project(byName.get("Customer")).parameters()).extracting(p -> p.name())
-            .containsExactly("grouped", "table", "env", "dsl");
+            .containsExactly("grouped", "table", "env", "rowGate", "dsl");
         assertThat(project(byName.get("Language")).parameters()).extracting(p -> p.name())
-            .containsExactly("grouped", "table", "env");
+            .containsExactly("grouped", "table", "env", "rowGate");
     }
 
     private static com.palantir.javapoet.MethodSpec project(TypeSpec unit) {

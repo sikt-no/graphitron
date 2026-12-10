@@ -1,6 +1,7 @@
 package no.sikt.graphitron.command;
 
 import no.sikt.graphitron.model.jooq.TableRef;
+import no.sikt.graphitron.rewrite.model.AliasOwner;
 import no.sikt.graphitron.rewrite.model.AliasScope;
 
 import java.util.List;
@@ -55,18 +56,24 @@ public sealed interface ProjectionCommand {
      * Every entry is selection-gated, correlation keys included: a child whose fetcher reads
      * parent-row columns carries an ordinary {@link Contribution.Project} of those columns,
      * gated on the child's field, so an unselected child projects nothing.
+     *
+     * <p>{@code typeName} is the GraphQL type the unit projects. A contribution whose alias that
+     * type owns ({@link AliasOwner#ownedBy}) is the type's alone, so its correlated read takes the
+     * row gate the unit's {@code $project} is handed.
      */
     record AnchorUnit(
+        String typeName,
         UnitRef unit,
         TableRef table,
         List<Contribution> contributions,
         Set<UnitRef> dslProjections
     ) implements ProjectionCommand {
-        public AnchorUnit(UnitRef unit, TableRef table, List<Contribution> contributions) {
-            this(unit, table, contributions, Set.of());
+        public AnchorUnit(String typeName, UnitRef unit, TableRef table, List<Contribution> contributions) {
+            this(typeName, unit, table, contributions, Set.of());
         }
 
         public AnchorUnit {
+            Objects.requireNonNull(typeName, "typeName");
             requireCore(unit, table);
             contributions = List.copyOf(contributions);
             dslProjections = Set.copyOf(dslProjections);
@@ -139,7 +146,7 @@ public sealed interface ProjectionCommand {
     /** This row with the closure's answer stamped on it; a pivot row is returned as it is. */
     static ProjectionCommand withDslProjections(ProjectionCommand row, Set<UnitRef> dslProjections) {
         return switch (row) {
-            case AnchorUnit a -> new AnchorUnit(a.unit(), a.table(),
+            case AnchorUnit a -> new AnchorUnit(a.typeName(), a.unit(), a.table(),
                 stamped(a.contributions(), dslProjections), dslProjections);
             case NestedUnit n -> new NestedUnit(n.unit(), n.table(),
                 stamped(n.contributions(), dslProjections), dslProjections);

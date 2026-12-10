@@ -33,6 +33,11 @@ import java.util.Objects;
  * multiset over the rows its path reaches, projected by the listed type's own unit, so it is
  * emitted only where that unit is.
  *
+ * <p>{@code $project} takes a row gate after its environment, a condition on the row its table
+ * names, which it ANDs into each correlated read whose name the unit's type owns as a discriminated
+ * participant: the participant's fold hands it the discriminator equal to the participant's value,
+ * so those reads run for its rows alone, and every other caller hands {@code DSL.noCondition()}.
+ *
  * <p>Each nesting occurrence the store states can be absent projects one boolean, whatever the
  * selection, under an alias the unit's class declares once as a constant: whether the object is
  * absent on the row, the parent-row columns its column-mapped fields read being null as its mode
@@ -108,6 +113,7 @@ public final class ProjectionEmitter {
     private static final ClassName DSL = ClassName.get("org.jooq.impl", "DSL");
     private static final ClassName SELECTED_FIELD = ClassName.get("graphql.schema", "SelectedField");
     private static final ClassName ENV = ClassName.get("graphql.schema", "DataFetchingEnvironment");
+    private static final ClassName CONDITION = ClassName.get("org.jooq", "Condition");
     private static final ClassName LIST = ClassName.get(List.class);
     private static final ClassName MAP = ClassName.get("java.util", "Map");
     private static final ClassName SET = ClassName.get("java.util", "Set");
@@ -207,8 +213,9 @@ public final class ProjectionEmitter {
             .addParameter(groupedType(), "grouped")
             .addParameter(table, "table")
             .addParameter(ENV, "env")
+            .addParameter(CONDITION, "rowGate")
             .addStatement("$T<$T> fields = new $T<>()", SET, fieldWildcard(), LINKED_HASH_SET)
-            .addStatement("$L(fields, grouped, table, env, $S)", levelName(List.of()), "");
+            .addStatement("$L(fields, grouped, table, env, $S, rowGate)", levelName(List.of()), "");
         // Each nesting occurrence's absence, whatever the selection: the fetcher reads it off the row.
         for (var nesting : absentNestings(unit.arms())) {
             String constant = absenceConstant(nesting.chain());
@@ -479,7 +486,8 @@ public final class ProjectionEmitter {
             .addParameter(groupedType(), "grouped")
             .addParameter(table, "table")
             .addParameter(ENV, "env")
-            .addParameter(String.class, "rkPath");
+            .addParameter(String.class, "rkPath")
+            .addParameter(CONDITION, "rowGate");
         method.beginControlFlow("for ($T entry : grouped.entrySet())", entryType());
         method.addStatement("$T sf = $T.canonical(entry.getKey(), entry.getValue())", SELECTED_FIELD, occurrences);
         method.beginControlFlow("switch (sf.getName())");
@@ -510,7 +518,7 @@ public final class ProjectionEmitter {
             return arm.listDepth() > 0 ? multiset(arm, occurrences, outputPackage) : singleRow(arm, occurrences, outputPackage);
         }
         if (nesting(arm)) {
-            return CodeBlock.of("$L(fields, $T.mergeByResultKey(entry.getValue()), table, env, rkPath + entry.getKey() + $S);\n",
+            return CodeBlock.of("$L(fields, $T.mergeByResultKey(entry.getValue()), table, env, rkPath + entry.getKey() + $S, rowGate);\n",
                 levelName(arm.chain()), occurrences, PATH_DELIMITER);
         }
         if (!"PRODUCER".equals(arm.side()) && "EXPRESSION".equals(arm.reads())) {
@@ -550,7 +558,7 @@ public final class ProjectionEmitter {
         }
         // One row, as a scalar takes: a path that fans out reads its first row rather than failing
         // the statement it is selected into.
-        select.add(".where($L).limit(1)", pairs(steps.get(0).pairs(), "table", "x0"));
+        select.add(".where($L)$L.limit(1)", pairs(steps.get(0).pairs(), "table", "x0"), rowGate(arm));
         body.addStatement("fields.add($T.field($L).as($S + rkPath + entry.getKey()))", DSL, select.build(),
             aliasPrefix(arm.aliasOwner()));
         return body.unindent().add("}\n").build();
@@ -599,12 +607,11 @@ public final class ProjectionEmitter {
             body.addStatement("order.addAll($L)", orderCall(list.defaultOrder(), listed, null, outputPackage));
             body.endControlFlow();
         }
-        var select = CodeBlock.builder().add("$T.select($T.$L($T.mergeByResultKey(entry.getValue()), $L, env)).from(x0)",
-            DSL, unitClass(outputPackage, arm.targetType()), "$project", occurrences, listed);
+        var select = CodeBlock.builder().add("$T.select($L).from(x0)", DSL, callee(arm, occurrences, listed, outputPackage));
         for (int i = 1; i < steps.size(); i++) {
             select.add(".join(x$L).on($L)", i, pairs(steps.get(i).pairs(), "x" + (i - 1), "x" + i));
         }
-        select.add(".where($L).orderBy(order)", pairs(steps.get(0).pairs(), "table", "x0"));
+        select.add(".where($L)$L.orderBy(order)", pairs(steps.get(0).pairs(), "table", "x0"), rowGate(arm));
         body.addStatement("fields.add($T.multiset($L).as($S + rkPath + entry.getKey()))", DSL, select.build(),
             aliasPrefix(arm.aliasOwner()));
         return body.unindent().add("}\n").build();
@@ -646,12 +653,11 @@ public final class ProjectionEmitter {
             // key has to agree on them.
             body.addStatement("$T.requireConsistentArguments(entry.getKey(), entry.getValue())", occurrences);
         }
-        var select = CodeBlock.builder().add("$T.select($T.$L($T.mergeByResultKey(entry.getValue()), $L, env)).from(x0)",
-            DSL, unitClass(outputPackage, arm.targetType()), "$project", occurrences, listed);
+        var select = CodeBlock.builder().add("$T.select($L).from(x0)", DSL, callee(arm, occurrences, listed, outputPackage));
         for (int i = 1; i < steps.size(); i++) {
             select.add(".join(x$L).on($L)", i, pairs(steps.get(i).pairs(), "x" + (i - 1), "x" + i));
         }
-        select.add(".where($L)", pairs(steps.get(0).pairs(), "table", "x0"));
+        select.add(".where($L)$L", pairs(steps.get(0).pairs(), "table", "x0"), rowGate(arm));
         for (var key : keys) {
             // The key is a client's wire value, coerced at its column behind the size bound.
             select.add(".and($L.$L.eq($T.val($T.fromWire($L.$L.getDataType(), sf.getArguments().get($S)), $L.$L)))",
@@ -679,6 +685,27 @@ public final class ProjectionEmitter {
             if (i > 0) condition.add(")");
         }
         return condition.build();
+    }
+
+    /**
+     * The listed type's unit over the table the steps land on, {@code listed}, as a correlated read
+     * selects it: the read's own WHERE confines its rows, so the unit is handed no gate of its own.
+     */
+    private static CodeBlock callee(ProjectionQuery.Arm arm, ClassName occurrences, String listed, String outputPackage) {
+        return ProjectionCalls.fromGrouped(unitClass(outputPackage, arm.targetType()),
+            CodeBlock.of("$T.mergeByResultKey(entry.getValue())", occurrences), CodeBlock.of("$L", listed),
+            ProjectionCalls.NO_ROW_GATE);
+    }
+
+    /**
+     * {@code .and(rowGate)} where the participant owns the name {@code arm} is written under, so its
+     * correlated read runs for the participant's rows alone; nothing where another type owns the
+     * name, which every participant's rows read from one term. The unit is handed the gate as
+     * {@code rowGate} and every level passes it on; a nesting level's fields are owned by no
+     * participant today, so none of them reads it.
+     */
+    private static CodeBlock rowGate(ProjectionQuery.Arm arm) {
+        return arm.participantOwned() ? CodeBlock.of(".and(rowGate)") : CodeBlock.of("");
     }
 
     /** The method projecting the fields of the nesting level {@code chain} reaches, the unit's own at the empty chain. */

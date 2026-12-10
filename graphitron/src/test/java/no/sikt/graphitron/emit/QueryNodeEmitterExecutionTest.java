@@ -247,7 +247,7 @@ class QueryNodeEmitterExecutionTest {
         }
         """;
 
-    /** A projection unit's {@code $project(selection, table, env)}: every column of the table. */
+    /** A projection unit's {@code $project(selection, table, env, rowGate)}: every column of the table. */
     private static final String PROJECTION_STUB = """
         package %s.types;
 
@@ -255,7 +255,8 @@ class QueryNodeEmitterExecutionTest {
             private %2$s() {}
 
             public static java.util.List<org.jooq.Field<?>> $project(Object selection, org.jooq.Table<?> table,
-                                                                    graphql.schema.DataFetchingEnvironment env) {
+                                                                    graphql.schema.DataFetchingEnvironment env,
+                                                                    org.jooq.Condition rowGate) {
                 return java.util.List.of(table.fields());
             }
         }

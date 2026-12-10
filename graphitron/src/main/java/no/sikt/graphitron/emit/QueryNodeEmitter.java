@@ -391,7 +391,7 @@ public final class QueryNodeEmitter {
                 CodeBlock.of("$T.restrictTo($L, $S)", occurrences,
                     ProjectionCalls.envSelection(occurrences, ProjectionCalls.SelectionScope.OWN_FIELDS),
                     node.typeName()),
-                CodeBlock.of("$L", tableLocal)));
+                CodeBlock.of("$L", tableLocal), ProjectionCalls.NO_ROW_GATE));
         b.addStatement("fields.add($T.inline($S).as($S))", DSL, node.typeName(), runtime.typenameColumn());
         var fieldOfInteger = ParameterizedTypeName.get(FIELD, ClassName.get(Integer.class));
         b.addStatement("$T idxCol = input.field($S, $T.class)", fieldOfInteger, "idx", Integer.class);

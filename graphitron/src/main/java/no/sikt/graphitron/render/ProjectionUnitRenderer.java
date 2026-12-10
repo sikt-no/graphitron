@@ -44,6 +44,8 @@ public final class ProjectionUnitRenderer {
     private static final ClassName FIELD = ClassName.get("org.jooq", "Field");
     private static final ClassName DSL = ClassName.get("org.jooq.impl", "DSL");
     private static final ClassName DSL_CONTEXT = ClassName.get("org.jooq", "DSLContext");
+    private static final ClassName CONDITION = ClassName.get("org.jooq", "Condition");
+    private static final CodeBlock NO_ROW_GATE = no.sikt.graphitron.emit.ProjectionCalls.NO_ROW_GATE;
     private static final ClassName MAP = ClassName.get("java.util", "Map");
     private static final ClassName LIST = ClassName.get("java.util", "List");
     private static final ClassName SET = ClassName.get("java.util", "Set");
@@ -67,9 +69,9 @@ public final class ProjectionUnitRenderer {
         ArgPathHelperRegistry.collectInto(builder, argHelpers -> {
             switch (row) {
                 case ProjectionCommand.AnchorUnit a -> builder.addMethod(
-                    buildTableContextMethod(argHelpers, a.table(), a.contributions(), false, a.takesDsl(), outputPackage));
+                    buildTableContextMethod(argHelpers, a.table(), a.contributions(), a.typeName(), a.takesDsl(), outputPackage));
                 case ProjectionCommand.NestedUnit n -> builder.addMethod(
-                    buildTableContextMethod(argHelpers, n.table(), n.contributions(), true, n.takesDsl(), outputPackage));
+                    buildTableContextMethod(argHelpers, n.table(), n.contributions(), null, n.takesDsl(), outputPackage));
                 case ProjectionCommand.PivotUnit p -> builder.addMethod(buildPivotMethod(p, argHelpers, outputPackage));
             }
         });
@@ -112,10 +114,19 @@ public final class ProjectionUnitRenderer {
      * row's owner down to this nesting occurrence, each followed by the path delimiter, which its
      * {@link no.sikt.graphitron.rewrite.model.AliasScope.Spliced} terms put between the prefix and
      * their own key so every selection set spliced into one row gets its own alias space.
+     *
+     * <p>An anchor unit, the unit of the table-bound type {@code anchorType}, takes
+     * {@link #ROW_GATE} in that place instead: a condition on the row {@code table} names, ANDed
+     * into each correlated read whose alias the type owns ({@link
+     * no.sikt.graphitron.rewrite.model.AliasOwner#ownedBy}). A discriminated fold hands a
+     * participant its discriminator equality, so the participant's own subqueries run for its rows
+     * alone; a read under an alias several participants write is one term serving every row, and
+     * stays ungated. {@code anchorType} is null for a nested unit.
      */
     private static MethodSpec buildTableContextMethod(ArgPathHelperRegistry argHelpers, TableRef tableRef,
-            List<Contribution> contributions, boolean nestedUnit, boolean takesDsl,
+            List<Contribution> contributions, String anchorType, boolean takesDsl,
             String outputPackage) {
+        boolean nestedUnit = anchorType == null;
         var fieldWildcard = fieldWildcard();
         var builder = MethodSpec.methodBuilder(ProjectionCall.METHOD_NAME)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
@@ -125,6 +136,8 @@ public final class ProjectionUnitRenderer {
             .addParameter(ENV, "env");
         if (nestedUnit) {
             builder.addParameter(String.class, RK_PATH);
+        } else {
+            builder.addParameter(CONDITION, ROW_GATE);
         }
         if (takesDsl) {
             builder.addParameter(DSL_CONTEXT, "dsl");
@@ -137,7 +150,9 @@ public final class ProjectionUnitRenderer {
             SELECTED_FIELD, selectionOccurrences);
         builder.addCode("    switch (sf.getName()) {\n");
         for (var contribution : contributions) {
-            emitArm(argHelpers, builder, contribution, nestedUnit, outputPackage);
+            var rowGate = !nestedUnit && contribution.aliasOwner().ownedBy(anchorType)
+                ? CodeBlock.of("$L", ROW_GATE) : null;
+            emitArm(argHelpers, builder, contribution, nestedUnit, rowGate, outputPackage);
         }
         builder.addCode("        default -> { } // unhandled fields\n");
         builder.addCode("    }\n");
@@ -179,11 +194,19 @@ public final class ProjectionUnitRenderer {
      */
     private static final String RK_PATH = "rkPath";
 
-    /** One switch arm per contribution, total over the {@link Contribution} and wrap/term arms. */
+    /** The anchor unit's row-gate parameter name; distinct from every local the arms bind. */
+    private static final String ROW_GATE = "rowGate";
+
+    /**
+     * One switch arm per contribution, total over the {@link Contribution} and wrap/term arms.
+     * {@code rowGate} is the condition the arm's correlated reads AND into their WHERE, null where
+     * the contribution's alias is not the unit's own type's; plain columns read no other row and
+     * take none, and a splice writes leaves no participant owns.
+     */
     private static void emitArm(ArgPathHelperRegistry argHelpers, MethodSpec.Builder builder,
-            Contribution contribution, boolean nestedUnit, String outputPackage) {
+            Contribution contribution, boolean nestedUnit, CodeBlock rowGate, String outputPackage) {
         switch (contribution) {
-            case Contribution.Project p -> emitProjectArm(argHelpers, builder, p, outputPackage);
+            case Contribution.Project p -> emitProjectArm(argHelpers, builder, p, rowGate, outputPackage);
             case Contribution.Call c -> {
                 switch (c.wrap()) {
                     // A spliced nesting unit's terms are declared on the nested type, which owns
@@ -197,7 +220,7 @@ public final class ProjectionUnitRenderer {
                         var path = nestedUnit
                             ? CodeBlock.of("$L + entry.getKey() + $S", RK_PATH, ReservedAliases.RESULT_KEY_PATH_DELIMITER)
                             : CodeBlock.of("entry.getKey() + $S", ReservedAliases.RESULT_KEY_PATH_DELIMITER);
-                        var callee = ProjectionCall.fromOccurrences(c.callee(),
+                        var callee = ProjectionCall.spliced(c.callee(),
                             CodeBlock.of("entry.getValue()"), CodeBlock.of("table"), path, outputPackage,
                             c.calleeTakesDsl());
                         if (s.callerDemand().isEmpty() && s.probe().isEmpty()) {
@@ -220,17 +243,17 @@ public final class ProjectionUnitRenderer {
                     }
                     case CallWrap.Multiset m -> {
                         builder.addCode("        case $S -> {\n", c.field());
-                        builder.addCode("$L", multisetArmBody(argHelpers, c, m, outputPackage));
+                        builder.addCode("$L", multisetArmBody(argHelpers, c, m, rowGate, outputPackage));
                         builder.addCode("        }\n");
                     }
                     case CallWrap.LookupMultiset lm -> {
                         builder.addCode("        case $S -> {\n", c.field());
-                        builder.addCode("$L", lookupMultisetArmBody(argHelpers, c, lm, outputPackage));
+                        builder.addCode("$L", lookupMultisetArmBody(argHelpers, c, lm, rowGate, outputPackage));
                         builder.addCode("        }\n");
                     }
                     case CallWrap.PivotMultiset pm -> {
                         builder.addCode("        case $S -> {\n", c.field());
-                        builder.addCode("$L", pivotMultisetArmBody(c, pm, outputPackage));
+                        builder.addCode("$L", pivotMultisetArmBody(c, pm, rowGate, outputPackage));
                         builder.addCode("        }\n");
                     }
                 }
@@ -239,10 +262,10 @@ public final class ProjectionUnitRenderer {
     }
 
     private static void emitProjectArm(ArgPathHelperRegistry argHelpers, MethodSpec.Builder builder, Contribution.Project p,
-            String outputPackage) {
+            CodeBlock rowGate, String outputPackage) {
         if (p.terms().size() == 1) {
             var pre = CodeBlock.builder();
-            var expr = termExpression(argHelpers, p.terms().get(0), pre, rkAlias(p), outputPackage);
+            var expr = termExpression(argHelpers, p.terms().get(0), pre, rkAlias(p), rowGate, outputPackage);
             var preamble = pre.build();
             if (preamble.isEmpty()) {
                 builder.addCode("        case $S -> fields.add($L);\n", p.field(), expr);
@@ -260,7 +283,7 @@ public final class ProjectionUnitRenderer {
         builder.addCode("        case $S -> {\n", p.field());
         for (var term : p.terms()) {
             var pre = CodeBlock.builder();
-            var expr = termExpression(argHelpers, term, pre, rkAlias(p), outputPackage);
+            var expr = termExpression(argHelpers, term, pre, rkAlias(p), rowGate, outputPackage);
             builder.addCode("$L", pre.build());
             builder.addCode("            fields.add($L);\n", expr);
         }
@@ -271,10 +294,11 @@ public final class ProjectionUnitRenderer {
      * The term's projected-field expression. {@code preamble} receives any statements the
      * expression needs in scope first (a subselect's hop-alias declarations); {@code rkAlias} is
      * the contribution's composed result-key alias expression ({@link #rkAlias}), which the
-     * result-key-aliased arms alias their term by.
+     * result-key-aliased arms alias their term by; {@code rowGate}, where not null, is ANDed into a
+     * scalar subselect's WHERE. A helper call owns its expression and takes no gate.
      */
     private static CodeBlock termExpression(ArgPathHelperRegistry argHelpers, SelectTerm term,
-            CodeBlock.Builder preamble, CodeBlock rkAlias, String outputPackage) {
+            CodeBlock.Builder preamble, CodeBlock rkAlias, CodeBlock rowGate, String outputPackage) {
         return switch (term) {
             case SelectTerm.Column c -> switch (c.alias()) {
                 case BY_COLUMN_IDENTITY -> CodeBlock.of("table.$L", c.column().javaName());
@@ -287,7 +311,7 @@ public final class ProjectionUnitRenderer {
             case SelectTerm.ScalarSubselect s -> {
                 var aliases = PathFragments.generateAliases(s.path());
                 declareHopAliases(argHelpers, preamble, s.path(), aliases, "            ", outputPackage);
-                var inner = PathFragments.scalarInnerSelect(s, aliases, "table");
+                var inner = PathFragments.scalarInnerSelect(s, aliases, "table", rowGate);
                 yield s.asName() == null
                     ? CodeBlock.of("$T.field($L).as($L)", DSL, inner, rkAlias)
                     : CodeBlock.of("$T.field($L).as($S)", DSL, inner, s.asName());
@@ -302,7 +326,8 @@ public final class ProjectionUnitRenderer {
     // Multiset arms
     // ------------------------------------------------------------------------------------------
 
-    private static CodeBlock multisetArmBody(ArgPathHelperRegistry argHelpers, Contribution.Call c, CallWrap.Multiset m, String outputPackage) {
+    private static CodeBlock multisetArmBody(ArgPathHelperRegistry argHelpers, Contribution.Call c, CallWrap.Multiset m,
+            CodeBlock rowGate, String outputPackage) {
         var code = CodeBlock.builder();
         // Occurrence argument guard: the arm reads runtime state off the canonical
         // SelectedField, so all occurrences in the result-key bucket must agree on
@@ -318,8 +343,9 @@ public final class ProjectionUnitRenderer {
         String terminalAlias = pathAliases.get(pathAliases.size() - 1);
         declareHopAliases(argHelpers, code, m.path(), pathAliases, "", outputPackage);
 
+        // The subquery's own WHERE confines the callee's rows, so it is handed no gate of its own.
         var callee = ProjectionCall.fromOccurrences(c.callee(), CodeBlock.of("entry.getValue()"),
-            CodeBlock.of("$L", terminalAlias), outputPackage, c.calleeTakesDsl());
+            CodeBlock.of("$L", terminalAlias), NO_ROW_GATE, outputPackage, c.calleeTakesDsl());
         CodeBlock selectList = callee;
         if (!m.presence().isEmpty() || m.probe().isPresent()) {
             // A single child's null contract reads its presence columns and probe off the child's
@@ -338,7 +364,7 @@ public final class ProjectionUnitRenderer {
             selectList = CodeBlock.of("single");
         }
         code.addStatement("fields.add($T.multiset($L).as($L))",
-            DSL, multisetInnerSelect(m, terminalAlias, selectList), rkAlias(c));
+            DSL, multisetInnerSelect(m, terminalAlias, selectList, rowGate), rkAlias(c));
         return code.build();
     }
 
@@ -350,10 +376,11 @@ public final class ProjectionUnitRenderer {
      * step-0 parent correlation, hop filters, glue filter, fixed ordering, and the
      * cardinality/pagination limit. {@code env} threads onward unchanged: each level's context
      * reads legitimately see the ancestor environment, while the field's own runtime argument
-     * reads route through the canonical {@code SelectedField} in this arm.
+     * reads route through the canonical {@code SelectedField} in this arm. {@code rowGate}, where
+     * not null, is ANDed into the WHERE.
      */
     private static CodeBlock multisetInnerSelect(CallWrap.Multiset m, String terminalAlias,
-            CodeBlock selectList) {
+            CodeBlock selectList, CodeBlock rowGate) {
         var path = m.path();
         var aliases = PathFragments.generateAliases(path);
         var sel = CodeBlock.builder();
@@ -376,6 +403,9 @@ public final class ProjectionUnitRenderer {
             where.add("\n        .and($L)", glueExpression(m.filter(), terminalAlias,
                 CodeBlock.of("sf.getArguments()")));
         }
+        if (rowGate != null) {
+            where.add("\n        .and($L)", rowGate);
+        }
         sel.add("\n        .where($L)", where.build());
 
         if (m.orderBy() instanceof OrderBySpec.Fixed fixed && !fixed.entries().isEmpty()) {
@@ -395,7 +425,7 @@ public final class ProjectionUnitRenderer {
     }
 
     private static CodeBlock lookupMultisetArmBody(ArgPathHelperRegistry argHelpers, Contribution.Call c, CallWrap.LookupMultiset lm,
-            String outputPackage) {
+            CodeBlock rowGate, String outputPackage) {
         var code = CodeBlock.builder();
         // Unconditional occurrence guard: the @lookupKey argument read is structural to this arm.
         code.addStatement("$T.requireConsistentArguments(entry.getKey(), entry.getValue())",
@@ -414,11 +444,11 @@ public final class ProjectionUnitRenderer {
         // Empty input short-circuits in Java, not SQL (jOOQ rejects DSL.values([])): a
         // falseCondition multiset keeps the aliased slot on the parent record for the reader.
         code.beginControlFlow("if (rows.length == 0)");
-        code.addStatement("fields.add($T.multiset($T.select($L).from($L).where($T.falseCondition())).as($L))",
+        code.addStatement("fields.add($T.multiset($T.select($L).from($L).where($L)).as($L))",
             DSL, DSL,
             ProjectionCall.fromOccurrences(c.callee(), CodeBlock.of("entry.getValue()"),
-                CodeBlock.of("$L", terminalAlias), outputPackage, c.calleeTakesDsl()),
-            terminalAlias, DSL, rkAlias(c));
+                CodeBlock.of("$L", terminalAlias), NO_ROW_GATE, outputPackage, c.calleeTakesDsl()),
+            terminalAlias, gated(CodeBlock.of("$T.falseCondition()", DSL), rowGate), rkAlias(c));
         code.nextControlFlow("else");
 
         // VALUES derived-table alias: "idx" + one column per lookup key, labelled by SQL name so
@@ -430,19 +460,20 @@ public final class ProjectionUnitRenderer {
         var onCondition = LookupRows.onCondition(lm.mapping(), terminalAlias, "input", diagnostic);
 
         code.addStatement("fields.add($T.multiset($L).as($L))",
-            DSL, lookupInnerSelect(c, lm, aliases, terminalAlias, onCondition, outputPackage),
+            DSL, lookupInnerSelect(c, lm, aliases, terminalAlias, onCondition, rowGate, outputPackage),
             rkAlias(c));
         code.endControlFlow();
         return code.build();
     }
 
     private static CodeBlock lookupInnerSelect(Contribution.Call c, CallWrap.LookupMultiset lm,
-            List<String> aliases, String terminalAlias, CodeBlock onCondition, String outputPackage) {
+            List<String> aliases, String terminalAlias, CodeBlock onCondition, CodeBlock rowGate,
+            String outputPackage) {
         var path = lm.path();
         var sel = CodeBlock.builder();
         sel.add("$T.select($L)", DSL,
             ProjectionCall.fromOccurrences(c.callee(), CodeBlock.of("entry.getValue()"),
-                CodeBlock.of("$L", terminalAlias), outputPackage, c.calleeTakesDsl()));
+                CodeBlock.of("$L", terminalAlias), NO_ROW_GATE, outputPackage, c.calleeTakesDsl()));
         sel.add("\n        .from($L)", terminalAlias);
         // JOIN chain from the terminal hop back towards step 0.
         for (int i = path.size() - 1; i >= 1; i--) {
@@ -460,13 +491,16 @@ public final class ProjectionUnitRenderer {
             where.add("\n        .and($L)", glueExpression(lm.filter(), terminalAlias,
                 CodeBlock.of("sf.getArguments()")));
         }
+        if (rowGate != null) {
+            where.add("\n        .and($L)", rowGate);
+        }
         sel.add("\n        .where($L)", where.build());
         sel.add("\n        .orderBy(input.field($S))", "idx");
         return sel.build();
     }
 
     private static CodeBlock pivotMultisetArmBody(Contribution.Call c, CallWrap.PivotMultiset pm,
-            String outputPackage) {
+            CodeBlock rowGate, String outputPackage) {
         var code = CodeBlock.builder();
         String aliasVar = c.field() + "PivotAlias";
         // Named one level deeper than the parent alias, like every multiset arm, so a recursive
@@ -491,9 +525,9 @@ public final class ProjectionUnitRenderer {
         // Result.get(0).
         code.addStatement("fields.add($T.multiset($T.select($L).from($L).where($L)).as($L))",
             DSL, DSL,
-            ProjectionCall.fromOccurrences(c.callee(), CodeBlock.of("entry.getValue()"),
-                CodeBlock.of("$L", aliasVar), outputPackage, c.calleeTakesDsl()),
-            aliasVar, correlation.build(), rkAlias(c));
+            ProjectionCall.pivotFromOccurrences(c.callee(), CodeBlock.of("entry.getValue()"),
+                CodeBlock.of("$L", aliasVar), outputPackage),
+            aliasVar, gated(correlation.build(), rowGate), rkAlias(c));
         return code.build();
     }
 
@@ -530,7 +564,7 @@ public final class ProjectionUnitRenderer {
             var project = (Contribution.Project) contribution;
             for (var term : project.terms()) {
                 builder.addCode("    case $S -> fields.add($L);\n", project.field(),
-                    termExpression(argHelpers, term, CodeBlock.builder(), rkAlias(project), outputPackage));
+                    termExpression(argHelpers, term, CodeBlock.builder(), rkAlias(project), null, outputPackage));
             }
         }
         builder.addCode("    default -> { } // non-slot selections (__typename) project nothing\n");
@@ -570,6 +604,11 @@ public final class ProjectionUnitRenderer {
                 TableAliasFragments.nested(outputPackage, "table",
                     ht.targetTable().javaFieldName(), aliases.get(i)));
         }
+    }
+
+    /** {@code condition}, ANDed with {@code rowGate} where that is not null. */
+    private static CodeBlock gated(CodeBlock condition, CodeBlock rowGate) {
+        return rowGate == null ? condition : CodeBlock.of("$L.and($L)", condition, rowGate);
     }
 
     /** {@code <Owner>.<method>(<alias>, <argsMap>[, env][, dsl])}: the condition glue call. */

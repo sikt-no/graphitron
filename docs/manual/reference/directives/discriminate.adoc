@@ -32,7 +32,15 @@ include::examples/discriminate.graphqls[tag=SingleTableInterface]
 
 A query selecting `... on FilmContent { length }` and `... on ShortContent { description }` produces a single `SELECT content.content_id, content.title, content.length, content.short_description, content.content_type FROM content`; the row mapper inspects `content_type` per row and dispatches to the matching type. Subtype-only fields are read as nullable from the unified projection (the row mapper ignores them on the wrong subtype).
 
-Subtype-specific fields may pull from another table. `FilmContent.rating` reaches into `film` via `content_film_id_fkey`; the generator projects it as a correlated subquery capped at one row, gated by `content_type = 'FILM'`, so non-`FILM` rows read as `NULL` and the projection can never multiply the rows the query returns.
+Subtype-specific fields may pull from another table. `FilmContent.rating` reaches into `film` via `content_film_id_fkey`; the generator projects it as a correlated subquery capped at one row, so the projection can never multiply the rows the query returns.
+
+A read that pulls from another table costs a subquery per row, so which rows run it matters once an interface has many implementers:
+
+* A correlated read that an implementer declares itself runs only for that implementer's rows. This covers scalar and object xref:reference.adoc[`@reference`] fields, references through a `condition:` hop or several hops, and lists. The read is gated by the discriminator value, here `content_type = 'FILM'` for `FilmContent.rating`, and PostgreSQL skips the subquery for every other row. On another implementer's row the field reads as `NULL` or as an empty list, and nothing resolves it there.
+* A read the interface itself declares runs once per row and is shared by every implementer. One subquery answers every row, so there is nothing to skip.
+* Two kinds of read are not gated yet, and run for every row whichever implementer it belongs to:
+** a read under an implementer's nesting field, an object field that reads the same row;
+** an xref:externalField.adoc[`@externalField`] method. The method receives the implementer's table, so it can add the discriminator comparison itself when its expression is a subquery.
 
 == Constraints
 

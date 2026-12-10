@@ -198,6 +198,7 @@ class RootReadEmitterConnectionTest {
                 .addParameter(Object.class, "occurrences")
                 .addParameter(ClassName.get("no.sikt.graphitron.rewrite.test.jooq.public_.tables", "Film"), "table")
                 .addParameter(DataFetchingEnvironment.class, "env")
+                .addParameter(ClassName.get("org.jooq", "Condition"), "rowGate")
                 .addStatement("return $T.of(table.FILM_ID, table.TITLE)", List.class)
                 .build())
             .build();

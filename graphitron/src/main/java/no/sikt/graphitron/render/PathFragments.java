@@ -145,6 +145,16 @@ public final class PathFragments {
      */
     public static CodeBlock scalarInnerSelect(SelectTerm.ScalarSubselect s, List<String> aliases,
             String parentLocal) {
+        return scalarInnerSelect(s, aliases, parentLocal, null);
+    }
+
+    /**
+     * {@link #scalarInnerSelect(SelectTerm.ScalarSubselect, List, String)}, ANDing {@code rowGate}, a
+     * condition on the parent row, into the subselect's WHERE where it is not null: the row gate a
+     * projection unit hands the correlated reads its type owns.
+     */
+    public static CodeBlock scalarInnerSelect(SelectTerm.ScalarSubselect s, List<String> aliases,
+            String parentLocal, CodeBlock rowGate) {
         var path = s.path();
         String terminalAlias = aliases.get(aliases.size() - 1);
         var sel = CodeBlock.builder();
@@ -161,6 +171,9 @@ public final class PathFragments {
         appendHopFilters(where, path, aliases, parentLocal, ".and($L)");
         if (s.gate() != null) {
             where.add(".and($L)", parentColumnEquals(s.gate(), parentLocal));
+        }
+        if (rowGate != null) {
+            where.add(".and($L)", rowGate);
         }
         sel.add("\n        .where($L)", where.build());
         sel.add("\n        .limit(1)");

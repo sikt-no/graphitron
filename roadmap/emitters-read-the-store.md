@@ -277,7 +277,15 @@ consider an sql query a private thing and each emitter should have its own").
     graphitron selected as under a record.
     `ProjectionQuery` decides a field's alias owner itself, the declaring interface where a
     discriminating participant recognises the type; a stored owner per field occurrence is read
-    instead. An `@externalField` is rendered from the store: the emitter reads
+    instead. Its readers move together: the alias, `ProjectionQuery`'s `participantOwned` (whether
+    the participant owns the name, which decides the row gate a participant's `$project` ANDs into
+    the correlated reads it owns), and the fold's restriction, which reads
+    `graphitron_interface_shared_field` today; the walk's twins are `AliasOwner.ownedBy` and
+    `LauncherCommands.selectionRestriction`. Aliasing a nesting arm's leaves from the row's owner down
+    makes a participant-declared nesting field's leaves participant-owned, so they take the gate with
+    no new mechanism, and the nesting names in the restriction's shared set go. Until then a read
+    under a participant's nesting field runs for every row of the fold, a known cost the manual's
+    `@discriminate` page names. An `@externalField` is rendered from the store: the emitter reads
     `graphitron_occurrence_expression` for the table its method takes and
     `graphitron_occurrence_call_method` under its call for the method, and calls the method on the
     unit's row under today's result-key formula. Left (`EXPRESSION_ABSENCE`): an `@externalField`

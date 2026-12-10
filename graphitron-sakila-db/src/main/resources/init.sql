@@ -597,6 +597,28 @@ INSERT INTO fan_mark (alpha_base_id, beta_base_id, mark_label) VALUES
     (NULL, 2, 'beta-mark-1'),  (NULL, 2, 'beta-mark-2'),  (NULL, 2, 'beta-mark-3'),
     (NULL, 4, 'beta-mark-4');
 
+-- The probe that makes a discriminated participant's wasted subquery observable: a participant's
+-- condition hop joins fan_target on this function's result, so the function runs whenever that
+-- subquery runs. It hands back p_target_id for a row of the expected kind and raises for any other,
+-- so a statement that computes one participant's subquery for another participant's row fails.
+-- The result is the hop's only qual reading the outer row, so the planner cannot skip the call by
+-- ordering a cheaper qual first: the subquery's scan needs it as its key. STABLE, so it is called
+-- per execution rather than folded at plan time.
+CREATE OR REPLACE FUNCTION public.fan_kind_probe(
+    p_kind      varchar,
+    p_expected  varchar,
+    p_target_id integer
+) RETURNS integer
+LANGUAGE plpgsql STABLE
+AS $$
+BEGIN
+    IF p_kind IS DISTINCT FROM p_expected THEN
+        RAISE EXCEPTION 'fan_kind_probe: a % subquery ran for a % row', p_expected, p_kind;
+    END IF;
+    RETURN p_target_id;
+END
+$$;
+
 -- Composite-PK participants in @asConnection multi-table polymorphic. paged_a + paged_b share a
 -- (Integer, Integer) composite PK shape, so the polymorphic emitter orders and seeks the union on
 -- the key columns (k1, k2) then the type name. Seven rows (3 + 4) paginate with default first: 3;

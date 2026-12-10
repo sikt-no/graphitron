@@ -64,6 +64,9 @@ class ProjectionEmitterExecutionTest {
     private static final String HANDED = "handed";
     private static EmittedCodeHarness handedHarness;
     private static Method projectInventory;
+    private static final String GATED = "gated";
+    private static EmittedCodeHarness gatedHarness;
+    private static Method projectFanAlpha;
 
     @BeforeAll
     static void emit() throws Exception {
@@ -72,11 +75,11 @@ class ProjectionEmitterExecutionTest {
         harness = compile(PACKAGE, ProjectionEmitter.emitAll(units, PACKAGE), scenario.orders(), "Film", "Category",
             "City", "AddressRow");
         project = harness.load(PACKAGE + ".types.Film").getMethod("$project", Map.class, FILM.getClass(),
-            DataFetchingEnvironment.class);
+            DataFetchingEnvironment.class, org.jooq.Condition.class);
         projectCategory = harness.load(PACKAGE + ".types.Category").getMethod("$project", Map.class,
-            Tables.CATEGORY.getClass(), DataFetchingEnvironment.class);
+            Tables.CATEGORY.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
         projectAddress = harness.load(PACKAGE + ".types.AddressRow").getMethod("$project", Map.class,
-            Tables.ADDRESS.getClass(), DataFetchingEnvironment.class);
+            Tables.ADDRESS.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
 
         // A choice on an inline list and a lookup on a single child are refused until the store's
         // units replace the generated ones, so their schemas are defect documents', read and emitted
@@ -85,17 +88,23 @@ class ProjectionEmitterExecutionTest {
         choosingHarness = compile(CHOOSING, ProjectionEmitter.emitAll(choosing.units(), CHOOSING), choosing.orders(),
             "Film", "Category");
         projectChoosingCategory = choosingHarness.load(CHOOSING + ".types.Category").getMethod("$project", Map.class,
-            Tables.CATEGORY.getClass(), DataFetchingEnvironment.class);
+            Tables.CATEGORY.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
         var looking = read("defects/lookup-key-refusals");
         lookingHarness = compile(LOOKING, ProjectionEmitter.emitAll(looking.units(), LOOKING), looking.orders(),
             "City", "AddressRow");
         projectLookingAddress = lookingHarness.load(LOOKING + ".types.AddressRow").getMethod("$project", Map.class,
-            Tables.ADDRESS.getClass(), DataFetchingEnvironment.class);
+            Tables.ADDRESS.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
         // An @externalField handing an object rather than a scalar, in a scenario of its own.
         var handed = read("scenarios/result-external-field");
         handedHarness = compile(HANDED, ProjectionEmitter.emitAll(handed.units(), HANDED), handed.orders(), "Inventory");
         projectInventory = handedHarness.load(HANDED + ".types.Inventory").getMethod("$project", Map.class,
-            Tables.INVENTORY.getClass(), DataFetchingEnvironment.class);
+            Tables.INVENTORY.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
+        // A participant of a single-table discriminated interface, whose unit takes the row gate.
+        var fans = read("scenarios/discriminated-service-lift");
+        gatedHarness = compile(GATED, ProjectionEmitter.emitAll(fans.units(), GATED), fans.orders(), "FanAlpha",
+            "FanDetail", "FanTarget");
+        projectFanAlpha = gatedHarness.load(GATED + ".types.FanAlpha").getMethod("$project", Map.class,
+            Tables.FAN_BASE.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
     }
 
     /** A fact document's units, and the orders whose methods an inline list calls. */
@@ -162,6 +171,32 @@ class ProjectionEmitterExecutionTest {
         if (choosingHarness != null) choosingHarness.close();
         if (lookingHarness != null) lookingHarness.close();
         if (handedHarness != null) handedHarness.close();
+        if (gatedHarness != null) gatedHarness.close();
+    }
+
+    @Test
+    @DisplayName("a participant's unit reads what its type owns for the rows its gate admits, and what its interface owns for every row")
+    void aParticipantsOwnReadsAreGatedByTheRow() throws Exception {
+        var alpha = Tables.FAN_BASE.FAN_KIND.eq("ALPHA");
+        var betaNote = TestDatabase.dsl().select(Tables.FAN_DETAIL.NOTE).from(Tables.FAN_DETAIL)
+            .where(Tables.FAN_DETAIL.FAN_BASE_ID.eq(2)).limit(1).fetchOne(Tables.FAN_DETAIL.NOTE);
+        assertThat(fanRow(org.jooq.impl.DSL.noCondition(), 2, field("note")).get("__rk_FanAlpha$note"))
+            .as("ungated, FanAlpha's note is read for a BETA row too").isEqualTo(betaNote);
+        var gated = fanRow(alpha, 2, field("note"), field("details", field("note")));
+        assertThat(gated.get("__rk_FanAlpha$note")).as("gated, it is not read for one").isNull();
+        assertThat((org.jooq.Result<?>) gated.get("__rk_FanItem$details"))
+            .as("the interface's details are one read serving every participant's rows, so the gate leaves them")
+            .hasSize(2);
+        assertThat(fanRow(alpha, 1, field("note")).get("__rk_FanAlpha$note"))
+            .as("and an ALPHA row reads its own note").isNotNull();
+    }
+
+    /** The fan_base row {@code id} as {@code FanAlpha}'s unit projects {@code selected} under {@code rowGate}. */
+    private static Record fanRow(org.jooq.Condition rowGate, int id, SelectedField... selected) throws Exception {
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) projectFanAlpha.invoke(null, grouped(selected), Tables.FAN_BASE, null, rowGate);
+        return TestDatabase.dsl().select(fields).from(Tables.FAN_BASE).where(Tables.FAN_BASE.FAN_BASE_ID.eq(id))
+            .fetchOne();
     }
 
     @Test
@@ -202,7 +237,7 @@ class ProjectionEmitterExecutionTest {
     /** The name of the city address 1's single child selected under {@code alias} reads, or null. */
     private static String addressCity(Method project, SelectedField child, String alias) throws Exception {
         @SuppressWarnings("unchecked")
-        var fields = (List<Field<?>>) project.invoke(null, grouped(child), Tables.ADDRESS, null);
+        var fields = (List<Field<?>>) project.invoke(null, grouped(child), Tables.ADDRESS, null, org.jooq.impl.DSL.noCondition());
         var row = TestDatabase.dsl().select(fields).from(Tables.ADDRESS).where(Tables.ADDRESS.ADDRESS_ID.eq(1))
             .fetchOne();
         var rows = (org.jooq.Result<?>) row.get(alias);
@@ -267,6 +302,24 @@ class ProjectionEmitterExecutionTest {
     }
 
     @Test
+    @DisplayName("a participant owns the name of a field it declares itself, never one its interface declares or one beneath a nesting field")
+    void participantOwnership() {
+        var owned = FACTS.read("scenarios/discriminated-service-lift", graph -> {
+            var byCoordinate = new java.util.TreeMap<String, Boolean>();
+            for (var arm : ProjectionQuery.read(graph.handle()).get("FanAlpha").arms()) {
+                byCoordinate.put(arm.coordinate(), arm.participantOwned());
+                for (var nested : arm.nested()) byCoordinate.put(nested.coordinate(), nested.participantOwned());
+            }
+            return byCoordinate;
+        });
+        assertThat(owned)
+            .containsEntry("FanAlpha.note", true)
+            .containsEntry("FanAlpha.target", true)
+            .containsEntry("FanAlpha.details", false)
+            .containsEntry("FanAlpha.alphaPlacement.target", false);
+    }
+
+    @Test
     @DisplayName("a field selected under two response keys projects its column once")
     void aliasedTwice() throws Exception {
         // Film.facts's absence is projected whatever the selection, so it stands beside the title.
@@ -280,7 +333,7 @@ class ProjectionEmitterExecutionTest {
     void nothingSelected() throws Exception {
         // Category, whose unit has no nesting occurrence whose absence it projects whatever is selected.
         @SuppressWarnings("unchecked")
-        var fields = (List<Field<?>>) projectCategory.invoke(null, grouped(field("__typename")), Tables.CATEGORY, null);
+        var fields = (List<Field<?>>) projectCategory.invoke(null, grouped(field("__typename")), Tables.CATEGORY, null, org.jooq.impl.DSL.noCondition());
         assertThat(fields).hasSize(1);
         assertThat(fields.get(0).getName()).isEqualTo("__row_present__");
     }
@@ -316,7 +369,8 @@ class ProjectionEmitterExecutionTest {
     @Test
     @DisplayName("an @externalField's unit selects each expression as the walk's unit does for the same selection")
     void expressionsAsTheWalkSelectsThem() throws Exception {
-        var walk = no.sikt.graphitron.generated.facts.projection_unit.types.Film.$project(expressions(), FILM, null);
+        var walk = no.sikt.graphitron.generated.facts.projection_unit.types.Film.$project(expressions(), FILM, null,
+            org.jooq.impl.DSL.noCondition());
         // The store's unit also projects Film.facts's absence whatever the selection, which the walk's
         // unit does not; that flag aside, the two select the same terms under the same names.
         var store = fields(expressions()).stream()
@@ -329,9 +383,9 @@ class ProjectionEmitterExecutionTest {
     void anExpressionHandingAnObject() throws Exception {
         var selection = grouped(field("filmRef", field("filmId")), field("filmCardData", field("film")));
         @SuppressWarnings("unchecked")
-        var fields = (List<Field<?>>) projectInventory.invoke(null, selection, Tables.INVENTORY, null);
+        var fields = (List<Field<?>>) projectInventory.invoke(null, selection, Tables.INVENTORY, null, org.jooq.impl.DSL.noCondition());
         var walk = no.sikt.graphitron.generated.facts.result_external_field.types.Inventory.$project(selection,
-            Tables.INVENTORY, null);
+            Tables.INVENTORY, null, org.jooq.impl.DSL.noCondition());
         assertThat(rendered(fields)).as("what the walk's unit selects").isEqualTo(rendered(walk));
         var row = TestDatabase.dsl().select(fields).from(Tables.INVENTORY).where(Tables.INVENTORY.INVENTORY_ID.eq(1))
             .fetchOne();
@@ -418,7 +472,7 @@ class ProjectionEmitterExecutionTest {
 
         @SuppressWarnings("unchecked")
         var fields = (List<Field<?>>) projectCategory.invoke(null, grouped(field("filmsByOriginalLanguage",
-            field("title"), field("siblingsByOriginalLanguage", field("title")))), Tables.CATEGORY, null);
+            field("title"), field("siblingsByOriginalLanguage", field("title")))), Tables.CATEGORY, null, org.jooq.impl.DSL.noCondition());
         var row = TestDatabase.dsl().select(fields).from(Tables.CATEGORY)
             .where(Tables.CATEGORY.CATEGORY_ID.eq(1)).fetchOne();
         var read = new LinkedHashMap<String, List<String>>();
@@ -439,7 +493,7 @@ class ProjectionEmitterExecutionTest {
     /** The titles of category 1's films the inline list selected under {@code alias} reads, in its order. */
     private static List<String> categoryFilms(Method project, SelectedField list, String alias) throws Exception {
         @SuppressWarnings("unchecked")
-        var fields = (List<Field<?>>) project.invoke(null, grouped(list), Tables.CATEGORY, null);
+        var fields = (List<Field<?>>) project.invoke(null, grouped(list), Tables.CATEGORY, null, org.jooq.impl.DSL.noCondition());
         var row = TestDatabase.dsl().select(fields).from(Tables.CATEGORY)
             .where(Tables.CATEGORY.CATEGORY_ID.eq(1)).fetchOne();
         return ((org.jooq.Result<?>) row.get(alias)).map(film -> film.get("title", String.class));
@@ -447,7 +501,7 @@ class ProjectionEmitterExecutionTest {
 
     @SuppressWarnings("unchecked")
     private static List<Field<?>> fields(Map<String, List<SelectedField>> grouped) throws Exception {
-        return (List<Field<?>>) project.invoke(null, grouped, FILM, null);
+        return (List<Field<?>>) project.invoke(null, grouped, FILM, null, org.jooq.impl.DSL.noCondition());
     }
 
     private static Record film(int id, Map<String, List<SelectedField>> grouped) throws Exception {

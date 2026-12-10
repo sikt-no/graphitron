@@ -4765,6 +4765,14 @@ type FanAlpha implements FanItem @table(name: "fan_base") @discriminator(value: 
     # FanBeta.betaPlacement's same-named leaf, which reads over the other FK. The two aliases are
     # told apart by their splice chains (alphaPlacement/target, betaPlacement/target).
     alphaPlacement: FanAlphaPlacement
+    # The cost pin for a participant's own correlated read: an object reached through a condition
+    # hop that joins through fan_kind_probe, which raises when it runs for another participant's
+    # row. FanBeta declares the same name over its own column; selecting both over mixed rows
+    # succeeds only while each participant's subquery runs for its own rows alone.
+    probedTarget: FanTarget @reference(path: [{condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.FanProbeConditions",
+        method: "alphaTarget"
+    }}])
 }
 
 type FanBeta implements FanItem @table(name: "fan_base") @discriminator(value: "BETA") {
@@ -4778,6 +4786,10 @@ type FanBeta implements FanItem @table(name: "fan_base") @discriminator(value: "
     details(first: Int): [FanDetail!]!
         @reference(path: [{key: "fan_detail_fan_base_id_fkey"}]) @defaultOrder(primaryKey: true)
     betaPlacement: FanBetaPlacement
+    probedTarget: FanTarget @reference(path: [{condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.FanProbeConditions",
+        method: "betaTarget"
+    }}])
 }
 
 type FanAlphaPlacement {

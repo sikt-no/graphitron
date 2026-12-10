@@ -165,7 +165,7 @@ public final class ProjectionCommands {
                     .map(col -> (SelectTerm) new SelectTerm.Column(col, TermAlias.BY_COLUMN_IDENTITY))
                     .toList(),
                 AliasOwner.shared(), AliasScope.rowOwner())));
-            census.add(new ProjectionCommand.AnchorUnit(anchor, type.table(), contributions),
+            census.add(new ProjectionCommand.AnchorUnit(typeName, anchor, type.table(), contributions),
                 "table-backed type '" + typeName + "'");
         }
         // A unit the store emits is called by the store's emitters alone, which is what let it flip.

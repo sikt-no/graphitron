@@ -943,8 +943,7 @@ public final class LauncherCommands {
             }
             for (var field : fieldsOfType.apply(tb.typeName())) {
                 boolean participantQualified = field instanceof no.sikt.graphitron.rewrite.model.ResultKeyAliasedField rk
-                    && rk.aliasOwner() instanceof no.sikt.graphitron.rewrite.model.AliasOwner.QualifiedBy q
-                    && q.owner().equals(tb.typeName());
+                    && rk.aliasOwner().ownedBy(tb.typeName());
                 if (field instanceof no.sikt.graphitron.rewrite.model.ChildField.NestingField
                         || field instanceof no.sikt.graphitron.rewrite.model.ResultKeyAliasedField
                             && !participantQualified) {

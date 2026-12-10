@@ -6584,12 +6584,48 @@ class GraphQLQueryTest {
             } }
             """);
         var items = allFanItems(data);
+        // The sizes are fan_detail's seed: three rows under ALPHA row 1, two under BETA row 2. An
+        // empty list satisfies allSatisfy, so without them a BETA row reading an ALPHA-gated term
+        // would pass.
         assertThat(details(items, 1))
             .as("the ALPHA row's own sub-selection resolves off the union term")
+            .hasSize(3)
             .allSatisfy(d -> assertThat(d).containsKey("note"));
         assertThat(details(items, 2))
             .as("and so does the BETA row's, from the same term")
+            .hasSize(2)
             .allSatisfy(d -> assertThat(d).containsKey("fanDetailId"));
+    }
+
+    @Test
+    void fanItems_interfaceDeclaredKey_selectedOnTheInterfaceReadsEveryRowsDetails() {
+        // The same interface-owned term, selected without fragments: one term serves every
+        // participant's rows, so none of them may be gated to one participant.
+        Map<String, Object> data = execute("""
+            { allFanItems { fanBaseId details { note } } }
+            """);
+        var items = allFanItems(data);
+        assertThat(details(items, 1)).as("ALPHA row 1's details").hasSize(3);
+        assertThat(details(items, 2)).as("BETA row 2's details").hasSize(2);
+    }
+
+    @Test
+    void fanItems_participantOwnedSubqueriesRunOnlyForThatParticipantsRows() {
+        // Each participant's probedTarget joins through fan_kind_probe, which raises when it runs
+        // for another participant's row. Selecting both over mixed rows succeeds only while each
+        // participant's correlated subquery is gated by its own discriminator value.
+        Map<String, Object> data = execute("""
+            { allFanItems {
+                fanBaseId
+                ... on FanAlpha { probedTarget { targetLabel } }
+                ... on FanBeta  { probedTarget { targetLabel } }
+            } }
+            """);
+        var items = allFanItems(data);
+        assertThat(asMap(byFanBaseId(items, 1).get("probedTarget")))
+            .as("the ALPHA row reads its own target").containsEntry("targetLabel", "Alpha target");
+        assertThat(asMap(byFanBaseId(items, 2).get("probedTarget")))
+            .as("the BETA row reads its own target").containsEntry("targetLabel", "Beta target");
     }
 
     @Test

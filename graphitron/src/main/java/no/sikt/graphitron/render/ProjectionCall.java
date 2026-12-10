@@ -38,34 +38,41 @@ public final class ProjectionCall {
     private ProjectionCall() {}
 
     /**
-     * {@code <Unit>.$project(SelectionOccurrences.<scope>(env.getSelectionSet()), <table>, env)}
+     * {@code <Unit>.$project(SelectionOccurrences.<scope>(env.getSelectionSet()), <table>, env, <rowGate>)}
      * for a launcher row: the scaffold rides the command and the scope is the one its result
      * entails.
      */
-    public static CodeBlock fromLauncher(ClassName unitClass, String tableLocal, LauncherCommand row) {
-        return fromEnvSelection(unitClass, tableLocal,
-            className(row.selectionOccurrences()), scopeOf(row.result()),
-            row.dslProjections().stream().anyMatch(u -> u.fqcn().equals(unitClass.canonicalName())));
+    public static CodeBlock fromLauncher(ClassName unitClass, String tableLocal, CodeBlock rowGate,
+            LauncherCommand row) {
+        return fromEnvSelection(unitClass, tableLocal, rowGate,
+            className(row.selectionOccurrences()), scopeOf(row.result()), takesDsl(unitClass, row));
     }
 
     /**
-     * {@code <Unit>.$project(SelectionOccurrences.<scope>(env.getSelectionSet()), <table>, env)}:
-     * the entry for an emitter that holds the scaffold's class and the scope itself.
+     * {@code <Unit>.$project(SelectionOccurrences.<scope>(env.getSelectionSet()), <table>, env)} for a
+     * launcher whose unit is a {@code @pivot} projection's, which takes no row gate.
      */
-    public static CodeBlock fromEnvSelection(ClassName unitClass, String tableLocal,
-            ClassName selectionOccurrences, SelectionScope scope) {
-        return fromEnvSelection(unitClass, tableLocal, selectionOccurrences, scope, false);
+    public static CodeBlock pivotFromLauncher(ClassName unitClass, String tableLocal, LauncherCommand row) {
+        return ProjectionCalls.pivotFromGrouped(unitClass,
+            envSelection(className(row.selectionOccurrences()), scopeOf(row.result())),
+            CodeBlock.of("$L", tableLocal));
+    }
+
+    private static boolean takesDsl(ClassName unitClass, LauncherCommand row) {
+        return row.dslProjections().stream().anyMatch(u -> u.fqcn().equals(unitClass.canonicalName()));
     }
 
     /**
-     * {@link #fromEnvSelection(ClassName, String, ClassName, SelectionScope)} for a callee whose
-     * {@code $project} takes the executing {@code dsl} ({@code takesDsl}), which every consumer
-     * holds in scope as {@code dsl} when it builds the statement.
+     * {@code <Unit>.$project(SelectionOccurrences.<scope>(env.getSelectionSet()), <table>, env, <rowGate>)}:
+     * the entry for an emitter that holds the scaffold's class and the scope itself, appending
+     * {@code dsl} for a callee whose {@code $project} takes the executing {@code dsl}
+     * ({@code takesDsl}), which every consumer holds in scope as {@code dsl} when it builds the
+     * statement.
      */
-    public static CodeBlock fromEnvSelection(ClassName unitClass, String tableLocal,
+    public static CodeBlock fromEnvSelection(ClassName unitClass, String tableLocal, CodeBlock rowGate,
             ClassName selectionOccurrences, SelectionScope scope, boolean takesDsl) {
         return fromGrouped(unitClass, envSelection(selectionOccurrences, scope),
-            CodeBlock.of("$L", tableLocal), takesDsl);
+            CodeBlock.of("$L", tableLocal), rowGate, takesDsl);
     }
 
     /** {@link ProjectionCalls#envSelection}. */
@@ -73,47 +80,50 @@ public final class ProjectionCall {
         return ProjectionCalls.envSelection(selectionOccurrences, scope);
     }
 
-    /** {@code <Unit>.$project(SelectionOccurrences.mergeByResultKey(<occurrences>), <table>, env)}. */
+    /**
+     * {@code <Unit>.$project(SelectionOccurrences.mergeByResultKey(<occurrences>), <table>, env,
+     * <rowGate>[, dsl])}: a descent into an anchor unit, appending {@code dsl} for a callee that
+     * takes it.
+     */
     public static CodeBlock fromOccurrences(UnitRef unit, CodeBlock occurrencesExpr, CodeBlock tableExpr,
-            String outputPackage) {
-        return fromOccurrences(unit, occurrencesExpr, tableExpr, outputPackage, false);
+            CodeBlock rowGate, String outputPackage, boolean takesDsl) {
+        return CodeBlock.of("$T.$L($T.mergeByResultKey($L), $L, env, $L$L)",
+            className(unit), METHOD_NAME, selectionOccurrencesClass(outputPackage), occurrencesExpr, tableExpr,
+            rowGate, dslTail(takesDsl));
     }
 
-    /** {@link #fromOccurrences(UnitRef, CodeBlock, CodeBlock, String)} appending {@code dsl} for a callee that takes it. */
-    public static CodeBlock fromOccurrences(UnitRef unit, CodeBlock occurrencesExpr, CodeBlock tableExpr,
-            String outputPackage, boolean takesDsl) {
-        return CodeBlock.of("$T.$L($T.mergeByResultKey($L), $L, env$L)",
-            className(unit), METHOD_NAME, selectionOccurrencesClass(outputPackage), occurrencesExpr, tableExpr,
-            dslTail(takesDsl));
+    /**
+     * {@code <Unit>.$project(SelectionOccurrences.mergeByResultKey(<occurrences>), <table>, env)}: a
+     * descent into a {@code @pivot} projection's unit, which takes no row gate.
+     */
+    public static CodeBlock pivotFromOccurrences(UnitRef unit, CodeBlock occurrencesExpr, CodeBlock tableExpr,
+            String outputPackage) {
+        return CodeBlock.of("$T.$L($T.mergeByResultKey($L), $L, env)",
+            className(unit), METHOD_NAME, selectionOccurrencesClass(outputPackage), occurrencesExpr, tableExpr);
     }
 
     /**
      * {@code <Unit>.$project(SelectionOccurrences.mergeByResultKey(<occurrences>), <table>, env,
-     * <rkPath>)}: the splice into a nested unit, which takes the alias path of the row it writes
-     * into.
+     * <rkPath>[, dsl])}: the splice into a nested unit, which takes the alias path of the row it
+     * writes into, and {@code dsl} after it for a callee that takes it.
      */
-    public static CodeBlock fromOccurrences(UnitRef unit, CodeBlock occurrencesExpr, CodeBlock tableExpr,
-            CodeBlock rkPathExpr, String outputPackage) {
-        return fromOccurrences(unit, occurrencesExpr, tableExpr, rkPathExpr, outputPackage, false);
-    }
-
-    /** The splice into a nested unit, appending {@code dsl} after the alias path for a callee that takes it. */
-    public static CodeBlock fromOccurrences(UnitRef unit, CodeBlock occurrencesExpr, CodeBlock tableExpr,
+    public static CodeBlock spliced(UnitRef unit, CodeBlock occurrencesExpr, CodeBlock tableExpr,
             CodeBlock rkPathExpr, String outputPackage, boolean takesDsl) {
         return CodeBlock.of("$T.$L($T.mergeByResultKey($L), $L, env, $L$L)",
             className(unit), METHOD_NAME, selectionOccurrencesClass(outputPackage), occurrencesExpr,
             tableExpr, rkPathExpr, dslTail(takesDsl));
     }
 
-    /** {@link ProjectionCalls#fromGrouped(ClassName, CodeBlock, CodeBlock)}. */
-    public static CodeBlock fromGrouped(ClassName unitClass, CodeBlock groupedExpr, CodeBlock tableExpr) {
-        return ProjectionCalls.fromGrouped(unitClass, groupedExpr, tableExpr);
+    /** {@link ProjectionCalls#fromGrouped(ClassName, CodeBlock, CodeBlock, CodeBlock)}. */
+    public static CodeBlock fromGrouped(ClassName unitClass, CodeBlock groupedExpr, CodeBlock tableExpr,
+            CodeBlock rowGate) {
+        return ProjectionCalls.fromGrouped(unitClass, groupedExpr, tableExpr, rowGate);
     }
 
-    /** {@link ProjectionCalls#fromGrouped(ClassName, CodeBlock, CodeBlock, boolean)}. */
+    /** {@link ProjectionCalls#fromGrouped(ClassName, CodeBlock, CodeBlock, CodeBlock, boolean)}. */
     public static CodeBlock fromGrouped(ClassName unitClass, CodeBlock groupedExpr, CodeBlock tableExpr,
-            boolean takesDsl) {
-        return ProjectionCalls.fromGrouped(unitClass, groupedExpr, tableExpr, takesDsl);
+            CodeBlock rowGate, boolean takesDsl) {
+        return ProjectionCalls.fromGrouped(unitClass, groupedExpr, tableExpr, rowGate, takesDsl);
     }
 
     private static String dslTail(boolean takesDsl) {

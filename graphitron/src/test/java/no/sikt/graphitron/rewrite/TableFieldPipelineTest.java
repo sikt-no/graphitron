@@ -87,6 +87,7 @@ class TableFieldPipelineTest {
             .containsExactly(
                 "java.util.Map<java.lang.String, java.util.List<graphql.schema.SelectedField>>",
                 DEFAULT_JOOQ_PACKAGE + ".public_.tables.Film",
-                "graphql.schema.DataFetchingEnvironment");
+                "graphql.schema.DataFetchingEnvironment",
+                "org.jooq.Condition");
     }
 }

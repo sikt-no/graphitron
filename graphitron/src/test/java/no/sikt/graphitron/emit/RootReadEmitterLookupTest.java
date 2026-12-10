@@ -162,6 +162,7 @@ class RootReadEmitterLookupTest {
                 .addParameter(Object.class, "occurrences")
                 .addParameter(ClassName.get("no.sikt.graphitron.rewrite.test.jooq.public_.tables", tableClass), "table")
                 .addParameter(DataFetchingEnvironment.class, "env")
+                .addParameter(ClassName.get("org.jooq", "Condition"), "rowGate")
                 .addStatement("return $T.of($L)", List.class, select)
                 .build())
             .build();

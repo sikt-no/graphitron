@@ -761,7 +761,7 @@ class TypeFetcherGeneratorTest {
     @Test
     void queryInterfaceField_perTypenameHelpersExist_andCallParticipantFields() {
         // Stage 2 invokes <Type>.$project(SelectionOccurrences.restrictTo(SelectionOccurrences
-        // .ownFields(env.getSelectionSet()), "<Type>"), t, env); the restriction scopes the
+        // .ownFields(env.getSelectionSet()), "<Type>"), t, env, DSL.noCondition()); the restriction scopes the
         // fetched field's own fields to the variant, so each per-typename SELECT projects only
         // columns actually selected for that variant.
         // Selection-set narrowing works at full strength only with $project, not asterisk().
@@ -773,11 +773,11 @@ class TypeFetcherGeneratorTest {
         assertThat(film.code().toString())
             .contains(".Film.$project(")
             .contains(".SelectionOccurrences.restrictTo(" + DEFAULT_OUTPUT_PACKAGE
-                + ".util.SelectionOccurrences.ownFields(env.getSelectionSet()), \"Film\"), t, env)");
+                + ".util.SelectionOccurrences.ownFields(env.getSelectionSet()), \"Film\"), t, env, org.jooq.impl.DSL.noCondition())");
         assertThat(actor.code().toString())
             .contains(".Actor.$project(")
             .contains(".SelectionOccurrences.restrictTo(" + DEFAULT_OUTPUT_PACKAGE
-                + ".util.SelectionOccurrences.ownFields(env.getSelectionSet()), \"Actor\"), t, env)");
+                + ".util.SelectionOccurrences.ownFields(env.getSelectionSet()), \"Actor\"), t, env, org.jooq.impl.DSL.noCondition())");
     }
 
     @Test

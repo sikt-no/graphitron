@@ -189,9 +189,9 @@ public final class RootReadEmitter {
             : conditionCall(root, names, source.terminal());
         method.addStatement("$T condition = $L", CONDITION, condition);
         // The type's projection over the fetched field's own selection, or its connection's nodes.
-        var projection = CodeBlock.of("$T.$$project($T.$L(env.getSelectionSet()), $L, env$L)",
-            names.projectionUnit(root.returnType()), names.selectionOccurrences(),
-            page ? "connectionNodes" : "ownFields", source.terminal(), root.projectionTakesSession() ? ", dsl" : "");
+        var projection = ProjectionCalls.fromGrouped(names.projectionUnit(root.returnType()),
+            ProjectionCalls.envSelection(names.selectionOccurrences(), ProjectionCalls.SelectionScope.of(page)),
+            CodeBlock.of("$L", source.terminal()), ProjectionCalls.NO_ROW_GATE, root.projectionTakesSession());
         if (page) {
             method.addCode(order(root, names, source.terminal(), true));
             method.addCode(connectionPage(root, names, connection, source, projection));

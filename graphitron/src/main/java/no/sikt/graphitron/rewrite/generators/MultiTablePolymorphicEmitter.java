@@ -1935,7 +1935,7 @@ public final class MultiTablePolymorphicEmitter {
                 CodeBlock.of("$T.restrictTo($L, $S)", occurrences,
                     ProjectionCall.envSelection(occurrences, no.sikt.graphitron.emit.ProjectionCalls.SelectionScope.of(includeKey)),
                     participant.typeName()),
-                CodeBlock.of("$L", tableLocal)));
+                CodeBlock.of("$L", tableLocal), no.sikt.graphitron.emit.ProjectionCalls.NO_ROW_GATE));
         b.addStatement("fields.add($T.inline($S).as($S))", DSL, participant.typeName(), TYPENAME_COLUMN);
 
         // Connection mode: the participant's own column standing at each name an order column of

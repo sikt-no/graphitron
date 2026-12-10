@@ -101,7 +101,8 @@ public final class BatchedRowsFragments {
         TypeName listOfField = ParameterizedTypeName.get(LIST_CN, wildField);
         body.addStatement("$T selectFields = new $T<>($L)",
             listOfField, ARRAY_LIST,
-            ProjectionCall.fromLauncher(className(chain.projection()), prelude.terminalAlias(), row));
+            ProjectionCall.fromLauncher(className(chain.projection()), prelude.terminalAlias(),
+                no.sikt.graphitron.emit.ProjectionCalls.NO_ROW_GATE, row));
         body.addStatement("selectFields.add(parentInput.field(0, $T.class).as($S))",
             Integer.class, IDX_COLUMN);
         // A single child's null contract: the presence columns its fetcher checks (skipped when
@@ -229,7 +230,7 @@ public final class BatchedRowsFragments {
         TypeName listOfField = ParameterizedTypeName.get(LIST_CN, wildField);
         body.addStatement("$T selectFields = new $T<>($L)",
             listOfField, ARRAY_LIST,
-            ProjectionCall.fromLauncher(className(pivot.projection()), pivotAlias, row));
+            ProjectionCall.pivotFromLauncher(className(pivot.projection()), pivotAlias, row));
         body.addStatement("selectFields.add(parentInput.field(0, $T.class).as($S))",
             Integer.class, IDX_COLUMN);
 
@@ -420,7 +421,8 @@ public final class BatchedRowsFragments {
             no.sikt.graphitron.command.ResultShape.Connection conn, no.sikt.graphitron.emit.ConnectionsQuery.FieldConnection built,
             no.sikt.graphitron.command.CarrierDsl carrierDsl) {
         pageRequestLocals(body, conn, prelude.terminalAlias(),
-            ProjectionCall.fromLauncher(className(chain.projection()), prelude.terminalAlias(), row));
+            ProjectionCall.fromLauncher(className(chain.projection()), prelude.terminalAlias(),
+                no.sikt.graphitron.emit.ProjectionCalls.NO_ROW_GATE, row));
 
         body.addStatement("$T where = $L", ClassName.get("org.jooq", "Condition"),
             whereCondition(row, chain, prelude));

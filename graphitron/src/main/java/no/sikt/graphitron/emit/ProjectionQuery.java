@@ -3,6 +3,7 @@ package no.sikt.graphitron.emit;
 import no.sikt.graphitron.model.read.StoreHandle;
 import org.jooq.Field;
 import org.jooq.Records;
+import org.jooq.SelectField;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -55,6 +56,7 @@ import static org.jooq.impl.DSL.min;
 import static org.jooq.impl.DSL.when;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.notExists;
+import static org.jooq.impl.DSL.row;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
 
@@ -202,7 +204,9 @@ public final class ProjectionQuery {
      * way of reading, the type it returns and whether that type is table-bound or a pivot's result,
      * whether it is a nesting field, its fields read off its parent's row, its join path's steps
      * in order, the type owning the name a projection writes for it where that is not shared
-     * (an interface a discriminated participant's field is declared by, else the participant), what
+     * (an interface a discriminated participant's field is declared by, else the participant),
+     * whether that owner is the participant itself, so no other participant's projection writes the
+     * name and the read is the participant's alone, what
      * it states about reading it as a list, null where it states no order, what it states about
      * reading it as a single child, the occurrences nested beneath it in the order their fields
      * are declared, for a nesting field that can be absent, when it is, null where it never is, and
@@ -211,7 +215,8 @@ public final class ProjectionQuery {
     public record Arm(String coordinate, List<String> chain, boolean nonNull, int listDepth,
                       List<Column> columns, List<Column> nodeKeys, List<String> pathOrigins, String side,
                       String producerKind, String reads, String targetType, boolean targetTable,
-                      boolean pivot, boolean nesting, List<Step> steps, String aliasOwner, List<Column> liftColumns,
+                      boolean pivot, boolean nesting, List<Step> steps, String aliasOwner,
+                      boolean participantOwned, List<Column> liftColumns,
                       ListRead list, SingleRead single, List<Arm> nested, Absence absence,
                       List<Expression> expressions) {
         public Arm {
@@ -337,7 +342,8 @@ public final class ProjectionQuery {
                 r.value7() == null ? 0 : r.value7(), r.value8(),
                 r.value9().isEmpty() ? r.value21() : r.value9(), r.value10(), r.value11(),
                 r.value12(), r.value13(), r.value14(), r.value15() != null, Boolean.TRUE.equals(r.value16()),
-                Boolean.TRUE.equals(r.value17()), r.value18(), r.value19(), r.value20(), r.value22())));
+                Boolean.TRUE.equals(r.value17()), r.value18(), r.value19().name(), r.value19().participant(),
+                r.value20(), r.value22())));
 
         var lists = lists(store);
         var singles = singles(store);
@@ -422,7 +428,7 @@ public final class ProjectionQuery {
                 return new Arm(fact.coordinate(), chain, fact.nonNull(), fact.listDepth(), fact.columns(),
                     fact.nodeKeys(), fact.pathOrigins(), fact.side(), fact.producerKind(), fact.reads(),
                     fact.targetType(), fact.targetTable(), fact.pivot(), fact.nesting(), fact.steps(), fact.aliasOwner(),
-                    fact.liftColumns(), lists.get(fact.coordinate()),
+                    fact.participantOwned(), fact.liftColumns(), lists.get(fact.coordinate()),
                     singles.getOrDefault(fact.coordinate(), NOT_NARROWED),
                     arms(children.getOrDefault(fact.coordinate(), List.of()), chain, children, lists, singles,
                         absences),
@@ -633,12 +639,20 @@ public final class ProjectionQuery {
     }
 
     /**
+     * The type owning the name a projection writes for a field, null where it is shared, and whether
+     * that type is the participant declaring the field: one row, so the two cannot disagree.
+     */
+    private record Owner(String name, boolean participant) {}
+
+    /**
      * The type owning the name a projection writes for the field, null where it is shared: for a
      * participant a discriminated interface tells apart by a column, the interface declaring the
      * field where one does, else the participant itself, so participants selected into one row
-     * write an interface's field under one name and their own under names of their own.
+     * write an interface's field under one name and their own under names of their own. Beside it,
+     * whether the owner is the participant itself: true exactly where no interface declares the
+     * field, so no other participant's projection writes its name.
      */
-    private static Field<String> aliasOwner(Field<String> graph, Field<String> type, Field<String> field) {
+    private static SelectField<Owner> aliasOwner(Field<String> graph, Field<String> type, Field<String> field) {
         var pa = GRAPHITRON_OCCURRENCE_PARTICIPANT;
         var po = GRAPHITRON_OCCURRENCE.as("po");
         var pf = GRAPHITRON_FIELD.as("pf");
@@ -655,7 +669,9 @@ public final class ProjectionQuery {
             .join(declared).on(declared.GRAPH_NAME.eq(pft.GRAPH_NAME), declared.TYPE_NAME.eq(pft.TARGET_TYPE_NAME),
                 declared.FIELD_NAME.eq(field))
             .where(pa.GRAPH_NAME.eq(graph), pa.PARTICIPANT_TYPE.eq(type), pa.RECOGNIZED_BY.eq("DISCRIMINATOR"));
-        return when(discriminated, coalesce(field(declaringInterface), type));
+        Field<String> byInterface = field(declaringInterface);
+        return row(when(discriminated, coalesce(byInterface, type)), field(discriminated.and(byInterface.isNull())))
+            .mapping((name, participant) -> new Owner(name, Boolean.TRUE.equals(participant)));
     }
 
     /**
@@ -704,6 +720,6 @@ public final class ProjectionQuery {
                         int listDepth, int ordinal, List<Column> columns, List<Column> nodeKeys,
                         List<String> pathOrigins, String side, String producerKind, String reads,
                         String targetType, boolean targetTable, boolean pivot, boolean nesting,
-                        List<Step> steps, String aliasOwner, List<Column> liftColumns,
+                        List<Step> steps, String aliasOwner, boolean participantOwned, List<Column> liftColumns,
                         List<Expression> expressions) {}
 }

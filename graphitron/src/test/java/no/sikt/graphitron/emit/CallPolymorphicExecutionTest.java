@@ -134,6 +134,7 @@ class CallPolymorphicExecutionTest {
                 .addParameter(ParameterizedTypeName.get(ClassName.get("org.jooq", "Table"),
                     WildcardTypeName.subtypeOf(Object.class)), "table")
                 .addParameter(ClassName.get("graphql.schema", "DataFetchingEnvironment"), "env")
+                .addParameter(ClassName.get("org.jooq", "Condition"), "rowGate")
                 .addStatement("$T.record($S, selection)", ProjectedSelections.class, type)
                 .addStatement("return $T.of(table.fields())", List.class)
                 .build())

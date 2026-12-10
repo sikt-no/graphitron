@@ -347,7 +347,7 @@ class EmissionCensusTest {
         // not to re-pin.
         assertThat(refused)
             .containsEntry("INLINE_CHILD", List.of("Customer.addressByCondition",
-                "Film.castActorsViaChain", "Film.filmDetails.language",
+                "FanAlpha.probedTarget", "FanBeta.probedTarget", "Film.castActorsViaChain", "Film.filmDetails.language",
                 "Film.inlineBundle.language", "Film.inlineBundle.languageFiltered", "Film.original.language",
                 "Film.sameRow", "Film.sameRowNested.row", "Film.spoken.language", "FilmActor.actor",
                 "FilmSameRow.film", "FilmSameRow.language", "HostLabelsWithFilms.languageFilms",

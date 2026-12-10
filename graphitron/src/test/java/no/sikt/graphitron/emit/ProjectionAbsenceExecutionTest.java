@@ -81,7 +81,7 @@ class ProjectionAbsenceExecutionTest {
         }
         harness = EmittedCodeHarness.compileStrictly(compiled);
         var unit = harness.load(PACKAGE + ".types.Film");
-        project = unit.getMethod("$project", Map.class, FILM.getClass(), DataFetchingEnvironment.class);
+        project = unit.getMethod("$project", Map.class, FILM.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
         facts = (String) unit.getField("ABSENT$facts").get(null);
         factsFetcher = harness.load(PACKAGE + ".fetchers.FilmFetchers").getMethod("facts", DataFetchingEnvironment.class);
         extras = (String) unit.getField("ABSENT$extras").get(null);
@@ -132,7 +132,7 @@ class ProjectionAbsenceExecutionTest {
     @DisplayName("the flags are projected whatever the selection, under the names the unit declares")
     void projectedWhateverTheSelection() throws Exception {
         @SuppressWarnings("unchecked")
-        var fields = (List<Field<?>>) project.invoke(null, Map.of(), FILM, null);
+        var fields = (List<Field<?>>) project.invoke(null, Map.of(), FILM, null, org.jooq.impl.DSL.noCondition());
         assertThat(fields).extracting(Field::getName).containsExactlyInAnyOrder(facts, extras, rated);
         assertThat(List.of(facts, extras, rated))
             .containsExactly("__absent_Film$facts", "__absent_Film$extras", "__absent_Film$extras/rated");
@@ -172,7 +172,7 @@ class ProjectionAbsenceExecutionTest {
                 int id = 990002;
                 dsl.insertInto(FILM).set(FILM.FILM_ID, id).set(FILM.TITLE, "ABSENCE").set(FILM.LANGUAGE_ID, 1).execute();
                 @SuppressWarnings("unchecked")
-                var fields = (List<Field<?>>) project.invoke(null, grouped(selected), FILM, null);
+                var fields = (List<Field<?>>) project.invoke(null, grouped(selected), FILM, null, org.jooq.impl.DSL.noCondition());
                 var row = dsl.select(fields).from(FILM).where(FILM.FILM_ID.eq(id)).fetchOne();
                 read.set(new Answer(row.get(facts, Boolean.class), factsFetcher.invoke(null, env(row, selected)), row));
                 throw new RolledBack();
@@ -214,7 +214,7 @@ class ProjectionAbsenceExecutionTest {
                 written.on(dsl.insertInto(FILM).set(FILM.FILM_ID, id).set(FILM.TITLE, "absence")
                     .set(FILM.LANGUAGE_ID, 1)).execute();
                 @SuppressWarnings("unchecked")
-                var fields = (List<Field<?>>) project.invoke(null, grouped(field("title")), FILM, null);
+                var fields = (List<Field<?>>) project.invoke(null, grouped(field("title")), FILM, null, org.jooq.impl.DSL.noCondition());
                 var row = dsl.select(fields).from(FILM).where(FILM.FILM_ID.eq(id)).fetchOne();
                 read.set(List.of(row.get(facts, Boolean.class), row.get(extras, Boolean.class),
                     row.get(rated, Boolean.class)));

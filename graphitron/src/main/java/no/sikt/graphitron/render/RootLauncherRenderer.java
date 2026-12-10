@@ -17,6 +17,8 @@ import com.palantir.javapoet.TypeName;
 
 import javax.lang.model.element.Modifier;
 
+import static no.sikt.graphitron.emit.ProjectionCalls.NO_ROW_GATE;
+
 /**
  * The root launcher renderer: interprets one {@link LauncherCommand} into the
  * {@code public static <Ret> rows<Field>(DSLContext dsl, DataFetchingEnvironment env)} method
@@ -136,7 +138,7 @@ public final class RootLauncherRenderer {
                     case TenantStrategy.Single ignored -> {
                         switch (row.result()) {
                             case ResultShape.SingleRecord single -> builder.addCode(singleRecordBody(
-                                ProjectionCall.fromLauncher(className(anchor.projection()), tableLocal, row),
+                                ProjectionCall.fromLauncher(className(anchor.projection()), tableLocal, NO_ROW_GATE, row),
                                 select -> selectChain(select, tableLocal, false, false)));
                             case ResultShape.RecordList list -> {
                                 boolean ordered = list.ordering() != null;
@@ -283,7 +285,7 @@ public final class RootLauncherRenderer {
 
     private static CodeBlock selectChain(LaunchSource.AnchorTable anchor, LauncherCommand row,
             String tableLocal, boolean isList, boolean ordered) {
-        return selectChain(ProjectionCall.fromLauncher(className(anchor.projection()), tableLocal, row),
+        return selectChain(ProjectionCall.fromLauncher(className(anchor.projection()), tableLocal, NO_ROW_GATE, row),
             tableLocal, isList, ordered);
     }
 
@@ -318,7 +320,7 @@ public final class RootLauncherRenderer {
             ParameterizedTypeName.get(ClassName.get("org.jooq", "Field"),
                 com.palantir.javapoet.WildcardTypeName.subtypeOf(Object.class)));
         code.addStatement("$T selectFields = $L", listOfField,
-            ProjectionCall.fromLauncher(className(anchor.projection()), tableLocal, row));
+            ProjectionCall.fromLauncher(className(anchor.projection()), tableLocal, NO_ROW_GATE, row));
         code.add("return $T.fanOutRows(env, dsl -> $L$L);\n", className(fanned.carrier()),
             selectChain(CodeBlock.of("selectFields"), tableLocal, true, ordered), fanOutNarrowing);
         return code.build();
@@ -354,7 +356,7 @@ public final class RootLauncherRenderer {
         code.addStatement(
             "$T page = $T.pageRequest(first, last, after, before, $L, orderBy, extraFields, $L)",
             helperClass.nestedClass("PageRequest"), helperClass, connection.defaultPageSize(),
-            ProjectionCall.fromLauncher(className(projection), aliasLocal, row));
+            ProjectionCall.fromLauncher(className(projection), aliasLocal, NO_ROW_GATE, row));
         code.add(ConnectionConstruction.fetchPage(helperClass, built, RESULT_OF_RECORD, "result",
             CodeBlock.builder()
                 .add("dsl\n")
@@ -578,7 +580,7 @@ public final class RootLauncherRenderer {
         }
         code.add(conditionStatement(row, terminal, hopFilters));
 
-        var projection = ProjectionCall.fromLauncher(className(chain.projection()), terminal, row);
+        var projection = ProjectionCall.fromLauncher(className(chain.projection()), terminal, NO_ROW_GATE, row);
         switch (row.result()) {
             case ResultShape.SingleRecord single -> {
                 String from = fromLocal;
