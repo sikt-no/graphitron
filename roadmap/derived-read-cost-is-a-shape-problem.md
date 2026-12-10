@@ -143,14 +143,6 @@ built-in directive means what graphql-java executes.
     owns it: F's path element for a path's condition, the `@order` field's ordinal for its path's condition.
   * **The emitted applications number their own** `open`. A configured or minted application keeps
     an ordinal of its own, and the authored ones rank by position instead of copying one.
-* **The schema-file extensions are a set, keyed by the extension** `open`.
-  `store_graph_schema_extension` numbers each accepted extension by an ordinal, but the extensions
-  arrive as a `Set` (`AbstractRewriteMojo.buildSchemaRecipe`, `RunContext`), whose iteration order
-  differs from one JVM to the next, so two captures of one configuration number the same extensions
-  differently: on opptak, tilgangsstyring and sis the two rows swapped positions 0 and 1 between
-  runs. The filter is a set, so the relation is keyed by graph and extension, the ordinal goes, and
-  a reader that ordered by it orders by the extension. A capture twice over one configuration
-  writes the same rows.
 
 ### The classpath family affords what its readers ask `open`
 
@@ -440,33 +432,41 @@ The terms *result set*, *page*, *cursor position* and *how the result set was pr
   `graphitron_argument_scope_table` and `graphitron_input_field_resolving_table` with their rule
   views, `intent_field_navigated_type` and their three `DerivationStratum` steps, which leaves
   `ClassificationDomainCapture` the stratum's only step.
-  * **Capture written twice and read by neither copy goes** `open`, F's. The `graphitron_ast_*`
-    entries and the decode copies beside them that the audit's second group lists, a family at a
-    time, each family's fact shown to reach its readers another way or its reader named. The
-    `@service`, `@externalField`, `@pivot`, `@defaultOrder` and DATABASE handler decodes went
-    (2026-11-12), their applications standing in the `graphql_ast_` entries.
-  * **Each relation written ahead of its reader names it** `open`. The audit's third group, among
-    them `graphitron_occurrence_source_object`: the owner names the reader in the graph, or the
-    relation goes. `graphitron_entry_defect_method` went (2026-11-12), and `graphitron_occurrence_parameter`
-    went with E's PARAMETER deletion.
-    `graphitron_fetcher` is read: `graphitron_producer` and `graphitron_reader` key into it as its
-    subtypes and `graphitron_entry_defect_rule` reads it, a reach a census of Java readers does not
-    see; it goes with them under "The producer's readers read the occurrence producer, and the field-keyed family goes, claimed by B".
-    E's, answered (2026-11-07): the key row is gone, its fill `graphitron_occurrence_producer_lift`
-    read by `FrameQuery`, `RoutineWriteQuery`, the sources, the key defects and the outbox, and by
-    "A split carries the target's key where the source states it"; `graphitron_occurrence_producer_write`
-    by "A `@mutation(table:)` that disagrees with its return's table is a defect" and by the write
-    producer's readers under
-    "The producer's readers read the occurrence producer, and the field-keyed family goes, claimed by B";
-    `graphitron_fetcher` goes under that same node, the fetcher being
-    derived off `graphitron_occurrence_producer`, which the frame's query reads already.
-    `graphitron_occurrence_source_object` is F's, the source being F's.
-  * **Settings and catalog facts nothing reads go** `open`, F's. The audit's fourth group, among
-    them the `store_graph_` settings and `sql_table_record_supertype`, each checked against the
-    generator's configuration first. `store_graph_lint_disabled_rule` and
-    `federation_version_directive_location` went (2026-11-12), the generator reading its lint
-    settings off its configuration; `store_graph_supergraph` stays, the `<supergraph>` parameter's
-    only copy and named as its reader by R643's peer surface.
+  Rechecked on trunk 2026-12-10, every relation of `graphitron-model.sql` against main Java in every
+  module (jOOQ constants, record classes, aliases and SQL strings, a write position not counted),
+  the rule files (each read made by the relation the rule fills, a defect or lint rule's reads
+  counted outright), view bodies and `REFERENCES`, reads closed over from the live relations;
+  test Java and fact documents not counted. Went: `code_constructor_parameter`, the holder chosen
+  off `code_constructor.is_buildable`, which the capture decides from the parameters it reads;
+  `graphitron_occurrence_tenant_slot_column`, the column arm of the tenant slot, `ConnectionQuery`
+  reading the slot supertype and the node-id arm and nothing which column binding a slot rests on;
+  the view `graphitron_synthesized_node_type_id`, a second statement of the rows
+  `graphitron_directive_application_node_type` holds, which the emitted registry reads; and the
+  recipe relations `store_graph_schema_input` and `store_graph_schema_extension`, written for a
+  currency check that was never written, what a file's entry configures being
+  `store_graph_source_input`'s, with the node keying the extensions as a set.
+  Stay, each with its reader named: the ordering family `graphitron_occurrence_ordering` and the
+  ten relations under it, written ahead of the readers R1228's ordering slice S3 moves onto them;
+  `graphitron_ast_enum_entry`, read by R1228's call node, as its enum-value node says;
+  `graphitron_ast_error_database_handler_entry`, read by R1228's `@error` handler node and R1168's
+  shadowing rule; `graphitron_ast_field_condition_entry`, the only copy of a written `override:`,
+  named under "The generator emits from an argument only when no call binds it";
+  `sql_embeddable_column`, the only copy of which columns an embeddable covers, named under
+  "A nested input under a jOOQ record binds to the embeddable it names";
+  and `store_graph_supergraph`, named by R643. The audit's
+  other leads are read now: `graphitron_occurrence_source_object` by the built-class rules and
+  `OccurrenceSources`, `store_graph_tenant_column` by the tenant rules and emitters, `sql_enum_binding`
+  by the participant rule, `code_throwable_supertype` by the outcome defect rule,
+  `sql_table_record_supertype` by the node-id shape rule, and the discriminator, order and index
+  entries by their rules. That finished the three children, capture written twice, relations
+  written ahead of their readers and settings nothing reads, which went from this graph.
+  Left: subtypes whose stored rows nothing reads although their staged rows are what fills the
+  supertype, `graphitron_directive_application_configured`, `_inherited`, `_node_key`,
+  `_node_type`, `_voucher_field` and `_voucher_transport`, `graphitron_directive_authored`,
+  `graphitron_directive_federation`, `graphitron_type_authored` and `graphitron_type_federation`.
+  Each costs a prune and a merge a capture; dropping the stored copy needs a stage that no relation
+  backs, since `RuleText` names a stage table after its target. Open for Alf and Filip whether a
+  subtype nothing reads is kept as the kind's statement.
 * **A path is keyed per pair of tables** `blocked`, on "A walked landing judges `PATH_LANDING_UNKNOWN`".
   Landed but for its child.
   * **A walked landing judges `PATH_LANDING_UNKNOWN`** `open`, F's.
@@ -1716,7 +1716,7 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
       contradicts by keying on `graphql_ast_entry` rather than an application.
     * **Hierarchies the capture families hide** `open`, for the subtype marking. `sql_constraint` by
       `constraint_type`, `sql_table_field` by `kind`, the node metadata and legacy key `_unreadable`
-      pairs, `store_graph_schema_input.kind`, `store_graph_outbox_role.kind`, `store_class_file`
+      pairs, `store_graph_outbox_role.kind`, `store_class_file`
       split between two owners by `read_by` while `meta_relation` names one, and twenty-seven
       `graphitron_ast_*_entry` relations keyed exactly by an application's position, subtypes of
       `graphql_ast_directive_application_entry` told apart by its directive name.
@@ -1732,8 +1732,8 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
       columns `sql_column` skips for lack of a declared position, a foreign key risk older than
       staging.
     * **A classpath fact decided over the whole classpath is not stored per entry** `open`.
-      `code_throwable` and its supertypes, `code_method.form`, the method and constructor
-      parameters' `role` and extraction and `code_constructor.is_buildable` go stale when a
+      `code_throwable` and its supertypes, `code_method.form`, the method parameters' `role`
+      and extraction and `code_constructor.is_buildable` go stale when a
       supertype's entry changes and this one is not reopened, and depend on which graph's classpath
       opened it; inherited read and write slots see only the classes opened in the same reading, the
       first copy winning.
@@ -1744,8 +1744,7 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
     * **`code_class_exit` is stepped** `open`, once the stepped form reaches it; `code_method`'s three
       subtype relations defer their supertype.
     * **The configuration relations cascade alike** `open`. The outbox role, payload entry and
-      session handle keys do not cascade where the module entry's does; `store_graph_source_input`
-      restates per file what `store_graph_schema_input` holds per recipe binding, and
+      session handle keys do not cascade where the module entry's does, and
       `federation_written_version` is a hand upsert outside the staged set.
     * **A gather skipped on an unchanged stamp sees a change in its own code** `open`. Within one
       generator version a changed gathering code is missed, which only a snapshot's dev loop meets
@@ -3723,6 +3722,14 @@ gatherer's analysing cadence went too: `DerivationStratum.analysingCadenceApplie
 `defects/input-field-resolving-table-consuming-field` went with what they claimed;
 `scenarios/default-order` stays, the manual's `@defaultOrder` and `@asConnection` examples rendering
 from it.
+
+**Relations nobody read** (2026-12-10). `code_constructor_parameter` and its grain
+`constructor-parameter`; `graphitron_occurrence_tenant_slot_column` and its rule
+`graphitron_occurrence_tenant_slot_column_rule`; the view `graphitron_synthesized_node_type_id` and
+its grain `synthesized-node-type-id`; `store_graph_schema_input` and `store_graph_schema_extension`,
+with `StoreEntries.schemaInputs` and `schemaExtensions`. `graphitron_ast_error_database_handler_entry`,
+retired above, was captured again (2026-11-16) for R1168's shadowing rule and R1228's `@error`
+handler node, and is not retired vocabulary.
 
 **The field-keyed key row dissolved into the fill** (2026-11-11). `graphitron_field_key_row`,
 `graphitron_field_key_row_accessor`, `graphitron_field_key_row_rule`, the `field-key-rows` stage and
