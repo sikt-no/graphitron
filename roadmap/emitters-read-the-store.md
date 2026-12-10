@@ -689,16 +689,16 @@ consider an sql query a private thing and each emitter should have its own").
     `LiftEmitter`'s `FOUND` marker and parent column go. Its index column takes the declared `__idx__`
     alias, and it builds rows without an unchecked generic array cast. Split along risk on take-up
     (architect, 2026-12-10); the spike branch is not on origin, so `KeyedValues` is designed afresh.
-    * **L2a. `KeyedValues` renders the root lookup's and `Query.node`'s derived table** `open`. It owns
+    * **L2a. `KeyedValues` renders the root lookup's and `Query.node`'s derived table** `done` (`ca509c71f`). It owns
       the `__idx__` label, the cells and the `ON` predicate, and builds rows by `Rows.toRowArray` over
       one typed key row per position; `RootReadEmitter`'s inline copy and `OrderKeys.LOOKUP_INDEX_ALIAS`
       go, and `ValuesJoinRowBuilder`'s cell and `ON` spelling delegate to it while walk callers last.
-    * **L2b. A lift reads a local `KeyedValues` table** `blocked`, on L2a and a ruling for Alf or Filip.
+    * **L2b. A lift reads a local `KeyedValues` table** `blocked`, on a ruling for Alf or Filip.
       The `<Table>Source` class and `PARENT` go, `SERVICE_KEY_TOO_WIDE_UNSUPPORTED` counting the key
       `+ 1`; `FOUND` goes only if a row gone after a filtered or to-many hop may answer nothing rather
       than a null (`code-generation-triggers.adoc`, the routine-write paragraph), decided once on
       `LiftQuery.Row` and pinned first by an execution test of a gone and a filtered row.
-    * **L2c. The split query's parent input is `KeyedValues`** `blocked`, on L2a. `BatchedRowsFragments`'
+    * **L2c. The split query's parent input is `KeyedValues`** `open`. `BatchedRowsFragments`'
       `parentInput` and the index `SplitRowsMethodEmitter` reads move, then every mechanical walk caller,
       `ValuesJoinRowBuilder` going or listed under "Retired vocabulary"; `batch-lookups.adoc` follows.
   * **L3. A batched list or single child is loaded from the store** `blocked`, on L2 and "The
