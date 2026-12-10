@@ -74,9 +74,9 @@ Two smaller departures from the plan as approved, both in the shape of the code 
 
 Query batching (a JSON array of operations in one body) is not part of the GraphQL-over-HTTP specification and stays unsupported, now explicitly: an array body is the `422` above instead of silently running its first operation. Supporting it later means accepting an array in the decode helper and answering an array; the size limit would bound the whole batch.
 
-## Open question for Alf and Filip
+## Documentation
 
-No manual reference page states the HTTP runtime's request rules today; the comparable number bounds live only in `GraphqlHttpHandler`'s class javadoc. The new `413` and the 2 MB default change what a consumer sees, which argues for a manual page. Whether to open one under `docs/manual/reference/` is their call; until they decide, this item puts the rules in the javadoc as above and does not open the page by default.
+Settled by Alf during implementation: the item is not done until the rules are documented in the manual. No reference page stated the HTTP endpoint's request rules, so the item adds `docs/manual/reference/http-endpoint.adoc`, linked from the reference index. It states every refusal the handler makes, the existing ones included (the number bounds, the GET `405`, the operation policy, the parse-failure `400`, the redacted `500`), so the page is the one place a consumer reads what the endpoint admits: the response media type and what a legacy `application/json` client gets, what a POST body and a GET request must be, the size limit and what the container does after a `413`, the number bounds, and a table of refusals in the order they are checked with status, legacy status and message. The handler's class javadoc and `maxRequestBytes()`'s javadoc point at it.
 
 ## Architect consult before handover
 
@@ -86,7 +86,7 @@ Raised by the `principles-architect` on the delivered change, and what was done:
 * The `readNBytes` departure and the `decodeAndExecute` split were not recorded; they are, above. Done.
 * The default's javadoc called 2 MiB "Apollo Router's default"; Apollo Router's `http_max_request_bytes` default is 2,000,000 bytes. The attribution is dropped and the default stays 2 MiB as the spec decided. Done.
 * Javadoc stated Quarkus's discard and keep-alive behaviour as general; it now says it was measured on 3.39 and 3.40. Done.
-* The manual-page question below is still open and needs Alf and Filip's answer or an explicit deferral before the Done gate.
+* The manual-page question was open; Alf settled it: the page is part of this item (Documentation, above). Done.
 * Not taken up: folding the non-positive `maxRequestBytes()` log line into `logOverrideFailure`. That helper's "returned null" wording does not fit a returned number, and widening it for one caller adds more than it removes.
 
 ## Architect consult (taken up)

@@ -280,6 +280,9 @@ public interface GraphitronApplication {
      * <p>If an override throws or returns a value below {@code 1}, the handler logs one ERROR line
      * naming the application class and applies the default.
      *
+     * <p>The manual's HTTP endpoint reference states this limit with the endpoint's other request
+     * rules.
+     *
      * @return the largest accepted POST body in bytes; positive
      */
     default int maxRequestBytes() {

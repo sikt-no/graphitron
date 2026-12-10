@@ -10,6 +10,10 @@ These pages are where Graphitron's rules are stated: what an author may write, w
 
 * xref:runtime-api.adoc[Runtime API reference]: the `Graphitron.buildSchema(...)` facade (single-arg and federation two-arg overloads), the `Graphitron.newExecutionInput(...)` schema-driven factory (`DSLContext` first, then typed `contextArgument` slots reflected from your `@service` / `@condition` directives), the sealed `GraphitronContext` per-request interface (`getDslContext`, `getContextArgument`, `getValidator`), the `NodeIdEncoder` utility (generic `encode`/`peekTypeId`/`decodeValues`/`decodeColumns` plus per-Node `encode<TypeName>` and `decode<TypeName>` helpers), and the consumer hooks a `GraphitronRuntime` carries (`FetcherErrorLog`, `FetcherErrorResponse`, `BatchSizeLimit`).
 
+== HTTP endpoint
+
+* xref:http-endpoint.adoc[HTTP endpoint reference]: how `graphitron-jakarta-rest` admits a GraphQL-over-HTTP request. Covers the response media type and what a legacy `application/json` client gets, what a POST body and a GET request must be (exactly one JSON object, no batches), the request size limit `GraphitronApplication.maxRequestBytes()` and what the container does after a `413`, the bound on numbers, and every refusal with its status and message.
+
 == Maven plugin
 
 * xref:mojo-configuration.adoc[Maven plugin configuration]: every parameter on every goal of `graphitron-maven-plugin`. Covers the four goals (`generate`, `validate`, `capture`, `dev`), the shared `<configuration>` parameters (`outputDirectory`, `outputPackage`, `jooqPackage`, `schemaInputs`), the `dev`-only watch parameters (`port`, `debounceMs`, `skipInitial`), and the `<schemaInput>` POM binding.

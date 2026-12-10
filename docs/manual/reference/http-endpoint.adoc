@@ -1,0 +1,114 @@
+= HTTP endpoint reference
+:description: How graphitron-jakarta-rest admits a GraphQL-over-HTTP request: what a request must be, how large it may be, and what each refusal answers.
+:!toc:
+
+The rules `graphitron-jakarta-rest` applies to a GraphQL-over-HTTP request before the engine runs it. They hold wherever the endpoint is served: the built-in `GraphqlResource` at `/graphql`, a resource of your own that returns `GraphqlEndpoint.request(...)` from a locator, or one that calls `GraphqlHttpHandler` directly. Where a rule differs between those, the rule says so.
+
+== Response media type
+
+A request that accepts `application/graphql-response+json`, or accepts anything, or sends no `Accept` header, gets `application/graphql-response+json`. A request that accepts `application/json` and not `application/graphql-response+json` is a legacy client and gets `application/json`.
+
+The two differ in status codes. A legacy client gets every GraphQL request error, and every redacted server fault, as `200` with the error in the body, as the GraphQL-over-HTTP specification asks for that media type. Three refusals are answered at the HTTP level instead and keep their status for a legacy client too: a body over the size limit (`413`), an operation refused on GET (`405`), and an operation an operation policy refuses (the policy's status). In every case the body is a GraphQL response with an `errors` list.
+
+== What a request is
+
+A POST request carries its parameters in the body, which is exactly one JSON object: the GraphQL document under `query`, a string and required, and optionally `operationName`, `variables` and `extensions`. Members it does not know are ignored. Only whitespace may follow the object. A JSON array in place of the object is not accepted, so a batch of operations in one body is refused as a whole rather than run.
+
+A GET request carries the same four as query parameters. `query` is required, and `variables` and `extensions`, when present, are each exactly one JSON object, with only whitespace after it. GET runs queries only.
+
+The body is read as UTF-8, JSON's encoding, whatever `charset` the request declares. Malformed UTF-8 is refused as invalid JSON.
+
+== Request size
+
+A POST body may be at most `GraphitronApplication.maxRequestBytes()` bytes, 2 MiB unless the application overrides it. A larger body is answered `413` before the operation policy, the execution-input supplier or the engine runs, for a legacy client too.
+
+On the built-in endpoint and on every `GraphqlEndpoint.request(...)` mount the body is read as a stream and never past the limit: a `Content-Length` over it is refused before any of the body is read, and a body sent chunked, without `Content-Length`, is refused as soon as it passes the limit. The body is therefore never held in memory beyond the limit. `GraphqlHttpHandler`'s `post` methods take the body as a `String`, which the container has already read in full, so through them the limit gives the same answer and no memory protection; mount `GraphqlEndpoint.request(...)` when you need the protection.
+
+An override of `maxRequestBytes()` that throws, or returns a value below `1`, is logged at ERROR with the application's class name, and the default applies.
+
+The limit is for the GraphQL endpoint alone. The container's own limit stays the outer bound for every route; in Quarkus that is `quarkus.http.limits.max-body-size`, 10 MiB by default, which answers a declared `Content-Length` over it with Quarkus's own `413` before Graphitron runs. Set it no lower than `maxRequestBytes()`, or Quarkus refuses first.
+
+What the client sends after a `413` is the container's to handle. The `413` asks for no `Connection: close`: closing while the client still sends risks the client seeing a reset rather than the answer. Quarkus (measured on 3.39 and 3.40) reads and discards the rest without holding it and keeps the connection for the client's next request, so a client that goes on sending costs bandwidth, not memory. Stopping such a client is a matter for the HTTP layer, for every route.
+
+== Numbers
+
+A number in `variables` or `extensions`, at any depth, whose plain decimal form has more than 1000 digits is refused, as is an integer or float token of the document with more than 1000 digits, and a document whose integer and float tokens are written with more than 10,000 characters in all. Each is refused before anything parses the document or coerces a value. Numeric text in a string is not a number here: a string variable or a string literal is bounded where its value is parsed.
+
+== Refusals
+
+The checks run in the order of this table; the first that fails answers.
+
+[cols="3,1,1,3"]
+|===
+|Request |Status |Legacy status |Message
+
+|POST body larger than `maxRequestBytes()`
+|`413`
+|`413`
+|`The request body is larger than <n> bytes.`
+
+|POST body empty or blank
+|`422`
+|`200`
+|`The request body must be a JSON object with a 'query'.`
+
+|POST body that is not valid JSON, data after the object and malformed UTF-8 included
+|`422`
+|`200`
+|`Request body is not valid JSON.`
+
+|POST body whose top-level value is valid JSON but not an object: an array, a batch included, or a scalar
+|`422`
+|`200`
+|`The request body must be a JSON object with a 'query'.`
+
+|POST body without a `query` string
+|`422`
+|`200`
+|`The request must include a 'query' string.`
+
+|GET without a `query` parameter
+|`422`
+|`200`
+|`The request must include a 'query' parameter.`
+
+|GET `variables` or `extensions` that is not exactly one JSON object
+|`422`
+|`200`
+|`The 'variables'/'extensions' parameter is not valid JSON.`
+
+|A number in `variables` or `extensions` with more than 1000 digits
+|`422`
+|`200`
+|`A number in 'variables' or 'extensions' has more than 1000 digits written out in full.`
+
+|A number in the document with more than 1000 digits, or its numbers written with more than 10,000 characters in all
+|`422`
+|`200`
+|`A number in the GraphQL document has more than 1000 digits written out in full.` or `The numbers in the GraphQL document are written with more than 10000 characters in all.`
+
+|A document that does not parse, on GET or on a POST with an operation policy
+|`400`
+|`200`
+|`The GraphQL document could not be parsed.`
+
+|A mutation or subscription on GET
+|`405`, with `Allow: POST`
+|`405`
+|`GraphQL <operation> operations must use POST, not GET.`
+
+|An operation the POST's operation policy refuses
+|the policy's status
+|the policy's status
+|the policy's message
+|===
+
+A POST with no operation policy is not parsed before execution, so a document that does not parse there is the engine's `InvalidSyntax` result, `400` (`200` for a legacy client).
+
+== After admission
+
+An admitted request runs. Its status is `200` when the response has no errors or execution began; `400` when the document does not parse; `422` for any other request error the engine reports, such as a validation or variable-coercion error. A legacy client gets `200` for all three.
+
+A fault while building the execution input or executing, other than a client fault the application chooses to answer, is logged under a reference and answered `500` (`200` for a legacy client) with a message that carries only the reference; xref:../how-to/error-channel.adoc[How-to: The errors channel] covers choosing the reference and the text.
+
+xref:index.adoc[← Back to the reference index]

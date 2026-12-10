@@ -95,6 +95,8 @@ import java.util.function.Supplier;
  * }
  * </pre>
  *
+ * <p>The manual's HTTP endpoint reference states every rule below with its status and message.
+ *
  * <p>Properties that sketch depends on:
  *
  * <ul>
@@ -135,7 +137,8 @@ import java.util.function.Supplier;
  *       and so is one whose top-level value is not an object: a JSON array of operations (a batch)
  *       is not run, not even its first element.</li>
  *   <li><b>A POST body is bounded by {@link GraphitronApplication#maxRequestBytes()}.</b> A larger
- *       body is answered {@code 413}, under legacy {@code application/json} too, before the policy, the input supplier or the engine runs.
+ *       body is answered {@code 413}, under legacy {@code application/json} too, before the
+ *       policy, the input supplier or the engine runs.
  *       {@link GraphqlEndpoint.Request} reads the body as a stream and refuses it without reading
  *       past the limit, with or without {@code Content-Length}. The {@code post} methods here take
  *       the body as a {@code String}, which the container has already read into memory, so on
@@ -269,8 +272,9 @@ public class GraphqlHttpHandler {
      * {@link GraphitronApplication#maxRequestBytes()} plus one byte of it: a {@code Content-Length}
      * over the limit is refused before reading, and a body that runs past the limit without one
      * (chunked) is refused as soon as it does. Either refusal is a {@code 413}; what the client sends
-     * after it is the container's to discard or refuse. {@link GraphqlEndpoint.Request} is the one caller, so the bound
-     * holds on the built-in endpoint and on every {@link GraphqlEndpoint} mount.
+     * after it is the container's to discard or refuse. {@link GraphqlEndpoint.Request} is the one
+     * caller, so the bound holds on the built-in endpoint and on every {@link GraphqlEndpoint}
+     * mount.
      *
      * <p>The body is decoded as UTF-8, JSON's encoding, whatever {@code charset} the request
      * declares; malformed UTF-8 is answered as invalid JSON.
