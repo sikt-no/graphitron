@@ -83,13 +83,13 @@ class FillEmitterTest {
         rows = FACTS.read("scenarios/occurrence-call-parameter", graph -> FillQuery.read(graph.handle()).stream()
             .collect(java.util.stream.Collectors.toMap(FillQuery.Row::coordinate, java.util.function.Function.identity())));
         var host = TypeSpec.classBuilder("Probes").addModifiers(Modifier.PUBLIC)
-            .addMethod(probe("root", row("Query.callEveryFill"), Optional.empty()))
-            .addMethod(probe("configured", row("Query.callCountOn"), Optional.empty()))
-            .addMethod(probe("enums", row("Query.callMoods"), Optional.empty()))
-            .addMethod(probe("listed", row("Query.callListed"), Optional.empty()))
-            .addMethod(probe("moodsThroughList", row("Query.callMoodsThroughList"), Optional.empty()))
-            .addMethod(probe("sets", row("Query.callSets"), Optional.empty()))
-            .addMethod(probe("child", row("Film.titleUppercase"), Optional.of(KEYS)))
+            .addMethods(probe("root", row("Query.callEveryFill"), Optional.empty()))
+            .addMethods(probe("configured", row("Query.callCountOn"), Optional.empty()))
+            .addMethods(probe("enums", row("Query.callMoods"), Optional.empty()))
+            .addMethods(probe("listed", row("Query.callListed"), Optional.empty()))
+            .addMethods(probe("moodsThroughList", row("Query.callMoodsThroughList"), Optional.empty()))
+            .addMethods(probe("sets", row("Query.callSets"), Optional.empty()))
+            .addMethods(probe("child", row("Film.titleUppercase"), Optional.of(KEYS)))
             .build();
         var dir = Files.createTempDirectory("fill");
         harness = EmittedCodeHarness.compileFilesStrictly(
@@ -98,8 +98,11 @@ class FillEmitterTest {
         for (var m : harness.load(PACKAGE + ".Probes").getDeclaredMethods()) probes.put(m.getName(), m);
     }
 
-    /** A method with the body's signature, declaring the fills and handing back the arguments. */
-    private static MethodSpec probe(String name, FillQuery.Row row, Optional<TypeName> keys) {
+    /**
+     * A method with the body's signature, declaring the fills and handing back the arguments, and the
+     * helpers the fills call beside it.
+     */
+    private static List<MethodSpec> probe(String name, FillQuery.Row row, Optional<TypeName> keys) {
         var emitted = (FillEmitter.Result.Emitted) FillEmitter.emit(row, keys, RUNTIME);
         var method = MethodSpec.methodBuilder(name)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
@@ -108,7 +111,9 @@ class FillEmitterTest {
         method.addParameter(ENV, "env").addParameter(DSL_CONTEXT, "dsl");
         emitted.statements().forEach(method::addStatement);
         method.addStatement("return new Object[] {$L}", CodeBlock.join(emitted.arguments(), ", "));
-        return method.build();
+        var methods = new java.util.ArrayList<MethodSpec>(emitted.helpers());
+        methods.add(method.build());
+        return methods;
     }
 
     @AfterAll

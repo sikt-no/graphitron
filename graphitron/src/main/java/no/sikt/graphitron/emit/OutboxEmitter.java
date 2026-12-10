@@ -21,6 +21,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 /**
  * Emits the companion method of one {@code @outbox}-carrying write coordinate, and the call to it,
@@ -374,7 +375,7 @@ public final class OutboxEmitter {
         var roots = new LinkedHashSet<String>();
         row.messages().stream().flatMap(m -> m.leaves().stream())
             .filter(l -> l.kind() == LeafKind.ARGUMENT)
-            .forEach(l -> roots.add(l.segments().getFirst()));
+            .forEach(l -> roots.add(l.steps().getFirst()));
         return List.copyOf(roots);
     }
 
@@ -604,51 +605,47 @@ public final class OutboxEmitter {
     /**
      * An argument leaf: the value the client sent at the path, absent where an argument or an input
      * field on the way was left out, {@code null} where the last was set to it. A value that is an
-     * object or a list is rendered as the JSON it is.
+     * object or a list is rendered as the JSON it is. A path through a list reads each element: one
+     * JSON array per list read through, in the order sent, an element with no value at the path
+     * giving {@code null} at its place; the list itself, or anything above it, left out or
+     * {@code null} leaves the key absent. The walk follows the landing's stored steps, not the
+     * written path, so a key column named past a node id ends on the id it decodes.
      */
     private static CodeBlock argumentLeaf(Row row, Leaf leaf, String entries, CodeBlock key, String local,
                                           String outputPackage) {
-        // A key column named past a node id is not a name in the argument; the walk ends on the id.
-        var segments = leaf.keyPosition() == null ? leaf.segments()
-            : leaf.segments().subList(0, leaf.segments().size() - 1);
-        var root = argLocal(segments.getFirst());
+        var steps = leaf.steps();
+        int last = steps.size() - 1;
+        int firstList = leaf.lists().stream().filter(i -> i < last).mapToInt(Integer::intValue).min().orElse(-1);
         var b = CodeBlock.builder();
-        if (segments.size() == 1) {
-            b.beginControlFlow("if (env.containsArgument($S))", segments.getFirst());
-            addArgument(b, row, leaf, entries, key, CodeBlock.of("$L", root), local, outputPackage);
-            return b.endControlFlow().build();
+        UnaryOperator<CodeBlock> landing = landing(b, row, leaf, local, outputPackage, leaf.lists().contains(last));
+        var root = CodeBlock.of("$L", argLocal(steps.getFirst()));
+        if (firstList < 0) {
+            var reached = ArgumentReads.reached(steps, last, root, local, true);
+            return b.beginControlFlow("if ($L)", reached.condition())
+                .addStatement("$L.add($L.value($L($L)))", entries, key, JSON_VALUE_HELPER,
+                    landing.apply(reached.value()))
+                .endControlFlow()
+                .build();
         }
-        // arg instanceof Map<?, ?> p1 && p1.get("b") instanceof Map<?, ?> p2 && p2.containsKey("c")
-        var condition = CodeBlock.builder();
-        String current = root;
-        for (int i = 1; i < segments.size(); i++) {
-            String pattern = local + "_" + i;
-            boolean last = i == segments.size() - 1;
-            if (i == 1) {
-                condition.add("$L instanceof $T<?, ?> $L", current, MAP, pattern);
-            } else {
-                condition.add(" && $L.get($S) instanceof $T<?, ?> $L", current, segments.get(i - 1), MAP, pattern);
-            }
-            if (last) {
-                condition.add(" && $L.containsKey($S)", pattern, segments.get(i));
-            }
-            current = pattern;
-        }
-        b.beginControlFlow("if ($L)", condition.build());
-        addArgument(b, row, leaf, entries, key, CodeBlock.of("$L.get($S)", current, segments.getLast()), local,
-            outputPackage);
-        return b.endControlFlow().build();
+        var reached = ArgumentReads.reached(steps, firstList, root, local, false);
+        String read = local + "_read";
+        return b.beginControlFlow("if ($L)", reached.condition())
+            .add(ArgumentReads.throughLists(steps, leaf.lists(), firstList, reached.value(), read, landing))
+            .addStatement("$L.add($L.value($L($L)))", entries, key, JSON_VALUE_HELPER, read)
+            .endControlFlow()
+            .build();
     }
 
     /**
-     * Adds an argument's value to the message: as the client sent it, or, where the key names a key
-     * column past a node id, that column decoded out of each id, an id that does not decode giving null.
+     * What an argument key renders at its landing: the value as the client sent it, or, where the key
+     * names a key column past a node id, that column decoded out of the id, or out of each id where
+     * the landing is a list of them, an id that does not decode giving {@code null}. The decode is a
+     * local of its own, declared into {@code b} ahead of the read.
      */
-    private static void addArgument(CodeBlock.Builder b, Row row, Leaf leaf, String entries, CodeBlock key,
-                                    CodeBlock value, String local, String outputPackage) {
+    private static UnaryOperator<CodeBlock> landing(CodeBlock.Builder b, Row row, Leaf leaf, String local,
+                                                    String outputPackage, boolean listOfIds) {
         if (leaf.keyPosition() == null) {
-            b.addStatement("$L.add($L.value($L($L)))", entries, key, JSON_VALUE_HELPER, value);
-            return;
+            return UnaryOperator.identity();
         }
         var node = row.nodeKeys().get(leaf.nodeType());
         if (node == null) {
@@ -664,11 +661,12 @@ public final class OutboxEmitter {
                 + " ? $T.decodeColumns($S, $L_s, $L) : null; return $L_k == null ? null : $L_k[$L]; }",
             java.util.function.Function.class, Object.class, Object.class, decode, local, Object.class, local,
             local, String.class, local, encoder, node.typeId(), local, columns, local, local, leaf.keyPosition());
-        b.addStatement("$T $L_v = $L", Object.class, local, value);
-        b.addStatement("$L.add($L.value($L($L_v instanceof $T<?> $L_c ? $L_c.stream().map($L).toList()"
-                + " : $L.apply($L_v))))",
-            entries, key, JSON_VALUE_HELPER, local, java.util.Collection.class, local, local, decode, decode,
-            local);
+        if (!listOfIds) {
+            return value -> CodeBlock.of("$L.apply($L)", decode, value);
+        }
+        String ids = local + "_ids";
+        return value -> CodeBlock.of("$L instanceof $T<?> $L ? $L.stream().map($L).toList() : null",
+            value, LIST, ids, ids, decode);
     }
 
     /** The encoded node id(s) of the written rows: a value, or an array of them for a list result. */

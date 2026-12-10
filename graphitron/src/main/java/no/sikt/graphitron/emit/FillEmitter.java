@@ -248,8 +248,7 @@ public final class FillEmitter {
                         statements.addAll(ArgumentReads.enumConstant(readType, readLocal, landing.path()));
                     } else {
                         statements.add(liftsThroughList(landing)
-                            ? ArgumentReads.declare(readType, readLocal, lifted(elementsOf(readType, landing), landing, 0,
-                                CodeBlock.of("env.getArgument($S)", landing.path().getFirst()), new int[]{0}))
+                            ? lifted(row, fill, landing, readType, readLocal, helpers)
                             : ArgumentReads.value(readType, readLocal, landing.path()));
                     }
                     asList.ifPresent(list -> statements.add(CodeBlock.of("$T $L = $L == null ? null : new $T<>($L)",
@@ -347,37 +346,30 @@ public final class FillEmitter {
     }
 
     /**
-     * The value at step {@code at} of a path read through lists, given as {@code value}: each list
-     * above the last step streams its elements into the rest of the path, one more list deep, and an
-     * input object steps into its field; {@code null} wherever a level is absent, at that depth.
-     *
-     * <pre>{@code
-     * env.getArgument("input") instanceof Map<?, ?> map1
-     *     ? (map1.get("items") instanceof List<?> list2
-     *         ? list2.stream().map(elem3 -> elem3 instanceof Map<?, ?> map4 ? (Integer) map4.get("id") : null).toList()
-     *         : null)
-     *     : null
-     * }</pre>
+     * A path read through lists into {@code local}, of the parameter's {@code type}: the walk is a
+     * helper of its own, added to {@code helpers}, which takes the argument and hands back the value
+     * at the last step, one list deeper for each list above it, each element cast to what the
+     * parameter's innermost list holds and {@code null} wherever a level is absent, at its depth.
      */
-    private static CodeBlock lifted(TypeName leaf, FillQuery.Landing landing, int at, CodeBlock value, int[] names) {
-        var path = landing.path();
-        if (at == path.size() - 1) {
-            return CodeBlock.of("($T) $L", leaf, value);
+    private static CodeBlock lifted(FillQuery.Row row, FillQuery.Fill fill, FillQuery.Landing landing,
+                                    TypeName type, String local, List<MethodSpec> helpers) {
+        var helper = "read" + row.coordinate().replaceAll("[^A-Za-z0-9]", "_") + "_" + fill.position();
+        var leaf = elementsOf(type, landing);
+        var method = MethodSpec.methodBuilder(helper)
+            .addModifiers(javax.lang.model.element.Modifier.PRIVATE, javax.lang.model.element.Modifier.STATIC)
+            .returns(Object.class)
+            .addParameter(Object.class, "wire");
+        if (leaf instanceof ParameterizedTypeName) {
+            method.addAnnotation(com.palantir.javapoet.AnnotationSpec.builder(SuppressWarnings.class)
+                .addMember("value", "$S", "unchecked").build());
         }
-        if (landing.lists().contains(at)) {
-            String list = "list" + ++names[0];
-            String element = "elem" + ++names[0];
-            return CodeBlock.of("($L instanceof $T<?> $L ? $L.stream().map($L -> $L).toList() : null)",
-                value, LIST, list, list, element, step(leaf, landing, at, CodeBlock.of("$L", element), names));
-        }
-        return step(leaf, landing, at, value, names);
-    }
-
-    /** The input object {@code value} at step {@code at} into its field on the next step. */
-    private static CodeBlock step(TypeName leaf, FillQuery.Landing landing, int at, CodeBlock value, int[] names) {
-        String map = "map" + ++names[0];
-        return CodeBlock.of("($L instanceof $T<?, ?> $L ? $L : null)", value, MAP, map,
-            lifted(leaf, landing, at + 1, CodeBlock.of("$L.get($S)", map, landing.path().get(at + 1)), names));
+        helpers.add(method
+            .addCode(ArgumentReads.throughLists(landing.path(), landing.lists(), 0, CodeBlock.of("wire"), "read",
+                value -> CodeBlock.of("($T) $L", leaf, value)))
+            .addStatement("return read")
+            .build());
+        return ArgumentReads.declare(type, local,
+            CodeBlock.of("($T) $L(env.getArgument($S))", type, helper, landing.path().getFirst()));
     }
 
     /**

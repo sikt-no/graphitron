@@ -11529,6 +11529,10 @@ CREATE TABLE graphitron_outbox_key (
   -- The key column an argument key decodes, so a node whose key changes takes it.
   FOREIGN KEY (graph_name, node_type_name, key_position)
     REFERENCES graphitron_node_keycolumn (graph_name, type_name, position) ON DELETE CASCADE,
+  -- The occurrence the path lands on, whose steps an argument key is read through, so a place the
+  -- corpus no longer reaches takes the key.
+  FOREIGN KEY (graph_name, landing_coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
   CHECK (key_position IS NULL OR fill = 'ARGUMENT'),
   CHECK (origin IN ('MESSAGE', 'COMMON')),
   CHECK (fill IN ('ARGUMENT', 'RESULT', 'ERROR', 'SCOPE', 'SESSION_MEMBER')),
@@ -16980,7 +16984,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('SCOPE_MEMBER_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_SCOPE_MEMBER_UNKNOWN',
    'An argMapping entry reads a member of $scope that the field''s scope does not have: it offers coordinate, operationName and alias.'),
   ('ARGMAPPING_SOURCE_MISFIT', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_SOURCE_MISFIT',
-   'An argMapping entry reads a source that exists but cannot fill the place it binds. A payload key holds one value JSON can carry: text, a number, a boolean, a character, a UUID or a java.time value, a node id, or a column of the row the write wrote. Bind a member or a field that is one, not the whole session handle, an object or record, or a path through a list.'),
+   'An argMapping entry reads a source that exists but cannot fill the place it binds. A payload key holds one value JSON can carry: text, a number, a boolean, a character, a UUID or a java.time value, a node id, or a column of the row the write wrote. Bind a member or a field that is one, not the whole session handle, an object or record, or a path through a list of what a service returned.'),
   ('ARGMAPPING_PATH_PAST_CYCLE', 'error', 'UNSUPPORTED', 'GRAPHITRON_ARGMAPPING_PATH_PAST_CYCLE',
    'An argMapping right-hand side follows an input type that nests itself further than its first repetition, which is not supported yet: bind the parameter at a shallower depth.'),
   ('CONDITION_OVERLOAD_TIE', 'error', 'GRAPHITRON', 'GRAPHITRON_CONDITION_OVERLOAD_TIE',

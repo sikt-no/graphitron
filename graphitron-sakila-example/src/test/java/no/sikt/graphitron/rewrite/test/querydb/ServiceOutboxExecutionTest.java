@@ -40,7 +40,8 @@ class ServiceOutboxExecutionTest {
         // Classes run concurrently against one database, so the marker messages go by this class's own
         // markers: MutationScopeExecutionTest writes MarkerOwnWritten and OutboxFailureExecutionTest
         // MarkerThrown, and an unscoped delete here would remove theirs between their write and their count.
-        dsl.execute("delete from outbox where type in ('MarkerWritten', 'MarkerThrown', 'MarkerOwnWritten')"
+        dsl.execute("delete from outbox where type in ('MarkerWritten', 'MarkerThrown', 'MarkerOwnWritten',"
+            + " 'FilmActorsLinked')"
             + " and payload ->> 'marker' like 'service-outbox-%'");
         dsl.execute("delete from outbox where type in ('FilmBlurbRead', 'FilmCardMade', 'FilmAssigned',"
             + " 'FilmActorAssigned', 'FilmActorsAssigned')");
@@ -172,5 +173,30 @@ class ServiceOutboxExecutionTest {
         assertThat(String.valueOf(written.getLast().get("film_ids")).replace(" ", ""))
             .as("a list of ids is an array of the column, one per id")
             .isEqualTo("[1,4]");
+    }
+
+    @Test
+    void aPathThroughAListOfInputObjects_readsEachElement_inTheOrderSent() {
+        var marker = marker();
+        String first = NodeIdEncoder.encode("FilmActor", 2, 1);
+        String second = NodeIdEncoder.encode("FilmActor", 3, 4);
+        var result = execute("mutation { outboxLinkFilmActors(marker: \"" + marker + "\", in: {links: ["
+            + "{film: \"" + NodeIdEncoder.encodeFilm(1) + "\", filmActor: \"" + first + "\"},"
+            + " {film: \"" + NodeIdEncoder.encodeFilm(7) + "\"},"
+            + " {film: \"" + NodeIdEncoder.encodeFilm(4) + "\", filmActor: \"" + second + "\"}]}) }");
+
+        assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
+        var m = message("FilmActorsLinked", "marker", marker,
+            "payload -> 'films' as films, payload -> 'actors' as actors, payload -> 'actorIds' as actor_ids");
+        assertThat(String.valueOf(m.get("films")).replace(" ", ""))
+            .as("each element's id, as the client sent it, in the order sent")
+            .isEqualTo("[\"" + NodeIdEncoder.encodeFilm(1) + "\",\"" + NodeIdEncoder.encodeFilm(7) + "\",\""
+                + NodeIdEncoder.encodeFilm(4) + "\"]");
+        assertThat(String.valueOf(m.get("actors")).replace(" ", ""))
+            .as("an element that leaves the field out is null at its place, so the arrays line up")
+            .isEqualTo("[\"" + first + "\",null,\"" + second + "\"]");
+        assertThat(String.valueOf(m.get("actor_ids")).replace(" ", ""))
+            .as("the key column named past the id, decoded out of each element's id")
+            .isEqualTo("[2,null,3]");
     }
 }

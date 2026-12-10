@@ -10,6 +10,7 @@ import org.jooq.impl.DSL;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_STEP;
@@ -18,6 +19,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIF
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEYCOLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_VALUE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
@@ -99,21 +101,28 @@ public final class OutboxQuery {
      * {@code RESULT_NODE_ID} encodes; empty for every other key, and where the value passes through.
      * {@code keyPosition} is the position in {@code nodeType}'s key of the column an {@code ARGUMENT}
      * names past a node id, which the key decodes; null where the argument is carried as sent.
+     * {@code steps} are, for an {@code ARGUMENT}, the names from the argument down to the occurrence
+     * its path lands on, the node id where a key column is named past one, and {@code lists} the
+     * positions among them whose value is a list; both are empty for every other kind.
      */
     public record Leaf(String key, Origin origin, LeafKind kind, String path, Column column,
-                       String nodeType, Integer keyPosition, List<Accessor> accessors) {
+                       String nodeType, Integer keyPosition, List<Accessor> accessors,
+                       List<String> steps, Set<Integer> lists) {
         public Leaf {
             Objects.requireNonNull(key, "key");
             Objects.requireNonNull(origin, "origin");
             Objects.requireNonNull(kind, "kind");
             accessors = List.copyOf(accessors);
-        }
-
-        /** The written path split on the dot, outermost first; empty where there is none. */
-        public List<String> segments() {
-            return path == null ? List.of() : List.of(path.split("\\."));
+            steps = List.copyOf(steps);
+            lists = Set.copyOf(lists);
+            if (kind == LeafKind.ARGUMENT && steps.isEmpty()) {
+                throw new IllegalStateException("the argument key " + key + " states no step its path lands through");
+            }
         }
     }
+
+    /** One step of an argument key's landing, from its argument down: its name, and whether it is a list. */
+    private record RawStep(String name, Boolean isList) {}
 
     /**
      * One method a key read off a service's returned value calls, and what it returns as the store
@@ -331,7 +340,24 @@ public final class OutboxQuery {
     }
 
     private record RawLeaf(String key, String origin, String kind, String path, String columnSql,
-                           String columnJava, String columnType, String nodeType, Integer keyPosition) {}
+                           String columnJava, String columnType, String nodeType, Integer keyPosition,
+                           List<RawStep> steps) {}
+
+    /**
+     * The steps of {@code l}'s landing where it is an {@code ARGUMENT} key, from its argument down,
+     * nested on the landing's own key; none for every other key, whose landing, where it has one,
+     * is no argument.
+     */
+    private static Field<List<RawStep>> landingSteps(no.sikt.graphitron.model.tables.GraphitronOutboxKey l) {
+        var st = GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
+        return multiset(
+            select(st.NAME, st.IS_LIST)
+                .from(st)
+                .where(st.GRAPH_NAME.eq(l.GRAPH_NAME), st.COORDINATE.eq(l.LANDING_COORDINATE),
+                    l.FILL.eq("ARGUMENT"))
+                .orderBy(st.DEPTH))
+            .convertFrom(r -> r.map(Records.mapping(RawStep::new)));
+    }
 
     private record RawMessage(int ordinal, String outcome, String writtenIn, String event, List<RawLeaf> leaves) {}
 
@@ -391,7 +417,7 @@ public final class OutboxQuery {
         return multiset(
             select(o.ORDINAL, o.OUTCOME, o.WRITTEN_IN, o.EVENT, multiset(
                     select(l.KEY_NAME, l.ORIGIN, kind, l.SOURCE_PATH, none, none, none, l.NODE_TYPE_NAME,
-                            l.KEY_POSITION)
+                            l.KEY_POSITION, landingSteps(l))
                         .from(l)
                         .where(l.GRAPH_NAME.eq(o.GRAPH_NAME), l.COORDINATE.eq(o.COORDINATE),
                             l.ORDINAL.eq(o.ORDINAL))
@@ -474,7 +500,11 @@ public final class OutboxQuery {
                     l.keyPosition(),
                     readsValue
                         ? accessors(store, coordinate, m.ordinal(), l.key(), kind == LeafKind.RESULT_NODE_ID)
-                        : List.of());
+                        : List.of(),
+                    l.steps().stream().map(RawStep::name).toList(),
+                    java.util.stream.IntStream.range(0, l.steps().size())
+                        .filter(i -> l.steps().get(i).isList()).boxed()
+                        .collect(java.util.stream.Collectors.toSet()));
             })
             .toList());
     }
@@ -586,7 +616,7 @@ public final class OutboxQuery {
             .otherwise(l.FILL);
         return multiset(
             select(l.KEY_NAME, l.ORIGIN, kind, l.SOURCE_PATH, rc.COLUMN_NAME, rc.JOOQ_NAME,
-                    rc.BINDING_TYPE, l.NODE_TYPE_NAME, l.KEY_POSITION)
+                    rc.BINDING_TYPE, l.NODE_TYPE_NAME, l.KEY_POSITION, landingSteps(l))
                 .from(l)
                 .leftJoin(rc).on(rc.SOURCE_NAME.eq(w.TABLE_SOURCE_NAME),
                     rc.TABLE_SCHEMA.eq(w.TABLE_SCHEMA), rc.TABLE_NAME.eq(w.TABLE_NAME),

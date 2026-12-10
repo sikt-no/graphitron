@@ -4339,6 +4339,16 @@ input FilmActorRecordListAssignmentInput {
     filmActors: [ID!] @nodeId(typeName: "FilmActor")
 }
 
+# An outbox payload read through a list of input objects (outboxLinkFilmActors): each element's ids.
+input FilmActorLinksInput {
+    links: [FilmActorLinkInput]!
+}
+
+input FilmActorLinkInput {
+    film: ID! @nodeId(typeName: "Film")
+    filmActor: ID @nodeId(typeName: "FilmActor")
+}
+
 # Polymorphic node-id fixture: the input field names the AddressOccupant union rather than one node
 # type, so it accepts the id of either member and the Java member is typed as the record supertype
 # both members' records are. decodeAddressOccupantRecord peeks the wire id's type prefix and hands
@@ -6080,6 +6090,15 @@ type Mutation {
             method: "assignFilmActorRecordList"
         })
         @outbox(event: "FilmActorsAssigned", argMapping: "actors: in.filmActors, filmIds: in.filmActors.film_id")
+    # A payload key whose path goes through a list of input objects reads each element, in the order
+    # sent: the ids as the client sent them, and a key column named past one decoded out of each
+    # element's id, an element that has none giving null at its place.
+    outboxLinkFilmActors(marker: String!, in: FilmActorLinksInput!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "writeOne"
+        })
+        @outbox(event: "FilmActorsLinked", argMapping: "marker: marker, films: in.links.film, actors: in.links.filmActor, actorIds: in.links.filmActor.actor_id")
 
     # R22 Phase 4: UPDATE emitter with TableBoundReturnType return. The fetcher emits
     # `dsl.update(film).set(title, val).where(film_id.eq(val)).returningResult(<$project>).fetchOne(r -> r)`.

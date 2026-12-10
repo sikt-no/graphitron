@@ -1,0 +1,56 @@
+# A payload key whose argument path goes through a list reads each element of it: the key is read
+# through the steps from its argument down to where the path lands, one array for each list among
+# them above the landing. A list argument is such a step as much as a list input field is, and no
+# depth is refused: a payload carries an array of arrays as readily as an array, where a call
+# parameter stops at the containers it declares.
+
+extend schema @withConfiguration(outboxTable: "outbox")
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+input Line {
+  title: String
+  cells: [Cell]
+}
+
+input Cell {
+  label: String
+  marks: [Mark]
+}
+
+input Mark {
+  code: String
+}
+
+type Mutation {
+  listed(marker: String!, in: [Line]): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+    @outbox(event: "Listed", argMapping: "titles: in.title, labels: in.cells.label, codes: in.cells.marks.code")
+}
+
+# Each key is admitted, landing on the input field its path names, however many lists are above it.
+extend schema @expectEquals(relation: "graphitron_outbox_key", rows: """
+  key_name, fill,     source_path,        landing_coordinate
+  titles,   ARGUMENT, in.title,           Mutation.listed(in.title:)
+  labels,   ARGUMENT, in.cells.label,     Mutation.listed(in.cells.label:)
+  codes,    ARGUMENT, in.cells.marks.code, Mutation.listed(in.cells.marks.code:)
+  """)
+
+# The steps each key is read through: in a list at the argument, then cells and marks lists of their
+# own, so the three keys read through one, two and three lists.
+extend schema @expectEquals(relation: "graphitron_occurrence_argument_step",
+    where: "coordinate IN ('Mutation.listed(in.title:)', 'Mutation.listed(in.cells.label:)', 'Mutation.listed(in.cells.marks.code:)')",
+    rows: """
+  coordinate,                           depth, name,  is_list
+  Mutation.listed(in.title:),           0,     in,    TRUE
+  Mutation.listed(in.title:),           1,     title, FALSE
+  Mutation.listed(in.cells.label:),     0,     in,    TRUE
+  Mutation.listed(in.cells.label:),     1,     cells, TRUE
+  Mutation.listed(in.cells.label:),     2,     label, FALSE
+  Mutation.listed(in.cells.marks.code:), 0,    in,    TRUE
+  Mutation.listed(in.cells.marks.code:), 1,    cells, TRUE
+  Mutation.listed(in.cells.marks.code:), 2,    marks, TRUE
+  Mutation.listed(in.cells.marks.code:), 3,    code,  FALSE
+  """)
+
+# A valid schema: nothing is refused.
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

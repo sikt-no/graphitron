@@ -4,7 +4,9 @@
 # past the id projects, as at a call parameter, and the key decodes it out of the id, or out of each
 # id of a list. So the projection a call parameter takes from a descending path is no payload key's:
 # no key column is stated for the other landings and none is refused as unresolved, though
-# FilmActor's key has two columns.
+# FilmActor's key has two columns. Through a list of input objects the same holds per element: the
+# key reads each element's id, or the column decoded out of each element's id, and a list of ids
+# inside an element is read whole, so it is a list inside the array.
 
 extend schema @withConfiguration(outboxTable: "outbox")
 extend schema @withFacts(docs: [{path: "layouts/anchor"}])
@@ -26,9 +28,9 @@ input CastRef {
 }
 
 type Mutation {
-  recast(marker: String!, ref: CastRef!, filmActorId: ID! @nodeId(typeName: "FilmActor")): String
+  recast(marker: String!, ref: CastRef!, filmActorId: ID! @nodeId(typeName: "FilmActor"), refs: [CastRef]): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
-    @outbox(event: "Recast", argMapping: "film: ref.film, actor: ref.filmActor, actors: ref.filmActors, direct: filmActorId, actorId: ref.filmActor.actor_id, filmIds: ref.filmActors.film_id")
+    @outbox(event: "Recast", argMapping: "film: ref.film, actor: ref.filmActor, actors: ref.filmActors, direct: filmActorId, actorId: ref.filmActor.actor_id, filmIds: ref.filmActors.film_id, eachFilm: refs.film, eachFilmId: refs.filmActor.film_id, eachActors: refs.filmActors, eachActorIds: refs.filmActors.actor_id")
 }
 
 # Each path lands on the id it names, the input field's descending past the argument it opens, and
@@ -41,6 +43,10 @@ extend schema @expectEquals(relation: "graphitron_argmapping_landing", where: "d
   direct,         Mutation.recast(filmActorId:),     ,              FALSE,    WHOLE
   actorId,        Mutation.recast(ref.filmActor:),   actor_id,      TRUE,     COLUMN
   filmIds,        Mutation.recast(ref.filmActors:),  film_id,       TRUE,     COLUMN
+  eachFilm,       Mutation.recast(refs.film:),       ,              TRUE,     WHOLE
+  eachFilmId,     Mutation.recast(refs.filmActor:),  film_id,       TRUE,     COLUMN
+  eachActors,     Mutation.recast(refs.filmActors:), ,              TRUE,     WHOLE
+  eachActorIds,   Mutation.recast(refs.filmActors:), actor_id,      TRUE,     COLUMN
   """)
 
 # A key column is projected only where a payload key names one, at its position in FilmActor's key,
@@ -49,6 +55,8 @@ extend schema @expectEquals(relation: "graphitron_argmapping_landing_key_column"
   target_name, landing_coordinate,               bound,             position
   actorId,        Mutation.recast(ref.filmActor:),  public.film_actor, 0
   filmIds,        Mutation.recast(ref.filmActors:), public.film_actor, 1
+  eachFilmId,     Mutation.recast(refs.filmActor:),  public.film_actor, 1
+  eachActorIds,   Mutation.recast(refs.filmActors:), public.film_actor, 0
   """)
 
 extend schema @expectEquals(relation: "graphitron_outbox_key", rows: """
@@ -59,6 +67,24 @@ extend schema @expectEquals(relation: "graphitron_outbox_key", rows: """
   direct,   MESSAGE, 3,        ARGUMENT, filmActorId,    Mutation.recast(filmActorId:),    , ,
   actorId,  MESSAGE, 4,        ARGUMENT, ref.filmActor.actor_id, Mutation.recast(ref.filmActor:), actor_id, FilmActor, 0
   filmIds,  MESSAGE, 5,        ARGUMENT, ref.filmActors.film_id, Mutation.recast(ref.filmActors:), film_id, FilmActor, 1
+  eachFilm, MESSAGE, 6,        ARGUMENT, refs.film,      Mutation.recast(refs.film:),      , ,
+  eachFilmId, MESSAGE, 7,      ARGUMENT, refs.filmActor.film_id, Mutation.recast(refs.filmActor:), film_id, FilmActor, 1
+  eachActors, MESSAGE, 8,      ARGUMENT, refs.filmActors, Mutation.recast(refs.filmActors:), , ,
+  eachActorIds, MESSAGE, 9,    ARGUMENT, refs.filmActors.actor_id, Mutation.recast(refs.filmActors:), actor_id, FilmActor, 0
+  """)
+
+# What an argument key is read through: the steps from its argument down to the id it lands on, each
+# a list or not. refs is a list, so each key under it is read once per element; filmActors is a list
+# of ids inside each element, read whole.
+extend schema @expectEquals(relation: "graphitron_occurrence_argument_step",
+    where: "coordinate LIKE 'Mutation.recast(refs.%'", rows: """
+  coordinate,                        depth, name,       is_list
+  Mutation.recast(refs.film:),       0,     refs,       TRUE
+  Mutation.recast(refs.film:),       1,     film,       FALSE
+  Mutation.recast(refs.filmActor:),  0,     refs,       TRUE
+  Mutation.recast(refs.filmActor:),  1,     filmActor,  FALSE
+  Mutation.recast(refs.filmActors:), 0,     refs,       TRUE
+  Mutation.recast(refs.filmActors:), 1,     filmActors, TRUE
   """)
 
 # A valid schema: nothing is refused.
