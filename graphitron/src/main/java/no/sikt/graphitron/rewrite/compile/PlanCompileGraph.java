@@ -447,9 +447,13 @@ public final class PlanCompileGraph {
                         });
                         refOf(GlobalUnitKind.VOUCHER_REJECTED_EXCEPTION).ifPresent(v -> declared(x, v));
                     });
-                    // The response's clientErrorMessage takes the client exception.
-                    fetcherErrorResponse.ifPresent(l -> refOf(GlobalUnitKind.CLIENT_EXCEPTION)
-                        .ifPresent(ce -> declared(l, ce)));
+                    // The response's clientErrorMessage takes the client exception, and its
+                    // default unmatchedMessage asks the carrier whether the field's service owns
+                    // its transactions.
+                    fetcherErrorResponse.ifPresent(l -> {
+                        refOf(GlobalUnitKind.CLIENT_EXCEPTION).ifPresent(ce -> declared(l, ce));
+                        ownedConnections.ifPresent(t -> declared(l, t));
+                    });
                     runtime.ifPresent(r -> {
                         pinned.ifPresent(p -> declared(r, p));
                         source.ifPresent(x -> declared(r, x));

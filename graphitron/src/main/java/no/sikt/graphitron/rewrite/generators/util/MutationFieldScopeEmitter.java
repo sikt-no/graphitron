@@ -795,7 +795,11 @@ final class MutationFieldScopeEmitter {
             .addStatement("$T field = runningField(env)", fieldScope)
             .addStatement("return field != null && field.serviceControlled")
             .addJavadoc("Whether {@code env} is at or under a running top-level mutation field whose\n"
-                + "{@code @service} owns its transactions, so its failure rolled nothing back.\n"
+                + "{@code @service} owns its transactions ({@code transactionControl: SERVICE}), so a\n"
+                + "failure there rolled nothing back; also for a child of its payload that fails after the\n"
+                + "service returned. False on the escape-hatch engine, which runs no field scope, and once\n"
+                + "the field has settled. A {@code FetcherErrorResponse} or {@code FetcherErrorLog} asks\n"
+                + "this to say so in its own words.\n"
                 + "@param env the field's environment, or {@code null}\n")
             .build();
     }

@@ -145,6 +145,15 @@ public final class ConnectionRuntimeClassGenerator {
      * held by the runtime beside {@link #FETCHER_ERROR_LOG_CLASS_NAME} and read by {@code ErrorRouter}.
      */
     public static final String FETCHER_ERROR_RESPONSE_CLASS_NAME = "FetcherErrorResponse";
+
+    /**
+     * What the default {@code FetcherErrorResponse.unmatchedMessage} puts in front on a field whose
+     * {@code @service} owns its transactions ({@code transactionControl: SERVICE}): graphitron rolled
+     * nothing back, so the client learns that what the service committed stands.
+     */
+    static final String SERVICE_FAILED_NOTICE =
+        "The service failed; graphitron rolled nothing back, so what it committed stands. ";
+
     /**
      * The consumer-implemented callback that bounds how many keys one batched query carries; held
      * by the runtime beside {@link #FETCHER_ERROR_LOG_CLASS_NAME} and read by
@@ -361,7 +370,7 @@ public final class ConnectionRuntimeClassGenerator {
             accepts ? ClassName.get(schemaPackage, no.sikt.graphitron.emit.VoucherRuntime.CODEC) : null,
             vouchedValueLimit, leases));
         units.add(fetcherErrorLog(fetcherErrorLog, multiTenant ? tenantKey : null));
-        units.add(fetcherErrorResponse(fetcherErrorResponse, clientException));
+        units.add(fetcherErrorResponse(fetcherErrorResponse, clientException, ownedConnections));
         units.add(batchSizeLimit(batchSizeLimit));
         return List.copyOf(units);
     }
@@ -2912,9 +2921,12 @@ public final class ConnectionRuntimeClassGenerator {
      * one, so it is deliberately not a functional interface and a consumer overrides only what it
      * needs. The defaults are the only spelling of Graphitron's client-facing text for a fetcher
      * exception: {@code ErrorRouter} calls a default instance when none is configured rather than
-     * restating them.
+     * restating them. That includes the {@link #SERVICE_FAILED_NOTICE} the default
+     * {@code unmatchedMessage} puts in front on a field {@code ownedConnections} reports as
+     * service-controlled.
      */
-    private static TypeSpec fetcherErrorResponse(ClassName self, ClassName clientException) {
+    private static TypeSpec fetcherErrorResponse(ClassName self, ClassName clientException,
+                                                 ClassName ownedConnections) {
         var reference = MethodSpec.methodBuilder("reference")
             .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
             .returns(String.class)
@@ -2975,14 +2987,23 @@ public final class ConnectionRuntimeClassGenerator {
             .addParameter(Throwable.class, "thrown")
             .addParameter(String.class, "reference")
             .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
-            .addStatement("return $S + reference + $S", "An error occurred. Reference: ", ".")
-            .addJavadoc("The top-level error's message when no handler caught the exception. It is the\n"
-                + "client-facing text of a fault nobody planned for, so do not put the exception's message\n"
-                + "in it unless you know what it contains.\n"
+            .addStatement("$T message = $S + reference + $S", String.class, "An error occurred. Reference: ", ".")
+            .addStatement("return $T.isServiceControlled(env) ? $S + message : message",
+                ownedConnections, SERVICE_FAILED_NOTICE)
+            .addJavadoc("The top-level error's message when no handler caught the exception. The default is\n"
+                + "{@code \"An error occurred. Reference: <reference>.\"}; on a mutation field whose\n"
+                + "{@code @service} says {@code transactionControl: SERVICE}, or a field under one, it puts\n"
+                + "{@code \"$L\"} in front, because\n"
+                + "graphitron opened no transaction there and what the service committed stands. An\n"
+                + "override decides the whole text on every field; to give a notice of your own on those\n"
+                + "fields, ask {@link $T#isServiceControlled}. It is the client-facing text of a fault\n"
+                + "nobody planned for, so do not put the exception's message in it unless you know what it\n"
+                + "contains.\n"
                 + "@param thrown the exception the fetcher threw\n"
                 + "@param reference the reference minted for {@code thrown}, the one the log received\n"
                 + "@param env the failing field's environment\n"
-                + "@return the client's message; {@code null} falls back to the default\n")
+                + "@return the client's message; {@code null} falls back to the default\n",
+                SERVICE_FAILED_NOTICE.strip(), ownedConnections)
             .build();
         return TypeSpec.interfaceBuilder(self)
             .addModifiers(Modifier.PUBLIC)

@@ -177,6 +177,22 @@ class ErrorRouterUnclaimedTest {
         assertThat(asked).isEmpty();
     }
 
+    @Test
+    void unclaimedInternalFault_outsideAServiceControlledField_readsTheDefaultWithNoNotice() {
+        FetcherErrorResponse response = new FetcherErrorResponse() {
+            @Override
+            public String reference(Throwable thrown, DataFetchingEnvironment env) {
+                return "ref-1";
+            }
+        };
+
+        var error = singleError(ErrorRouter.redact(new IllegalStateException("internal detail"), environment(response)));
+
+        assertThat(error.getMessage())
+            .as("no carrier is running a field whose service owns its transactions, so the default adds nothing")
+            .isEqualTo("An error occurred. Reference: ref-1.");
+    }
+
     private static GraphQLError singleError(graphql.execution.DataFetcherResult<?> result) {
         assertThat(result.getData()).isNull();
         List<GraphQLError> errors = result.getErrors();

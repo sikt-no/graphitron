@@ -176,7 +176,9 @@ When no handler matches, the router first walks the exception's cause chain for 
 
 [source,java]
 ----
-String reference = reportUnmatched(thrown, env, "Unmatched exception in fetcher");
+String reference = reportUnmatched(thrown, env, OwnedConnections.isServiceControlled(env)
+    ? "Unmatched exception in fetcher of a service-controlled field; graphitron rolled nothing back"
+    : "Unmatched exception in fetcher");
 String message = answer(configured(env, FetcherErrorResponse.class),
     response -> response.unmatchedMessage(thrown, reference, env), () -> "reference = " + reference);
 return DataFetcherResult.<P>newResult()
@@ -189,9 +191,9 @@ return DataFetcherResult.<P>newResult()
 
 `reportUnmatched` mints the reference and logs the exception, once per request however many fields the exception failed: a batched child query that fails under 400 parents produces 400 field errors, one log record, and one reference that all 400 errors quote. Two batches that fail separately are two records with two references. (A `@service` of yours that rethrows one cached exception wrapped in a `CompletionException` for two batches reads as one failure.)
 
-The reference and `unmatchedMessage` are a <<fetcher-error-response,`FetcherErrorResponse`>>'s when you configure one, and its defaults otherwise: a random UUID, and "An error occurred. Reference: <reference>.". Two consequences:
+The reference and `unmatchedMessage` are a <<fetcher-error-response,`FetcherErrorResponse`>>'s when you configure one, and its defaults otherwise: a random UUID, and "An error occurred. Reference: <reference>.", with a notice in front on a field whose service owns its transactions (see the <<unmatched-message,`unmatchedMessage` default>>). Two consequences:
 
-* *Untyped exceptions don't leak details to clients.* The user-facing message is "An error occurred. Reference: <UUID>."; the original message stays in the server log. This is the fallback behaviour, intentional: only exceptions you've explicitly opted into via `@error` flow as data.
+* *Untyped exceptions don't leak details to clients.* The user-facing message carries the reference and nothing of the exception; the original message stays in the server log. This is the fallback behaviour, intentional: only exceptions you've explicitly opted into via `@error` flow as data.
 * *The correlation ID joins the log line and the client response.* Operations can grep the logs for the UUID a customer reports back, see the original stack, and decide whether to add a handler. This is the shape any new error category goes through before earning a typed channel slot.
 
 Add a typed channel slot when an untyped fallthrough turns out to be a regular, expected condition (not a bug). Leave it as a fallthrough when it really is a bug: the redacted shape is exactly what you want for a 500-class condition.
@@ -211,6 +213,8 @@ The SQL statement is not in it; for a batched query that statement grows with th
 
 Any other exception is logged at ERROR with its stack trace, message and cause chain included. An exception message can carry row data.
 
+On a mutation field whose `@service` says `transactionControl: SERVICE`, or a field under one, the line starts "Unmatched exception in fetcher of a service-controlled field; graphitron rolled nothing back" instead: graphitron opened no transaction there, so what the service committed before it failed is still committed. A search for "Unmatched exception in fetcher" matches both.
+
 To decide yourself what reaches your logs, give the runtime a `FetcherErrorLog`:
 
 [source,java]
@@ -222,7 +226,7 @@ var runtime = Graphitron.runtime(SQLDialect.ORACLE)
 var engine = runtime.newGraphQL(Graphitron.buildSchema(b -> {})).build();
 ----
 
-`FetcherErrorLog` is generated into your schema package next to `GraphitronRuntime`. Graphitron calls it in place of its own log line, once per unmatched exception per request in the same way, with the full exception as the first failing field caught it, the reference the client receives, and that field's `DataFetchingEnvironment` (its path, field definition and arguments). To write the same one-line summary yourself, call `ErrorRouter.describe(thrown, env)`, which is empty for an exception that did not come from the driver. The client's response does not change: it is still "An error occurred. Reference: <reference>." Graphitron then logs nothing about the exception, so the reference is the only thing that joins a client's report to your log line; log it.
+`FetcherErrorLog` is generated into your schema package next to `GraphitronRuntime`. Graphitron calls it in place of its own log line, once per unmatched exception per request in the same way, with the full exception as the first failing field caught it, the reference the client receives, and that field's `DataFetchingEnvironment` (its path, field definition and arguments). To write the same one-line summary yourself, call `ErrorRouter.describe(thrown, env)`, which is empty for an exception that did not come from the driver. The client's response does not change: it is still `unmatchedMessage`'s text, by default "An error occurred. Reference: <reference>." with the <<unmatched-message,notice>> in front on a field whose service owns its transactions. The `env` is the same, so your log can ask `OwnedConnections.isServiceControlled(env)` too. Graphitron then logs nothing about the exception, so the reference is the only thing that joins a client's report to your log line; log it.
 
 Levels, sanitising and rate limiting are yours to build inside the callback. A common shape logs the exception class chain plus `SQLException.getSQLState()` and `getErrorCode()` and never `getMessage()`, picks WARN for exceptions that mean the client sent bad data, and rate-limits stack traces for connection failures so an outage does not flood the log.
 
@@ -315,7 +319,18 @@ final class FsErrorResponse implements FetcherErrorResponse {
 * `reference` mints the text that joins a client's report to your log line. The default is a random UUID. Return a trace id to let an operator go straight from a support ticket to the trace. Read it from somewhere the fetcher's thread can see: a fetcher may run on a thread that does not carry your request's tracing context, so put the trace id into the request's `GraphQLContext` when you build the execution input, and read it here. Graphitron hands the same reference to your `FetcherErrorLog` and to `matchedMessage` and `unmatchedMessage`, so they always agree. A runtime with a log and no response uses the default reference.
 * `matchedMessage` is called when a payload error's `message:` is read, with the exception the handler caught, the message Graphitron would return (the handler's `description:`, else the exception's own message), the reference and the `message` field's environment. `env.getParentType()` is the `@error` type, which is how to change the message of one type only. Return `defaultMessage` for errors you leave alone.
 * `clientErrorMessage` is the top-level error's message for a `GraphitronClientException` no handler caught, for example a tenant your connection source refuses. It receives the exception and the failing field's environment. The default is the exception's own message. There is no reference: Graphitron neither logs these errors nor gives them one. All of Graphitron's client errors are one class, so tell them apart by message; that text is Graphitron's and may be reworded in a release, so match it loosely and fall back to `FetcherErrorResponse.super.clientErrorMessage(error, env)` when nothing matches.
-* `unmatchedMessage` is the top-level error's message when no handler caught the exception. The default is "An error occurred. Reference: <reference>.". It is the client-facing text of a fault you did not plan for, so do not put the exception's message in it unless you know what it contains. Branch on the exception's class instead where Graphitron gives you one worth reading: a list-input `UPDATE` whose keys match no row throws `ZeroRowsMatchedException`, whose accessors count the missed rows; see xref:../reference/directives/mutation.adoc#update-key-matches-no-row[When an UPDATE key matches no row].
+* [[unmatched-message]]`unmatchedMessage` is the top-level error's message when no handler caught the exception. The default is "An error occurred. Reference: <reference>.". On a mutation field whose `@service` says `transactionControl: SERVICE`, or a field under one, the default puts "The service failed; graphitron rolled nothing back, so what it committed stands." in front, because graphitron opened no transaction there and what the service committed before it failed is still committed. An override decides the whole text on every field; one that returns `FetcherErrorResponse.super.unmatchedMessage(thrown, reference, env)` for the cases it leaves alone keeps the sentence there. To keep a notice of your own on those fields, ask xref:../reference/runtime-api.adoc#is-service-controlled[`OwnedConnections.isServiceControlled(env)`]:
++
+[source,java]
+----
+@Override
+public String unmatchedMessage(Throwable thrown, String reference, DataFetchingEnvironment env) {
+    String notice = OwnedConnections.isServiceControlled(env) ? "Noe kan være lagret. " : "";
+    return notice + "Det oppstod en feil. Referanse: " + reference + ".";
+}
+----
++
+It is the client-facing text of a fault you did not plan for, so do not put the exception's message in it unless you know what it contains. Branch on the exception's class instead where Graphitron gives you one worth reading: a list-input `UPDATE` whose keys match no row throws `ZeroRowsMatchedException`, whose accessors count the missed rows; see xref:../reference/directives/mutation.adoc#update-key-matches-no-row[When an UPDATE key matches no row].
 
 If a method throws or returns `null`, the client gets the default text, and Graphitron logs one ERROR line naming your class, the class of what it threw and the reference (the field's path, for `clientErrorMessage`). As with `FetcherErrorLog`, the escape-hatch engine has no runtime: put the response into each request's context under its class, `graphQLContext(b -> b.put(FetcherErrorResponse.class, response))`.
 

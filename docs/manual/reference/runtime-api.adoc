@@ -185,12 +185,12 @@ Three interfaces are emitted unconditionally into `<outputPackage>.schema`, next
 | `FetcherErrorLog`
 | `withFetcherErrorLog(log)`
 | How an exception no `@error` handler claims is logged (`unmatched`), and whether one a handler caught is logged (`matched`). In a `<tenantColumn>` build, `tenantFailed` receives a tenant that failed in a fanned-out field.
-| An unclaimed exception is logged once per request at ERROR, however many fields it failed: a one-line summary when it came from the database driver (the full exception at DEBUG), its stack trace otherwise. A tenant that fails in a fanned-out field is logged the same way, once per failed tenant. A caught exception is not logged.
+| An unclaimed exception is logged once per request at ERROR, however many fields it failed: a one-line summary when it came from the database driver (the full exception at DEBUG), its stack trace otherwise. On a field `OwnedConnections.isServiceControlled` answers true for, the line says graphitron rolled nothing back. A tenant that fails in a fanned-out field is logged the same way, once per failed tenant. A caught exception is not logged.
 
 | `FetcherErrorResponse`
 | `withFetcherErrorResponse(response)`
 | What the client reads for a fetcher exception: its `reference`, a caught error's `message:` (`matchedMessage`), and the top-level text of a client error (`clientErrorMessage`) or of anything else unclaimed (`unmatchedMessage`).
-| A random UUID as the reference, minted once per exception per request; the handler's `description:` or the exception's message; "An error occurred. Reference: <reference>."
+| A random UUID as the reference, minted once per exception per request; the handler's `description:` or the exception's message; "An error occurred. Reference: <reference>.", with "The service failed; graphitron rolled nothing back, so what it committed stands." in front on a field `OwnedConnections.isServiceControlled` answers true for.
 
 | `BatchSizeLimit`
 | `withBatchSizeLimit(limit)`
@@ -206,6 +206,9 @@ Three interfaces are emitted unconditionally into `<outputPackage>.schema`, next
 A hook that throws never fails the request: the default stands, and Graphitron logs one ERROR line naming the hook's class and the class of what it threw. Only JVM-fatal errors propagate.
 
 `ErrorRouter.describe(thrown, env)`, also in `<outputPackage>.schema`, returns the one-line database summary the default log line uses, or an empty `Optional` for an exception that did not come from the driver, so a `FetcherErrorLog` can write the same line.
+
+[#is-service-controlled]
+`OwnedConnections.isServiceControlled(env)`, also in `<outputPackage>.schema`, answers whether a failure at `env` rolled nothing back, so a `FetcherErrorResponse` or `FetcherErrorLog` can say so in its own words. It is true when `env` is at or under the running top-level mutation field whose xref:directives/service.adoc#transaction-demarcation[`@service` says `transactionControl: SERVICE`], so also for a child of its payload that fails after the service returned. It is false on the escape-hatch engine, which runs no field scope, and false once the field has settled, so never for the failure of a later commit.
 
 xref:../how-to/error-channel.adoc#unmatched-exceptions[How-to: Error channel] covers the two error hooks in use; xref:../explanation/batching-model.adoc#bounding-a-batch[Bounding a batch] covers the limit.
 

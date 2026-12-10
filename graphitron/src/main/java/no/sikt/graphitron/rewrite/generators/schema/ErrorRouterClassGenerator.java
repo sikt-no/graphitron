@@ -82,6 +82,14 @@ public final class ErrorRouterClassGenerator {
     /** The default line's prefix for a fetcher's unmatched exception. */
     private static final String UNMATCHED_IN_FETCHER = "Unmatched exception in fetcher";
 
+    /**
+     * The default line's prefix for a fetcher's unmatched exception on a field whose {@code @service}
+     * owns its transactions; it starts as {@link #UNMATCHED_IN_FETCHER} does, so a search for that
+     * still matches.
+     */
+    private static final String UNMATCHED_IN_SERVICE_CONTROLLED_FETCHER =
+        UNMATCHED_IN_FETCHER + " of a service-controlled field; graphitron rolled nothing back";
+
     /** The default line's prefix for a mutation field whose transaction failed to settle. */
     private static final String FAILED_TO_SETTLE = "Mutation field failed to settle its transaction";
 
@@ -149,14 +157,6 @@ public final class ErrorRouterClassGenerator {
     }
 
     /**
-     * What a failed field's message starts with when its {@code @service} owned its transactions
-     * ({@code transactionControl: SERVICE}): graphitron rolled nothing back, so the client learns that
-     * what the service committed stands.
-     */
-    static final String SERVICE_FAILED_PREFIX =
-        "The service failed; graphitron rolled nothing back, so what it committed stands. ";
-
-    /**
      * The emitted {@code OwnedConnections} carrier, whose {@code isRequestRejection} predicate the
      * router asks so that it never names {@code RequestRejectedException} itself.
      */
@@ -199,9 +199,11 @@ public final class ErrorRouterClassGenerator {
             .addJavadoc("No-channel disposition: mints a reference ({@link #newReference}), hands the original\n"
                 + "throw to the configured {@code FetcherErrorLog} (else logs it at ERROR), and returns\n"
                 + "a {@link $T} with {@code data=null} plus a single redacted error whose message\n"
-                + "is {@code FetcherErrorResponse.unmatchedMessage}'s, by default one carrying only the\n"
-                + "reference. A failure is minted and logged once per request: when it fails many fields,\n"
-                + "as a failed batch does, the first field mints and logs, and every later field answers\n"
+                + "is {@code FetcherErrorResponse.unmatchedMessage}'s, by default one carrying the\n"
+                + "reference. On a field whose {@code @service} owns its transactions the default log\n"
+                + "line says graphitron rolled nothing back. A failure is minted and logged once per\n"
+                + "request: when it fails many fields, as a failed batch does, the first field mints and\n"
+                + "logs, and every later field answers\n"
                 + "with that same reference and logs nothing. Generic on {@code P},\n"
                 + "the field's data type; the call site infers {@code P} from its target type so\n"
                 + "the catch arm fits the fetcher's declared return type without a witness.\n"
@@ -1279,15 +1281,12 @@ public final class ErrorRouterClassGenerator {
 
     private static CodeBlock redactBody(ClassName fetcherErrorResponse, ClassName ownedConnections) {
         return CodeBlock.builder()
-            .addStatement("$T reference = $L(thrown, env, $S)", STRING_CN, REPORT_UNMATCHED, UNMATCHED_IN_FETCHER)
+            .addStatement("$T reference = $L(thrown, env, $T.isServiceControlled(env) ? $S : $S)",
+                STRING_CN, REPORT_UNMATCHED, ownedConnections, UNMATCHED_IN_SERVICE_CONTROLLED_FETCHER,
+                UNMATCHED_IN_FETCHER)
             .addStatement("$T message = answer(configured(env, $T.class),"
                 + " response -> response.unmatchedMessage(thrown, reference, env), () -> $S + reference)",
                 STRING_CN, fetcherErrorResponse, "reference = ")
-            .add("// A field whose service owns its transactions rolled nothing back: what the service\n")
-            .add("// committed before it failed stands, and the client is told so.\n")
-            .beginControlFlow("if ($T.isServiceControlled(env))", ownedConnections)
-            .addStatement("message = $S + message", SERVICE_FAILED_PREFIX)
-            .endControlFlow()
             .add("return $T.<P>newResult()\n", DATA_FETCHER_RESULT)
             .add("    .data(null)\n")
             .add("    .error($T.newError(env)\n", GRAPHQL_ERROR_BUILDER)

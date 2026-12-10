@@ -331,7 +331,19 @@ class MutationScopeExecutionTest {
 
     /** Runs {@code body}, collecting what the carrier logs at WARN or above meanwhile. */
     private Captured warningsDuring(java.util.function.Supplier<ExecutionResult> body) {
-        var logger = org.jboss.logmanager.Logger.getLogger("no.sikt.graphitron.generated.schema.OwnedConnections");
+        return loggedDuring("no.sikt.graphitron.generated.schema.OwnedConnections",
+            java.util.logging.Level.WARNING, body);
+    }
+
+    /** Runs {@code body}, collecting what the router logs at ERROR meanwhile. */
+    private Captured errorsDuring(java.util.function.Supplier<ExecutionResult> body) {
+        return loggedDuring("no.sikt.graphitron.generated.schema.ErrorRouter", java.util.logging.Level.SEVERE, body);
+    }
+
+    /** Runs {@code body}, collecting what {@code loggerName} logs at {@code least} or above meanwhile. */
+    private Captured loggedDuring(String loggerName, java.util.logging.Level least,
+                                  java.util.function.Supplier<ExecutionResult> body) {
+        var logger = org.jboss.logmanager.Logger.getLogger(loggerName);
         var warnings = new java.util.concurrent.CopyOnWriteArrayList<String>();
         // The logger is the JVM's, and other classes run beside this one: their requests warn on
         // their own threads, while this one's runs to completion on the test's thread.
@@ -340,7 +352,7 @@ class MutationScopeExecutionTest {
             @Override
             protected void doPublish(org.jboss.logmanager.ExtLogRecord record) {
                 if (record.getLongThreadID() == self
-                        && record.getLevel().intValue() >= java.util.logging.Level.WARNING.intValue()) {
+                        && record.getLevel().intValue() >= least.intValue()) {
                     warnings.add(MESSAGE_ONLY.format(record));
                 }
             }
@@ -381,6 +393,75 @@ class MutationScopeExecutionTest {
             .as("the client is told the service failed and nothing was rolled back")
             .startsWith("The service failed; graphitron rolled nothing back, so what it committed stands. ");
         assertThat(rows(own)).as("the service's own transaction committed as it left it").isEqualTo(1);
+    }
+
+    /** One operation failing a field whose service owns its transactions, then one in graphitron's. */
+    private static final String SERVICE_THEN_OWN_FAILURE = """
+        mutation {
+            own: scopeServiceOwnThenThrow(marker: "%s")
+            field: scopeWriteTwiceThenThrow(marker: "%s")
+        }
+        """;
+
+    @Test
+    void aResponseThatOverridesUnmatchedMessage_decidesTheWholeText_andCanAskWhetherTheFieldIsServiceControlled() {
+        String own = marker(), field = marker();
+        var response = new no.sikt.graphitron.generated.schema.FetcherErrorResponse() {
+            @Override
+            public String reference(Throwable thrown, graphql.schema.DataFetchingEnvironment env) {
+                return "ref-" + env.getField().getName();
+            }
+
+            @Override
+            public String unmatchedMessage(Throwable thrown, String reference,
+                                           graphql.schema.DataFetchingEnvironment env) {
+                return (no.sikt.graphitron.generated.schema.OwnedConnections.isServiceControlled(env)
+                    ? "service " : "field ") + reference;
+            }
+        };
+        var engine = runtime.withFetcherErrorResponse(response).newGraphQL(Graphitron.buildSchema(b -> {})).build();
+
+        ExecutionResult result = engine.execute(ownedInput(SERVICE_THEN_OWN_FAILURE.formatted(own, field)).build());
+
+        assertThat(result.getErrors()).extracting(GraphQLError::getMessage)
+            .as("the override's answer is the whole message, with no notice in front of it")
+            .containsExactly("service ref-scopeServiceOwnThenThrow", "field ref-scopeWriteTwiceThenThrow");
+    }
+
+    @Test
+    void aResponseThatOverridesOnlyTheReference_keepsTheDefaultsNotice_onTheServiceControlledFieldAlone() {
+        String own = marker(), field = marker();
+        var response = new no.sikt.graphitron.generated.schema.FetcherErrorResponse() {
+            @Override
+            public String reference(Throwable thrown, graphql.schema.DataFetchingEnvironment env) {
+                return "trace-" + env.getField().getName();
+            }
+        };
+        var engine = runtime.withFetcherErrorResponse(response).newGraphQL(Graphitron.buildSchema(b -> {})).build();
+
+        ExecutionResult result = engine.execute(ownedInput(SERVICE_THEN_OWN_FAILURE.formatted(own, field)).build());
+
+        assertThat(result.getErrors()).extracting(GraphQLError::getMessage).containsExactly(
+            "The service failed; graphitron rolled nothing back, so what it committed stands."
+                + " An error occurred. Reference: trace-scopeServiceOwnThenThrow.",
+            "An error occurred. Reference: trace-scopeWriteTwiceThenThrow.");
+    }
+
+    @Test
+    void theDefaultLogLine_forAServiceControlledFieldsFailure_saysNothingWasRolledBack() {
+        String own = marker(), field = marker();
+
+        Captured run = errorsDuring(() -> execute(SERVICE_THEN_OWN_FAILURE.formatted(own, field)));
+
+        assertThat(errorPaths(run.result())).containsExactly(List.of("own"), List.of("field"));
+        assertThat(run.warnings()).as("one ERROR line per failure, the service-controlled field's first")
+            .hasSize(2);
+        assertThat(run.warnings().get(0))
+            .startsWith("Unmatched exception in fetcher of a service-controlled field;"
+                + " graphitron rolled nothing back; correlation id = ");
+        assertThat(run.warnings().get(1))
+            .startsWith("Unmatched exception in fetcher; correlation id = ")
+            .doesNotContain("rolled nothing back");
     }
 
     @Test

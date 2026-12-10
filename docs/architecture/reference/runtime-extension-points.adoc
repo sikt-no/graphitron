@@ -286,8 +286,11 @@ as a Query field's `@service` does: a transaction the service opens is its own
 and commits as the service leaves it, and one it nests inside that is a
 savepoint in it. The field
 still settles in document order, but there is nothing to commit or roll back:
-when it fails, what the service committed stands, and the field's error says
-the service failed and nothing was rolled back. Its `@outbox` success
+when it fails, what the service committed stands, and by default the field's
+error says the service failed and nothing was rolled back: the sentence is part
+of the default `FetcherErrorResponse.unmatchedMessage`
+(xref:../../manual/how-to/error-channel.adoc#unmatched-message[`unmatchedMessage`]),
+so an override decides it, and the default log line says it too. Its `@outbox` success
 messages are the last statements of every outermost transaction the service
 opens and commits on the `DSLContext` Graphitron hands it, and only of one that
 wrote something: the fetcher installs them as the transaction provider's
