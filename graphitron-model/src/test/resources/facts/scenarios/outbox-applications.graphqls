@@ -32,9 +32,9 @@ type Mutation {
 }
 
 extend schema @expectEquals(relation: "graphitron_ast_outbox_entry", rows: """
-  event_ref,   argmapping
-  FilmCreated, "filmId: $result.id, title: in.title, name: $result.title"
-  ,            "all: in, place: $scope.alias"
+  event_ref,   outcome_ref
+  FilmCreated,
+  ,
   ,
   """)
 
@@ -58,11 +58,13 @@ extend schema @expectEquals(relation: "graphitron_outbox_target", rows: """
   outbox,     type,        payload,        JSON
   """)
 
-extend schema @expectEquals(relation: "graphitron_ast_argmapping_pair_entry", where: "bound_to LIKE '$result%' OR bound_to LIKE '$scope%' OR bound_to = 'in.title'", rows: """
+# Each mapping as written, entry by entry; the application keeps no copy of the string.
+extend schema @expectEquals(relation: "graphitron_ast_argmapping_pair_entry", rows: """
   position, target_name, bound_to
   0,        filmId,     $result.id
   1,        title,      in.title
   2,        name,       $result.title
+  0,        all,        in
   1,        place,      $scope.alias
   """)
 

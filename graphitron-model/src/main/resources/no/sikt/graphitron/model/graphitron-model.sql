@@ -1861,29 +1861,6 @@ COMMENT ON COLUMN graphitron_ast_generated_scalar_entry.source_line IS 'source l
 COMMENT ON COLUMN graphitron_ast_generated_scalar_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
 COMMENT ON COLUMN graphitron_ast_generated_scalar_entry.kind IS 'the kind argument, the GeneratedScalarKind token as written. Required by the definition and an enum, so only an application the definition admits is decoded and the CHECK names the same closed list; a new kind is a new enum value, a new token here and its rows in graphitron_generated_scalar_component';
 
-CREATE TABLE graphitron_ast_enum_entry (
-  graph_name    VARCHAR NOT NULL,
-  source_name   VARCHAR NOT NULL,
-  source_line   INT     NOT NULL,
-  source_column INT     NOT NULL,
-  class_name    VARCHAR NOT NULL,
-  method        VARCHAR,
-  argmapping    VARCHAR,
-  PRIMARY KEY (graph_name, source_name, source_line, source_column),
-  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
-  FOREIGN KEY (graph_name, source_name, source_line, source_column)
-    REFERENCES graphql_ast_directive_application_entry (graph_name, source_name, source_line, source_column)
-    ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_ast_enum_entry IS 'What an @enum application says: the external code reference this enum declaration is bound to, as written. For example enum Rating @enum(enumReference: {className: "com.example.Ratings"}) gives one row.';
-COMMENT ON COLUMN graphitron_ast_enum_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
-COMMENT ON COLUMN graphitron_ast_enum_entry.source_name IS 'the file the application was written in';
-COMMENT ON COLUMN graphitron_ast_enum_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
-COMMENT ON COLUMN graphitron_ast_enum_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_enum_entry.class_name IS 'the className field of the reference, as written. The identity of the fact this row states, so an application naming no class writes no row rather than a row nothing identifies';
-COMMENT ON COLUMN graphitron_ast_enum_entry.method IS 'the method field of the reference, as written, or NULL where none was';
-COMMENT ON COLUMN graphitron_ast_enum_entry.argmapping IS 'the argMapping field of the reference, as written, or NULL where none was. Kept as the one string the author typed; what its segments name is a question for the argument-mapping derivation';
-
 CREATE TABLE graphitron_ast_error_entry (
   graph_name    VARCHAR NOT NULL,
   source_name   VARCHAR NOT NULL,
@@ -2035,9 +2012,6 @@ CREATE TABLE graphitron_ast_field_condition_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  class_name    VARCHAR NOT NULL,
-  method        VARCHAR,
-  argmapping    VARCHAR,
   override      BOOLEAN,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -2045,14 +2019,11 @@ CREATE TABLE graphitron_ast_field_condition_entry (
     REFERENCES graphql_ast_directive_application_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_ast_field_condition_entry IS 'What a @condition application on an output field says: the external method constraining the field''s query, as written. For example summary: String @condition(condition: {className: "no.example.Conditions", method: "visibleFilm"}) gives one row.';
+COMMENT ON TABLE graphitron_ast_field_condition_entry IS 'What a @condition application on an output field says beyond the code it names: whether it overrides the field''s own predicate, as written. For example summary: String @condition(condition: {className: "no.example.Conditions", method: "visibleFilm"}, override: true) gives one row reading TRUE.';
 COMMENT ON COLUMN graphitron_ast_field_condition_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphitron_ast_field_condition_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_field_condition_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_field_condition_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_field_condition_entry.class_name IS 'the className field of the reference, as written';
-COMMENT ON COLUMN graphitron_ast_field_condition_entry.method IS 'the method field of the same, as written, or NULL where none was';
-COMMENT ON COLUMN graphitron_ast_field_condition_entry.argmapping IS 'the argMapping field of the same, kept as the one string the author typed. What its segments name is a question for the argument-mapping derivation, which is where the grammar that cuts it lives';
 COMMENT ON COLUMN graphitron_ast_field_condition_entry.override IS 'the override argument as written, or NULL where the author wrote none. The definition''s own default is not supplied here: what an omitted argument falls back to stands in graphql_directive_argument.default_value_sdl, and filling it in would lose the difference between a default taken and a value written';
 
 -- The path family: @reference and @referenceFor both carry path: [ReferenceElement!]!, at a field,
@@ -2168,7 +2139,6 @@ CREATE TABLE graphitron_ast_reference_condition_step_entry (
   source_column INT     NOT NULL,
   class_name               VARCHAR,
   method                   VARCHAR,
-  argmapping               VARCHAR,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
@@ -2182,7 +2152,6 @@ COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.source_line IS '
 COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.source_column IS 'source column of the same. The four columns are the element''s key in graphitron_ast_reference_element_entry, which holds the application it was written in and the index it was written at';
 COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.class_name IS 'the className of the element''s condition reference, as written, or null where the author wrote a condition naming none: a row exists exactly where a condition object was written, and the reference''s className is optional in the vocabulary, so a condition with no class is a detection''s to state rather than a condition lost. This is the one arm of an element that reaches the classpath rather than the catalog';
 COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.method IS 'the method of the same, as written, or NULL where none was';
-COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.argmapping IS 'the argMapping of the same, kept as the one string the author typed; what its segments name is a question for the argument-mapping derivation';
 
 CREATE TABLE graphitron_ast_reference_for_entry (
   graph_name    VARCHAR NOT NULL,
@@ -2550,14 +2519,13 @@ CREATE TABLE graphitron_ast_routine_entry (
   routine_ref_name_part      VARCHAR,
   routine_ref_namespace_part_upper VARCHAR GENERATED ALWAYS AS (UPPER(routine_ref_namespace_part)),
   routine_ref_name_part_upper      VARCHAR GENERATED ALWAYS AS (UPPER(routine_ref_name_part)),
-  argmapping    VARCHAR,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
     REFERENCES graphql_ast_directive_application_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_ast_routine_entry IS 'What a @routine application says: the database routine backing the field and the mapping binding its parameters, as written. For example reportedFilms: [Film!] @routine(name: "public.reported_films", argMapping: "pEnv: env") gives one row.';
+COMMENT ON TABLE graphitron_ast_routine_entry IS 'What a @routine application says: the database routine backing the field, as written. For example reportedFilms: [Film!] @routine(name: "public.reported_films", argMapping: "pEnv: env") gives one row.';
 COMMENT ON COLUMN graphitron_ast_routine_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphitron_ast_routine_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_routine_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
@@ -2567,7 +2535,6 @@ COMMENT ON COLUMN graphitron_ast_routine_entry.routine_ref_namespace_part IS 'th
 COMMENT ON COLUMN graphitron_ast_routine_entry.routine_ref_name_part IS 'the routine half of the same';
 COMMENT ON COLUMN graphitron_ast_routine_entry.routine_ref_namespace_part_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against sql_table''s table_schema_upper, jOOQ modelling a function result as a catalog table. Generated, so nothing writes it and nothing can. NULL where the column beside it is, which is an unqualified spelling and is admitted against any schema the graph''s sources carry';
 COMMENT ON COLUMN graphitron_ast_routine_entry.routine_ref_name_part_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against sql_table''s table_name_upper. Generated, so nothing writes it and nothing can. It exists because an authored spelling meets a catalog name here, which is the only reason anything in this schema is folded';
-COMMENT ON COLUMN graphitron_ast_routine_entry.argmapping IS 'the argMapping argument, kept as the one string the author typed; what its segments name is a question for the argument-mapping derivation';
 
 CREATE TABLE graphitron_ast_outbox_entry (
   graph_name    VARCHAR NOT NULL,
@@ -2575,7 +2542,6 @@ CREATE TABLE graphitron_ast_outbox_entry (
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
   event_ref     VARCHAR,
-  argmapping    VARCHAR,
   outcome_ref   VARCHAR,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -2583,13 +2549,12 @@ CREATE TABLE graphitron_ast_outbox_entry (
     REFERENCES graphql_ast_directive_application_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_ast_outbox_entry IS 'What an @outbox application says: the event it names, the outcome it is written on and the mapping that builds its payload, as written. For example createFilm(in: FilmCreateInput!): Film @outbox(event: "FilmCreated", argMapping: "filmId: $result.id") gives one row.';
+COMMENT ON TABLE graphitron_ast_outbox_entry IS 'What an @outbox application says: the event it names and the outcome it is written on, as written. For example createFilm(in: FilmCreateInput!): Film @outbox(event: "FilmCreated", argMapping: "filmId: $result.id") gives one row.';
 COMMENT ON COLUMN graphitron_ast_outbox_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphitron_ast_outbox_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_outbox_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_outbox_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry, and the ordinal the anchor gives a repeated @outbox is not a column here: the position the application was written at is what tells two of them apart';
 COMMENT ON COLUMN graphitron_ast_outbox_entry.event_ref IS 'the event argument exactly as written, or NULL where the author left it out; what an omitted event defaults to is the anchor''s resolution, not a value to keep here';
-COMMENT ON COLUMN graphitron_ast_outbox_entry.argmapping IS 'the argMapping argument, kept as the one string the author typed; what its entries name is a question for the derivation over the argument-mapping pairs';
 COMMENT ON COLUMN graphitron_ast_outbox_entry.outcome_ref IS 'the on argument exactly as written, SUCCESS or ERROR, or NULL where the author left it out; what an omitted outcome defaults to is the message rule''s resolution, not a value to keep here';
 
 CREATE TABLE graphitron_ast_voucher_entry (
@@ -2668,9 +2633,6 @@ CREATE TABLE graphitron_ast_input_value_condition_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  class_name    VARCHAR NOT NULL,
-  method        VARCHAR,
-  argmapping    VARCHAR,
   override      BOOLEAN,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -2678,14 +2640,11 @@ CREATE TABLE graphitron_ast_input_value_condition_entry (
     REFERENCES graphql_ast_directive_application_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_ast_input_value_condition_entry IS 'What a @condition application on an input value says: the external method deciding the predicate, as written. For example scope: ID @condition(condition: {className: "no.example.Conditions", method: "inScope"}) gives one row.';
+COMMENT ON TABLE graphitron_ast_input_value_condition_entry IS 'What a @condition application on an input value says beyond the code it names: whether it overrides the predicate the value would build, as written. For example scope: ID @condition(condition: {className: "no.example.Conditions", method: "inScope"}, override: true) gives one row reading TRUE.';
 COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.class_name IS 'the className field of the condition reference, as written. The class the anchor joins the classpath census on, so an application naming none writes no row rather than a row nothing can be resolved from';
-COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.method IS 'the method field of the same, as written, or NULL where none was';
-COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.argmapping IS 'the argMapping field of the same, as written, or NULL where none was. Kept as the one string the author typed; what its segments name is a question for the argument-mapping derivation';
 COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.override IS 'the override argument as written, or NULL where the author wrote none. The definition''s default of false is not filled in here: it stands in graphql_directive_argument.default_value_sdl, and writing it would lose the difference between a default taken and a value written';
 
 CREATE TABLE graphitron_ast_input_value_deprecated_entry (
@@ -18209,10 +18168,6 @@ INSERT INTO meta_relation VALUES
    'A Java code reference as one document wrote it: this position names this class and, where it says, this method.',
    'For example @service(service: {className: "no.example.FilmService", method: "films"}) gives one row at the object value, and @enum(enumReference: {className: "no.example.Rating"}) gives one naming no method.',
    'The fact every site that names Java states, written once. Nine relations carried a class and a method under keys of one shape, one per site, and each was a decode a site wrote for itself, so a reader asking what Java a graph names unioned them. Which values are references is the vocabulary''s answer, read by type: anything it declares ExternalCodeReference, at whatever depth. A site the vocabulary gains therefore writes rows here without new code. Keyed by the node the reference was written as, so the site, the directive and the argument are joins rather than columns, and the reference''s argMapping is the application''s fact and not this one''s.'),
-  ('graphitron_ast_enum_entry', 'sdl-declaration-site', 'graphitron',
-   'What an @enum application says: the external code reference this enum declaration is bound to, as written.',
-   'For example enum Rating @enum(enumReference: {className: "com.example.Ratings"}) gives one row.',
-   'A decode of one directive application, keyed by the application''s own position, so the type it was written on and the file are one join away rather than columns here. The reference''s three fields are lifted into columns because an object literal is not a value a reader can query, and each is kept exactly as typed: whether the class is on the classpath and whether it declares that method are questions for the classpath census, which is a different relation and a different reading.'),
   ('graphitron_defect_detail', 'defect-detail', 'graphitron',
    'One part of what one defect''s message quotes after its code''s statement, whatever kind of place the defect is at, in the order of what the defect names.',
    'For example a COLUMN_UNRESOLVED at a written @field reads title_txt at part 0; a SESSION_MEMBER_UNKNOWN at an argMapping string has a part per refused entry, at the entry''s position, reading the member it names; and a READ_SURFACE_ON_WRITE, whose code says everything, has none.',
@@ -18474,9 +18429,9 @@ INSERT INTO meta_relation VALUES
    'For example id: ID! @nodeId(typeName: "Film") on an output field and actorId: ID @nodeId on an input field give one row each, the first reading Film and the second naming no type.',
    'A decode of one directive application, keyed by the application''s own position, on graphitron_ast_binding_entry''s terms: one relation for every site, the site being one join away. Whether an identifier is encoded or decoded follows from that site and is the binding''s question, not a property of what was written. The type name is nullable and nothing here supplies what an omitted one deduces to, the containing type on a plain field and the table''s node type on a referenced one being resolutions over other relations; a NULL is what says the author left the deduction to the build.'),
   ('graphitron_ast_field_condition_entry', 'sdl-declaration-site', 'graphitron',
-   'What a @condition application on an output field says: the external method constraining the field''s query, as written.',
-   'For example summary: String @condition(condition: {className: "no.example.Conditions", method: "visibleFilm"}) gives one row.',
-   'A decode of one directive application, keyed by the application''s own position, so the field it was written on and the file are one join away rather than columns here. The reference''s three fields are lifted into columns because an object literal is not a value a reader can query, and each is kept exactly as typed. The override flag is nullable and the definition''s own default is not filled in: what an omitted argument falls back to already stands in graphql_directive_argument.default_value_sdl, and supplying it here would lose the difference between a default taken and a value written, which is exactly the difference a reader reporting on an author''s intent needs. Whether the named class declares that method is a question for the classpath census, which is a different relation and a different reading.'),
+   'What a @condition application on an output field says beyond the code it names: whether it overrides the field''s own predicate, as written.',
+   'For example summary: String @condition(condition: {className: "no.example.Conditions", method: "visibleFilm"}, override: true) gives one row reading TRUE.',
+   'A decode of one directive application, keyed by the application''s own position, so the field it was written on and the file are one join away rather than columns here. Written where the application names a class, as the code reference is; the class and method themselves are graphitron_ast_code_reference_entry''s, stated once for every site, and the mapping graphitron_ast_argmapping_pair_entry''s. The override flag is nullable and the definition''s own default is not filled in: what an omitted argument falls back to already stands in graphql_directive_argument.default_value_sdl, and supplying it here would lose the difference between a default taken and a value written, which is exactly the difference a reader reporting on an author''s intent needs.'),
   ('graphitron_ast_reference_entry', 'sdl-declaration-site', 'graphitron',
    'One application of a directive that carries a path, @reference or @referenceFor, at whichever site it was written.',
    'For example @reference(path: [{table: "film_actor"}, {table: "actor"}]) on Film.actors gives one row at its at sign.',
@@ -18542,7 +18497,7 @@ INSERT INTO meta_relation VALUES
    'For example type VgsResultat @issue(scope: "results", vouchesFor: "eierId") gives one row, at VgsResultat; an @issue applied anywhere but a type gives none.',
    'Stated once because two rules build on it, the voucher stage''s refusals and its vouched-for refusals, which each spelled the set in a common table expression the rule files no longer hold. A derived fact the readers build on is stored by the stage that owns it, so it is written in voucher-fields, the voucher family''s first stage, beside the voucher field it mints: its inputs, the directive applications and the type anchors, are the graphql gatherer''s, and the stage runs long before the voucher stage that reads it. Carries the application''s key and nothing else; where a marker was written is read off its application.'),
   ('graphitron_ast_outbox_entry', 'sdl-declaration-site', 'graphitron',
-   'What an @outbox application says: the event it names, the outcome it is written on and the mapping that builds its payload, as written.',
+   'What an @outbox application says: the event it names and the outcome it is written on, as written.',
    'For example createFilm(in: FilmCreateInput!): Film @outbox(event: "FilmCreated", argMapping: "filmId: $result.id") gives one row.',
    'A decode of one directive application, keyed by the application''s own position, so the field it was written on and the file are one join away rather than columns here. The arguments are kept as typed and nothing is checked: an omitted outcome defaults to SUCCESS and an omitted event to the field''s coordinate, or on an ERROR message the coordinate followed by .failed, in the message rule, and the mapping string is read by the generic argMapping writer into its pair entries, which is where its entries are decoded.'),
   ('graphitron_ast_mutation_entry', 'sdl-declaration-site', 'graphitron',
@@ -18554,9 +18509,9 @@ INSERT INTO meta_relation VALUES
    'For example createFilm(in: FilmInput!): Film @service(service: {className: "FilmService", method: "create"}, transactionControl: SERVICE) gives one row reading SERVICE.',
    'A decode of one directive application, keyed by the application''s own position, so the field it was written on and the file are one join away rather than columns here. The code the service names is graphitron_ast_code_reference_entry''s, at the object value it was written in, and its argMapping the pair entries'', so this row carries only what neither holds. An omitted transactionControl is NULL and the definition''s default stands where the definition is captured.'),
   ('graphitron_ast_routine_entry', 'sdl-declaration-site', 'graphitron',
-   'What a @routine application says: the database routine backing the field and the mapping binding its parameters, as written.',
+   'What a @routine application says: the database routine backing the field, as written.',
    'For example reportedFilms: [Film!] @routine(name: "public.reported_films", argMapping: "pEnv: env") gives one row.',
-   'A decode of one directive application, keyed by the application''s own position, which is also what tells two applications on one field apart: the directive repeats and no ordinal is assigned here, numbering the applications being the anchors'' work over rows that carry the position the numbering sorts by. The routine name is split by the grammar that cuts a qualified name and nothing more. Both mappings are kept as the strings the author typed: they share a grammar and not a subject, one binding a parameter to an input path and the other to a column of the previous chain node, which is why they are columns beside each other rather than one, and cutting either into segments is the argument-mapping derivation''s work.'),
+   'A decode of one directive application, keyed by the application''s own position, which is also what tells two applications on one field apart: the directive repeats and no ordinal is assigned here, numbering the applications being the anchors'' work over rows that carry the position the numbering sorts by. The routine name is split by the grammar that cuts a qualified name and nothing more. The mapping is the generic argMapping writer''s, read into its pair entries, and not a column here.'),
   ('graphitron_ast_federation_key_entry', 'sdl-declaration-site', 'graphitron',
    'What a federation @key application says: the field set naming the entity''s key, and whether the subgraph resolves it, as written.',
    'For example type Film @key(fields: "id reviews { id }") gives one row carrying that field set verbatim.',
@@ -18627,9 +18582,9 @@ INSERT INTO meta_relation VALUES
    'For example fields: [{name: "title", collate: "xdanish_ai"}] gives one row at position 0.',
    'A list argument becomes rows rather than a column, and here the order is the answer: the position an element was written at is the sort order the author asked for, so a reader takes it from the key rather than from parsing a literal. FieldSort is the element type the directive definition declares, so an element of some other shape makes the whole application one @order does not admit and none of it is transcribed. Each field of the element becomes a column, all three nullable because an element may write only its name and because a NULL direction is what says the element takes the enclosing application''s, filling one in being a loss of which of the two the author wrote.'),
   ('graphitron_ast_input_value_condition_entry', 'sdl-declaration-site', 'graphitron',
-   'What a @condition application on an input value says: the external method deciding the predicate, as written.',
-   'For example scope: ID @condition(condition: {className: "no.example.Conditions", method: "inScope"}) gives one row.',
-   'A decode of one directive application, keyed by the application''s own position. The reference''s three fields are lifted into columns because an object literal is not a value a reader can query, and each is kept exactly as typed: whether the class is on the classpath and whether it declares that method are questions for the classpath census. The override argument is NULL where the author wrote none rather than carrying the definition''s false, which keeps the difference between a default taken and a value written; the default itself stands in graphql_directive_argument.default_value_sdl. The context arguments are a relation of their own, one row per list position, so deleting this row takes them.'),
+   'What a @condition application on an input value says beyond the code it names: whether it overrides the predicate the value would build, as written.',
+   'For example scope: ID @condition(condition: {className: "no.example.Conditions", method: "inScope"}, override: true) gives one row reading TRUE.',
+   'A decode of one directive application, keyed by the application''s own position, and written where the application names a class, as the code reference is; the class and method themselves are graphitron_ast_code_reference_entry''s, stated once for every site, and the mapping graphitron_ast_argmapping_pair_entry''s. The override argument is NULL where the author wrote none rather than carrying the definition''s false, which keeps the difference between a default taken and a value written; the default itself stands in graphql_directive_argument.default_value_sdl. The context arguments are a relation of their own, one row per list position, so deleting this row takes them.'),
   ('graphitron_minted_conflict', 'minted-conflict', 'graphitron',
    'A coordinate several macro applications would mint and disagree about: one row per contested coordinate in the graph.',
    'For example two carriers naming one connection through connectionName over different element types disagree about that connection''s own nodes field, which draws a row here, no row in graphitron_field, and a MINTED_NAME_CONTESTED defect at each carrier.',

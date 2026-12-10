@@ -299,36 +299,36 @@ extend schema @expectEquals(relation: "graphitron_occurrence_value_slot",
   Query.filmsByTitleOverridden(title:), PARAMETER, CONDITION, java.lang.String, FALSE,      FALSE,        EXACT,        TRUE
   """)
 
-# What each @condition says, as written, by the site it sits on: an object field's in one relation,
-# an argument's or an input object field's in the other, and an override the author did not write
-# NULL rather than the definition's false.
+# What each @condition says beside the method it names, as written, by the site it sits on: an object
+# field's in one relation, an argument's or an input object field's in the other, and an override the
+# author did not write NULL rather than the definition's false.
 extend schema @expectEquals(relation: "graphitron_ast_field_condition_entry", rows: """
-  source_line, method,                   override
-  115,         filmTitlePrefixCondition, TRUE
-  119,         filmTitleRecord,          TRUE
-  123,         customerSeenByUser,
-  132,         filmsOfOptionalLanguage,  TRUE
-  144,         filmsOfLanguages,         TRUE
-  154,         filmsOfLanguagesWithOriginal, TRUE
-  161,         filmsOfLanguages,         TRUE
+  source_line, override
+  115,         TRUE
+  119,         TRUE
+  123,
+  132,         TRUE
+  144,         TRUE
+  154,         TRUE
+  161,         TRUE
   """)
 
 extend schema @expectEquals(relation: "graphitron_ast_input_value_condition_entry", rows: """
-  source_line, method,                   override
-  66,          projectNameAtlas,         TRUE
-  106,         filmTitlePrefixCondition, TRUE
-  110,         filmTitlePrefixCondition, TRUE
-  350,         addressDistrictAlberta,   TRUE
-  357,         addressDistrictAlberta,
-  364,         addressInAlberta,         TRUE
-  371,         cityNamed,                TRUE
-  378,         residentInactive,
-  385,         residentInactive,         TRUE
-  392,         residentInactiveById,
-  414,         contentFilmTitlePrefix,   TRUE
-  424,         addressDistrictAlberta,   TRUE
-  431,         addressInDistrict,        TRUE
-  440,         contentTitlePrefix,       TRUE
+  source_line, override
+  66,          TRUE
+  106,         TRUE
+  110,         TRUE
+  350,         TRUE
+  357,
+  364,         TRUE
+  371,         TRUE
+  378,
+  385,         TRUE
+  392,
+  414,         TRUE
+  424,         TRUE
+  431,         TRUE
+  440,         TRUE
   """)
 
 # An argument's or input field's own @condition over a @reference path is called on the table the
@@ -465,4 +465,30 @@ extend schema @expectEquals(relation: "graphitron_occurrence_filter_condition", 
   Query.filmsByLengthAndTitlePrefix(titlePrefix:),         Film,         film,       public.film
   Query.filmsByTitlePrefix(titlePrefix:),                  Film,         film,       public.film
   Query.projectNotesByProject(filter.projectId:),          ProjectNote,  project_note, public.project
+  """)
+
+# The method each names is its code reference's, at either site, stated once.
+extend schema @expectEquals(relation: "graphitron_ast_code_reference_entry", where: "argument_name = 'condition'", rows: """
+  source_line, method
+  66,          projectNameAtlas
+  106,         filmTitlePrefixCondition
+  110,         filmTitlePrefixCondition
+  115,         filmTitlePrefixCondition
+  119,         filmTitleRecord
+  123,         customerSeenByUser
+  132,         filmsOfOptionalLanguage
+  144,         filmsOfLanguages
+  154,         filmsOfLanguagesWithOriginal
+  161,         filmsOfLanguages
+  350,         addressDistrictAlberta
+  357,         addressDistrictAlberta
+  364,         addressInAlberta
+  371,         cityNamed
+  378,         residentInactive
+  385,         residentInactive
+  392,         residentInactiveById
+  414,         contentFilmTitlePrefix
+  424,         addressDistrictAlberta
+  431,         addressInDistrict
+  440,         contentTitlePrefix
   """)

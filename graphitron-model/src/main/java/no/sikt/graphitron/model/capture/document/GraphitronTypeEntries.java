@@ -13,7 +13,6 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_DISCRIMINATE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_DISCRIMINATOR_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ENUM_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_FEDERATION_KEY_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_GENERATED_SCALAR_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_FEDERATION_KEY_SEGMENT_ENTRY;
@@ -34,7 +33,6 @@ import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.ele
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.fieldPart;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.inside;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.listedIn;
-import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.naming;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.ofKind;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.string;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.token;
@@ -51,7 +49,7 @@ import static org.jooq.impl.DSL.val;
  * written on, and in which file, is one join away rather than a column.
  *
  * <p>The type-site directives this writes are {@code @table}, {@code @scalarType},
- * {@code @generatedScalar}, {@code @enum},
+ * {@code @generatedScalar},
  * {@code @error}, {@code @node}, {@code @discriminate}, {@code @discriminator} and
  * federation's {@code @key}. {@code @error}'s row carries its key and nothing else, its only
  * argument being the handler list; it is there for the handlers to hang off. A handler is one row
@@ -62,6 +60,8 @@ import static org.jooq.impl.DSL.val;
  * alone. Every GENERIC and DATABASE element is a row of its kind's relation whatever it carries.
  * {@code @defaultTenant}, no longer supported and rejected by the classifier, reaches this site too
  * and gets no relation: it declares no argument, so its applied-directive row is the whole fact.
+ * Nor does {@code @enum}: all it says is the class it names, which is the code reference every
+ * site writes once, {@code graphitron_ast_code_reference_entry}.
  *
  * @see GraphitronAstEntries for what every site's decode holds in common
  */
@@ -78,7 +78,6 @@ final class GraphitronTypeEntries {
         tables(stage, graph, wrote(applied(applications, "table"), "name"));
         scalarTypes(stage, graph, wrote(applied(applications, "scalarType"), "scalar"));
         generatedScalars(stage, graph, token(applied(applications, "generatedScalar"), "kind"));
-        enums(stage, graph, naming(applied(applications, "enum"), "enumReference"));
         var errors = applied(applications, "error");
         errors(stage, graph, errors);
         var listed = listedIn(errors, "handlers").stream()
@@ -148,21 +147,6 @@ final class GraphitronTypeEntries {
             application -> GraphQLAstEntries.sourceColumn(application),
             application -> val(token(application, "kind"), t.KIND)));
         stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.KIND), rows);
-    }
-
-    private static void enums(GraphitronEntryStage stage, String graph,
-                              List<Directive> applications) {
-        var t = GRAPHITRON_AST_ENUM_ENTRY;
-        var rows = applications.stream().collect(Rows.toRowList(
-            application -> val(graph, t.GRAPH_NAME),
-            application -> GraphQLAstEntries.sourceName(application),
-            application -> GraphQLAstEntries.sourceLine(application),
-            application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(inside(application, "enumReference", "className"), t.CLASS_NAME),
-            application -> val(inside(application, "enumReference", "method"), t.METHOD),
-            application -> val(inside(application, "enumReference", "argMapping"), t.ARGMAPPING)));
-        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.CLASS_NAME,
-            t.METHOD, t.ARGMAPPING), rows);
     }
 
     /** A row for every application, the handler list being the child relation it hangs off. */

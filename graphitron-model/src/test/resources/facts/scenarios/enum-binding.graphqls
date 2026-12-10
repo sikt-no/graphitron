@@ -17,7 +17,8 @@ type Film @table(name: "film") {
 
 type Query { films: [Film!]! }
 
-extend schema @expectEquals(relation: "graphitron_ast_enum_entry", rows: """
-  class_name
-  no.sikt.graphitron.rewrite.test.jooq.public_.enums.MpaaRating
+# The @enum's reference, as written: the class it names and no method, under enumReference.
+extend schema @expectEquals(relation: "graphitron_ast_code_reference_entry", where: "argument_name = 'enumReference'", rows: """
+  class_name,                                                    method
+  no.sikt.graphitron.rewrite.test.jooq.public_.enums.MpaaRating,
   """)

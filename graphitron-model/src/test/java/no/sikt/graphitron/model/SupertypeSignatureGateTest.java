@@ -255,14 +255,10 @@ class SupertypeSignatureGateTest {
         // resolved member of each pair goes with it, and the row comes off this roster. Until then
         // the roster is the ledger of what that commit has to delete, which is why the pairs are
         // spelled out here rather than exempted by a rule over the name.
+        // A @condition's override flag, at the output-field site and the input-value site. The class,
+        // method and argMapping they once each carried are the code reference's and the pair
+        // relation's, stated once for every site; what is left is one column under two keys.
         Set.of("graphitron_ast_field_condition_entry", "graphitron_ast_input_value_condition_entry"),
-        // An @enum application records a class, a method and an argMapping, which is what a path's
-        // method-call segment records too, at every site and under either directive: it is written
-        // the way every method call is, and its own relation is what says the method is a join at
-        // that position, which a @condition's method is not. What it would take to collapse them is
-        // a supertype at a coordinate neither has, so this set outlives the migration and this row
-        // does not.
-        Set.of("graphitron_ast_enum_entry", "graphitron_ast_reference_condition_step_entry"),
         // What the step split leaves in place of the two wide relations, one per arm now that both
         // directives and every site write the same arm to one relation. The table arm sits with
         // @table, because naming a table is one fact wherever it is written, and the condition arm

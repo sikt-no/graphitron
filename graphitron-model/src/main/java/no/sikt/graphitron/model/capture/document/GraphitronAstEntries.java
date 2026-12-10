@@ -137,8 +137,9 @@ public final class GraphitronAstEntries {
     }
 
     /**
-     * The applications whose {@code argument} holds a reference naming a class. That name is the
-     * identity of the fact the row states, so an application without one writes no row.
+     * The applications whose {@code argument} holds a reference naming a class, which are the ones
+     * {@code graphitron_ast_code_reference_entry} holds that reference for, so a site's row stands
+     * beside the reference it qualifies and an application without one writes no row.
      */
     static List<Directive> naming(List<Directive> applications, String argument) {
         return applications.stream()
@@ -245,7 +246,7 @@ public final class GraphitronAstEntries {
      * only the relation the rows land in differs.
      */
     record Step(Node<?> application, ObjectValue node, String tableRef, String keyRef,
-                boolean conditionWritten, String className, String method, String argMapping) {}
+                boolean conditionWritten, String className, String method) {}
 
     /** The path elements of {@code applications}, each naming the element it decodes. */
     static List<Step> steps(List<Directive> applications) {
@@ -265,7 +266,7 @@ public final class GraphitronAstEntries {
     private static Step step(Node<?> application, ObjectValue node) {
         return new Step(application, node, stringOf(inside(node, "table")), stringOf(inside(node, "key")),
             inside(node, "condition") instanceof ObjectValue, inside(node, "condition", "className"),
-            inside(node, "condition", "method"), inside(node, "condition", "argMapping"));
+            inside(node, "condition", "method"));
     }
 
     /**

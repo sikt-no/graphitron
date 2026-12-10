@@ -9,7 +9,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_INPUT_VALUE_CONDITI
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_INPUT_VALUE_DEPRECATED_ENTRY;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.applied;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.bool;
-import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.inside;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.naming;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.string;
 import static org.jooq.impl.DSL.val;
@@ -62,12 +61,8 @@ final class GraphitronInputValueEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(inside(application, "condition", "className"), t.CLASS_NAME),
-            application -> val(inside(application, "condition", "method"), t.METHOD),
-            application -> val(inside(application, "condition", "argMapping"), t.ARGMAPPING),
             application -> val(bool(application, "override"), t.OVERRIDE)));
-        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.CLASS_NAME,
-            t.METHOD, t.ARGMAPPING, t.OVERRIDE), rows);
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.OVERRIDE), rows);
     }
 
     // ------------------------------------------- one step, as many rows as the author made claims

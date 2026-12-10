@@ -15,7 +15,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ROUTINE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_SERVICE_ENTRY;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.applied;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.bool;
-import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.inside;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.integer;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.naming;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.string;
@@ -76,12 +75,8 @@ final class GraphitronFieldEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(inside(application, "condition", "className"), t.CLASS_NAME),
-            application -> val(inside(application, "condition", "method"), t.METHOD),
-            application -> val(inside(application, "condition", "argMapping"), t.ARGMAPPING),
             application -> val(bool(application, "override"), t.OVERRIDE)));
-        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.CLASS_NAME,
-            t.METHOD, t.ARGMAPPING, t.OVERRIDE), rows);
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.OVERRIDE), rows);
     }
 
     private static void connections(GraphitronEntryStage stage, String graph,
@@ -144,10 +139,9 @@ final class GraphitronFieldEntries {
             application -> val(QualifiedNameGrammar.namespacePart(string(application, "name")),
                 t.ROUTINE_REF_NAMESPACE_PART),
             application -> val(QualifiedNameGrammar.namePart(string(application, "name")),
-                t.ROUTINE_REF_NAME_PART),
-            application -> val(string(application, "argMapping"), t.ARGMAPPING)));
+                t.ROUTINE_REF_NAME_PART)));
         stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.ROUTINE_REF,
-            t.ROUTINE_REF_NAMESPACE_PART, t.ROUTINE_REF_NAME_PART, t.ARGMAPPING), rows);
+            t.ROUTINE_REF_NAMESPACE_PART, t.ROUTINE_REF_NAME_PART), rows);
     }
 
     private static void outboxes(GraphitronEntryStage stage, String graph,
@@ -159,10 +153,9 @@ final class GraphitronFieldEntries {
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
             application -> val(string(application, "event"), t.EVENT_REF),
-            application -> val(string(application, "argMapping"), t.ARGMAPPING),
             application -> val(token(application, "on"), t.OUTCOME_REF)));
         stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.EVENT_REF,
-            t.ARGMAPPING, t.OUTCOME_REF), rows);
+            t.OUTCOME_REF), rows);
     }
 
 }

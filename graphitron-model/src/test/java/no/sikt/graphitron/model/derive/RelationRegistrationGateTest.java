@@ -114,7 +114,6 @@ class RelationRegistrationGateTest {
             // What pins them is GraphitronAstEntriesTest, over a corpus that binds one type twice.
             "graphitron_ast_table_entry", "graphitron_ast_scalar_type_entry",
             "graphitron_ast_generated_scalar_entry",
-            "graphitron_ast_enum_entry",
             "graphitron_ast_node_entry", "graphitron_ast_node_keycolumn_entry",
             "graphitron_ast_node_legacykeycolumn_entry",
             "graphitron_ast_discriminate_entry", "graphitron_ast_discriminator_entry",

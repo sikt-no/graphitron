@@ -184,7 +184,7 @@ consider an sql query a private thing and each emitter should have its own").
   `graphitron_enum_value.runtime_name` is the value's `@field(name:)`, else its name, the value
   `EnumTypeGenerator` writes off the walk's `EnumValueSpec.runtimeValue`. `EnumTypeGenerator` reads
   the relation, and `runtimeValue` and its derivation in `TypeBuilder` go. An `@enum` reference
-  (`graphitron_ast_enum_entry`) answers another question, the Java enum a call's argument converts
+  (`graphitron_ast_code_reference_entry` under `enumReference`) answers another question, the Java enum a call's argument converts
   to, and goes with the call node that reads it.
 * **A scalar's resolution is stated** `open`. A relation of its own beside `graphitron_scalar_class`,
   whose grain is the class a scalar's values arrive as: how the scalar is registered, by its constant

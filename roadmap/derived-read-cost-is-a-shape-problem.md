@@ -447,7 +447,8 @@ The terms *result set*, *page*, *cursor position* and *how the result set was pr
   `store_graph_source_input`'s, with the node keying the extensions as a set.
   Stay, each with its reader named: the ordering family `graphitron_occurrence_ordering` and the
   ten relations under it, written ahead of the readers R1228's ordering slice S3 moves onto them;
-  `graphitron_ast_enum_entry`, read by R1228's call node, as its enum-value node says;
+  an `@enum`'s class, read by R1228's call node from `graphitron_ast_code_reference_entry` under
+  `enumReference`, as its enum-value node says;
   `graphitron_ast_error_database_handler_entry`, read by R1228's `@error` handler node and R1168's
   shadowing rule; `graphitron_ast_field_condition_entry`, the only copy of a written `override:`,
   named under "The generator emits from an argument only when no call binds it";
@@ -515,8 +516,10 @@ The terms *result set*, *page*, *cursor position* and *how the result set was pr
 A directive naming Java code or a routine is resolved once, by the graphitron anchor against the
 classpath and catalog, and every reader reads that resolution rather than a view of its own.
 
-* **The per-site copies and coordinate-keyed entries go** `open`. The twins lose their
-  class, method and argMapping columns.
+* **The per-site copies and coordinate-keyed entries go** `blocked`, on "A path element's condition reads its reference's overloads".
+  What is left is `graphitron_ast_reference_condition_step_entry`'s class and method, whose one
+  reader is `graphitron_path_element_method_rule`; they go with that relation, and the step stays a
+  key-only row saying a condition was written there, which four rules read.
 * **`sql_name_matched_key_column` is gone** `blocked`, on the child below. With `NameMatchedKeys`,
   and `fact-model.adoc` stops citing it; the walk's name-match step reads it today and moves too, and
   so does `graphitron_join_path_step_to_one_rule`'s arm answering a name-matched step to-one, which
