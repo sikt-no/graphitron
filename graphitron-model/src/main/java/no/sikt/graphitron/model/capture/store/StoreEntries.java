@@ -31,6 +31,7 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_MODULE_ENTRY;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_LINT_DISABLED_RULE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_LINT_EXCLUDED_TYPE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX_BEGIN;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX_ROLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTPUT;
@@ -182,9 +183,13 @@ public final class StoreEntries {
     private static final Level OUTBOX_ROLE = new Level(STORE_GRAPH_OUTBOX_ROLE,
         STORE_GRAPH_OUTBOX_ROLE.GRAPH_NAME, STORE_GRAPH_OUTBOX_ROLE.KIND, STORE_GRAPH_OUTBOX_ROLE.ROLE,
         STORE_GRAPH_OUTBOX_ROLE.NAME);
+    private static final Level OUTBOX_BEGIN = new Level(STORE_GRAPH_OUTBOX_BEGIN,
+        STORE_GRAPH_OUTBOX_BEGIN.GRAPH_NAME, STORE_GRAPH_OUTBOX_BEGIN.EVENT,
+        STORE_GRAPH_OUTBOX_BEGIN.PAYLOAD_MAPPING);
     private static final Level OUTBOX_PAYLOAD_ENTRY = new Level(STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY,
-        STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.GRAPH_NAME, STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.POSITION,
-        STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.KEY_NAME, STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.BOUND_TO);
+        STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.GRAPH_NAME, STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.PAYLOAD,
+        STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.POSITION, STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.KEY_NAME,
+        STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.BOUND_TO);
     private static final Level DEPENDENCY = new Level(STORE_GRAPH_DEPENDENCY,
         STORE_GRAPH_DEPENDENCY.GRAPH_NAME, STORE_GRAPH_DEPENDENCY.SOURCE_NAME, STORE_GRAPH_DEPENDENCY.KIND,
         STORE_GRAPH_DEPENDENCY.ORIGIN, STORE_GRAPH_DEPENDENCY.COORDINATE, STORE_GRAPH_DEPENDENCY.POSITION);
@@ -198,7 +203,7 @@ public final class StoreEntries {
     /**
      * Every relation this gatherer writes, parents first, which is the order the merge takes and the
      * prune takes reversed: the supplied row before the handle that references it, the outbox before
-     * its roles and payload entries, a dependency and a module before the entry naming both. Listed
+     * its begin row, roles and payload entries, a dependency and a module before the entry naming both. Listed
      * rather than found by prefix: {@code store_graph} and {@code store_graph_source} share the
      * prefix and are not this gatherer's, and a relation staged above and not here would never reach
      * the store.
@@ -206,7 +211,7 @@ public final class StoreEntries {
     private static final List<Level> LEVELS = List.of(
         SUPERGRAPH, OUTPUT, TENANT_COLUMN, MAX_ALLOWED_PAGE_SIZE,
         LINT_EXCLUDED_TYPE, LINT_DISABLED_RULE, SESSION_SUPPLIED, SESSION_HANDLE,
-        OUTBOX, OUTBOX_ROLE, OUTBOX_PAYLOAD_ENTRY, DEPENDENCY, MODULE, MODULE_ENTRY);
+        OUTBOX, OUTBOX_BEGIN, OUTBOX_ROLE, OUTBOX_PAYLOAD_ENTRY, DEPENDENCY, MODULE, MODULE_ENTRY);
 
     /** The rows one reading stages, by level, each led by the graph. */
     private static final class Staged {
@@ -314,12 +319,13 @@ public final class StoreEntries {
     }
 
     /**
-     * The {@code <outbox>} block, as authored: the block row, its role bindings and the entries of
-     * its payload mapping. Row presence is the fact, so a build with no block writes nothing, and
-     * nothing is resolved here: the table, the function and the roles are names the derivation
-     * resolves against the catalog. The payload's entries are decoded the way the generic argMapping
-     * writer decodes a mapping the SDL carries; a string that does not parse never gets here,
-     * {@link OutboxConfig#from} refusing it while the pom is read.
+     * The {@code <outbox>} block, as authored: the block row, its {@code <begin>} row, its role
+     * bindings and the entries of its payload mappings. Row presence is the fact, so a build with no
+     * block writes nothing and one without {@code <begin>} no begin row, and nothing is resolved here:
+     * the table, the function and the roles are names the derivation resolves against the catalog.
+     * The payloads' entries are decoded the way the generic argMapping writer decodes a mapping the
+     * SDL carries; a string that does not parse never gets here, {@link OutboxConfig#from} refusing
+     * it while the pom is read.
      */
     private static void outbox(Staged rows, OutboxConfig outbox) {
         if (!outbox.isConfigured()) {
@@ -327,20 +333,26 @@ public final class StoreEntries {
         }
         rows.add(OUTBOX, outbox.table().orElse(null), outbox.function().orElse(null),
             outbox.payload().orElse(null));
+        outbox.begin().ifPresent(begin ->
+            rows.add(OUTBOX_BEGIN, begin.event().orElse(null), begin.payload().orElse(null)));
         outbox.columns().forEach((name, column) -> rows.add(OUTBOX_ROLE, "COLUMN", name, column));
         outbox.parameters().forEach((name, parameter) -> rows.add(OUTBOX_ROLE, "PARAMETER", name, parameter));
-        outbox.payload().ifPresent(mapping -> {
-            List<ArgMappingSigil.Entry> entries;
-            try {
-                entries = ArgMappingSigil.entries(mapping);
-            } catch (no.sikt.graphitron.model.selection.GraphQLSelectionParseException e) {
-                return;
-            }
-            for (int position = 0; position < entries.size(); position++) {
-                var e = entries.get(position);
-                rows.add(OUTBOX_PAYLOAD_ENTRY, position, e.parameter(), e.boundTo());
-            }
-        });
+        outbox.payload().ifPresent(mapping -> payloadEntries(rows, "COMMON", mapping));
+        outbox.begin().flatMap(OutboxConfig.Begin::payload)
+            .ifPresent(mapping -> payloadEntries(rows, "BEGIN", mapping));
+    }
+
+    private static void payloadEntries(Staged rows, String payload, String mapping) {
+        List<ArgMappingSigil.Entry> entries;
+        try {
+            entries = ArgMappingSigil.entries(mapping);
+        } catch (no.sikt.graphitron.model.selection.GraphQLSelectionParseException e) {
+            return;
+        }
+        for (int position = 0; position < entries.size(); position++) {
+            var e = entries.get(position);
+            rows.add(OUTBOX_PAYLOAD_ENTRY, payload, position, e.parameter(), e.boundTo());
+        }
     }
 
     /**

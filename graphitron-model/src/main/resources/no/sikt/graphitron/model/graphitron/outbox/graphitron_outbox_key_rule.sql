@@ -83,11 +83,12 @@ SELECT r.graph_name,
          AND POSITION('.' IN SUBSTRING(r.bound_to, 9)) = 0
          AND ((nid.coordinate IS NOT NULL AND nt.node_type_name IS NOT NULL)
               OR (nid.coordinate IS NULL AND tc.column_name IS NOT NULL AND w.kind <> 'DELETE')))
-     OR (LEFT(r.bound_to, 7) = '$scope.'
-         AND SUBSTRING(r.bound_to, 8) IN ('coordinate', 'operationName', 'alias'))
+     OR (r.origin = 'MESSAGE' AND LEFT(r.bound_to, 7) = '$scope.'
+         AND SUBSTRING(r.bound_to, 8) IN (SELECT sc.name FROM graphitron_outbox_scope_member sc))
      -- One member of the session handle, offered by exactly one accessor whose yield a payload can
-     -- carry, the member being the one the spelling names.
-     OR ((SELECT COUNT(*) FROM graphitron_spelled_session_member sm
+     -- carry, the member being the one the spelling names. A common payload's entries are judged
+     -- once for the graph, by the payload key rule, and copied below.
+     OR (r.origin = 'MESSAGE' AND (SELECT COUNT(*) FROM graphitron_spelled_session_member sm
             JOIN graphitron_session_handle_member hm
               ON hm.graph_name = sm.graph_name AND hm.member_name = sm.member_name
            WHERE sm.graph_name = r.graph_name AND sm.spelling = r.bound_to) = 1
@@ -101,6 +102,27 @@ SELECT r.graph_name,
                         AND cs.slot_type IN (SELECT class_name FROM graphitron_outbox_carriable_class)))
      OR (r.origin = 'MESSAGE' AND LEFT(r.bound_to, 1) <> '$'
          AND (ld.landing_coordinate IS NOT NULL OR dc.landing_coordinate IS NOT NULL))))
+UNION ALL
+-- A common payload's key, as the graph's payload keys resolved it once.
+SELECT r.graph_name,
+       r.coordinate,
+       r.ordinal,
+       r.key_name,
+       r.origin,
+       r.position,
+       pk.fill,
+       CAST(NULL AS VARCHAR) AS reads,
+       pk.source_path,
+       CAST(NULL AS VARCHAR) AS landing_coordinate,
+       CAST(NULL AS VARCHAR) AS column_name,
+       CAST(NULL AS VARCHAR) AS node_type_name,
+       CAST(NULL AS INT) AS key_position,
+       CAST(NULL AS VARCHAR) AS outcome_type_name,
+       CAST(NULL AS VARCHAR) AS errors_field_name
+  FROM graphitron_outbox_written_key r
+  JOIN graphitron_outbox_payload_key pk
+    ON pk.graph_name = r.graph_name AND pk.payload = 'COMMON' AND pk.position = r.position
+ WHERE r.graph_name = ?1 AND (r.origin = 'COMMON')
 UNION ALL
 -- A $result over a service's returned value: bare, a scalar return a payload can carry; a path read
 -- whole ending on a member a payload can carry; or ending after a record lifted onto a node type's

@@ -128,7 +128,8 @@ SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_KEY_
                         AND p2.target_name = p.target_name AND p2.target_kind = p.target_kind
                         AND p2.position <> p.position)
           OR EXISTS (SELECT 1 FROM store_graph_outbox_payload_entry c
-                      WHERE c.graph_name = m.graph_name AND c.key_name = p.target_name))
+                      WHERE c.graph_name = m.graph_name AND c.payload = 'COMMON'
+                        AND c.key_name = p.target_name))
    AND NOT EXISTS (SELECT 1
                      FROM graphql_directive_application ea
                      JOIN graphitron_outbox_message em
@@ -158,36 +159,30 @@ SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_KEY_
                                       AND ep2.target_name = ep.target_name
                                       AND ep2.target_kind = ep.target_kind AND ep2.position <> ep.position)
                            OR EXISTS (SELECT 1 FROM store_graph_outbox_payload_entry ec
-                                       WHERE ec.graph_name = em.graph_name AND ec.key_name = ep.target_name))))
+                                       WHERE ec.graph_name = em.graph_name AND ec.payload = 'COMMON'
+                                         AND ec.key_name = ep.target_name))))
 UNION ALL
--- The configured common payload's faults, reported at every @outbox: a key it names twice, or an
--- entry no message could carry. An entry offends at one @outbox carrying it where another entry
--- names its key or the message has no key for it; the payload's position is its key within the
--- graph, and the first offending entry is reported.
+-- The configured payloads' faults, reported at every @outbox: a key one payload names twice, a key
+-- both name, or an entry no fill reaches, which the graph's payload keys leave out. Each is a fact of
+-- the graph, so the first offending entry is reported, the common payload's before the begin one's,
+-- each by position.
 SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_PAYLOAD_INVALID',
        c.key_name || ': ' || c.bound_to, 'outbox'
   FROM graphitron_outbox_message m
   JOIN store_graph_outbox_payload_entry c ON c.graph_name = m.graph_name
  WHERE m.graph_name = ?1 AND ((EXISTS (SELECT 1 FROM store_graph_outbox_payload_entry c2
                       WHERE c2.graph_name = c.graph_name AND c2.key_name = c.key_name
-                        AND c2.position <> c.position)
-          OR NOT EXISTS (SELECT 1 FROM graphitron_outbox_key k
-                          WHERE k.graph_name = m.graph_name AND k.coordinate = m.coordinate
-                            AND k.ordinal = m.ordinal AND k.key_name = c.key_name))
-   AND NOT EXISTS (SELECT 1
-                     FROM graphql_directive_application ea
-                     JOIN graphitron_outbox_message em
-                       ON em.graph_name = ea.graph_name AND em.coordinate = ea.coordinate
-                      AND em.ordinal = ea.ordinal
-                     JOIN store_graph_outbox_payload_entry ec ON ec.graph_name = em.graph_name
-                    WHERE ea.graph_name = m.graph_name AND ea.source_name = m.source_name
-                      AND ea.source_line = m.source_line AND ea.source_column = m.source_column
-                      AND ea.directive_name = 'outbox'
-                      AND ec.position < c.position
+                        AND (c2.payload <> c.payload OR c2.position <> c.position))
+          OR NOT EXISTS (SELECT 1 FROM graphitron_outbox_payload_key k
+                          WHERE k.graph_name = c.graph_name AND k.payload = c.payload
+                            AND k.position = c.position))
+   AND NOT EXISTS (SELECT 1 FROM store_graph_outbox_payload_entry ec
+                    WHERE ec.graph_name = c.graph_name
+                      AND ((ec.payload = c.payload AND ec.position < c.position)
+                           OR (ec.payload = 'COMMON' AND c.payload = 'BEGIN'))
                       AND (EXISTS (SELECT 1 FROM store_graph_outbox_payload_entry ec2
                                     WHERE ec2.graph_name = ec.graph_name AND ec2.key_name = ec.key_name
-                                      AND ec2.position <> ec.position)
-                           OR NOT EXISTS (SELECT 1 FROM graphitron_outbox_key ek
-                                           WHERE ek.graph_name = em.graph_name
-                                             AND ek.coordinate = em.coordinate
-                                             AND ek.ordinal = em.ordinal AND ek.key_name = ec.key_name))))
+                                      AND (ec2.payload <> ec.payload OR ec2.position <> ec.position))
+                           OR NOT EXISTS (SELECT 1 FROM graphitron_outbox_payload_key ek
+                                           WHERE ek.graph_name = ec.graph_name AND ek.payload = ec.payload
+                                             AND ek.position = ec.position))))

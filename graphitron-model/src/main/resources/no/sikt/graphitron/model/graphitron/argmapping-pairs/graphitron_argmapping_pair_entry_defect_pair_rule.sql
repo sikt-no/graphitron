@@ -197,7 +197,7 @@ SELECT p.graph_name,
        SUBSTRING(p.bound_to, 8) AS detail
   FROM graphitron_ast_argmapping_pair_entry p
  WHERE p.graph_name = ?1 AND (LEFT(p.bound_to, 7) = '$scope.'
-   AND SUBSTRING(p.bound_to, 8) NOT IN ('coordinate', 'operationName', 'alias'))
+   AND SUBSTRING(p.bound_to, 8) NOT IN (SELECT sc.name FROM graphitron_outbox_scope_member sc))
 UNION ALL
 -- A name on an entry's left side that no parameter of the called method carries: the method the
 -- mapping's code reference, which shares the site's key, resolved to. Silent where the reference

@@ -105,7 +105,7 @@ class RulePlanGateTest {
         "GRAPHQL_ROOT_OPERATION", "at most one row per root operation, three a graph",
         "FEDERATION_WRITTEN_VERSION", "one row per federation library",
         "GRAPHITRON_FEDERATION_LINK_IMPORT", "the names one link imports, a handful",
-        "STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY", "one row per entry of the configured common payload, a handful",
+        "STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY", "one row per entry of the configured common and begin payloads, a handful",
         "GRAPHITRON_VOUCHER_VOUCHED_FOR", "one row per field an @issue or @accept vouches for, a handful a graph",
         "STORE_GRAPH_LINT_EXCLUDED_TYPE", "one row per excludedTypes glob a graph configures, a handful a graph");
 

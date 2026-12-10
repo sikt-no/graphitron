@@ -670,7 +670,7 @@ directive @outbox(
   input-object argument yields an object of the fields the client sent, a list yields an array),
   `$result` or `$result.<path>` (what the write produced, on a `SUCCESS` message), `$error` or
   `$error.<path>` (the error the failure was reported as, on an `ERROR` message), or
-  `$scope.<member>` (`coordinate`, `operationName`, `alias`). A key bound twice, or one that
+  `$scope.<member>` (`coordinate`, `operationName`, `alias`, `executionId`). A key bound twice, or one that
   collides with a key of the configured common payload, is rejected.
   """
   argMapping: String

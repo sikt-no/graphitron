@@ -1,6 +1,7 @@
 # The <outbox> block lands as written and resolves nothing: the target and the payload mapping on
 # one row, the role bindings of the table target as rows of their own, and the common payload's
-# entries decoded the way a mapping in the SDL is. Both targets present is recorded as written;
+# entries decoded the way a mapping in the SDL is; <begin> is a row of its own, and its payload's
+# entries sit beside the common one's under BEGIN. Both targets present is recorded as written;
 # what it means is a defect at an @outbox, not a fact about the configuration.
 
 extend schema @withConfiguration(
@@ -8,7 +9,10 @@ extend schema @withConfiguration(
   outboxFunction: "outbox_emit",
   outboxColumns: ["type=event_type", "payload=body"],
   outboxParameters: ["payload=p_body"],
-  outboxPayload: "actor: $session.userId, operation: $scope.operationName"
+  outboxPayload: "actor: $session.userId, operation: $scope.operationName",
+  outboxBegin: true,
+  outboxBeginEvent: "Context",
+  outboxBeginPayload: "where: $scope.coordinate"
 )
 extend schema @withFacts(docs: [{path: "layouts/anchor"}])
 
@@ -25,7 +29,13 @@ extend schema @expectEquals(relation: "store_graph_outbox_role", rows: """
   """)
 
 extend schema @expectEquals(relation: "store_graph_outbox_payload_entry", rows: """
-  position, key_name,  bound_to
-  0,        actor,     $session.userId
-  1,        operation, $scope.operationName
+  payload, position, key_name,  bound_to
+  COMMON,  0,        actor,     $session.userId
+  COMMON,  1,        operation, $scope.operationName
+  BEGIN,   0,        where,     $scope.coordinate
+  """)
+
+extend schema @expectEquals(relation: "store_graph_outbox_begin", rows: """
+  event,   payload_mapping
+  Context, "where: $scope.coordinate"
   """)

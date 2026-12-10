@@ -76,7 +76,7 @@ class RelationRegistrationGateTest {
             "store_graph",
             "store_graph_supergraph", "store_graph_output", "store_graph_tenant_column",
             "store_graph_max_allowed_page_size",
-            "store_graph_outbox", "store_graph_outbox_role", "store_graph_outbox_payload_entry",
+            "store_graph_outbox", "store_graph_outbox_begin", "store_graph_outbox_role", "store_graph_outbox_payload_entry",
             "store_graph_lint_excluded_type", "store_graph_lint_disabled_rule",
             "store_graph_session_supplied", "store_graph_session_handle", "store_graph_dependency",
             "store_graph_module", "store_graph_module_entry",
@@ -442,6 +442,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_optional", Arm.DERIVED);
         registrations.put("graphitron_occurrence_argument_step", Arm.DERIVED);
         registrations.put("graphitron_outbox_message", Arm.DERIVED);
+        registrations.put("graphitron_outbox_payload_key", Arm.DERIVED);
         registrations.put("graphitron_outbox_written_key", Arm.DERIVED);
         registrations.put("graphitron_outbox_key", Arm.DERIVED);
         registrations.put("graphitron_producer_routine", Arm.DERIVED);
@@ -565,6 +566,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_call_parameter_table", Arm.DERIVED);
         registrations.put("graphitron_connection_position", Arm.UNSHADOWED);
         registrations.put("graphitron_outbox_carriable_class", Arm.UNSHADOWED);
+        registrations.put("graphitron_outbox_scope_member", Arm.UNSHADOWED);
         registrations.put("graphitron_argmapping_candidate", Arm.DERIVED);
         registrations.put("graphitron_session_handle", Arm.DERIVED);
         registrations.put("graphitron_root_routine_head", Arm.DERIVED);

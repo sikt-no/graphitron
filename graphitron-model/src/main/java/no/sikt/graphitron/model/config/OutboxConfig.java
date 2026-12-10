@@ -17,7 +17,7 @@ import java.util.Optional;
  * recorded as written and reported as a defect at every {@code @outbox} it affects, because a
  * defect has to sit at an SDL position and the configuration has none. The only faults raised
  * while the pom is read are the ones with no meaning even as data: a blank element, and a
- * {@code <payload>} that does not parse, which would otherwise write no entries and drop the
+ * payload mapping that does not parse, which would otherwise write no entries and drop the
  * payload's keys without a word.
  *
  * @param table      the {@code <table>} element, the outbox table graphitron inserts into
@@ -28,21 +28,38 @@ import java.util.Optional;
  * @param parameters the {@code <parameters>} role bindings (role to parameter name) of the
  *                   function target, in written order
  * @param payload    the {@code <payload>} argMapping every message carries, as written
+ * @param begin      the {@code <begin>} element, present when the build turns begin messages on
  */
 public record OutboxConfig(Optional<String> table, Optional<String> function,
                            Map<String, String> columns, Map<String, String> parameters,
-                           Optional<String> payload) {
+                           Optional<String> payload, Optional<Begin> begin) {
 
     /** No {@code <outbox>} block at all. */
-    private static final OutboxConfig NONE =
-        new OutboxConfig(Optional.empty(), Optional.empty(), Map.of(), Map.of(), Optional.empty());
+    private static final OutboxConfig NONE = new OutboxConfig(Optional.empty(), Optional.empty(),
+        Map.of(), Map.of(), Optional.empty(), Optional.empty());
 
     public OutboxConfig {
         Objects.requireNonNull(table, "table");
         Objects.requireNonNull(function, "function");
         Objects.requireNonNull(payload, "payload");
+        Objects.requireNonNull(begin, "begin");
         columns = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(columns));
         parameters = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(parameters));
+    }
+
+    /**
+     * The {@code <begin>} element: its presence turns begin messages on for every field with
+     * {@code @outbox}, and its children say what a begin message carries where a field does not
+     * override it. An empty {@code <begin/>} turns them on with the common payload only.
+     *
+     * @param event   the {@code <event>} element, the begin message's event, as written
+     * @param payload the {@code <payload>} argMapping a begin message carries, as written
+     */
+    public record Begin(Optional<String> event, Optional<String> payload) {
+        public Begin {
+            Objects.requireNonNull(event, "event");
+            Objects.requireNonNull(payload, "payload");
+        }
     }
 
     /** The no-configuration form. */
@@ -55,31 +72,45 @@ public record OutboxConfig(Optional<String> table, Optional<String> function,
         return !equals(NONE);
     }
 
-    /**
-     * Reconciles the raw {@code <outbox>} strings, or throws {@link IllegalArgumentException}
-     * naming a present-but-blank element or a {@code <payload>} that does not parse. {@code null}
-     * means the element was absent.
-     */
+    /** As {@link #from(String, String, Map, Map, String, boolean, String, String)} with no {@code <begin>}. */
     public static OutboxConfig from(String table, String function, Map<String, String> columns,
                                     Map<String, String> parameters, String payload) {
-        var cols = columns == null ? Map.<String, String>of() : columns;
-        var params = parameters == null ? Map.<String, String>of() : parameters;
-        if (table == null && function == null && cols.isEmpty() && params.isEmpty() && payload == null) {
-            return none();
-        }
-        return new OutboxConfig(
-            present(table, "<table>"), present(function, "<function>"),
-            roles(cols, "<columns>"), roles(params, "<parameters>"), mapping(payload));
+        return from(table, function, columns, parameters, payload, false, null, null);
     }
 
-    private static Optional<String> mapping(String payload) {
-        var present = present(payload, "<payload>");
+    /**
+     * Reconciles the raw {@code <outbox>} strings, or throws {@link IllegalArgumentException}
+     * naming a present-but-blank element or a payload mapping that does not parse. {@code null}
+     * means the element was absent; {@code begin} says whether {@code <begin>} was written, since an
+     * empty one is a configuration of its own.
+     */
+    public static OutboxConfig from(String table, String function, Map<String, String> columns,
+                                    Map<String, String> parameters, String payload,
+                                    boolean begin, String beginEvent, String beginPayload) {
+        var cols = columns == null ? Map.<String, String>of() : columns;
+        var params = parameters == null ? Map.<String, String>of() : parameters;
+        if (table == null && function == null && cols.isEmpty() && params.isEmpty() && payload == null
+            && !begin) {
+            return none();
+        }
+        Optional<Begin> beginConfig = begin
+            ? Optional.of(new Begin(present(beginEvent, "<begin><event>"),
+                mapping(beginPayload, "<begin><payload>")))
+            : Optional.empty();
+        return new OutboxConfig(
+            present(table, "<table>"), present(function, "<function>"),
+            roles(cols, "<columns>"), roles(params, "<parameters>"), mapping(payload, "<payload>"),
+            beginConfig);
+    }
+
+    private static Optional<String> mapping(String payload, String element) {
+        var present = present(payload, element);
         present.ifPresent(written -> {
             try {
                 ArgMappingSigil.entries(written);
             } catch (GraphQLSelectionParseException e) {
                 throw new IllegalArgumentException(
-                    "<outbox>'s <payload> does not parse: " + e.getMessage()
+                    "<outbox>'s " + element + " does not parse: " + e.getMessage()
                         + "; write each entry as key: path, separated by commas", e);
             }
         });

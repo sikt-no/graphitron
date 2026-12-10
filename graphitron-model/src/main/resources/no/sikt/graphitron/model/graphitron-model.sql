@@ -194,18 +194,33 @@ COMMENT ON COLUMN store_graph_outbox_role.kind IS 'whether the name is a column 
 COMMENT ON COLUMN store_graph_outbox_role.role IS 'the role as written, type or payload where it is one graphitron fills; open, since nothing upstream has judged it, and a role it does not fill is a defect at each @outbox';
 COMMENT ON COLUMN store_graph_outbox_role.name IS 'the column or parameter name as written';
 
+CREATE TABLE store_graph_outbox_begin (
+  graph_name      VARCHAR   NOT NULL,
+  event           VARCHAR,
+  payload_mapping VARCHAR,
+  PRIMARY KEY (graph_name),
+  FOREIGN KEY (graph_name) REFERENCES store_graph_outbox (graph_name)
+);
+COMMENT ON TABLE store_graph_outbox_begin IS 'The <begin> element of one graph''s <outbox> block: begin messages are configured, and what each carries where a field does not override it. For example <begin><event>Context</event><payload>actor: $session.userId</payload></begin> is one row, and a build without <begin> has no row.';
+COMMENT ON COLUMN store_graph_outbox_begin.graph_name IS 'the configuring graph''s partition, anchored by store_graph_outbox';
+COMMENT ON COLUMN store_graph_outbox_begin.event IS 'the <event> element as written, the begin message''s event, or NULL where none was written and the coordinate followed by .begin applies';
+COMMENT ON COLUMN store_graph_outbox_begin.payload_mapping IS 'the <payload> argMapping of <begin> as written, or NULL where none was written; its entries are the payload entry relation''s BEGIN rows';
+
 CREATE TABLE store_graph_outbox_payload_entry (
   graph_name VARCHAR   NOT NULL,
+  payload    VARCHAR   NOT NULL,
   position   INT       NOT NULL,
   key_name   VARCHAR   NOT NULL,
   bound_to   VARCHAR   NOT NULL,
-  PRIMARY KEY (graph_name, position),
+  PRIMARY KEY (graph_name, payload, position),
   FOREIGN KEY (graph_name) REFERENCES store_graph_outbox (graph_name),
+  CHECK (payload IN ('COMMON', 'BEGIN')),
   CHECK (position >= 0)
 );
-COMMENT ON TABLE store_graph_outbox_payload_entry IS 'One entry of the <outbox> <payload> mapping every message carries, at its place in it. For example <payload>actor: $session.userId, operation: $scope.operationName</payload> gives two rows, actor bound to $session.userId at position 0 and operation to $scope.operationName at 1.';
+COMMENT ON TABLE store_graph_outbox_payload_entry IS 'One entry of a payload mapping the <outbox> block configures, at its place in it: the common <payload> every message carries, or the <begin> <payload> every configured begin message carries. For example <payload>actor: $session.userId, operation: $scope.operationName</payload> gives two COMMON rows, actor bound to $session.userId at position 0 and operation to $scope.operationName at 1.';
 COMMENT ON COLUMN store_graph_outbox_payload_entry.graph_name IS 'the configuring graph''s partition, anchored by store_graph_outbox';
-COMMENT ON COLUMN store_graph_outbox_payload_entry.position IS 'the entry''s 0-based position within the payload mapping as written';
+COMMENT ON COLUMN store_graph_outbox_payload_entry.payload IS 'which mapping the entry belongs to: COMMON, the <payload> of the block, or BEGIN, the <payload> of <begin>';
+COMMENT ON COLUMN store_graph_outbox_payload_entry.position IS 'the entry''s 0-based position within its payload mapping as written';
 COMMENT ON COLUMN store_graph_outbox_payload_entry.key_name IS 'the JSON key the entry names, the left side as written';
 COMMENT ON COLUMN store_graph_outbox_payload_entry.bound_to IS 'the right side as written: a sigil with its path, or an argument path where the author wrote one, which no field has and so is a defect';
 
@@ -11311,6 +11326,40 @@ INSERT INTO graphitron_outbox_carriable_class VALUES
   ('java.time.LocalTime'), ('java.time.OffsetDateTime'), ('java.time.Instant'),
   ('boolean'), ('byte'), ('short'), ('int'), ('long'), ('float'), ('double'), ('char');
 
+-- The members of $scope, which the outbox key rules fill a key from and the argMapping defects judge a
+-- written member against.
+CREATE TABLE graphitron_outbox_scope_member (
+  name VARCHAR NOT NULL,
+  PRIMARY KEY (name)
+);
+COMMENT ON TABLE graphitron_outbox_scope_member IS 'One member of $scope, what a payload entry can read about the field and its operation. For example operationName is one and executionId another.';
+COMMENT ON COLUMN graphitron_outbox_scope_member.name IS 'the member''s name as $scope.<name> spells it';
+INSERT INTO graphitron_outbox_scope_member VALUES
+  ('coordinate'), ('operationName'), ('alias'), ('executionId');
+
+-- Each entry of a configured payload a fill reaches, resolved once for the graph: the common payload
+-- every message carries and the begin payload every configured begin message carries read only $scope
+-- and $session, so their keys are the same at every field.
+CREATE TABLE graphitron_outbox_payload_key (
+  graph_name  VARCHAR NOT NULL,
+  payload     VARCHAR NOT NULL,
+  position    INT     NOT NULL,
+  key_name    VARCHAR NOT NULL,
+  fill        VARCHAR NOT NULL,
+  source_path VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, payload, position),
+  FOREIGN KEY (graph_name, payload, position)
+    REFERENCES store_graph_outbox_payload_entry (graph_name, payload, position) ON DELETE CASCADE,
+  CHECK (fill IN ('SCOPE', 'SESSION_MEMBER'))
+);
+COMMENT ON TABLE graphitron_outbox_payload_key IS 'One entry of a configured outbox payload a fill reaches. For example <payload>actor: $session.userId, operation: $scope.operationName</payload> gives actor filled by the session member userId and operation by the scope member operationName, and an entry naming a member no handle offers gives no row.';
+COMMENT ON COLUMN graphitron_outbox_payload_key.graph_name IS 'the configuring graph''s partition, anchored by the payload entry';
+COMMENT ON COLUMN graphitron_outbox_payload_key.payload IS 'which configured mapping the entry belongs to, COMMON or BEGIN, as on the payload entry';
+COMMENT ON COLUMN graphitron_outbox_payload_key.position IS 'the entry''s position within its mapping, as on the payload entry';
+COMMENT ON COLUMN graphitron_outbox_payload_key.key_name IS 'the JSON key the entry names';
+COMMENT ON COLUMN graphitron_outbox_payload_key.fill IS 'what fills it: SCOPE, a member of $scope, or SESSION_MEMBER, a member of the session handle';
+COMMENT ON COLUMN graphitron_outbox_payload_key.source_path IS 'the member read: the $scope member''s name, or the session handle member the spelling names';
+
 -- Each key of each @outbox message's payload, as the call it is fills a parameter: by an argument the
 -- path lands on, by what the call returns, by the error the call failed with, by the field's scope,
 -- or by a session member.
@@ -13969,6 +14018,10 @@ INSERT INTO meta_stated_relation VALUES
    'One of jOOQ''s own types a declaration may name for a table or a record, with which of the two it accepts.',
    'For example org.jooq.Table accepts any table, and org.jooq.UpdatableRecord any table''s record where the table has a primary key.',
    'The vocabulary whether a parameter fits a table is decided with: above a generated table class and its generated record jOOQ''s public hierarchy is fixed, so the catalog states the two generated classes and these rows state the rest, and fitting is a join rather than a walk over supertypes. jOOQ''s internal org.jooq.impl classes are not rows, being no public contract, and neither is a consumer''s own class between them, nor Object and QueryPart, which name no table type.'),
+  ('graphitron_outbox_scope_member',
+   'One member of $scope, what a payload entry can read about the field and its operation.',
+   'For example operationName is one and executionId another.',
+   'The members are what the generated fetcher hands an outbox payload from its environment, the field''s coordinate, the operation''s name, the field''s alias and the execution''s id: a choice of this generator and not of anybody''s schema, so the rows are stated here. Three readers judge a written member against them, the configured payloads'' key rule, the message key rule and the argMapping defects, which each listed the members in a literal; a new member is a row here and its leaf in the emitter.'),
   ('graphitron_outbox_carriable_class',
    'One Java class a value an outbox payload carries may have.',
    'For example java.time.LocalDate is one and int another, and java.util.List is none.',
@@ -15044,6 +15097,7 @@ INSERT INTO meta_stage_write VALUES
   ('outbox', 'graphitron_outbox_key'),
   ('outbox', 'graphitron_outbox_message'),
   ('outbox', 'graphitron_outbox_named_table'),
+  ('outbox', 'graphitron_outbox_payload_key'),
   ('outbox', 'graphitron_outbox_routine_target'),
   ('outbox', 'graphitron_outbox_target'),
   ('outbox', 'graphitron_outbox_written_key'),
@@ -15927,8 +15981,8 @@ INSERT INTO meta_grain VALUES
    'one role one graph''s outbox configuration binds to a column or a parameter',
    'graph_name, kind, role', 'configuration'),
   ('graph-outbox-payload-position',
-   'one position of the payload mapping one graph''s outbox configuration declares',
-   'graph_name, position', 'configuration'),
+   'one position of one payload mapping one graph''s outbox configuration declares, the common one or the begin one',
+   'graph_name, payload, position', 'configuration'),
   ('graph-max-page-size',
    'one graph whose build declares a largest page its connections return',
    'graph_name', 'configuration'),
@@ -16944,7 +16998,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('ARGMAPPING_PARAMETER_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_PARAMETER_UNKNOWN',
    'An argMapping entry''s left side names a parameter the called method does not have, so the value it binds reaches nothing: name one of the method''s parameters.'),
   ('SCOPE_MEMBER_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_SCOPE_MEMBER_UNKNOWN',
-   'An argMapping entry reads a member of $scope that the field''s scope does not have: it offers coordinate, operationName and alias.'),
+   'An argMapping entry reads a member of $scope that the field''s scope does not have: it offers coordinate, operationName, alias and executionId.'),
   ('ARGMAPPING_SOURCE_MISFIT', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_SOURCE_MISFIT',
    'An argMapping entry reads a source that exists but cannot fill the place it binds. A payload key holds one value JSON can carry: text, a number, a boolean, a character, a UUID or a java.time value, a node id, or a column of the row the write wrote. Bind a member or a field that is one, not the whole session handle, an object or record, or a path through a list of what a service returned.'),
   ('ARGMAPPING_PATH_PAST_CYCLE', 'error', 'UNSUPPORTED', 'GRAPHITRON_ARGMAPPING_PATH_PAST_CYCLE',
@@ -17741,10 +17795,14 @@ INSERT INTO meta_relation VALUES
    'One role the <outbox> block binds to a name of its target: a column of the outbox table or a parameter of the outbox function.',
    'For example <columns><type>event_type</type></columns> is one row binding the role type to the column event_type.',
    'Kept apart from the block because the roles are a set of bindings, not a column each: the table target binds columns and the function target binds parameters, under one key. The kind says which element wrote it. Defaults the target applies where a role is not bound are a resolution and live in the derivation.'),
+  ('store_graph_outbox_begin', 'graph-outbox', 'store',
+   'The <begin> element of one graph''s <outbox> block: begin messages are configured, and what each carries where a field does not override it.',
+   'For example <begin><event>Context</event><payload>actor: $session.userId</payload></begin> is one row, and a build without <begin> has no row.',
+   'Configuration rather than a reading, transcribed as written. Row presence is the fact that begin messages are on, so the rules that depend on it read an EXISTS instead of a flag column whose NULL would follow from whether the element was written; an empty <begin/> is a row with no event and no mapping.'),
   ('store_graph_outbox_payload_entry', 'graph-outbox-payload-position', 'store',
-   'One entry of the <outbox> <payload> mapping every message carries, at its place in it.',
-   'For example <payload>actor: $session.userId, operation: $scope.operationName</payload> gives two rows, actor bound to $session.userId at position 0 and operation to $scope.operationName at 1.',
-   'The decode of the common payload, written by capture the way the generic argMapping writer decodes a mapping the SDL carries: the entries are the same sentence about a different corpus, and the configuration has no SDL position for the generic writer to key them by. A string that does not parse writes no rows and is kept verbatim in the block row.'),
+   'One entry of a payload mapping the <outbox> block configures, at its place in it: the common <payload> every message carries, or the <begin> <payload> every configured begin message carries.',
+   'For example <payload>actor: $session.userId, operation: $scope.operationName</payload> gives two COMMON rows, actor bound to $session.userId at position 0 and operation to $scope.operationName at 1.',
+   'The decode of the configured payloads, written by capture the way the generic argMapping writer decodes a mapping the SDL carries: the entries are the same sentence about a different corpus, and the configuration has no SDL position for the generic writer to key them by. The two mappings share one relation, told apart by payload, because their entries are read and checked by the same rules. A string that does not parse writes no rows and is kept verbatim in its block row.'),
   ('store_graph_max_allowed_page_size', 'graph-max-page-size', 'store',
    'The largest page any connection of one graph returns, as its build declared it in <maxAllowedPageSize>.',
    'For example a build setting the parameter to 1000 is one row reading 1000, and a build that sets none has no row.',
@@ -18126,6 +18184,10 @@ INSERT INTO meta_relation VALUES
    'The outbox table of one graph, resolved: the table the configuration names and the columns its two roles land in, the event''s type and its payload.',
    'For example <outbox><table>outbox</table></outbox> over a table with a primary key, a type and a payload column, and defaults for its other columns gives one row naming it and the two columns; a configuration that resolves to no one such table has no row and is a defect at each @outbox.',
    'Stored by the outbox stage from graphitron_outbox_target''s rule, one row per graph, so its readers, the outbox defects and OutboxQuery, read a row rather than resolving the configuration against the catalog again. A view over the configuration and the catalog, both read before the graphitron gatherer anchors, so the rule is stated once and nothing stores its answer: one row per graph, the key the configuration already has. The table resolves through the graph''s own sources, so a sibling graph''s tables never answer, and an unqualified name must be unambiguous. A role the configuration does not bind takes its own name. A message is a business event, so graphitron fills its type and its payload and nothing else: the table needs a primary key, which is the id a consumer drops a second delivery by, and every other NOT NULL column needs a default, the event''s id and timestamp being the database''s to fill. Routing and keying are the relay''s.'),
+  ('graphitron_outbox_payload_key', 'graph-outbox-payload-position', 'graphitron',
+   'One entry of a configured outbox payload a fill reaches: a member of $scope, or the one member of the session handle its spelling names.',
+   'For example <payload>actor: $session.userId, operation: $scope.operationName</payload> gives actor filled by the session member userId and operation by the scope member operationName.',
+   'Stated once for the graph because a configured payload reads nothing a field decides, so its keys are the same at every message: the message key rule copies a common entry''s fill from here rather than judging the entry again at each message, and the payload defect reports an entry with no row here. Written by the outbox stage from its own rule before the written keys, and cascading from the payload entry it resolves.'),
   ('graphitron_outbox_named_table', 'graph-outbox', 'graphitron',
    'The one catalog table the <table> of one graph''s <outbox> block names, through the graph''s own sources.',
    'For example <outbox><table>outbox</table></outbox> over a catalog with one table named outbox gives one row naming it, and a name that two tables answer to, or none, gives no row.',

@@ -1,5 +1,5 @@
 Reported at the `argMapping` entry, the detail naming the member written.
 
-`$scope` describes the field and its operation, and has three members: `coordinate`, `operationName` and `alias`. Any other name has no value to read.
+`$scope` describes the field and its operation, and has four members: `coordinate`, `operationName`, `alias` and `executionId`, the id of the GraphQL execution the field runs in. Any other name has no value to read.
 
-*Next step.* Read one of the three, or remove the entry. See xref:directives/outbox.adoc[`@outbox`].
+*Next step.* Read one of the four, or remove the entry. See xref:directives/outbox.adoc[`@outbox`].

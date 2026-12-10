@@ -31,4 +31,6 @@ public class OutboxBinding {
     Map<String, String> parameters;
     /** The argMapping every message carries: {@code $session}, {@code $scope} and literal-free sources only. */
     String payload;
+    /** The {@code <begin>} element: turns begin messages on, and says what they carry. */
+    OutboxBeginBinding begin;
 }

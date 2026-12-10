@@ -539,7 +539,10 @@ public final class FactDocuments {
                 string(directive, "outboxFunction").orElse(null),
                 roles(strings(directive, "outboxColumns")),
                 roles(strings(directive, "outboxParameters")),
-                string(directive, "outboxPayload").orElse(null));
+                string(directive, "outboxPayload").orElse(null),
+                bool(directive, "outboxBegin"),
+                string(directive, "outboxBeginEvent").orElse(null),
+                string(directive, "outboxBeginPayload").orElse(null));
             return new SubjectConfig(Optional.empty(), Optional.empty(),
                 string(directive, "supergraph"), output, string(directive, "tenantColumn"), lint,
                 session, integer(directive, "maxAllowedPageSize"), outbox);

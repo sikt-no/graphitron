@@ -12,6 +12,7 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_MESSAGE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_NAMED_TABLE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_PAYLOAD_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_ROUTINE_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_WRITTEN_KEY;
@@ -23,7 +24,8 @@ import static org.jooq.impl.DSL.noCondition;
  * catalog, and each {@code @outbox} as the message its field's call writes, then the defects those
  * break.
  *
- * <p>Then each message's keys as written, the one entry writing each, and from them its keys as the
+ * <p>Then the configured payloads' keys, resolved once for the graph, each message's keys as written,
+ * the one entry writing each, and from them its keys as the
  * parameters of its call, each read off its landing's binding. Each relation is staged from its
  * {@code _rule}, a message before its keys so a message that goes takes its keys by cascade. The defects are this stage's own rule, {@link EntryDefects#OUTBOX}, written
  * last with the argMapping entries under them, so they read the rows this stage has just written.
@@ -42,6 +44,7 @@ public final class Outboxes {
         copy(dsl, graph, GRAPHITRON_OUTBOX_TARGET, "graphitron_outbox_target_rule");
         copy(dsl, graph, GRAPHITRON_OUTBOX_ROUTINE_TARGET, "graphitron_outbox_routine_target_rule");
         messages(dsl, graph);
+        payloadKeys(dsl, graph);
         writtenKeys(dsl, graph);
         keys(dsl, graph);
         EntryDefects.derive(dsl, graph, EntryDefects.OUTBOX_PARTS, EntryDefects.OUTBOX);
@@ -54,6 +57,14 @@ public final class Outboxes {
                 t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.OCCURRENCE_GRAPH_REF,
                 t.OCCURRENCE_COORDINATE_REF, t.WRITTEN_IN),
             noCondition(), "graphitron", "outbox", "graphitron_outbox_message_rule", graph);
+    }
+
+    /** Each configured payload entry a fill reaches, once for the graph, which the key rule copies. */
+    private static void payloadKeys(DSLContext dsl, String graph) {
+        var t = GRAPHITRON_OUTBOX_PAYLOAD_KEY;
+        RuleText.stage(dsl, t, List.of(t.GRAPH_NAME, t.PAYLOAD, t.POSITION),
+            List.of(t.GRAPH_NAME, t.PAYLOAD, t.POSITION, t.KEY_NAME, t.FILL, t.SOURCE_PATH),
+            noCondition(), "graphitron", "outbox", "graphitron_outbox_payload_key_rule", graph);
     }
 
     /** Each message's keys as written, the entry writing each, which the key rule's arms read. */

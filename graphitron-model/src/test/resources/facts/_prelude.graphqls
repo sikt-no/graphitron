@@ -57,6 +57,7 @@ directive @withConfiguration(
   sessionState: Boolean,
   sessionHandle: String,
   maxAllowedPageSize: Int, outboxTable: String, outboxFunction: String, outboxColumns: [String!], outboxParameters: [String!], outboxPayload: String,
+  outboxBegin: Boolean, outboxBeginEvent: String, outboxBeginPayload: String,
   fileAnnotations: [FileAnnotation!],
   classpath: String,
   sourceRoots: [String!]

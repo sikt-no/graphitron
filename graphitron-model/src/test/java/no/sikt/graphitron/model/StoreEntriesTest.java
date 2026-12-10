@@ -33,6 +33,7 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_LINT_EXCLUDED_TYPE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTPUT;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SESSION_HANDLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX_BEGIN;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX_ROLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SESSION_SUPPLIED;
@@ -280,7 +281,8 @@ class StoreEntriesTest {
             new SessionStateConfig.Callbacks(Optional.of("com.example.Identity")),
             OptionalInt.of(1000),
             OutboxConfig.from("outbox", "outbox_emit", java.util.Map.of("type", "event_type"),
-                java.util.Map.of("payload", "p_body"), "actor: $session.userId, operation: $scope.operationName"));
+                java.util.Map.of("payload", "p_body"), "actor: $session.userId, operation: $scope.operationName",
+                true, "Context", "where: $scope.coordinate"));
     }
 
     /** One entry of each kind. */
@@ -324,7 +326,7 @@ class StoreEntriesTest {
     private static final List<Table<?>> FAMILY = List.of(
         STORE_GRAPH_SUPERGRAPH, STORE_GRAPH_OUTPUT, STORE_GRAPH_TENANT_COLUMN, STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE,
         STORE_GRAPH_LINT_EXCLUDED_TYPE, STORE_GRAPH_LINT_DISABLED_RULE, STORE_GRAPH_SESSION_SUPPLIED,
-        STORE_GRAPH_SESSION_HANDLE, STORE_GRAPH_OUTBOX, STORE_GRAPH_OUTBOX_ROLE,
+        STORE_GRAPH_SESSION_HANDLE, STORE_GRAPH_OUTBOX, STORE_GRAPH_OUTBOX_BEGIN, STORE_GRAPH_OUTBOX_ROLE,
         STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY, STORE_GRAPH_DEPENDENCY, STORE_GRAPH_MODULE,
         STORE_GRAPH_MODULE_ENTRY);
 

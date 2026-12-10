@@ -23,13 +23,13 @@ SELECT m.graph_name,
                      AND bp.target_kind = 'NAME' AND bp.target_name = p.target_name
                      AND bp.position < p.position))
 UNION ALL
--- Or an entry of the configured common payload, at each message, whose key the message's own mapping
+-- Or an entry of the configured common payload, listed as written at each message, whose key the message's own mapping
 -- does not bind and no earlier common entry names.
 SELECT m.graph_name, m.coordinate, m.ordinal, c.key_name, 'COMMON', c.position, c.bound_to
   FROM graphitron_outbox_message m
   -- Outer, so the message drives and each probes the handful of common entries; inner, the
   -- planner drives from the entries and reads the graph's messages once for each.
-  LEFT JOIN store_graph_outbox_payload_entry c ON c.graph_name = m.graph_name
+  LEFT JOIN store_graph_outbox_payload_entry c ON c.graph_name = m.graph_name AND c.payload = 'COMMON'
  WHERE m.graph_name = ?1 AND (c.key_name IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_site bs
                     JOIN graphitron_ast_argmapping_pair_entry bp
@@ -39,5 +39,5 @@ SELECT m.graph_name, m.coordinate, m.ordinal, c.key_name, 'COMMON', c.position, 
                      AND bs.coordinate = m.coordinate AND bs.ordinal = m.ordinal
                      AND bp.target_kind = 'NAME' AND bp.target_name = c.key_name)
    AND NOT EXISTS (SELECT 1 FROM store_graph_outbox_payload_entry bc
-                    WHERE bc.graph_name = c.graph_name AND bc.key_name = c.key_name
+                    WHERE bc.graph_name = c.graph_name AND bc.payload = 'COMMON' AND bc.key_name = c.key_name
                       AND bc.position < c.position))
