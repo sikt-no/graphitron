@@ -35,7 +35,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1167` | Error-channel dispatch routes every throw where Graphitron 9 routed it | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](error-dispatch-matches-graphitron-9.md) |
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-12-07 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
-| `R1249` | @outbox argMapping through a list of input objects carries every element's value, or is refused at build | In Review | 2026-12-10 | [plan](outbox-argmapping-through-input-list.md) |
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
 | `R1252` | On owned connections a consumer can run an action after a real commit, never after a rollback <sub>blocked by: [mutation-transaction-hook](mutation-transaction-hook.md)</sub> | Spec | 2026-12-10 | [plan](owned-connection-after-commit-actions.md) |
 | `R623` | Redirect Maven output to a log file in web sessions via .mvn/maven.config | Spec | 2026-08-11 <sub>created 2026-08-10</sub> | [plan](web-session-maven-build-log.md) |
@@ -610,7 +609,6 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 ### mutation-write
 
-- `R1249` [**@outbox argMapping through a list of input objects carries every element's value, or is refused at build**](outbox-argmapping-through-input-list.md) — In Review, bug
 - `R820` [**An authored index on the field census named-type coordinate**](graphql-field-named-type-index.md) — Backlog, store
 - `R829` [**The payload-returning UPDATE arms cross-partition agreement check has no compile or execution coverage**](payload-update-straddle-execution-coverage.md) — Backlog, bug
 - `R821` [**The payload-returning UPDATE arms emit no within-SET value-agreement check**](payload-update-within-set-agreement.md) — Backlog, bug
