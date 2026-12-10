@@ -32,7 +32,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING_ABSENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TABLE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_INPUT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
@@ -47,6 +49,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
+import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static org.jooq.impl.DSL.coalesce;
@@ -108,7 +111,7 @@ public final class ProjectionQuery {
     }
 
     /**
-     * One order a list can be read in, named as {@code graphitron_order} keys it rather than by its keys:
+     * One order a list can be read in, named as {@link OrderMethodQuery} names it rather than by its keys:
      * the name of the sort enum's value a client picks it by, null for the default; its kind and name,
      * which name its method ({@link OrderMethodEmitter#methodName}); and the table it is read against,
      * with that table's generated {@code Tables} class and table class, which name the unit holding the
@@ -438,12 +441,19 @@ public final class ProjectionQuery {
     }
 
     /**
-     * Each list occurrence's orders, each named by its kind and name and the table it is read against,
-     * the choices by the argument picking them, and whether an argument besides that one or a
-     * {@code @condition} narrows it.
+     * Each list occurrence's orders, each named as {@link OrderMethodQuery} names its method, the table's
+     * key by its primary key's constraint and any other choice by its spelling, against the table it is
+     * read on: its default, the choices by the argument picking them, and whether an argument besides
+     * that one or a {@code @condition} narrows it. The table's key on a table with no primary key has no
+     * method yet, so a list it would order reads it in none. A list read inline takes no choice, which
+     * ORDER_CHOICE_ON_INLINE_LIST refuses, so its default is never an argument's default value, whose
+     * direction would turn it.
      */
     private static Map<String, ListRead> lists(StoreHandle store) {
-        var r = GRAPHITRON_OCCURRENCE_ORDER;
+        var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
+        var og = GRAPHITRON_OCCURRENCE_ORDERING;
+        var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
+        var pk = SQL_PRIMARY_KEY;
         var t = SQL_TABLE;
         var sch = SQL_SCHEMA;
         var ev = GRAPHITRON_ENUM_VALUE;
@@ -455,30 +465,42 @@ public final class ProjectionQuery {
         var arguments = new LinkedHashMap<String, Choice>();
         var picks = new LinkedHashMap<String, Map<String, Order>>();
         store.dsl()
-            .select(r.COORDINATE, r.BOUND, r.KIND, ev.VALUE_NAME, ao.NAME, oi.SORT_FIELD_NAME,
-                oi.DIRECTION_FIELD_NAME, r.ORDER_KIND, r.ORDER_CHOICE, r.READ_SOURCE_NAME, r.READ_SCHEMA,
-                r.READ_TABLE, sch.TABLES_CLASS_FQN, t.CLASS_FQN)
-            .from(r)
-            .join(t).on(t.SOURCE_NAME.eq(r.READ_SOURCE_NAME), t.TABLE_SCHEMA.eq(r.READ_SCHEMA),
-                t.TABLE_NAME.eq(r.READ_TABLE))
+            .select(ch.COORDINATE, bt.BOUND, ch.KIND, ev.VALUE_NAME, ao.NAME, oi.SORT_FIELD_NAME,
+                oi.DIRECTION_FIELD_NAME, ch.CHOICE, pk.CONSTRAINT_NAME, bt.TABLE_SOURCE_NAME, bt.TABLE_SCHEMA,
+                bt.TABLE_NAME, sch.TABLES_CLASS_FQN, t.CLASS_FQN, field(ch.CHOICE.eq(og.DEFAULT_CHOICE)))
+            .from(ch)
+            .join(og).on(og.GRAPH_NAME.eq(ch.GRAPH_NAME), og.COORDINATE.eq(ch.COORDINATE))
+            .join(bt).on(bt.GRAPH_NAME.eq(ch.GRAPH_NAME), bt.COORDINATE.eq(ch.COORDINATE))
+            .join(t).on(t.SOURCE_NAME.eq(bt.TABLE_SOURCE_NAME), t.TABLE_SCHEMA.eq(bt.TABLE_SCHEMA),
+                t.TABLE_NAME.eq(bt.TABLE_NAME))
             .join(sch).on(sch.SOURCE_NAME.eq(t.SOURCE_NAME), sch.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
-            .leftJoin(ev).on(ev.GRAPH_NAME.eq(r.GRAPH_NAME), ev.COORDINATE.eq(r.CHOICE), r.KIND.eq("CHOICE"))
-            .leftJoin(ao).on(ao.GRAPH_NAME.eq(r.GRAPH_NAME), ao.COORDINATE.eq(r.ARGUMENT_COORDINATE))
+            .leftJoin(pk).on(pk.SOURCE_NAME.eq(t.SOURCE_NAME), pk.TABLE_SCHEMA.eq(t.TABLE_SCHEMA),
+                pk.TABLE_NAME.eq(t.TABLE_NAME))
+            .leftJoin(ev).on(ev.GRAPH_NAME.eq(ch.GRAPH_NAME), ev.COORDINATE.eq(ch.CHOICE), ch.KIND.eq("ENUM_VALUE"))
+            .leftJoin(ao).on(ao.GRAPH_NAME.eq(og.GRAPH_NAME), ao.COORDINATE.eq(og.ARGUMENT_COORDINATE))
             .leftJoin(ga).on(ga.GRAPH_NAME.eq(ao.GRAPH_NAME), ga.COORDINATE.eq(ao.ELEMENT_COORDINATE))
             .leftJoin(oi).on(oi.GRAPH_NAME.eq(ga.GRAPH_NAME), oi.TYPE_NAME.eq(ga.NAMED_TYPE))
-            .where(r.GRAPH_NAME.eq(store.graphName()))
-            .orderBy(r.COORDINATE, r.BOUND, r.KIND, ev.ORDINAL)
+            // The choices a list reads: each value its sort enum offers, and its default.
+            .where(ch.GRAPH_NAME.eq(store.graphName()), ch.KIND.eq("ENUM_VALUE").or(ch.CHOICE.eq(og.DEFAULT_CHOICE)))
+            .orderBy(ch.COORDINATE, bt.BOUND, ev.ORDINAL.nullsFirst())
             .forEach(row -> {
                 String coordinate = row.value1();
+                boolean tableKey = "TABLE_KEY".equals(row.value3());
+                if (tableKey && row.value9() == null) {
+                    return;
+                }
                 bounds.computeIfAbsent(coordinate, x -> new LinkedHashSet<>()).add(row.value2());
-                var order = new Order(row.value4(), row.value8(), row.value9(),
-                    new TableKey(row.value10(), row.value11(), row.value12()), row.value13(), row.value14());
-                if ("DEFAULT".equals(row.value3())) {
-                    defaults.putIfAbsent(coordinate, order);
-                } else {
+                var table = new TableKey(row.value10(), row.value11(), row.value12());
+                String kind = tableKey ? "PRIMARY_KEY" : "WRITTEN";
+                String name = tableKey ? row.value9() : row.value8();
+                if (Boolean.TRUE.equals(row.value15())) {
+                    defaults.putIfAbsent(coordinate, new Order(null, kind, name, table, row.value13(), row.value14()));
+                }
+                if ("ENUM_VALUE".equals(row.value3())) {
                     arguments.putIfAbsent(coordinate, new Choice(row.value5(), row.value6(), row.value7(),
                         List.of()));
-                    picks.computeIfAbsent(coordinate, x -> new LinkedHashMap<>()).putIfAbsent(row.value4(), order);
+                    picks.computeIfAbsent(coordinate, x -> new LinkedHashMap<>()).putIfAbsent(row.value4(),
+                        new Order(row.value4(), kind, name, table, row.value13(), row.value14()));
                 }
             });
 
@@ -490,8 +512,10 @@ public final class ProjectionQuery {
             .select(o.PARENT_COORDINATE)
             .from(o)
             .where(o.GRAPH_NAME.eq(store.graphName()), o.KIND.eq("FIELD_ARGUMENT"))
-            .and(notExists(selectOne().from(r).where(r.GRAPH_NAME.eq(o.GRAPH_NAME),
-                r.COORDINATE.eq(o.PARENT_COORDINATE), r.ARGUMENT_COORDINATE.eq(o.COORDINATE))))
+            .and(notExists(selectOne().from(ch).join(og).on(og.GRAPH_NAME.eq(ch.GRAPH_NAME),
+                    og.COORDINATE.eq(ch.COORDINATE))
+                .where(ch.GRAPH_NAME.eq(o.GRAPH_NAME), ch.COORDINATE.eq(o.PARENT_COORDINATE),
+                    ch.KIND.eq("ENUM_VALUE"), og.ARGUMENT_COORDINATE.eq(o.COORDINATE))))
             .union(select(cond.COORDINATE).from(cond).where(cond.GRAPH_NAME.eq(store.graphName())))
             .forEach(row -> narrowed.add(row.value1()));
 
