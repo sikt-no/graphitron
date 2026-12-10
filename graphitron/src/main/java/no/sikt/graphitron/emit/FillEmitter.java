@@ -248,7 +248,7 @@ public final class FillEmitter {
                         statements.addAll(ArgumentReads.enumConstant(readType, readLocal, landing.path()));
                     } else {
                         statements.add(liftsThroughList(landing)
-                            ? lifted(row, fill, landing, readType, readLocal, helpers)
+                            ? readThroughLists(row, fill, landing, readType, readLocal, helpers)
                             : ArgumentReads.value(readType, readLocal, landing.path()));
                     }
                     asList.ifPresent(list -> statements.add(CodeBlock.of("$T $L = $L == null ? null : new $T<>($L)",
@@ -360,7 +360,7 @@ public final class FillEmitter {
      * at the last step, one list deeper for each list above it, each element cast to what the
      * parameter's innermost list holds and {@code null} wherever a level is absent, at its depth.
      */
-    private static CodeBlock lifted(FillQuery.Row row, FillQuery.Fill fill, FillQuery.Landing landing,
+    private static CodeBlock readThroughLists(FillQuery.Row row, FillQuery.Fill fill, FillQuery.Landing landing,
                                     TypeName type, String local, List<MethodSpec> helpers) {
         var helper = "read" + row.coordinate().replaceAll("[^A-Za-z0-9]", "_") + "_" + fill.position();
         var leaf = elementsOf(type, landing);
