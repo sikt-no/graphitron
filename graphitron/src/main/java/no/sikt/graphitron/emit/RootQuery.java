@@ -52,7 +52,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_MATCHED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_PAIR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
@@ -121,8 +120,6 @@ public final class RootQuery {
         TENANT_FAN_OUT,
         /** It is read through a {@code @pivot}. */
         PIVOT,
-        /** A key of its order is not a column of its table. */
-        SORT_KEY_NOT_A_COLUMN,
         /** It produces no records of one table-bound type. */
         NOT_ONE_TABLE
     }
@@ -452,12 +449,31 @@ public final class RootQuery {
     }
 
     /**
-     * One hop of a path key: the table it leaves and the one it reaches, the foreign key it rides, and
-     * its column pairs, each from the side it leaves to the side it reaches.
+     * One hop of a path key: the table it leaves and the one it reaches, and its column pairs, each from
+     * the side it leaves to the side it reaches, as the store pairs them.
      */
-    public record Hop(TableRef origin, TableRef target, ForeignKeyRef key, List<Pair> pairs) {
-        public Hop {
-            pairs = List.copyOf(pairs);
+    public sealed interface Hop {
+        TableRef origin();
+
+        TableRef target();
+
+        List<Pair> pairs();
+
+        /** A hop riding a foreign key, written or inferred, in either direction. */
+        record KeyHop(TableRef origin, TableRef target, ForeignKeyRef key, List<Pair> pairs) implements Hop {
+            public KeyHop {
+                pairs = List.copyOf(pairs);
+            }
+        }
+
+        /**
+         * A hop from a function's result to a table, the result's columns matched by name to the
+         * table's primary key: there is no foreign key to name, only the pairs.
+         */
+        record MatchedHop(TableRef origin, TableRef target, List<Pair> pairs) implements Hop {
+            public MatchedHop {
+                pairs = List.copyOf(pairs);
+            }
         }
     }
 
@@ -528,7 +544,6 @@ public final class RootQuery {
         var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
         var ok = GRAPHITRON_OCCURRENCE_ORDERING_KEY;
         var okc = GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
-        var hm = GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_MATCHED;
         var gc = GRAPHITRON_CONNECTION;
         var ge = GRAPHITRON_EDGE;
         var te = GRAPHITRON_TABLETYPE.as("te");
@@ -555,14 +570,10 @@ public final class RootQuery {
                     .join(ch).on(ch.GRAPH_NAME.eq(ok.GRAPH_NAME), ch.COORDINATE.eq(ok.COORDINATE), ch.CHOICE.eq(ok.CHOICE))
                     .where(ok.GRAPH_NAME.eq(p.GRAPH_NAME), ok.COORDINATE.eq(p.COORDINATE), readChoice(ch),
                     ok.KIND.ne("COLUMN"),
-                    // A key the store does not state whole: a path landing on no column; or one with a hop
-                    // matched from a function's result, which a root's path key does not render yet.
+                    // A key the store does not state whole: a path landing on no column.
                     notExists(selectOne().from(okc).where(okc.GRAPH_NAME.eq(ok.GRAPH_NAME),
                         okc.COORDINATE.eq(ok.COORDINATE), okc.CHOICE.eq(ok.CHOICE), okc.BOUND.eq(ok.BOUND),
-                        okc.POSITION.eq(ok.POSITION)))
-                        .or(exists(selectOne().from(hm).where(hm.GRAPH_NAME.eq(ok.GRAPH_NAME),
-                            hm.COORDINATE.eq(ok.COORDINATE), hm.CHOICE.eq(ok.CHOICE), hm.BOUND.eq(ok.BOUND),
-                            hm.POSITION.eq(ok.POSITION))))))),
+                        okc.POSITION.eq(ok.POSITION)))))),
                 field(exists(selectOne().from(tt).where(tt.GRAPH_NAME.eq(ft.GRAPH_NAME),
                     tt.TYPE_NAME.eq(ft.TARGET_TYPE_NAME), tt.TABLE_SOURCE_NAME.eq(r.TABLE_SOURCE_NAME),
                     tt.TABLE_SCHEMA.eq(r.TABLE_SCHEMA), tt.TABLE_NAME.eq(r.TABLE_NAME)))),
@@ -663,7 +674,13 @@ public final class RootQuery {
                         + " key is refused as LOOKUP_KEY_UNBOUND");
                 }
             }
-            else if (Boolean.TRUE.equals(row.value15())) reason = Reason.SORT_KEY_NOT_A_COLUMN;
+            // A path key landing on no column is refused, SORT_KEY_COLUMN_OFF_PATH or
+            // SORT_KEY_PATH_UNRESOLVED, so every key a root's order reads is stated whole.
+            else if (Boolean.TRUE.equals(row.value15())) {
+                throw new IllegalStateException("Graphitron generator bug (root order): the store states "
+                    + at.coordinate() + " a sort key down a path landing on no column, which"
+                    + " SORT_KEY_COLUMN_OFF_PATH or SORT_KEY_PATH_UNRESOLVED refuses");
+            }
             else if (connection && !orders.containsKey(at.coordinate()) && !choices.containsKey(at.coordinate())) {
                 reason = Reason.NO_ORDER;
             }
@@ -873,7 +890,9 @@ public final class RootQuery {
         if (store.dsl().fetchExists(selectOne().from(ok)
                 .join(ch).on(ch.GRAPH_NAME.eq(ok.GRAPH_NAME), ch.COORDINATE.eq(ok.COORDINATE), ch.CHOICE.eq(ok.CHOICE))
                 .where(ok.GRAPH_NAME.eq(graph), ok.COORDINATE.eq(coordinate), readChoice(ch), ok.KIND.ne("COLUMN")))) {
-            return new NotYet(coordinate, Reason.SORT_KEY_NOT_A_COLUMN);
+            throw new IllegalStateException("Graphitron generator bug (root order): the store states "
+                + coordinate + " a sort key down a path over several tables' rows, which"
+                + " SORT_KEY_ACROSS_PARTICIPANTS refuses");
         }
         var rsc = GRAPHITRON_OCCURRENCE_READ_SCOPE;
         if (store.dsl().fetchExists(rsc, rsc.GRAPH_NAME.eq(graph), rsc.COORDINATE.eq(coordinate),
@@ -1791,8 +1810,9 @@ public final class RootQuery {
 
     /**
      * Each root's path keys' hops, by occurrence, choice, table and position, in hop order: the table
-     * each leaves and the one it reaches, the foreign key it rides as the catalog names it, and its
-     * column pairs from the side it leaves to the side it reaches, as the store pairs them.
+     * each leaves and the one it reaches, the foreign key it rides as the catalog names it or, from a
+     * function's result, none, and its column pairs from the side it leaves to the side it reaches, as
+     * the store pairs them.
      */
     private static Map<List<Object>, List<Hop>> sortKeyHops(StoreHandle store) {
         var h = GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP;
@@ -1806,14 +1826,15 @@ public final class RootQuery {
         var out = new LinkedHashMap<List<Object>, List<Hop>>();
         var rows = store.dsl()
             .select(h.COORDINATE, h.CHOICE, h.POSITION, h.HOP, h.FROM_SOURCE_NAME, h.FROM_SCHEMA, h.FROM_TABLE,
-                h.TO_SOURCE_NAME, h.TO_SCHEMA, h.TO_TABLE, k.JOOQ_NAME, s.KEYS_CLASS_FQN, h.BOUND, hk.CONSTRAINT_NAME)
+                h.TO_SOURCE_NAME, h.TO_SCHEMA, h.TO_TABLE, k.JOOQ_NAME, s.KEYS_CLASS_FQN, h.BOUND, hk.CONSTRAINT_NAME,
+                h.KIND)
             .from(h)
-            .join(hk).on(hk.GRAPH_NAME.eq(h.GRAPH_NAME), hk.COORDINATE.eq(h.COORDINATE), hk.CHOICE.eq(h.CHOICE),
+            .leftJoin(hk).on(hk.GRAPH_NAME.eq(h.GRAPH_NAME), hk.COORDINATE.eq(h.COORDINATE), hk.CHOICE.eq(h.CHOICE),
                 hk.BOUND.eq(h.BOUND), hk.POSITION.eq(h.POSITION), hk.HOP.eq(h.HOP))
             .join(p).on(p.GRAPH_NAME.eq(h.GRAPH_NAME), p.COORDINATE.eq(h.COORDINATE), p.START.eq("ROOT"))
-            .join(k).on(k.SOURCE_NAME.eq(hk.CONSTRAINT_SOURCE_NAME), k.TABLE_SCHEMA.eq(hk.CONSTRAINT_SCHEMA),
+            .leftJoin(k).on(k.SOURCE_NAME.eq(hk.CONSTRAINT_SOURCE_NAME), k.TABLE_SCHEMA.eq(hk.CONSTRAINT_SCHEMA),
                 k.TABLE_NAME.eq(hk.CONSTRAINT_TABLE), k.CONSTRAINT_NAME.eq(hk.CONSTRAINT_NAME))
-            .join(s).on(s.SOURCE_NAME.eq(k.SOURCE_NAME), s.TABLE_SCHEMA.eq(k.TABLE_SCHEMA))
+            .leftJoin(s).on(s.SOURCE_NAME.eq(k.SOURCE_NAME), s.TABLE_SCHEMA.eq(k.TABLE_SCHEMA))
             .where(h.GRAPH_NAME.eq(store.graphName()))
             .orderBy(h.COORDINATE, h.CHOICE, h.BOUND, h.POSITION, h.HOP)
             .fetch();
@@ -1831,9 +1852,15 @@ public final class RootQuery {
                 .orderBy(hp.ORDINAL)
                 .fetch(r -> new Pair(new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4()),
                     new ColumnRef(r.value5(), r.value6(), r.value7(), r.value8())));
-            var hop = new Hop(tableRef(store, row.value5(), row.value6(), row.value7()),
-                tableRef(store, row.value8(), row.value9(), row.value10()),
-                new ForeignKeyRef(row.value14(), row.value12(), row.value11()), pairs);
+            var origin = tableRef(store, row.value5(), row.value6(), row.value7());
+            var target = tableRef(store, row.value8(), row.value9(), row.value10());
+            Hop hop = switch (row.value15()) {
+                case "KEY" -> new Hop.KeyHop(origin, target, new ForeignKeyRef(row.value14(), row.value12(), row.value11()),
+                    pairs);
+                case "MATCHED" -> new Hop.MatchedHop(origin, target, pairs);
+                default -> throw new IllegalStateException("Graphitron generator bug (root order): the store states "
+                    + row.value1() + " a sort key hop of kind " + row.value15() + ", where a hop is KEY or MATCHED");
+            };
             out.computeIfAbsent(List.of(row.value1(), row.value2(), row.value13(), row.value3()), x -> new ArrayList<>())
                 .add(hop);
         }

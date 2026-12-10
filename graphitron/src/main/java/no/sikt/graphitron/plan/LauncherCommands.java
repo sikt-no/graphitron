@@ -476,8 +476,17 @@ public final class LauncherCommands {
             entries.stream().allMatch(e -> e.direction() == OrderBySpec.SortDirection.ASC));
     }
 
-    /** A path key's hop, an unfiltered join on the foreign key it rides, from the table it leaves. */
-    private static no.sikt.graphitron.rewrite.model.JoinStep.Hop hopOf(no.sikt.graphitron.emit.RootQuery.Hop hop) {
+    /**
+     * A path key's hop, an unfiltered join on the foreign key it rides, from the table it leaves. A root
+     * this renders is discriminated or faceted, and neither reads a function's result, so a hop matched
+     * from one never reaches here.
+     */
+    private static no.sikt.graphitron.rewrite.model.JoinStep.Hop hopOf(no.sikt.graphitron.emit.RootQuery.Hop path) {
+        if (!(path instanceof no.sikt.graphitron.emit.RootQuery.Hop.KeyHop hop)) {
+            throw new IllegalStateException("Graphitron generator bug (root launcher): a sort key hop from '"
+                + path.origin().tableName() + "' to '" + path.target().tableName() + "' is matched from a"
+                + " function's result, which a discriminated or faceted root does not read");
+        }
         return new no.sikt.graphitron.rewrite.model.JoinStep.Hop(
             new no.sikt.graphitron.rewrite.model.TableExpr.Catalog(hop.target()),
             new no.sikt.graphitron.rewrite.model.On.ColumnPairs(

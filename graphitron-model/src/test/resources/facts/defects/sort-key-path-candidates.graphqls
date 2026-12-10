@@ -7,26 +7,13 @@
 #
 # A routine read stands on its function's result, which declares no foreign key: Query.titlesByLanguage
 # names film's key to language, which does not leave films_for_actor's result, and draws
-# SORT_KEY_PATH_UNRESOLVED alone, nothing else refusing the field for it. What a function's result does
-# reach is a table whose primary key columns it exposes, by name: Query.filmsForActor's result carries
-# film_id, so its RENTAL_RATE choice reaches film by film_pkey and reads rental_rate there. The store
-# holds that hop; the generator does not yet render one from a function's result, so it stands here,
-# among the refusals, rather than in a scenario that generates.
+# SORT_KEY_PATH_UNRESOLVED alone, nothing else refusing the field for it.
 
 type Film @table(name: "film") { title: String }
 
 type RatedFilm {
   filmId: Int @field(name: "film_id")
   title: String
-}
-
-input RatedFilmOrderBy {
-  field:     RatedFilmSort!
-  direction: SortDirection
-}
-
-enum RatedFilmSort {
-  RENTAL_RATE @order(fields: [{name: "rental_rate", path: [{table: "film"}]}])
 }
 
 type Query {
@@ -36,17 +23,14 @@ type Query {
   titlesByLanguage(actorId: Int!, minLength: Int!): [RatedFilm!]
     @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
     @defaultOrder(fields: [{name: "name", path: [{key: "film_language_id_fkey"}]}])
-  filmsForActor(actorId: Int!, minLength: Int!, order: RatedFilmOrderBy @orderBy): [RatedFilm!]
-    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
-    @defaultOrder(fields: [{name: "film_id"}])
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect",
     where: "code IN ('SORT_KEY_PATH_UNRESOLVED', 'ROUTE_AMBIGUOUS')", rows: """
   source_line, source_column, code
-  33,          52,            SORT_KEY_PATH_UNRESOLVED
-  34,          74,            ROUTE_AMBIGUOUS
-  38,          28,            SORT_KEY_PATH_UNRESOLVED
+  20,          52,            SORT_KEY_PATH_UNRESOLVED
+  21,          74,            ROUTE_AMBIGUOUS
+  25,          28,            SORT_KEY_PATH_UNRESOLVED
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail",
@@ -59,31 +43,11 @@ extend schema @expectEquals(relation: "graphitron_defect_detail",
 # The routine read's one refusal: nothing else is raised at its field or its order.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "coordinate = 'Query.titlesByLanguage'", rows: """
   source_line, code
-  38,          SORT_KEY_PATH_UNRESOLVED
+  25,          SORT_KEY_PATH_UNRESOLVED
   """)
 
-# Neither element offering one hop, neither path has one; the near miss's does, and so does the
-# function's result matched to film.
+# Neither element offering one hop, neither path has one; the near miss's does.
 extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_hop", rows: """
-  coordinate,               choice,                    hop, kind,    from_table,      to_table, to_one
-  Query.filmsByLanguageKey, Query.filmsByLanguageKey,  0,   KEY,     film,            language, TRUE
-  Query.filmsForActor,      RatedFilmSort.RENTAL_RATE, 0,   MATCHED, films_for_actor, film,     TRUE
-  """)
-
-extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_hop_matched", rows: """
-  coordinate,          choice,                    constraint_table, constraint_name
-  Query.filmsForActor, RatedFilmSort.RENTAL_RATE, film,             film_pkey
-  """)
-
-# A matched hop pairs the result's column of each key column's name with that column.
-extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_hop_pair",
-    where: "coordinate = 'Query.filmsForActor'", rows: """
-  ordinal, from_table,      from_column, to_table, to_column
-  0,       films_for_actor, film_id,     film,     film_id
-  """)
-
-extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_column",
-    where: "kind = 'PATH' AND coordinate = 'Query.filmsForActor'", rows: """
-  choice,                    table_name, column_name
-  RatedFilmSort.RENTAL_RATE, film,       rental_rate
+  coordinate,               hop, kind, from_table, to_table
+  Query.filmsByLanguageKey, 0,   KEY,  film,       language
   """)

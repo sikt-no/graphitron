@@ -772,6 +772,16 @@ type Query {
         {name: "name", path: [{key: "film_language_id_fkey"}]},
         {name: "name", path: [{key: "film_original_language_id_fkey"}], direction: DESC}
     ])
+    # A path element naming a table and no key rides the one key joining the two: customer reaches
+    # address by customer_address_id_fkey alone, so the customers sort by their address's district,
+    # Alberta before Lazio, each district's customers by customer_id.
+    customersByDistrict: [Customer!]!
+        @defaultOrder(fields: [{name: "district", path: [{table: "address"}]}])
+    # A routine read's result reaches film by film's primary key, films_for_actor exposing film_id:
+    # the default order and the RENTAL_RATE choice read the rental rate of the film each row names.
+    filmsForActorByRentalRate(actorId: Int!, minLength: Int!, order: ActorFilmRateOrderBy @orderBy): [ActorFilm!]!
+        @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+        @defaultOrder(fields: [{name: "rental_rate", path: [{table: "film"}]}], direction: DESC)
     # The @orderBy argument on a plain list: each @order value arrives completed with film_id, so
     # the tied films 2 and 3 keep one order.
     filmsByLanguagesList(order: FilmLanguageOrderBy @orderBy): [Film!]! @defaultOrder(fields: [
@@ -4122,6 +4132,15 @@ input FilmOrderBy {
 enum FilmLanguageSort {
     ORIGINAL_LANGUAGE @order(fields: [{name: "name", path: [{key: "film_original_language_id_fkey"}]}])
     LANGUAGE_UPDATED @order(fields: [{name: "last_update", path: [{key: "film_language_id_fkey"}]}])
+}
+
+enum ActorFilmRateSort {
+    RENTAL_RATE @order(fields: [{name: "rental_rate", path: [{table: "film"}]}])
+}
+
+input ActorFilmRateOrderBy {
+    field: ActorFilmRateSort!
+    direction: SortDirection
 }
 
 input FilmLanguageOrderBy {

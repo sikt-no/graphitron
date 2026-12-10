@@ -138,7 +138,7 @@ final class OrderByResolver {
         if (!isList || table == null) return new Resolved.Ok(new OrderBySpec.None());
         String tableSqlName = table.tableName();
         var scope = new FieldScope(parentTypeName + "." + fieldDef.getName(), fieldDef.getName(), table,
-            sortKeyRefusal(tableSqlName, singleTable));
+            sortKeyRefusal(singleTable), methodKeyRefusal(tableSqlName));
 
         Optional<RowIdentity> identity = singleTable
             ? Optional.of(rowIdentity(table, returnTypeName))
@@ -165,17 +165,26 @@ final class OrderByResolver {
     /**
      * Why the field admits no sort-key entry, or {@code null} when it does. A multitable
      * participant folds each participant's order into shared slots typed from a participant column,
-     * which an expression slot does not fit; a table-valued function result is not a catalog table,
-     * so it has no foreign keys for a path to walk and is not what a method's parameter is typed on.
+     * which an expression slot does not fit.
      */
-    private String sortKeyRefusal(String tableSqlName, boolean singleTable) {
+    private static String sortKeyRefusal(boolean singleTable) {
         if (!singleTable) {
             return "at a multitable interface or union participant: the participants' orders are folded"
                 + " into shared column slots, and a related-table or derived sort key has no slot";
         }
+        return null;
+    }
+
+    /**
+     * Why the field admits no {@code method:} sort key beyond {@link #sortKeyRefusal}, or {@code null}
+     * when it does. A table-valued function result is not a table class a method's parameter is
+     * typed on. A {@code path:} from one is admitted: it reaches a table by that table's primary key,
+     * the result's columns matched by name.
+     */
+    private String methodKeyRefusal(String tableSqlName) {
         if (ctx.catalog.isTableValuedFunction(tableSqlName)) {
-            return "over '" + tableSqlName + "', a table-valued function result: it has no foreign keys"
-                + " for a path to walk and is not a table class a method takes";
+            return "over '" + tableSqlName + "', a table-valued function result: it is not a table class"
+                + " a method takes";
         }
         return null;
     }
@@ -645,27 +654,30 @@ final class OrderByResolver {
     /**
      * What one {@link #resolve} call knows about the field that a sort-key entry needs: the
      * coordinate its rejections name, the field's table (a {@code method:}'s parameter type), why
-     * the site admits no sort key ({@code null} when it does), and the running ordinal that
-     * numbers the field's sort keys across all of its orders.
+     * the site admits no sort key and why no {@code method:} key ({@code null} when it does), and
+     * the running ordinal that numbers the field's sort keys across all of its orders.
      */
     private static final class FieldScope {
         final String coordinate;
         final String fieldName;
         final TableRef table;
         private final String refusal;
+        private final String methodRefusal;
         private int ordinal;
 
-        FieldScope(String coordinate, String fieldName, TableRef table, String refusal) {
+        FieldScope(String coordinate, String fieldName, TableRef table, String refusal, String methodRefusal) {
             this.coordinate = coordinate;
             this.fieldName = fieldName;
             this.table = table;
             this.refusal = refusal;
+            this.methodRefusal = methodRefusal;
         }
 
         int nextOrdinal() { return ordinal++; }
 
         String sortKeyRefusal(String form) {
-            return refusal == null ? null : "field '" + coordinate + "' cannot order by " + form + " " + refusal;
+            String why = refusal != null ? refusal : "method:".equals(form) ? methodRefusal : null;
+            return why == null ? null : "field '" + coordinate + "' cannot order by " + form + " " + why;
         }
     }
 
