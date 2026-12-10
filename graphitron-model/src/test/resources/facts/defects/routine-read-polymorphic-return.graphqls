@@ -1,0 +1,69 @@
+# A routine read's rows are one table's, the routine's result or the table a @reference path from it
+# ends on, so a return naming several types has no binding to take, whether the types are told apart
+# by their tables or by a discriminator, with a path or without: each is ROUTINE_RETURN_NOT_OBJECT at
+# the field. Query.named returns an interface with no table, its one implementation on film;
+# Query.namedRef the same through a step to film; Query.eitherRef a union of film and actor through
+# that step; Query.contents a single-table interface over content told apart by CONTENT_TYPE; and
+# Query.contentsRef that interface through a step to content. Beside the return's refusal, a
+# @reference toward a return no table binds is REFERENCE_WITHOUT_TARGET_TABLE, and a read of content
+# reaches it by no step from the result, no column of films_for_actor's result naming content's key,
+# NO_ROUTE_TO_TARGET at the @routine and NO_ROUTE_FROM_DEPARTURE at the step written.
+
+type Film @table(name: "film") { title: String }
+type Actor @table(name: "actor") { lastName: String @field(name: "last_name") }
+
+interface Named { title: String }
+type NamedFilm implements Named @table(name: "film") { title: String }
+
+union FilmOrActor = Film | Actor
+
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
+  title: String! @field(name: "TITLE")
+}
+
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
+  title: String! @field(name: "TITLE")
+}
+
+type Query {
+  named(actorId: Int!, minLength: Int!): [Named!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  namedRef(actorId: Int!, minLength: Int!): [Named!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+  eitherRef(actorId: Int!, minLength: Int!): [FilmOrActor!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+  contents(actorId: Int!, minLength: Int!): [Content!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  contentsRef(actorId: Int!, minLength: Int!): [Content!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @reference(path: [{table: "content"}])
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  source_line, code
+  29,          ROUTINE_RETURN_NOT_OBJECT
+  31,          REFERENCE_WITHOUT_TARGET_TABLE
+  31,          ROUTINE_RETURN_NOT_OBJECT
+  34,          REFERENCE_WITHOUT_TARGET_TABLE
+  34,          ROUTINE_RETURN_NOT_OBJECT
+  37,          ROUTINE_RETURN_NOT_OBJECT
+  38,          NO_ROUTE_TO_TARGET
+  39,          ROUTINE_RETURN_NOT_OBJECT
+  40,          NO_ROUTE_TO_TARGET
+  41,          NO_ROUTE_FROM_DEPARTURE
+  """)
+
+# Each read's participants, each a Query-root routine producer's:
+# by their tables for the interface with no table and the union, by a discriminator for content.
+extend schema @expectEquals(relation: "graphitron_occurrence_participant",
+    where: "coordinate LIKE 'Query.%'", rows: """
+  coordinate,        recognized_by
+  Query.contents,    DISCRIMINATOR
+  Query.contentsRef, DISCRIMINATOR
+  Query.eitherRef,   TABLE
+  Query.eitherRef,   TABLE
+  Query.named,       TABLE
+  Query.namedRef,    TABLE
+  """)
