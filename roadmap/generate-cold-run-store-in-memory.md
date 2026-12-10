@@ -1,7 +1,7 @@
 ---
 id: R1248
 title: "graphitron:generate and graphitron:validate hold their fact store in memory"
-status: In Progress
+status: Spec
 bucket: dx
 priority: 4
 theme: dev-loop
@@ -96,6 +96,47 @@ pays for the larger store is recorded (see Open forks, heap).
 The decision rule: if subject 1 saves outside the spread and subjects 2 and 3 do not regress beyond
 it, the plan below ships as written. If either regresses, the whole item returns to Spec with the
 numbers, and Alf and Filip decide between the options under Open forks.
+
+## Pricing result (2026-12-10): subjects 2 and 3 regress
+
+Measured as stated above, on trunk `d74b6ce` with the throwaway switch, by the session that took
+the item up. Five interleaved pairs per subject, the first pair discarded; median and [range] of
+the other four. `gen` is the summed `graphitron:generate` `MojoEvent` durations, CPU the Maven
+process's user plus system seconds, heap the peak `jdk.GCHeapSummary` after GC. Every one of the 31
+runs ended in `BUILD SUCCESS`, and `target/generated-sources` plus `generated-resources` (jOOQ's
+own output aside) hashed identically on every run, both arms.
+
+[cols="2,1,1,1,1,1,1"]
+|===
+| Subject | file `gen` (s) | memory `gen` (s) | file CPU (s) | memory CPU (s) | file heap (MB) | memory heap (MB)
+
+| 1. one execution, cold | 44.1 [42.6-46.2] | 35.0 [34.4-37.0] | 111.1 | 93.0 | 727 | 812
+| 2. eleven executions, cold | 90.7 [87.8-92.8] | 111.8 [106.0-112.7] | 189.7 | 211.6 | 714 | 911
+| 3. one execution, rerun | 24.0 [22.8-24.8] | 32.9 [32.4-33.5] | 67.5 | 85.1 | 306 | 681
+|===
+
+Subject 1 saves 9.1 s (21%) outside the spread, as the reporter found. Subject 2 regresses by
+21.1 s (23%) and subject 3 by 8.9 s (37%), both outside the spread, so by the decision rule the
+item is back in Spec. The `-T 1C` heap reading was not taken, being acceptance evidence for a plan
+that no longer ships as written.
+
+Unlike the reporter's consumer (warm file 21.0 s against 19.3 s cold in memory), this repository's
+warm start pays well. Where it pays was read off one subject 3 pair's execution samples under
+`ModelCapture.capture` (`settings=default`, so a count, not a profile): 465 samples warm on file
+against 963 cold in memory. By gatherer, memory against file: `GraphitronAstCapture` 593 against
+415, `CodeCapture` 199 against under 3, `GraphQLAstCapture` 50, `ClasspathSourceCapture` 34 against
+3, `JooqFactCapture` 26, and `FederationCapture` 25, the last three against under 3 each. So the
+warm start's saving is mostly the code gatherer and the graphitron AST anchoring finding nothing
+to do, not the classpath and catalog readings this spec named under "What reads a build goal's
+store today". That matters to the first option under Open forks: cheaper cold capture would have to
+start with `CodeCapture` and `GraphitronAstCapture`.
+
+**For Alf and Filip:** the Open forks options, now with numbers. Subject 2 is this repository's own
+verification build (`graphitron-sakila-example`) and would cost it about 21 s; subject 3 is a local
+rerun without `clean`; subject 1 is a CI build of a one-execution module, the reporter's case.
+
+The implementation below was written at take-up and held back, not committed. Its shape (and the
+take-up consultation recorded at the end) stands if the decision is to accept the regression.
 
 ## Implementation
 
@@ -300,3 +341,18 @@ was done with each:
    `fact-model.adoc`'s two passages, `openAt`'s "concurrent module builds", and a `Retired
    vocabulary` section. *Adapted:* all adopted except the `:description:`, which names goals and
    parameter counts that do not change, so it stays.
+
+**At take-up** (2026-12-10, the implementing session), on the concrete shape, which was written
+but not committed once the pricing returned the item to Spec:
+
+1. **Delete `GraphitronStore.capturedInMemory`** rather than keep it as a delegate: its only
+   callers were `GraphitronStore` itself, and a second public name for `captured(null, ...)` is the
+   duplicate this item removes. *Adopted:* deleted, its name dropped from `InlineCaptures`' arm
+   list; it belongs under Retired vocabulary when this ships.
+2. **The mojos call `GraphitronStore.captured(ctx)`** rather than a new public opener, so "open,
+   then capture" is composed once: the mojos composed it by hand and skipped
+   `refuseIfOwnedElsewhere`, whose javadoc says every owner passes it. *Adopted:* `runGenerator`
+   and `runCapture` both go through `captured(ctx)`; the nullable-home opener is private to
+   `GraphitronStore`; `captureModel` stays for `DevMojo`'s session rounds only. The build goals
+   gain the ownership check, a no-op in memory and on `capture`'s per-module file.
+3. **`captured(Path, ...)`'s javadoc states null's meaning.** *Adopted.*
