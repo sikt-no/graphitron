@@ -47,13 +47,13 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
-| `R1256` | A mutation field with @outbox writes a begin message before its writes, so a change-data-capture reader has the context before the row changes | Spec | 2026-12-10 | [plan](outbox-begin-message.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
 | `R381` | LSP-guided @reference path authoring | Spec | 2026-08-06 <sub>created 2026-06-25</sub> | [plan](lsp-reference-path-authoring.md) |
 | `R797` | Pull diagnostics, so a client can ask, cancel, and be told to ask again | Spec | 2026-08-21 | [plan](pull-diagnostics-so-a-client-can-ask-and-cancel.md) |
 | `R282` | Scope and type the FK candidate hint on the record-FK and synthesis-miss surfaces | Spec | 2026-07-22 <sub>created 2026-06-08</sub> | [plan](fk-key-hint-sibling-scope.md) |
 | `R1096` | Select a translated text column by the request language (Accept-Language) <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-10-23 | [plan](request-language-column-selection.md) |
 | `R810` | Transitional surfaces say so where a reader arrives, and say why | Spec | 2026-08-22 | [plan](transitional-surfaces-say-so.md) |
+| `R1256` | With begin messages configured, every mutation field with @outbox writes one before its writes, so a change-data-capture reader has the context before the row changes | Spec | 2026-12-10 | [plan](outbox-begin-message.md) |
 | `R1257` | graphitron-jakarta-rest refuses trailing JSON data and bounds the request body size | Spec | 2026-12-10 | [plan](jakarta-rest-request-body-bounds.md) |
 | `R1251` | A facet value can carry the row its key references <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Ready | 2026-12-10 | [plan](facet-value-carries-referenced-row.md) |
 | `R1137` | A rejected @error type cascades into misleading diagnostics on the types around it | Ready | 2026-10-31 <sub>created 2026-10-30</sub> | [plan](rejected-type-cascades-into-secondary-diagnostics.md) |
@@ -662,9 +662,9 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R1201` [**@outbox events are types in the sending schema, built from the mutation input and result**](outbox-events-are-schema-types.md) — Backlog, feature, blocked by [transactional-outbox-directive](transactional-outbox-directive.md)
 - `R1113` [**@outbox: emit a transactional outbox message in the mutation field transaction**](transactional-outbox-directive.md) — In Review, feature
 - `R1181` [**A connection ordered on a date or timestamp column holding infinity cannot page past it**](infinity-in-a-date-or-timestamp-order-column.md) — Backlog, bug
-- `R1256` [**A mutation field with @outbox writes a begin message before its writes, so a change-data-capture reader has the context before the row changes**](outbox-begin-message.md) — Spec, feature
 - `R460` [**Targeted read-only enforcement for query paths graphitron does not control (@routine, @service)**](query-read-only-enforcement.md) — Backlog, architecture
 - `R1108` [**The user manual documents the owned-connection engine as the primary path**](manual-catches-up-with-owned-connection-engine.md) — Backlog, docs
+- `R1256` [**With begin messages configured, every mutation field with @outbox writes one before its writes, so a change-data-capture reader has the context before the row changes**](outbox-begin-message.md) — Spec, feature
 - `R1257` [**graphitron-jakarta-rest refuses trailing JSON data and bounds the request body size**](jakarta-rest-request-body-bounds.md) — Spec, bug
 - `R1129` [**A consumer hook that runs once in every mutation transaction that writes**](mutation-transaction-hook.md) — Spec, feature
 - `R996` [**A tenant-scoped row referencing another tenant routes on the referenced tenant**](cross-tenant-reference-from-tenant-scoped-parent.md) — Backlog, architecture
