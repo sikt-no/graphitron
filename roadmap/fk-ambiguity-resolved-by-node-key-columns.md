@@ -1,13 +1,13 @@
 ---
 id: R1107
 title: "Two foreign keys to a node type resolve to the one whose referenced columns are the node key"
-status: Ready
+status: In Progress
 bucket: feature
 priority: 5
 theme: nodeid
 depends-on: []
 created: 2026-10-27
-last-updated: 2026-12-03
+last-updated: 2026-12-10
 ---
 
 # Two foreign keys to a node type resolve to the one whose referenced columns are the node key
