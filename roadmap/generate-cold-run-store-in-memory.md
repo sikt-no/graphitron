@@ -5,7 +5,7 @@ status: Spec
 bucket: dx
 priority: 4
 theme: dev-loop
-depends-on: []
+depends-on: [cold-capture-near-warm]
 created: 2026-12-10
 last-updated: 2026-12-10
 ---
@@ -131,7 +131,9 @@ to do, not the classpath and catalog readings this spec named under "What reads 
 store today". That matters to the first option under Open forks: cheaper cold capture would have to
 start with `CodeCapture` and `GraphitronAstCapture`.
 
-**For Alf and Filip:** the Open forks options, now with numbers. Subject 2 is this repository's own
+**Decided (Filip, 2026-12-10): make cold capture cheaper first.** R1255 carries that work and
+this item depends on it; when R1255 lands, this item's pricing is run again and, if subjects 2 and 3
+no longer regress, the plan below ships as written. The numbers the decision was made on: Subject 2 is this repository's own
 verification build (`graphitron-sakila-example`) and would cost it about 21 s; subject 3 is a local
 rerun without `clean`; subject 1 is a CI build of a one-execution module, the reporter's case.
 
@@ -261,7 +263,7 @@ reproducible here; the issue reply asks them to re-measure on the release that c
 
 ## Open forks
 
-**If subject 2 or 3 regresses (Alf and Filip decide).** The options are to make per-source capture
+**If subject 2 or 3 regresses (decided 2026-12-10: the first option, as R1255).** The options are to make per-source capture
 cheaper, so a cold classpath and catalog reading costs less than the file I/O it replaces (the
 direction R1131 already takes), or to accept the regression for our eleven-graph fixture, whose
 shape few consumers share. Reading Maven's plan to keep a file when a later execution will reopen
