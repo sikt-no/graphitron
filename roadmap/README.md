@@ -33,9 +33,9 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R838` | Agents write archeological, deliberation-narrating javadoc; the conventions and guards only cover roadmap citations | Ready | 2026-08-26 | [plan](declarative-comment-style.md) |
 | `R1168` | An error handler that an earlier handler shadows is reported, as a warning or an error <sub>blocked by: [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)</sub> | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](shadowed-error-handler-is-reported.md) |
 | `R1167` | Error-channel dispatch routes every throw where Graphitron 9 routed it | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](error-dispatch-matches-graphitron-9.md) |
-| `R1249` | @outbox argMapping through a list of input objects carries every element's value, or is refused at build | In Progress | 2026-12-10 | [plan](outbox-argmapping-through-input-list.md) |
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-12-07 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
+| `R1249` | @outbox argMapping through a list of input objects carries every element's value, or is refused at build | In Review | 2026-12-10 | [plan](outbox-argmapping-through-input-list.md) |
 | `R1250` | On owned connections Graphitron's DSLContexts carry the consumer's jOOQ configuration and expose the session handle | In Review | 2026-12-10 | [plan](owned-connection-dslcontext-enrichment.md) |
 | `R1246` | @asFacet on batched child connections and table-interface connections | Spec | 2026-12-10 | [plan](faceted-child-and-table-interface-connections.md) |
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
@@ -610,7 +610,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 ### mutation-write
 
-- `R1249` [**@outbox argMapping through a list of input objects carries every element's value, or is refused at build**](outbox-argmapping-through-input-list.md) — In Progress, bug
+- `R1249` [**@outbox argMapping through a list of input objects carries every element's value, or is refused at build**](outbox-argmapping-through-input-list.md) — In Review, bug
 - `R820` [**An authored index on the field census named-type coordinate**](graphql-field-named-type-index.md) — Backlog, store
 - `R829` [**The payload-returning UPDATE arms cross-partition agreement check has no compile or execution coverage**](payload-update-straddle-execution-coverage.md) — Backlog, bug
 - `R821` [**The payload-returning UPDATE arms emit no within-SET value-agreement check**](payload-update-within-set-agreement.md) — Backlog, bug
