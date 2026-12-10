@@ -4063,30 +4063,17 @@ COMMENT ON COLUMN graphitron_argmapping_pair.source_line IS 'source line of the 
 COMMENT ON COLUMN graphitron_argmapping_pair.source_column IS 'source column of the mapping string';
 COMMENT ON COLUMN graphitron_argmapping_pair.position IS 'the pair''s position in its mapping';
 
-CREATE TABLE graphitron_argmapping_pair_session_member (
-  graph_name     VARCHAR   NOT NULL,
-  coordinate     VARCHAR   NOT NULL,
-  directive_name VARCHAR   NOT NULL,
-  ordinal        INT       NOT NULL,
-  owner          VARCHAR   NOT NULL,
-  target_kind    VARCHAR   NOT NULL,
-  target_name    VARCHAR   NOT NULL,
-  member_name    VARCHAR   NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name),
-  -- The pair whose right-hand side names the member, so the member goes with what an author wrote.
-  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name)
-    REFERENCES graphitron_argmapping_pair (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name)
-    ON DELETE CASCADE
+CREATE TABLE graphitron_spelled_session_member (
+  graph_name  VARCHAR NOT NULL,
+  spelling    VARCHAR NOT NULL,
+  member_name VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, spelling),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
 );
-COMMENT ON TABLE graphitron_argmapping_pair_session_member IS 'The member of the session handle one argMapping pair binds its parameter to: one row per pair written $session.<member>. For example brukerId: $session.brukerId on @service at Query.brukerBoxed names the member brukerId, and a pair written $session, the handle whole, has no row.';
-COMMENT ON COLUMN graphitron_argmapping_pair_session_member.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_argmapping_pair_session_member.coordinate IS 'the element the mapping''s application is on; with the directive, the ordinal, the owner and the parameter, its graphitron_argmapping_pair';
-COMMENT ON COLUMN graphitron_argmapping_pair_session_member.directive_name IS 'the mapping''s directive';
-COMMENT ON COLUMN graphitron_argmapping_pair_session_member.ordinal IS 'its application''s ordinal';
-COMMENT ON COLUMN graphitron_argmapping_pair_session_member.owner IS 'what the mapping is written under in its application';
-COMMENT ON COLUMN graphitron_argmapping_pair_session_member.target_kind IS 'what the pair''s left side is, as on graphitron_ast_argmapping_pair_entry; with its name, the pair''s part of the key';
-COMMENT ON COLUMN graphitron_argmapping_pair_session_member.target_name IS 'the pair''s left side, completing the pair''s key';
-COMMENT ON COLUMN graphitron_argmapping_pair_session_member.member_name IS 'what follows $session. on the pair''s right-hand side, the property of the handle it reads, as graphitron_session_handle_member names one; matched against the handle''s members by its readers, since a member name is deliberately not unique there';
+COMMENT ON TABLE graphitron_spelled_session_member IS 'The member of the session handle one written $session.<member> names: one row per such spelling a graph writes, in an argMapping or in the configured outbox payload, keyed on the spelling rather than on any one place that wrote it. For example brukerId: $session.brukerId on two @service mappings and actor: $session.brukerId in <outbox><payload> draw one row naming brukerId, and a bare $session, the handle whole, draws none.';
+COMMENT ON COLUMN graphitron_spelled_session_member.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_spelled_session_member.spelling IS 'the right-hand side as written, $session. and the member; what a pair''s bound_to or a payload entry''s bound_to is joined on';
+COMMENT ON COLUMN graphitron_spelled_session_member.member_name IS 'what follows $session., the property of the handle it reads, as graphitron_session_handle_member names one; matched against the handle''s members by its readers, since a member name is deliberately not unique there';
 
 -- Each written argMapping entry binding a parameter to an argument path, under each occurrence of its
 -- call, which the argmapping-landings stage's step heads and its unresolved-path refusal both start from.
@@ -14575,7 +14562,7 @@ INSERT INTO meta_stage_write VALUES
   ('code-references', 'graphitron_defect_detail'),
   ('argmapping-sites', 'graphitron_argmapping_site'),
   ('argmapping-pairs', 'graphitron_argmapping_pair'),
-  ('argmapping-pairs', 'graphitron_argmapping_pair_session_member'),
+  ('argmapping-pairs', 'graphitron_spelled_session_member'),
   ('call-context-keys', 'graphitron_call_context_key'),
   ('call-context-keys', 'graphitron_call_context_key_type'),
   ('call-context-keys', 'graphitron_call_written_parameter'),
@@ -15019,6 +15006,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('nodes-served-by-id', 'occurrence-tenants'),
   ('nodes-served-by-id', 'occurrence-values'),
   ('nodes-served-by-id', 'table-types'),
+  ('outbox', 'argmapping-pairs'),
   ('outbox', 'code-references'),
   ('outbox', 'field-targets'),
   ('outbox', 'node-key-columns'),
@@ -16232,6 +16220,9 @@ INSERT INTO meta_grain VALUES
   ('path-element-routine-candidate',
    'one routine a path element names, in one graph',
    'graph_name, source_name, source_line, source_column, routine_source_name, table_schema, routine_name', 'catalog'),
+  ('spelled-session-member',
+   'one author spelling of $session.<member>, in one graph',
+   'graph_name, spelling', 'sdl'),
   ('spelled-table-candidate',
    'one author spelling resolved to one catalog table, in one graph',
    'graph_name, spelling, table_source_name, table_schema, table_name', 'catalog'),
@@ -17231,7 +17222,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_call_parameter', 'graph-occurrence-call-parameter', 'graphitron',
    'What fills one parameter of one call: one row per call and parameter position some fill reaches.',
    'For example Query.filmsByPath''s parameter ids takes an argument, Query.filmsByPath(input.ids:) as its binding says, and a DSLContext parameter takes the jOOQ context.',
-   'Stored because the call emitter reads it position by position. Which occurrence an ARGUMENT fill takes is its PARAMETER binding''s, graphitron_occurrence_binding_parameter, stated there alone, as what the parameter takes as a record and how an argument is coerced into it are its declaration''s. Likewise the key a CONTEXT_KEY fill reads is graphitron_call_written_parameter''s and the member a SESSION_MEMBER fill reads graphitron_argmapping_pair_session_member''s, which a reader reaches by the call''s application and the parameter''s name, the keys of both, rather than through a copy here; and that name is the declared parameter''s, the fill''s own key referencing it. Keyed at the producer occurrence rather than the declared field, since a call under a nested type is made once per parent and its arguments are reached under each.'),
+   'Stored because the call emitter reads it position by position. Which occurrence an ARGUMENT fill takes is its PARAMETER binding''s, graphitron_occurrence_binding_parameter, stated there alone, as what the parameter takes as a record and how an argument is coerced into it are its declaration''s. Likewise the key a CONTEXT_KEY fill reads is graphitron_call_written_parameter''s and the member a SESSION_MEMBER fill reads graphitron_spelled_session_member''s, at what graphitron_call_written_parameter says was written, which a reader reaches by the call''s application and the parameter''s name, rather than through a copy here; and that name is the declared parameter''s, the fill''s own key referencing it. Keyed at the producer occurrence rather than the declared field, since a call under a nested type is made once per parent and its arguments are reached under each.'),
   ('graphitron_occurrence_call_parameter_defect', 'graph-occurrence-call-parameter-defect', 'graphitron',
    'A parameter of a call that nothing binds, that two fills bind, or that cannot take what fills it: one row per occurrence, call, parameter and code.',
    'For example a method taking String query on a field with no argument by that name and no pair naming it is PARAMETER_UNFILLED at that parameter, under each occurrence of the call.',
@@ -17885,10 +17876,6 @@ INSERT INTO meta_relation VALUES
    'One pair of a written argMapping, named by its mapping and the parameter it binds: one row per mapping and parameter.',
    'For example input.ids on @service at Query.filmsByPath is the pair (Query.filmsByPath, service, 0, service, ids).',
    'The pair a reader means when it asks what a call''s parameter is bound to, by the call''s names rather than by where the string sits, so the landing, the steps and the fills key by what was written and an edit above it in the file changes no row. Stored as the target the landing and the steps reference, cascading from the mapping and from the entry, whose position rides along for a defect.'),
-  ('graphitron_argmapping_pair_session_member', 'graph-argmapping-pair', 'graphitron',
-   'The member of the session handle one argMapping pair binds its parameter to: one row per pair written $session.<member>.',
-   'For example brukerId: $session.brukerId on @service at Query.brukerBoxed names the member brukerId, and a pair written $session, the handle whole, has no row.',
-   'A subtype of graphitron_argmapping_pair at its key, since only a pair reading one member of the session handle names one, rather than a column every other pair leaves null. Stored once so the fills of a call''s parameter, which tell SESSION from SESSION_MEMBER by whether this row exists, the emitters reading the member a fill reads, and the argmapping-pairs defects judging the member against the handle read one fact rather than each parsing the right-hand side again. Written by the argmapping-pairs stage off the pairs it has just merged, staged whole per graph; a pair that goes takes its row by the cascade.'),
   ('graphitron_argmapping_site', 'graph-argmapping-site', 'graphitron',
    'Where one written argMapping sits: the directive and its repeat, the element it is written on, the code reference it is a field of and the path element that reference sits in.',
    'For example @reference(path: [{table: "film", condition: {className: "no.example.Conditions", method: "byActor", argMapping: "actorId: id"}}]) on Actor.films sits under reference at ordinal 0, on Actor.films, in the condition''s reference, at step 0.',
@@ -18602,6 +18589,10 @@ INSERT INTO meta_relation VALUES
    'A routine a path element names: one row per @routine element and candidate routine with a generated call.',
    'For example @routine(name: "films_for_actor") names public.films_for_actor, whose call is the Routines method filmsForActor.',
    'What a @routine element names, resolved from its spelling once and keyed by the element, as a table element is in graphitron_path_element_table, so every reader of a path starts from the element it holds. One row per candidate; none or several is a defect at the element.'),
+  ('graphitron_spelled_session_member', 'spelled-session-member', 'graphitron',
+   'The member of the session handle one written $session.<member> names: one row per such spelling a graph writes, in an argMapping or in the configured outbox payload, keyed on the spelling rather than on any one place that wrote it.',
+   'For example brukerId: $session.brukerId on two @service mappings and actor: $session.brukerId in <outbox><payload> draw one row naming brukerId, and a bare $session, the handle whole, draws none.',
+   'The member a spelling names does not vary by where it is written, so one relation answers for every site: the fills of a call''s parameter, which tell SESSION from SESSION_MEMBER by whether a row exists for what the pair wrote, the emitters reading the member a fill reads, the argmapping-pairs defects judging the member against the handle, and the outbox key and its misfit judging a payload key, written in a mapping or in the configured payload, which is no argMapping pair. Stated once, so no reader parses the right-hand side again. Written by the argmapping-pairs stage off the written entries and the configured payload, staged whole per graph; a spelling no longer written is pruned.'),
   ('graphitron_spelled_table', 'spelled-table-candidate', 'graphitron',
    'How a written table name resolves against the catalog census: one row per candidate table, keyed on the spelling itself rather than on any one site that wrote it.',
    'For example a schema writing @table(name: "film") and a @reference path element naming film draws one row between them, and a name two schemas both declare draws two rows saying two candidates.',

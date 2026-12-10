@@ -14,7 +14,6 @@ import java.util.Optional;
 import java.util.Set;
 
 import static no.sikt.graphitron.model.Tables.CODE_METHOD_PARAMETER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR_SESSION_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CALL_WRITTEN_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
@@ -26,6 +25,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_SPELLED_SESSION_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.field;
@@ -191,7 +191,8 @@ public final class FillQuery {
         var d = GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER;
         var oc = GRAPHITRON_OCCURRENCE_CALL;
         var w = GRAPHITRON_CALL_WRITTEN_PARAMETER;
-        var sm = GRAPHITRON_ARGMAPPING_PAIR_SESSION_MEMBER;
+        var ws = GRAPHITRON_CALL_WRITTEN_PARAMETER.as("ws");
+        var sm = GRAPHITRON_SPELLED_SESSION_MEMBER;
         var graph = store.graphName();
         var paths = landingPaths(store);
         var decodes = GeneratedScalarQuery.decodes(store);
@@ -207,16 +208,17 @@ public final class FillQuery {
                 .join(d).on(d.GRAPH_NAME.eq(c.GRAPH_NAME), d.COORDINATE.eq(c.COORDINATE), d.CALL.eq(c.CALL),
                     d.POSITION.eq(c.POSITION))
                 // What the call's application writes for the parameter: the key a context key's fill
-                // reads, and the member a session member's pair names.
+                // reads, and the member a session member's spelling names.
                 .join(oc).on(oc.GRAPH_NAME.eq(c.GRAPH_NAME), oc.COORDINATE.eq(c.COORDINATE), oc.CALL.eq(c.CALL))
                 .leftJoin(w).on(w.GRAPH_NAME.eq(oc.GRAPH_NAME), w.COORDINATE.eq(oc.APPLICATION_COORDINATE),
                     w.DIRECTIVE_NAME.eq(oc.APPLICATION_DIRECTIVE), w.ORDINAL.eq(oc.APPLICATION_ORDINAL),
                     w.OWNER.eq(oc.APPLICATION_OWNER), w.PARAMETER_NAME.eq(d.PARAMETER_NAME),
                     c.FILL.eq("CONTEXT_KEY"))
-                .leftJoin(sm).on(sm.GRAPH_NAME.eq(oc.GRAPH_NAME), sm.COORDINATE.eq(oc.APPLICATION_COORDINATE),
-                    sm.DIRECTIVE_NAME.eq(oc.APPLICATION_DIRECTIVE), sm.ORDINAL.eq(oc.APPLICATION_ORDINAL),
-                    sm.OWNER.eq(oc.APPLICATION_OWNER), sm.TARGET_KIND.eq("NAME"),
-                    sm.TARGET_NAME.eq(d.PARAMETER_NAME), c.FILL.eq("SESSION_MEMBER"))
+                .leftJoin(ws).on(ws.GRAPH_NAME.eq(oc.GRAPH_NAME), ws.COORDINATE.eq(oc.APPLICATION_COORDINATE),
+                    ws.DIRECTIVE_NAME.eq(oc.APPLICATION_DIRECTIVE), ws.ORDINAL.eq(oc.APPLICATION_ORDINAL),
+                    ws.OWNER.eq(oc.APPLICATION_OWNER), ws.PARAMETER_NAME.eq(d.PARAMETER_NAME),
+                    c.FILL.eq("SESSION_MEMBER"))
+                .leftJoin(sm).on(sm.GRAPH_NAME.eq(ws.GRAPH_NAME), sm.SPELLING.eq(ws.BOUND_TO))
                 // How the value reaches the parameter, as the store states it for the binding.
                 .leftJoin(b).on(b.GRAPH_NAME.eq(c.GRAPH_NAME), b.CALL_COORDINATE.eq(c.COORDINATE),
                     b.CALL.eq(c.CALL), b.POSITION.eq(c.POSITION))

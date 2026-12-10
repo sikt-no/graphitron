@@ -29,12 +29,13 @@ SELECT u.graph_name,
                         || ' declares with one type'
                  WHEN u.bound_to = '$session' THEN hf.class_name
                  WHEN LEFT(u.bound_to, 9) = '$session.'
-                   THEN (SELECT MAX(cs.slot_type) FROM graphitron_session_handle_member hm
+                   THEN (SELECT MAX(cs.slot_type) FROM graphitron_spelled_session_member sm
+                           JOIN graphitron_session_handle_member hm
+                             ON hm.graph_name = sm.graph_name AND hm.member_name = sm.member_name
                            JOIN code_read_slot cs
                              ON cs.source_name = hm.source_name AND cs.class_name = hm.class_name
                             AND cs.method_name = hm.method_name AND cs.descriptor = hm.descriptor
-                          WHERE hm.graph_name = u.graph_name
-                            AND hm.member_name = SUBSTRING(u.bound_to, 10))
+                          WHERE sm.graph_name = u.graph_name AND sm.spelling = u.bound_to)
                  WHEN rl.through_list = 1 THEN 'through a list, where a key holds one value'
                  WHEN rl.type_name IS NOT NULL THEN rl.type_name
                  WHEN u.is_service = 1 AND u.bound_to = '$result'
@@ -105,9 +106,10 @@ SELECT u.graph_name,
     ON rl.graph_name = u.graph_name AND rl.coordinate = u.coordinate AND rl.ordinal = u.ordinal
    AND rl.key_name = u.key_name
  WHERE u.graph_name = ?1 AND ((u.bound_to = '$session' AND hf.class_name IS NOT NULL)
-    OR (LEFT(u.bound_to, 9) = '$session.'
-        AND (SELECT COUNT(*) FROM graphitron_session_handle_member hm
-              WHERE hm.graph_name = u.graph_name AND hm.member_name = SUBSTRING(u.bound_to, 10)) = 1)
+    OR (SELECT COUNT(*) FROM graphitron_spelled_session_member sm
+          JOIN graphitron_session_handle_member hm
+            ON hm.graph_name = sm.graph_name AND hm.member_name = sm.member_name
+         WHERE sm.graph_name = u.graph_name AND sm.spelling = u.bound_to) = 1
     OR u.bound_to = '$result'
     OR (LEFT(u.bound_to, 8) = '$result.' AND (rl.key_name IS NOT NULL OR u.written_in <> 'FIELD_TRANSACTION'))
     OR u.bound_to = '$error' OR LEFT(u.bound_to, 7) = '$error.')

@@ -4,8 +4,8 @@
 -- The arms are bracketed as a balanced tree, which nests them about log2 n deep: H2 keeps a parsed
 -- copy of a union at every level of its nesting. The
 -- $session arms read every argMapping entry whose right side reads the session handle, bare or by
--- member; those judging the member read it off the pair that names it, as
--- graphitron_argmapping_pair_session_member states it, at the entry the pair rides along.
+-- member; those judging the member read it off what the pair wrote, as
+-- graphitron_spelled_session_member states it, at the entry the pair rides along.
 (
 (
 SELECT sp.graph_name,
@@ -45,12 +45,10 @@ SELECT pr.graph_name,
        'SESSION_MEMBER_UNKNOWN' AS code,
        'argmapping-pairs' AS stage,
        sm.member_name AS detail
-  FROM graphitron_argmapping_pair_session_member sm
-  JOIN graphitron_argmapping_pair pr
-    ON pr.graph_name = sm.graph_name AND pr.coordinate = sm.coordinate
-   AND pr.directive_name = sm.directive_name AND pr.ordinal = sm.ordinal AND pr.owner = sm.owner
-   AND pr.target_kind = sm.target_kind AND pr.target_name = sm.target_name
- WHERE sm.graph_name = ?1
+  FROM graphitron_argmapping_pair pr
+  JOIN graphitron_spelled_session_member sm
+    ON sm.graph_name = pr.graph_name AND sm.spelling = pr.bound_to
+ WHERE pr.graph_name = ?1
    AND EXISTS (SELECT 1 FROM graphitron_session_handle hf WHERE hf.graph_name = sm.graph_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_session_handle_member m
                     WHERE m.graph_name = sm.graph_name AND m.member_name = sm.member_name)
@@ -64,12 +62,10 @@ SELECT pr.graph_name,
        'SESSION_MEMBER_AMBIGUOUS' AS code,
        'argmapping-pairs' AS stage,
        sm.member_name AS detail
-  FROM graphitron_argmapping_pair_session_member sm
-  JOIN graphitron_argmapping_pair pr
-    ON pr.graph_name = sm.graph_name AND pr.coordinate = sm.coordinate
-   AND pr.directive_name = sm.directive_name AND pr.ordinal = sm.ordinal AND pr.owner = sm.owner
-   AND pr.target_kind = sm.target_kind AND pr.target_name = sm.target_name
- WHERE sm.graph_name = ?1
+  FROM graphitron_argmapping_pair pr
+  JOIN graphitron_spelled_session_member sm
+    ON sm.graph_name = pr.graph_name AND sm.spelling = pr.bound_to
+ WHERE pr.graph_name = ?1
    AND (SELECT COUNT(*) FROM graphitron_session_handle_member m
          WHERE m.graph_name = sm.graph_name AND m.member_name = sm.member_name) > 1
 )
@@ -83,7 +79,7 @@ UNION ALL
 -- yield and is reported as ambiguous instead. The parameter is the one the pair's left side names,
 -- of the one method the mapping's code reference, which shares the pair's site key, resolved to; a
 -- pair whose method is overloaded, missing or compiled without -parameters has none. The member is
--- the pair's stored one, sm, a pair with none reading the handle whole.
+-- the one what the pair wrote names, sm, a pair with none reading the handle whole.
 SELECT t.graph_name,
        t.source_name,
        t.source_line,
@@ -113,10 +109,8 @@ SELECT t.graph_name,
             ON cp.source_name = reference.source_name AND cp.class_name = reference.class_name
            AND cp.method_name = reference.method_name AND cp.descriptor = reference.descriptor
            AND cp.parameter_name = pr.target_name AND pr.target_kind = 'NAME'
-          LEFT JOIN graphitron_argmapping_pair_session_member sm
-            ON sm.graph_name = pr.graph_name AND sm.coordinate = pr.coordinate
-           AND sm.directive_name = pr.directive_name AND sm.ordinal = pr.ordinal AND sm.owner = pr.owner
-           AND sm.target_kind = pr.target_kind AND sm.target_name = pr.target_name
+          LEFT JOIN graphitron_spelled_session_member sm
+            ON sm.graph_name = pr.graph_name AND sm.spelling = pr.bound_to
          -- The handle found is a filter rather than a join.
          WHERE pr.graph_name = ?1 AND (pr.bound_to = '$session' OR sm.member_name IS NOT NULL)
            AND EXISTS (SELECT 1 FROM graphitron_session_handle hf WHERE hf.graph_name = pr.graph_name)

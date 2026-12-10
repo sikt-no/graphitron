@@ -288,7 +288,6 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_argmapping_entry_call", Arm.DERIVED);
         registrations.put("graphitron_argmapping_step", Arm.DERIVED);
         registrations.put("graphitron_argmapping_pair", Arm.DERIVED);
-        registrations.put("graphitron_argmapping_pair_session_member", Arm.DERIVED);
         registrations.put("graphitron_argmapping_landing", Arm.DERIVED);
         registrations.put("graphitron_argmapping_landing_deferral", Arm.DERIVED);
         registrations.put("graphitron_call_context_key", Arm.DERIVED);
@@ -379,6 +378,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_inherited_directive", Arm.DERIVED);
         registrations.put("graphitron_minted_conflict", Arm.DERIVED);
         registrations.put("graphitron_spelled_table", Arm.DERIVED);
+        registrations.put("graphitron_spelled_session_member", Arm.DERIVED);
         registrations.put("sql_name_matched_key_column", Arm.DERIVED);
         registrations.put("sql_column_spelling", Arm.DERIVED);
         registrations.put("sql_referential_constraint_reach", Arm.DERIVED);

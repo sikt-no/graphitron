@@ -50,8 +50,9 @@ extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
   Rental.shelf.customers,   condition:public.customer, 1,       SESSION_MEMBER
   """)
 
-# The member both SESSION_MEMBER fills read, stated once at the pair the condition's mapping writes.
-extend schema @expectEquals(relation: "graphitron_argmapping_pair_session_member", rows: """
-  coordinate,             directive_name, target_name, member_name
-  CustomerShelf.customers, condition,     principal,   principal
+# The member both SESSION_MEMBER fills read, stated once for the spelling the condition's mapping
+# writes.
+extend schema @expectEquals(relation: "graphitron_spelled_session_member", rows: """
+  spelling,            member_name
+  $session.principal,  principal
   """)

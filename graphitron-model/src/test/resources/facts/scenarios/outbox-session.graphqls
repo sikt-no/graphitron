@@ -34,3 +34,10 @@ extend schema @expectEquals(relation: "graphitron_outbox_key", rows: """
   Mutation.createFilm, 0,       who,       COMMON,  0,        SESSION_MEMBER, ,      label,         ,
   Mutation.createFilm, 0,       operation, COMMON,  1,        SCOPE,          ,      operationName, ,
   """)
+
+# The member a written $session.label names is stated once for the spelling, whether an @outbox's
+# mapping or the configured common payload writes it; both keys above read it there.
+extend schema @expectEquals(relation: "graphitron_spelled_session_member", rows: """
+  spelling,        member_name
+  $session.label,  label
+  """)

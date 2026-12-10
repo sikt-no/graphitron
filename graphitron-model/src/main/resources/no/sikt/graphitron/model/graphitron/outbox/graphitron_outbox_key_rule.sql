@@ -14,7 +14,9 @@ SELECT r.graph_name,
        CASE WHEN r.bound_to = '$result' THEN CAST(NULL AS VARCHAR)
             WHEN LEFT(r.bound_to, 8) = '$result.' THEN SUBSTRING(r.bound_to, 9)
             WHEN LEFT(r.bound_to, 7) = '$scope.' THEN SUBSTRING(r.bound_to, 8)
-            WHEN LEFT(r.bound_to, 9) = '$session.' THEN SUBSTRING(r.bound_to, 10)
+            WHEN LEFT(r.bound_to, 9) = '$session.'
+              THEN (SELECT sm.member_name FROM graphitron_spelled_session_member sm
+                     WHERE sm.graph_name = r.graph_name AND sm.spelling = r.bound_to)
             ELSE r.bound_to END AS source_path,
        CASE WHEN LEFT(r.bound_to, 1) <> '$' THEN COALESCE(ld.landing_coordinate, dc.landing_coordinate)
             WHEN LEFT(r.bound_to, 8) = '$result.' THEN ld.landing_coordinate END AS landing_coordinate,
@@ -84,15 +86,18 @@ SELECT r.graph_name,
      OR (LEFT(r.bound_to, 7) = '$scope.'
          AND SUBSTRING(r.bound_to, 8) IN ('coordinate', 'operationName', 'alias'))
      -- One member of the session handle, offered by exactly one accessor whose yield a payload can
-     -- carry.
-     OR (LEFT(r.bound_to, 9) = '$session.'
-         AND (SELECT COUNT(*) FROM graphitron_session_handle_member hm
-               WHERE hm.graph_name = r.graph_name AND hm.member_name = SUBSTRING(r.bound_to, 10)) = 1
-         AND EXISTS (SELECT 1 FROM graphitron_session_handle_member hm
+     -- carry, the member being the one the spelling names.
+     OR ((SELECT COUNT(*) FROM graphitron_spelled_session_member sm
+            JOIN graphitron_session_handle_member hm
+              ON hm.graph_name = sm.graph_name AND hm.member_name = sm.member_name
+           WHERE sm.graph_name = r.graph_name AND sm.spelling = r.bound_to) = 1
+         AND EXISTS (SELECT 1 FROM graphitron_spelled_session_member sm
+                       JOIN graphitron_session_handle_member hm
+                         ON hm.graph_name = sm.graph_name AND hm.member_name = sm.member_name
                        JOIN code_read_slot cs
                          ON cs.source_name = hm.source_name AND cs.class_name = hm.class_name
                         AND cs.method_name = hm.method_name AND cs.descriptor = hm.descriptor
-                      WHERE hm.graph_name = r.graph_name AND hm.member_name = SUBSTRING(r.bound_to, 10)
+                      WHERE sm.graph_name = r.graph_name AND sm.spelling = r.bound_to
                         AND cs.slot_type IN (SELECT class_name FROM graphitron_outbox_carriable_class)))
      OR (r.origin = 'MESSAGE' AND LEFT(r.bound_to, 1) <> '$'
          AND (ld.landing_coordinate IS NOT NULL OR dc.landing_coordinate IS NOT NULL))))

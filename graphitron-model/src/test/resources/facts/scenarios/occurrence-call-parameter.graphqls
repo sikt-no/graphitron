@@ -227,16 +227,16 @@ extend schema @assertContains(relation: "graphitron_occurrence_call_declared_par
   """)
 
 # The key each CONTEXT_KEY fill reads is the one written for its parameter, and the member the
-# SESSION_MEMBER fill reads the one its pair names.
+# SESSION_MEMBER fill reads the one its pair's spelling names.
 extend schema @assertContains(relation: "graphitron_call_written_parameter", rows: """
   coordinate,         parameter_name, context_key
   Query.callGreeting, userId,         userId
   Film.contextLabel,  label,          label
   """)
 
-extend schema @assertContains(relation: "graphitron_argmapping_pair_session_member", rows: """
-  coordinate,        target_name, member_name
-  Film.sessionLabel, label,       label
+extend schema @assertContains(relation: "graphitron_spelled_session_member", rows: """
+  spelling,        member_name
+  $session.label,  label
   """)
 
 # Which argument each ARGUMENT fill takes is its binding's.

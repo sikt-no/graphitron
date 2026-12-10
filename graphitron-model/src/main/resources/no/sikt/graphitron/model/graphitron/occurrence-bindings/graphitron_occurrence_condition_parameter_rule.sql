@@ -23,7 +23,7 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, 'TABLE' AS f
  WHERE m.graph_name = ?1 AND m.call_kind = 'CONDITION'
    AND pc.takes_table
 UNION ALL
--- $session, or one member of it, named by a pair: a member where the pair's stored member, sm, is.
+-- $session, or one member of it, named by a pair: a member where what the pair wrote names one, sm.
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position,
        CASE WHEN sm.member_name IS NULL THEN 'SESSION' ELSE 'SESSION_MEMBER' END,
        CAST(NULL AS VARCHAR)
@@ -39,10 +39,8 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position,
     ON w.graph_name = oc.graph_name AND w.coordinate = oc.application_coordinate
    AND w.directive_name = oc.application_directive AND w.ordinal = oc.application_ordinal
    AND w.owner = oc.application_owner AND w.parameter_name = p.parameter_name
-  LEFT JOIN graphitron_argmapping_pair_session_member sm
-    ON sm.graph_name = w.graph_name AND sm.coordinate = w.coordinate AND sm.directive_name = w.directive_name
-   AND sm.ordinal = w.ordinal AND sm.owner = w.owner AND sm.target_kind = 'NAME'
-   AND sm.target_name = w.parameter_name
+  LEFT JOIN graphitron_spelled_session_member sm
+    ON sm.graph_name = w.graph_name AND sm.spelling = w.bound_to
  WHERE m.graph_name = ?1 AND m.call_kind = 'CONDITION'
    AND (w.bound_to = '$session' OR sm.member_name IS NOT NULL)
    AND NOT pc.takes_table

@@ -20,7 +20,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 import static no.sikt.graphitron.model.Tables.CODE_METHOD_PARAMETER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR_SESSION_MEMBER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_SPELLED_SESSION_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CALL_WRITTEN_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL;
@@ -100,7 +100,8 @@ class CallParameterFillPinTest {
         var d = GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER;
         var oc = GRAPHITRON_OCCURRENCE_CALL;
         var w = GRAPHITRON_CALL_WRITTEN_PARAMETER;
-        var sm = GRAPHITRON_ARGMAPPING_PAIR_SESSION_MEMBER;
+        var ws = GRAPHITRON_CALL_WRITTEN_PARAMETER.as("ws");
+        var sm = GRAPHITRON_SPELLED_SESSION_MEMBER;
         // The field occurrence a condition call belongs to: its own, or the field its argument is on.
         var field = org.jooq.impl.DSL.when(o.KIND.eq("FIELD"), o.COORDINATE).otherwise(a.PARENT_COORDINATE);
         var calls = new TreeMap<String, Map<String, List<String>>>();
@@ -114,7 +115,7 @@ class CallParameterFillPinTest {
                 p.METHOD_NAME.eq(s.METHOD_NAME), p.DESCRIPTOR.eq(s.METHOD_DESCRIPTOR))
             .leftJoin(c).on(c.GRAPH_NAME.eq(s.GRAPH_NAME), c.COORDINATE.eq(s.COORDINATE), c.CALL.eq(s.CALL),
                 c.POSITION.eq(p.POSITION))
-            // The key a context key's fill reads and the member a session member's pair names, written
+            // The key a context key's fill reads and the member a session member's spelling names, written
             // under the call's application for the name the call declares the parameter by.
             .leftJoin(d).on(d.GRAPH_NAME.eq(c.GRAPH_NAME), d.COORDINATE.eq(c.COORDINATE), d.CALL.eq(c.CALL),
                 d.POSITION.eq(c.POSITION))
@@ -122,10 +123,11 @@ class CallParameterFillPinTest {
             .leftJoin(w).on(w.GRAPH_NAME.eq(oc.GRAPH_NAME), w.COORDINATE.eq(oc.APPLICATION_COORDINATE),
                 w.DIRECTIVE_NAME.eq(oc.APPLICATION_DIRECTIVE), w.ORDINAL.eq(oc.APPLICATION_ORDINAL),
                 w.OWNER.eq(oc.APPLICATION_OWNER), w.PARAMETER_NAME.eq(d.PARAMETER_NAME), c.FILL.eq("CONTEXT_KEY"))
-            .leftJoin(sm).on(sm.GRAPH_NAME.eq(oc.GRAPH_NAME), sm.COORDINATE.eq(oc.APPLICATION_COORDINATE),
-                sm.DIRECTIVE_NAME.eq(oc.APPLICATION_DIRECTIVE), sm.ORDINAL.eq(oc.APPLICATION_ORDINAL),
-                sm.OWNER.eq(oc.APPLICATION_OWNER), sm.TARGET_KIND.eq("NAME"), sm.TARGET_NAME.eq(d.PARAMETER_NAME),
+            .leftJoin(ws).on(ws.GRAPH_NAME.eq(oc.GRAPH_NAME), ws.COORDINATE.eq(oc.APPLICATION_COORDINATE),
+                ws.DIRECTIVE_NAME.eq(oc.APPLICATION_DIRECTIVE), ws.ORDINAL.eq(oc.APPLICATION_ORDINAL),
+                ws.OWNER.eq(oc.APPLICATION_OWNER), ws.PARAMETER_NAME.eq(d.PARAMETER_NAME),
                 c.FILL.eq("SESSION_MEMBER"))
+            .leftJoin(sm).on(sm.GRAPH_NAME.eq(ws.GRAPH_NAME), sm.SPELLING.eq(ws.BOUND_TO))
             .where(s.GRAPH_NAME.eq(graphName), s.CALL_KIND.eq("CONDITION"))
             .orderBy(s.COORDINATE, s.CALL, p.POSITION)
             .forEach(r -> {
