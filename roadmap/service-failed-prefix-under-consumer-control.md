@@ -1,7 +1,7 @@
 ---
 id: R1247
 title: "The prefix on an unclaimed failure of a transactionControl: SERVICE field is under the consumer's control"
-status: Spec
+status: Ready
 bucket: feature
 priority: 4
 theme: error-channel
