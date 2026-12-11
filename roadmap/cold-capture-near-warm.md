@@ -1,7 +1,7 @@
 ---
 id: R1255
 title: "A cold capture costs close to what a warm one does"
-status: In Progress
+status: In Review
 bucket: dx
 priority: 4
 theme: dev-loop
@@ -302,6 +302,76 @@ If the two parts land and subject 2 still regresses, the handover says so with t
 by gatherer, and the open fork on the code family's volume goes to Alf and Filip with those numbers;
 this item does not grow a third part on its own.
 
+## Acceptance result (2026-12-11): both gaps more than halved, neither closed
+
+Measured as R1248 states its method, by the implementing session, in a 4-core sandbox: trunk
+`a6e58f1` (before this item) beside the implementation (`cf451b1`, whose code is trunk's at
+`fba5a2a`), each in its own worktree and local repository with R1248's throwaway in-memory switch.
+Five interleaved quads per subject (trunk file, trunk memory, branch file, branch memory), the first
+quad discarded; median and [range] of the other four. `gen` is the summed `graphitron:generate`
+`MojoEvent` durations, CPU the Maven process's user plus system seconds, heap the peak
+`jdk.GCHeapSummary` after GC. Every one of the 60 runs ended in `BUILD SUCCESS`, and
+`target/generated-sources/graphitron` plus `generated-resources/graphitron` hashed identically on
+every run of every subject, both trees and both arms. The module runs twelve `generate` executions
+here, R1248's eleven plus one since.
+
+[cols="2,1,1,1,1,1,1,1"]
+|===
+| Subject | tree | file `gen` (s) | memory `gen` (s) | file CPU (s) | memory CPU (s) | file heap (MB) | memory heap (MB)
+
+| 1. one execution, cold | trunk | 30.3 [28.9-33.2] | 26.7 [22.2-27.5] | 74.5 | 67.8 | 816 | 621
+| 1. one execution, cold | R1255 | 26.5 [23.1-27.5] | 19.1 [17.7-19.5] | 74.6 | 55.3 | 622 | 499
+| 2. twelve executions, cold | trunk | 72.5 [69.8-74.8] | 95.5 [88.0-100.4] | 148.9 | 180.9 | 825 | 921
+| 2. twelve executions, cold | R1255 | 66.9 [63.0-69.4] | 75.4 [73.1-81.0] | 142.9 | 148.4 | 699 | 759
+| 3. one execution, rerun | trunk | 17.9 [17.0-18.5] | 29.3 [24.0-31.3] | 50.6 | 74.7 | 267 | 660
+| 3. one execution, rerun | R1255 | 19.4 [18.4-20.8] | 24.1 [21.3-24.8] | 53.7 | 68.1 | 227 | 580
+|===
+
+**The goal is not reached.** Subject 2's regression in memory fell from 23.0 s to 8.5 s and subject
+3's from 11.4 s to 4.7 s, both still outside the spread (subject 3's ranges miss by 0.5 s). Subject
+1's saving grew from 3.6 s to 7.4 s, and the cold file store got faster too (subject 1 by 3.8 s,
+subject 2 by 5.6 s), since a file store's first execution is as cold as a memory one. Subject 2 from
+`mvn clean generate-sources`, one quad for information: trunk 75.4 s file against 85.3 s memory,
+R1255 66.6 s against 72.5 s.
+
+**What each part bought, and what is left.** Execution samples under `ModelCapture.capture`, one run
+an arm at `settings=profile` (stack depth 512), counted where the caller is on the stack:
+
+[cols="3,1,1,1,1,1"]
+|===
+| Caller | S3 trunk memory | S3 R1255 memory | S3 R1255 file (warm) | S2 R1255 memory | S2 R1255 file
+
+| `EntryDefects.fill` | 354 | 119 | 124 | 626 | 650
+| `OccurrenceProducers.writeResults` | 123 | 3 | 4 | 12 | 15
+| `GraphitronCodeReferences.overloads` | 31 | 1 | 1 | 0 | 1
+| `CodeCapture`, all of it | 333 | 219 | 4 | 2303 | 269
+| of which `CodeCapture.Staged.replace` | 178 | 97 | 0 | 1220 | 128
+| `GraphClasses` | 46 | 27 | 1 | 353 | 33
+| `ClasspathSourceCapture` | 84 | 75 | 7 | 249 | 71
+| `JooqFactCapture` | 52 | 41 | 5 | 163 | 33
+| `GraphQLAstCapture` | 126 | 89 | 0 | 128 | 439
+| `FederationCapture` | 53 | 29 | 0 | 43 | 19
+| total | 1813 | 1047 | 792 | 4851 | 3223
+|===
+
+* **Part 1 is done.** The three misplanned families are at the warm store's figures cold
+  (`EntryDefects.fill` 119 against 124, `writeResults` 3 against 4, `overloads` 1 against 1). The
+  cliff was `code_classpath_class` read through `classpath_id` priced as nearly unique; the
+  declaration took it, and one rule needed its class named off a second table (fact-model.adoc
+  records both). `member_fill` is the one residual, a three-column key into `sql_table` the model
+  does not bound.
+* **Part 2 did what it could.** `Staged.replace` no longer stages, prunes or merges a new entry:
+  of its 1220 samples across subject 2's twelve executions, 1181 are `RuleText.insert` itself, the
+  rows being written. Subject 3's 97 are the same, 93 of them the insert.
+* **The remainder is the code family's volume.** Subject 2's gap is the code gatherer writing
+  about 120,000 rows into every one of twelve fresh stores (`CodeCapture` 2303 against 269,
+  `GraphClasses` 353 against 33, `ClasspathSourceCapture` 249 against 71, `JooqFactCapture` 163
+  against 33), where the file store writes them once. Subject 3's remaining 255 samples are the
+  same writes and the document reading a warm store skips. No key or statement shape reaches
+  either: only writing fewer rows or keeping the store does. Per the plan this goes to Alf and
+  Filip as the open fork on the code family's volume, with these numbers, and this item does not
+  grow a third part.
+
 ## Other solutions we've considered
 
 * **Statistics between stages, as the plan.** Measured as the probe above: it buys most of the
@@ -369,3 +439,23 @@ what was done with each:
 
 Nothing in this design dissolves an existing mechanism: the end-of-capture analysis, the skip of it
 on an unchanged reading and `GraphPartition`'s declaration all stay.
+
+**Before handover** (2026-12-11, on the implementation):
+
+9. **Drop the catalog's mixed branch rather than test it:** a reading of new sources beside held
+   ones can merge them all, a new source's rows matching nothing, so `RuleText` need only ask
+   whether every parent is new. *Adopted:* the per-parent insert and the merge's parent arm are
+   gone; the catalog prunes its held sources and merges all of them.
+10. **The accessor rule's added equality is a reader rewrite the page does not name.** *Adopted:*
+    fact-model.adoc names a key bound through one join order only among the rewrites that change a
+    plan, and the cold-classpath paragraph says one rule needed it; the predicate moved into the
+    backing's join, which plans the same with no forward reference. Whether the twenty rule files
+    restating the graph's-classpath join want that fact stored once is left to R876 or Alf and
+    Filip.
+11. **Keep the plan claim scoped to the classpath column.** *Adopted* as built; generalising it
+    over every declared column was not tried.
+12. **Write the second-owner exception once.** *Adopted:* the code gatherer's confirmation asks
+    `Level.inserting`, which alone names the class files as a second owner's slice.
+13. **File the throwable-ancestry quirk and say so in the goal.** *Adopted:* R1260, and the goal
+    names it. `FirstReadingInsertTest`'s new-beside-held case compares inserting against staging,
+    so the quirk is not pinned as expected.
