@@ -7,8 +7,10 @@
 -- Each arm reads a field off a backing's class: where that lands is the member the field names, its
 -- own name unless @field overrides it, read off the class for an output type and written into it for
 -- an input object, and the class that member delivers. A field a producer directive supplies is not
--- read off its parent, so it is no edge, and only object and input object types are landed on. The
--- arms are a UNION, one row however many fields land on one type and class.
+-- read off its parent, so it is no edge; nor is a field of a type carrying @table, which its table
+-- answers whatever class the type is handed back as, a key the lift reads on from. Only object and
+-- input object types are landed on. The arms are a UNION, one row however many fields land on one
+-- type and class.
 SELECT b.graph_name, f.named_type AS type_name, sl.element_class AS class_name,
        'ACCESSOR' AS declared_via, CAST(?3 AS INT) AS depth
   FROM graphitron_field f
@@ -37,6 +39,10 @@ SELECT b.graph_name, f.named_type AS type_name, sl.element_class AS class_name,
    AND EXISTS (SELECT 1 FROM graphitron_type child
                 WHERE child.graph_name = f.graph_name AND child.type_name = f.named_type
                   AND child.kind IN ('OBJECT', 'INPUT_OBJECT') AND child.origin = 'AUTHORED')
+   -- A table-bound type's fields are read off its table, by its columns and its paths, whatever
+   -- class a producer hands it back as, so no field of it is read through a member of that class.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype pt
+                    WHERE pt.graph_name = f.graph_name AND pt.type_name = f.type_name)
    -- Read off the stored applications rather than the reference sites: H2 evaluates a view
    -- again for every row, and on a consumer schema that was most of the rule's time.
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application x
@@ -66,6 +72,11 @@ SELECT b.graph_name, f.named_type, sl.element_class, 'ACCESSOR', CAST(?3 AS INT)
    AND EXISTS (SELECT 1 FROM graphitron_type owner
                 WHERE owner.graph_name = f.graph_name AND owner.type_name = f.type_name
                   AND owner.kind = 'INPUT_OBJECT')
+   -- An input object carrying @table is written onto its table's columns, as an output type is
+   -- read off them; a table binding holds no input object, so the application says it.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application x
+                    WHERE x.graph_name = f.graph_name AND x.coordinate = f.type_name
+                      AND x.directive_name = 'table')
    -- An authored type only: graphitron_type_backing holds a backing of a type an author declared,
    -- and a type macro expansion mints stands on no class.
    AND EXISTS (SELECT 1 FROM graphitron_type child
@@ -101,6 +112,8 @@ SELECT b.graph_name, c.element_type, sl.element_class, 'ACCESSOR', CAST(?3 AS IN
    AND EXISTS (SELECT 1 FROM graphitron_type child
                 WHERE child.graph_name = c.graph_name AND child.type_name = c.element_type
                   AND child.kind = 'OBJECT' AND child.origin = 'AUTHORED')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype pt
+                    WHERE pt.graph_name = c.graph_name AND pt.type_name = c.type_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application x
                     WHERE x.graph_name = c.graph_name AND x.coordinate = c.coordinate
                       AND x.directive_name IN ('service', 'externalField'))

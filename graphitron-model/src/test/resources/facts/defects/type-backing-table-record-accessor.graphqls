@@ -1,0 +1,94 @@
+# A type carrying @table reads its fields off its table, by its columns and its paths, whatever
+# class a producer hands it back as: the record a @service returns carries the key the lift reads
+# on from, never the values its getters return. So a field named like a column of the table is no
+# accessor and backs nothing. Each parent below is returned by a @service as its own table's record,
+# whose getter of the field's name returns the column's value: FilmByKey.languageId rides a written
+# @reference key, FilmByKey.filmId a connection over a written path, Address.cityId an inferred foreign key, FilmSplit.languageId and Store.addressId a
+# @splitQuery, FilmRoutine.length a @routine, and EmbeddedPeriodRow.period and
+# EmbeddedPeriodNest.period read embedded_period's own row, whose getPeriod delivers the embeddable
+# PeriodRecord rather than a scalar: PeriodRow is a @table type on the parent's table, which the
+# same-table rule refuses on its own account, and PeriodSpan a nesting type without @table. None
+# backs the type it returns with the getter's class.
+#
+# The defect is FilmCarrier.languageId: FilmCarrier is bound to no table, so its fields are read off
+# the FilmRecord its producer hands back, and getLanguageId delivers an Integer to LanguageRow,
+# which its table binds to LanguageRecord: TYPE_BACKING_TABLE_DISAGREES.
+
+type Language @table(name: "language") { name: String }
+type City @table(name: "city") { city: String }
+type FilmRef @table(name: "film") { title: String }
+
+type FilmByKey @table(name: "film") {
+  languageId: Language @reference(path: [{key: "film_language_id_fkey"}])
+  filmId: [ActorRef!]! @asConnection @reference(path: [{table: "film_actor"}, {table: "actor"}])
+}
+type ActorRef @table(name: "actor") { lastName: String @field(name: "last_name") }
+
+type FilmSplit @table(name: "film") {
+  languageId: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type FilmRoutine @table(name: "film") {
+  length(minLength: Int!): [FilmRef!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.film_id, pMinLength: minLength")
+}
+
+type Address @table(name: "address") { cityId: City }
+
+type Store @table(name: "store") { addressId: Address @splitQuery }
+
+type PeriodRow @table(name: "embedded_period") { label: String }
+type PeriodSpan { label: String }
+type EmbeddedPeriodRow @table(name: "embedded_period") { period: PeriodRow }
+type EmbeddedPeriodNest @table(name: "embedded_period") { period: PeriodSpan }
+
+type LanguageRow @table(name: "language") { name: String }
+type FilmCarrier { languageId: LanguageRow }
+
+type Query {
+  filmByKey(id: Int): FilmByKey
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierWithErrorsService", method: "filmById"})
+  filmSplit(id: Int): FilmSplit
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierWithErrorsService", method: "filmById"})
+  filmRoutine(id: Int): FilmRoutine
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierWithErrorsService", method: "filmById"})
+  filmCarrier(id: Int): FilmCarrier
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierWithErrorsService", method: "filmById"})
+  address(addressId: Int): Address
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.OccupantsWithErrorsService", method: "addressById"})
+  stores(ids: [Int!]): [Store!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.SessionStoreService", method: "storesByIds"})
+  periodRows: [EmbeddedPeriodRow!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.EmbeddedPeriodService", method: "all"})
+  periodNests: [EmbeddedPeriodNest!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.EmbeddedPeriodService", method: "all"})
+}
+
+extend schema @expectEquals(relation: "graphitron_type_backing", where: "type_name IN ('Language', 'LanguageRow', 'City', 'FilmRef', 'Address', 'PeriodRow', 'PeriodSpan', 'ActorRef')", rows: """
+  type_name, class_name,                                                                 declared_via
+  Language,  no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.LanguageRecord, BOUND_TABLE
+  LanguageRow, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.LanguageRecord, BOUND_TABLE
+  LanguageRow, java.lang.Integer,                                                        ACCESSOR
+  City,      no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.CityRecord,     BOUND_TABLE
+  FilmRef,   no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord,     BOUND_TABLE
+  Address,   no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.AddressRecord,  BOUND_TABLE
+  Address,   no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.AddressRecord,  PRODUCER
+  PeriodRow, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.EmbeddedPeriodRecord, BOUND_TABLE
+  ActorRef,  no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.ActorRecord,    BOUND_TABLE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'TYPE_BACKING_%'", rows: """
+  coordinate,  code
+  LanguageRow, TYPE_BACKING_TABLE_DISAGREES
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code LIKE 'TYPE_BACKING_%'", rows: """
+  code,                         part, detail
+  TYPE_BACKING_TABLE_DISAGREES, 0,    table public.language (no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.LanguageRecord)
+  TYPE_BACKING_TABLE_DISAGREES, 1,    java.lang.Integer (an accessor)
+  """)
+
+# The connection is paged by a query graphitron owns: the record's getFilmId delivers a column's value,
+# not records a child could be lifted from, so the connection is not taken for one under a handed
+# result.
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: "code = 'CONNECTION_UNDER_HANDED_RESULT'")
