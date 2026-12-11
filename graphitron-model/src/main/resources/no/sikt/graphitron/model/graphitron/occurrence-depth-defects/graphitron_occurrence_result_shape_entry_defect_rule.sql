@@ -1,22 +1,30 @@
 -- Result shape defect rule: the rows the occurrence-depth-defects stage writes into
 -- graphitron_entry_defect.
--- A query root's @routine read whose path ends on the routine, no step leaving its result, and whose
--- field returns no object type, at the field: the routine's result rows bind the returned type, and
--- only an object type has fields to read their columns into. The detail is the type returned.
+-- A query root's @routine read returning no object type, at the field. Where its path ends on the
+-- routine, no step leaving its result, the routine's result rows bind the returned type, and only an
+-- object type has fields to read their columns into. An interface or a union is refused whatever the
+-- path, a step leaving the result included, and as a connection's node as much as returned bare: a
+-- read of several types' rows off a routine is not generated. The detail is the type returned, a
+-- connection's node where the field returns one.
 SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
-       'ROUTINE_RETURN_NOT_OBJECT' AS code, f.named_type AS detail, 'occurrence-depth-defects' AS stage
+       'ROUTINE_RETURN_NOT_OBJECT' AS code, ft.target_type_name AS detail, 'occurrence-depth-defects' AS stage
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_routine pr ON pr.graph_name = p.graph_name AND pr.coordinate = p.coordinate
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+  JOIN graphitron_field_target ft
+    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
   JOIN graphql_root_operation ro
     ON ro.graph_name = f.graph_name AND ro.type_name = f.type_name AND ro.operation = 'QUERY'
   JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
  WHERE p.graph_name = ?1 AND p.start = 'ROOT'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_type t
-                    WHERE t.graph_name = f.graph_name AND t.type_name = f.named_type AND t.kind = 'OBJECT')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step s
-                    WHERE s.graph_name = f.graph_name AND s.coordinate = f.coordinate)
+   AND ((NOT EXISTS (SELECT 1 FROM graphitron_type t
+                      WHERE t.graph_name = f.graph_name AND t.type_name = f.named_type AND t.kind = 'OBJECT')
+         AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step s
+                          WHERE s.graph_name = f.graph_name AND s.coordinate = f.coordinate))
+        OR EXISTS (SELECT 1 FROM graphitron_type t
+                    WHERE t.graph_name = ft.graph_name AND t.type_name = ft.target_type_name
+                      AND t.kind IN ('INTERFACE', 'UNION')))
 UNION ALL
 -- A list over one value, at the field: a service whose method hands back one value, or a write
 -- returning an object, which it hands back once however many rows it writes, under a field

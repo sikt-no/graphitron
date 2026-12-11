@@ -17149,7 +17149,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('TABLE_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_TABLE_UNRESOLVED',
    'A @table names a table the catalog does not hold, so the type is bound to nothing: the name is misspelt, or the table is in a schema the build does not generate.'),
   ('ROUTINE_RETURN_NOT_OBJECT', 'error', 'GRAPHITRON', 'GRAPHITRON_ROUTINE_RETURN_NOT_OBJECT',
-   'A query field calling a @routine whose path ends on the routine, no step leaving its result, returns a scalar, an enum, an interface or a union, and the routine''s result rows bind the returned type, which only an object type''s fields can read: return an object type whose fields name the result''s columns.'),
+   'A query field calling a @routine whose path ends on the routine, no step leaving its result, returns a scalar, an enum, an interface or a union, and the routine''s result rows bind the returned type, which only an object type''s fields can read: return an object type whose fields name the result''s columns. A query field calling a @routine returns an interface or a union, bare or as a connection''s node, whatever its path, a step leaving the result included: a read of several types'' rows off a routine is not generated.'),
   ('ROUTINE_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_ROUTINE_AMBIGUOUS',
    'A @routine names a routine more than one schema declares, so nothing says which it calls; qualifying the name with its schema settles it.'),
   ('TABLE_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_TABLE_AMBIGUOUS',

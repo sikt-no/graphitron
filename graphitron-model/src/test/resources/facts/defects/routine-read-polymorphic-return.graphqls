@@ -1,13 +1,13 @@
 # A routine read's rows are one table's, the routine's result or the table a @reference path from it
-# ends on, so a return naming several types has no binding to take, whether the types are told apart
-# by their tables or by a discriminator, with a path or without: each is ROUTINE_RETURN_NOT_OBJECT at
-# the field. Query.named returns an interface with no table, its one implementation on film;
-# Query.namedRef the same through a step to film; Query.eitherRef a union of film and actor through
-# that step; Query.contents a single-table interface over content told apart by CONTENT_TYPE; and
-# Query.contentsRef that interface through a step to content. Beside the return's refusal, a
-# @reference toward a return no table binds is REFERENCE_WITHOUT_TARGET_TABLE, and a read of content
-# reaches it by no step from the result, no column of films_for_actor's result naming content's key,
-# NO_ROUTE_TO_TARGET at the @routine and NO_ROUTE_FROM_DEPARTURE at the step written.
+# ends on, so a return naming several types has no binding to take, whether told apart by tables or by
+# a discriminator, with a path or without: each is ROUTINE_RETURN_NOT_OBJECT at the field. Query.named
+# returns an interface with no table, its one implementation on film; Query.namedRef the same through a
+# step to film; Query.eitherRef a union of film and actor through that step; Query.contents a
+# single-table interface over content told apart by CONTENT_TYPE; Query.contentsRef that interface
+# through a step to content; Query.contentsViaFilm it through steps to film and on to content, a path
+# that lands, and Query.contentsPage that read as a connection, both refused for the return alone.
+# A @reference toward a return no table binds is REFERENCE_WITHOUT_TARGET_TABLE, and content is reached
+# by no step from the result: NO_ROUTE_TO_TARGET at the @routine, NO_ROUTE_FROM_DEPARTURE at the step.
 
 type Film @table(name: "film") { title: String }
 type Actor @table(name: "actor") { lastName: String @field(name: "last_name") }
@@ -39,6 +39,12 @@ type Query {
   contentsRef(actorId: Int!, minLength: Int!): [Content!]!
     @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
     @reference(path: [{table: "content"}])
+  contentsViaFilm(actorId: Int!, minLength: Int!): [Content!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @reference(path: [{table: "film"}, {table: "content"}])
+  contentsPage(actorId: Int!, minLength: Int!): [Content!]! @asConnection
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @reference(path: [{table: "film"}, {table: "content"}])
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
@@ -53,17 +59,30 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   39,          ROUTINE_RETURN_NOT_OBJECT
   40,          NO_ROUTE_TO_TARGET
   41,          NO_ROUTE_FROM_DEPARTURE
+  42,          ROUTINE_RETURN_NOT_OBJECT
+  45,          ROUTINE_RETURN_NOT_OBJECT
   """)
 
-# Each read's participants, each a Query-root routine producer's:
+# The refusal names the type returned, a connection's node where the read is a connection.
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code = 'ROUTINE_RETURN_NOT_OBJECT' AND place LIKE '%:45:%'", rows: """
+  code,                      detail
+  ROUTINE_RETURN_NOT_OBJECT, Content
+  """)
+
+# Each read's participants, each a Query-root routine producer's, a connection's at its nodes too:
 # by their tables for the interface with no table and the union, by a discriminator for content.
 extend schema @expectEquals(relation: "graphitron_occurrence_participant",
     where: "coordinate LIKE 'Query.%'", rows: """
-  coordinate,        recognized_by
-  Query.contents,    DISCRIMINATOR
-  Query.contentsRef, DISCRIMINATOR
-  Query.eitherRef,   TABLE
-  Query.eitherRef,   TABLE
-  Query.named,       TABLE
-  Query.namedRef,    TABLE
+  coordinate,                    recognized_by
+  Query.contents,                DISCRIMINATOR
+  Query.contentsPage,            DISCRIMINATOR
+  Query.contentsPage.edges.node, DISCRIMINATOR
+  Query.contentsPage.nodes,      DISCRIMINATOR
+  Query.contentsRef,             DISCRIMINATOR
+  Query.contentsViaFilm,         DISCRIMINATOR
+  Query.eitherRef,               TABLE
+  Query.eitherRef,               TABLE
+  Query.named,                   TABLE
+  Query.namedRef,                TABLE
   """)
