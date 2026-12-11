@@ -16,14 +16,15 @@ SELECT b.graph_name, f.named_type AS type_name, sl.element_class AS class_name,
   JOIN code_read_slot sl
     ON sl.source_name = g.source_name AND sl.slot_name = f.bound_name
   -- A class name two of the graph's entries declare is the copy the graph sees, as a classloader
-  -- would load it: a slot read off another entry's copy is no edge. The class is named off the
-  -- backing as well as the slot, equal by the backing's join, so whichever of the two the plan reaches
-  -- first, the lookup binds the classpath's key rather than reading every class the classpath holds.
+  -- would load it: a slot read off another entry's copy is no edge. The backing names the class
+  -- off the visible copy as well as off the slot, the two being equal, since H2 does not carry an
+  -- equality across joins: whichever of the slot and the backing the plan reaches first, the copy
+  -- is looked up by the classpath's key rather than read off every class the classpath holds.
   JOIN code_classpath_class v
     ON v.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND v.class_name = sl.class_name AND v.source_name = sl.source_name
-   AND v.class_name = b.class_name
   JOIN graphitron_type_backing b
     ON b.graph_name = f.graph_name AND b.type_name = f.type_name AND b.class_name = sl.class_name
+   AND b.class_name = v.class_name
    AND b.depth = ?2 AND b.declared_via IN ('PRODUCER', 'ACCESSOR')
  WHERE f.graph_name = ?1 AND (sl.element_class IS NOT NULL
    -- The kinds are filters on keys, not joins: H2 searches every join order of a block up to seven
@@ -57,9 +58,9 @@ SELECT b.graph_name, f.named_type, sl.element_class, 'ACCESSOR', CAST(?3 AS INT)
     ON sl.source_name = g.source_name AND sl.slot_name = f.bound_name
   JOIN code_classpath_class v
     ON v.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND v.class_name = sl.class_name AND v.source_name = sl.source_name
-   AND v.class_name = b.class_name
   JOIN graphitron_type_backing b
     ON b.graph_name = f.graph_name AND b.type_name = f.type_name AND b.class_name = sl.class_name
+   AND b.class_name = v.class_name
    AND b.depth = ?2 AND b.declared_via IN ('PRODUCER', 'ACCESSOR')
  WHERE f.graph_name = ?1 AND (sl.element_class IS NOT NULL
    AND EXISTS (SELECT 1 FROM graphitron_type owner
@@ -89,9 +90,9 @@ SELECT b.graph_name, c.element_type, sl.element_class, 'ACCESSOR', CAST(?3 AS IN
     ON sl.source_name = g.source_name AND sl.slot_name = f.bound_name
   JOIN code_classpath_class v
     ON v.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND v.class_name = sl.class_name AND v.source_name = sl.source_name
-   AND v.class_name = b.class_name
   JOIN graphitron_type_backing b
     ON b.graph_name = c.graph_name AND b.type_name = c.type_name AND b.class_name = sl.class_name
+   AND b.class_name = v.class_name
    AND b.depth = ?2 AND b.declared_via IN ('PRODUCER', 'ACCESSOR')
  WHERE c.graph_name = ?1 AND (sl.element_class IS NOT NULL
    AND EXISTS (SELECT 1 FROM graphitron_type owner
