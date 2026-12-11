@@ -27,7 +27,9 @@ done when R1248's subjects 2 and 3, re-measured cold in memory, show no regressi
 spread against the file store.
 
 Nothing changes in what a capture writes: the rows of a cold capture and a warm one are the same,
-as they are today. What changes is how a cold store gets there. The two subjects regress for
+as they are today, with one pre-existing exception this item found and does not change: a held
+entry reopened beside a new one keeps `code_throwable_supertype` rows a single reading does not
+write, on the staged path as on the insert path (R1260). What changes is how a cold store gets there. The two subjects regress for
 different reasons, measured below. One execution rerun (subject 3) loses most to the anchor phase
 planning its statements against tables no analysis has reached, which a warm store never does
 because H2 keeps the last run's statistics across a reopen. Eleven executions (subject 2) lose
@@ -213,17 +215,21 @@ about any corpus). The graph's existing decision becomes one case of it.
   `ClasspathSourceCapture` and `JooqFactCapture` write the source row and this graph's claim; a
   source whose row the reading inserts (rather than finds) has no rows in any relation keyed by it.
   Sessions share sources (fact-model.adoc: one source "is one set of facts whoever reads it"), so a
-  source's decision is the source's, never the graph's; and `store_class_file` is split between
-  owners by `read_by`, so the first write of each owner's slice of a new source is the one that
-  inserts. Likewise the classpath row where the code gatherer inserts it.
-* **Where it applies.** `CodeCapture.Staged.replace` and `addAbsent` (140 samples in subject 3,
+  source's decision is the source's, never the graph's. The first write of a relation's slices of a
+  new parent inserts, and a second owner's slice merges: `store_class_file` is split between owners
+  by `read_by`, and a name row can share a key with a census row, so the census inserts a new
+  source's files and the name rows merge as before. Likewise the classpath row where the code
+  gatherer inserts it. (Corrected at implementation from "the first write of each owner's slice
+  inserts", on the architect's take-up advice.)
+* **Where it applies.** `CodeCapture.Staged.replace` (140 samples in subject 3,
   1,647 across subject 2's eleven), the code anchor stages that write `code_classpath_class` and
   `code_class_exit` (570 against 74 in subject 2), and the catalog's and the classpath reading's own
   source-keyed writes in `JooqFactCapture` and `ClasspathSourceCapture`, wherever they stage through
   `RuleText`. `EntryVersions.moving` and `EntryVersions.move` still run: a new entry gaining
   versioned rows is exactly what they record. Sized from subject 3's split of `Staged.replace`
   (stage fill 61, merge 74), the insert removes a little over half of it; the stages' share is to
-  be measured.
+  be measured. `addAbsent` is out of scope (architect, take-up): it serves `handleSlots`, which
+  reads only entries the reading found unchanged, so it never writes a new parent's slice.
 * **Prose owed in the same change.** fact-model.adoc's paragraph "A graph's first reading skips the
   prune and the merge wherever they could do nothing" is restated as the rule above, with its
   sentence "A relation keyed by no graph, a classpath entry's or a catalog source's, holds what
