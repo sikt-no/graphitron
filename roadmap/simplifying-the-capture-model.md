@@ -1,7 +1,7 @@
 ---
 id: R1259
 title: "Simplifying the capture model: graphitron reads graphql anchors, not graphql entries"
-status: Backlog
+status: Spec
 bucket: architecture
 priority: 2
 theme: model-cleanup
@@ -14,7 +14,7 @@ last-updated: 2026-12-11
 
 ## Goal
 
-The graphitron gatherer stops reading the graphql gatherer's entries and reads only its anchors, so each gatherer's entries are its own internal detail and a change to how graphql transcribes a document no longer reaches into graphitron. Today 44 graphitron tables hold a foreign key into a `graphql_ast_*_entry` relation, 72 of graphitron's 417 rule files read one, and six Java classes outside the graphql package do; when this item lands all three counts are zero, graphitron's rows are keyed by coordinate (the names an anchor is keyed by) rather than by written position, and the position-to-element joins those keys forced on graphitron's rules are gone. A longer goal, outside this item's first stages, is that graphitron reads no parsed document at all and derives its facts from graphql's anchors; the stages here are chosen so that nothing they build is removed by that later step.
+The drivers are simplification and performance. The graphitron gatherer stops reading the graphql gatherer's entries and reads only its anchors, so each gatherer's entries are its own internal detail and a change to how graphql transcribes a document no longer reaches into graphitron. Today 44 graphitron tables hold a foreign key into a `graphql_ast_*_entry` relation, 72 of graphitron's 417 rule files read one, and six Java classes outside the graphql package do; when this item lands all three counts are zero, graphitron's rows are keyed by coordinate (the names an anchor is keyed by) rather than by written position, and the position-to-element joins those keys forced on graphitron's rules are gone, so its rules join fewer tables and the store holds fewer relations to prepare statements against: a capture of sis prepares fewer statements and finishes faster than it does today, measured per slice. A longer goal, outside this item's first stages, is that graphitron reads no parsed document at all and derives its facts from graphql's anchors; the stages here are chosen so that nothing they build is removed by that later step.
 
 ## Where this came from
 
