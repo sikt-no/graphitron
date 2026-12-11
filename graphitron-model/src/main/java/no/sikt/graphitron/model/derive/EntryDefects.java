@@ -131,6 +131,10 @@ public final class EntryDefects {
     /** The outbox stage's rule. */
     public static final Rule OUTBOX = Rule.file("graphitron", "outbox", "graphitron_outbox_entry_defect_rule");
 
+    /** The outbox stage's defects of begin messages, a file of their own beside {@link #OUTBOX}. */
+    public static final Rule OUTBOX_BEGIN =
+        Rule.file("graphitron", "outbox", "graphitron_outbox_begin_entry_defect_rule");
+
     /**
      * The call defects' rule, {@link OccurrenceProducers}: a root routine's parameter nothing fills, and
      * a re-read of what a delete removed. The stage raises its @service and facet families from rules

@@ -11326,7 +11326,7 @@ CREATE TABLE graphitron_outbox_context (
   CHECK (source IN ('APPLIED', 'CONFIGURED')),
   CHECK (written_in IN ('BEFORE_WRITE', 'TRANSACTION_START'))
 );
-COMMENT ON TABLE graphitron_outbox_context IS 'The begin message one field with an @outbox opens its transaction with, in a graph that configures begin messages. For example <begin><event>Context</event></begin> gives Mutation.createFilm a CONFIGURED context under the event Context, and an @outbox(on: BEGIN) on it an APPLIED one instead.';
+COMMENT ON TABLE graphitron_outbox_context IS 'The begin message one field with an @outbox opens its transaction with, in a graph that configures begin messages: the field''s own on: BEGIN, or the configured one. For example <begin><event>Context</event></begin> gives Mutation.createFilm a CONFIGURED context under the event Context, and an @outbox(on: BEGIN) on it an APPLIED one instead.';
 COMMENT ON COLUMN graphitron_outbox_context.graph_name IS 'the owning graph''s partition, anchored by its begin configuration';
 COMMENT ON COLUMN graphitron_outbox_context.coordinate IS 'the field, Type.field';
 COMMENT ON COLUMN graphitron_outbox_context.source IS 'whose begin message it is: APPLIED, the field''s own on: BEGIN, whose message row holds its keys; CONFIGURED, the <begin> configuration''s, whose keys are the graph''s payload keys';
@@ -11358,7 +11358,7 @@ CREATE TABLE graphitron_outbox_context_continuation (
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_outbox_context (graph_name, coordinate) ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_outbox_context_continuation IS 'The continuation message of a TRANSACTION_START context: written first in every transaction the service opens after the one its begin message committed in, with the begin message''s keys. For example a CONFIGURED context of Mutation.writeOwn under Context gives one row with the event Context.cont.';
+COMMENT ON TABLE graphitron_outbox_context_continuation IS 'The continuation message of a TRANSACTION_START context, written first in every transaction the service opens after the one its begin message committed in. For example a CONFIGURED context of Mutation.writeOwn under Context gives one row with the event Context.cont.';
 COMMENT ON COLUMN graphitron_outbox_context_continuation.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_outbox_context_continuation.coordinate IS 'the field, Type.field';
 COMMENT ON COLUMN graphitron_outbox_context_continuation.event IS 'the event it is published under, the context''s followed by .cont';
@@ -11405,7 +11405,7 @@ CREATE TABLE graphitron_outbox_payload_key (
     REFERENCES store_graph_outbox_payload_entry (graph_name, payload, position) ON DELETE CASCADE,
   CHECK (fill IN ('SCOPE', 'SESSION_MEMBER'))
 );
-COMMENT ON TABLE graphitron_outbox_payload_key IS 'One entry of a configured outbox payload a fill reaches. For example <payload>actor: $session.userId, operation: $scope.operationName</payload> gives actor filled by the session member userId and operation by the scope member operationName, and an entry naming a member no handle offers gives no row.';
+COMMENT ON TABLE graphitron_outbox_payload_key IS 'One entry of a configured outbox payload a fill reaches: a member of $scope, or the one member of the session handle its spelling names. For example <payload>actor: $session.userId, operation: $scope.operationName</payload> gives actor filled by the session member userId and operation by the scope member operationName.';
 COMMENT ON COLUMN graphitron_outbox_payload_key.graph_name IS 'the configuring graph''s partition, anchored by the payload entry';
 COMMENT ON COLUMN graphitron_outbox_payload_key.payload IS 'which configured mapping the entry belongs to, COMMON or BEGIN, as on the payload entry';
 COMMENT ON COLUMN graphitron_outbox_payload_key.position IS 'the entry''s position within its mapping, as on the payload entry';
@@ -18226,7 +18226,7 @@ INSERT INTO meta_relation VALUES
    'For example @outbox(argMapping: "filmId: $result.id, title: in.title") on Mutation.createFilm gives two keys, filmId filled by the result''s node id and title by the argument path in.title, and a configured common payload entry adds its own key to every message.',
    'A message is a call its field''s occurrence makes, and a key the parameter of it a fill reaches, in graphitron_occurrence_call_parameter''s vocabulary: an argument or a $result path lands under the occurrence as a service''s argument path does, and the key reads its landing''s binding, a column or a node id table-side and a member''s value object-side, rather than walking the result again. A key no fill reaches has no row and is a defect at its @outbox. Written by the outbox stage from graphitron_outbox_key''s rule, staged; read by OutboxQuery and the outbox''s defects.'),
   ('graphitron_outbox_message', 'outbox-message', 'graphitron',
-   'One @outbox message: one application of @outbox on a field, the message the field''s call writes on the outcome the application names, when it succeeds or when it fails.',
+   'One @outbox message: one application of @outbox on a field, the message the field''s call writes at the moment the application names, before it writes, when it succeeds or when it fails.',
    'For example @outbox(event: "FilmCreated") on Mutation.createFilm is the SUCCESS message at ordinal 0 of Mutation.createFilm, with the event FilmCreated, and an @outbox(on: ERROR) beside it the ERROR message at ordinal 1, with the event Mutation.createFilm.failed.',
    'The application stated once as the message it is, so the outbox''s rules and its emitter read a row rather than joining the application, the field element and the decoded entry again, which the outbox views did three times over. Keyed by the application, the field and the repeat, since a message is what was written, so one written on a field no query reaches is still a message and its defects still land at its position; the field''s occurrence is referenced where there is one, the call whose producer writes the message, which is how placement is judged against the occurrence model rather than against a field-keyed producer. Written by the outbox stage from graphitron_outbox_message''s rule, staged.'),
   ('graphitron_tenant_column_match', 'graph-tenant-column-match', 'graphitron',

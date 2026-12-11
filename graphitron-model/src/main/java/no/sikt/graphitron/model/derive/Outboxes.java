@@ -51,7 +51,7 @@ public final class Outboxes {
         writtenKeys(dsl, graph);
         keys(dsl, graph);
         contexts(dsl, graph);
-        EntryDefects.derive(dsl, graph, EntryDefects.OUTBOX_PARTS, EntryDefects.OUTBOX);
+        EntryDefects.derive(dsl, graph, EntryDefects.OUTBOX_PARTS, EntryDefects.OUTBOX, EntryDefects.OUTBOX_BEGIN);
     }
 
     /**
