@@ -1,6 +1,7 @@
 package no.sikt.graphitron.rewrite.generators;
 
 import no.sikt.graphitron.emit.OwnedScope;
+import no.sikt.graphitron.emit.OwnedTransactionBody;
 import no.sikt.graphitron.render.ConnectionKeyHandDown;
 import no.sikt.graphitron.render.CompositeDecodeHelperRegistry;
 import com.palantir.javapoet.ClassName;
@@ -1949,9 +1950,9 @@ public class TypeFetcherGenerator {
             TypeName resultType = ParameterizedTypeName.get(RESULT, recordRowType);
             var perRow = buildBulkRecordPerRowDeleteBody(deleteRows, whereGroups, tableRef, tablesOnly,
                 tableLocal, returningCols, recordRowType, clientExceptionClass(outputPackage));
-            var loop = perRowLoop(perRow, resultType, "deleted",
+            var loop = perRowLoop(ctx, f.name(), perRow, resultType, "deleted",
                 buildPkFieldList(returningCols, tablesOnly, tableRef), "DELETE", f.qualifiedName(), outputPackage,
-                outboxHook(ctx, f.name(), true, returningCols, outputPackage));
+                returningCols);
             return buildDmlFetcher(ctx, f, f.returnExpression(),
                 inputArg.name(), tableRef, tablesOnly, tableLocal, outputPackage,
                 f.dialectRequirement(), CodeBlock.of(""), /*listInput=*/ true,
@@ -4586,15 +4587,14 @@ public class TypeFetcherGenerator {
         var keyRecordType = no.sikt.graphitron.rewrite.model.SourceKey.keyElementType(
             new no.sikt.graphitron.rewrite.model.SourceKey.Wrap.Record(), keyCols);
 
-        var outbox = outboxHook(ctx, fieldName, isList, keyCols, outputPackage);
-        if (outbox.isPresent()) {
+        if (OwnedTransactionBody.hasCompanion(ctx.outboxFor(fieldName))) {
             // The messages ride the write's transaction, so the keys are captured inside it and
             // encoded once it has committed.
             TypeName keysType = isList
                 ? ParameterizedTypeName.get(RESULT, keyRecordType)
                 : keyRecordType;
-            var tx = renderTransactionalKeyFetch(statement, keysType, "keys", keyFields.build(),
-                keyRecordType, isList ? ".fetch()" : ".fetchOne()", outbox, outputPackage);
+            var tx = renderTransactionalKeyFetch(ctx, fieldName, statement, keysType, "keys", keyFields.build(),
+                keyRecordType, isList ? ".fetch()" : ".fetchOne()", isList, keyCols, outputPackage);
             var tail = CodeBlock.builder();
             if (isList) {
                 tail.add("$T payload = keys.map($L);\n", valueType,
@@ -4679,9 +4679,7 @@ public class TypeFetcherGenerator {
             ctx.argPathHelpers(), ctx.projectedKeyHost()));
 
         var body = CodeBlock.builder()
-            .add(emitKeysTransaction(reentry.correlation(), statement, isList,
-                outboxHook(ctx, field.name(), isList, reentry.correlation().columns(), outputPackage),
-                outputPackage));
+            .add(emitKeysTransaction(ctx, field.name(), reentry.correlation(), statement, isList, outputPackage));
 
         if (!isList) {
             // Single-row UPDATE / DELETE with no match: keys is null. Skip the follow-up SELECT
@@ -4702,9 +4700,9 @@ public class TypeFetcherGenerator {
      * {@code dsl} in scope; the caller supplies the verb-specific {@code statement}. The column
      * list and the companion's keys parameter derive from the one correlation fact.
      */
-    private static CodeBlock emitKeysTransaction(
+    private static CodeBlock emitKeysTransaction(TypeFetcherEmissionContext ctx, String fieldName,
             ParentCorrelation.OnLiftedSlots correlation,
-            KeyStatement statement, boolean isList, Optional<OutboxHook> outbox, String outputPackage) {
+            KeyStatement statement, boolean isList, String outputPackage) {
         var keyCols = correlation.columns();
         var owner = correlation.targetTable();
         var keyRowType = no.sikt.graphitron.rewrite.model.SourceKey.keyElementType(
@@ -4719,8 +4717,8 @@ public class TypeFetcherGenerator {
             var col = keyCols.get(i);
             keyFields.add("$T.$L.$L", CatalogRefs.constantsClass(owner), owner.javaFieldName(), col.javaName());
         }
-        return renderTransactionalKeyFetch(statement, keysType, "keys", keyFields.build(), keyRowType,
-            isList ? ".fetch()" : ".fetchOne()", outbox, outputPackage);
+        return renderTransactionalKeyFetch(ctx, fieldName, statement, keysType, "keys", keyFields.build(), keyRowType,
+            isList ? ".fetch()" : ".fetchOne()", isList, keyCols, outputPackage);
     }
 
     /**
@@ -5128,9 +5126,9 @@ public class TypeFetcherGenerator {
         var chainAndGuards = chainFn.apply(tablesOnly, tableLocal);
         builder.addCode(chainAndGuards.preGuard());
 
-        builder.addCode(renderTransactionalKeyFetch(chainAndGuards.statement(), payloadType, "payload",
-            buildPkFieldList(pkCols, tablesOnly, tableRef), payloadType, ".fetchOne()",
-            outboxHook(ctx, field.name(), false, pkCols, outputPackage), outputPackage));
+        builder.addCode(renderTransactionalKeyFetch(ctx, field.name(), chainAndGuards.statement(), payloadType,
+            "payload", buildPkFieldList(pkCols, tablesOnly, tableRef), payloadType, ".fetchOne()", false, pkCols,
+            outputPackage));
         // A DELETE whose key matched no row answers the key the client sent, or fails the call,
         // ahead of the null-data check below, which then never fires for that shape.
         // Only the DELETE chain carries a policy (buildRecordDeleteChain).
@@ -5306,10 +5304,7 @@ public class TypeFetcherGenerator {
             CodeBlock keyFields, TypeName keyRecordType, CodeBlock fetch) {
         return switch (statement) {
             case KeyStatement.Chain c -> CodeBlock.builder()
-                .add(lead).add(receiver).add("\n").indent()
-                .add(c.chain())
-                .add(".returningResult(").add(keyFields).add(")\n")
-                .add(fetch).add(";\n").unindent()
+                .add(lead).add(keyFetchExpression(c, receiver, keyFields, fetch)).add(";\n")
                 .build();
             case KeyStatement.KeyedUpdate u -> emptyPatchBranch(lead, receiver, keyRecordType, fetch,
                 CodeBlock.builder()
@@ -5340,6 +5335,20 @@ public class TypeFetcherGenerator {
         };
     }
 
+    /**
+     * {@code chain}'s key rows fetched on {@code receiver} as one expression:
+     * {@code <receiver> <chain>.returningResult(<keyFields>)<fetch>}.
+     */
+    private static CodeBlock keyFetchExpression(KeyStatement.Chain chain, CodeBlock receiver, CodeBlock keyFields,
+            CodeBlock fetch) {
+        return CodeBlock.builder()
+            .add(receiver).add("\n").indent()
+            .add(chain.chain())
+            .add(".returningResult(").add(keyFields).add(")\n")
+            .add(fetch).unindent()
+            .build();
+    }
+
     private static CodeBlock emptyPatchBranch(CodeBlock lead, CodeBlock receiver, TypeName keyRecordType,
             CodeBlock fetch, CodeBlock read, CodeBlock write) {
         return CodeBlock.builder()
@@ -5356,31 +5365,19 @@ public class TypeFetcherGenerator {
     }
 
     /**
-     * The seam where a field's {@code @outbox} messages ride beside its write: the store row, whose
-     * companion method the site has registered, and the call placed after the write inside its
-     * transaction.
+     * {@code write}'s transaction on {@code dsl}, rendered by {@link OwnedTransactionBody} with the
+     * {@code @outbox} companions the store states for {@code fieldName}, which it adds to the class:
+     * the expression {@code <Provider>.inTransaction(dsl, tx -> ...)}, evaluating to what was written.
      */
-    private record OutboxHook(no.sikt.graphitron.emit.OutboxQuery.Row row) {
-        CodeBlock callAfter(String writtenLocal) {
-            return no.sikt.graphitron.emit.OutboxEmitter.call(row, "tx", writtenLocal);
-        }
-    }
-
-    /**
-     * The hook for {@code fieldName}'s {@code @outbox} messages, registering the companion method on
-     * the class, or empty where the field carries none. {@code capturedColumns} are the written
-     * table's columns the site's write returns, which the messages read the written rows back by.
-     */
-    private static Optional<OutboxHook> outboxHook(TypeFetcherEmissionContext ctx, String fieldName,
-            boolean listResult, List<no.sikt.graphitron.model.jooq.ColumnRef> capturedColumns,
-            String outputPackage) {
-        return ctx.outboxFor(fieldName).filter(row -> !row.successMessages().isEmpty()).map(row -> {
-            ctx.addCompanionMethod(no.sikt.graphitron.emit.OutboxEmitter.render(row, listResult,
-                capturedColumns.stream().map(no.sikt.graphitron.model.jooq.ColumnRef::javaName).toList(),
-                outputPackage, outboxRuntime(outputPackage)));
+    private static CodeBlock ownedTransaction(TypeFetcherEmissionContext ctx, String fieldName,
+            OwnedTransactionBody.Write write, String outputPackage) {
+        var body = OwnedTransactionBody.render(ctx.outboxFor(fieldName), write, "dsl", outputPackage,
+            outboxRuntime(outputPackage));
+        body.companions().forEach(ctx::addCompanionMethod);
+        if (body.readsJsonValue()) {
             ctx.requestOutboxJsonValue();
-            return new OutboxHook(row);
-        });
+        }
+        return body.transaction();
     }
 
     /**
@@ -5437,47 +5434,32 @@ public class TypeFetcherGenerator {
     }
 
     /**
-     * Renders {@code statement} inside {@code dsl.transactionResult(...)}, declaring {@code local}
-     * of {@code resultType} from the committed keys. A {@link KeyStatement.Chain} keeps the
-     * expression lambda; the UPDATE shapes take a block lambda to hold the statement local.
+     * Declares {@code local} of {@code resultType} from the keys {@code statement} commits in the
+     * field's owned transaction ({@link #ownedTransaction}). A {@link KeyStatement.Chain} is handed
+     * in as one expression; the UPDATE shapes as statements, which hold the statement local and
+     * declare the written local the body names. {@code capturedColumns} are the written table's
+     * columns the statement returns, which the field's success messages read the written rows back by.
      */
-    private static CodeBlock renderTransactionalKeyFetch(KeyStatement statement, TypeName resultType,
-            String local, CodeBlock keyFields, TypeName keyRecordType, String fetch, String outputPackage) {
-        return renderTransactionalKeyFetch(statement, resultType, local, keyFields, keyRecordType, fetch,
-            Optional.empty(), outputPackage);
-    }
-
-    /**
-     * The same, with an {@code @outbox} hook: the lambda is a block that writes into
-     * {@code written}, places the hook's call on it, and returns it, so the messages are written in
-     * the write's own transaction and the code after the lambda is unchanged.
-     */
-    private static CodeBlock renderTransactionalKeyFetch(KeyStatement statement, TypeName resultType,
-            String local, CodeBlock keyFields, TypeName keyRecordType, String fetch,
-            Optional<OutboxHook> outbox, String outputPackage) {
+    private static CodeBlock renderTransactionalKeyFetch(TypeFetcherEmissionContext ctx, String fieldName,
+            KeyStatement statement, TypeName resultType, String local, CodeBlock keyFields, TypeName keyRecordType,
+            String fetch, boolean list, List<no.sikt.graphitron.model.jooq.ColumnRef> capturedColumns,
+            String outputPackage) {
         var receiver = CodeBlock.of("$T.using(tx)", DSL);
-        var head = OwnedScope.transactionResult(OwnedScope.provider(outputPackage), "dsl");
-        if (outbox.isPresent()) {
-            return CodeBlock.builder()
-                .add("$T $L = $L{\n", resultType, local, head).indent()
-                .add(renderKeyFetch(statement, CodeBlock.of("$T written = ", resultType), receiver,
-                    keyFields, keyRecordType, CodeBlock.of(fetch)))
-                .add(outbox.get().callAfter("written"))
-                .addStatement("return written")
-                .unindent().add("});\n")
-                .build();
-        }
-        return switch (statement) {
-            case KeyStatement.Chain c -> renderKeyFetch(c,
-                CodeBlock.of("$T $L = $L", resultType, local, head), receiver,
-                keyFields, keyRecordType, CodeBlock.of("$L)", fetch));
-            case KeyStatement.KeyedUpdate _, KeyStatement.ValuesJoinUpdate _ -> CodeBlock.builder()
-                .add("$T $L = $L{\n", resultType, local, head).indent()
-                .add(renderKeyFetch(statement, CodeBlock.of("return "), receiver,
-                    keyFields, keyRecordType, CodeBlock.of(fetch)))
-                .unindent().add("});\n")
-                .build();
+        var written = OwnedTransactionBody.Written.rows(resultType, list,
+            capturedColumns.stream().map(no.sikt.graphitron.model.jooq.ColumnRef::javaName).toList());
+        OwnedTransactionBody.Write write = switch (statement) {
+            case KeyStatement.Chain c -> new OwnedTransactionBody.Expression(
+                keyFetchExpression(c, receiver, keyFields, CodeBlock.of(fetch)), written);
+            case KeyStatement.KeyedUpdate _, KeyStatement.ValuesJoinUpdate _ -> new OwnedTransactionBody.Statements(
+                into -> renderKeyFetch(statement, CodeBlock.of("$T $L = ", resultType, into), receiver,
+                    keyFields, keyRecordType, CodeBlock.of(fetch)),
+                written);
         };
+        return CodeBlock.builder()
+            .add("$T $L = ", resultType, local)
+            .add(ownedTransaction(ctx, fieldName, write, outputPackage))
+            .add(";\n")
+            .build();
     }
 
     private static DmlChainAndGuards buildDmlChainForRecord(
@@ -5707,11 +5689,11 @@ public class TypeFetcherGenerator {
      * {@code DmlKind} that re-switches internally. {@code verb} names the write in the miss messages.
      *
      * <p>The order-preservation invariant ({@code output.data[i]} corresponds to {@code input[i]})
-     * is structural here: the skeleton is the only code that appends to {@code acc}, and every row
+     * is structural here: the skeleton is the only code that appends to the written local, and every row
      * either appends or takes its {@link MissPolicy}'s miss branch. {@link MissPolicy.FailFast}
      * throws at the row; {@link MissPolicy.Echo} appends the echo; {@link MissPolicy.CountThenThrow}
      * records the row's index in {@code misses} and the post-loop guard throws the generated
-     * {@code ZeroRowsMatchedException} whenever any row appended nothing, so a {@code return acc}
+     * {@code ZeroRowsMatchedException} whenever any row appended nothing, so its return
      * is only reached with one entry per input row. The invariant is audited at the execution tier.
      */
     private static MethodSpec buildBulkRecordTwoStepFetcher(
@@ -5766,9 +5748,8 @@ public class TypeFetcherGenerator {
         }
 
         var perRow = perRowBodyFn.build(tablesOnly, tableLocal, pkCols, recordRowType);
-        builder.addCode(perRowLoop(perRow, resultType, "payload",
-            buildPkFieldList(pkCols, tablesOnly, tableRef), verb, qualifiedName, outputPackage,
-            outboxHook(ctx, field.name(), true, pkCols, outputPackage)));
+        builder.addCode(perRowLoop(ctx, field.name(), perRow, resultType, "payload",
+            buildPkFieldList(pkCols, tablesOnly, tableRef), verb, qualifiedName, outputPackage, pkCols));
 
         builder.addCode(wrap
             ? returnSyncSuccessWrapped(valueType, outputPackage, "payload", tenantDsl.handDown())
@@ -5783,28 +5764,43 @@ public class TypeFetcherGenerator {
      * The per-row DML loop shared by the bulk payload-returning DML ({@link #buildBulkRecordTwoStepFetcher})
      * and the direct-return {@code [ID!]} DELETE ({@link #buildMutationDeleteFetcher}): declares
      * {@code local} of {@code resultType} ({@code Result<RecordN>} over {@code returningFields})
-     * from one {@code dsl.transactionResult(...)} that iterates the {@code in} list in input order,
-     * runs {@code perRow}'s statement once per row with the row bound to {@code row}, and appends
-     * the returned record or takes its {@link MissPolicy}'s miss branch. On any per-row throw
+     * from the field's owned transaction ({@link #ownedTransaction}), handed in as the statements
+     * {@link #perRowStatements} renders: they iterate the {@code in} list in input order, run
+     * {@code perRow}'s statement once per row with the row bound to {@code row}, and append the
+     * returned record or take its {@link MissPolicy}'s miss branch. On any per-row throw
      * (constraint violation, type mismatch, RLS denial, a {@link MissPolicy.FailFast} miss, ...)
      * the transaction rolls back and the throw reaches the caller's catch arm. {@code verb} and
      * {@code qualifiedName} name the write and the field in the miss messages. Requires {@code dsl}
      * and {@code in} in scope; each caller keeps its own envelope (empty-input answer, value
      * wrapping, catch arm) because their value types differ.
      */
-    private static CodeBlock perRowLoop(PerRow perRow, TypeName resultType, String local,
-            CodeBlock returningFields, String verb, String qualifiedName, String outputPackage,
-            Optional<OutboxHook> outbox) {
-        // The lambda binds a transactional DSLContext (txd), allocates a typed Result over the
-        // returning columns, iterates input rows in declaration order, runs one DML per row, and
-        // appends the returned RecordN to the Result or takes the body's miss branch.
+    private static CodeBlock perRowLoop(TypeFetcherEmissionContext ctx, String fieldName, PerRow perRow,
+            TypeName resultType, String local, CodeBlock returningFields, String verb, String qualifiedName,
+            String outputPackage, List<no.sikt.graphitron.model.jooq.ColumnRef> capturedColumns) {
+        var loop = new OwnedTransactionBody.Statements(
+            into -> perRowStatements(perRow, resultType, into, returningFields, verb, qualifiedName, outputPackage),
+            OwnedTransactionBody.Written.rows(resultType, true,
+                capturedColumns.stream().map(no.sikt.graphitron.model.jooq.ColumnRef::javaName).toList()));
+        return CodeBlock.builder()
+            .add("$T $L = ", resultType, local)
+            .add(ownedTransaction(ctx, fieldName, loop, outputPackage))
+            .add(";\n")
+            .build();
+    }
+
+    /**
+     * The statements of {@link #perRowLoop}'s transaction: binds a transactional {@code DSLContext}
+     * ({@code txd}), declares {@code into} as a typed {@code Result} over the returning columns,
+     * iterates input rows in declaration order, runs one DML per row, and appends the returned
+     * {@code RecordN} to {@code into} or takes the body's miss branch.
+     */
+    private static CodeBlock perRowStatements(PerRow perRow, TypeName resultType, String into,
+            CodeBlock returningFields, String verb, String qualifiedName, String outputPackage) {
         var dslContextClass = ClassName.get("org.jooq", "DSLContext");
         boolean countMisses = perRow.onMiss() instanceof MissPolicy.CountThenThrow;
         var tx = CodeBlock.builder()
-            .add("$T $L = $L{\n", resultType, local,
-                OwnedScope.transactionResult(OwnedScope.provider(outputPackage), "dsl")).indent()
             .add("$T txd = $T.using(tx);\n", dslContextClass, DSL)
-            .add("$T acc = txd.newResult($L);\n", resultType, returningFields);
+            .add("$T $L = txd.newResult($L);\n", resultType, into, returningFields);
         if (countMisses) {
             tx.addStatement("$T<$T> misses = new $T<>()", LIST, Integer.class, ARRAY_LIST);
         }
@@ -5812,7 +5808,7 @@ public class TypeFetcherGenerator {
             .addStatement("$T<?, ?> row = in.get(rowIndex)", MAP)
             .add(perRow.statement());
         switch (perRow.onMiss()) {
-            case MissPolicy.CannotMiss _ -> tx.addStatement("acc.add(rec)");
+            case MissPolicy.CannotMiss _ -> tx.addStatement("$L.add(rec)", into);
             case MissPolicy.FailFast _ -> tx
                 .beginControlFlow("if (rec == null)")
                 .addStatement("throw new $T($S + rowIndex + $S)", IllegalStateException.class,
@@ -5820,33 +5816,29 @@ public class TypeFetcherGenerator {
                         + "found no target for input row at index ",
                     " of " + qualifiedName)
                 .endControlFlow()
-                .addStatement("acc.add(rec)");
+                .addStatement("$L.add(rec)", into);
             case MissPolicy.Echo echo -> tx
                 .beginControlFlow("if (rec == null)")
                 .addStatement("rec = $L", echo.echo())
                 .endControlFlow()
-                .addStatement("acc.add(rec)");
+                .addStatement("$L.add(rec)", into);
             case MissPolicy.CountThenThrow _ -> tx
                 .beginControlFlow("if (rec == null)")
                 .addStatement("misses.add(rowIndex)")
                 .nextControlFlow("else")
-                .addStatement("acc.add(rec)")
+                .addStatement("$L.add(rec)", into)
                 .endControlFlow();
         }
         tx.endControlFlow();
         if (countMisses) {
-            // Every row ran; acc is short exactly when some row missed, so no skewed acc returns.
+            // Every row ran; the result is short exactly when some row missed, so no skewed result returns.
             tx.beginControlFlow("if (!misses.isEmpty())")
                 .addStatement("throw new $T($S, $S, misses, in.size())",
                     className(new no.sikt.graphitron.plan.GeneratedUnits(outputPackage).zeroRowsMatchedException()),
                     verb, qualifiedName)
                 .endControlFlow();
         }
-        outbox.ifPresent(hook -> tx.add(hook.callAfter("acc")));
-        return tx
-            .add("return acc;\n")
-            .unindent().add("});\n")
-            .build();
+        return tx.build();
     }
 
     /**
@@ -5929,7 +5921,7 @@ public class TypeFetcherGenerator {
      * <p>What a row that matches no target means is the carrier arm's ({@link #deleteMissPolicy}).
      * On {@link no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey} it is not an
      * error: the policy is {@link MissPolicy.Echo}, and its slot takes the key the client sent
-     * ({@link #missingRowEcho}), so {@code acc} still holds one entry per input row in input order.
+     * ({@link #missingRowEcho}), so the written local still holds one entry per input row in input order.
      * Otherwise it is {@link MissPolicy.FailFast}: the loop throws {@link IllegalStateException} at
      * that row, naming it by index and the field by coordinate, since silent skipping would break
      * input-order preservation.

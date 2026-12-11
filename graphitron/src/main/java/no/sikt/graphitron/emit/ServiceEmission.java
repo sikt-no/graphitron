@@ -409,7 +409,7 @@ public final class ServiceEmission {
          * success messages after it.
          */
         boolean wrapsCall() {
-            return writesBegin() || writesSuccess();
+            return OwnedTransactionBody.hasCompanion(Optional.of(row));
         }
 
         /** Whether the field writes messages after it rolled back. */
@@ -554,9 +554,10 @@ public final class ServiceEmission {
 
     /**
      * The owned transaction an {@code @outbox} field's body runs in, and the companions writing its
-     * messages on it: the begin message first, where the build configures one, and the success
-     * messages from the value the body answers after it: the success's value where the body answers
-     * an outcome, and nothing where it answers a failure, since then the service was never called.
+     * messages on it, rendered by {@link OwnedTransactionBody} around the body's call: the begin
+     * message first, where the build configures one, and the success messages from the value the body
+     * answers after it: the success's value where the body answers an outcome, and nothing where it
+     * answers a failure, since then the service was never called.
      *
      * <p>A service that owns its transactions shares none with graphitron's: it runs on the connection
      * as it is, its begin message is the first statement of every outermost transaction it opens on
@@ -567,13 +568,6 @@ public final class ServiceEmission {
                                             boolean validates, boolean serviceControlled) {
         TypeName answered = body.returnType();
         TypeName value = validates ? ((ParameterizedTypeName) answered).typeArguments().getFirst() : answered;
-        var companions = new ArrayList<MethodSpec>();
-        if (outbox.writesBegin()) {
-            companions.addAll(OutboxEmitter.renderBegin(outbox.row(), outbox.outputPackage(), outbox.runtime()));
-        }
-        if (outbox.writesSuccess()) {
-            companions.add(OutboxEmitter.renderService(outbox.row(), value, outbox.outputPackage(), outbox.runtime()));
-        }
         var wrapper = MethodSpec.methodBuilder(name)
             .addModifiers(javax.lang.model.element.Modifier.STATIC)
             .returns(answered)
@@ -582,6 +576,13 @@ public final class ServiceEmission {
             .addException(Exception.class);
         var all = new ArrayList<MethodSpec>();
         if (serviceControlled) {
+            var companions = new ArrayList<MethodSpec>();
+            if (outbox.writesBegin()) {
+                companions.addAll(OutboxEmitter.renderBegin(outbox.row(), outbox.outputPackage(), outbox.runtime()));
+            }
+            if (outbox.writesSuccess()) {
+                companions.add(OutboxEmitter.renderService(outbox.row(), value, outbox.outputPackage(), outbox.runtime()));
+            }
             all.add(wrapper
                 .addJavadoc("Runs {@code $L} on the connection as it is, its service owning its transactions: its\n"
                     + "{@code @outbox} begin message opens every outermost transaction the service opens on\n"
@@ -596,31 +597,22 @@ public final class ServiceEmission {
             return all;
         }
         var dsl = ClassName.get("org.jooq.impl", "DSL");
-        var lambda = CodeBlock.builder()
-            .add("return $L{\n", OwnedScope.transactionResult(outbox.provider(), "dsl")).indent();
-        if (outbox.writesBegin()) {
-            lambda.add(OutboxEmitter.beginCall(outbox.row(), "tx"));
-        }
-        lambda.addStatement("$T answered = $T.$L(env, $T.using(tx))", answered, host, body.name(), dsl);
-        if (outbox.writesSuccess()) {
-            String written = validates ? "success.value()" : "answered";
-            if (validates) {
-                var success = ((ParameterizedTypeName) answered).rawType().nestedClass("Success");
-                lambda.beginControlFlow("if (answered instanceof $T<$T> success)", success, value.box());
-            }
-            lambda.add(OutboxEmitter.call(outbox.row(), "tx", written));
-            if (validates) {
-                lambda.endControlFlow();
-            }
-        }
-        lambda.addStatement("return answered")
-            .unindent().add("});\n");
+        var written = validates
+            ? OwnedTransactionBody.Written.outcome(answered,
+                ((ParameterizedTypeName) answered).rawType().nestedClass("Success"), value)
+            : OwnedTransactionBody.Written.answer(answered);
+        var call = new OwnedTransactionBody.Statements(into -> CodeBlock.builder()
+                .addStatement("$T $L = $T.$L(env, $T.using(tx))", answered, into, host, body.name(), dsl)
+                .build(),
+            written);
+        var transaction = OwnedTransactionBody.render(Optional.of(outbox.row()), call, "dsl", outbox.outputPackage(),
+            outbox.runtime());
         all.add(wrapper
             .addJavadoc("Runs {@code $L} and writes its {@code @outbox} messages in one owned transaction.\n",
                 body.name())
-            .addCode(lambda.build())
+            .addCode(CodeBlock.builder().add("return ").add(transaction.transaction()).add(";\n").build())
             .build());
-        all.addAll(companions);
+        all.addAll(transaction.companions());
         return all;
     }
 
