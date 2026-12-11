@@ -399,6 +399,19 @@ public final class ServiceEmission {
             return !row.successMessages().isEmpty();
         }
 
+        /** Whether the field's transaction opens with a begin message. */
+        boolean writesBegin() {
+            return row.beginMessage().isPresent();
+        }
+
+        /**
+         * Whether the field's call is wrapped to write messages around it: a begin message before it, or
+         * success messages after it.
+         */
+        boolean wrapsCall() {
+            return writesBegin() || writesSuccess();
+        }
+
         /** Whether the field writes messages after it rolled back. */
         boolean writesFailure() {
             return !row.failureMessages().isEmpty();
@@ -495,12 +508,12 @@ public final class ServiceEmission {
             : answered(SessionIdentityRows.typeOf(call.resultType()).box(), frameKey.isPresent());
         String framed = bodyName;
         var written = new ArrayList<MethodSpec>();
-        boolean writesSuccess = outbox.map(Outbox::writesSuccess).orElse(false);
+        boolean wrapsCall = outbox.map(Outbox::wrapsCall).orElse(false);
         if (outbox.isPresent() && frameKey.isPresent()) {
             throw new IllegalStateException(coordinate + " carries an @outbox under an object; the store"
                 + " admits one on a mutation field only");
         }
-        if (writesSuccess) {
+        if (wrapsCall) {
             framed = fieldName + "Written";
             written.addAll(written(outbox.get(), emitted.body(), framed, runtime.fetchersClass(), validates,
                 serviceControlled.contains(coordinate)));
@@ -513,7 +526,7 @@ public final class ServiceEmission {
             : CodeBlock.of("");
         var frame = FrameEmitter.render(frameRow, fieldName, valueType,
             new FrameEmitter.Body.Call(runtime.fetchersClass(), framed), runtime.frame(),
-            writesSuccess || needsContext(call, fills.get(coordinate), lift.isPresent() || members.isPresent()),
+            wrapsCall || needsContext(call, fills.get(coordinate), lift.isPresent() || members.isPresent()),
             validates, FrameConnections.of(frameRow, Optional.ofNullable(connections.get(coordinate)),
                 unkeyed.contains(coordinate), tenantType, runtime.routing(), fieldCoordinate), beforeLoad);
         if (outbox.isPresent() && outbox.get().writesFailure()) {
@@ -540,102 +553,184 @@ public final class ServiceEmission {
     }
 
     /**
-     * The owned transaction an {@code @outbox} field's body runs in, and the companion writing its
-     * messages on it from the value the body answers: the success's value where the body answers an
-     * outcome, and nothing where it answers a failure, since then the service was never called.
+     * The owned transaction an {@code @outbox} field's body runs in, and the companions writing its
+     * messages on it: the begin message first, where the build configures one, and the success
+     * messages from the value the body answers after it: the success's value where the body answers
+     * an outcome, and nothing where it answers a failure, since then the service was never called.
      *
      * <p>A service that owns its transactions shares none with graphitron's: it runs on the connection
-     * as it is, and its messages are the last statements of every outermost transaction it opens and
-     * commits on the {@code DSLContext} it is handed ({@link #serviceCommits}).
+     * as it is, its begin message is the first statement of every outermost transaction it opens on
+     * the {@code DSLContext} it is handed, and its success messages are written after it returned
+     * ({@link #serviceCommits}).
      */
     private static List<MethodSpec> written(Outbox outbox, MethodSpec body, String name, ClassName host,
                                             boolean validates, boolean serviceControlled) {
         TypeName answered = body.returnType();
         TypeName value = validates ? ((ParameterizedTypeName) answered).typeArguments().getFirst() : answered;
-        var companion = OutboxEmitter.renderService(outbox.row(), value, outbox.outputPackage(), outbox.runtime());
+        var companions = new ArrayList<MethodSpec>();
+        if (outbox.writesBegin()) {
+            companions.addAll(OutboxEmitter.renderBegin(outbox.row(), outbox.outputPackage(), outbox.runtime()));
+        }
+        if (outbox.writesSuccess()) {
+            companions.add(OutboxEmitter.renderService(outbox.row(), value, outbox.outputPackage(), outbox.runtime()));
+        }
         var wrapper = MethodSpec.methodBuilder(name)
             .addModifiers(javax.lang.model.element.Modifier.STATIC)
             .returns(answered)
             .addParameter(ClassName.get("graphql.schema", "DataFetchingEnvironment"), "env")
             .addParameter(ClassName.get("org.jooq", "DSLContext"), "dsl")
             .addException(Exception.class);
+        var all = new ArrayList<MethodSpec>();
         if (serviceControlled) {
-            return List.of(wrapper
-                .addJavadoc("Runs {@code $L} on the connection as it is, its service owning its transactions, and\n"
-                    + "writes its {@code @outbox} messages as the last statements of every outermost\n"
-                    + "transaction the service commits on {@code dsl}; off the owned path, once after it\n"
-                    + "returned, in a transaction of their own.\n", body.name())
-                .addCode(serviceCommits(outbox.provider(), OutboxEmitter.methodName(outbox.row()), body.name(), host,
-                    answered, value, validates))
-                .build(), companion);
+            all.add(wrapper
+                .addJavadoc("Runs {@code $L} on the connection as it is, its service owning its transactions: its\n"
+                    + "{@code @outbox} begin message opens every outermost transaction the service opens on\n"
+                    + "{@code dsl}, and its success messages are written once it returned, in a transaction\n"
+                    + "of their own.\n", body.name())
+                .addCode(serviceCommits(outbox.provider(),
+                    outbox.writesBegin() ? Optional.of(beginSteps(outbox.row())) : Optional.empty(),
+                    outbox.writesSuccess() ? Optional.of(OutboxEmitter.methodName(outbox.row())) : Optional.empty(),
+                    body.name(), host, answered, value, validates))
+                .build());
+            all.addAll(companions);
+            return all;
         }
         var dsl = ClassName.get("org.jooq.impl", "DSL");
         var lambda = CodeBlock.builder()
-            .add("return $L{\n", OwnedScope.transactionResult(outbox.provider(), "dsl")).indent()
-            .addStatement("$T answered = $T.$L(env, $T.using(tx))", answered, host, body.name(), dsl);
-        String written = validates ? "success.value()" : "answered";
-        if (validates) {
-            var success = ((ParameterizedTypeName) answered).rawType().nestedClass("Success");
-            lambda.beginControlFlow("if (answered instanceof $T<$T> success)", success, value.box());
+            .add("return $L{\n", OwnedScope.transactionResult(outbox.provider(), "dsl")).indent();
+        if (outbox.writesBegin()) {
+            lambda.add(OutboxEmitter.beginCall(outbox.row(), "tx"));
         }
-        lambda.add(OutboxEmitter.call(outbox.row(), "tx", written));
-        if (validates) {
-            lambda.endControlFlow();
+        lambda.addStatement("$T answered = $T.$L(env, $T.using(tx))", answered, host, body.name(), dsl);
+        if (outbox.writesSuccess()) {
+            String written = validates ? "success.value()" : "answered";
+            if (validates) {
+                var success = ((ParameterizedTypeName) answered).rawType().nestedClass("Success");
+                lambda.beginControlFlow("if (answered instanceof $T<$T> success)", success, value.box());
+            }
+            lambda.add(OutboxEmitter.call(outbox.row(), "tx", written));
+            if (validates) {
+                lambda.endControlFlow();
+            }
         }
         lambda.addStatement("return answered")
             .unindent().add("});\n");
-        return List.of(wrapper
+        all.add(wrapper
             .addJavadoc("Runs {@code $L} and writes its {@code @outbox} messages in one owned transaction.\n",
                 body.name())
             .addCode(lambda.build())
-            .build(), companion);
+            .build());
+        all.addAll(companions);
+        return all;
+    }
+
+    /** The begin and, where there is one, continuation companions a service's step calls. */
+    private static BeginSteps beginSteps(OutboxQuery.Row row) {
+        var begin = row.beginMessage().orElseThrow();
+        return new BeginSteps(OutboxEmitter.beginMethodName(row),
+            begin.continuationEvent().map(e -> OutboxEmitter.continuationMethodName(row)));
     }
 
     /**
-     * A service-controlled field's call and its success messages. On the owned path the messages are
-     * installed as the pre-commit step of the provider of the connection the service is handed, for
-     * the length of the call, and the previous step restored in a {@code finally}; an unsupported
-     * dialect is refused before the service runs, and the service gets a context that warns of a write
-     * outside any transaction. Off it, where the transactions run on a provider graphitron does not own,
-     * the messages are written once after the service returned, in an owned transaction of their own.
-     * Package-private so a test compiles it beside the emitted provider and calls it.
+     * The companions a service-controlled field's step writes: its begin message, and the
+     * continuation it writes in every transaction after the one the begin message committed in, empty
+     * where the begin message is not written in the service's own transactions.
+     */
+    record BeginSteps(String begin, Optional<String> continuation) {
+        BeginSteps {
+            Objects.requireNonNull(begin, "begin");
+            Objects.requireNonNull(continuation, "continuation");
+        }
+    }
+
+    /**
+     * A service-controlled field's call and its messages. On the owned path, where the build
+     * configures begin messages, a step is installed on the provider of the connection the service is
+     * handed for the length of the call, and the previous step restored in a {@code finally}: it writes
+     * the begin message first in each outermost transaction the service opens until one has committed,
+     * and the continuation in each after. The service gets a context that warns of a write outside any
+     * transaction. Off it, where the transactions run on a provider graphitron does not own, no step is
+     * installed. On both, the success messages are written once the service returned with a success,
+     * in an owned transaction of their own; a {@code VALIDATION} refusal writes none. Package-private
+     * so a test compiles it beside the emitted provider and calls it.
      *
      * @param provider  the emitted transaction provider
-     * @param companion the success companion, {@code static void <companion>(DSLContext tx, DataFetchingEnvironment env)}
+     * @param begin     the begin companions, {@code static void <companion>(DSLContext tx, DataFetchingEnvironment env)},
+     *                  where the build configures begin messages
+     * @param success   the success companion, {@code static void <companion>(DSLContext tx, DataFetchingEnvironment env, <value> result)},
+     *                  where the field has success messages
      * @param call      the service's call, {@code static <answered> <call>(DataFetchingEnvironment env, DSLContext dsl)}
-     * @param host      the class declaring the call and the companion
+     * @param host      the class declaring the call and the companions
      */
-    static CodeBlock serviceCommits(ClassName provider, String companion, String call, ClassName host,
-                                    TypeName answered, TypeName value, boolean validates) {
+    static CodeBlock serviceCommits(ClassName provider, Optional<BeginSteps> begin, Optional<String> success,
+                                    String call, ClassName host, TypeName answered, TypeName value,
+                                    boolean validates) {
         var dsl = ClassName.get("org.jooq.impl", "DSL");
+        var step = OwnedScope.outermostStep(provider);
         var code = CodeBlock.builder()
             .addStatement("$T provider = $T.of(dsl)", provider, provider)
-            .beginControlFlow("if (provider == null)")
-            .add("// Off the owned path the service's transactions are not graphitron's to attach to:\n")
-            .add("// the messages are written once, after it returned.\n")
-            .addStatement("$T answered = $T.$L(env, dsl)", answered, host, call);
-        if (validates) {
-            var success = ((ParameterizedTypeName) answered).rawType().nestedClass("Success");
-            code.beginControlFlow("if (answered instanceof $T<$T>)", success, value.box());
+            .addStatement("$T answered", answered);
+        if (begin.isPresent()) {
+            var b = begin.get();
+            var stepType = TypeSpec.anonymousClassBuilder("")
+                .addSuperinterface(step)
+                .addField(boolean.class, "committed", javax.lang.model.element.Modifier.PRIVATE)
+                .addField(boolean.class, "written", javax.lang.model.element.Modifier.PRIVATE)
+                .addMethod(MethodSpec.methodBuilder("outermostBegun")
+                    .addAnnotation(Override.class)
+                    .addModifiers(javax.lang.model.element.Modifier.PUBLIC)
+                    .addParameter(ClassName.get("org.jooq", "DSLContext"), "tx")
+                    .addCode(b.continuation()
+                        .map(cont -> CodeBlock.builder()
+                            .beginControlFlow("if (committed)")
+                            .addStatement("$T.$L(tx, env)", host, cont)
+                            .nextControlFlow("else")
+                            .addStatement("$T.$L(tx, env)", host, b.begin())
+                            .endControlFlow()
+                            .build())
+                        .orElse(CodeBlock.of("$T.$L(tx, env);\n", host, b.begin())))
+                    .addStatement("written = true")
+                    .build())
+                .addMethod(MethodSpec.methodBuilder("outermostClosed")
+                    .addAnnotation(Override.class)
+                    .addModifiers(javax.lang.model.element.Modifier.PUBLIC)
+                    .addParameter(boolean.class, "committed")
+                    .addComment("A begin message rolled back with its transaction is written again in the next.")
+                    .addStatement("this.committed |= committed && written")
+                    .addStatement("written = false")
+                    .build())
+                .build();
+            code.beginControlFlow("if (provider == null)")
+                .add("// Off the owned path the service's transactions are not graphitron's to open with a\n")
+                .add("// begin message.\n")
+                .addStatement("answered = $T.$L(env, dsl)", host, call)
+                .nextControlFlow("else")
+                .addStatement("$T previous = provider.onOutermost($L)", step, stepType)
+                .beginControlFlow("try")
+                .addStatement("answered = $T.$L(env, provider.warningAutocommitWrites(dsl))", host, call)
+                .nextControlFlow("finally")
+                .addStatement("provider.onOutermost(previous)")
+                .endControlFlow()
+                .endControlFlow();
+        } else {
+            code.addStatement("answered = $T.$L(env, provider == null ? dsl : provider.warningAutocommitWrites(dsl))",
+                host, call);
         }
-        code.add("$L{\n", OwnedScope.transactionResult(provider, "dsl")).indent()
-            .addStatement("$L($T.using(tx), env)", companion, dsl)
-            .addStatement("return null")
-            .unindent().add("});\n");
-        if (validates) {
-            code.endControlFlow();
+        if (success.isPresent()) {
+            String written = validates ? "succeeded.value()" : "answered";
+            if (validates) {
+                var successType = ((ParameterizedTypeName) answered).rawType().nestedClass("Success");
+                code.beginControlFlow("if (answered instanceof $T<$T> succeeded)", successType, value.box());
+            }
+            code.add("$L{\n", OwnedScope.transactionResult(provider, "dsl")).indent()
+                .addStatement("$T.$L($T.using(tx), env, $L)", host, success.get(), dsl, written)
+                .addStatement("return null")
+                .unindent().add("});\n");
+            if (validates) {
+                code.endControlFlow();
+            }
         }
-        return code.addStatement("return answered")
-            .endControlFlow()
-            .addStatement("provider.requireOutboxDialect(dsl)")
-            .addStatement("$T previous = provider.beforeOutermostCommit(tx -> $L(tx, env))",
-                OwnedScope.preCommit(provider), companion)
-            .beginControlFlow("try")
-            .addStatement("return $T.$L(env, provider.warningAutocommitWrites(dsl))", host, call)
-            .nextControlFlow("finally")
-            .addStatement("provider.beforeOutermostCommit(previous)")
-            .endControlFlow()
-            .build();
+        return code.addStatement("return answered").build();
     }
 
     /** {@code method} with {@code first} ahead of its body. */

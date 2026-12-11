@@ -1,21 +1,32 @@
 # Where an @outbox message is written follows from its outcome and from who owns the transactions its
 # field's call runs in, and the store says each once. A service producer owns its transactions where
 # its @service says transactionControl: SERVICE (scenarios/occurrence-producer pins the fact itself);
-# GRAPHITRON written out and nothing written both leave the transaction the field's. A SUCCESS message of a field whose service owns its transactions
-# is written in each transaction the service commits; any other SUCCESS message in the field's own
-# transaction, after the call; an ERROR message after the field, whoever owned its transaction.
+# GRAPHITRON written out and nothing written both leave the transaction the field's. A SUCCESS message
+# of a field whose service owns its transactions is written after the service returned, in a
+# transaction of its own, so it reads what the service returned as any other SUCCESS message does,
+# written in the field's own transaction after the call; an ERROR message after the field, whoever
+# owned its transaction. With <begin> configured, the begin message opens the field's transaction, or
+# every transaction a service that owns its transactions opens, the continuation after the first.
 
-extend schema @withConfiguration(outboxTable: "outbox")
+extend schema @withConfiguration(
+  outboxTable: "outbox",
+  outboxPayload: "execution: $scope.executionId",
+  outboxBegin: true
+)
 extend schema @withFacts(docs: [{path: "layouts/anchor"}])
 
 type Film @table(name: "film") { title: String }
+
+type FilmBlurb { description: String }
+type HolderView { blurb: FilmBlurb }
+type BlurbPayload { holder: HolderView }
 
 type Query { films: [Film] }
 
 type Mutation {
   writeOwn(marker: String!): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"}, transactionControl: SERVICE)
-    @outbox(argMapping: "marker: marker")
+    @outbox(argMapping: "marker: marker, value: $result")
     @outbox(on: ERROR, argMapping: "marker: marker")
   writeInField(marker: String!): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"}, transactionControl: GRAPHITRON)
@@ -24,21 +35,42 @@ type Mutation {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
     @outbox(argMapping: "marker: marker")
     @outbox(on: ERROR, argMapping: "marker: marker")
+  blurb(filmId: Int!): BlurbPayload
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolderService", method: "byId"}, transactionControl: SERVICE)
+    @outbox(argMapping: "text: $result.holder.blurb.description")
 }
 
 extend schema @expectEquals(relation: "graphitron_outbox_message", rows: """
   coordinate,            ordinal, outcome, written_in
+  Mutation.blurb,        0,       SUCCESS, AFTER_SERVICE
   Mutation.writeDefault, 0,       SUCCESS, FIELD_TRANSACTION
   Mutation.writeDefault, 1,       ERROR,   AFTER_FIELD
   Mutation.writeInField, 0,       SUCCESS, FIELD_TRANSACTION
-  Mutation.writeOwn,     0,       SUCCESS, SERVICE_COMMIT
+  Mutation.writeOwn,     0,       SUCCESS, AFTER_SERVICE
   Mutation.writeOwn,     1,       ERROR,   AFTER_FIELD
   """)
 
-# A $result is read in the field's transaction, after the service returned, so it keys there.
+# A $result is read after the service returned, in the field's transaction or in one of its own, so
+# it keys on both, bare or through a path read whole.
 extend schema @expectEquals(relation: "graphitron_outbox_key", where: "fill = 'RESULT'", rows: """
   coordinate,            ordinal, key_name, reads
+  Mutation.blurb,        0,       text,     MEMBER
   Mutation.writeInField, 0,       value,    ROOT
+  Mutation.writeOwn,     0,       value,    ROOT
+  """)
+
+extend schema @expectEquals(relation: "graphitron_outbox_context", rows: """
+  coordinate,            source,     event,                       written_in
+  Mutation.blurb,        CONFIGURED, Mutation.blurb.begin,        TRANSACTION_START
+  Mutation.writeDefault, CONFIGURED, Mutation.writeDefault.begin, BEFORE_WRITE
+  Mutation.writeInField, CONFIGURED, Mutation.writeInField.begin, BEFORE_WRITE
+  Mutation.writeOwn,     CONFIGURED, Mutation.writeOwn.begin,     TRANSACTION_START
+  """)
+
+extend schema @expectEquals(relation: "graphitron_outbox_context_continuation", rows: """
+  coordinate,        event
+  Mutation.blurb,    Mutation.blurb.begin.cont
+  Mutation.writeOwn, Mutation.writeOwn.begin.cont
   """)
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

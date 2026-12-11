@@ -52,6 +52,13 @@ import java.util.Optional;
  * transaction of its own, from bind values only: the arguments, the scope, the session and the
  * claimed error, read as the response reads it. The success companion writes the
  * {@code SUCCESS} messages only.
+ *
+ * <p>Where the build configures begin messages, the field's transaction opens with a third,
+ * {@code static void outboxBegin<Field>(DSLContext tx, DataFetchingEnvironment env)}
+ * ({@link #renderBegin}), which writes the field's begin message from bind values only: the
+ * arguments, the scope and the session. A field whose service owns its transactions gets a fourth
+ * beside it, {@code outboxContinue<Field>}, which writes the same keys under the continuation event
+ * in every transaction after the one its begin message committed in.
  */
 public final class OutboxEmitter {
 
@@ -76,6 +83,18 @@ public final class OutboxEmitter {
     public static String methodName(Row row) {
         var name = row.fieldName();
         return "outbox" + Character.toUpperCase(name.charAt(0)) + name.substring(1);
+    }
+
+    /** The begin companion's generated name: {@code outboxBegin} and the field's name. */
+    public static String beginMethodName(Row row) {
+        var name = row.fieldName();
+        return "outboxBegin" + Character.toUpperCase(name.charAt(0)) + name.substring(1);
+    }
+
+    /** The continuation companion's generated name: {@code outboxContinue} and the field's name. */
+    public static String continuationMethodName(Row row) {
+        var name = row.fieldName();
+        return "outboxContinue" + Character.toUpperCase(name.charAt(0)) + name.substring(1);
     }
 
     /** The failure companion's generated name: {@code outboxFailed} and the field's name. */
@@ -114,6 +133,59 @@ public final class OutboxEmitter {
         return CodeBlock.builder()
             .addStatement("$L($T.using($L), env, $L)", methodName(row), DSL, txLocal, writtenLocal)
             .build();
+    }
+
+    /**
+     * The call to the begin companion, for the seam to place as the first statement of the field's
+     * transaction body: {@code outboxBegin<Field>(DSL.using(tx), env);}.
+     */
+    public static CodeBlock beginCall(Row row, String txLocal) {
+        return CodeBlock.builder()
+            .addStatement("$L($T.using($L), env)", beginMethodName(row), DSL, txLocal)
+            .build();
+    }
+
+    /**
+     * Renders the begin companion for {@code row}'s begin message, and where it is written first in
+     * each transaction a service opens, the continuation companion: the same keys under the
+     * continuation event. Both write from bind values only, the begin message reading nothing the
+     * field writes.
+     */
+    public static List<MethodSpec> renderBegin(Row row, String outputPackage, Runtime runtime) {
+        Objects.requireNonNull(row, "row");
+        var begin = row.beginMessage().orElseThrow(() -> new IllegalStateException(
+            row.typeName() + "." + row.fieldName() + " has no begin message to render"));
+        var only = row.onlyBegin();
+        if (anyLeaf(only, l -> l.kind() != LeafKind.ARGUMENT && l.kind() != LeafKind.SCOPE
+                && l.kind() != LeafKind.SESSION)) {
+            throw new IllegalStateException(row.typeName() + "." + row.fieldName()
+                + " reads the result or the error on its begin message, which the store refuses");
+        }
+        var methods = new ArrayList<MethodSpec>();
+        methods.add(beginLike(only, begin.message(), beginMethodName(row),
+            "Writes the begin message of {@code $L.$L} first in its transaction, from what the field was\n"
+                + "called with.\n", outputPackage, runtime));
+        begin.continuationEvent().ifPresent(event -> {
+            var m = begin.message();
+            var continuation = new Message(m.ordinal(), m.outcome(), m.writtenIn(), event, m.leaves());
+            methods.add(beginLike(only, continuation, continuationMethodName(row),
+                "Writes the continuation of {@code $L.$L}'s begin message first in each transaction its\n"
+                    + "service opens after the one its begin message committed in.\n", outputPackage, runtime));
+        });
+        return methods;
+    }
+
+    private static MethodSpec beginLike(Row row, Message message, String name, String javadoc,
+                                        String outputPackage, Runtime runtime) {
+        var method = MethodSpec.methodBuilder(name)
+            .addModifiers(Modifier.STATIC)
+            .addParameter(DSL_CONTEXT, "tx")
+            .addParameter(ENV, "env")
+            .addJavadoc(javadoc, row.typeName(), row.fieldName());
+        var body = CodeBlock.builder();
+        body.add(prelude(row));
+        body.add(message(row, message, false, List.of(), outputPackage, runtime));
+        return wrapped(method, body.build(), runtime);
     }
 
     /**
@@ -204,18 +276,14 @@ public final class OutboxEmitter {
     }
 
     /**
-     * Renders the companion method for {@code row}, a mutation field a {@code @service} answers. Where
-     * the field's messages are written in its own transaction, the companion takes what the service
-     * handed back and reads its {@code $result} keys off it, a member through the methods its path
-     * calls and a node id from the record a member returns, so no statement reads anything back; it
-     * is called inside the transaction the service was handed. Where its service owns its
-     * transactions ({@link OutboxQuery.WrittenIn#SERVICE_COMMIT}) the companion takes no value: it
-     * runs before the service returns, as each outermost transaction the service commits closes,
-     * and off the owned path once after the service returned, and the store keys no {@code $result}
-     * on such a message.
+     * Renders the companion method for {@code row}, a mutation field a {@code @service} answers: it
+     * takes what the service handed back and reads its {@code $result} keys off it, a member through
+     * the methods its path calls and a node id from the record a member returns, so no statement reads
+     * anything back. It is called inside the transaction the service was handed, or where the service
+     * owns its transactions ({@link OutboxQuery.WrittenIn#AFTER_SERVICE}), after it returned, in a
+     * transaction of its own.
      *
-     * @param resultType what the service's call answers, the type the companion takes it as; read
-     *                   only where the messages are written in the field's transaction
+     * @param resultType what the service's call answers, the type the companion takes it as
      */
     public static MethodSpec renderService(Row row, TypeName resultType, String outputPackage, Runtime runtime) {
         Objects.requireNonNull(row, "row");
@@ -223,28 +291,15 @@ public final class OutboxEmitter {
             throw new IllegalStateException(row.typeName() + "." + row.fieldName()
                 + " is a write; its messages are rendered by render");
         }
-        boolean onServiceCommit = row.successWrittenOnServiceCommit();
         row = row.only(Outcome.SUCCESS);
-        if (onServiceCommit && anyLeaf(row, l -> java.util.EnumSet.of(LeafKind.RESULT_ROOT, LeafKind.RESULT_NODE_ID,
-                LeafKind.RESULT_COLUMN, LeafKind.RESULT_MEMBER).contains(l.kind()))) {
-            throw new IllegalStateException(row.typeName() + "." + row.fieldName()
-                + " reads $result on a message written before its service returns, which the store refuses");
-        }
         var method = MethodSpec.methodBuilder(methodName(row))
             .addModifiers(Modifier.STATIC)
             .addParameter(DSL_CONTEXT, "tx")
-            .addParameter(ENV, "env");
-        if (onServiceCommit) {
-            method.addJavadoc("Writes the messages of {@code $L.$L}, one statement each in directive order, on\n"
-                + "{@code tx}: each outermost transaction its service commits, as its last statements, or\n"
-                + "off the owned path one transaction of their own after the service returned.\n",
+            .addParameter(ENV, "env")
+            .addParameter(resultType, "result")
+            .addJavadoc("Writes the messages of {@code $L.$L}, one statement each in directive order, on\n"
+                + "{@code tx}, reading its keys off what the service returned.\n",
                 row.typeName(), row.fieldName());
-        } else {
-            method.addParameter(resultType, "result")
-                .addJavadoc("Writes the messages of {@code $L.$L}, one statement each in directive order, on the\n"
-                    + "transaction the service was handed, reading its keys off what the service returned.\n",
-                    row.typeName(), row.fieldName());
-        }
         var body = CodeBlock.builder();
         body.add(prelude(row));
         for (var message : row.messages()) {
@@ -307,6 +362,10 @@ public final class OutboxEmitter {
         var body = CodeBlock.builder();
         var needsOperation = anyLeaf(row, l -> l.kind() == LeafKind.SCOPE && "operationName".equals(l.path()));
         var needsAlias = anyLeaf(row, l -> l.kind() == LeafKind.SCOPE && "alias".equals(l.path()));
+        var needsExecution = anyLeaf(row, l -> l.kind() == LeafKind.SCOPE && "executionId".equals(l.path()));
+        if (needsExecution) {
+            body.addStatement("$T executionId = env.getExecutionId().toString()", String.class);
+        }
         if (needsOperation) {
             body.addStatement("$T operationName = env.getOperationDefinition().getName()", String.class);
         }
@@ -596,6 +655,9 @@ public final class OutboxEmitter {
                 .beginControlFlow("if (alias != null)")
                 .addStatement("$L.add($L.value(alias))", entries, key)
                 .endControlFlow().build();
+            case "executionId" -> CodeBlock.builder()
+                .addStatement("$L.add($L.value(executionId))", entries, key)
+                .build();
             default -> throw new IllegalStateException("the scope member '" + leaf.path()
                 + "' of " + row.typeName() + "." + row.fieldName() + " is not one the store admits");
         };

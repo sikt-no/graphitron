@@ -50,3 +50,15 @@ input FilmInput {
   title: String
 }
 # end::OnFailure[]
+
+# tag::Begin[]
+type Mutation {
+  onlySuccess(marker: String!): String
+      @service(service: {className : "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method : "writeOne"})
+      @outbox(argMapping: "marker: marker")
+  overriding(marker: String!): String
+      @service(service: {className : "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method : "writeOne"})
+      @outbox(on: BEGIN, argMapping: "marker: marker, by: $session.label, where: $scope.executionId")
+      @outbox(argMapping: "marker: marker")
+}
+# end::Begin[]

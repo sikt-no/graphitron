@@ -1,0 +1,30 @@
+# A configured begin message goes to the configured target like any message: here the <function>
+# target, called once per message. Its keys are the graph's payload keys, the common payload's first,
+# under the configured event.
+
+extend schema @withConfiguration(
+  outboxFunction: "outbox_emit",
+  outboxParameters: ["type=p_type", "payload=p_payload"],
+  outboxPayload: "execution: $scope.executionId",
+  outboxBegin: true,
+  outboxBeginEvent: "RoutineContext",
+  outboxBeginPayload: "where: $scope.coordinate"
+)
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+type Film @table(name: "film") { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  writeInField(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+    @outbox(argMapping: "marker: marker")
+}
+
+extend schema @expectEquals(relation: "graphitron_outbox_context", rows: """
+  coordinate,            source,     event,          written_in
+  Mutation.writeInField, CONFIGURED, RoutineContext, BEFORE_WRITE
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

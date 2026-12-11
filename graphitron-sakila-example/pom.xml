@@ -620,6 +620,33 @@
                         </configuration>
                     </execution>
                     <!--
+                        @outbox begin messages: this execution's <outbox> configures <begin>, which the
+                        plugin-level one leaves out, so the shared slice's @mutation writes are not
+                        refused. Disjoint subpackage so it does not disturb the shared slice.
+                    -->
+                    <execution>
+                        <id>rewrite-generate-outbox-begin</id>
+                        <goals>
+                            <goal>generate</goal>
+                        </goals>
+                        <configuration>
+                            <schemaInputs>
+                                <schemaInput>
+                                    <pattern>src/main/resources/graphql/outbox-begin.graphqls</pattern>
+                                </schemaInput>
+                            </schemaInputs>
+                            <jooqPackage>no.sikt.graphitron.rewrite.test.jooq</jooqPackage>
+                            <outputPackage>no.sikt.graphitron.generated.outboxbegin</outputPackage>
+                            <outbox combine.self="override">
+                                <table>outbox</table>
+                                <payload>execution: $scope.executionId, operation: $scope.operationName</payload>
+                                <begin>
+                                    <payload>where: $scope.coordinate</payload>
+                                </begin>
+                            </outbox>
+                        </configuration>
+                    </execution>
+                    <!--
                         A wrong generated scalar value routed into a payload: the schema's @error
                         handler names the client exception under this execution's own output package,
                         which the decode at the call throws. Disjoint subpackage so it does not disturb

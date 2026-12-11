@@ -4,8 +4,8 @@
 -- outcome that is no value is no message; the directive's own argument type refuses it.
 -- Where it is written follows from the outcome and from whether the field's service producer owns
 -- its transactions: a BEGIN message first in the field's transaction, or first in each transaction
--- a service that owns its transactions opens; an ERROR message after the field; a SUCCESS message in
--- each transaction a service that owns its transactions commits, any other in the field's own. The
+-- a service that owns its transactions opens; an ERROR message after the field; a SUCCESS message of
+-- a service that owns its transactions after it returned, any other in the field's own. The
 -- context rule decides a configured begin message's placement and event the same way, so a change
 -- to either is made in both rules.
 SELECT a.graph_name,
@@ -25,7 +25,7 @@ SELECT a.graph_name,
        CASE WHEN COALESCE(e.outcome_ref, 'SUCCESS') = 'ERROR' THEN 'AFTER_FIELD'
             WHEN e.outcome_ref = 'BEGIN' AND ps.owns_transactions THEN 'TRANSACTION_START'
             WHEN e.outcome_ref = 'BEGIN' THEN 'BEFORE_WRITE'
-            WHEN ps.owns_transactions THEN 'SERVICE_COMMIT'
+            WHEN ps.owns_transactions THEN 'AFTER_SERVICE'
             ELSE 'FIELD_TRANSACTION' END AS written_in
   FROM graphql_directive_application a
   JOIN graphql_field_element f ON f.graph_name = a.graph_name AND f.coordinate = a.coordinate

@@ -19,8 +19,6 @@ SELECT u.graph_name,
                    THEN 'a begin message is written before the field writes'
                  WHEN u.written_in = 'AFTER_FIELD' AND LEFT(u.bound_to, 7) = '$result'
                    THEN 'an ERROR message is written after the rollback, when nothing the call wrote is left'
-                 WHEN u.written_in = 'SERVICE_COMMIT' AND LEFT(u.bound_to, 7) = '$result'
-                   THEN 'a message written in each transaction the service commits is written before the service returns, so there is no returned value to read'
                  WHEN u.outcome = 'SUCCESS' AND LEFT(u.bound_to, 6) = '$error'
                    THEN 'a SUCCESS message is written when the call succeeds, with no error to read'
                  WHEN LEFT(u.bound_to, 6) = '$error' AND u.errors_field IS NULL
@@ -114,5 +112,6 @@ SELECT u.graph_name,
             ON hm.graph_name = sm.graph_name AND hm.member_name = sm.member_name
          WHERE sm.graph_name = u.graph_name AND sm.spelling = u.bound_to) = 1
     OR u.bound_to = '$result'
-    OR (LEFT(u.bound_to, 8) = '$result.' AND (rl.key_name IS NOT NULL OR u.written_in <> 'FIELD_TRANSACTION'))
+    OR (LEFT(u.bound_to, 8) = '$result.' AND (rl.key_name IS NOT NULL
+                                               OR u.written_in NOT IN ('FIELD_TRANSACTION', 'AFTER_SERVICE')))
     OR u.bound_to = '$error' OR LEFT(u.bound_to, 7) = '$error.')

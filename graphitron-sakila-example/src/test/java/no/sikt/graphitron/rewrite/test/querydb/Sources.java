@@ -73,6 +73,14 @@ final class Sources {
             (connection, key, handle) -> SakilaSessionIdentity.unmount(configuration(connection), handle));
     }
 
+    /** The {@code outboxbegin} package, mounted as the shared slice is. */
+    static no.sikt.graphitron.generated.outboxbegin.schema.ConnectionSource outboxBegin(String claims, DataSource pool) {
+        return no.sikt.graphitron.generated.outboxbegin.schema.ConnectionSources.mounting(
+            key -> pool,
+            (connection, key) -> SakilaSessionIdentity.mount(configuration(connection), claims),
+            (connection, key, handle) -> SakilaSessionIdentity.unmount(configuration(connection), handle));
+    }
+
     /**
      * The {@code multischemamutation} package: a mount over the jOOQ-generated routines directly,
      * with the routine's own composite payload and no hand-written facade between.

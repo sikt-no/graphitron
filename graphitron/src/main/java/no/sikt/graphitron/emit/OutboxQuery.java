@@ -23,7 +23,11 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ARGUMENT_STE
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_VALUE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_CONTEXT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_CONTEXT_APPLIED;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_CONTEXT_CONTINUATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_PAYLOAD_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_MESSAGE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_ROUTINE_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_TARGET;
@@ -74,17 +78,19 @@ public final class OutboxQuery {
      */
     public enum LeafKind { ARGUMENT, RESULT_ROOT, RESULT_NODE_ID, RESULT_COLUMN, RESULT_MEMBER, SCOPE, SESSION, ERROR }
 
-    /** The outcome a message is written on: the call committed, or it rolled back. */
-    public enum Outcome { SUCCESS, ERROR }
+    /** The moment a message is written at: before the call writes, once it committed, or once it rolled back. */
+    public enum Outcome { BEGIN, SUCCESS, ERROR }
 
     /**
      * Where the generated code writes a message on the owned path, as
-     * {@code graphitron_outbox_message.written_in} states it: in the field's own transaction after its
-     * write, in each outermost transaction a service that owns its transactions commits, or after the
-     * field rolled back. A {@code SERVICE_COMMIT} message reads no {@code $result}, the store keying
-     * none on it.
+     * {@code graphitron_outbox_message.written_in} and {@code graphitron_outbox_context.written_in}
+     * state it: a begin message first in the field's own transaction, or first in each outermost
+     * transaction a service that owns its transactions opens; a success message in the field's own
+     * transaction after its write, or after a service that owns its transactions returned, in a
+     * transaction of its own; a failure message after the field rolled back. A begin message reads no
+     * {@code $result} or {@code $error}, the store keying none on it.
      */
-    public enum WrittenIn { FIELD_TRANSACTION, SERVICE_COMMIT, AFTER_FIELD }
+    public enum WrittenIn { BEFORE_WRITE, TRANSACTION_START, FIELD_TRANSACTION, AFTER_SERVICE, AFTER_FIELD }
 
     /** Whether an entry is the directive's own or the configured common payload's. */
     public enum Origin { COMMON, MESSAGE }
@@ -152,6 +158,27 @@ public final class OutboxQuery {
             Objects.requireNonNull(writtenIn, "writtenIn");
             Objects.requireNonNull(event, "event");
             leaves = List.copyOf(leaves);
+        }
+    }
+
+    /**
+     * The begin message a field's transaction opens with, the field's own {@code on: BEGIN} or the
+     * configured one, and where it is written. {@code continuationEvent} is the event of the
+     * continuation every later transaction of a service that owns its transactions opens with, carrying
+     * the same keys; empty for a begin message written in the field's own transaction.
+     */
+    public record Begin(Message message, Optional<String> continuationEvent) {
+        public Begin {
+            Objects.requireNonNull(message, "message");
+            Objects.requireNonNull(continuationEvent, "continuationEvent");
+            if (message.outcome() != Outcome.BEGIN) {
+                throw new IllegalStateException("a begin message is written at BEGIN, not " + message.outcome());
+            }
+            if (continuationEvent.isPresent() != (message.writtenIn() == WrittenIn.TRANSACTION_START)) {
+                throw new IllegalStateException("a begin message has a continuation exactly where it is"
+                    + " written first in each transaction a service opens; " + message.event() + " is "
+                    + message.writtenIn());
+            }
         }
     }
 
@@ -241,14 +268,18 @@ public final class OutboxQuery {
      * @param nodeKeys the node types whose id the result leaves encode, keyed by name; empty where
      *                 no leaf encodes one
      * @param at       where the field's first {@code @outbox} is written
+     * @param begin    the begin message the field's transaction opens with, where the build
+     *                 configures begin messages
      */
     public record Row(String typeName, String fieldName, Producer producer, Location at,
                       Destination target, List<Message> messages,
-                      java.util.Map<String, NodeKey> nodeKeys, Optional<ErrorSource> errors) {
+                      java.util.Map<String, NodeKey> nodeKeys, Optional<ErrorSource> errors,
+                      Optional<Begin> begin) {
         public Row {
             Objects.requireNonNull(producer, "producer");
             Objects.requireNonNull(at, "at");
             Objects.requireNonNull(errors, "errors");
+            Objects.requireNonNull(begin, "begin");
             messages = List.copyOf(messages);
             nodeKeys = java.util.Map.copyOf(nodeKeys);
             if (messages.isEmpty()) {
@@ -262,30 +293,43 @@ public final class OutboxQuery {
             }
         }
 
+        /** The same row with no begin message: a build that configures none. */
+        public Row(String typeName, String fieldName, Producer producer, Location at, Destination target,
+                   List<Message> messages, java.util.Map<String, NodeKey> nodeKeys, Optional<ErrorSource> errors) {
+            this(typeName, fieldName, producer, at, target, messages, nodeKeys, errors, Optional.empty());
+        }
+
         /** The same row without an errors field: what a row reads where its messages name no {@code $error}. */
         public Row(String typeName, String fieldName, Producer producer, Location at, Destination target,
                    List<Message> messages, java.util.Map<String, NodeKey> nodeKeys) {
             this(typeName, fieldName, producer, at, target, messages, nodeKeys, Optional.empty());
         }
 
-        /** The messages written when the call commits, in directive order. */
-        public List<Message> successMessages() {
-            return messages.stream().filter(m -> m.outcome() == Outcome.SUCCESS).toList();
+        /** This row with {@code begin} as the begin message its transaction opens with. */
+        public Row withBegin(Optional<Begin> begin) {
+            return new Row(typeName, fieldName, producer, at, target, messages, nodeKeys, errors, begin);
         }
 
         /**
-         * Whether the success messages are written in each transaction a service that owns its
-         * transactions commits, before it returns: the store states one timing for every success
-         * message of a field, since it follows from the field's producer.
+         * The begin message the field's transaction opens with, where the build configures begin
+         * messages: never read through {@link #only} with {@link Outcome#BEGIN}, since a configured
+         * begin message is no message row.
          */
-        public boolean successWrittenOnServiceCommit() {
-            var success = successMessages();
-            boolean any = success.stream().anyMatch(m -> m.writtenIn() == WrittenIn.SERVICE_COMMIT);
-            if (any && !success.stream().allMatch(m -> m.writtenIn() == WrittenIn.SERVICE_COMMIT)) {
-                throw new IllegalStateException(typeName + "." + fieldName
-                    + " states its success messages at two timings; the store derives one per field");
-            }
-            return any;
+        public Optional<Begin> beginMessage() {
+            return begin;
+        }
+
+        /** This row with only its begin message, which its begin companion renders. */
+        public Row onlyBegin() {
+            var message = begin.orElseThrow(() -> new IllegalStateException(
+                typeName + "." + fieldName + " has no begin message")).message();
+            return new Row(typeName, fieldName, producer, at, target, List.of(message), nodeKeys,
+                Optional.empty(), begin);
+        }
+
+        /** The messages written when the call commits, in directive order. */
+        public List<Message> successMessages() {
+            return messages.stream().filter(m -> m.outcome() == Outcome.SUCCESS).toList();
         }
 
         /** The messages written after the call rolled back, in directive order. */
@@ -340,10 +384,50 @@ public final class OutboxQuery {
             // that reaches here with outbox applications and none has no store to read them from.
             return Rows.empty();
         }
-        var rows = new java.util.ArrayList<Row>(coordinates(store, target.get()));
-        rows.addAll(services(store, target.get()));
+        var rows = new java.util.ArrayList<Row>();
+        coordinates(store, target.get()).forEach(r -> rows.add(r.withBegin(begin(store, r))));
+        services(store, target.get()).forEach(r -> rows.add(r.withBegin(begin(store, r))));
         rows.sort(java.util.Comparator.comparing(Row::typeName).thenComparing(Row::fieldName));
         return new Rows(rows);
+    }
+
+    /**
+     * The begin message {@code row}'s field opens its transaction with, where the store states a
+     * context for it: the field's own {@code on: BEGIN} message, read with its keys like any message,
+     * or the configured one, whose keys are the graph's payload keys, the common payload's first.
+     */
+    private static Optional<Begin> begin(StoreHandle store, Row row) {
+        var c = GRAPHITRON_OUTBOX_CONTEXT;
+        var a = GRAPHITRON_OUTBOX_CONTEXT_APPLIED;
+        var n = GRAPHITRON_OUTBOX_CONTEXT_CONTINUATION;
+        String coordinate = row.typeName() + "." + row.fieldName();
+        return store.dsl()
+            .select(c.EVENT, c.WRITTEN_IN, a.ORDINAL, n.EVENT)
+            .from(c)
+            .leftJoin(a).on(a.GRAPH_NAME.eq(c.GRAPH_NAME), a.COORDINATE.eq(c.COORDINATE))
+            .leftJoin(n).on(n.GRAPH_NAME.eq(c.GRAPH_NAME), n.COORDINATE.eq(c.COORDINATE))
+            .where(c.GRAPH_NAME.eq(store.graphName()), c.COORDINATE.eq(coordinate))
+            .fetchOptional(r -> {
+                var continuation = Optional.ofNullable(r.value4());
+                if (r.value3() != null) {
+                    int ordinal = r.value3();
+                    var applied = row.messages().stream().filter(m -> m.ordinal() == ordinal).findFirst()
+                        .orElseThrow(() -> new IllegalStateException(coordinate + " states an applied begin"
+                            + " message at ordinal " + ordinal + " and no message row there"));
+                    return new Begin(applied, continuation);
+                }
+                var k = GRAPHITRON_OUTBOX_PAYLOAD_KEY;
+                var leaves = store.dsl()
+                    .select(k.KEY_NAME, k.PAYLOAD, k.FILL, k.SOURCE_PATH)
+                    .from(k)
+                    .where(k.GRAPH_NAME.eq(store.graphName()))
+                    .orderBy(k.PAYLOAD.desc(), k.POSITION)
+                    .fetch(l -> new Leaf(l.value1(), "COMMON".equals(l.value2()) ? Origin.COMMON : Origin.MESSAGE,
+                        "SESSION_MEMBER".equals(l.value3()) ? LeafKind.SESSION : LeafKind.SCOPE, l.value4(),
+                        null, null, null, List.of(), List.of(), Set.of(), false));
+                return new Begin(new Message(0, Outcome.BEGIN, WrittenIn.valueOf(r.value2()), r.value1(), leaves),
+                    continuation);
+            });
     }
 
     private record RawLeaf(String key, String origin, String kind, String path, String columnSql,

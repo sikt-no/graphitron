@@ -76,10 +76,10 @@ SELECT r.graph_name,
    AND LEFT(r.bound_to, 8) = '$result.'
    AND tc.table_source_name = w.table_source_name AND tc.table_schema = w.table_schema
    AND tc.table_name = w.table_name
- WHERE r.graph_name = ?1 AND (((r.origin = 'MESSAGE' AND r.bound_to = '$result' AND w.kind IS NOT NULL AND m.written_in = 'FIELD_TRANSACTION'
+ WHERE r.graph_name = ?1 AND (((r.origin = 'MESSAGE' AND r.bound_to = '$result' AND w.kind IS NOT NULL AND m.written_in IN ('FIELD_TRANSACTION', 'AFTER_SERVICE')
          AND nt.node_type_name IS NOT NULL)
      OR (r.origin = 'MESSAGE' AND LEFT(r.bound_to, 8) = '$result.' AND w.kind IS NOT NULL
-         AND m.written_in = 'FIELD_TRANSACTION'
+         AND m.written_in IN ('FIELD_TRANSACTION', 'AFTER_SERVICE')
          AND POSITION('.' IN SUBSTRING(r.bound_to, 9)) = 0
          AND ((nid.coordinate IS NOT NULL AND nt.node_type_name IS NOT NULL)
               OR (nid.coordinate IS NULL AND tc.column_name IS NOT NULL AND w.kind <> 'DELETE')))
@@ -127,10 +127,9 @@ UNION ALL
 -- A $result over a service's returned value: bare, a scalar return a payload can carry; a path read
 -- whole ending on a member a payload can carry; or ending after a record lifted onto a node type's
 -- table, on that node's id whose key is the table's primary key. Gated on when the message is
--- written, not on its outcome: only a message written in the field's transaction, after the service
--- returned, has a returned value to read. A message written in each transaction a service that owns
--- its transactions commits is written before it returns, so its $result is left unkeyed, for the
--- defect rule to refuse.
+-- written, not on its outcome: only a message written after the call returned, in the field's
+-- transaction or after a service that owns its transactions, has a returned value to read; a begin
+-- message is written before it, so its $result is left unkeyed, for the defect rule to refuse.
 SELECT r.graph_name,
        r.coordinate,
        r.ordinal,
@@ -187,7 +186,7 @@ SELECT r.graph_name,
             rec (graph_name, coordinate, ordinal, key_name, step_coordinate)
     ON rec.graph_name = r.graph_name AND rec.coordinate = r.coordinate AND rec.ordinal = r.ordinal
    AND rec.key_name = r.key_name
- WHERE r.graph_name = ?1 AND (r.origin = 'MESSAGE' AND NOT rf.is_list AND m.written_in = 'FIELD_TRANSACTION'
+ WHERE r.graph_name = ?1 AND (r.origin = 'MESSAGE' AND NOT rf.is_list AND m.written_in IN ('FIELD_TRANSACTION', 'AFTER_SERVICE')
    AND ((r.bound_to = '$result'
          AND EXISTS (SELECT 1 FROM graphitron_type st
                       WHERE st.graph_name = rt.graph_name AND st.type_name = rt.target_type_name

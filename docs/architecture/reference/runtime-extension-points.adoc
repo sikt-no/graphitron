@@ -295,20 +295,22 @@ error says the service failed and nothing was rolled back: the sentence is part
 of the default `FetcherErrorResponse.unmatchedMessage`
 (xref:../../manual/how-to/error-channel.adoc#unmatched-message[`unmatchedMessage`]),
 so an override decides it, and the default log line says it too. Its `@outbox` success
-messages are the last statements of every outermost transaction the service
-opens and commits on the `DSLContext` Graphitron hands it, and only of one that
-wrote something: the fetcher installs them as the transaction provider's
-pre-commit step for the length of the service call, so each message shares the
-transaction id of the rows it explains. This replaces the after-the-field write
-rather than sitting beside it as an option, and a `$result` key is refused on
-such a message, since it is written before the service returns. Its `ERROR`
+messages are written once, after the service returned with a success, in a
+transaction of their own on the field's connection, also when the service
+committed nothing, and may read `$result`; the escape hatch writes them the same
+way. In a build with `<begin>`, the fetcher installs a step on the transaction
+provider for the length of the service call that writes a context message as the
+first statement of every outermost transaction the service opens on the
+`DSLContext` Graphitron hands it: the begin message until one of them commits, a
+continuation message after. A nested transaction gets none, and a context message
+that fails to write fails the begin of its transaction. On the escape hatch,
+where the provider is not Graphitron's, no step is installed. Its `ERROR`
 messages stay after the field in a transaction of their own, written also when
-the service committed something before it failed (Filip, 2026-12-01). On the
-escape hatch, where the provider is not Graphitron's, the success messages are
-written once after the service returns, in a transaction of their own; and a
-jOOQ write the service runs on the owned path while no transaction is open is
-warned about once per calling method, knowing the check cannot see raw JDBC or
-a function's own writes (Filip, 2026-12-01). The connection carrier records the field as service-controlled
+the service committed something before it failed (Filip, 2026-12-01). A jOOQ
+write the service runs on the owned path while no transaction is open is
+warned about once per calling method, since no begin message precedes it,
+knowing the check cannot see raw JDBC or a function's own writes (Filip,
+2026-12-01). The connection carrier records the field as service-controlled
 before its fetcher acquires anything, so every acquisition under the field,
 payload re-reads included, hands out the connection in autocommit. Under
 `CommitPolicy.ROLLBACK_ONLY` the field's first acquisition starts the

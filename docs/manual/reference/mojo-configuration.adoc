@@ -125,7 +125,7 @@ The following parameters apply to every goal:
 | `outbox`
 | `OutboxBinding`
 | (none)
-| Where the messages of every xref:directives/outbox.adoc[`@outbox`] field go. An `<outbox>` block naming either a `<table>` graphitron inserts one row per message into, filling its `type` and `payload` columns (`<columns>` naming others), or a `<function>` it calls once per message with the same two (`<parameters>` naming the parameters), and an optional `<payload>` argMapping every message carries. See <<transactional-outbox,Transactional outbox>>. Omit when no field uses `@outbox`.
+| Where the messages of every xref:directives/outbox.adoc[`@outbox`] field go. An `<outbox>` block naming either a `<table>` graphitron inserts one row per message into, filling its `type` and `payload` columns (`<columns>` naming others), or a `<function>` it calls once per message with the same two (`<parameters>` naming the parameters), an optional `<payload>` argMapping every message carries, and an optional `<begin>` that turns begin messages on. See <<transactional-outbox,Transactional outbox>>. Omit when no field uses `@outbox`.
 
 | `tenantColumn`
 | `String` (database column name)
@@ -464,6 +464,26 @@ CREATE TABLE outbox (
 `<columns>` maps `type` or `payload` to another column name (`<type>event_type</type>`); no other role exists. The build fails when the table, the `type` column or the `payload` column is missing, when `payload` is not a JSON, JSONB or text column, when the table has no primary key (a consumer drops a message delivered twice by its id), or when a `NOT NULL` column graphitron does not fill has no default, naming the column. A JSON or JSONB column takes the payload as JSON; a text column takes it rendered as text.
 * `<function>` names a procedure or a function in your jOOQ catalog that graphitron calls once per message, inside the write's transaction and in directive order. It must be a routine the catalog has no table for (not a table-valued function), with two parameters: `type`, text, and `payload`, JSON, JSONB or text. A parameter answers to a role by the name `<parameters>` binds the role to (`<type>p_type</type>`), else by the role's own name, underscores and case aside. The routine gives the event its id and anything else it records. Any value it returns is discarded. The build fails when the name matches no such routine, or two. A routine that is a function with no return value is a procedure here.
 * `<payload>` is an argMapping every message carries, for what belongs on every event. It reads `$scope` sources and `$session.<member>`; arguments and `$result` belong to a field and are not available there. A `$session` entry here makes every `@outbox` message read the handle, so no message can be written on a caller-supplied `DSLContext`. A `<payload>` that does not parse, an entry missing its colon say, fails the build as the configuration is read, naming where the parse stopped.
+
+* `<begin>` turns begin messages on: every field with `@outbox` then writes a begin message first in its transaction, before the service runs, so a reader of the database's change stream sees the context of the field's changes ahead of them (see xref:directives/outbox.adoc#begin-messages[Begin messages]). It says what every begin message carries unless a field overrides it with `@outbox(on: BEGIN, ...)`:
++
+[source,xml]
+----
+<outbox>
+  <function>audit.record_change</function>
+  <payload>execution: $scope.executionId, field: $scope.coordinate, operation: $scope.operationName</payload>
+  <begin>
+    <event>Context</event>
+    <payload>actor: $session.actor</payload>
+  </begin>
+</outbox>
+----
++
+`<event>` names the begin message's event; without it a begin message's event is the field's coordinate followed by `.begin`. `<payload>` is an argMapping read like the common `<payload>`: `$scope` and `$session.<member>` only, since it goes on every field's begin message. The common `<payload>` is added to it, and a key in both fails the build. An empty `<begin/>` turns begin messages on with the common `<payload>` only. Every begin message may share one event, and so may every continuation message: the rule that two `@outbox` messages cannot share an event covers `SUCCESS` and `ERROR` messages only. Without `<begin>`, `@outbox(on: BEGIN)` fails the build.
++
+Begin messages are written on fields a `@service` answers. With `<begin>` configured, an `@outbox` on a field that writes a table with `@mutation` (`INSERT`, `UPDATE` or `DELETE`) fails the build (xref:defects.adoc#outbox-begin-on-dml-unsupported[`OUTBOX_BEGIN_ON_DML_UNSUPPORTED`]): the transaction of a `@mutation` write is not yet generated in a way that can place a begin message first in it. A build without `<begin>` is unaffected.
++
+A service that says `transactionControl: SERVICE` gets the begin message first in each transaction it opens until one commits, and a continuation message first in each later one (xref:directives/outbox.adoc#service-transactions[A service that commits its own transactions]). So that a reader can group the transactions of one call, the common `<payload>` must then carry a key reading `$scope.executionId`; without one, such a field's `@outbox` fails the build.
 
 Name exactly one of `<table>` and `<function>`. A block naming both, or neither, is reported at every `@outbox` it affects.
 

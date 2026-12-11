@@ -2747,7 +2747,8 @@ INSERT INTO presence_item (item_id, host_id, name) VALUES
 
 CREATE TABLE public.mutation_scope_marker (
     id     serial PRIMARY KEY,
-    marker text   NOT NULL
+    marker text   NOT NULL,
+    lsn    pg_lsn NOT NULL DEFAULT pg_current_wal_insert_lsn()
 );
 
 CREATE TABLE public.mutation_scope_deferred_parent (
@@ -2804,7 +2805,10 @@ CREATE TABLE outbox (
     type        varchar(255) NOT NULL,
     payload     jsonb        NOT NULL,
     occurred_at timestamptz  NOT NULL DEFAULT now(),
-    written_by  varchar(32)  NOT NULL DEFAULT 'insert'
+    written_by  varchar(32)  NOT NULL DEFAULT 'insert',
+    -- The WAL insert position when the row was written: a begin message's is lower than the rows its
+    -- transaction writes after it, which is what a change-data-capture reader relies on.
+    lsn         pg_lsn       NOT NULL DEFAULT pg_current_wal_insert_lsn()
 );
 
 -- Two refusals the @outbox(on: ERROR) execution tests provoke with a marker no other row carries: a

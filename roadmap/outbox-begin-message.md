@@ -212,6 +212,19 @@ On a `@service` with `transactionControl: SERVICE` the field opens no transactio
   * The function target (`OutboxFunctionExecutionTest`): the begin message reaches `outbox_emit`.
   * `ROLLBACK_ONLY`: every message is discarded with the operation.
 
+## As built
+
+* The execution cases run in `OutboxBeginExecutionTest` over their own generate execution (`rewrite-generate-outbox-begin`, schema `outbox-begin.graphqls`), since `<begin>` in the shared slice would refuse its `@mutation` writes; the probe is `mutation_scope_marker` with its `lsn`, no table of its own. The `VALIDATION` refusal is pinned by `ServiceCommitWrapperTest`, not by an execution case.
+* `MutationScopeExecutionTest`'s service-owned `@outbox` cases now pin the success message written once after the call; `outboxServiceMessageRefused` reaches the refusal through the outbox's refusing trigger.
+* The `$scope.executionId` requirement is raised in its own arm only once the configured payloads are free of faults, so one `@outbox` never carries two `OUTBOX_PAYLOAD_INVALID` rows.
+
+## For the changelog at Done
+
+The entry is written at Done; these are what it owes a consumer, each with the subject of the commit it landed in.
+
+* **Breaking: a `transactionControl: SERVICE` field's success messages are written once, after its service returned** ("feat(R1256)!: a service that owns its transactions writes its success messages after it returned, and begin messages open the field's transactions"). They were written in each transaction the service committed; now they are written once the service returned a success, in a transaction of their own, also when it committed nothing, and they may read `$result`. A field that fails writes its failure messages only. `@outbox` on such a service is no longer limited to PostgreSQL and Oracle.
+* **`<outbox><begin>`, `@outbox(on: BEGIN)` and `$scope.executionId`**: begin messages open every transaction of a field with `@outbox` on `@service` fields, a continuation every later transaction of a service that owns its transactions. New defect codes `OUTBOX_BEGIN_REPEATED`, `OUTBOX_BEGIN_NOT_CONFIGURED` and the deferral `OUTBOX_BEGIN_ON_DML_UNSUPPORTED`.
+
 ## Relation to other items
 
 * **R1113** (`@outbox`, In Review) is the directive this extends. Its "Later extension: related data as of the transaction" would let a success message carry related data the write did not change; no consumer has asked for it, and this item neither needs nor blocks it.

@@ -23,16 +23,17 @@ public final class OwnedScope {
     }
 
     /**
-     * The provider's nested functional interface a step run before the outermost commit is,
-     * {@code void run(DSLContext tx)}: how a service-controlled field's fetcher writes its
-     * {@code @outbox} messages in each transaction its service commits.
+     * The provider's nested interface a step run as each outermost transaction opens and closes is,
+     * {@code void outermostBegun(DSLContext tx)} and {@code void outermostClosed(boolean committed)}:
+     * how a service-controlled field's fetcher writes its {@code @outbox} begin message first in each
+     * transaction its service opens.
      */
-    public static ClassName preCommit(ClassName provider) {
-        return provider.nestedClass(PRE_COMMIT_INTERFACE_NAME);
+    public static ClassName outermostStep(ClassName provider) {
+        return provider.nestedClass(OUTERMOST_STEP_INTERFACE_NAME);
     }
 
-    /** The simple name of {@link #preCommit}, which the provider's generator declares it under. */
-    public static final String PRE_COMMIT_INTERFACE_NAME = "PreCommit";
+    /** The simple name of {@link #outermostStep}, which the provider's generator declares it under. */
+    public static final String OUTERMOST_STEP_INTERFACE_NAME = "OutermostStep";
 
     /**
      * The head of graphitron's own transaction: {@code <Provider>.inTransaction(dsl, tx -> }.

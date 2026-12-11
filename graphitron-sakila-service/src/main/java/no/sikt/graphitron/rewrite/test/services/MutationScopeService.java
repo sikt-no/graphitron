@@ -204,6 +204,24 @@ public final class MutationScopeService {
         return marker;
     }
 
+    /**
+     * Rolls its first transaction back, then commits two: a begin message is written again in the
+     * transaction after one that rolled back, and a continuation in each after one that committed.
+     */
+    public static String rollBackThenCommitTwice(DSLContext dsl, String marker) {
+        try {
+            dsl.transaction(tx -> {
+                insert(DSL.using(tx), marker);
+                throw new IllegalStateException("mutation-scope fixture: its first transaction fails");
+            });
+        } catch (IllegalStateException expected) {
+            // The service decides the failure is not fatal; its first transaction rolled back.
+        }
+        dsl.transaction(tx -> insert(DSL.using(tx), marker));
+        dsl.transaction(tx -> insert(DSL.using(tx), marker));
+        return marker;
+    }
+
     /** Writes a marker row in a transaction of its own that fails, catches the failure and returns. */
     public static String writeThenRollBackItsOwn(DSLContext dsl, String marker) {
         try {

@@ -666,12 +666,12 @@ final class MutationFieldScopeEmitter {
             .addStatement("$T field = activeField", fieldScope)
             .addStatement("LOGGER.warn($S, caller, field == null ? $S : field.path)",
                 "A write in {} ran outside any transaction (mutation field: {}): it committed on its own and"
-                    + " carries no @outbox message, which is written only in a transaction the service opens"
+                    + " no @outbox begin message precedes it, which opens only a transaction the service opens"
                     + " with transaction(...) or transactionResult(...).",
                 "none")
             .addJavadoc("Warns, once per calling method, that a service owning its transactions ran a jOOQ write\n"
                 + "outside any of them, naming the running mutation field when there is one. The statement\n"
-                + "ran; this only says that it carries no {@code @outbox} message.\n")
+                + "ran; this only says that no {@code @outbox} begin message precedes it.\n")
             .build();
     }
 

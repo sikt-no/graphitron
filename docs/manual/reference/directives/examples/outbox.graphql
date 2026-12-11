@@ -8,3 +8,8 @@ fragment OnFailure on Mutation @factDocument(path: "scenarios/outbox-error-outco
     errors { __typename ... on FilmLanguageMissing { message } ... on FilmValueMissing { message } }
   }
 }
+
+fragment Begin on Mutation @factDocument(path: "scenarios/outbox-begin") {
+  onlySuccess
+  overriding
+}
