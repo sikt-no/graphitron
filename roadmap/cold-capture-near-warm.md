@@ -1,7 +1,7 @@
 ---
 id: R1255
 title: "A cold capture costs close to what a warm one does"
-status: Ready
+status: In Progress
 bucket: dx
 priority: 4
 theme: dev-loop
