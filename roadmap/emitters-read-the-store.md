@@ -7,7 +7,7 @@ priority: 1
 theme: model-cleanup
 depends-on: []
 created: 2026-12-01
-last-updated: 2026-12-10
+last-updated: 2026-12-11
 ---
 
 # Generated code is emitted from the store, each emitter owning its query and its side of every seam
@@ -596,8 +596,9 @@ consider an sql query a private thing and each emitter should have its own").
     * **A root routine parameter filled from a generated scalar's component is the store's** `open`. The shared renderer takes `SCALAR_COMPONENT` already; the store defers it at a Query root as `GENERATED_SCALAR_SITE_UNSUPPORTED` (`defects/generated-scalar-binding`, `Query.filmsByRoutine`), and `generatedScalar.adoc` and `routine.adoc` say components reach mutation-root routines only. Lifting the deferral at a Query root, a Query-root case in `scenarios/generated-scalar-call` and a component case in `RootReadEmitterRoutineTest`, with both manual pages, closes it.
     * **A root routine read filtered on another table is the store's** `done`. A routine's path step is a join, never a filter, its conditions going in its ON (Alf, 2026-12-09): `RootReadEmitter` renders each step's condition methods there beside its column pairs, so a step written as a condition alone is a join on its condition, and `ROUTINE_HOP` is gone. A condition method stated off the rows' table is a generator-bug throw: the store states a root's signature on the table its field binds, which `scenarios/root-routine-page` pins for a routine read filtered on film, on a `@reference` to language and by a `@condition`.
     * **A root read across a tenant's tables and global ones is emitted from the store** `blocked`, on "A read across a tenant's tables and global ones is decided in the store". The multi-tenant example's `filmHoldings` is held back as `TENANTED` until then.
-    * **A Query-root routine read in a tenant graph is routed** `open`. The store states no read scope, connection or route for a Query-root `@routine`: `graphitron_occurrence_read_scope` reads root `SELECT` and `LOOKUP` producers alone, `graphitron_occurrence_connection` and the route defects take a root `ROUTINE` producer only on the mutation root. So in a graph with a tenant column such a read runs on the default connection, unrouted, whatever tables its routine reads; the walk's `LauncherCommands.routineRow` hard-codes `TenantStrategy.Single` alike. No example reaches it, the multi-tenant example's one routine being a mutation's. Stating the read's scope and connection as a table read's are stated, and routing the store's root read by them, closes it.
+    * **A Query-root routine read in a tenant graph is routed** `open`. The store states no read scope, connection or route for a Query-root `@routine`: `graphitron_occurrence_read_scope` reads root `SELECT` and `LOOKUP` producers alone, `graphitron_occurrence_connection` and the route defects take a root `ROUTINE` producer only on the mutation root. So in a graph with a tenant column such a read runs on the default connection, unrouted, whatever tables its routine reads. No example reaches it, the multi-tenant example's one routine being a mutation's. Stating the read's scope and connection as a table read's are stated, and routing the store's root read by them, closes it.
     * **A Query-root routine read returning a payload is rendered from the store** `open`. A Query-root `@routine` returning an object with no table, whose data field reads the routine's rows (`Query.wrapped: FilmsPayload` in `undecided/root-routine-payload`), is a valid shape. The store states it valid, the routine's producer `OBJECT` and the data field a `LOOKUP` of film's records; `RootQuery` holds it back as `NOT_ONE_TABLE`, and the walk refuses it in `RoutineDirectiveResolver.bindReturn` ("a payload-carrier return has no binding to take"), so today it is a build error from the walk. Rendering it from the store moves the document to `scenarios`.
+    * **A Query-root routine read reaching a discriminated table is rendered from the store** `open`. A Query-root `@routine` whose `@reference` path ends on a single-table discriminated interface, bare or as a connection's node (`Query.contentsViaFilm` and `Query.contentsPage` in `defects/routine-read-polymorphic-return`), is a shape the store refuses for now as `ROUTINE_RETURN_NOT_OBJECT`, with every interface or union a Query-root routine read returns. `RootQuery`'s verdict on such a read names the routine's result table (`films_for_actor`) rather than the path's target, so fixing that comes first; until then `RootQuery` throws on a routine read over participants a discriminator tells apart. Lifting the refusal, with a scenario and an execution test, closes it.
     * **A read of a table with no identifying key reads its #tableKey order** `open`. The store states `#tableKey` for a table with no primary key, every sortable column in column order (`graphitron_occurrence_ordering_key`), and the root read reads `graphitron_occurrence_order` alone, so `LIST_ORDER_UNDETERMINED` refuses a read of such a table with no order written, a table's read and a routine read's alike (`defects/ordering-refusals` ~252, `defects/routine-read-keyless-terminal`). Lifting the refusal means the emitters read the stated key.
 
 * **A connection's producer returns the connection, and its fields read it** `open`.
@@ -970,10 +971,9 @@ the store is not, each emitter's query being its own.
   fields, pivots and the errors field each render from a query at the grain they emit, the
   launcher's routine row reading the facts R704 captured, with
   `ProjectionUnitRenderer` folded into the families that use them. A node id's key columns come
-  from `graphitron_occurrence_node_id_slot_projection`, which the store-fed emitters read already, so
-  as the families flip, the walk's route to them goes: `KeyProjectionRelation`, `KeyProjectionCommands`,
-  `ProjectedKeyReads`, `ProjectedKeyHost` and `EmitPlan.requireEveryProjectionIsReachable`, by "A node
-  id's key columns are read from the store alone". One node per family, in this
+  from `graphitron_occurrence_node_id_slot_projection`, which the store-fed emitters read already;
+  the walk's route to them went with "A node id's key columns are read from the store alone".
+  One node per family, in this
   order; each states its fields' wiring and retires its `case` arms in `TypeFetcherGenerator`:
   * **A service field's fetcher is emitted from the store** `open`. `ServiceEmission`, `CallQuery`,
     `CallEmitter`, `FillEmitter` and `LiftEmitter` exist; the walk's service arms go. Its fetcher calls
@@ -1057,8 +1057,9 @@ the store is not, each emitter's query being its own.
   `ResolvedKeyProjections` into `KeyProjectionCommands` and on to `KeyProjectionRelation`,
   `ProjectedKeyReads` and `ProjectedKeyHost`, and the store's
   `graphitron_occurrence_node_id_slot_projection`, which the store-fed emitters read. The intent route
-  still emits for three Query-root `@routine` reads that the root query refuses as
-  `ROUTINE_ARGUMENT` (`EmissionCensusTest`); everything else it reaches is judged by the store too.
+  emitted for three Query-root `@routine` reads until `ROUTINE_ARGUMENT` went and the store's root
+  read took them; the generator's half of it is gone, so it emits for nothing, and what is left of it
+  is the intent relations and the defects they feed.
   Nothing it refuses today may be accepted silently once it goes, so the store's gaps close first:
   * **The store refuses what only the intent route refuses** `done`. An untyped `@nodeId`
     with nothing to take its node from is `NODE_ID_TARGET_UNRESOLVED` at any call's parameter; a node
@@ -1084,15 +1085,22 @@ the store is not, each emitter's query being its own.
     `NodeIdDecodeStoreInstallsTest` pins them per call kind and element kind. The walk emits no root routine
     since `ROUTINE_SHAPE` and `ROUTINE_HOP` went, so every `ROUTINE` projection row is the store's
     root read's.
-  * **The generator's key-projection route goes** `open`. The walk's held routine roots, the last
+  * **The generator's key-projection route goes** `done`. The walk's held routine roots, the last
     emitters this route rendered a projected node id for, are the store's since `ROUTINE_SHAPE` and
-    `ROUTINE_HOP` went, so no root the walk keeps carries a node id through it.
-    `KeyProjectionRelation`, `KeyProjection`, `KeyProjectionCommands`, `ProjectedKeyReads`,
+    `ROUTINE_HOP` went, and a Query-root routine is never held back: each reason `RootQuery` could
+    hold one back for is refused in the store or cannot arise, so a held routine root is a
+    generator-bug throw, and the walk's `LaunchSource.RoutineChain` path went with it. Gone with
+    the route: `KeyProjectionRelation`, `KeyProjection`, `KeyProjectionCommands`, `ProjectedKeyReads`,
     `ProjectedKeyHost`, `EmitPlan`'s key projections and `requireEveryProjectionIsReachable`, their
-    threading through `TypeFetcherGenerator`, the launchers and `GraphQLRewriteGenerator`, and
-    `CommandRelationFragment`.
-  * **The intent node-key relations go** `blocked`, on "The generator's key-projection route goes".
-    `ResolvedKeyProjections` with the throw in its `projectionOf`, `ArgmappingProjectionDefects` and its detections, the three
+    threading through `TypeFetcherGenerator`, the launchers and `GraphQLRewriteGenerator`,
+    `ResolvedKeyProjections` with the throw in its `projectionOf`, and `CommandRelationFragment`'s
+    scan of the `command` package. The one emitter that never read a projection, a child field's
+    routine step, is refused in the store as `ROUTINE_STEP_NODE_ID_UNSUPPORTED`
+    (`defects/routine-node-id-slot`), which replaces the plan's reachability gate. A Query-root
+    routine read returning an interface or a union is refused whatever its path as
+    `ROUTINE_RETURN_NOT_OBJECT` (`defects/routine-read-polymorphic-return`).
+  * **The intent node-key relations go** `open`.
+    `ArgmappingProjectionDefects` and its detections, the three
     `intent_argmapping_` projection views, `intent_resolved_node_key_shape` and
     `intent_argmapping_bound_parameter_type`, with their gate entries and fact documents. R876 keeps
     `graphitron_argmapping_candidate` and `graphitron_argmapping_match`.
@@ -1214,9 +1222,15 @@ Recorded as each node lands.
 * _load_ for restarting a child's query from its parents' keys: that is a lift; the load is the
   batching before it.
 * _lift_ for only the re-read after a service or a write: a lift follows every cut.
-* `KeyProjectionRelation`, `KeyProjectionCommands`, `ProjectedKeyReads`, `ProjectedKeyHost`,
-  `EmitPlan.requireEveryProjectionIsReachable`: a node id's key columns are read from
-  `graphitron_occurrence_node_id_slot_projection`.
+* `KeyProjectionRelation`, `KeyProjection`, `KeyProjectionCommands`, `ProjectedKeyReads`,
+  `ProjectedKeyReads.installRailOwns`, `ProjectedKeyHost`, `EmitPlan.keyProjections`,
+  `EmitPlan.requireEveryProjectionIsReachable`, `ResolvedKeyProjections`,
+  `StoreDetections.keyProjections`, `TypeFetcherEmissionContext.projectedKeyHost`,
+  `FetchersHelperNames.of` and the projection-fed `decode<Node>Record` helpers: a node id's key
+  columns are read from `graphitron_occurrence_node_id_slot_projection`.
+* `LaunchSource.RoutineChain`, `LauncherCommands.routineRow`, `PreviousNodeRef.None`,
+  `RoutineResolution`, `RoutineResolution.Chain`, `QueryTableField.routine`: a Query-root routine
+  read is the store's root read, never held back.
 * `RootQuery.RoutineArgument`, `RootQuery.routineArguments`, `Reason.ROUTINE_ARGUMENT`,
   `RootReadEmitter.argumentReads`, `RoutineWriteQuery.Argument`, `RoutineWriteQuery.KeyValue`,
   `RoutineWriteEmitter.argumentRead`: a routine's arguments are read by `RoutineArgumentQuery` and
