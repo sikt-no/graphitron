@@ -451,7 +451,7 @@ public final class ClasspathSourceCapture {
      * inserted the row first, committed or not, holds it until its transaction ends, and this
      * reading's insert then counts nothing. Nothing is keyed by an entry whose row was just
      * inserted, so its slices are written by inserting rather than staged and merged
-     * ({@link RuleText#merge(DSLContext, org.jooq.Table, List, List, List, Field, Collection, Collection)}).
+     * ({@link RuleText#merge(DSLContext, org.jooq.Table, List, List, List, boolean)}).
      *
      * @return the entries whose row this reading inserted, as {@link RuleText#insertable} admits them
      */

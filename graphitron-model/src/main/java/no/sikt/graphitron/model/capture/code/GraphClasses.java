@@ -209,8 +209,7 @@ public final class GraphClasses {
         if (!inserted) {
             RuleText.prune(dsl, target, key, target.CLASSPATH_ID.eq(classpath));
         }
-        RuleText.merge(dsl, target, key, key, columns, target.CLASSPATH_ID,
-            inserted ? List.of(classpath) : List.of(), inserted ? List.of() : List.of(classpath));
+        RuleText.merge(dsl, target, key, key, columns, inserted);
         var r = CODE_CLASSPATH_READING_ENTRY;
         dsl.deleteFrom(r).where(r.CLASSPATH_ID.eq(classpath)).execute();
         dsl.insertInto(r, r.CLASSPATH_ID, r.SOURCE_NAME, r.RELATION_NAME, r.VERSION)

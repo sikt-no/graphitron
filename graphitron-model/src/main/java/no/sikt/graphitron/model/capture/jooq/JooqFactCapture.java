@@ -1141,10 +1141,10 @@ public final class JooqFactCapture {
      * <p>Every key between these relations deletes downstream, so a row whose identity changed takes
      * what hangs off it with it, and the merge writes it and them again.
      *
-     * <p>A source among {@code inserted}, whose registry row this reading inserted, holds no row yet:
-     * its staged rows are inserted at each level where the held sources' are merged, after the held
-     * sources' prune, so no cascade from that prune can reach them. Where every source is one, no
-     * prune or merge statement runs at all.
+     * <p>A source among {@code inserted}, whose registry row this reading inserted, holds no row yet.
+     * Where every source is one, the staged rows are inserted and no prune or merge statement runs at
+     * all; a reading of new sources beside held ones prunes the held ones alone and merges them all,
+     * the new sources' rows matching nothing.
      */
     private static void prunedAndMerged(DSLContext dsl, Set<String> sources, Set<String> inserted) {
         var held = sources.stream().filter(source -> !inserted.contains(source)).toList();
@@ -1155,8 +1155,7 @@ public final class JooqFactCapture {
             }
         }
         for (Level level : LEVELS) {
-            RuleText.merge(dsl, level.target(), level.key(), level.identity(), level.columns(),
-                level.target().field(SQL_TABLE.SOURCE_NAME.getName(), String.class), inserted, held);
+            RuleText.merge(dsl, level.target(), level.key(), level.identity(), level.columns(), held.isEmpty());
         }
     }
 

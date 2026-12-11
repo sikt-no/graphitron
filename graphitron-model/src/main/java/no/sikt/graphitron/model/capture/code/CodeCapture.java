@@ -194,9 +194,10 @@ public final class CodeCapture {
      * relation of this family holds a row of yet, asked in this gatherer's own transaction: the
      * classpath reading committed before this one began, so a capture of another graph opening the
      * same entry in between may have written its rows, and an entry it did is staged and merged
-     * like any held one. An entry no capture wrote is one whose slices this reading inserts. The
-     * class files are not asked: the classpath reading wrote the census's rows of the entry before
-     * this gatherer ran, and its name rows are merged whatever this answers.
+     * like any held one. An entry no capture wrote is one whose slices this reading inserts. Only the
+     * relations whose slices this owner inserts are asked ({@link Level#inserting}): the class files
+     * are a second owner's, the classpath reading having written the census's rows of the entry
+     * before this gatherer ran.
      */
     private static Set<String> unwritten(DSLContext dsl, Set<String> inserted) {
         if (inserted.isEmpty()) {
@@ -205,7 +206,7 @@ public final class CodeCapture {
         var bound = org.jooq.impl.DSL.val(inserted.toArray(String[]::new));
         org.jooq.Select<org.jooq.Record1<String>> written = null;
         for (Level level : LEVELS) {
-            if (level.table() == STORE_CLASS_FILE) {
+            if (level.inserting(inserted).isEmpty()) {
                 continue;
             }
             Field<String> source = level.source();
