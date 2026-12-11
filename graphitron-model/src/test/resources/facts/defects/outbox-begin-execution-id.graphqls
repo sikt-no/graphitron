@@ -1,12 +1,12 @@
 # A field whose service owns its transactions writes its begin message, its continuations and its
 # success messages in transactions of their own, which a reader joins by the field execution: the
 # operation's execution id and the field's response key. With <begin> configured, a common payload
-# that reads the one and not the other is refused at the field's @outbox, the detail naming what is
-# missing.
+# that reads the response key and not the execution id is refused at that field's @outbox, and not at
+# a field in graphitron's transaction.
 
 extend schema @withConfiguration(
   outboxTable: "outbox",
-  outboxPayload: "execution: $scope.executionId",
+  outboxPayload: "response: $scope.responseKey",
   outboxBegin: true
 )
 extend schema @withFacts(docs: [{path: "layouts/anchor"}])
@@ -31,5 +31,5 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'OUTBOX_PAYLOAD_INVALID'", rows: """
   code,                   detail
-  OUTBOX_PAYLOAD_INVALID, no key reads $scope.responseKey
+  OUTBOX_PAYLOAD_INVALID, no key reads $scope.executionId
   """)

@@ -30,7 +30,9 @@ import static org.jooq.impl.DSL.noCondition;
  * <p>Then the configured payloads' keys, resolved once for the graph, each message's keys as written,
  * the one entry writing each, and from them its keys as the
  * parameters of its call, each read off its landing's binding. Each relation is staged from its
- * {@code _rule}, a message before its keys so a message that goes takes its keys by cascade. The defects are this stage's own rule, {@link EntryDefects#OUTBOX}, written
+ * {@code _rule}, a message before its keys so a message that goes takes its keys by cascade. In a
+ * graph that configures begin messages, each field's context follows: the begin message its
+ * transactions open with, configured or its own, the applied message that is, and its continuation. The defects are this stage's own rule, {@link EntryDefects#OUTBOX}, written
  * last with the argMapping entries under them, so they read the rows this stage has just written.
  * Runs after the occurrences and their producers, which a message's placement is judged against.
  */

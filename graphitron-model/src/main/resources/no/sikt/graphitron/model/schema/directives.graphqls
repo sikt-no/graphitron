@@ -644,8 +644,9 @@ directive @routine(
 """
 Writes one message to the transactional outbox at the moment named by `on`. A `SUCCESS` message,
 the default, is written every time the mutation field succeeds, inside the transaction that made
-the change, so the message exists if and only if the write committed; an `ERROR` message after it
-failed. The directive is repeatable: each occurrence is a message of its own, written in the order
+the change, so the message exists if and only if the write committed, or, for a service that
+commits its own transactions, in a transaction of its own after the service returned; an `ERROR`
+message after it failed. The directive is repeatable: each occurrence is a message of its own, written in the order
 the directives appear, so a new event (or a new version of one) is added beside the published ones
 without changing them. Valid on Mutation fields that write a table with `@mutation` or that a
 `@service` answers. Where the messages go is configured once, in the plugin's `<outbox>` block; with
@@ -686,7 +687,10 @@ enum OutboxOutcome {
   change log the context of the row changes after it. Requires `<begin>` in the `<outbox>` block.
   """
   BEGIN
-  """The field succeeded: the message is written in the field's transaction and commits with it."""
+  """
+  The field succeeded: the message is written in the field's transaction and commits with it, or,
+  for a service that commits its own transactions, in a transaction of its own after it returned.
+  """
   SUCCESS
   """The field failed: the message describes the refusal or the failure."""
   ERROR

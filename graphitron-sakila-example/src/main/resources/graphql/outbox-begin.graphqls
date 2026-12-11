@@ -31,6 +31,24 @@ input DeferredChildInput {
     marker:   String! @field(name: "marker")
 }
 
+# A VALIDATION refusal in graphitron's transaction: FilmDraftService counts drafts whose titles are
+# not blank.
+type DraftInvalid @error(handlers: [{handler: VALIDATION}]) {
+    path: [String!]!
+    message: String!
+}
+
+union DraftError = DraftInvalid
+
+input DraftInput {
+    title: String!
+}
+
+type DraftsCounted {
+    count: Int
+    errors: [DraftError]
+}
+
 type Mutation {
     # A @mutation write: the begin message, the row, then the success message, in one transaction.
     beginInsertMarker(in: MarkerInput!): Marker
@@ -49,6 +67,21 @@ type Mutation {
     beginInsertOrphan(in: DeferredChildInput!): DeferredChild
         @mutation(typeName: INSERT)
         @outbox(on: ERROR, event: "OrphanFailed", argMapping: "marker: in.marker")
+    # A field without @outbox writes no begin message.
+    beginNone(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "writeOne"
+        })
+    # A service whose input a VALIDATION handler refuses, after the begin call ran: the begin message
+    # rolls back, and the ERROR message is written after.
+    beginValidated(in: [DraftInput!]!): DraftsCounted
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.FilmDraftService",
+            method: "count", argMapping: "drafts: in"
+        })
+        @outbox(event: "DraftsCounted", argMapping: "titles: in.title")
+        @outbox(on: ERROR, event: "DraftsRefused", argMapping: "titles: in.title")
     # In graphitron's transaction: the configured begin message, the service's row, then the
     # success message, all in one transaction.
     beginWriteOne(marker: String!): String
@@ -81,4 +114,45 @@ type Mutation {
             method: "rollBackThenCommitTwice"
         }, transactionControl: SERVICE)
         @outbox(event: "OwnWritten", argMapping: "marker: marker, value: $result")
+    # A transaction that only reads still opens with the begin message.
+    beginOwnRead(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "readInATransaction"
+        }, transactionControl: SERVICE)
+        @outbox(event: "OwnRead", argMapping: "marker: marker")
+    # A transaction opened inside another is a savepoint in it, and gets no message of its own.
+    beginOwnNested(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "writeInANestedTransaction"
+        }, transactionControl: SERVICE)
+        @outbox(event: "OwnNested", argMapping: "marker: marker")
+    # Under the alias refuse the outbox refuses the field's own begin message (outbox_refused_by_alias
+    # in init.sql): the transaction it opens fails to begin, and the ERROR message is written after.
+    beginOwnRefused(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "commitTwice"
+        }, transactionControl: SERVICE)
+        @outbox(on: BEGIN, argMapping: "marker: marker, refused: $scope.alias")
+        @outbox(on: ERROR, event: "OwnRefusedFailed", argMapping: "marker: marker")
+    # Fails after its service committed: what it committed stands, begin message included, and the
+    # ERROR message follows it.
+    beginOwnThenThrow(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "writeOwnThenThrow"
+        }, transactionControl: SERVICE)
+        @outbox(event: "OwnThrown", argMapping: "marker: marker")
+        @outbox(on: ERROR, event: "OwnThenFailed", argMapping: "marker: marker")
+    # Under the alias refuse the outbox refuses the success message: the field fails, and its ERROR
+    # message is written after what the service committed.
+    beginOwnSuccessRefused(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "commitTwice"
+        }, transactionControl: SERVICE)
+        @outbox(event: "OwnSuccessRefused", argMapping: "marker: marker, refused: $scope.alias")
+        @outbox(on: ERROR, event: "OwnSuccessFailed", argMapping: "marker: marker")
 }

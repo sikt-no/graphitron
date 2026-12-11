@@ -1,0 +1,32 @@
+# A begin payload entry reading a $scope member there is none of has no payload key, and is refused
+# at every @outbox as an invalid entry of the configured payload.
+
+extend schema @withConfiguration(
+  outboxTable: "outbox",
+  outboxPayload: "execution: $scope.executionId, response: $scope.responseKey",
+  outboxBegin: true,
+  outboxBeginPayload: "where: $scope.nowhere"
+)
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+type Film @table(name: "film") { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  writeOwn(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"}, transactionControl: SERVICE)
+    @outbox(argMapping: "marker: marker")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                   coordinate
+  OUTBOX_PAYLOAD_INVALID, Mutation.writeOwn
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'OUTBOX_PAYLOAD_INVALID'", rows: """
+  code,                   detail
+  OUTBOX_PAYLOAD_INVALID, "where: $scope.nowhere"
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_outbox_payload_key", where: "payload = 'BEGIN'")

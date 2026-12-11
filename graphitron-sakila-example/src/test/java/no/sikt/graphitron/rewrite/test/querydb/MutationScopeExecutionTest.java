@@ -552,6 +552,8 @@ class MutationScopeExecutionTest {
             "type = 'Mutation.outboxServiceCommitTwice' and payload ->> 'marker' = ?", marker);
         assertThat(messageTransactions).as("one message").hasSize(1);
         assertThat(rowTransactions).as("in a transaction of its own").doesNotContainAnyElementsOf(messageTransactions);
+        assertThat(rowTransactions).as("a build without <begin> writes no begin or continuation message in them")
+            .allSatisfy(tx -> assertThat(dsl.fetchCount(dsl.selectFrom("outbox").where("xmin::text = ?", tx))).isZero());
     }
 
     @Test

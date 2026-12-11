@@ -101,8 +101,6 @@ An input a `VALIDATION` handler refuses is a failure like any other. The field a
 
 In a build whose xref:../mojo-configuration.adoc#transactional-outbox[`<outbox>` block] configures `<begin>`, every field with `@outbox` writes a begin message as the first statement of its transaction, before its write or before its service runs, once per call however many rows it writes. It commits with the field's writes and rolls back with them. A reader of the database's change stream sees it ahead of every row change the field made, so it is where the context of those changes goes: who acted, the operation, the object the call is about. Every field with `@outbox` writes one, a field whose only `@outbox` is `on: ERROR` included, so a reader can tell a transaction with context from one without by what comes first. A build without `<begin>` writes no begin message.
 
-A begin message does not promise a success message. A `@mutation` write that matched nothing (an `UPDATE` or `DELETE` whose key is not there, or an `UPDATE` whose input sets no column) commits its begin message and writes no success message.
-
 What a begin message carries is configured in `<begin>`: its `<event>`, else the field's coordinate followed by `.begin`, and its `<payload>`, with the common `<payload>` added as on every message. On one field, `@outbox(on: BEGIN, event: ..., argMapping: ...)` replaces it: its `argMapping` instead of the configured payload, its `event` if it names one, else the configured event. A field carries at most one `on: BEGIN` (xref:../defects.adoc#outbox-begin-repeated[`OUTBOX_BEGIN_REPEATED`]). Begin messages are written on every field with `@outbox` or on none, so `on: BEGIN` in a build without `<begin>` fails the build (xref:../defects.adoc#outbox-begin-not-configured[`OUTBOX_BEGIN_NOT_CONFIGURED`]).
 
 [source,xml]
@@ -122,11 +120,11 @@ What a begin message carries is configured in `<begin>`: its `<event>`, else the
 include::examples/outbox.graphqls[tag=Begin]
 ----
 
-`onlySuccess` opens its transaction with a `Context` message carrying `who`, `operation` and `execution`. `overriding` opens its transaction with its own begin message under the same event, carrying `marker`, `by` and `where` beside the common keys.
+`onlySuccess` opens its transaction with a `Context` message carrying `who`, `operation`, `execution` and `response`. `overriding` opens its transaction with its own begin message under the same event, carrying `marker`, `by` and `where` beside the common keys.
 
 A begin message is written before anything is known about the outcome, so it reads only what is known then: the field's arguments, `$session` members and `$scope`. `$result` and `$error` on a `BEGIN` message are refused at build (`ARGMAPPING_SOURCE_MISFIT`). An id the write generates cannot be in it; a begin message names the object only by what the client sent. Begin messages may share an event: the rule that two messages cannot share one covers `SUCCESS` and `ERROR` messages only.
 
-A begin message does not promise a success message. The end of a field's changes in the change stream is the transaction's commit, not its success message: deferred constraint triggers run at commit, after the success message.
+A begin message does not promise a success message: a `@mutation` write that matched nothing (an `UPDATE` or `DELETE` whose key is not there, or an `UPDATE` whose input sets no column) commits its begin message and writes no success message. The end of a field's changes in the change stream is the transaction's commit, not its success message: deferred constraint triggers run at commit, after the success message.
 
 A field that fails in graphitron's transaction rolls its begin message back with its writes, also when a `VALIDATION` handler refused its input after the begin message was written, and its `ERROR` messages are written after the rollback (<<on-failure,On failure>>). Under the rollback-everything dev mode (`CommitPolicy.ROLLBACK_ONLY`) every message is discarded with the operation.
 

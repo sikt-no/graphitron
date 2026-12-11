@@ -34,8 +34,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * rows are read from fact documents: {@code scenarios/outbox-service-transactions}, whose fields carry
  * the configured begin message and, for the service that owns its transactions, its continuation;
  * {@code scenarios/outbox-begin-duplicate-event}, whose {@code Mutation.first} overrides it with its
- * own {@code on: BEGIN}; and {@code scenarios/outbox-begin-routine-target}, whose begin message goes
- * to the {@code <function>} target. Each case calls a companion inside a transaction it rolls back
+ * own {@code on: BEGIN}; and {@code scenarios/outbox-begin-routine-target}, whose begin messages, its
+ * configured one, a field's own and their continuations, go to the {@code <function>} target. Each case calls a companion inside a transaction it rolls back
  * and reads back the message it wrote: its type and its payload, the execution id included.
  */
 @ExecutionTier
@@ -82,12 +82,17 @@ class OutboxBeginEmitterExecutionTest {
         });
         FACTS.read("scenarios/outbox-begin-duplicate-event", graph -> companions.addAll(OutboxEmitter.renderBegin(
             OutboxQuery.read(graph.handle()).rowFor("Mutation", "first").orElseThrow(), PACKAGE, runtime)));
-        var routine = FACTS.read("scenarios/outbox-begin-routine-target", graph ->
-            OutboxQuery.read(graph.handle()).rowFor("Mutation", "writeInField").orElseThrow());
-        // The routine target's companion is named as the table target's is; it is told apart by host.
+        // The routine target's companions are named as the table target's are; they are told apart by host.
         var routineHost = TypeSpec.classBuilder("RoutineFetchers").addModifiers(Modifier.PUBLIC)
-            .addMethod(OutboxEmitter.jsonValueHelper())
-            .addMethods(OutboxEmitter.renderBegin(routine, PACKAGE, runtime));
+            .addMethod(OutboxEmitter.jsonValueHelper());
+        FACTS.read("scenarios/outbox-begin-routine-target", graph -> {
+            var rows = OutboxQuery.read(graph.handle());
+            for (var field : List.of("writeInField", "writeOwn", "writeOwnApplied")) {
+                routineHost.addMethods(OutboxEmitter.renderBegin(rows.rowFor("Mutation", field).orElseThrow(),
+                    PACKAGE, runtime));
+            }
+            return null;
+        });
         host.addMethods(companions);
         var units = new HashMap<String, TypeSpec>();
         units.put(PACKAGE + ".Fetchers", host.build());
@@ -187,6 +192,24 @@ class OutboxBeginEmitterExecutionTest {
     void aConfiguredBegin_toTheFunctionTarget_carriesBothConfiguredPayloads() {
         assertThat(written("RoutineFetchers.outboxBeginWriteInField", Map.of("marker", "m")))
             .containsExactly(Map.of("type", "RoutineContext", "execution", "\"" + EXECUTION + "\"",
-                "where", "\"Mutation.writeInField\""));
+                "response", "\"" + ALIAS + "\"", "where", "\"Mutation.writeInField\""));
+    }
+
+    @Test
+    void theContinuation_toTheFunctionTarget_restatesTheConfiguredBegin() {
+        assertThat(written("RoutineFetchers.outboxContinueWriteOwn", Map.of("marker", "m")))
+            .containsExactly(Map.of("type", "RoutineContext.cont", "execution", "\"" + EXECUTION + "\"",
+                "response", "\"" + ALIAS + "\"", "where", "\"Mutation.writeOwn\""));
+    }
+
+    @Test
+    void anOverridingBegin_toTheFunctionTarget_andItsContinuation_writeItsOwnMapping() {
+        var expected = Map.of("execution", "\"" + EXECUTION + "\"", "response", "\"" + ALIAS + "\"", "marker", "\"m\"");
+        var begin = new LinkedHashMap<String, String>(expected);
+        begin.put("type", "AppliedContext");
+        var continuation = new LinkedHashMap<String, String>(expected);
+        continuation.put("type", "AppliedContext.cont");
+        assertThat(written("RoutineFetchers.outboxBeginWriteOwnApplied", Map.of("marker", "m"))).containsExactly(begin);
+        assertThat(written("RoutineFetchers.outboxContinueWriteOwnApplied", Map.of("marker", "m"))).containsExactly(continuation);
     }
 }

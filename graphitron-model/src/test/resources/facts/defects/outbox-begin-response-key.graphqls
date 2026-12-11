@@ -1,0 +1,33 @@
+# The execution id alone does not name the field execution: two fields of one operation share it.
+# A common payload that reads the execution id and not the response key is refused at the @outbox of
+# a field whose service owns its transactions.
+
+extend schema @withConfiguration(
+  outboxTable: "outbox",
+  outboxPayload: "execution: $scope.executionId",
+  outboxBegin: true
+)
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+type Film @table(name: "film") { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  writeOwn(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"}, transactionControl: SERVICE)
+    @outbox(argMapping: "marker: marker")
+  writeInField(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+    @outbox(argMapping: "marker: marker")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                   coordinate
+  OUTBOX_PAYLOAD_INVALID, Mutation.writeOwn
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'OUTBOX_PAYLOAD_INVALID'", rows: """
+  code,                   detail
+  OUTBOX_PAYLOAD_INVALID, no key reads $scope.responseKey
+  """)

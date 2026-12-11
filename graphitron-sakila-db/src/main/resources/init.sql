@@ -2835,6 +2835,11 @@ CREATE CONSTRAINT TRIGGER outbox_refused_at_commit AFTER INSERT ON outbox
     DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW EXECUTE FUNCTION outbox_refuse_marked('reported', 'outbox-failure-refused-at-commit');
 
+-- Refuses a message whose refused key reads the alias refuse, so one test can have a message refused
+-- under a marker of its own (OutboxBeginExecutionTest).
+CREATE TRIGGER outbox_refused_by_alias BEFORE INSERT ON outbox
+    FOR EACH ROW EXECUTE FUNCTION outbox_refuse_marked('refused', 'refuse');
+
 -- A stored-routine outbox: the same event, reached through a function the application role may call
 -- without being allowed to insert into the table.
 CREATE OR REPLACE FUNCTION public.outbox_emit(
