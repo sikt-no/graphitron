@@ -1,7 +1,7 @@
 ---
 id: R1246
 title: "@asFacet on batched child connections and table-interface connections"
-status: In Progress
+status: In Review
 bucket: feature
 priority: 4
 theme: pagination
