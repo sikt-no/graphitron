@@ -1,7 +1,7 @@
 ---
 id: R1246
 title: "@asFacet on batched child connections and table-interface connections"
-status: In Review
+status: Ready
 bucket: feature
 priority: 4
 theme: pagination
@@ -135,3 +135,31 @@ Verdict: **request revisions**. The goal is clear and the approach fits the tree
 What would satisfy it: decide whether a faceted child connection whose path starts at a `@routine` is served or refused. If it is refused, name the store fact the predicate reads (the path's first element being a routine, not the producer's kind) and the code it raises, then make the Routine bullet, the `FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED` scope and the Tests bullet say the same thing. If it is served, say which batched arm renders it and add it to the compilation and execution tests. Either way, `Actor.films` and `Actor.recentFilms` are the two cases a fact row should pin.
 
 Non-blocking: open fork 1 (tenant fan-out children) has a recommendation and a way to settle it in the audit, which is enough for Ready.
+
+### Round 2 (In Review → Done review of c5ae1a8)
+
+Verdict: **request rework**, on question 1 only. The change is narrow, and nothing in the implementation has to change unless the author chooses to.
+
+Question 2 is answered. Every piece of completeness evidence the spec named exists and passes on a verification build of trunk at `a6e58f1`:
+
+- the rewritten `faceted-connection-unsupported` document (a union and a multi-table interface refused; `Store.customers` and the root and child `@table` interface connections as near misses);
+- `faceted-routine-child-connection` (`Actor.films`, `Actor.recentFilms`, `FilmCast.castFilms` and the `@reference` twin each draw the routine code alone);
+- the two new reference-code documents;
+- the `faceted-child-and-interface-connection` scenario, which also pins the nesting-type case the emitter audit served;
+- the three compilation twins, plus `FilmInfo.castFaceted`;
+- the seven `GraphQLQueryTest` cases, including one facet statement per batch, filter-minus-self per parent, the hop filter and the PODCAST row in no bucket;
+- `BatchFacetsTest`.
+
+Question 1 also holds in substance. The walk's two checks are gone, `FacetsQuery` replaces `RootQuery`'s facets, the batched and discriminated arms bind facets as specified, the R1228 and R876 amendments landed with the wording the spec gave, and the reference pages state the new rules.
+
+**Finding 1 (question 1: the spec body does not reflect what shipped).** The spec's first store bullet is "**One rule file, in occurrence-depth-defects**", and it says the routine-read and admitted sets "are that file's own and never a view". Architect point 4, which the spec adopted, says to evaluate the admitted predicate once. The delivery ships two rule files instead: `graphitron_occurrence_facet_carrier_entry_defect_rule.sql` and `graphitron_occurrence_facet_reference_entry_defect_rule.sql`, registered as `FACET_CARRIERS` and `FACET_REFERENCES`. The admitted predicate (`SELECT`, child or root `Query`, no routine step, no `TABLE`-recognized participant, a `graphitron_tabletype` element) is therefore restated three times across two files, kept in step by a comment alone. That matters for the lift the R1228 amendment names: lifting `FACETED_ROUTINE_CONNECTION_UNSUPPORTED` widens the admitted set, and that edit now has to land in both files. The implementer recorded the other deviation (the `TABLE`-participant narrowing) in the body under "As implemented", but not this one, and the body gives no reason for the split. As written, the spec claims one file and the tree has two.
+
+What would satisfy it, either of:
+- fold the two files into the one rule file the spec approved; or
+- keep the split and say so in the spec body, with its reason, beside the existing "As implemented" note on the admitted set.
+
+Then add a one-line "shipped at `<sha>`" note so the body reads as the delivered contract. No new test is needed either way: the four fact documents already pin every code the rules raise. Whichever choice the author makes, the next reviewer only needs to check that it was made, in the code or in the body.
+
+Non-blocking:
+- `FieldFacets` collapses the per-occurrence `FacetsQuery` read per field. The spec said "no new plan type". This is a lookup rather than a plan type, and the R1228 amendment records that it goes with the launcher rows, so it is not a finding. A sentence in the body would make it visible.
+- On a sandbox whose database was seeded before trunk's `outbox.lsn` column, `OwnedTransactionBodyExecutionTest` fails until the database is re-seeded (`.claude/web-environment.md`). `FactGraphsTest.aNestedReadSeesItsOwnCapture` (R876) failed once and passed on resume; it depends on test order. Neither is R1246's.
