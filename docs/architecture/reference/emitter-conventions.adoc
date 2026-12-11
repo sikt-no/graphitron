@@ -212,6 +212,24 @@ its correlated alias. The helper's column references resolve through the paramet
 The rule does not apply to helpers that are not Table-bound (e.g. cursor encode/decode helpers
 operating on `Field<?>` / `SortField<?>`).
 
+[#body-locals]
+== A body names its written local
+
+An emitter that renders a body around a statement it is handed names the local that holds the
+written value, and the statements handed in are rendered into that name. The caller hands in what
+the body does with the statement, never a bare `CodeBlock`: `OwnedTransactionBody.Expression` is
+one expression the body inlines as its lambda where the store states no companion and assigns to
+its local where it states one; `OwnedTransactionBody.Statements` is a function from the local's
+name to the statements that declare it and leave the written value there. Everything after the
+write (the success companion, a guard on an outcome, the return) reads that one name, so no caller
+agrees with the body on a spelling, and a second caller's statements land in the same local.
+
+The body is `OwnedTransactionBody`, the owned transaction of every DML write and of a
+graphitron-owned service write: the head `OwnedScope.transactionResult` renders, the companions the
+store states to run before the write once per call, the write, the success companion with what was
+written, and the return. The caller keeps rendering its statements and adds the companions the
+body returns as a value.
+
 == Cursor encode/decode
 
 The emitter companion to the "Model metadata over parallel type systems" principle: each cursor
