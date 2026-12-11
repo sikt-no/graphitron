@@ -6272,23 +6272,11 @@ class GraphitronSchemaBuilderTest {
         }
         """;
 
-    /**
-     * The routine chain of a root read expected to be routine-sourced: asserts the
-     * {@code RoutineResolution.Chain} arm first, so a fixture that silently classifies onto the
-     * plain catalog source fails with the discriminating message rather than a cast error.
-     */
-    private static no.sikt.graphitron.rewrite.model.RoutineChain routineChainOf(QueryField.QueryTableField f) {
-        assertThat(f.routine())
-            .as("expected a routine-sourced read; the source axis resolved None")
-            .isInstanceOf(no.sikt.graphitron.rewrite.model.RoutineResolution.Chain.class);
-        return ((no.sikt.graphitron.rewrite.model.RoutineResolution.Chain) f.routine()).chain();
-    }
-
     @Test
-    void rootRoutineThenHopsChainClassifiesWithNameMatchedHop() {
+    void rootRoutineThenHopsChainClassifiesOntoItsTerminus() {
         // The routine-then-hops chain: @routine supplies the FROM source, the @reference
-        // hop lands the terminus. The hop out of the FK-less routine result keys by the
-        // name-matched target PK: films_for_actor exposes film_id, film's PK column.
+        // hop lands the terminus. The walk keeps the chain for its refusals only; the hop's
+        // keying is the store's, which renders the read.
         var schema = build("""
             type Film @table(name: "film") { title: String }
             type Query {
@@ -6298,19 +6286,7 @@ class GraphitronSchemaBuilderTest {
             }
             """);
         var f = (QueryField.QueryTableField) schema.field("Query", "recentFilms");
-        var chain = routineChainOf(f);
-        assertThat(chain.start().resultTable().tableName()).isEqualTo("films_for_actor");
         assertThat(f.returnType().table().tableName()).isEqualTo("film");
-        assertThat(chain.hops()).hasSize(1);
-        var hop = (JoinStep.Hop) chain.hops().get(0);
-        assertThat(hop.targetTable().tableName()).isEqualTo("film");
-        assertThat(hop.originTable().tableName()).isEqualTo("films_for_actor");
-        var pairs = (On.ColumnPairs) hop.on();
-        assertThat(pairs.keying()).isInstanceOf(On.Keying.NameMatchedKey.class);
-        assertThat(pairs.slotCount()).isEqualTo(1);
-        var slot = pairs.slots().iterator().next();
-        assertThat(slot.sourceSide().sqlName()).isEqualToIgnoringCase("film_id");
-        assertThat(slot.targetSide().sqlName()).isEqualToIgnoringCase("film_id");
         // The catalog terminus takes the ordinary primary-key fallback, pinned rather than
         // assumed: the source axis does not reach the ordering slot.
         var ordering = (OrderBySpec.Fixed) f.orderBy();
@@ -6329,7 +6305,6 @@ class GraphitronSchemaBuilderTest {
             }
             """);
         var f = (QueryField.QueryTableField) schema.field("Query", "tilganger");
-        assertThat(routineChainOf(f).hops()).isEmpty();
         assertThat(f.orderBy()).isInstanceOf(OrderBySpec.None.class);
     }
 
@@ -6426,7 +6401,6 @@ class GraphitronSchemaBuilderTest {
         var f = (QueryField.QueryTableField) schema.field("Query", "tilganger");
         assertThat(f.returnType().table().tableName())
             .isEqualToIgnoringCase("tilganger_for_feidebruker_med_fs_fiktivt_fnr");
-        assertThat(routineChainOf(f).hops()).isEmpty();
         assertThat(schema.type("Tilgang"))
             .isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronType.TableType.class);
     }
@@ -6503,6 +6477,25 @@ class GraphitronSchemaBuilderTest {
         assertThat(f.reason())
             .contains("could not bind the return type 'String'")
             .contains("no @table is needed");
+    }
+
+    @Test
+    void aPayloadReturnOnAQueryRoutineFieldSaysWhatCannotBeBound() {
+        // The Query side of the carrier fork below: a payload object with no @table, wrapping the
+        // rows rather than being them, is no row of the routine's result, and the walk refuses it
+        // before any read is rendered, so the store's root read never meets the shape.
+        var schema = build("""
+            type Film @table(name: "film") { title: String }
+            type FilmsPayload { films: [Film] }
+            type Query {
+              wrapped(actorId: Int!, minLength: Int!): FilmsPayload
+                @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+            }
+            """);
+        var f = (UnclassifiedField) schema.field("Query", "wrapped");
+        assertThat(f.reason())
+            .contains("could not bind the return type 'FilmsPayload'")
+            .contains("payload-carrier return has no binding to take");
     }
 
     @Test
@@ -6819,7 +6812,7 @@ class GraphitronSchemaBuilderTest {
         """;
 
     @Test
-    void routineDotPathArgMappingLandsPathExprChain() {
+    void routineDotPathArgMappingClassifies() {
         // The capability: a routine IN parameter binds to a field inside a wrapper input, which
         // the flat-slot membership check used to reject outright.
         var schema = build(TILGANG_TYPE + TILGANG_INPUT + """
@@ -6829,17 +6822,8 @@ class GraphitronSchemaBuilderTest {
                          argMapping: "pEnv: input.env, pServiceId: input.serviceId, pFeideId: feideId")
             }
             """);
-        var chain = routineChainOf((QueryField.QueryTableField) schema.field("Query", "tilganger"));
-        var pEnv = chain.start().routine().argBindings().stream()
-            .filter(b -> b.routineParamName().equals("pEnv")).findFirst().orElseThrow();
-        var path = ((ParamSource.Arg) pEnv.source()).path();
-        assertThat(path).isInstanceOf(PathExpr.Step.class);
-        assertThat(path.asString()).isEqualTo("input.env");
-        assertThat(path.headName()).isEqualTo("input");
-        // The flat sibling in the same entry list still lands a bare Head.
-        var pFeideId = chain.start().routine().argBindings().stream()
-            .filter(b -> b.routineParamName().equals("pFeideId")).findFirst().orElseThrow();
-        assertThat(((ParamSource.Arg) pFeideId.source()).path()).isInstanceOf(PathExpr.Head.class);
+        assertThat(schema.field("Query", "tilganger")).isInstanceOf(QueryField.QueryTableField.class);
+        assertThat(TestSchemaHelper.diagnosticMessages(schema)).isEmpty();
     }
 
     @Test
@@ -7000,7 +6984,6 @@ class GraphitronSchemaBuilderTest {
             }
             """);
         var f = (QueryField.QueryTableField) schema.field("Query", "tilganger");
-        assertThat(routineChainOf(f).hops()).isEmpty();
         assertThat(f.filters()).isEmpty();
         var orderBy = (OrderBySpec.Argument) f.orderBy();
         assertThat(orderBy.namedOrders()).hasSize(1);
@@ -7058,7 +7041,6 @@ class GraphitronSchemaBuilderTest {
             }
             """);
         var f = (QueryField.QueryTableField) schema.field("Query", "tilganger");
-        assertThat(routineChainOf(f).hops()).isEmpty();
         assertThat(f.returnType().wrapper()).isInstanceOf(FieldWrapper.Connection.class);
         assertThat(f.pagination()).isNotNull();
         assertThat(f.orderBy()).isInstanceOf(OrderBySpec.Fixed.class);
@@ -7094,7 +7076,6 @@ class GraphitronSchemaBuilderTest {
             }
             """);
         var f = (QueryField.QueryTableField) schema.field("Query", "recentFilms");
-        assertThat(routineChainOf(f).hops()).hasSize(1);
         assertThat(f.pagination()).isNotNull();
         var ordering = (OrderBySpec.Fixed) f.orderBy();
         assertThat(ordering.entries()).extracting(c -> ((OrderBySpec.ColumnOrderEntry) c).column().sqlName()).containsExactly("film_id");
@@ -7133,7 +7114,6 @@ class GraphitronSchemaBuilderTest {
             }
             """);
         var f = (QueryField.QueryTableField) schema.field("Query", "tilganger");
-        assertThat(routineChainOf(f).hops()).isEmpty();
         assertThat(f.filters()).hasSize(1);
         assertThat(f.orderBy()).isInstanceOf(OrderBySpec.Fixed.class);
     }
@@ -7168,9 +7148,9 @@ class GraphitronSchemaBuilderTest {
     // pins the single-node root desugar directly.
 
     @Test
-    void rootSingleNodeRoutineDesugarsToRoutineSourcedTableFieldWithEmptyHops() {
-        // D3 — the single-node root @routine is the degenerate chain: no @reference
-        // application, the routine result is itself the terminus, so hops is empty.
+    void rootSingleNodeRoutineClassifiesOntoItsResultTable() {
+        // D3: the single-node root @routine is the degenerate chain: no @reference
+        // application, the routine result is itself the terminus.
         var schema = build(TILGANG_TYPE + """
             type Query {
               tilganger(env: String!, serviceId: String!, feideId: String!): [Tilgang!]!
@@ -7178,10 +7158,6 @@ class GraphitronSchemaBuilderTest {
             }
             """);
         var f = (QueryField.QueryTableField) schema.field("Query", "tilganger");
-        var chain = routineChainOf(f);
-        assertThat(chain.hops()).isEmpty();
-        assertThat(chain.start().resultTable().tableName())
-            .isEqualToIgnoringCase("tilganger_for_feidebruker_med_fs_fiktivt_fnr");
         assertThat(f.returnType().table().tableName())
             .isEqualToIgnoringCase("tilganger_for_feidebruker_med_fs_fiktivt_fnr");
     }

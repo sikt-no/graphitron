@@ -78,7 +78,6 @@ import no.sikt.graphitron.rewrite.model.PivotSpec;
 import no.sikt.graphitron.rewrite.model.LoaderRegistration;
 import no.sikt.graphitron.rewrite.model.LookupMapping;
 import no.sikt.graphitron.rewrite.model.LookupResolution;
-import no.sikt.graphitron.rewrite.model.RoutineResolution;
 import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.LengthCheck;
 import no.sikt.graphitron.rewrite.model.ColumnWriteBound;
@@ -3773,8 +3772,8 @@ class FieldBuilder {
 
         // Order-significant @routine / @reference composition. The ordered field-level
         // applications compose the field's table chain, and this is the only pass that reads
-        // their order. Root chains land QueryTableField with a Chain source (the single-node shape via
-        // classifyRootField's @routine branch, routine-then-hops via classifyRootRoutineChain);
+        // their order. Root chains land QueryTableField (the single-node shape via classifyRootField's
+        // @routine branch, routine-then-hops via classifyRootRoutineChain), the store rendering the read;
         // child chains with a routine node land ChildField.TableField via the chain walker
         // (classifyChildRoutineChain — head, mid-chain, or terminus routine position); child
         // chains of repeated @reference applications carry no routine node and fall through to
@@ -3874,10 +3873,10 @@ class FieldBuilder {
      * {@link #requireRootRoutineChainLands}). The hop out of the routine
      * result keys by the name-matched target key ({@code BuildContext
      * .synthesizeNameMatchedJoin}, gated on the catalog's table-valued-function fact); later hops
-     * ride the ordinary FK / condition machinery. Lands
-     * {@link QueryField.QueryTableField} with the chain carried on the
-     * {@link RoutineResolution.Chain} source axis; the single-node shape is the degenerate
-     * chain with no {@code @reference} applications ({@code hops = []}).
+     * ride the ordinary FK / condition machinery. Lands {@link QueryField.QueryTableField}; the
+     * walk keeps the chain only for its refusals, the read itself being rendered from the store
+     * ({@link no.sikt.graphitron.emit.RootQuery}). The single-node shape is the degenerate chain
+     * with no {@code @reference} applications ({@code hops = []}).
      *
      * <p>Read surface: the chain resolves filters and ordering against its terminus through
      * {@link #resolveTableFieldComponents}, the same call the ordinary root table arm makes, with
@@ -3912,10 +3911,7 @@ class FieldBuilder {
                 var tfc = (TableFieldComponents.Ok) components;
                 yield new QueryField.QueryTableField(parentTypeName, name, location,
                     walk.tb().returnType(),
-                    tfc.filters(), tfc.orderBy(), tfc.pagination(), LookupResolution.None.INSTANCE,
-                    new RoutineResolution.Chain(new RoutineChain(
-                        new TableExpr.RoutineCall(walk.tb().routine(), walk.tb().resultTable()),
-                        walk.steps())));
+                    tfc.filters(), tfc.orderBy(), tfc.pagination(), LookupResolution.None.INSTANCE);
             }
         };
     }
@@ -4976,8 +4972,7 @@ class FieldBuilder {
                             new UnclassifiedField(parentTypeName, name, location, rj.rejection());
                         case TableFieldComponents.Ok tfc ->
                             new QueryField.QueryTableField(parentTypeName, name, location, tb,
-                                tfc.filters(), tfc.orderBy(), tfc.pagination(), tfc.lookup(),
-                                RoutineResolution.None.INSTANCE);
+                                tfc.filters(), tfc.orderBy(), tfc.pagination(), tfc.lookup());
                     };
                 }
             };
@@ -5008,7 +5003,7 @@ class FieldBuilder {
                 buildNodeIdArgPlan(fieldDef, returnType.table(), null));
             if (components instanceof TableFieldComponents.Rejected rj) return new UnclassifiedField(parentTypeName, name, location, rj.rejection());
             var tfc = (TableFieldComponents.Ok) components;
-            return new QueryField.QueryTableField(parentTypeName, name, location, returnType, tfc.filters(), tfc.orderBy(), tfc.pagination(), tfc.lookup(), RoutineResolution.None.INSTANCE);
+            return new QueryField.QueryTableField(parentTypeName, name, location, returnType, tfc.filters(), tfc.orderBy(), tfc.pagination(), tfc.lookup());
         }
         if (tableBacked instanceof TableInterfaceType tableInterfaceType) {
             var wrapper = buildWrapper(fieldDef);

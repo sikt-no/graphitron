@@ -6,7 +6,6 @@ import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.rewrite.ArgumentRef;
 import no.sikt.graphitron.rewrite.TestFixtures;
 import no.sikt.graphitron.rewrite.model.LookupResolution;
-import no.sikt.graphitron.rewrite.model.RoutineResolution;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.model.jooq.ColumnRef;
@@ -54,7 +53,7 @@ class TypeFetcherGeneratorTest {
         var wrapper = isList ? (FieldWrapper) nonNullList() : single();
         var returnType = tableBoundFilm(wrapper);
         return new QueryField.QueryTableField("Query", name, null, returnType,
-            List.of(), new OrderBySpec.None(), null, LookupResolution.None.INSTANCE, RoutineResolution.None.INSTANCE);
+            List.of(), new OrderBySpec.None(), null, LookupResolution.None.INSTANCE);
     }
 
     private static MethodSpec method(TypeSpec spec, String name) {
@@ -235,7 +234,7 @@ class TypeFetcherGeneratorTest {
             "field", "direction", base);
         return new QueryField.QueryTableField("Query", fieldName, null,
             TestFixtures.tableBoundFilm(TestFixtures.nonNullList()),
-            List.of(), orderBy, null, LookupResolution.None.INSTANCE, RoutineResolution.None.INSTANCE);
+            List.of(), orderBy, null, LookupResolution.None.INSTANCE);
     }
 
     @Test

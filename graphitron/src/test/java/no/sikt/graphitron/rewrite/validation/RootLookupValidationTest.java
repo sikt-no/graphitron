@@ -11,7 +11,6 @@ import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.LookupMapping;
 import no.sikt.graphitron.rewrite.model.OrderBySpec;
 import no.sikt.graphitron.rewrite.model.LookupResolution;
-import no.sikt.graphitron.rewrite.model.RoutineResolution;
 import no.sikt.graphitron.rewrite.model.QueryField.QueryTableField;
 import no.sikt.graphitron.rewrite.model.ReturnTypeRef;
 import no.sikt.graphitron.model.jooq.TableRef;
@@ -61,8 +60,7 @@ class RootLookupValidationTest {
         return new QueryTableField("Query", "filmById", null,
             new ReturnTypeRef.TableBoundReturnType("Film", FILM_TABLE,
                 listReturn ? new FieldWrapper.List(true, true) : new FieldWrapper.Single(true)),
-            filters, listReturn ? PK_ORDER : new OrderBySpec.None(), null, keyed,
-            RoutineResolution.None.INSTANCE);
+            filters, listReturn ? PK_ORDER : new OrderBySpec.None(), null, keyed);
     }
 
     /**
@@ -75,7 +73,7 @@ class RootLookupValidationTest {
         return new QueryTableField("Query", "filmById", null,
             new ReturnTypeRef.TableBoundReturnType("Film", FILM_TABLE,
                 new FieldWrapper.List(listNullable, itemNullable)),
-            filters, PK_ORDER, null, LIST_KEYED_LOOKUP, RoutineResolution.None.INSTANCE);
+            filters, PK_ORDER, null, LIST_KEYED_LOOKUP);
     }
 
     /**
@@ -96,7 +94,7 @@ class RootLookupValidationTest {
     private static QueryTableField singleReturn(List<WhereFilter> filters, OrderBySpec orderBy) {
         return new QueryTableField("Query", "filmById", null,
             new ReturnTypeRef.TableBoundReturnType("Film", TestFixtures.tableRef("film", "FILM", "Film", List.of()), new FieldWrapper.Single(true)),
-            filters, orderBy, null, KEYED_LOOKUP, RoutineResolution.None.INSTANCE);
+            filters, orderBy, null, KEYED_LOOKUP);
     }
 
     enum Case implements ValidatorCase {
@@ -186,7 +184,7 @@ class RootLookupValidationTest {
         SCALAR_KEY_LIST_RETURN_NONNULL_ITEM("scalar key, `[Film!]!` return — cardinality AND element errors",
             new QueryTableField("Query", "filmById", null,
                 new ReturnTypeRef.TableBoundReturnType("Film", FILM_TABLE, new FieldWrapper.List(false, false)),
-                List.of(), PK_ORDER, null, KEYED_LOOKUP, RoutineResolution.None.INSTANCE),
+                List.of(), PK_ORDER, null, KEYED_LOOKUP),
             List.of(CARDINALITY_MISMATCH, NONNULL_ITEM)),
 
         // The single arm has one slot by construction and fetchOne already answers null in it,
@@ -194,7 +192,7 @@ class RootLookupValidationTest {
         SCALAR_KEY_NONNULL_SINGLE_RETURN("scalar key, non-null single return — element rule does not reach the single arm",
             new QueryTableField("Query", "filmById", null,
                 new ReturnTypeRef.TableBoundReturnType("Film", FILM_TABLE, new FieldWrapper.Single(false)),
-                List.of(), new OrderBySpec.None(), null, KEYED_LOOKUP, RoutineResolution.None.INSTANCE),
+                List.of(), new OrderBySpec.None(), null, KEYED_LOOKUP),
             List.of()),
 
         VALID_WITH_TABLE_INPUT_TYPE_ARG("table-bound input type arg — skipped, empty filters, valid with single return",

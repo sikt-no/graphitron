@@ -3,7 +3,6 @@ package no.sikt.graphitron.rewrite.validation;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 import no.sikt.graphitron.rewrite.model.OrderBySpec;
 import no.sikt.graphitron.rewrite.model.LookupResolution;
-import no.sikt.graphitron.rewrite.model.RoutineResolution;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
@@ -38,19 +37,19 @@ class QueryTableFieldValidationTest {
     enum Case implements ValidatorCase {
 
         VALID("no ordering directives — always valid",
-            new QueryTableField("Query", "films", null, filmReturn(new FieldWrapper.Single(true)), List.of(), new OrderBySpec.None(), null, LookupResolution.None.INSTANCE, RoutineResolution.None.INSTANCE),
+            new QueryTableField("Query", "films", null, filmReturn(new FieldWrapper.Single(true)), List.of(), new OrderBySpec.None(), null, LookupResolution.None.INSTANCE),
             List.of()),
 
         DEFAULT_ORDER_INDEX("@defaultOrder with index mode — valid",
             new QueryTableField("Query", "films", null,
                 filmReturn(new FieldWrapper.List(true, true)),
-                List.of(), INDEX_ORDER, null, LookupResolution.None.INSTANCE, RoutineResolution.None.INSTANCE),
+                List.of(), INDEX_ORDER, null, LookupResolution.None.INSTANCE),
             List.of()),
 
         DEFAULT_ORDER_PRIMARY_KEY("@defaultOrder with primaryKey mode — valid",
             new QueryTableField("Query", "films", null,
                 filmReturn(new FieldWrapper.List(true, true)),
-                List.of(), new OrderBySpec.Fixed(List.of(new OrderBySpec.ColumnOrderEntry(ID_COL, null, OrderBySpec.SortDirection.DESC, false)), false), null, LookupResolution.None.INSTANCE, RoutineResolution.None.INSTANCE),
+                List.of(), new OrderBySpec.Fixed(List.of(new OrderBySpec.ColumnOrderEntry(ID_COL, null, OrderBySpec.SortDirection.DESC, false)), false), null, LookupResolution.None.INSTANCE),
             List.of()),
 
         DEFAULT_ORDER_FIELDS("@defaultOrder with explicit fields — valid",
@@ -61,7 +60,7 @@ class QueryTableFieldValidationTest {
                     new OrderBySpec.ColumnOrderEntry(TITLE_COL, null, OrderBySpec.SortDirection.ASC, false),
                     new OrderBySpec.ColumnOrderEntry(ID_COL, "C", OrderBySpec.SortDirection.ASC, false)),
                     true),
-                null, LookupResolution.None.INSTANCE, RoutineResolution.None.INSTANCE),
+                null, LookupResolution.None.INSTANCE),
             List.of()),
 
         ORDER_BY_INDEX("@orderBy argument with resolved named orders — valid",
@@ -73,7 +72,7 @@ class QueryTableFieldValidationTest {
                         new OrderBySpec.NamedOrder("TITLE", INDEX_ORDER),
                         new OrderBySpec.NamedOrder("ID", PK_ORDER)),
                     "sortField", "directionField", PK_ORDER),
-                null, LookupResolution.None.INSTANCE, RoutineResolution.None.INSTANCE),
+                null, LookupResolution.None.INSTANCE),
             List.of()),
 
         DEFAULT_ORDER_AND_ORDER_BY("@defaultOrder combined with @orderBy argument — valid",
@@ -85,7 +84,7 @@ class QueryTableFieldValidationTest {
                         new OrderBySpec.NamedOrder("TITLE", INDEX_ORDER),
                         new OrderBySpec.NamedOrder("ID", PK_ORDER)),
                     "sortField", "directionField", INDEX_ORDER),
-                null, LookupResolution.None.INSTANCE, RoutineResolution.None.INSTANCE),
+                null, LookupResolution.None.INSTANCE),
             List.of()),
 
         PAGINATED_WITH_ORDERING("connection with pagination and ordering — valid",
@@ -96,7 +95,7 @@ class QueryTableFieldValidationTest {
                     new PaginationSpec.PaginationArg("Int", false),
                     null,
                     new PaginationSpec.PaginationArg("String", false),
-                    null), LookupResolution.None.INSTANCE, RoutineResolution.None.INSTANCE),
+                    null), LookupResolution.None.INSTANCE),
             List.of());
 
         private final String description;

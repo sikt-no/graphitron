@@ -30,7 +30,6 @@ import no.sikt.graphitron.rewrite.model.OperationMembers;
 import no.sikt.graphitron.rewrite.model.OrderBySpec;
 import no.sikt.graphitron.rewrite.model.OutputField;
 import no.sikt.graphitron.rewrite.model.QueryField;
-import no.sikt.graphitron.rewrite.model.RoutineResolution;
 import no.sikt.graphitron.rewrite.model.RootField;
 import no.sikt.graphitron.rewrite.model.TargetShape;
 import no.sikt.graphitron.rewrite.model.TenantBinding;
@@ -165,7 +164,6 @@ public final class LauncherCommands {
     public static final Map<Class<? extends LaunchSource>, Class<? extends Invocation>> INVOCATION_BY_SOURCE =
         Map.ofEntries(
             Map.entry(LaunchSource.AnchorTable.class, Invocation.Direct.class),
-            Map.entry(LaunchSource.RoutineChain.class, Invocation.Direct.class),
             Map.entry(LaunchSource.DiscriminatedTable.class, Invocation.Direct.class),
             Map.entry(LaunchSource.CorrelatedChain.class, Invocation.Batched.class),
             Map.entry(LaunchSource.CorrelatedLookupChain.class, Invocation.Batched.class),
@@ -548,10 +546,6 @@ public final class LauncherCommands {
         return switch (field) {
             case QueryField.QueryTableField qtf -> {
                 var stored = facets.of(qtf.parentTypeName(), qtf.name());
-                if (qtf.routine() instanceof RoutineResolution.Chain chain) {
-                    yield routineRow(qtf, chain, whereOf(qtf, conditions),
-                        facetPlanOf(schema, qtf, conditions, units, stored), units);
-                }
                 // A root lookup launches through no row; the store renders or refuses it.
                 if (keyedLookupOf(schema.operationMembersOf(qtf.parentTypeName(), qtf.name())) != null) {
                     yield null;
@@ -789,9 +783,6 @@ public final class LauncherCommands {
             }
             var launcher = switch (field) {
                 case QueryField.QueryTableField qtf -> {
-                    if (qtf.routine() instanceof RoutineResolution.Chain chain) {
-                        yield routineRow(qtf, chain, glueFromFilters(qtf, units), null, units);
-                    }
                     // A root lookup launches through no row; the store renders or refuses it.
                     if (keyedLookupOf(OperationMembers.membersOf(qtf)) != null) {
                         yield null;
@@ -882,39 +873,6 @@ public final class LauncherCommands {
             where,
             new Invocation.Direct(),
             tenancy,
-            resultShapeOf(qtf, units, facets),
-            units.selectionOccurrences());
-    }
-
-    /**
-     * A {@code @routine} chain row, the {@link RoutineResolution.Chain} fork of the root table
-     * read: the source arm carries the borrowed start expression and the narrowed hop list (the
-     * chain constructor's own guarantee), the projection targets the terminus type. The WHERE
-     * slot and the result shape come off the coordinate's own components, through the same two
-     * views the anchor-sourced row reads, because the read surface is independent of the source:
-     * both resolve against the chain's terminus alias, which is what the renderer's select list
-     * targets too. That includes the connection shape and its facet plan: a chain is a composite
-     * FROM, not a different kind of read.
-     */
-    private static LauncherCommand routineRow(QueryField.QueryTableField qtf,
-            RoutineResolution.Chain chain, GlueCall where, FacetPlan facets, GeneratedUnits units) {
-        if (facets != null && facets.hasReachedGrouping()) {
-            throw new IllegalStateException(
-                "routine-sourced coordinate '" + qtf.qualifiedName() + "' carries a @reference"
-                + " facet; a routine result has no primary key to anchor the facet join or count"
-                + " by, and the validator rejects the pair");
-        }
-        var hops = chain.chain().hops().stream()
-            .map(step -> (no.sikt.graphitron.rewrite.model.JoinStep.Hop) step)
-            .toList();
-        return new LauncherCommand(
-            units.launcherMethod(qtf.parentTypeName(), qtf.name()),
-            FieldCoordinates.coordinates(qtf.parentTypeName(), qtf.name()),
-            new LaunchSource.RoutineChain(chain.chain().start(), hops,
-                units.typeClass(qtf.returnType().returnTypeName())),
-            where,
-            new Invocation.Direct(),
-            new TenantStrategy.Single(),
             resultShapeOf(qtf, units, facets),
             units.selectionOccurrences());
     }
@@ -1670,7 +1628,6 @@ public final class LauncherCommands {
             case LaunchSource.ProjectedReentry ignored -> true;
             case LaunchSource.DiscriminatedReentry ignored -> true;
             case LaunchSource.AnchorTable ignored -> false;
-            case LaunchSource.RoutineChain ignored -> false;
             case LaunchSource.DiscriminatedTable ignored -> false;
             case LaunchSource.CorrelatedChain ignored -> false;
             case LaunchSource.CorrelatedLookupChain ignored -> false;

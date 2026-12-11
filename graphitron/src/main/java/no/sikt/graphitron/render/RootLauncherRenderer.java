@@ -157,9 +157,6 @@ public final class RootLauncherRenderer {
                         builder.addCode(fannedBody(anchor, row, fanned, tableLocal, fanOutNarrowing));
                 }
             }
-            case LaunchSource.RoutineChain chain ->
-                builder.addCode(routineBody(row, chain, carrierDsl, connections, argHelpers,
-                    keyHost.at(row.coordinate())));
             // Ahead of the Correlated arm below, which its sibling seal dominates: the topology
             // is shared, only the select list forks.
             case LaunchSource.DiscriminatedCorrelatedChain chain ->
@@ -257,8 +254,7 @@ public final class RootLauncherRenderer {
     /**
      * The discriminated arm's chain: the source assembly already yielded the joined {@code step}
      * local, so the FROM prefix is that local and the tail is the same conditioned fetch the
-     * anchor arm chains. The routine arm composes its own FROM prefix (the routine call plus the
-     * forward-bridging joins) but shares this tail.
+     * anchor arm chains.
      */
     private static CodeBlock stepChain(boolean isList, boolean ordered) {
         return CodeBlock.builder()
@@ -340,8 +336,7 @@ public final class RootLauncherRenderer {
      * {@code totalCount} and the facet aggregates count the same rows the page paged;
      * {@code aliasLocal} is the projected node, which the select list, the ordering and the
      * condition all resolve against. An anchor-sourced connection passes the same local twice
-     * (its FROM is one table); a routine chain with hops passes the joined table expression and
-     * its terminus alias.
+     * (its FROM is one table).
      */
     private static CodeBlock connectionBody(no.sikt.graphitron.command.UnitRef projection,
             LauncherCommand row, ResultShape.Connection connection, no.sikt.graphitron.emit.ConnectionsQuery.FieldConnection built, String fromLocal,
@@ -561,99 +556,14 @@ public final class RootLauncherRenderer {
     }
 
     /**
-     * The routine-chain arm: the FROM source is the bound table-valued function (IN parameters
-     * read off the field's arguments through the shared routine-call emitter), and the hops join
-     * forward out of the routine result into one joined table local. From there the arm is the
-     * anchor arm with a composite FROM: the same {@code condition} local (the coordinate's WHERE
-     * glue with the hop filters ANDed onto it), the same {@link #selectChain} and
-     * {@link #conditionedFetchTail} for the plain shapes, and the same {@link #connectionBody}
-     * for the paginated one. The source decides what the statement reads from; it decides nothing
-     * about the read surface composed over it.
-     */
-    private static CodeBlock routineBody(LauncherCommand row, LaunchSource.RoutineChain chain,
-            CarrierDsl carrierDsl, no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections,
-            ArgPathHelperRegistry argHelpers, ProjectedKeyReads keys) {
-        var code = CodeBlock.builder();
-        var startTable = chain.start().resultTable();
-        String startLocal = chain.hops().isEmpty() ? TableLocal.name(startTable) : "source";
-        var call = RoutineCallEmitter.emitCall(chain.start(), new PreviousNodeRef.None(),
-            new ArgumentValueSource.Env(), argHelpers, keys);
-        // The decodes first: a projected IN parameter reads a column off a materialised record, so
-        // the record has to exist before the call expression that reads it.
-        code.add(keys.declarations());
-        code.addStatement("$T $L = $L", CatalogRefs.tableClass(startTable), startLocal, call);
-        for (var hop : chain.hops()) {
-            // The chain constructor pins every hop target to the catalog, so the alias wraps the
-            // bare Tables.<X> singleton, matching every other alias-declaration site.
-            code.addStatement("$T $L = $T.$L.as($S)",
-                CatalogRefs.tableClass(hop.targetTable()), hop.alias(),
-                CatalogRefs.constantsClass(hop.targetTable()), hop.targetTable().javaFieldName(), hop.alias());
-        }
-        String terminal = chain.hops().isEmpty() ? startLocal : chain.hops().getLast().alias();
-
-        // The joins compose a table expression rather than riding the select's join chain, so
-        // one local is the FROM, the seek's source and the connection's count source.
-        // A hop-less chain needs no second local: the routine call is already that table.
-        String fromLocal = startLocal;
-        var hopFilters = new java.util.ArrayList<CodeBlock>();
-        if (!chain.hops().isEmpty()) {
-            var joined = CodeBlock.builder().add("$L", startLocal).indent();
-            for (int i = 0; i < chain.hops().size(); i++) {
-                var hop = chain.hops().get(i);
-                String prev = i == 0 ? startLocal : chain.hops().get(i - 1).alias();
-                joined.add("\n$L", PathFragments.emitForwardBridging(hop, prev, hop.alias()));
-                if (hop.filter() != null) {
-                    hopFilters.add(PathFragments.emitTwoArgMethodCall(hop.filter(), prev, hop.alias()));
-                }
-            }
-            fromLocal = "chainSource";
-            code.addStatement("$T $L = $L", TABLE_WILDCARD, fromLocal, joined.unindent().build());
-        }
-        code.add(conditionStatement(row, terminal, hopFilters));
-
-        var projection = ProjectionCall.fromLauncher(className(chain.projection()), terminal, NO_ROW_GATE, row);
-        switch (row.result()) {
-            case ResultShape.SingleRecord single -> {
-                String from = fromLocal;
-                code.add(singleRecordBody(projection, select -> selectChain(select, from, false, false)));
-            }
-            case ResultShape.RecordList list -> {
-                boolean ordered = list.ordering() != null;
-                if (ordered) {
-                    code.add(orderByStatement(list.ordering(), terminal));
-                }
-                code.add(directReturn(selectChain(projection, fromLocal, true, ordered)));
-            }
-            case ResultShape.Connection connection -> code.add(
-                connectionBody(chain.projection(), row, connection, connections.at(row.coordinate().getTypeName(), row.coordinate().getFieldName()),
-                    fromLocal, terminal, carrierDsl));
-        }
-        return code.build();
-    }
-
-    /**
      * {@code Condition condition = <Parent>Conditions.<field>Condition(<table>, env.getArguments()[, env]);}
      * from the row's glue call, or the neutral condition when the WHERE slot is absent (the
      * coordinate has no condition row; absence is data, never an inline fold).
      */
     private static CodeBlock conditionStatement(LauncherCommand row, String tableLocal) {
-        return conditionStatement(row, tableLocal, java.util.List.of());
-    }
-
-    /**
-     * The condition local with {@code extraPredicates} ANDed onto it. The routine arm's hop
-     * filters ride here: they are predicates over aliases the body has already declared, and
-     * folding them into the one local is what lets the arm share
-     * {@link #conditionedFetchTail} with every other source.
-     */
-    private static CodeBlock conditionStatement(LauncherCommand row, String tableLocal,
-            java.util.List<CodeBlock> extraPredicates) {
         var expr = row.where() == null
             ? CodeBlock.of("$T.noCondition()", DSL)
             : glueExpression(row.where(), tableLocal);
-        for (var predicate : extraPredicates) {
-            expr = CodeBlock.of("$L.and($L)", expr, predicate);
-        }
         return CodeBlock.builder().addStatement("$T condition = $L", CONDITION, expr).build();
     }
 

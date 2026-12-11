@@ -83,7 +83,8 @@ import static org.jooq.impl.DSL.selectOne;
  * dispatcher.
  *
  * <p>Roots flip piece by piece, so a producer the store does not state whole yet is {@link NotYet}, its
- * reason the stored fact that holds it back, and its fetcher stays the walk's. The census in
+ * reason the stored fact that holds it back, and its fetcher stays the walk's. A routine read is never
+ * held back: the store refuses every shape that would hold one. The census in
  * {@code EmissionCensusTest} pins each reason, and a reason goes with the node that states its shape.
  */
 public final class RootQuery {
@@ -595,13 +596,27 @@ public final class RootQuery {
                 connection ? row.value17() : row.value6(), row.value7(), row.value8(), row.value9());
             Reason reason = null;
             var told = discriminated.get(at.coordinate());
+            boolean routineRead = "ROUTINE".equals(at.kind());
             if (Boolean.TRUE.equals(row.value10()) && told == null) {
+                // A routine read's participants come of an interface or a union returned, which the
+                // store refuses as ROUTINE_RETURN_NOT_OBJECT.
+                if (routineRead) {
+                    throw new IllegalStateException("Graphitron generator bug (root routine read): the store states "
+                        + at.coordinate() + " a routine read over participants told apart by their tables,"
+                        + " which ROUTINE_RETURN_NOT_OBJECT refuses");
+                }
                 Integer pageSize = !connection ? null
                     : row.value18() != null ? row.value18() : ConnectionDefaults.defaultPageSize(maxPageSize);
                 out.put(at.coordinate(), multiTable(store, at, pageSize, signatures));
                 continue;
             }
-            boolean routineRead = "ROUTINE".equals(at.kind());
+            // Nor does a routine read reach participants a discriminator tells apart, of an interface
+            // returned, refused the same way.
+            if (routineRead && told != null) {
+                throw new IllegalStateException("Graphitron generator bug (root routine read): the store states "
+                    + at.coordinate() + " a routine read over participants a discriminator tells apart,"
+                    + " which ROUTINE_RETURN_NOT_OBJECT refuses");
+            }
             RoutineRead routine = routineRead ? routine(store, at, routineArguments, nodeIdDecodes) : null;
             if (routine != null && routine.reason() != null) reason = routine.reason();
             else if (told != null && told.reason() != null) reason = told.reason();
@@ -652,7 +667,7 @@ public final class RootQuery {
                 reason = Reason.NO_ORDER;
             }
             if (reason != null) {
-                out.put(at.coordinate(), new NotYet(at.coordinate(), reason));
+                out.put(at.coordinate(), notYet(at, reason));
                 continue;
             }
             if ("TENANT".equals(row.value12()) && !"ROUTED".equals(row.value20())) {
@@ -670,7 +685,7 @@ public final class RootQuery {
                     + ", a table with no generated class, which the lookup's keys are read against");
             }
             if (table == null) {
-                out.put(at.coordinate(), new NotYet(at.coordinate(), Reason.NOT_ONE_TABLE));
+                out.put(at.coordinate(), notYet(at, Reason.NOT_ONE_TABLE));
                 continue;
             }
             // A routine's connection groups no facets over its call, which the store defers as
@@ -706,6 +721,20 @@ public final class RootQuery {
                 sessionTypes.contains(at.returnType())));
         }
         return out;
+    }
+
+    /**
+     * A root held back for {@code reason}. A query root's routine read is never held back: every
+     * reason it could be is refused by a store defect or cannot arise from the facts the store holds,
+     * so one reaching here is a generator bug, named with the reason.
+     */
+    private static NotYet notYet(Producer at, Reason reason) {
+        if ("ROUTINE".equals(at.kind())) {
+            throw new IllegalStateException("Graphitron generator bug (root routine read): the store states "
+                + at.coordinate() + " a routine read held back as " + reason + ", where every reason a query"
+                + " root's routine read could be held back for is refused by a store defect or cannot arise");
+        }
+        return new NotYet(at.coordinate(), reason);
     }
 
     /**

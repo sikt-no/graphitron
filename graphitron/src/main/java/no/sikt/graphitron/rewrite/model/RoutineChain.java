@@ -4,23 +4,16 @@ import java.util.List;
 import no.sikt.graphitron.model.jooq.TableRef;
 
 /**
- * The {@code (start, hops)} shape of a root routine chain: {@code start} is the
+ * The {@code (start, hops)} shape of a mutation root's routine chain: {@code start} is the
  * routine node (the schema's global {@code Routines} convenience-method call with IN parameters
  * bound from GraphQL arguments), {@code hops} the {@code @reference}-contributed steps that follow
  * it in authored directive order. The single-node shape is {@code hops = []}, where the
  * routine result is also the terminus.
  *
- * <p>Shared invariant enforcer for the two carriers: the root read's
- * {@link RoutineResolution.Chain} source arm and the mutation write leaf
- * ({@link MutationField.MutationRoutineWriteField}). Each carrier adds its own invariants on
- * top: the read side's terminus rule against the leaf's return type (in
- * {@link QueryField.QueryTableField}'s constructor), the write leaf's non-empty {@code hops}
- * and column-pairs hop 0.
- *
- * <p>The start-binding guard (every routine parameter bound from a {@link ParamSource.Arg}) is
- * what lets the shared {@link no.sikt.graphitron.render.RoutineCallEmitter} path
- * assume {@link no.sikt.graphitron.render.PreviousNodeRef.None} carries no
- * {@link ParamSource.SourceColumn} read.
+ * <p>The carrier of the mutation write leaf ({@link MutationField.MutationRoutineWriteField}),
+ * which adds its own invariants on top: non-empty {@code hops} and column-pairs hop 0. The
+ * start-binding guard holds every routine parameter to a {@link ParamSource.Arg}: a root chain's
+ * head has no previous node to read a {@link ParamSource.SourceColumn} off.
  */
 public record RoutineChain(TableExpr.RoutineCall start, List<JoinStep> hops) {
 

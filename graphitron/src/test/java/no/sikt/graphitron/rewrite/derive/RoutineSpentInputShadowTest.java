@@ -62,7 +62,9 @@ class RoutineSpentInputShadowTest {
      * The second reading. {@code filter.actorId.actor_id} resolves
      * as input elements only as far as {@code filter.actorId}, the trailing name being the key
      * column the {@code @nodeId} element projects, and both sides land there. Beside it, a binding
-     * whose whole path resolves lands the first reading, so one fixture shows the two apart.
+     * whose whole path resolves lands the first reading, so one fixture shows the two apart. The
+     * read is a child's, whose classified field carries the walk's binding; a query root's routine
+     * read is the store's to render, and the walk keeps no routine on it.
      */
     @Test
     void aProjectedBindingLandsOnTheElementItProjectsFrom() {
@@ -76,17 +78,19 @@ class RoutineSpentInputShadowTest {
               actorId:   ID! @nodeId(typeName: "Actor")
               minLength: Int
             }
-            type Query {
+            type Film @table(name: "film") {
+              title: String
               actorFilms(filter: ActorFilmFilter!): [ActorFilm!]
                 @routine(name: "films_for_actor",
                          argMapping: "pActorId: filter.actorId.actor_id, pMinLength: filter.minLength")
                 @defaultOrder(fields: [{name: "film_id"}])
             }
+            type Query { film: Film }
             """;
         var walked = walkLandings(TestSchemaHelper.buildSchema(sdl));
         assertThat(walked).containsOnly(
-            Map.entry("Query.actorFilms|filter.actorId.actor_id", "filter.actorId"),
-            Map.entry("Query.actorFilms|filter.minLength", "filter.minLength"));
+            Map.entry("Film.actorFilms|filter.actorId.actor_id", "filter.actorId"),
+            Map.entry("Film.actorFilms|filter.minLength", "filter.minLength"));
 
         assertThat(storeLandings(sdl))
             .as("the store reaches the same two landings by its own route")

@@ -48,12 +48,9 @@ public sealed interface QueryField extends RootField
     }
 
     /**
-     * A root table read whose FROM starts at the return type's own table or a routine chain.
-     * The source axis is the sealed {@link RoutineResolution}: the {@code Chain} arm carries a
-     * jOOQ database routine ({@code @routine}) whose table chain terminates on the field's
-     * {@code @table} return type. Source and read surface are independent: a chain-sourced read
-     * filters, sorts and paginates through the same components an anchor-sourced one does,
-     * resolved against the chain's terminus.
+     * A root table read whose FROM is the return type's own table, or a {@code @routine} read the
+     * store renders whole ({@link no.sikt.graphitron.emit.RootQuery}); the walk carries no routine
+     * source for it. Filters, ordering and pagination resolve against the return type's table.
      */
     record QueryTableField(
         String parentTypeName,
@@ -63,33 +60,10 @@ public sealed interface QueryField extends RootField
         List<WhereFilter> filters,
         OrderBySpec orderBy,
         PaginationSpec pagination,
-        LookupResolution lookup,
-        RoutineResolution routine
+        LookupResolution lookup
     ) implements QueryField, SqlGeneratingField {
         public QueryTableField {
             java.util.Objects.requireNonNull(lookup, "lookup");
-            java.util.Objects.requireNonNull(routine, "routine");
-            if (routine instanceof RoutineResolution.Chain c) {
-                // The one read-surface axis a chain still cannot carry, stated against the axis
-                // that owns it rather than folded into a conjunction: keyed lookup over a
-                // routine chain is a classify-time typed deferral (the key tuple a lookup joins
-                // on is the terminus primary key, which a routine result has none of), so a
-                // resolved lookup beside a chain is a classifier bug, not an author error.
-                if (!(lookup instanceof LookupResolution.None)) {
-                    throw new IllegalArgumentException(
-                        "QueryTableField with a routine chain must carry LookupResolution.None; "
-                        + "the classifier defers @lookupKey on a routine-backed field before "
-                        + "construction");
-                }
-                // Terminus invariant: the projected @table type is the chain's last node.
-                if (!c.chain().terminus().denotesSameTableAs(returnType.table())) {
-                    throw new IllegalArgumentException(
-                        "QueryTableField routine terminus mismatch: the chain ends on '"
-                        + c.chain().terminus().tableName() + "' but the field's @table type is "
-                        + "bound to '" + returnType.table().tableName() + "'; the classifier's "
-                        + "terminus rule must reject this before construction");
-                }
-            }
         }
         @Override public DomainReturnType domainReturnType() {
             return new DomainReturnType.Record(returnType.table());

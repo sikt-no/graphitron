@@ -751,7 +751,6 @@ public final class PlanCompileGraph {
         private void addSourceEdges(UnitRef owner, LaunchSource source) {
             switch (source) {
                 case LaunchSource.AnchorTable anchor -> precise(owner, anchor.projection());
-                case LaunchSource.RoutineChain routine -> precise(owner, routine.projection());
                 case LaunchSource.CorrelatedChain chain -> precise(owner, chain.projection());
                 case LaunchSource.CorrelatedLookupChain lookup -> {
                     precise(owner, lookup.projection());

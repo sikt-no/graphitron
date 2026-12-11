@@ -207,8 +207,7 @@ public sealed interface MutationField extends RootField, WithErrorChannel
      * {@code @table} type. The routine never appears in step 2's {@code FROM}: re-invoking it
      * would re-execute the write, so the field's return binds to the re-read only.
      *
-     * <p>The chain shape is the shared {@link RoutineChain} (the same carrier the query root's
-     * {@link RoutineResolution.Chain} source arm holds); this leaf adds two pins of its own:
+     * <p>The chain shape is {@link RoutineChain}; this leaf adds two pins of its own:
      * {@code hops} non-empty (with no hop there is no post-commit table to re-read from; the
      * single-node Mutation {@code @routine} classifies as a typed {@code Deferred}), and hop 0
      * joining by {@link On.ColumnPairs} (the classifier's re-read-anchor verdict routes every
