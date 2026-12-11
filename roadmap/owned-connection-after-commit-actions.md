@@ -155,3 +155,36 @@ Non-blocking:
 1. The restatement is dropped. All four hooks on `GraphitronRuntime` fail open on a throw, `VouchedValueLimit` included, and an after-commit action is not one of them and fails nothing, so the passage stays true through this item. It stops being true when R1129's `MutationHook` joins the table, so R1129 owns it: its "Passages this changes" now names the passage, with what it must not claim. With the restatement gone, the "third named exception" argument goes with it. The architect's third consultation is recorded above, and its containment point is adopted: a throwing action is logged through `ErrorRouter.contained`.
 
 Non-blocking: architect point 4 records that the decision overtook the hold; the user documentation and plan state that an action is at most once, dropped when the close fails after the commit, with a unit test; the multi-tenant execution case is its own bullet, under `COMMIT`.
+
+### Round 3: Spec → Ready, revisions requested (session_01FY5Uvv6AM2uMexoreWGkfu, 2026-12-11)
+
+The round 2 finding is settled. The restatement is gone, and R1129's "Passages this changes" now carries the passage with what it must not claim. The goal still reads cleanly on its own: on owned connections, service code calls `Graphitron.afterCommit(ctx, action)` to run an in-process action once its transaction has really committed. The action waits through nested savepoints for the outermost commit, is dropped on rollback and under `ROLLBACK_ONLY`, runs at once only when no scope is open under `COMMIT`, and runs at most once. The claims the spec makes about the tree hold:
+
+* the provider members: `open()`, `nest`, `end(scope, failed)`, the private `close(scope, failed)` that all three closes reach, `settle`, `of(dsl)`, `TopLevel` and `Savepointed`;
+* `PinnedConnection`;
+* `GraphitronFacadeGenerator`'s `requestRejection`;
+* `ErrorRouter`'s two `contained` forms, the subject form private and the field form package-private;
+* both execution tests;
+* the runtime-extension-points and runtime-api passages, and `DEFAULT_VOUCHED_VALUE_LIMIT`.
+
+One finding holds it at Spec.
+
+1. **Question 2: the close path is specified against the provider as it was before R1256, which reshaped it after round 2.** `7979ad78` (R1256, now In Review) removed the provider's pre-commit step (`PreCommit`, `beforeOutermostCommit`, `transactionWrote`). In its place it put `OutermostStep`, installed around a service call by `ServiceEmission.serviceCommits`.
+   * `outermostBegun` runs in `begin`.
+   * `outermostClosed(committed)` runs from `commit(ctx)` and `rollback(ctx)` after the pop, outside `close`, so after the transaction is over.
+
+   The plan does not engage with this in three places:
+
+   * "A separate scope-registered list, not a third step timing" argues that Graphitron's steps "run inside the transaction" and that the action is what runs after. The tree now has a Graphitron-installed step that runs after the outermost scope closes. The distinction the item rests on (per-scope registration by consumer code, handed up through savepoint releases) may still justify a separate list, but the argument has to be made against the step that exists.
+   * "One close path" makes `close` the single place a scope's state is settled, with the actions after the pop. It does not say whether `outermostClosed` moves into that path, or whether actions run before or after it. The order matters: the spec lets an action open a transaction of its own on the context. That transaction, run during the service call, gets the installed step's begin message. If it runs before the outer `outermostClosed(true)`, its own close resets the step's `written` flag first. The outer close then fails to record the commit, and the service's next transaction writes a second begin message instead of a continuation. The spec has to state the order, and whether an action's own transaction should get the field's `@outbox` begin message at all.
+   * The `TopLevel` success arm and the last unit-test bullet ("hook, `BEFORE_COMMIT` step, commit, action") use R1129's `BEFORE_COMMIT` timing. Its only use was the `@outbox` pre-commit step R1256 removed. R1129's plan still describes "its single `preCommit` slot" and that timing "as today", so the vocabulary this plan orders against is stale on both items.
+
+   An implementer would have to redesign the close path's ordering while building it. What would satisfy:
+   * restate the separate-list argument against `OutermostStep`;
+   * place `outermostClosed` and the actions in one stated order inside the one close path, or say why the step stays outside it;
+   * say whether a transaction an action opens runs the installed step;
+   * restate the `TopLevel` arm and the ordering test without `BEFORE_COMMIT`, or name the timing R1129's revision will settle on. R1129 is still Spec, and the `depends-on:` edge allows the two to be revised together.
+
+Non-blocking:
+
+* In a multi-tenant field, an earlier connection's actions run once that connection commits, before a later connection's commit. If the later commit fails, the field is reported as failed with the earlier writes kept, and the earlier actions have already run. That is correct under "after a real commit" but contradicts the user documentation's "runs after the field commits". One sentence there, beside the multi-tenant execution case, would make the contract exact.
