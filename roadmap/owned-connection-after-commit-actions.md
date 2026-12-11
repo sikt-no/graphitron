@@ -1,7 +1,7 @@
 ---
 id: R1252
 title: "On owned connections a consumer can run an action after a real commit, never after a rollback"
-status: Spec
+status: Ready
 bucket: feature
 priority: 4
 theme: runtime-connection

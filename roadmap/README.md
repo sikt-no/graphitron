@@ -37,13 +37,13 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-12-07 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
-| `R1252` | On owned connections a consumer can run an action after a real commit, never after a rollback <sub>blocked by: [mutation-transaction-hook](mutation-transaction-hook.md)</sub> | Spec | 2026-12-11 <sub>created 2026-12-10</sub> | [plan](owned-connection-after-commit-actions.md) |
 | `R623` | Redirect Maven output to a log file in web sessions via .mvn/maven.config | Spec | 2026-08-11 <sub>created 2026-08-10</sub> | [plan](web-session-maven-build-log.md) |
 | `R842` | Refused patterns gather in one section instead of a residue in every table | Spec | 2026-08-26 | [plan](refused-patterns-gather-in-one-section.md) |
 | `R736` | The classifier trace goes silent mid-fork: resetForTesting(null) in @AfterEach truncates leaf-coverage by test ordering | Spec | 2026-08-19 | [plan](trace-writer-disabled-for-rest-of-fork.md) |
 | `R1248` | graphitron:generate and graphitron:validate hold their fact store in memory <sub>blocked by: [cold-capture-near-warm](cold-capture-near-warm.md)</sub> | Spec | 2026-12-10 | [plan](generate-cold-run-store-in-memory.md) |
 | `R1232` | @construct builds a type from the current context through argMapping <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Ready | 2026-12-03 <sub>created 2026-12-02</sub> | [plan](construct-builds-a-type-from-the-current-context.md) |
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
+| `R1252` | On owned connections a consumer can run an action after a real commit, never after a rollback <sub>blocked by: [mutation-transaction-hook](mutation-transaction-hook.md)</sub> | Ready | 2026-12-11 <sub>created 2026-12-10</sub> | [plan](owned-connection-after-commit-actions.md) |
 | `R1255` | A cold capture costs close to what a warm one does | In Progress | 2026-12-11 <sub>created 2026-12-10</sub> | [plan](cold-capture-near-warm.md) |
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
 | `R1246` | @asFacet on batched child connections and table-interface connections | In Review | 2026-12-11 <sub>created 2026-12-10</sub> | [plan](faceted-child-and-table-interface-connections.md) |
@@ -659,7 +659,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R468` [**Oracle/RAS execution-tier coverage for session identity hooks**](oracle-ras-session-hook-execution-coverage.md) — Backlog, architecture
 - `R1226` [**The emitted frame's routed connection arms run at the unit tier**](frame-emitter-routed-connection-unit-tier.md) — Backlog, testing
 - `R1223` [**A tenant slot past a node id names the node-id row it rests on, so the connection read stops re-deriving its node type**](tenant-slot-names-its-node-id-row.md) — Backlog, cleanup
-- `R1252` [**On owned connections a consumer can run an action after a real commit, never after a rollback**](owned-connection-after-commit-actions.md) — Spec, feature, blocked by [mutation-transaction-hook](mutation-transaction-hook.md)
+- `R1252` [**On owned connections a consumer can run an action after a real commit, never after a rollback**](owned-connection-after-commit-actions.md) — Ready, feature, blocked by [mutation-transaction-hook](mutation-transaction-hook.md)
 - `R1201` [**@outbox events are types in the sending schema, built from the mutation input and result**](outbox-events-are-schema-types.md) — Backlog, feature, blocked by [transactional-outbox-directive](transactional-outbox-directive.md)
 - `R1113` [**@outbox: emit a transactional outbox message in the mutation field transaction**](transactional-outbox-directive.md) — In Review, feature
 - `R1181` [**A connection ordered on a date or timestamp column holding infinity cannot page past it**](infinity-in-a-date-or-timestamp-order-column.md) — Backlog, bug
