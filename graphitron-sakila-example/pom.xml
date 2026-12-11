@@ -639,7 +639,7 @@
                             <outputPackage>no.sikt.graphitron.generated.outboxbegin</outputPackage>
                             <outbox combine.self="override">
                                 <table>outbox</table>
-                                <payload>execution: $scope.executionId, operation: $scope.operationName</payload>
+                                <payload>execution: $scope.executionId, response: $scope.responseKey, operation: $scope.operationName</payload>
                                 <begin>
                                     <payload>where: $scope.coordinate</payload>
                                 </begin>

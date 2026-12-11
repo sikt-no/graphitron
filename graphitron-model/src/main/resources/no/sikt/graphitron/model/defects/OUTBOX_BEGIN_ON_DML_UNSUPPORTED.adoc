@@ -1,5 +1,0 @@
-Reported at each `@outbox` on a field that writes a table with `@mutation`, in a build that configures `<begin>`.
-
-With `<begin>` configured, every field with `@outbox` writes a begin message as the first statement of its transaction, before any row changes. The transaction body of a `@mutation` write is not yet generated from the build's store, so the begin message has no place in it, and the field would write row changes without the context the configuration promises. The fields a `@service` answers get their begin message.
-
-*Next step.* Answer the field with a xref:directives/service.adoc[`@service`], or leave `<begin>` out of the `<outbox>` block until `@mutation` writes are supported. See xref:directives/outbox.adoc[`@outbox`].

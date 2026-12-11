@@ -5,7 +5,7 @@
 
 extend schema @withConfiguration(
   outboxTable: "outbox",
-  outboxPayload: "execution: $scope.executionId",
+  outboxPayload: "execution: $scope.executionId, response: $scope.responseKey",
   outboxBegin: true
 )
 extend schema @withFacts(docs: [{path: "layouts/anchor"}])

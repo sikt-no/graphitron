@@ -72,8 +72,8 @@ public final class ArgMappingSigil {
     public static final String ERROR_PREFIX = "$error.";
 
     /**
-     * Sigil prefix. {@code $scope.<member>} binds the key to one member of the field's scope: the
-     * coordinate, the operation name, the alias, or the tenant. Exactly one name after the dot.
+     * Sigil prefix. {@code $scope.<member>} binds the key to one member of the field's scope, one
+     * {@code graphitron_outbox_scope_member} states. Exactly one name after the dot.
      */
     public static final String SCOPE_PREFIX = "$scope.";
 

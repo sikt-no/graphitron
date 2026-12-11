@@ -58,9 +58,11 @@ class OutboxBeginExecutionTest {
     @AfterAll
     static void removeWhatWasWritten() {
         dsl.execute("delete from outbox where payload ->> 'where' like 'Mutation.begin%'"
-            + " or (type in ('BeginWritten', 'BeginOverridden', 'OverriddenWritten', 'BeginFailed', 'OwnWritten')"
-            + " and payload ->> 'marker' like 'outbox-begin-%')");
+            + " or (type in ('BeginWritten', 'BeginOverridden', 'OverriddenWritten', 'BeginFailed', 'OwnWritten',"
+            + " 'MarkerInserted', 'OrphanFailed') and payload ->> 'marker' like 'outbox-begin-%')"
+            + " or (type in ('MarkersInserted', 'MarkerDeleted') and payload ->> 'operation' like 'Begin%')");
         dsl.execute("delete from mutation_scope_marker where marker like 'outbox-begin-%'");
+        dsl.execute("delete from mutation_scope_deferred_child where marker like 'outbox-begin-%'");
     }
 
     private static String marker() {
@@ -79,12 +81,13 @@ class OutboxBeginExecutionTest {
     /** The messages of {@code type} in transaction {@code tx}, in the order written. */
     private static List<Record> messagesIn(String tx, String type) {
         return dsl.fetch("select xmin::text as tx, lsn::text as lsn, payload ->> 'execution' as execution,"
-            + " payload ->> 'where' as \"where\", payload ->> 'marker' as marker"
+            + " payload ->> 'response' as response, payload ->> 'where' as \"where\", payload ->> 'marker' as marker"
             + " from outbox where xmin::text = ? and type = ? order by lsn", tx, type);
     }
 
     private static List<Record> messages(String type, String marker) {
-        return dsl.fetch("select xmin::text as tx, lsn::text as lsn, payload ->> 'execution' as execution from outbox"
+        return dsl.fetch("select xmin::text as tx, lsn::text as lsn, payload ->> 'execution' as execution,"
+            + " payload ->> 'response' as response from outbox"
             + " where type = ? and payload ->> 'marker' = ? order by lsn", type, marker);
     }
 
@@ -134,6 +137,8 @@ class OutboxBeginExecutionTest {
         assertThat(rows(marker)).isEmpty();
         var failed = messages("BeginFailed", marker);
         assertThat(failed).hasSize(1);
+        assertThat(failed.getFirst().get("response", String.class))
+            .as("with no alias the response key is the field's name").isEqualTo("beginThenThrow");
         assertThat(dsl.fetchCount(dsl.selectFrom("outbox").where("type = 'Mutation.beginThenThrow.begin'"
                 + " and payload ->> 'execution' = ?", failed.getFirst().get("execution", String.class))))
             .as("no begin message of the execution survives").isZero();
@@ -142,7 +147,7 @@ class OutboxBeginExecutionTest {
     @Test
     void aServiceThatOwnsItsTransactions_opensEachWithItsBeginMessage_untilOneCommits_thenTheContinuation() {
         var marker = marker();
-        var result = execute("mutation { beginOwnTransactions(marker: \"" + marker + "\") }");
+        var result = execute("mutation { own: beginOwnTransactions(marker: \"" + marker + "\") }");
 
         assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
         var rows = rows(marker);
@@ -165,5 +170,81 @@ class OutboxBeginExecutionTest {
         assertThat(begin.getFirst().get("execution", String.class)).isEqualTo(execution);
         assertThat(continuation.getFirst().get("execution", String.class))
             .as("the execution id joins them").isEqualTo(execution);
+        assertThat(List.of(begin.getFirst(), continuation.getFirst(), success.getFirst()))
+            .extracting(m -> m.get("response", String.class))
+            .as("and the response key, the field's alias, tells this execution of the field from any other")
+            .containsOnly("own");
+    }
+
+    // ===== @mutation writes =====
+
+    private static String operation() {
+        return "Begin" + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    /** The begin messages of {@code type} an operation named {@code operation} wrote. */
+    private static List<Record> beginsOf(String type, String operation) {
+        return dsl.fetch("select xmin::text as tx, lsn::text as lsn from outbox"
+            + " where type = ? and payload ->> 'operation' = ? order by lsn", type, operation);
+    }
+
+    @Test
+    void aMutationWrite_opensItsTransactionWithItsBeginMessage_aheadOfItsRowAndItsSuccessMessage() {
+        var marker = marker();
+        var result = execute("mutation { beginInsertMarker(in: {marker: \"" + marker + "\"}) { id } }");
+
+        assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
+        var row = rows(marker).getFirst();
+        var tx = row.get("tx", String.class);
+        var begin = messagesIn(tx, "Mutation.beginInsertMarker.begin");
+        var success = messagesIn(tx, "MarkerInserted");
+        assertThat(begin).hasSize(1);
+        assertThat(success).hasSize(1);
+        assertThat(compareLsn(begin.getFirst(), row)).as("the begin message is written before the row").isNegative();
+        assertThat(compareLsn(row, success.getFirst())).as("and the row before the success message").isNegative();
+    }
+
+    @Test
+    void aBulkWrite_writesOneBeginMessage_aheadOfEveryRow() {
+        var first = marker();
+        var second = marker();
+        var operation = operation();
+        var result = execute("mutation " + operation + " { beginInsertMarkers(in: [{marker: \"" + first
+            + "\"}, {marker: \"" + second + "\"}]) { id } }");
+
+        assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
+        var a = rows(first).getFirst();
+        var b = rows(second).getFirst();
+        assertThat(b.get("tx", String.class)).as("one transaction").isEqualTo(a.get("tx", String.class));
+        var begin = beginsOf("Mutation.beginInsertMarkers.begin", operation);
+        assertThat(begin).as("one begin message for the call, not one per row").hasSize(1);
+        assertThat(begin.getFirst().get("tx", String.class)).isEqualTo(a.get("tx", String.class));
+        assertThat(compareLsn(begin.getFirst(), a)).isNegative();
+        assertThat(compareLsn(begin.getFirst(), b)).isNegative();
+    }
+
+    @Test
+    void aDeleteThatMatchesNothing_commitsItsBeginMessage_andWritesNoSuccessMessage() {
+        var operation = operation();
+        var result = execute("mutation " + operation + " { beginDeleteMarker(in: {id: -1}) }");
+
+        assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
+        var begin = beginsOf("Mutation.beginDeleteMarker.begin", operation);
+        assertThat(begin).as("the begin message commits with the field").hasSize(1);
+        assertThat(messagesIn(begin.getFirst().get("tx", String.class), "MarkerDeleted"))
+            .as("and the write matched nothing, so no success message is written").isEmpty();
+    }
+
+    @Test
+    void aWriteRefusedAtCommit_takesItsBeginMessageWithIt_andWritesItsErrorMessage() {
+        var marker = marker();
+        var operation = operation();
+        var result = execute("mutation " + operation + " { beginInsertOrphan(in: {parentId: -1, marker: \""
+            + marker + "\"}) { marker } }");
+
+        assertThat(result.getErrors()).extracting(GraphQLError::getPath).containsExactly(List.of("beginInsertOrphan"));
+        assertThat(beginsOf("Mutation.beginInsertOrphan.begin", operation))
+            .as("the deferred foreign key failed the commit, and the begin message went with it").isEmpty();
+        assertThat(messages("OrphanFailed", marker)).hasSize(1);
     }
 }

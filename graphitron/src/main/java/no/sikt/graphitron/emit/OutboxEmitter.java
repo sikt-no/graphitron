@@ -363,6 +363,10 @@ public final class OutboxEmitter {
         var needsOperation = anyLeaf(row, l -> l.kind() == LeafKind.SCOPE && "operationName".equals(l.path()));
         var needsAlias = anyLeaf(row, l -> l.kind() == LeafKind.SCOPE && "alias".equals(l.path()));
         var needsExecution = anyLeaf(row, l -> l.kind() == LeafKind.SCOPE && "executionId".equals(l.path()));
+        var needsResponseKey = anyLeaf(row, l -> l.kind() == LeafKind.SCOPE && "responseKey".equals(l.path()));
+        if (needsResponseKey) {
+            body.addStatement("$T responseKey = env.getField().getResultKey()", String.class);
+        }
         if (needsExecution) {
             body.addStatement("$T executionId = env.getExecutionId().toString()", String.class);
         }
@@ -657,6 +661,9 @@ public final class OutboxEmitter {
                 .endControlFlow().build();
             case "executionId" -> CodeBlock.builder()
                 .addStatement("$L.add($L.value(executionId))", entries, key)
+                .build();
+            case "responseKey" -> CodeBlock.builder()
+                .addStatement("$L.add($L.value(responseKey))", entries, key)
                 .build();
             default -> throw new IllegalStateException("the scope member '" + leaf.path()
                 + "' of " + row.typeName() + "." + row.fieldName() + " is not one the store admits");

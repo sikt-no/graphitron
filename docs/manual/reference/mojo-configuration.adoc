@@ -471,7 +471,7 @@ CREATE TABLE outbox (
 ----
 <outbox>
   <function>audit.record_change</function>
-  <payload>execution: $scope.executionId, field: $scope.coordinate, operation: $scope.operationName</payload>
+  <payload>execution: $scope.executionId, response: $scope.responseKey, field: $scope.coordinate, operation: $scope.operationName</payload>
   <begin>
     <event>Context</event>
     <payload>actor: $session.actor</payload>
@@ -481,9 +481,7 @@ CREATE TABLE outbox (
 +
 `<event>` names the begin message's event; without it a begin message's event is the field's coordinate followed by `.begin`. `<payload>` is an argMapping read like the common `<payload>`: `$scope` and `$session.<member>` only, since it goes on every field's begin message. The common `<payload>` is added to it, and a key in both fails the build. An empty `<begin/>` turns begin messages on with the common `<payload>` only. Every begin message may share one event, and so may every continuation message: the rule that two `@outbox` messages cannot share an event covers `SUCCESS` and `ERROR` messages only. Without `<begin>`, `@outbox(on: BEGIN)` fails the build.
 +
-Begin messages are written on fields a `@service` answers. With `<begin>` configured, an `@outbox` on a field that writes a table with `@mutation` (`INSERT`, `UPDATE` or `DELETE`) fails the build (xref:defects.adoc#outbox-begin-on-dml-unsupported[`OUTBOX_BEGIN_ON_DML_UNSUPPORTED`]): the transaction of a `@mutation` write is not yet generated in a way that can place a begin message first in it. A build without `<begin>` is unaffected.
-+
-A service that says `transactionControl: SERVICE` gets the begin message first in each transaction it opens until one commits, and a continuation message first in each later one (xref:directives/outbox.adoc#service-transactions[A service that commits its own transactions]). So that a reader can group the transactions of one call, the common `<payload>` must then carry a key reading `$scope.executionId`; without one, such a field's `@outbox` fails the build.
+A service that says `transactionControl: SERVICE` gets the begin message first in each transaction it opens until one commits, and a continuation message first in each later one (xref:directives/outbox.adoc#service-transactions[A service that commits its own transactions]). So that a reader can group the transactions of one execution of the field, the common `<payload>` must then carry a key reading `$scope.executionId` and one reading `$scope.responseKey`; without them, such a field's `@outbox` fails the build.
 
 Name exactly one of `<table>` and `<function>`. A block naming both, or neither, is reported at every `@outbox` it affects.
 

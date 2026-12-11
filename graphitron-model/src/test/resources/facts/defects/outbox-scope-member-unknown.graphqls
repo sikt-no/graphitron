@@ -1,5 +1,6 @@
 # The $scope members are one catalogue, which the message key rule, the configured payloads' key
-# rule and the argMapping defects all join: executionId is a member wherever it is read, and a
+# rule and the argMapping defects all join: executionId and responseKey are members wherever they
+# are read, and a
 # member not in the catalogue is unknown, the detail naming it.
 
 extend schema @withConfiguration(
@@ -15,7 +16,7 @@ type Query { films: [Film] }
 type Mutation {
   known(marker: String!): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
-    @outbox(argMapping: "where: $scope.executionId")
+    @outbox(argMapping: "where: $scope.executionId, key: $scope.responseKey")
   unknown(marker: String!): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
     @outbox(argMapping: "tenant: $scope.tenant")
@@ -24,6 +25,7 @@ type Mutation {
 extend schema @expectEquals(relation: "graphitron_outbox_key", where: "fill = 'SCOPE'", rows: """
   coordinate,       key_name,  origin,  source_path
   Mutation.known,   execution, COMMON,  executionId
+  Mutation.known,   key,       MESSAGE, responseKey
   Mutation.known,   where,     MESSAGE, executionId
   Mutation.unknown, execution, COMMON,  executionId
   """)

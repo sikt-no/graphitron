@@ -1,0 +1,47 @@
+# With <begin> configured, a field that writes a table with @mutation opens its transaction with its
+# begin message as a @service field does: a CONFIGURED context written BEFORE_WRITE, or the field's
+# own on: BEGIN reading an argument. A begin message is written before the write, so it reads no
+# $result.
+
+extend schema @withConfiguration(
+  outboxTable: "outbox",
+  outboxPayload: "execution: $scope.executionId, response: $scope.responseKey",
+  outboxBegin: true
+)
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+}
+
+input FilmInput { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  createFilm(in: FilmInput!): Film
+    @mutation(typeName: INSERT)
+    @outbox(argMapping: "title: in.title")
+  renameFilm(in: FilmInput!): Film
+    @mutation(typeName: INSERT)
+    @outbox(on: BEGIN, argMapping: "requested: in.title")
+    @outbox(argMapping: "filmId: $result.id")
+}
+
+extend schema @expectEquals(relation: "graphitron_outbox_context", rows: """
+  coordinate,          source,     event,                     written_in
+  Mutation.createFilm, CONFIGURED, Mutation.createFilm.begin, BEFORE_WRITE
+  Mutation.renameFilm, APPLIED,    Mutation.renameFilm.begin, BEFORE_WRITE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_outbox_key", where: "coordinate = 'Mutation.renameFilm' AND ordinal = 0", rows: """
+  key_name,  origin,  fill,     source_path
+  requested, MESSAGE, ARGUMENT, in.title
+  execution, COMMON,  SCOPE,    executionId
+  response,  COMMON,  SCOPE,    responseKey
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

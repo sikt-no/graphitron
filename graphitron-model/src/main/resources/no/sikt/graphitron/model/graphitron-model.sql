@@ -11387,10 +11387,10 @@ CREATE TABLE graphitron_outbox_scope_member (
   name VARCHAR NOT NULL,
   PRIMARY KEY (name)
 );
-COMMENT ON TABLE graphitron_outbox_scope_member IS 'One member of $scope, what a payload entry can read about the field and its operation. For example operationName is one and executionId another.';
+COMMENT ON TABLE graphitron_outbox_scope_member IS 'One member of $scope, what a payload entry can read about the field and its operation. For example operationName is one and responseKey another.';
 COMMENT ON COLUMN graphitron_outbox_scope_member.name IS 'the member''s name as $scope.<name> spells it';
 INSERT INTO graphitron_outbox_scope_member VALUES
-  ('coordinate'), ('operationName'), ('alias'), ('executionId');
+  ('coordinate'), ('operationName'), ('alias'), ('responseKey'), ('executionId');
 
 -- Each entry of a configured payload a fill reaches, resolved once for the graph: the common payload
 -- every message carries and the begin payload every configured begin message carries read only $scope
@@ -14075,8 +14075,8 @@ INSERT INTO meta_stated_relation VALUES
    'The vocabulary whether a parameter fits a table is decided with: above a generated table class and its generated record jOOQ''s public hierarchy is fixed, so the catalog states the two generated classes and these rows state the rest, and fitting is a join rather than a walk over supertypes. jOOQ''s internal org.jooq.impl classes are not rows, being no public contract, and neither is a consumer''s own class between them, nor Object and QueryPart, which name no table type.'),
   ('graphitron_outbox_scope_member',
    'One member of $scope, what a payload entry can read about the field and its operation.',
-   'For example operationName is one and executionId another.',
-   'The members are what the generated fetcher hands an outbox payload from its environment, the field''s coordinate, the operation''s name, the field''s alias and the execution''s id: a choice of this generator and not of anybody''s schema, so the rows are stated here. Three readers judge a written member against them, the configured payloads'' key rule, the message key rule and the argMapping defects, which each listed the members in a literal; a new member is a row here and its leaf in the emitter.'),
+   'For example operationName is one and responseKey another.',
+   'The members are what the generated fetcher hands an outbox payload from its environment, the field''s coordinate, the operation''s name, the field''s alias, its response key and the execution''s id: a choice of this generator and not of anybody''s schema, so the rows are stated here. Three readers judge a written member against them, the configured payloads'' key rule, the message key rule and the argMapping defects, which each listed the members in a literal; a new member is a row here and its leaf in the emitter.'),
   ('graphitron_outbox_carriable_class',
    'One Java class a value an outbox payload carries may have.',
    'For example java.time.LocalDate is one and int another, and java.util.List is none.',
@@ -17059,7 +17059,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('ARGMAPPING_PARAMETER_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_PARAMETER_UNKNOWN',
    'An argMapping entry''s left side names a parameter the called method does not have, so the value it binds reaches nothing: name one of the method''s parameters.'),
   ('SCOPE_MEMBER_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_SCOPE_MEMBER_UNKNOWN',
-   'An argMapping entry reads a member of $scope that the field''s scope does not have: it offers coordinate, operationName, alias and executionId.'),
+   'An argMapping entry reads a member of $scope that the field''s scope does not have: it offers coordinate, operationName, alias, responseKey and executionId.'),
   ('ARGMAPPING_SOURCE_MISFIT', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_SOURCE_MISFIT',
    'An argMapping entry reads a source that exists but cannot fill the place it binds. A payload key holds one value JSON can carry: text, a number, a boolean, a character, a UUID or a java.time value, a node id, or a column of the row the write wrote. Bind a member or a field that is one, not the whole session handle, an object or record, or a path through a list of what a service returned.'),
   ('ARGMAPPING_PATH_PAST_CYCLE', 'error', 'UNSUPPORTED', 'GRAPHITRON_ARGMAPPING_PATH_PAST_CYCLE',
@@ -17259,13 +17259,11 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('OUTBOX_KEY_CONFLICT', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_KEY_CONFLICT',
    'A payload key is bound twice in one argMapping, or is also a key of the configured common payload, so one of the two values would be lost: rename or remove one.'),
   ('OUTBOX_PAYLOAD_INVALID', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_PAYLOAD_INVALID',
-   'A payload the <outbox> block configures, <payload> or <begin><payload>, binds a key to a source it cannot read, names a key twice, or shares a key with the other; or a field whose service owns its transactions has no common key reading $scope.executionId, which joins its messages: a configured payload reads $scope members and $session members only, and every key is its own.'),
+   'A payload the <outbox> block configures, <payload> or <begin><payload>, binds a key to a source it cannot read, names a key twice, or shares a key with the other; or a field whose service owns its transactions has no common key reading $scope.executionId or none reading $scope.responseKey, which together join its messages: a configured payload reads $scope members and $session members only, and every key is its own.'),
   ('OUTBOX_BEGIN_REPEATED', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_BEGIN_REPEATED',
    'A field has more than one @outbox(on: BEGIN), and its transaction opens with one begin message: keep one.'),
   ('OUTBOX_BEGIN_NOT_CONFIGURED', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_BEGIN_NOT_CONFIGURED',
    'An @outbox(on: BEGIN) overrides the configured begin message, and the <outbox> block configures no <begin>: add one, or remove the override.'),
-  ('OUTBOX_BEGIN_ON_DML_UNSUPPORTED', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_BEGIN_ON_DML_UNSUPPORTED',
-   'With <begin> configured, a field that writes a table with @mutation and carries an @outbox cannot be generated yet: its begin message has no place in the write''s transaction. Answer the field with a @service, or leave <begin> out.'),
   ('PIVOT_AT_ROOT', 'error', 'GRAPHITRON', 'GRAPHITRON_PIVOT_AT_ROOT',
    'A root field, of a query or a mutation, carries @pivot, which folds an aggregate of the rows its path reaches into its parent''s row, and a root field has no parent row: move the field onto a @table type and read it from there.'),
   ('SUBSCRIPTION_FIELD', 'error', 'UNSUPPORTED', 'GRAPHITRON_SUBSCRIPTION_FIELD',
