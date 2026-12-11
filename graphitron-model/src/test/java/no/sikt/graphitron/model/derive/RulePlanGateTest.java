@@ -252,6 +252,61 @@ class RulePlanGateTest {
     }
 
     /**
+     * A cold store plans a classpath's rows as an analysed one does. An ordered classpath is a
+     * partition as a graph is, every graph's classes in a store being one classpath's or a few, and
+     * a never-analysed {@code classpath_id} prices as nearly unique: a rule then drives its block from
+     * every class of the classpath, or seeks them per row, where the analysed plan seeks a graph's
+     * handful by key, which was most of what a cold capture spent past a warm one. The declaration
+     * {@link no.sikt.graphitron.model.catalog.GraphPartition#CLASSPATH_COLUMN} is what holds it off;
+     * this replans every rule reading a classpath-keyed relation on a created store's statistics,
+     * its rows kept, and names a read of a classpath partition the analysed plan does not make. Runs
+     * after the cases that read {@link #PLANS} and analyses the store again before the one that
+     * drops an index, which replans.
+     */
+    @Test
+    @org.junit.jupiter.api.Order(Integer.MAX_VALUE - 1)
+    @DisplayName("a cold store reads no classpath partition the analysed store does not")
+    void aColdStorePlansTheClasspathAsAnAnalysedOneDoes() {
+        String column = no.sikt.graphitron.model.catalog.GraphPartition.CLASSPATH_COLUMN;
+        // Read off the catalog rather than the declaration, which is what this case checks.
+        var classpathKeyed = Set.copyOf(dsl.fetch("""
+            SELECT C.TABLE_NAME FROM INFORMATION_SCHEMA.COLUMNS C
+            JOIN INFORMATION_SCHEMA.TABLES T ON T.TABLE_SCHEMA = C.TABLE_SCHEMA AND T.TABLE_NAME = C.TABLE_NAME
+            WHERE C.TABLE_SCHEMA = 'PUBLIC' AND C.COLUMN_NAME = ? AND T.TABLE_TYPE = 'BASE TABLE'
+            """, column).getValues(0, String.class));
+        var reading = new LinkedHashMap<String, String>();
+        PLANS.forEach((rule, plan) -> {
+            if (classpathKeyed.stream().anyMatch(plan::contains)) {
+                reading.put(rule, plan);
+            }
+        });
+        assertThat(reading).as("the rules reading a classpath-keyed relation").isNotEmpty();
+        var columns = Set.of(column);
+        var analysed = classpathReads(reading, columns);
+        var cold = new LinkedHashMap<String, String>();
+        try {
+            no.sikt.graphitron.model.test.StoreStatistics.unanalyse(dsl);
+            reading.keySet().forEach(rule -> cold.put(rule, RulePlans.plan(dsl, rule, CapturedStore.GRAPH)));
+        } finally {
+            dsl.execute("ANALYZE");
+        }
+        var unexplained = classpathReads(cold, columns);
+        unexplained.removeAll(analysed);
+        assertThat(unexplained)
+            .as("reads of a classpath partition through an index prefix a cold store plans and an analysed"
+                + " one does not: the classpath column is priced as nearly unique")
+            .isEmpty();
+    }
+
+    /** Each read of a partition of {@code columns} in {@code plans}, as {@code RULE TABLE by INDEX}. */
+    private static Set<String> classpathReads(Map<String, String> plans, Set<String> columns) {
+        return plans.entrySet().stream()
+            .flatMap(entry -> RulePlans.prefixReads(entry.getKey(), entry.getValue(), KEY_WIDTHS, columns).stream())
+            .map(read -> read.rule() + " " + read.table() + " " + read.how())
+            .collect(Collectors.toCollection(java.util.TreeSet::new));
+    }
+
+    /**
      * The index a sis regression was fixed by, dropped: the gate names the lookup it served. The
      * written key's folded-name index no longer serves a lookup per row once the path element's key
      * rule reads its graph alone, and the federation imports were a join order the plan does not

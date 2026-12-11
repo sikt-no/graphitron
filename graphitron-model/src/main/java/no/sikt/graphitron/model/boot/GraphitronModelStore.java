@@ -955,10 +955,10 @@ public final class GraphitronModelStore implements AutoCloseable {
     }
 
     /**
-     * The statements that state the partition dimension's selectivity, one per graph-keyed base
-     * table the DDL just created. {@link GraphPartition#DECLARED_SELECTIVITY} carries what the value
-     * is and why it is declared rather than measured; what belongs here is where it is stated and in
-     * what form.
+     * The statements that state the partition dimensions' selectivity, one per base table the DDL
+     * just created and partition column it carries ({@link GraphPartition#COLUMNS}).
+     * {@link GraphPartition#DECLARED_SELECTIVITY} carries what the value is and why it is declared
+     * rather than measured; what belongs here is where it is stated and in what form.
      *
      * <p><b>A sweep over the column rather than a line per table.</b> The schema declares
      * {@code graph_name} on most of its relations, and the argument for deriving the set from the
@@ -976,8 +976,8 @@ public final class GraphitronModelStore implements AutoCloseable {
      * {@code CREATE TABLE ... graph_name} having no reason to meet a fact stated only here.
      */
     private static java.util.List<String> partitionSelectivity(Connection connection) {
-        return GraphPartition.keyedBaseTables(DSL.using(connection, SQLDialect.H2)).stream()
-            .map(table -> "ALTER TABLE \"" + table + "\" ALTER COLUMN \"" + GraphPartition.COLUMN
+        return GraphPartition.declared(DSL.using(connection, SQLDialect.H2)).stream()
+            .map(declared -> "ALTER TABLE \"" + declared.table() + "\" ALTER COLUMN \"" + declared.column()
                 + "\" SELECTIVITY " + GraphPartition.DECLARED_SELECTIVITY)
             .toList();
     }

@@ -51,8 +51,10 @@
 -- or a few, so its selectivity is a fact about the shape of the model and not a measurement of a
 -- population. H2 assumes fifty distinct values per hundred rows for a column it has never looked
 -- at, which on this column reads as nearly unique and prices a seek returning the whole graph's
--- partition as though it were exact. So boot declares SELECTIVITY 1 on graph_name on every base
--- table carrying it, as a sweep over the column rather than a line per table:
+-- partition as though it were exact. classpath_id is a partition dimension on the same argument,
+-- a store holding no more ordered classpaths than graphs. So boot declares SELECTIVITY 1 on
+-- graph_name and on classpath_id on every base table carrying either, as a sweep over the columns
+-- rather than a line per table:
 -- no.sikt.graphitron.model.boot.GraphitronModelStore.create issues it where these statements run,
 -- and no.sikt.graphitron.model.catalog.GraphPartition holds the value and the argument for
 -- declaring it rather than measuring it. The declaration is derived at boot rather than written per

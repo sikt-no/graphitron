@@ -25,10 +25,10 @@ import java.util.Set;
  * every column before {@code ANALYZE} and its real distinctness after, one for a single-valued
  * column and a hundred for a unique one.
  *
- * <p><b>One column is never in that state, and both operations here turn on it.</b> A created store
- * declares {@link GraphPartition#DECLARED_SELECTIVITY} on the partition column of every graph-keyed
- * base table, before any capture and before any {@code ANALYZE}, because a derivation stage
- * planning inside a transaction has no other way to be told what that column holds. So the
+ * <p><b>The partition columns are never in that state, and both operations here turn on them.</b> A
+ * created store declares {@link GraphPartition#DECLARED_SELECTIVITY} on each of
+ * {@link GraphPartition#COLUMNS} on every base table carrying it, before any capture and before any {@code ANALYZE}, because a derivation stage
+ * planning inside a transaction has no other way to be told what such a column holds. So a
  * partition column reports a stated value on a store that has never been analysed, and it reports
  * it again after the reset below.
  */
@@ -39,10 +39,29 @@ public final class StoreStatistics {
 
     private StoreStatistics() {}
 
+    /** One bind marker per partition column, for an {@code IN} over {@link GraphPartition#COLUMNS}. */
+    private static final String PARTITION_MARKERS =
+        String.join(", ", java.util.Collections.nCopies(GraphPartition.COLUMNS.size(), "?"));
+
+    /** The partition columns, then {@code rest}: the bindings of a statement naming them first. */
+    private static Object[] partitionedThen(Object... rest) {
+        var bindings = new java.util.ArrayList<Object>(GraphPartition.COLUMNS);
+        bindings.addAll(java.util.List.of(rest));
+        return bindings.toArray();
+    }
+
+    /** {@code first}, then the partition columns: the bindings of a statement naming them last. */
+    private static Object[] partitionedAfter(Object first) {
+        var bindings = new java.util.ArrayList<Object>();
+        bindings.add(first);
+        bindings.addAll(GraphPartition.COLUMNS);
+        return bindings.toArray();
+    }
+
     /**
      * Puts every empty base table's every column back to the state a created store carries, touching
-     * only the columns that have left it: {@link #UNANALYSED} everywhere except the partition column,
-     * which goes back to {@link GraphPartition#DECLARED_SELECTIVITY}. Views are skipped because a
+     * only the columns that have left it: {@link #UNANALYSED} everywhere except the partition columns,
+     * {@link GraphPartition#COLUMNS}, which go back to {@link GraphPartition#DECLARED_SELECTIVITY}. Views are skipped because a
      * view has no selectivity of its own to state. A table holding rows is left alone: after a clear
      * those are the tables creation seeded, which creation analyses, so analysing their unchanged rows
      * again states the values a created store carries.
@@ -51,7 +70,7 @@ public final class StoreStatistics {
      * a case whose writes never crossed H2's own analysis threshold, which is nearly every case,
      * pays that read and the base-table list beside it and issues nothing. The end state is exactly
      * what putting every column back to {@link #UNANALYSED} followed by the creation-time
-     * declaration over {@link GraphPartition#keyedBaseTables} leave, at a fraction of the
+     * declaration over {@link GraphPartition#declared} leave, at a fraction of the
      * statements: walking every column instead cost about three quarters of a second per clear on a
      * schema past two thousand columns, and was most of the store-heavy modules' test time.
      *
@@ -65,21 +84,36 @@ public final class StoreStatistics {
      * {@code ANALYZE} it was nearly the reset's whole cost, ten times what the {@code ALTER}s took.
      */
     public static void reset(DSLContext dsl) {
+        restate(dsl, " AND ROW_COUNT_ESTIMATE = 0");
+    }
+
+    /**
+     * Puts every base table's every column back to the state a created store carries, whether it
+     * holds rows or not: the statistics a store filled without an {@code ANALYZE} plans from, which is
+     * a cold capture's, with its rows. {@link #reset} keeps a table holding rows as it is, those being
+     * the rows creation seeded and analysed; a plan claim about a cold store wants them cold too.
+     */
+    public static void unanalyse(DSLContext dsl) {
+        restate(dsl, "");
+    }
+
+    /** {@link #reset} and {@link #unanalyse}, over the base tables {@code tables} narrows to. */
+    private static void restate(DSLContext dsl, String tables) {
         Set<String> baseTables = Set.copyOf(dsl.fetch("""
             SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
-            WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_TYPE = 'BASE TABLE' AND ROW_COUNT_ESTIMATE = 0
-            """).getValues(0, String.class));
+            WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_TYPE = 'BASE TABLE'""" + tables)
+            .getValues(0, String.class));
         dsl.fetch("""
             SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
             WHERE TABLE_SCHEMA = 'PUBLIC'
-              AND SELECTIVITY <> CASE WHEN COLUMN_NAME = ? THEN ? ELSE ? END
+              AND SELECTIVITY <> CASE WHEN COLUMN_NAME IN (%s) THEN ? ELSE ? END
             ORDER BY TABLE_NAME, ORDINAL_POSITION
-            """, GraphPartition.COLUMN, GraphPartition.DECLARED_SELECTIVITY, UNANALYSED)
+            """.formatted(PARTITION_MARKERS), partitionedThen(GraphPartition.DECLARED_SELECTIVITY, UNANALYSED))
             .stream()
             .filter(row -> baseTables.contains(row.get(0, String.class)))
             .forEach(row -> {
                 String column = row.get(1, String.class);
-                int selectivity = GraphPartition.COLUMN.equals(column)
+                int selectivity = GraphPartition.COLUMNS.contains(column)
                     ? GraphPartition.DECLARED_SELECTIVITY : 0;
                 dsl.execute("ALTER TABLE \"" + row.get(0) + "\" ALTER COLUMN \"" + column
                     + "\" SELECTIVITY " + selectivity);
@@ -87,16 +121,16 @@ public final class StoreStatistics {
     }
 
     /**
-     * Whether {@code relation} carries statistics: whether any column of it other than the partition
+     * Whether {@code relation} carries statistics: whether any column of it other than a partition
      * column reports something other than the value H2 assumes for a column it has never analysed.
      *
      * <p>Asked of the whole relation rather than of one chosen column, because which column moves is
-     * the relation's business and a test naming one would be pinning its shape. The partition column
-     * is excluded for the opposite reason: it is the one column whose value is stated rather than
-     * measured, so it reports a non-default value from the instant the schema is created and would
-     * make every never-analysed graph-keyed relation read as analysed. Read through
-     * {@link GraphPartition#COLUMN} rather than spelled here, that being the whole point of the
-     * column having one home.
+     * the relation's business and a test naming one would be pinning its shape. The partition columns
+     * are excluded for the opposite reason: they are the columns whose value is stated rather than
+     * measured, so they report a non-default value from the instant the schema is created and would
+     * make every never-analysed partitioned relation read as analysed. Read through
+     * {@link GraphPartition#COLUMNS} rather than spelled here, that being the whole point of the
+     * columns having one home.
      *
      * <p>With that exclusion the reading is exact in the direction that matters: an unanalysed
      * relation reports {@link #UNANALYSED} on every remaining column, so a false "analysed" is
@@ -106,8 +140,8 @@ public final class StoreStatistics {
     public static boolean analysed(DSLContext dsl, String relation) {
         return dsl.fetch("""
             SELECT SELECTIVITY FROM INFORMATION_SCHEMA.COLUMNS
-            WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = ? AND COLUMN_NAME <> ?
-            """, relation.toUpperCase(), GraphPartition.COLUMN)
+            WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = ? AND COLUMN_NAME NOT IN (%s)
+            """.formatted(PARTITION_MARKERS), partitionedAfter(relation.toUpperCase()))
             .stream()
             .anyMatch(row -> row.get(0, Integer.class) != UNANALYSED);
     }

@@ -11,7 +11,8 @@ import static org.jooq.impl.DSL.table;
 
 /**
  * The store's partition dimension: the column a graph-keyed relation leads its key with, the census
- * of the relations carrying it, and the selectivity the store declares for it.
+ * of the relations carrying it, and the selectivity the store declares for it; and beside it the
+ * classpath's, {@link #CLASSPATH_COLUMN}, which the same declaration covers for the same reason.
  *
  * <p>One home because the predicate "does this relation carry {@code graph_name}" has more than one
  * consumer and is a branch over a model field rather than over anything a caller knows: the
@@ -64,6 +65,27 @@ public final class GraphPartition {
      */
     public static final int DECLARED_SELECTIVITY = 1;
 
+    /**
+     * The classpath partition column, folded as H2's catalog holds it: the ordered classpath a
+     * relation in the {@code code_classpath} family leads its key with, or names its classpath by.
+     *
+     * <p>Declared at {@link #DECLARED_SELECTIVITY} for the reason {@link #COLUMN} is. A classpath is
+     * named by a graph, at most one each ({@code code_graph_classpath} is keyed by the graph), and one
+     * no graph names is deleted, so a store holds no more classpaths than graphs: the column's
+     * distinctness is bounded by the model's shape, never measured off a population. Undeclared, it
+     * read as nearly unique on a store no analysis had reached, and every rule joining
+     * {@code code_classpath_class} on the graph's classpath drove from that table's
+     * {@code (classpath_id, source_name, class_name)} index, the whole classpath's classes, rather
+     * than seeking its key by the class names the graph's own rows hold.
+     */
+    public static final String CLASSPATH_COLUMN = "CLASSPATH_ID";
+
+    /** Every column the store declares {@link #DECLARED_SELECTIVITY} on, wherever a base table carries it. */
+    public static final List<String> COLUMNS = List.of(COLUMN, CLASSPATH_COLUMN);
+
+    /** One declaration: a base table and the partition column it carries. */
+    public record Declared(String table, String column) {}
+
     private GraphPartition() {}
 
     /**
@@ -75,18 +97,31 @@ public final class GraphPartition {
      * fifth of every store's creation.
      */
     public static List<String> keyedBaseTables(DSLContext dsl) {
+        return declared(dsl).stream()
+            .filter(declared -> declared.column().equals(COLUMN))
+            .map(Declared::table)
+            .toList();
+    }
+
+    /**
+     * Every base table carrying one of {@link #COLUMNS}, with the column, in table then column order:
+     * the whole population the declaration is stated on, read in one query, as
+     * {@link #keyedBaseTables} reads its part of it.
+     */
+    public static List<Declared> declared(DSLContext dsl) {
         Set<String> baseTables = Set.copyOf(dsl.select(field(name("TABLE_NAME"), String.class))
             .from(table(name("INFORMATION_SCHEMA", "TABLES")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .and(field(name("TABLE_TYPE"), String.class).eq("BASE TABLE"))
             .fetch(0, String.class));
-        return dsl.select(field(name("TABLE_NAME"), String.class))
+        return dsl.select(field(name("TABLE_NAME"), String.class), field(name("COLUMN_NAME"), String.class))
             .from(table(name("INFORMATION_SCHEMA", "COLUMNS")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
-            .and(field(name("COLUMN_NAME"), String.class).eq(COLUMN))
-            .orderBy(field(name("TABLE_NAME")))
-            .fetch(0, String.class).stream()
-            .filter(baseTables::contains)
+            .and(field(name("COLUMN_NAME"), String.class).in(COLUMNS))
+            .orderBy(field(name("TABLE_NAME")), field(name("COLUMN_NAME")))
+            .fetch().stream()
+            .filter(row -> baseTables.contains(row.value1()))
+            .map(row -> new Declared(row.value1(), row.value2()))
             .toList();
     }
 }

@@ -170,6 +170,38 @@ final class RulePlans {
         return found;
     }
 
+    /**
+     * The lookups in {@code plan} that read a partition through an index bound on nothing but
+     * {@code columns}, short of a unique index's whole width: per row or driving its block, since a
+     * block driven from the wrong partition reads all of it once where the plan meant to seek a
+     * handful of its rows. Which of those a rule means is a comparison between plans, not a property
+     * of one: a rule enumerating a classpath's classes reads the partition in every plan.
+     */
+    static List<PartitionRead> prefixReads(String rule, String plan, Map<String, Integer> keyWidths,
+                                           Set<String> columns) {
+        var found = new ArrayList<PartitionRead>();
+        String[] lines = plan.split("\n");
+        for (int i = 1; i < lines.length; i++) {
+            Matcher access = ACCESS.matcher(lines[i].trim());
+            Matcher item = ITEM.matcher(lines[i - 1].trim());
+            if (!access.find() || !item.find() || access.group(2) != null) {
+                continue;
+            }
+            var bound = new LinkedHashSet<String>();
+            for (String part : condition(lines, i, access.group(3)).split(" AND ")) {
+                Matcher b = BOUND.matcher(part.trim());
+                if (b.find()) {
+                    bound.add(b.group(1));
+                }
+            }
+            if (!bound.isEmpty() && columns.containsAll(bound)
+                    && bound.size() < keyWidths.getOrDefault(access.group(1), Integer.MAX_VALUE)) {
+                found.add(new PartitionRead(rule, item.group(1), "read by " + access.group(1)));
+            }
+        }
+        return found;
+    }
+
     /** An index condition, which H2 continues over lines of its own until the comment closes. */
     private static String condition(String[] lines, int at, String first) {
         var text = new StringBuilder(first);
