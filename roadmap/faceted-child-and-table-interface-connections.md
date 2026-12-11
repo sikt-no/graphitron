@@ -1,13 +1,13 @@
 ---
 id: R1246
 title: "@asFacet on batched child connections and table-interface connections"
-status: Ready
+status: In Progress
 bucket: feature
 priority: 4
 theme: pagination
 depends-on: []
 created: 2026-12-10
-last-updated: 2026-12-10
+last-updated: 2026-12-11
 ---
 
 # @asFacet on batched child connections and table-interface connections
