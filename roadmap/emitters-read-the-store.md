@@ -1231,6 +1231,10 @@ Recorded as each node lands.
   its pairs in `graphitron_occurrence_ordering_key_hop_pair`.
 * The `FUNCTION` skips in the path-key rules: the occurrence ordering relations are reads only, and
   `ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN` fires on a routine write alone.
+* `graphitron_occurrence_absence_reach` and its start and step rules: a nesting occurrence's absence
+  is decided a depth at a time from the deepest, each depth reading the rows of the depth below.
+* `ProjectionFlip.keepsOf`, `Nesting.keeps`, `readsSelection` and
+  `ProjectionEmitter.nestingRegistration`: what a query selects plays no part in a nesting's absence.
 
 ## Reviewer findings
 
