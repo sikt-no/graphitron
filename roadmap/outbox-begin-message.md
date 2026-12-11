@@ -1,13 +1,13 @@
 ---
 id: R1256
 title: "With begin messages configured, every mutation field with @outbox writes one before its writes, so a change-data-capture reader has the context before the row changes"
-status: In Progress
+status: In Review
 bucket: feature
 priority: 5
 theme: runtime-connection
 depends-on: []
 created: 2026-12-10
-last-updated: 2026-12-10
+last-updated: 2026-12-11
 ---
 
 # With begin messages configured, every mutation field with @outbox writes one before its writes, so a change-data-capture reader has the context before the row changes
