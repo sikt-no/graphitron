@@ -1,13 +1,13 @@
 ---
 id: R1255
 title: "A cold capture costs close to what a warm one does"
-status: Spec
+status: Ready
 bucket: dx
 priority: 4
 theme: dev-loop
 depends-on: []
 created: 2026-12-10
-last-updated: 2026-12-10
+last-updated: 2026-12-11
 ---
 
 # A cold capture costs close to what a warm one does
