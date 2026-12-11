@@ -979,14 +979,12 @@ the store is not, each emitter's query being its own.
     union carrier generates" and "A multi-row write returning a list emits a list". Its transaction
     body renders each companion the store states for the write: an `@outbox` begin message before
     the write, once per call, and the success message after it.
-    * **A DML write's transaction body is emitted from the store** `open`. An emitter under `emit`
-      renders the `OwnedScope.transactionResult` body of every DML write the walk renders today, through
-      `renderTransactionalKeyFetch` (single row, encoded key, the re-entry two-step) and `perRowLoop`
-      (bulk insert, bulk delete): the begin companions, the write, then `OutboxEmitter`'s success
-      companion with what was written. The walk's DML arms hand it the statement they render, as the
-      service arm calls `ServiceEmission`, and the walk's `OutboxHook` goes. The statements stay the
-      walk's until the parent node lands. It gives R1256 the place for its begin message on a DML
-      field, lifting the deferral R1256 stores there.
+    * **A DML write's transaction body is emitted from the store** `done`. `OwnedTransactionBody`
+      renders the `OwnedScope.transactionResult` body of every DML write and of a graphitron-owned
+      service write, the walk handing in its statement through `renderTransactionalKeyFetch` and
+      `perRowLoop` as `ServiceEmission.written` does: the begin companions, the write, then
+      `OutboxEmitter`'s success companion with what was written. It is the place R1256 puts its
+      begin message on a DML field once it lifts the deferral it stores there.
   * **A polymorphic field's fetcher is emitted from the store** `open`. `DiscriminatedQuery` and
     `PolymorphicLiftQuery` exist; a polymorphic child is L5.
   * **The errors field's fetcher is emitted from the store** `open`. `ErrorChannelRelation` states
@@ -1235,6 +1233,10 @@ Recorded as each node lands.
   is decided a depth at a time from the deepest, each depth reading the rows of the depth below.
 * `ProjectionFlip.keepsOf`, `Nesting.keeps`, `readsSelection` and
   `ProjectionEmitter.nestingRegistration`: what a query selects plays no part in a nesting's absence.
+* `OutboxHook`, `outboxHook`, the `Optional<OutboxHook>` overload of `renderTransactionalKeyFetch` and
+  the `Optional<OutboxHook>` parameters of `emitKeysTransaction` and `perRowLoop`: a
+  write's transaction body and its `@outbox` companions are rendered by `OwnedTransactionBody`, which
+  the walk hands its statement.
 
 ## Reviewer findings
 
