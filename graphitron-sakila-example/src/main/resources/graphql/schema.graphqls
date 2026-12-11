@@ -6004,6 +6004,27 @@ type Mutation {
     deleteFilmsOutbox(in: [FilmDeleteInput!]!): [ID!]!
         @mutation(typeName: DELETE, table: "film")
         @outbox(event: "FilmsDeleted", argMapping: "ids: $result")
+    # The remaining DML transaction shapes, each with a success message: a keyed UPDATE and a VALUES-
+    # join UPDATE re-read through their reentry companions, a broadcast DELETE answering encoded ids,
+    # and the three bulk payload carriers, whose per-row loop writes one message per call.
+    updateFilmOutbox(in: FilmUpdateInput!): Film
+        @mutation(typeName: UPDATE)
+        @outbox(event: "FilmUpdated", argMapping: "filmId: $result.id, title: $result.title")
+    updateFilmsOutbox(in: [FilmUpdateInput!]!): [Film!]!
+        @mutation(typeName: UPDATE)
+        @outbox(event: "FilmsUpdated", argMapping: "ids: $result.id, titles: in.title")
+    deleteFilmsByReleaseYearOutbox(in: [FilmReleaseYearDeleteInput!]!): [ID!]!
+        @mutation(typeName: DELETE, multiRow: true, table: "film")
+        @outbox(event: "FilmsDeletedByYear", argMapping: "ids: $result")
+    createFilmsPayloadOutbox(in: [FilmCreateInput!]!): FilmsPayload
+        @mutation(typeName: INSERT)
+        @outbox(event: "FilmsPayloadCreated", argMapping: "titles: in.title")
+    updateFilmsPayloadOutbox(in: [FilmUpdateInput!]!): FilmsPayload
+        @mutation(typeName: UPDATE)
+        @outbox(event: "FilmsPayloadUpdated", argMapping: "titles: in.title")
+    deleteFilmsIdCarrierOutbox(in: [FilmDeleteInput!]!): DeletedFilmsIdPayload
+        @mutation(typeName: DELETE, table: "film")
+        @outbox(event: "FilmsCarrierDeleted", argMapping: "filmIds: in.filmId")
     # @outbox on a @service mutation (ServiceOutboxExecutionTest): the service runs in one owned
     # transaction with its messages, which read their $result keys off what it returned: the value
     # itself, a member through the methods its path calls, and a node id from the record a member

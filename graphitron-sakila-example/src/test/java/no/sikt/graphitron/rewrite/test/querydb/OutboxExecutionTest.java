@@ -75,6 +75,23 @@ class OutboxExecutionTest {
             .intoMaps();
     }
 
+    /**
+     * The messages of one type whose payload's {@code key} array holds {@code element}, with that
+     * array's length.
+     */
+    private List<Map<String, Object>> holding(String type, String key, Object element) {
+        var json = element instanceof String text ? "[\"" + text + "\"]" : "[" + element + "]";
+        return dsl.fetch("select type, jsonb_array_length(payload -> ?::text) as n"
+                + " from outbox where type = ? and payload -> ?::text @> ?::jsonb",
+                key, type, key, json)
+            .intoMaps();
+    }
+
+    private int createFilm(String title) {
+        execute("mutation { createFilmOutbox(in: {title: \"" + title + "\", languageId: 1}) { id } }");
+        return filmId(title);
+    }
+
     private List<Map<String, Object>> arrayMessages(String type, String containedId) {
         return dsl.fetch("select type, payload ->> 'operation' as operation,"
                 + " jsonb_array_length(payload -> 'ids') as n"
@@ -176,5 +193,104 @@ class OutboxExecutionTest {
         assertThat(message).hasSize(1);
         assertThat(message.getFirst().get("n")).isEqualTo(2);
         assertThat(arrayMessages("FilmsDeleted", deleted.get(1))).hasSize(1);
+    }
+
+    @Test
+    void keyedUpdate_writesTheUpdatedRow() {
+        int id = createFilm(marker());
+        var title = marker();
+
+        var data = execute("mutation { updateFilmOutbox(in: {filmId: " + id + ", title: \"" + title + "\"}) { id } }");
+        var film = (Map<String, Object>) data.get("updateFilmOutbox");
+
+        var updated = messages("FilmUpdated", "title", title);
+        assertThat(updated).as("the message reads the row the update left").hasSize(1);
+        assertThat(updated.getFirst().get("film_id")).isEqualTo(film.get("id"));
+    }
+
+    @Test
+    void valuesJoinUpdate_writesOneMessageCarryingEveryUpdatedId() {
+        int idA = createFilm(marker());
+        int idB = createFilm(marker());
+        var a = marker();
+        var b = marker();
+
+        var data = execute("mutation { updateFilmsOutbox(in: [{filmId: " + idA + ", title: \"" + a + "\"},"
+            + " {filmId: " + idB + ", title: \"" + b + "\"}]) { id } }");
+        var ids = ((List<Map<String, Object>>) data.get("updateFilmsOutbox")).stream()
+            .map(r -> (String) r.get("id")).toList();
+
+        var message = holding("FilmsUpdated", "titles", a);
+        assertThat(message).as("one message for the call").hasSize(1);
+        assertThat(message.getFirst().get("n")).isEqualTo(2);
+        assertThat(holding("FilmsUpdated", "ids", ids.get(1))).as("the same message").hasSize(1);
+    }
+
+    @Test
+    void broadcastDelete_writesOneMessageCarryingEveryEncodedId() {
+        int year = 2141;
+        dsl.execute("delete from film where release_year = ?", year);
+        for (int i = 0; i < 2; i++) {
+            dsl.execute("insert into film (title, language_id, release_year) values (?, 1, ?)", marker(), year);
+        }
+
+        var data = execute("mutation { deleteFilmsByReleaseYearOutbox(in: [{releaseYear: " + year + "}]) }");
+        var deleted = (List<String>) data.get("deleteFilmsByReleaseYearOutbox");
+
+        assertThat(deleted).hasSize(2);
+        var message = holding("FilmsDeletedByYear", "ids", deleted.get(0));
+        assertThat(message).hasSize(1);
+        assertThat(message.getFirst().get("n")).isEqualTo(2);
+    }
+
+    @Test
+    void bulkPayloadInsert_writesOneMessagePerCall() {
+        var a = marker();
+        var b = marker();
+
+        execute("mutation { createFilmsPayloadOutbox(in: ["
+            + "{title: \"" + a + "\", languageId: 1}, {title: \"" + b + "\", languageId: 1}]) { films { id } } }");
+
+        var message = holding("FilmsPayloadCreated", "titles", a);
+        assertThat(message).as("one message around the per-row loop, not one per row").hasSize(1);
+        assertThat(message.getFirst().get("n")).isEqualTo(2);
+    }
+
+    @Test
+    void bulkPayloadInsert_aFailedRowLeavesNoMessage() {
+        var a = marker();
+
+        var result = run("mutation { createFilmsPayloadOutbox(in: ["
+            + "{title: \"" + a + "\", languageId: 1}, {title: \"" + marker() + "\", languageId: 999999}]) { films { id } } }");
+
+        assertThat(result.getErrors()).isNotEmpty();
+        assertThat(holding("FilmsPayloadCreated", "titles", a)).isEmpty();
+    }
+
+    @Test
+    void bulkPayloadUpdate_writesOneMessagePerCall() {
+        int idA = createFilm(marker());
+        int idB = createFilm(marker());
+        var a = marker();
+
+        execute("mutation { updateFilmsPayloadOutbox(in: [{filmId: " + idA + ", title: \"" + a + "\"},"
+            + " {filmId: " + idB + ", title: \"" + marker() + "\"}]) { films { id } } }");
+
+        var message = holding("FilmsPayloadUpdated", "titles", a);
+        assertThat(message).hasSize(1);
+        assertThat(message.getFirst().get("n")).isEqualTo(2);
+    }
+
+    @Test
+    void bulkPayloadDelete_writesOneMessagePerCall() {
+        int idA = createFilm(marker());
+        int idB = createFilm(marker());
+
+        execute("mutation { deleteFilmsIdCarrierOutbox(in: [{filmId: " + idA + "}, {filmId: " + idB + "}]) { deletedIds } }");
+
+        var message = holding("FilmsCarrierDeleted", "filmIds", idA);
+        assertThat(message).hasSize(1);
+        assertThat(message.getFirst().get("n")).isEqualTo(2);
+        assertThat(holding("FilmsCarrierDeleted", "filmIds", idB)).as("the same message").hasSize(1);
     }
 }
