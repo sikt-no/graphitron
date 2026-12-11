@@ -312,9 +312,11 @@ class WarmStartRefreshTest {
                 return List.of(stage.take(), relation.take());
             };
             var cold = read.apply(List.of(catalog, service, library));
-            // A first reading inserts what a later one merges, so the cold capture's verb is INSERT.
-            assertThat(cold.get(1)).as("the cold capture writes the graph's classes and the entries' exits")
-                .containsKeys("MERGE CODE_CLASSPATH_CLASS", "INSERT CODE_CLASS_EXIT");
+            // A first reading inserts what a later one merges, so the cold capture's verb is INSERT:
+            // the classpath's row is the reading's own, and so is every class keyed by it.
+            assertThat(cold.get(1)).as("the cold capture inserts the graph's classes and the entries' exits")
+                .containsKeys("INSERT CODE_CLASSPATH_CLASS", "INSERT CODE_CLASS_EXIT")
+                .doesNotContainKey("MERGE CODE_CLASSPATH_CLASS");
             int classes = lent.dsl().fetchCount(g, g.CLASSPATH_ID.eq(classpathOf));
             assertThat(read.apply(List.of(catalog, service, library)))
                 .as("the same entries in the same order derive nothing").containsOnly(Map.of());

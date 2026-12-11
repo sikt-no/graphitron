@@ -76,7 +76,9 @@ import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
  * one, and a reading replaces the rows of the entries it read and no others. Staged rather than
  * marked: a reading states every row of the entries it opened, prunes what they no longer declare
  * and merges the rest, so a row read again unchanged is not written, and an entry left unopened is
- * not touched at all.
+ * not touched at all. An entry whose source row the reading inserted holds no row yet, so its rows
+ * are inserted rather than staged, pruned and merged; the entries beside it the store already held
+ * are staged as before.
  */
 public final class CodeCapture {
 
@@ -180,11 +182,41 @@ public final class CodeCapture {
             }
             // Every entry read, not only the ones that declared something, so an entry that stopped
             // declaring a member loses its row.
-            staged.replace(dsl, opened, reading.pruned());
+            staged.replace(dsl, opened, reading.pruned(), unwritten(dsl, reading.inserted()));
         }
         // After the entries opened: a warm round that re-read nothing still has to read the handle
         // class when the configuration only just named it.
         handleSlots(dsl, reading);
+    }
+
+    /**
+     * The entries among {@code inserted}, whose source row the classpath reading inserted, that no
+     * relation of this family holds a row of yet, asked in this gatherer's own transaction: the
+     * classpath reading committed before this one began, so a capture of another graph opening the
+     * same entry in between may have written its rows, and an entry it did is staged and merged
+     * like any held one. An entry no capture wrote is one whose slices this reading inserts. The
+     * class files are not asked: the classpath reading wrote the census's rows of the entry before
+     * this gatherer ran, and its name rows are merged whatever this answers.
+     */
+    private static Set<String> unwritten(DSLContext dsl, Set<String> inserted) {
+        if (inserted.isEmpty()) {
+            return Set.of();
+        }
+        var bound = org.jooq.impl.DSL.val(inserted.toArray(String[]::new));
+        org.jooq.Select<org.jooq.Record1<String>> written = null;
+        for (Level level : LEVELS) {
+            if (level.table() == STORE_CLASS_FILE) {
+                continue;
+            }
+            Field<String> source = level.source();
+            var select = org.jooq.impl.DSL.select(source).from(level.table())
+                .where(source.eq(org.jooq.impl.DSL.any(bound)));
+            written = written == null ? select : written.union(select);
+        }
+        var held = new HashSet<>(dsl.fetch(written).getValues(0, String.class));
+        var unwritten = new java.util.LinkedHashSet<>(inserted);
+        unwritten.removeAll(held);
+        return unwritten;
     }
 
     /**
@@ -1435,6 +1467,21 @@ public final class CodeCapture {
             return table.getPrimaryKey().getFields();
         }
 
+        /** The entry a row is the entry's own by, every level's key leading with it. */
+        Field<String> source() {
+            return table.field(STORE_CLASS_FILE.SOURCE_NAME);
+        }
+
+        /**
+         * The entries among {@code inserted} whose slices of this relation this reading inserts: all
+         * of them, but none for the class files, whose relation the classpath reading writes first,
+         * the census's subtype, so that this owner's files of a new entry are a second owner's slice
+         * and merge, a session handle's file sharing its key with the census's row.
+         */
+        Set<String> inserting(Set<String> inserted) {
+            return table == STORE_CLASS_FILE ? Set.of() : inserted;
+        }
+
         /**
          * The rows this owner states of the relation among the entries {@code opened}: every row of
          * them but, for the class files, the census's, which the classpath reading prunes.
@@ -1540,26 +1587,52 @@ public final class CodeCapture {
          * stated is deleted, an ancestry row a class lost among them though the class kept its own.
          * Each entry {@code pruned} names, and each whose {@link EntryVersions#VERSIONED} rows this
          * writes, has its version of those rows moved.
+         *
+         * <p>An entry among {@code inserted} holds no row of any level, its source row being this
+         * reading's, so its rows are inserted where the merge would run and are neither staged nor
+         * pruned; each such entry with a row of a versioned relation has that version moved. Where
+         * every entry opened is one, no prune or merge statement is issued.
          */
-        void replace(DSLContext dsl, List<String> opened, List<String> pruned) {
+        void replace(DSLContext dsl, List<String> opened, List<String> pruned, Set<String> inserted) {
+            var held = new java.util.LinkedHashMap<Level, List<String>>();
+            var fresh = new java.util.LinkedHashMap<Level, List<Object[]>>();
             for (Level level : LEVELS) {
-                RuleText.fill(dsl, level.table(), level.key(), level.columns(), of(level));
+                var inserting = level.inserting(inserted);
+                held.put(level, opened.stream().filter(source -> !inserting.contains(source)).toList());
+                int at = level.columns().indexOf(level.source());
+                var staged = new ArrayList<Object[]>();
+                var added = new ArrayList<Object[]>();
+                for (Object[] row : of(level)) {
+                    (inserting.contains((String) row[at]) ? added : staged).add(row);
+                }
+                fresh.put(level, added);
+                if (!held.get(level).isEmpty()) {
+                    RuleText.fill(dsl, level.table(), level.key(), level.columns(), staged);
+                }
             }
             // Which entries' versioned rows this writes, asked before any prune can cascade, beside
             // the entries whose class files the classpath reading pruned, which took classes with them.
             var moved = new java.util.LinkedHashMap<org.jooq.Table<?>, Set<String>>();
             for (var relation : EntryVersions.VERSIONED) {
                 var level = level(relation);
-                var sources = EntryVersions.moving(dsl, relation, level.identity(), level.columns(),
-                    level.slice(opened));
+                var sources = held.get(level).isEmpty() ? new java.util.TreeSet<String>()
+                    : EntryVersions.moving(dsl, relation, level.identity(), level.columns(),
+                        level.slice(held.get(level)));
+                int at = level.columns().indexOf(level.source());
+                fresh.get(level).forEach(row -> sources.add((String) row[at]));
                 sources.addAll(pruned);
                 moved.put(relation, sources);
             }
             for (Level level : LEVELS.reversed()) {
-                RuleText.prune(dsl, level.table(), level.identity(), level.slice(opened));
+                if (!held.get(level).isEmpty()) {
+                    RuleText.prune(dsl, level.table(), level.identity(), level.slice(held.get(level)));
+                }
             }
             for (Level level : LEVELS) {
-                RuleText.merge(dsl, level.table(), level.key(), level.identity(), level.columns());
+                RuleText.insert(dsl, level.table(), level.columns(), fresh.get(level));
+                if (!held.get(level).isEmpty()) {
+                    RuleText.merge(dsl, level.table(), level.key(), level.identity(), level.columns());
+                }
             }
             moved.forEach((relation, sources) -> EntryVersions.move(dsl, relation, sources));
         }

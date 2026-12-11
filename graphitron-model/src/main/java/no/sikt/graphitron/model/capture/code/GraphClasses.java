@@ -16,6 +16,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static no.sikt.graphitron.model.Tables.CODE_CLASS;
 import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH;
@@ -64,8 +65,9 @@ import static org.jooq.impl.DSL.when;
  * other entries would notice. Any other capture leaves the rows as they are, an entry opened again
  * with its classes as they were among them. Staged: the rule's rows and both reachabilities are
  * computed in the stage table, the merge writes only a row whose declaring entry or whose answer
- * moved, and the prune deletes the names no entry declares any longer. Last, a classpath no graph
- * names any longer is deleted, its rows going with it.
+ * moved, and the prune deletes the names no entry declares any longer; a classpath whose row this
+ * capture inserted holds no class yet, so its rows are inserted from the stage with no prune and no
+ * merge. Last, a classpath no graph names any longer is deleted, its rows going with it.
  *
  * <p>Then whether each class is a jOOQ record, which is a question about the classpath for the same
  * reason: the chain above a class runs through whichever copy of each supertype name the classpath
@@ -103,7 +105,7 @@ public final class GraphClasses {
         }
         List<String> entries = entries(dsl, graph);
         String classpath = idOf(entries);
-        enter(dsl, classpath, entries);
+        boolean inserted = !RuleText.insertable(dsl, enter(dsl, classpath, entries)).isEmpty();
         var gc = CODE_GRAPH_CLASSPATH;
         String named = dsl.select(gc.CLASSPATH_ID).from(gc).where(gc.GRAPH_NAME.eq(graph))
             .fetchOne(gc.CLASSPATH_ID);
@@ -115,7 +117,7 @@ public final class GraphClasses {
                 .execute();
         }
         if (!derivedFrom(dsl, classpath)) {
-            derive(dsl, classpath);
+            derive(dsl, classpath, inserted);
         }
         forget(dsl);
     }
@@ -159,12 +161,17 @@ public final class GraphClasses {
      * The classpath's row and its entries, where no capture wrote them yet, and the row locked for
      * the rest of the gatherer's transaction: a capture of another graph on the same classpath waits
      * here until this one has derived and committed, and then finds the classes derived.
+     *
+     * @return the classpath, where this capture's insert wrote its row, and nothing otherwise: a
+     *         classpath whose row is this capture's holds no class yet, every relation keyed by it
+     *         hanging a foreign key on the row, and the lock keeps any other capture from writing one
      */
-    private static void enter(DSLContext dsl, String classpath, List<String> entries) {
+    private static Set<String> enter(DSLContext dsl, String classpath, List<String> entries) {
         var c = CODE_CLASSPATH;
+        boolean inserted = false;
         if (!dsl.fetchExists(c, c.CLASSPATH_ID.eq(classpath))) {
             try {
-                dsl.insertInto(c, c.CLASSPATH_ID).values(classpath).onDuplicateKeyIgnore().execute();
+                inserted = dsl.insertInto(c, c.CLASSPATH_ID).values(classpath).onDuplicateKeyIgnore().execute() > 0;
             } catch (DataAccessException raced) {
                 // Another capture inserted the row between this one's look and its insert, and
                 // committed: the row is there, which is all the insert was for.
@@ -182,10 +189,15 @@ public final class GraphClasses {
             }
             insert.execute();
         }
+        return inserted ? Set.of(classpath) : Set.of();
     }
 
-    /** Stages every name the classpath declares and what each is, then prunes and merges what moved. */
-    private static void derive(DSLContext dsl, String classpath) {
+    /**
+     * Stages every name the classpath declares and what each is, then prunes and merges what moved;
+     * where this capture {@code inserted} the classpath's row, inserts every staged row instead, the
+     * classpath holding none to prune or merge with.
+     */
+    private static void derive(DSLContext dsl, String classpath, boolean inserted) {
         var target = CODE_CLASSPATH_CLASS;
         // Each row staged once, as no record: the reachabilities below raise the records and the
         // classes reaching an unread name in the stage, and the merge writes only what moved.
@@ -194,8 +206,11 @@ public final class GraphClasses {
             target.IS_JOOQ_RECORD, target.UNREAD_SUPERTYPE_NAME);
         RuleText.fill(dsl, target, key, columns, "code", "graph-classes", "code_classpath_class_rule", classpath);
         jooqRecords(dsl, classpath, Entries.of(dsl, classpath));
-        RuleText.prune(dsl, target, key, target.CLASSPATH_ID.eq(classpath));
-        RuleText.merge(dsl, target, key, key, columns);
+        if (!inserted) {
+            RuleText.prune(dsl, target, key, target.CLASSPATH_ID.eq(classpath));
+        }
+        RuleText.merge(dsl, target, key, key, columns, target.CLASSPATH_ID,
+            inserted ? List.of(classpath) : List.of(), inserted ? List.of() : List.of(classpath));
         var r = CODE_CLASSPATH_READING_ENTRY;
         dsl.deleteFrom(r).where(r.CLASSPATH_ID.eq(classpath)).execute();
         dsl.insertInto(r, r.CLASSPATH_ID, r.SOURCE_NAME, r.RELATION_NAME, r.VERSION)

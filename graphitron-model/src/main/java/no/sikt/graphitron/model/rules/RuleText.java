@@ -82,8 +82,15 @@ public final class RuleText {
      * <p>Only the first write of a relation in the reading takes that path. A relation the reading
      * writes again, the next depth of a stepped relation, a second owner's slice, a pass updating
      * rows an earlier pass wrote, prunes and merges as every later reading does, since what it holds
-     * by then is this reading's own rows. The slices keyed by no graph, a classpath entry's, a
-     * catalog source's, write through the overloads that take no graph and are never affected.
+     * by then is this reading's own rows.
+     *
+     * <p>The slices keyed by no graph, a classpath entry's, a catalog source's, an ordered
+     * classpath's, take the same decision one grain up, through the overloads that take no graph:
+     * the writer that inserts the parent row learns from the insert's own outcome that the reading
+     * inserted it, and the relations keyed by it hold nothing of it, so their first write inserts
+     * ({@link #merge(DSLContext, org.jooq.Table, List, List, List, Field, java.util.Collection,
+     * java.util.Collection)}, {@link #insert}). A parent the reading did not insert is staged, pruned
+     * and merged, whichever graph's reading it is.
      */
     public static DSLContext firstReading(DSLContext dsl, String graph) {
         var configuration = dsl.configuration().derive();
@@ -560,6 +567,78 @@ public final class RuleText {
     }
 
     /**
+     * {@link #merge(DSLContext, org.jooq.Table, List, List, List)} for an owner whose slice is a set
+     * of parent rows, sources or a classpath, some of which this reading inserted: the staged rows
+     * whose {@code parent} is one of {@code inserted} are inserted, and those whose parent is one of
+     * {@code held} are merged. A parent row the reading inserted has nothing keyed by it, every
+     * relation keyed by one hanging a foreign key on it with {@code ON DELETE CASCADE}, so its slice
+     * holds nothing to prune or merge with; the caller prunes {@code held}'s slice alone. Where either
+     * set is empty its statement is not issued at all, so a reading that inserted every parent it
+     * opened plans no merge, and one that inserted none runs the merge it always did.
+     *
+     * <p>Only the first write of a relation's slices of a new parent inserts: a second owner's slice
+     * of the same relation, or a second pass over it, merges as any later write does, since the
+     * relation may by then hold the first owner's row on the key. {@code inserted} is decided where
+     * the parent row is inserted, from that insert's own outcome, and reaches here through
+     * {@link #insertable}.
+     *
+     * @return the rows updated and inserted
+     */
+    public static int merge(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                            List<? extends Field<?>> identity, List<? extends Field<?>> columns,
+                            Field<String> parent, java.util.Collection<String> inserted,
+                            java.util.Collection<String> held) {
+        if (inserted.isEmpty()) {
+            return held.isEmpty() ? 0 : merge(dsl, target, key, identity, columns);
+        }
+        if (held.isEmpty()) {
+            return insertStaged(dsl, target, columns, null);
+        }
+        return insertStagedAmong(dsl, target, columns, parent, inserted)
+            + mergeWithin(dsl, target, key, identity, columns, false, null, parent, held);
+    }
+
+    /**
+     * {@code inserted} as the parents whose slices a reading may insert rather than stage, prune and
+     * merge: all of them, or none where the store's handle sets {@link #ALWAYS_STAGE}, so a test
+     * comparing the two ways switches every writer at one place.
+     */
+    public static Set<String> insertable(DSLContext dsl, java.util.Collection<String> inserted) {
+        return Boolean.TRUE.equals(dsl.configuration().data(ALWAYS_STAGE)) ? Set.of() : Set.copyOf(inserted);
+    }
+
+    /**
+     * Inserts {@code rows} into {@code target} itself, each holding {@code columns}' values in their
+     * order, one insert bound once per row: the write a slice whose parent row this reading inserted
+     * takes where no step reads its stage table, as {@link #stage} writes a first reading's rule
+     * straight into its target.
+     *
+     * @return the rows inserted
+     */
+    public static int insert(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> columns,
+                             List<Object[]> rows) {
+        if (rows.isEmpty()) {
+            return 0;
+        }
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        var insert = dsl.insertInto((org.jooq.Table) target).columns(columns)
+            .values(Collections.nCopies(columns.size(), null));
+        return IntStream.of(dsl.batch(insert, rows.toArray(new Object[0][])).execute()).sum();
+    }
+
+    /** Inserts {@code target}'s staged rows whose {@code parent} is one of {@code parents}, {@code columns} by name. */
+    private static int insertStagedAmong(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> columns,
+                                         Field<String> parent, java.util.Collection<String> parents) {
+        var text = composed(new Shape(Rendering.of(dsl), "insert staged among " + parent.getName(), target,
+                List.of(), List.of(), names(columns, false), null),
+            () -> "insert into " + dsl.render(target) + " (" + quoted(dsl, columns) + ") select "
+                + columns.stream().map(c -> "s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(", "))
+                + " from " + dsl.render(DSL.name(STAGE_PREFIX + relation(target))) + " s"
+                + " where s." + dsl.render(DSL.name(parent.getName())) + " = any({0})");
+        return run(dsl, text, DSL.val(parents.toArray(String[]::new)));
+    }
+
+    /**
      * Inserts {@code target}'s staged rows, {@code columns} by name: all of them, or where {@code round}
      * is given those whose {@code round} is the one {@code bindings} binds.
      */
@@ -582,13 +661,33 @@ public final class RuleText {
     private static int mergeWithin(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                                    List<? extends Field<?>> identity, List<? extends Field<?>> columns,
                                    boolean sliced, Field<Integer> round, QueryPart... bindings) {
+        return mergeWithin(dsl, target, key, identity, columns, sliced, round, null, null, bindings);
+    }
+
+    /**
+     * {@link #mergeWithin(DSLContext, org.jooq.Table, List, List, List, boolean, Field, QueryPart...)}
+     * over the staged rows whose {@code parent} is one of {@code parents} alone, where both are given:
+     * an owner merging its held parents' rows beside the rows of the parents it inserted. Never with
+     * a graph's slice or a round, so the parents bind first.
+     */
+    private static int mergeWithin(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                                   List<? extends Field<?>> identity, List<? extends Field<?>> columns,
+                                   boolean sliced, Field<Integer> round, Field<String> parent,
+                                   java.util.Collection<String> parents, QueryPart... bindings) {
+        if (parent != null && (sliced || round != null)) {
+            throw new IllegalArgumentException("a merge among parents is no graph's slice and steps no round");
+        }
+        QueryPart[] bound = parent == null ? bindings : new QueryPart[] {DSL.val(parents.toArray(String[]::new))};
         var rest = columns.stream().filter(c -> !identity.contains(c)).toList();
-        var text = composed(new Shape(Rendering.of(dsl), sliced ? "merge sliced" : "merge", target,
+        var text = composed(new Shape(Rendering.of(dsl),
+                (sliced ? "merge sliced" : "merge") + (parent == null ? "" : " among " + parent.getName()), target,
                 names(key, false), names(rest, false), names(columns, false),
                 round == null ? null : round.getName()),
             () -> {
                 String within = sliced ? "t." + dsl.render(DSL.name("GRAPH_NAME")) + " = {0} and " : "";
-                String rows = round == null ? "" : "s." + dsl.render(DSL.name(round.getName())) + " = {1} and ";
+                String rows = round == null
+                    ? parent == null ? "" : "s." + dsl.render(DSL.name(parent.getName())) + " = any({0}) and "
+                    : "s." + dsl.render(DSL.name(round.getName())) + " = {1} and ";
                 String staged = dsl.render(DSL.name(STAGE_PREFIX + target.getName().toUpperCase(Locale.ROOT)));
                 String table = dsl.render(target);
                 String keyed = key.stream()
@@ -606,7 +705,7 @@ public final class RuleText {
                     + columns.stream().map(c -> "s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(", "))
                     + ")";
             });
-        return run(dsl, text, bindings);
+        return run(dsl, text, bound);
     }
 
     /**

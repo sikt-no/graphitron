@@ -264,8 +264,10 @@ public final class JooqFactCapture {
         if (tables.isEmpty()) {
             return Set.of();
         }
-        graphSources(dsl, graphName, tables.stream().map(TableAt::source).distinct().toList(), true);
-        sources(dsl, tables);
+        // The sources whose registry row this reading inserted hold no sql_ row yet, so their slices
+        // are inserted where the merge runs, and only the sources held before are pruned and merged.
+        var inserted = RuleText.insertable(dsl,
+            graphSources(dsl, graphName, tables.stream().map(TableAt::source).distinct().toList(), true));
         // Every level staged, then pruned and merged together; a level derived from another's stage
         // after it.
         schemas(dsl, jooq, tables);
@@ -293,7 +295,7 @@ public final class JooqFactCapture {
         nodeLegacyKeyColumns(dsl, legacyKeys);
         nodeLegacyKeyUnreadable(dsl, legacyKeys);
         routines(dsl, jooq, tables, entryName);
-        prunedAndMerged(dsl, sourceNames(tables));
+        prunedAndMerged(dsl, sourceNames(tables), inserted);
         return sourceNames(tables);
     }
 
@@ -324,35 +326,35 @@ public final class JooqFactCapture {
     // ------------------------------------------------------------------------- the sql_ relations
 
     /**
-     * The registry rows every {@code sql_} row hangs its source on. A jOOQ package is a source the
-     * store read, on the same terms as a schema file. Written only where it is missing: the row is
-     * shared by every graph reading the package, and nothing it says changes with another reading.
+     * The registry rows of {@code sources} that are missing, inserted, and the rest left alone: the
+     * rows every {@code sql_} row hangs its source on, a jOOQ package being a source the store read on
+     * the same terms as a schema file. Read before written, since a row every graph shares is held by
+     * any statement that writes it, even an insert that would find it there, for the rest of that
+     * capture's transaction; a read holds nothing.
+     *
+     * @return the sources whose row the insert wrote, a row another capture inserted between the read
+     *         and the insert counting nothing: those hold no {@code sql_} row yet
      */
-    private static void sources(DSLContext dsl, List<TableAt> tables) {
-        register(dsl, List.copyOf(sourceNames(tables)));
-    }
-
-    /**
-     * The registry rows of {@code sources} that are missing, inserted, and the rest left alone. Read
-     * before written, since a row every graph shares is held by any statement that writes it, even
-     * an insert that would find it there, for the rest of that capture's transaction; a read holds
-     * nothing.
-     */
-    private static void register(DSLContext dsl, List<String> sources) {
+    private static Set<String> register(DSLContext dsl, List<String> sources) {
         var t = STORE_SOURCE;
         var held = new java.util.HashSet<>(dsl.select(t.SOURCE_NAME).from(t)
             .where(t.SOURCE_NAME.in(sources)).fetch(t.SOURCE_NAME));
         var missing = sources.stream().filter(source -> !held.contains(source)).distinct().toList();
         if (missing.isEmpty()) {
-            return;
+            return Set.of();
         }
-        var rows = missing.stream().collect(Rows.toRowList(
-            source -> val(source, t.SOURCE_NAME),
-            source -> val(JOOQ_SCHEMA, t.SOURCE_KIND)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.SOURCE_KIND)
-                .values(markers)
-                .onDuplicateKeyIgnore());
+        int[] counts = dsl.batch(dsl.insertInto(t, t.SOURCE_NAME, t.SOURCE_KIND)
+                .values((String) null, (String) null)
+                .onDuplicateKeyIgnore(),
+            missing.stream().map(source -> new Object[] {source, JOOQ_SCHEMA}).toArray(Object[][]::new))
+            .execute();
+        var inserted = new LinkedHashSet<String>();
+        for (int i = 0; i < missing.size(); i++) {
+            if (counts[i] > 0) {
+                inserted.add(missing.get(i));
+            }
+        }
+        return inserted;
     }
 
     private static void schemas(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables) {
@@ -781,16 +783,14 @@ public final class JooqFactCapture {
      * writes it itself. Absent, the catalog is captured and every graph-scoped view over it
      * returns nothing, which reads as a capture that did not run.
      */
-    private static void graphSources(DSLContext dsl, String graphName, List<String> sources,
-                                     boolean read) {
-        if (read) {
-            // Only where it is missing: the registry row is shared, and a reading changes nothing
-            // it says. A source seen and not read has its row already.
-            register(dsl, sources);
-        }
+    private static Set<String> graphSources(DSLContext dsl, String graphName, List<String> sources,
+                                            boolean read) {
+        // Only where it is missing: the registry row is shared, and a reading changes nothing it
+        // says. A source seen and not read has its row already.
+        Set<String> inserted = read ? register(dsl, sources) : Set.of();
 
         if (graphName == null) {
-            return;
+            return inserted;
         }
         var t = STORE_GRAPH_SOURCE;
         var membership = sources.stream().collect(Rows.toRowList(
@@ -800,6 +800,7 @@ public final class JooqFactCapture {
             dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME)
                 .values(markers)
                 .onDuplicateKeyIgnore());
+        return inserted;
     }
 
     /**
@@ -1139,14 +1140,23 @@ public final class JooqFactCapture {
      *
      * <p>Every key between these relations deletes downstream, so a row whose identity changed takes
      * what hangs off it with it, and the merge writes it and them again.
+     *
+     * <p>A source among {@code inserted}, whose registry row this reading inserted, holds no row yet:
+     * its staged rows are inserted at each level where the held sources' are merged, after the held
+     * sources' prune, so no cascade from that prune can reach them. Where every source is one, no
+     * prune or merge statement runs at all.
      */
-    private static void prunedAndMerged(DSLContext dsl, Set<String> sources) {
-        for (Level level : LEVELS.reversed()) {
-            RuleText.prune(dsl, level.target(), level.identity(),
-                level.target().field(SQL_TABLE.SOURCE_NAME.getName(), String.class).in(sources));
+    private static void prunedAndMerged(DSLContext dsl, Set<String> sources, Set<String> inserted) {
+        var held = sources.stream().filter(source -> !inserted.contains(source)).toList();
+        if (!held.isEmpty()) {
+            for (Level level : LEVELS.reversed()) {
+                RuleText.prune(dsl, level.target(), level.identity(),
+                    level.target().field(SQL_TABLE.SOURCE_NAME.getName(), String.class).in(held));
+            }
         }
         for (Level level : LEVELS) {
-            RuleText.merge(dsl, level.target(), level.key(), level.identity(), level.columns());
+            RuleText.merge(dsl, level.target(), level.key(), level.identity(), level.columns(),
+                level.target().field(SQL_TABLE.SOURCE_NAME.getName(), String.class), inserted, held);
         }
     }
 
