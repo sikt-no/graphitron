@@ -12,9 +12,8 @@ import com.palantir.javapoet.CodeBlock;
  * developer can breakpoint the decode and read a meaningful stack frame.
  *
  * <p>Here rather than on any one host because every host that decodes a node id must fail the same
- * way: the key helpers {@link CompositeDecodeHelperRegistry} mints for a predicate, the record helpers
- * {@link RecordDecodeFragments} mints for an {@code argMapping} projection or a {@code @service}
- * input-bean member, the lookup rows {@link LookupRows} builds, the legacy core's DML input
+ * way: the key helpers {@link CompositeDecodeHelperRegistry} mints for a predicate, the container
+ * helpers {@link RecordDecodeFragments} mints for a polymorphic slot, the lookup rows {@link LookupRows} builds, the legacy core's DML input
  * decodes and jOOQ-record {@code @service} decodes, and the node fetcher's judgement of the id
  * {@code Query.node} and {@code Query.nodes} are handed. A message that differed between them would tell a
  * client that one spelling of an id validates and another does not, and a host raising anything but

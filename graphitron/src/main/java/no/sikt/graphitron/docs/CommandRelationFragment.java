@@ -34,23 +34,17 @@ import java.util.zip.ZipFile;
  * deliberate and does not reintroduce two answers to "what exists": the source tree is read only
  * for the prose of a type the classpath already named, and a relation whose source is missing
  * fails the render rather than rendering a blank cell.
- *
- * <p><b>The geography is scanned, not assumed.</b> {@code KeyProjectionRelation} lives in
- * {@code no.sikt.graphitron.command} while its siblings live in {@code no.sikt.graphitron.plan},
- * so the scan covers both packages. A table that assumed the relations were all in one place
- * would teach the wrong shape on the page whose job is to teach that shape.
  */
 public final class CommandRelationFragment {
 
-    /** The packages a command relation may live in. Both, because one of them does. */
-    private static final List<String> SCANNED_PACKAGES =
-        List.of("no.sikt.graphitron.plan", "no.sikt.graphitron.command");
+    /** The packages a command relation may live in. */
+    private static final List<String> SCANNED_PACKAGES = List.of("no.sikt.graphitron.plan");
 
     /** The naming convention that makes a type a command relation. */
     private static final String RELATION_SUFFIX = "Relation";
 
     /**
-     * A floor under the rendered row count. The reactor holds seven relations today; a render that
+     * A floor under the rendered row count. The reactor holds five relations today; a render that
      * found one or none means the scan stopped reaching the packages, and an almost-empty table is
      * exactly the plausible-looking wrong answer this fragment exists to prevent.
      */

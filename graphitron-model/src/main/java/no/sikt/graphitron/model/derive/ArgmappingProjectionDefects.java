@@ -93,8 +93,9 @@ public final class ArgmappingProjectionDefects {
         Set.of(INTENT_ARGMAPPING_PROJECTION_DEFECT, INTENT_RESOLVED_NODE_KEY_PROJECTION));
 
     /**
-     * The sites whose emitters read a resolved key projection: a routine IN parameter, reading its
-     * column off a decoded record through {@code ProjectedKeyReads}, and a {@code @service} or
+     * The sites whose emitters read a resolved key projection: a root routine's IN parameter, whose
+     * read the store renders, decoding the id off the store's fills ({@code RoutineArgumentEmitter}),
+     * and a {@code @service} or
      * {@code @condition} method parameter, which the fetcher or the conditions class the store emits
      * decodes into the node's record and reads the column off, one id or a list of them. The three
      * condition sites are one emitter, the conditions class, which is why they are wired together. A {@code @service} field whose fetcher the store does not
@@ -104,11 +105,9 @@ public final class ArgmappingProjectionDefects {
      * emits reads a projection off the call's slot, wherever the @condition is written.
      *
      * <p>The set is keyed on the site and so says nothing about whether every <em>emitter</em> at a
-     * wired site reads a projection. That second question is the plan's, asked as row presence in
-     * {@code EmitPlan}: a projection at a coordinate no wired emitter owns fails the build there
-     * rather than being emitted as an ordinary nested read. The two gates are complementary, and
-     * neither subsumes the other, because this one runs before any plan exists and that one cannot
-     * see the directive a pair was spelled on.
+     * wired site reads a projection. The one routine emitter that reads none, a child field's
+     * routine step, is refused in the store as {@code ROUTINE_STEP_NODE_ID_UNSUPPORTED}, so a
+     * projection never reaches it as an ordinary nested read.
      */
     private static final Set<Site> EMITTING_SITES =
         EnumSet.of(Site.ROUTINE, Site.SERVICE, Site.FIELD_CONDITION, Site.INPUT_FIELD_CONDITION,

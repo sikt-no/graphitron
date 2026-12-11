@@ -35,12 +35,6 @@ final class TypeFetcherEmissionContext {
     private final String parentTypeName;
     private final no.sikt.graphitron.rewrite.GraphitronSchema graphitronSchema;
 
-    // The helper-name resolver for this <Type>Fetchers class, covering the create* (jOOQ record +
-    // bean) and decode* method-name namespaces. Defaults to the bare resolver so schema-free / unit /
-    // out-of-band contexts (which carry at most one class per simple name) behave exactly as before;
-    // TypeFetcherGenerator installs a populated one up front.
-    private FetchersHelperNames fetchersHelperNames = FetchersHelperNames.bare();
-
     private final no.sikt.graphitron.render.ArgPathHelperRegistry argPathHelpers =
         new no.sikt.graphitron.render.ArgPathHelperRegistry();
 
@@ -50,13 +44,6 @@ final class TypeFetcherEmissionContext {
     // in contexts that never opened the bracket, which the slot emitter turns into a throw rather
     // than a call to a helper nothing drains.
     private no.sikt.graphitron.render.CompositeDecodeHelperRegistry nodeIdDecodeHelpers;
-
-    // The graph's projected argMapping bindings, for the renderers that emit a decode-and-project
-    // read. Empty by default so out-of-band and unit contexts behave as they did; TypeFetcherGenerator
-    // installs the plan's relation up front, alongside the helper-name resolver the host allocates
-    // decode<TypeName>Record names from.
-    private no.sikt.graphitron.command.KeyProjectionRelation keyProjections =
-        no.sikt.graphitron.command.KeyProjectionRelation.empty();
 
     // The store's error channels, for the catch arms naming their outcome type's dispatch table.
     private no.sikt.graphitron.emit.ErrorChannelRelation errorChannels =
@@ -146,11 +133,6 @@ final class TypeFetcherEmissionContext {
      */
     no.sikt.graphitron.render.ArgPathHelperRegistry argPathHelpers() {
         return argPathHelpers;
-    }
-
-    /** Installs the graph's projected {@code argMapping} bindings for this class's emission. */
-    void setKeyProjections(no.sikt.graphitron.command.KeyProjectionRelation keyProjections) {
-        this.keyProjections = keyProjections;
     }
 
     /** Installs the store's {@code @outbox} rows for this class's emission. */
@@ -270,19 +252,6 @@ final class TypeFetcherEmissionContext {
     }
 
     /**
-     * What this {@code <Type>Fetchers} class brings to a projected key read: the graph's projections,
-     * and this class's own {@code decode<TypeName>Record} name for a decoded record. The name is resolved
-     * lazily through {@link #fetchersHelperNames()} because the resolver is installed after this
-     * context is constructed, and it is the class's rather than a renderer's for the reason that
-     * resolver exists: two schema packages can hold same-simple-named record classes, and the
-     * {@code decode*} namespace is allocated across the whole class.
-     */
-    no.sikt.graphitron.render.ProjectedKeyHost projectedKeyHost() {
-        return new no.sikt.graphitron.render.ProjectedKeyHost(keyProjections,
-            projection -> fetchersHelperNames().decodeSingular(projection.nodeTypeName()));
-    }
-
-    /**
      * The classified {@link no.sikt.graphitron.rewrite.GraphitronSchema} being generated, or
      * {@code null} for schema-free callers (unit-tier model-only tests). The joined-table
      * interface fetcher reads each participant's classified fields off this to partition
@@ -293,17 +262,6 @@ final class TypeFetcherEmissionContext {
      */
     no.sikt.graphitron.rewrite.GraphitronSchema graphitronSchema() {
         return graphitronSchema;
-    }
-
-    /**
-     * The helper-name resolver for this class, the single home for the {@code decode*} method-name
-     * decisions. Consulted by the projected key read ({@link #projectedKeyHost}) and the
-     * helper-emission drain in {@link TypeFetcherGenerator}, so a call site and its helper always
-     * agree on the name. Defaults to the bare resolver until {@link #setFetchersHelperNames}
-     * installs a populated one.
-     */
-    FetchersHelperNames fetchersHelperNames() {
-        return fetchersHelperNames;
     }
 
     /**
@@ -322,15 +280,6 @@ final class TypeFetcherEmissionContext {
      */
     void setNodeIdDecodeHelpers(no.sikt.graphitron.render.CompositeDecodeHelperRegistry registry) {
         this.nodeIdDecodeHelpers = registry;
-    }
-
-    /**
-     * Install the populated {@link FetchersHelperNames} resolver for this class. Called once by
-     * {@link TypeFetcherGenerator} <em>before</em> any field body emits, so every call site and the
-     * helper drain read the same resolver.
-     */
-    void setFetchersHelperNames(FetchersHelperNames names) {
-        this.fetchersHelperNames = names;
     }
 
     // Companion methods a field-body emitter declares alongside the fetcher method it is

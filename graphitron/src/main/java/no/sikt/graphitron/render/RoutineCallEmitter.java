@@ -8,17 +8,10 @@ import no.sikt.graphitron.rewrite.model.RoutineRef;
 import no.sikt.graphitron.rewrite.model.TableExpr;
 import com.palantir.javapoet.ClassName;
 
-import java.util.List;
-
 /**
  * Emits the table expression for a {@link TableExpr.RoutineCall} node: the schema's
  * generated {@code Routines} convenience method invoked with the bound IN parameters,
  * {@code Routines.<method>(<args>)}. Callers append {@code .as(alias)} like any table.
- *
- * <p>A parameter bound to an {@code argMapping} path whose last segment names a key column of a
- * {@code @nodeId}'s node type reads that column off a decoded record instead of off the wire map;
- * {@link ProjectedKeyReads} holds those, and the fork is row presence rather than a shape test, a
- * projected path being indistinguishable from an ordinary dotted one without the store's resolution.
  *
  * <p>The call surface forks on correlation, decided once from the bindings:
  *
@@ -54,63 +47,26 @@ public final class RoutineCallEmitter {
      *                     values (the env-vs-SelectedField fork)
      * @param argHelpers   collects the descent helper a dot-path binding needs; untouched when
      *                     every binding names a bare slot
-     * @param keys         the emitting method's node-id decodes: a binding whose path projects a
-     *                     key column reads it off a decoded record from here, and the caller emits
-     *                     {@link ProjectedKeyReads#declarations()} ahead of the statement holding
-     *                     this expression
      */
     public static CodeBlock emitCall(TableExpr.RoutineCall rc, PreviousNodeRef previousNode,
-            ArgumentValueSource argSource, ArgPathHelperRegistry argHelpers,
-            ProjectedKeyReads keys) {
+            ArgumentValueSource argSource, ArgPathHelperRegistry argHelpers) {
         var routine = rc.routine();
         boolean correlated = routine.argBindings().stream()
             .anyMatch(b -> b.source() instanceof ParamSource.SourceColumn);
         CodeBlock args = CodeBlock.join(routine.argBindings().stream()
-            .map(b -> argExpression(b, correlated, previousNode, argSource, argHelpers, keys))
+            .map(b -> argExpression(b, correlated, previousNode, argSource, argHelpers))
             .toList(), ", ");
         return CodeBlock.of("$T.$L($L)", routine.routinesClass(), routine.methodName(), args);
     }
 
-    /**
-     * A path's value read off the request: the outer slot directly when the path is one segment,
-     * otherwise through a registered descent helper that walks the tail and applies the leaf cast.
-     * Untyped at the read where the caller asks for {@code Object}, which is what the wire read
-     * behind a projected binding wants: the decode helper guards the wire shape itself, so a value
-     * that is not a string is a null decode rather than a cast failure.
-     */
-    private static CodeBlock descentRead(List<String> segments, TypeName leafType,
-            ArgumentValueSource argSource, ArgPathHelperRegistry argHelpers) {
-        String head = segments.getFirst();
-        CodeBlock root = switch (argSource) {
-            case ArgumentValueSource.Env ignored -> CodeBlock.of("env.getArgument($S)", head);
-            case ArgumentValueSource.FromSelectedField sf ->
-                CodeBlock.of("$L.getArguments().get($S)", sf.sfLocal(), head);
-        };
-        if (segments.size() == 1) {
-            return root;
-        }
-        return CodeBlock.of("$L($L)",
-            argHelpers.register(head, segments.subList(1, segments.size()), leafType), root);
-    }
-
     private static CodeBlock argExpression(RoutineRef.ArgBinding b, boolean correlated,
             PreviousNodeRef previousNode, ArgumentValueSource argSource,
-            ArgPathHelperRegistry argHelpers, ProjectedKeyReads keys) {
+            ArgPathHelperRegistry argHelpers) {
         return switch (b.source()) {
             case ParamSource.Arg arg -> {
-                // Row presence decides, not a shape test on the path: a projected binding's path
-                // looks exactly like an ordinary dotted one, the difference being which of its
-                // segments the @nodeId is, which is the store's resolution and the sink's to apply.
-                // The whole-slot install rail is asked first: where it owns the binding this sink
-                // stands aside, which is the precedence ProjectedKeyReads.installRailOwns states.
-                var projected = ProjectedKeyReads.installRailOwns(arg.extraction())
-                    ? java.util.Optional.<CodeBlock>empty()
-                    : keys.readFor(segmentNames(arg.path()),
-                        leaf -> descentRead(leaf, TypeName.get(Object.class), argSource, argHelpers));
-                CodeBlock raw = projected
-                    .orElseGet(() -> arg.path().isHead()
-                        ? typedSlotRead(b.paramType(), arg.path().headName(), argSource)
-                        : nestedSlotRead(b.paramType(), arg.path(), argSource, argHelpers));
+                CodeBlock raw = arg.path().isHead()
+                    ? typedSlotRead(b.paramType(), arg.path().headName(), argSource)
+                    : nestedSlotRead(b.paramType(), arg.path(), argSource, argHelpers);
                 yield correlated ? CodeBlock.of("$T.val($L)", DSL, raw) : raw;
             }
             case ParamSource.SourceColumn sc -> switch (previousNode) {
@@ -123,11 +79,6 @@ public final class RoutineCallEmitter {
                         sc.column().javaName());
             };
         };
-    }
-
-    /** A resolved path's segment names, outermost first: the {@code argMapping} as written. */
-    private static List<String> segmentNames(PathExpr path) {
-        return path.segments().stream().map(PathExpr.Segment::name).toList();
     }
 
     /** The bare-slot read: the argument value typed at the read itself. */

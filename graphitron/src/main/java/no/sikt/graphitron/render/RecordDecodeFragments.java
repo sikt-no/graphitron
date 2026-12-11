@@ -13,9 +13,8 @@ import no.sikt.graphitron.model.jooq.ColumnRef;
  * {@code private static <Record> decode<TypeName>Record(Object wire)}. Every host that decodes a node id into
  * a record emits this.
  *
- * <p>Two emitted forms come off the one body below: the client-error form, and the
- * null-returning form a polymorphic slot's per-candidate arm needs. Beside them sits the container
- * helper a polymorphic slot calls, which composes the null-returning form per candidate with the
+ * <p>The emitted form is the null-returning one a polymorphic slot's per-candidate arm needs. Beside
+ * it sits the container helper a polymorphic slot calls, which composes it per candidate with the
  * multi-candidate failure {@link NodeIdDecodeFailure} spells.
  *
  * <p>A jOOQ-record-typed {@code @service} input-bean member decodes one on {@code <Type>Fetchers}, the
@@ -32,49 +31,10 @@ public final class RecordDecodeFragments {
     private RecordDecodeFragments() {}
 
     /**
-     * The decode helper for one node type, under the name its host allocated, raising the
-     * client error {@link NodeIdDecodeFailure} spells when the id does not decode.
-     *
-     * <p>The load is one {@code fromArray} call regardless of key arity, so a composite key just names
-     * N fields, and each value is coerced through its column's {@code DataType} and registered
-     * {@code Converter} rather than through the deprecated {@code convert(Object)}. Statement form
-     * throughout (explicit types, named locals, no {@code var}) per the "generated code is read and
-     * debugged" principle.
-     *
-     * <p>The two failure shapes are told apart on purpose. A wire value that is not a string at all is
-     * an absent or wrong-shaped argument, so the helper returns {@code null} and lets its caller decide;
-     * a string that does not decode is a malformed id or a well-formed id of another type, which is a
-     * client error and throws. A caller that wants the first to be an error too raises it at the call
-     * site, where it knows what the value was for.
-     *
-     * <p>Both hosts raise the same failure. A conditions class hosting an {@code argMapping}
-     * key-column projection sits beside {@link CompositeDecodeHelperRegistry}'s key helpers reading
-     * the same wire value at a different grain, and a {@code <Type>Fetchers} class hosting an
-     * input-bean member decode reads it at a {@code @service} boundary; one bad id fails identically
-     * at every grain, or a client learns that one spelling of an id validates and another does not.
-     *
-     * @param name          the method name the host allocated for this record type
-     * @param encoderClass  the generated node-id encoder the decode goes through
-     * @param typeId        the wire type id the encoded id carries
-     * @param nodeTypeName  the node type as the failure message names it to the client
-     * @param keyColumns    the node type's key columns in key order, the shape the load names
-     * @param nodeTable     the node type's own table, whose record the load materialises
-     * @param outputPackage the run's output package, which is how the generated client-error type is
-     *                      reached
-     */
-    public static MethodSpec decodeHelper(String name, ClassName encoderClass, String typeId,
-            String nodeTypeName, java.util.List<no.sikt.graphitron.model.jooq.ColumnRef> keyColumns,
-            TableRef nodeTable, String outputPackage) {
-        return decodeHelper(name, encoderClass, typeId, keyColumns, nodeTable,
-            NodeIdDecodeFailure.throwStatement(outputPackage, encoderClass, typeId, nodeTypeName,
-                "nodeId", "nodeId"));
-    }
-
-    /**
-     * The same body whose arity mismatch returns {@code null} instead of failing, for a caller that
-     * is about to try another candidate. The one form of this helper that does not raise: a
-     * polymorphic slot's per-candidate arm has to be able to tell "this id is not mine" from "this id
-     * is broken", and the form above answers both with a throw, so a right-prefix-wrong-arity
+     * The decode helper for one candidate node type, under the name its host allocated, whose arity
+     * mismatch returns {@code null} instead of failing, for a caller that is about to try another
+     * candidate. A polymorphic slot's per-candidate arm has to be able to tell "this id is not mine"
+     * from "this id is broken", and a raising form would answer both with a throw, so a right-prefix-wrong-arity
      * id would surface one candidate's own mismatch error instead of the dispatch's message naming
      * every candidate. {@code decodeColumns} already returns {@code null} for a foreign prefix, so one
      * arm answers both misses.
@@ -197,9 +157,12 @@ public final class RecordDecodeFragments {
     }
 
     /**
-     * The shared body, with the mismatch failure supplied. The raising and the null-returning forms
-     * above route through here, so the decode, the arity check and the positional load have one
-     * spelling and only the mismatch branch differs.
+     * The body, with the mismatch branch supplied: the decode, the arity check and the positional
+     * load. The load is one {@code fromArray} call regardless of key arity, so a composite key just
+     * names N fields, and each value is coerced through its column's {@code DataType} and registered
+     * {@code Converter} rather than through the deprecated {@code convert(Object)}. Statement form
+     * throughout (explicit types, named locals, no {@code var}) per the "generated code is read and
+     * debugged" principle.
      */
     private static MethodSpec decodeHelper(String name, ClassName encoderClass, String typeId,
             java.util.List<no.sikt.graphitron.model.jooq.ColumnRef> keyColumns,

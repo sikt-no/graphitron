@@ -32,27 +32,21 @@ import java.util.Set;
  * <p>{@link #sessionIdentity} judges the {@code $session} bindings and the configured handle
  * class against the build's {@code <sessionState>} and the classpath, which no other family reads.
  *
- * <p>{@link #nodeIdDecodeCoverage} is the second member that is not a detection, and it is not one
- * for a different reason than {@link #keyProjections}: it is half of a rule whose other half the
- * store does not hold at all. What the generator did about each decoding {@code @nodeId} coordinate
+ * <p>Not every member is a detection. {@link #nodeIdDecodeCoverage} is not one because it is half of
+ * a rule whose other half the store does not hold at all. What the generator did about each decoding {@code @nodeId} coordinate
  * is the classification run's own fact, so the verdict is pronounced where the run's ledger meets
  * these rows, and what rides here is only the store's side of the subtraction.
  *
  * <p>{@link #legacyKeyShapes} is the shapes the encoder converts old ids through, an emission fact
- * on {@link #keyProjections}' terms.
- *
- * <p>Not every member is a detection, and {@link #keyProjections} is the first that is not: it is the
- * positive half of the {@code argMapping} node-id resolution, read for the plan to emit from rather
- * than to reject. It rides here because the store handle does, opened for the capture and closed with
- * it, so a later phase wanting a store fact either reads it inside this pass or reopens the store to
- * ask a question the pass could have answered. The record is therefore what one open store yielded,
- * violations and emission facts alike.
+ * read for the encoder to emit from rather than to reject. It rides here because the store handle
+ * does, opened for the capture and closed with it, so a later phase wanting a store fact either
+ * reads it inside this pass or reopens the store to ask a question the pass could have answered.
+ * The record is therefore what one open store yielded, violations and emission facts alike.
  */
 public record StoreDetections(ClaimConflicts.Detection claims,
                               ArgmappingProjectionDefects.Detection argmappingProjections,
                               ReferenceForParticipantDefects.Detection referenceForParticipants,
                               SessionIdentityDefects.Detection sessionIdentity,
-                              ResolvedKeyProjections.Projections keyProjections,
                               NodeIdDecodeCoverageFacts.Facts nodeIdDecodeCoverage,
                               StoreLegacyKeyShapes.Shapes legacyKeyShapes) {
 
@@ -67,8 +61,8 @@ public record StoreDetections(ClaimConflicts.Detection claims,
      * the residue the gate discloses rather than one this roster closes.
      *
      * <p>Keyed by name rather than by the record component, because the name is what a gate's
-     * failure has to print, and because one entry, {@link ResolvedKeyProjections}, reads through
-     * {@code read} rather than a {@code detect} and so has no uniform method to key on.
+     * failure has to print, and because some entries read through {@code read} rather than a
+     * {@code detect} and so have no uniform method to key on.
      */
     public static Map<String, Set<Table<?>>> reads() {
         var roster = new LinkedHashMap<String, Set<Table<?>>>();
@@ -76,7 +70,6 @@ public record StoreDetections(ClaimConflicts.Detection claims,
         roster.put("ArgmappingProjectionDefects", ArgmappingProjectionDefects.READS);
         roster.put("ReferenceForParticipantDefects", ReferenceForParticipantDefects.READS);
         roster.put("SessionIdentityDefects", SessionIdentityDefects.READS);
-        roster.put("ResolvedKeyProjections", ResolvedKeyProjections.READS);
         roster.put("NodeIdDecodeCoverageFacts", NodeIdDecodeCoverageFacts.READS);
         roster.put("StoreLegacyKeyShapes", StoreLegacyKeyShapes.READS);
         return Collections.unmodifiableMap(roster);
@@ -97,7 +90,6 @@ public record StoreDetections(ClaimConflicts.Detection claims,
                     ArgmappingProjectionDefects.detect(dsl, graphName),
                     ReferenceForParticipantDefects.detect(dsl, graphName),
                     SessionIdentityDefects.detect(dsl, graphName),
-                    ResolvedKeyProjections.read(dsl, graphName),
                     NodeIdDecodeCoverageFacts.read(dsl, graphName),
                     StoreLegacyKeyShapes.read(dsl, graphName));
             }
@@ -110,7 +102,6 @@ public record StoreDetections(ClaimConflicts.Detection claims,
             ArgmappingProjectionDefects.Detection.empty(),
             ReferenceForParticipantDefects.Detection.empty(),
             SessionIdentityDefects.Detection.empty(),
-            ResolvedKeyProjections.Projections.empty(),
             NodeIdDecodeCoverageFacts.Facts.empty(),
             StoreLegacyKeyShapes.Shapes.empty());
     }

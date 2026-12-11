@@ -24,8 +24,7 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
  * {@link ColumnRef}s on the {@link TableRef} whose constants they are read off, and where each
  * current key value sits among them.
  *
- * <p>An emission fact rather than a detection, read for the encoder to emit from on
- * {@link ResolvedKeyProjections}' terms. A shape whose table's schema publishes no {@code Tables}
+ * <p>An emission fact rather than a detection, read for the encoder to emit from. A shape whose table's schema publishes no {@code Tables}
  * class is left out, as {@link StoreNodeTables} leaves out such a node, since the conversion cannot
  * name its columns.
  */

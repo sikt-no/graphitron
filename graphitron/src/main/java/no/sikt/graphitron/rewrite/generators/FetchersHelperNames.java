@@ -3,11 +3,6 @@ package no.sikt.graphitron.rewrite.generators;
 import com.palantir.javapoet.ClassName;
 import no.sikt.graphitron.render.InputBeanFragments;
 
-import java.util.Collection;
-import java.util.LinkedHashSet;
-import java.util.Map;
-import java.util.Set;
-
 /**
  * The single home for every private-static helper-method name emitted on one {@code <Type>Fetchers}
  * class. Two prefix namespaces write into that class's method namespace:
@@ -22,94 +17,20 @@ import java.util.Set;
  *       node types can sit over one table. The container arm names a polymorphic container a
  *       {@code @nodeId(typeName:)} points at a slot, whose helper decodes into whichever member's
  *       record the wire id belongs to. One schema cannot declare a node type and a container under
- *       one name, so the two arms cannot collide by construction; {@link #of} checks the emitted
- *       names anyway, for the day a producer feeds the namespace something that is not a schema
- *       type name.</li>
+ *       one name, so the two arms cannot collide.</li>
  * </ul>
  *
- * <h3>The populated / default split</h3>
- *
- * <p>{@link #of} builds a <em>populated</em> resolver from a class's collected decoders.
- * {@link #bare} returns the <em>default</em> resolver of schema-free / unit / out-of-band contexts,
- * which answers every name unconditionally.
+ * <p>Every name is a function of its input alone, so {@link #bare} answers every name.
  */
 final class FetchersHelperNames implements InputBeanFragments.Names {
 
-    private final boolean populated;
-    /** The node types whose {@code decode<TypeName>Record} helper this class hosts. */
-    private final Set<String> decodeTypeNames;
-    /** The polymorphic containers whose {@code decode<Container>Record} helper this class hosts. */
-    private final Set<String> decodeContainerNames;
+    private static final FetchersHelperNames BARE = new FetchersHelperNames();
 
-    private FetchersHelperNames(boolean populated, Set<String> decodeTypeNames,
-            Set<String> decodeContainerNames) {
-        this.populated = populated;
-        this.decodeTypeNames = decodeTypeNames;
-        this.decodeContainerNames = decodeContainerNames;
-    }
+    private FetchersHelperNames() {}
 
-    /**
-     * The default (never-populated) resolver: answers every name. Used by schema-free / unit /
-     * out-of-band emission contexts.
-     */
+    /** The resolver, answering every name. */
     static FetchersHelperNames bare() {
-        return new FetchersHelperNames(false, Set.of(), Set.of());
-    }
-
-    /**
-     * Build the populated resolver for one {@code <Type>Fetchers} class from every node type whose
-     * {@code @nodeId} record decode this class hosts.
-     */
-    static FetchersHelperNames of(Collection<String> decodeTypeNames) {
-        return of(decodeTypeNames, Map.of());
-    }
-
-    /**
-     * The two-input form, adding the polymorphic containers a {@code @nodeId(typeName:)} names at a
-     * slot on this class, each mapped to the member type names its helper dispatches over. The
-     * members are taken rather than inferred because they are a third claimant on the same
-     * namespace ({@link #decodeContainerMember}) and the check below is the only place all three
-     * meet.
-     */
-    static FetchersHelperNames of(Collection<String> decodeTypeNames,
-            Map<String, ? extends Collection<String>> decodeContainers) {
-        var types = new LinkedHashSet<>(decodeTypeNames);
-        checkDecodeNamespace(types, decodeContainers);
-        return new FetchersHelperNames(true, types, new LinkedHashSet<>(decodeContainers.keySet()));
-    }
-
-    /**
-     * Refuses a duplicate claim on the {@code decode*} namespace. Both arms are GraphQL type names
-     * and one schema declares each name once, so this cannot fire on schema input; it fires the day
-     * a producer feeds the namespace a name that is not a schema type name, which is the fault the
-     * retired per-class stem resolution used to paper over with an ordinal. Same refusal shape as
-     * the routing-hole checks below, and for the same reason: a silently shared name is a decode
-     * body that answers for a type it was not built for.
-     */
-    private static void checkDecodeNamespace(Set<String> typeNames,
-            Map<String, ? extends Collection<String>> containers) {
-        var claimed = new LinkedHashSet<String>();
-        for (String typeName : typeNames) {
-            claim(claimed, decodeRecordName(typeName));
-            claim(claimed, decodeRecordName(typeName) + "List");
-        }
-        for (var container : containers.entrySet()) {
-            String stem = decodeRecordName(container.getKey());
-            claim(claimed, stem);
-            claim(claimed, stem + "List");
-            for (String member : container.getValue()) {
-                claim(claimed, stem + member);
-            }
-        }
-    }
-
-    private static void claim(Set<String> claimed, String name) {
-        if (!claimed.add(name)) {
-            throw new IllegalStateException(
-                "Two decode* helpers on one <Type>Fetchers class claim the name '" + name + "'."
-                + " Every decode* name is a GraphQL type name, which a schema declares once, so a"
-                + " duplicate claim means a naming site fed the resolver something that is not one.");
-        }
+        return BARE;
     }
 
     /** {@code create<Bean>} singular helper name for a bean / {@code @record} POJO class. */
@@ -128,9 +49,6 @@ final class FetchersHelperNames implements InputBeanFragments.Names {
      * back one table, and each checks the wire id against its own typeId.
      */
     @Override public String decodeSingular(String typeName) {
-        if (populated && !decodeTypeNames.contains(typeName)) {
-            throw uncollectedDecode("node type", typeName);
-        }
         return decodeRecordName(typeName);
     }
 
@@ -144,9 +62,6 @@ final class FetchersHelperNames implements InputBeanFragments.Names {
      * reads the wire id's type prefix and decodes into whichever member's record it names.
      */
     @Override public String decodeContainerSingular(String containerName) {
-        if (populated && !decodeContainerNames.contains(containerName)) {
-            throw uncollectedDecode("polymorphic container", containerName);
-        }
         return decodeRecordName(containerName);
     }
 
@@ -169,15 +84,5 @@ final class FetchersHelperNames implements InputBeanFragments.Names {
     /** The one spelling of a {@code decode*} stem: both arms are GraphQL type names. */
     private static String decodeRecordName(String graphqlTypeName) {
         return "decode" + graphqlTypeName + "Record";
-    }
-
-    /**
-     * A routing hole: a silent fallback would name a helper nothing emitted.
-     */
-    private static IllegalStateException uncollectedDecode(String what, String name) {
-        return new IllegalStateException(
-            "FetchersHelperNames was asked to name a decode* helper for a " + what
-            + " it never collected: " + name + ". Every naming site must route through the resolver"
-            + " built from this <Type>Fetchers class's decoders and containers.");
     }
 }

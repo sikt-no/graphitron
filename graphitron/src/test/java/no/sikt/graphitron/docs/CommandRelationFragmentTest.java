@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * <p>The fragment itself is never committed, so it has no verify diff to drift against. These are
  * the assertions that stand in for one: that the scan still finds every relation, that a renamed
- * relation appears rather than vanishing, and that the geography the table teaches is the real one.
+ * relation appears rather than vanishing.
  */
 @UnitTier
 class CommandRelationFragmentTest {
@@ -33,27 +33,9 @@ class CommandRelationFragmentTest {
         assertThat(rows).extracting(CommandRelationFragment.Row::simpleName)
             .as("the universe comes from the classpath, so an added relation appears here without "
                 + "anyone updating a list, and a renamed one fails the render rather than vanishing")
-            .contains("ConditionRelation", "FetcherEdgeRelation", "KeyProjectionRelation",
+            .contains("ConditionRelation", "FetcherEdgeRelation",
                       "LauncherRelation", "ProjectionRelation",
                       "TypeUnitRelation");
-    }
-
-    @Test
-    void theTriangleGeographyIsScannedRatherThanAssumed() throws IOException {
-        List<CommandRelationFragment.Row> rows = CommandRelationFragment.rows(sourceRoot());
-
-        assertThat(rows)
-            .as("KeyProjectionRelation lives in command, not plan. A page teaching the "
-                + "command/plan/render triangle must not state that the relations are all in plan, "
-                + "so the scan covers both packages and this is what holds it to that.")
-            .anySatisfy(row -> {
-                assertThat(row.simpleName()).isEqualTo("KeyProjectionRelation");
-                assertThat(row.packageName()).isEqualTo("no.sikt.graphitron.command");
-            })
-            .anySatisfy(row -> {
-                assertThat(row.simpleName()).isEqualTo("LauncherRelation");
-                assertThat(row.packageName()).isEqualTo("no.sikt.graphitron.plan");
-            });
     }
 
     @Test

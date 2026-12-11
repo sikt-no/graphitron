@@ -1,7 +1,6 @@
 package no.sikt.graphitron.rewrite;
 
 import graphql.schema.GraphQLSchema;
-import no.sikt.graphitron.command.KeyProjectionRelation;
 import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.plan.ConditionCommands;
 import no.sikt.graphitron.plan.FetchersPlanner;
@@ -43,7 +42,6 @@ public final class TypeFetcherRenderTestSupport {
             typeUnits.errorFetchers(),
             RoutineWriteQuery.Rows.empty(),
             no.sikt.graphitron.emit.RootFrame.Rows.empty(),
-            KeyProjectionRelation.empty(),
             no.sikt.graphitron.emit.ErrorChannelRelation.empty(),
             no.sikt.graphitron.emit.OutboxQuery.Rows.empty(),
             no.sikt.graphitron.emit.RecordAccessorQuery.Rows.empty(), no.sikt.graphitron.emit.ServiceEmission.none(),

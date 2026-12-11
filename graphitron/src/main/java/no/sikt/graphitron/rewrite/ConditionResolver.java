@@ -200,8 +200,7 @@ final class ConditionResolver {
      * it ({@code "p: filter.languageId"}) both resolve there, and both hand the parameter a column's
      * own value.
      *
-     * <p>Where a bare binding resolves on both rails, this one wins, and the rule is stated for
-     * render at {@link no.sikt.graphitron.render.ProjectedKeyReads#installRailOwns}. This contract is
+     * <p>Where a bare binding resolves on both rails, this one wins. This contract is
      * uniform across key arity (a scalar at arity one, a jOOQ {@code Row} above it) where a projection
      * is per-column by construction, so a projection could not spell the composite half of it. The
      * consequence an author sees is an asymmetry at a composite key, and it is deliberate: a bare

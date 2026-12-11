@@ -3,7 +3,6 @@ package no.sikt.graphitron.rewrite.generators;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.MethodSpec;
 import no.sikt.graphitron.render.InputBeanFragments;
-import no.sikt.graphitron.render.RecordDecodeFragments;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
 
 /**
@@ -76,21 +75,6 @@ final class InputBeanInstantiationEmitter {
     static MethodSpec buildPolymorphicDecodeHelperList(
             CallSiteExtraction.NodeIdDecodePolymorphicRecord poly, FetchersHelperNames names) {
         return InputBeanFragments.polymorphicDecodeHelperList(poly, names);
-    }
-
-    /**
-     * Emits {@code private static <Record> decode<TypeName>Record(Object wire)}: decode the base64
-     * NodeId to its raw key values and load them positionally into a fresh target record. The body is
-     * {@link RecordDecodeFragments#decodeHelper}'s; an id that does not decode is an authored-input
-     * error and throws the client error every other {@code @nodeId} site raises, mirroring the
-     * {@code ThrowOnMismatch} arm.
-     */
-    static MethodSpec buildRecordDecodeHelper(CallSiteExtraction.NodeIdDecodeRecord rec, FetchersHelperNames names,
-            String outputPackage) {
-        // One body, two hosts: the name stays this class's namespace's to allocate, which is why it
-        // is passed in.
-        return RecordDecodeFragments.decodeHelper(names.decodeSingular(rec.typeName()), rec.encoderClass(),
-            rec.typeId(), rec.typeName(), rec.keyColumns(), rec.table(), outputPackage);
     }
 
     /** {@code private static List<<Record>> decode<TypeName>RecordList(Object wire)}; see {@link InputBeanFragments#recordDecodeListHelper}. */

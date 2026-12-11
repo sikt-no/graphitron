@@ -83,13 +83,10 @@ public final class PathFragments {
             case JoinStep.Hop hop -> switch (hop.target()) {
                 case TableExpr.Catalog c -> CodeBlock.of("$T.$L",
                     CatalogRefs.constantsClass(c.table()), c.table().javaFieldName());
-                // A child-side routine hop carries no projection sink of its own: it is reached
-                // through a JoinStep rather than through a command row, so the plan refuses to
-                // produce a plan whose projected binding sits at a coordinate no wired emitter
-                // owns, and a shape that would arrive here fails the build with its coordinate
-                // named. See ProjectedKeyReads.unprojected().
+                // A child-side routine hop reads no key column out of a decoded node id: a node id
+                // reaching its parameter is refused in the store as ROUTINE_STEP_NODE_ID_UNSUPPORTED.
                 case TableExpr.RoutineCall rc -> RoutineCallEmitter.emitCall(rc, previousNode,
-                    argSource, argHelpers, ProjectedKeyReads.unprojected());
+                    argSource, argHelpers);
             };
         };
     }

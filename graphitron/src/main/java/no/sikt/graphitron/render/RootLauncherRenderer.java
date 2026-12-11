@@ -71,8 +71,8 @@ public final class RootLauncherRenderer {
      * answer for the run's connection fields, which names the class a connection row builds.
      */
     public static MethodSpec render(LauncherCommand row, CarrierDsl carrierDsl,
-            no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections, ArgPathHelperRegistry argHelpers, ProjectedKeyHost keyHost) {
-        return render(row, carrierDsl, connections, CodeBlock.of(""), argHelpers, keyHost);
+            no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections, ArgPathHelperRegistry argHelpers) {
+        return render(row, carrierDsl, connections, CodeBlock.of(""), argHelpers);
     }
 
     /**
@@ -83,9 +83,8 @@ public final class RootLauncherRenderer {
      */
     public static MethodSpec render(LauncherCommand row, CarrierDsl carrierDsl,
             no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections, CodeBlock batchedDslDeclaration,
-            ArgPathHelperRegistry argHelpers, ProjectedKeyHost keyHost) {
-        return render(row, carrierDsl, connections, batchedDslDeclaration, CodeBlock.of(""), argHelpers,
-            keyHost);
+            ArgPathHelperRegistry argHelpers) {
+        return render(row, carrierDsl, connections, batchedDslDeclaration, CodeBlock.of(""), argHelpers);
     }
 
     /**
@@ -98,7 +97,7 @@ public final class RootLauncherRenderer {
      */
     public static MethodSpec render(LauncherCommand row, CarrierDsl carrierDsl,
             no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections, CodeBlock batchedDslDeclaration,
-            CodeBlock fanOutNarrowing, ArgPathHelperRegistry argHelpers, ProjectedKeyHost keyHost) {
+            CodeBlock fanOutNarrowing, ArgPathHelperRegistry argHelpers) {
         if (row.tenancy() instanceof TenantStrategy.Fanned fanned
                 && fanned.narrowing().isEmpty() != fanOutNarrowing.isEmpty()) {
             throw new IllegalStateException("Graphitron generator bug (tenant fan-out): the launcher"

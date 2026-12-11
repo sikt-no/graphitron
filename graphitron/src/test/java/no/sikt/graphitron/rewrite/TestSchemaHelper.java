@@ -10,7 +10,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import no.sikt.graphitron.model.jooq.JooqCatalog;
 import no.sikt.graphitron.model.grammar.NodeDeclaration;
-import no.sikt.graphitron.model.derive.ResolvedKeyProjections;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.model.schema.input.SchemaInput;
 import no.sikt.graphitron.model.schema.input.SchemaInputAttribution;
@@ -228,19 +227,7 @@ public final class TestSchemaHelper {
     /** {@link #storeBackedPlan(java.nio.file.Path, String)} under a context the caller names. */
     public static no.sikt.graphitron.plan.EmitPlan storeBackedPlan(java.nio.file.Path directory,
             String schemaText, RunContext ctx) {
-        return storeBackedPlan(directory, schemaText, ctx,
-            no.sikt.graphitron.model.derive.ResolvedKeyProjections.Projections.empty());
-    }
-
-    /**
-     * The same with key projections the caller states rather than the empty set. Those are the one
-     * plan input still resolved outside this window in production, so a test whose subject is a
-     * projected {@code argMapping} spells them here as the store would have resolved them.
-     */
-    public static no.sikt.graphitron.plan.EmitPlan storeBackedPlan(java.nio.file.Path directory,
-            String schemaText, RunContext ctx,
-            no.sikt.graphitron.model.derive.ResolvedKeyProjections.Projections projections) {
-        return storeBacked(directory, schemaText, ctx, projections).plan();
+        return storeBacked(directory, schemaText, ctx).plan();
     }
 
     /**
@@ -251,8 +238,7 @@ public final class TestSchemaHelper {
         var ctx = TestConfiguration.testContext();
         var bundle = walkBundle(no.sikt.graphitron.model.test.Scenario.load(path).composed(), ctx);
         return facts.read(path, graph -> no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(),
-            bundle.federationLink(), bundle.usesOneOf(), ctx.outputPackage(),
-            no.sikt.graphitron.model.derive.ResolvedKeyProjections.Projections.empty(), graph.handle()));
+            bundle.federationLink(), bundle.usesOneOf(), ctx.outputPackage(), graph.handle()));
     }
 
     /**
@@ -266,8 +252,7 @@ public final class TestSchemaHelper {
         var bundle = walkBundle(no.sikt.graphitron.model.test.Scenario.load(path).composed(), ctx);
         return facts.read(path, graph -> no.sikt.graphitron.rewrite.compile.PlanCompileGraph.project(
             no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(),
-                bundle.usesOneOf(), ctx.outputPackage(),
-                no.sikt.graphitron.model.derive.ResolvedKeyProjections.Projections.empty(), graph.handle()),
+                bundle.usesOneOf(), ctx.outputPackage(), graph.handle()),
             no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.render(ctx.outputPackage()),
             bundle.model(), graph.handle()));
     }
@@ -277,8 +262,7 @@ public final class TestSchemaHelper {
                                no.sikt.graphitron.emit.RecordAccessorQuery.Rows recordAccessors,
                                no.sikt.graphitron.emit.RootFrame.Rows rootFrames) {}
 
-    private static StoreBacked storeBacked(java.nio.file.Path directory, String schemaText, RunContext ctx,
-            no.sikt.graphitron.model.derive.ResolvedKeyProjections.Projections projections) {
+    private static StoreBacked storeBacked(java.nio.file.Path directory, String schemaText, RunContext ctx) {
         var bundle = walkBundle(schemaText, ctx);
         // The run's outbox block, and the session handle its payload may read a member of, are the
         // configuration this capture carries over; everything else a context holds stays as the plan
@@ -294,7 +278,7 @@ public final class TestSchemaHelper {
             no.sikt.graphitron.model.test.CatalogInput.of(ctx), testClasspath(), configuration,
             graph -> {
                 var plan = no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(),
-                    bundle.federationLink(), bundle.usesOneOf(), ctx.outputPackage(), projections,
+                    bundle.federationLink(), bundle.usesOneOf(), ctx.outputPackage(),
                     graph.handle());
                 return new StoreBacked(plan, no.sikt.graphitron.emit.RecordAccessorQuery.read(graph.handle()),
                     no.sikt.graphitron.emit.RootFrame.Rows.framed(plan.rootReads(),
@@ -323,14 +307,13 @@ public final class TestSchemaHelper {
     public static java.util.List<com.palantir.javapoet.TypeSpec> storeBackedFetchers(
             java.nio.file.Path directory, String schemaText, RunContext ctx) {
         var bundle = buildBundle(schemaText, ctx);
-        var backed = storeBacked(directory, schemaText, ctx,
-            no.sikt.graphitron.model.derive.ResolvedKeyProjections.Projections.empty());
+        var backed = storeBacked(directory, schemaText, ctx);
         var plan = backed.plan();
         return no.sikt.graphitron.rewrite.generators.TypeFetcherGenerator.generate(
             bundle.model(), bundle.assembled(), ctx.outputPackage(), plan.launchers(),
             plan.typeUnits().fetchers(), plan.typeUnits().errorFetchers(), plan.routineWrites(),
             backed.rootFrames(),
-            plan.keyProjections(), plan.errorChannels(), plan.outboxes(), backed.recordAccessors(), no.sikt.graphitron.emit.ServiceEmission.none(),
+            plan.errorChannels(), plan.outboxes(), backed.recordAccessors(), no.sikt.graphitron.emit.ServiceEmission.none(),
             no.sikt.graphitron.emit.ConnectionKeyShape.none(), plan.projections().flip());
     }
 

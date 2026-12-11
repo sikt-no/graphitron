@@ -110,9 +110,7 @@ public class TypeFetcherGenerator {
      * relation on the generation result so the bidirectional closure oracle can join it against
      * the emitted units. {@code routineWrites} is the run's routine-write rows, read once from the
      * store, which the two {@code @routine}-writing mutation shapes render their entry points from.
-     * {@code keyProjections} is the graph's projected {@code argMapping} bindings, the one relation
-     * that comes from the fact store rather than the walk; a routine call whose IN parameter binds one
-     * reads its column off a decoded node id instead of off the wire map. {@code errorChannels} is the
+     * {@code errorChannels} is the
      * store's error channels, from which every catch arm names the dispatch table of the outcome type
      * its producer catches into. {@code outboxes} is the store's {@code @outbox} rows, which the DML
      * sites that write a table read to write a message beside their write. {@code recordAccessors}
@@ -135,7 +133,6 @@ public class TypeFetcherGenerator {
             List<no.sikt.graphitron.command.TypeUnitCommand.ErrorFetchersUnit> errorRows,
             no.sikt.graphitron.emit.RoutineWriteQuery.Rows routineWrites,
             no.sikt.graphitron.emit.RootFrame.Rows rootFrames,
-            no.sikt.graphitron.command.KeyProjectionRelation keyProjections,
             no.sikt.graphitron.emit.ErrorChannelRelation errorChannels,
             no.sikt.graphitron.emit.OutboxQuery.Rows outboxes,
             no.sikt.graphitron.emit.RecordAccessorQuery.Rows recordAccessors,
@@ -164,7 +161,7 @@ public class TypeFetcherGenerator {
             if (type instanceof GraphitronType.TableType || type instanceof GraphitronType.NodeType
                     || type instanceof GraphitronType.RootType || type instanceof GraphitronType.ResultType) {
                 result.add(generateForType(schema, row.typeName(), assembled, outputPackage,
-                    nestingByType.get(row.typeName()), launchers, routineWrites, rootFrames, keyProjections,
+                    nestingByType.get(row.typeName()), launchers, routineWrites, rootFrames,
                     errorChannels, outboxes, recordAccessors, services, connectionKeyShape, projectionFlip));
             } else {
                 var wiring = reach.wiringFor(row.typeName());
@@ -189,7 +186,6 @@ public class TypeFetcherGenerator {
                     // against it comes back empty, which is exactly the behaviour this arm wants.
                     routineWrites,
                     rootFrames,
-                    keyProjections,
                     errorChannels,
                     outboxes,
                     recordAccessors,
@@ -356,35 +352,6 @@ public class TypeFetcherGenerator {
             runLaunchers.facets());
     }
 
-    /**
-     * Adds one {@code decode<TypeName>Record} target per node type this class's projected
-     * {@code argMapping} bindings decode against, into the same map the input-bean decoders land in.
-     * Two families want the same body and this is where they meet: the map's key is the node type
-     * name, so a class hosting both an input-bean {@code @nodeId} member and a projected routine
-     * parameter over one node type emits one body and both call sites name it through the class's
-     * own resolver.
-     *
-     * <p>The leaf carrier is built here rather than on the command row because it is walk-side
-     * vocabulary, which a command may not hold; the projection carries the same facts in pure-data
-     * form (its wire type id, its key columns and a {@link TableRef}) and this shell is where they
-     * are put back into the shape the legacy body builder takes. The encoder class is the one part
-     * the row cannot carry, being generator configuration rather than a captured fact, so it is
-     * minted here from the output package this run emits into. {@code nonNull} is irrelevant to the
-     * body and passed {@code false}, the flag being the input-bean member's own nullability rather
-     * than a fact about the decode.
-     */
-    private static void collectProjectionDecoders(
-            no.sikt.graphitron.command.KeyProjectionRelation keyProjections, String typeName,
-            String outputPackage,
-            Map<String, CallSiteExtraction.NodeIdDecodeRecord> out) {
-        var encoderClass = no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage);
-        keyProjections.rows().stream()
-            .filter(row -> row.coordinate().getTypeName().equals(typeName))
-            .forEach(row -> out.putIfAbsent(row.nodeTypeName(),
-                new CallSiteExtraction.NodeIdDecodeRecord(encoderClass, row.nodeTypeName(),
-                    row.typeId(), row.keyColumns(), row.nodeTable(), false)));
-    }
-
     /** First-occurrence-wins index of the {@code NestingField} embedding each nesting-reached type. */
     private static void indexNestingByType(GraphitronField field, Map<String, ChildField.NestingField> out) {
         // A pivot edge reaches its projection type with the same generic-Record shape a nesting
@@ -431,7 +398,6 @@ public class TypeFetcherGenerator {
             no.sikt.graphitron.plan.LauncherRelation launchers,
             no.sikt.graphitron.emit.RoutineWriteQuery.Rows routineWrites,
             no.sikt.graphitron.emit.RootFrame.Rows rootFrames,
-            no.sikt.graphitron.command.KeyProjectionRelation keyProjections,
             no.sikt.graphitron.emit.ErrorChannelRelation errorChannels,
             no.sikt.graphitron.emit.OutboxQuery.Rows outboxes,
             no.sikt.graphitron.emit.RecordAccessorQuery.Rows recordAccessors,
@@ -450,7 +416,7 @@ public class TypeFetcherGenerator {
         TableRef parentTable = type instanceof GraphitronType.TableBackedType tbt ? tbt.table() : null;
         GraphitronType.ResultType resultType = type instanceof GraphitronType.ResultType rt ? rt : null;
         return generateTypeSpec(typeName, parentTable, resultType, fields, assembled, outputPackage, schema,
-            dualWiring, launchers, routineWrites, rootFrames, keyProjections, errorChannels, outboxes, recordAccessors,
+            dualWiring, launchers, routineWrites, rootFrames, errorChannels, outboxes, recordAccessors,
             services, connectionKeyShape, projectionFlip);
     }
 
@@ -626,8 +592,7 @@ public class TypeFetcherGenerator {
             // are read from the fact store, which a model-only caller has none of. A coordinate that
             // writes through @routine fails the dispatch's drift guard by name here, which is the
             // signal to render it through a store-backed plan instead.
-            no.sikt.graphitron.emit.RoutineWriteQuery.Rows.empty(),
-            no.sikt.graphitron.command.KeyProjectionRelation.empty());
+            no.sikt.graphitron.emit.RoutineWriteQuery.Rows.empty());
     }
 
     /**
@@ -643,7 +608,6 @@ public class TypeFetcherGenerator {
             no.sikt.graphitron.plan.LauncherCommands.produceWithoutSchema(fields, outputPackage,
                 no.sikt.graphitron.command.CarrierDsl.ENV_ACQUIRED),
             no.sikt.graphitron.emit.RoutineWriteQuery.Rows.empty(),
-            no.sikt.graphitron.command.KeyProjectionRelation.empty(),
             errorChannels);
     }
 
@@ -655,9 +619,7 @@ public class TypeFetcherGenerator {
      * default it to a per-call throwaway. {@code launchers} is the launcher relation the root
      * emission dispatches on and {@code routineWrites} the store's routine-write rows the two
      * {@code @routine}-writing mutation arms render from; the schema-free overloads derive the
-     * launchers from the fields and pass no rows. {@code keyProjections} is the graph's projected
-     * {@code argMapping} bindings, which no walk-side caller can derive at all: it comes from the fact store, so the
-     * schema-free overloads pass the empty relation.
+     * launchers from the fields and pass no rows.
      */
     static TypeSpec generateTypeSpec(String typeName, TableRef parentTable,
             GraphitronType.ResultType resultType, List<GraphitronField> fields,
@@ -666,10 +628,9 @@ public class TypeFetcherGenerator {
             GraphitronSchema graphitronSchema,
             ChildField.NestingField dualWiring,
             no.sikt.graphitron.plan.LauncherRelation launchers,
-            no.sikt.graphitron.emit.RoutineWriteQuery.Rows routineWrites,
-            no.sikt.graphitron.command.KeyProjectionRelation keyProjections) {
+            no.sikt.graphitron.emit.RoutineWriteQuery.Rows routineWrites) {
         return generateTypeSpec(typeName, parentTable, resultType, fields, assembled, outputPackage,
-            graphitronSchema, dualWiring, launchers, routineWrites, keyProjections,
+            graphitronSchema, dualWiring, launchers, routineWrites,
             no.sikt.graphitron.emit.ErrorChannelRelation.empty());
     }
 
@@ -681,10 +642,9 @@ public class TypeFetcherGenerator {
             ChildField.NestingField dualWiring,
             no.sikt.graphitron.plan.LauncherRelation launchers,
             no.sikt.graphitron.emit.RoutineWriteQuery.Rows routineWrites,
-            no.sikt.graphitron.command.KeyProjectionRelation keyProjections,
             no.sikt.graphitron.emit.ErrorChannelRelation errorChannels) {
         return generateTypeSpec(typeName, parentTable, resultType, fields, assembled, outputPackage,
-            graphitronSchema, dualWiring, launchers, routineWrites, keyProjections, errorChannels,
+            graphitronSchema, dualWiring, launchers, routineWrites, errorChannels,
             no.sikt.graphitron.emit.OutboxQuery.Rows.empty(),
             no.sikt.graphitron.emit.RecordAccessorQuery.Rows.empty(),
             no.sikt.graphitron.emit.ServiceEmission.none());
@@ -705,14 +665,13 @@ public class TypeFetcherGenerator {
             ChildField.NestingField dualWiring,
             no.sikt.graphitron.plan.LauncherRelation launchers,
             no.sikt.graphitron.emit.RoutineWriteQuery.Rows routineWrites,
-            no.sikt.graphitron.command.KeyProjectionRelation keyProjections,
             no.sikt.graphitron.emit.ErrorChannelRelation errorChannels,
             no.sikt.graphitron.emit.OutboxQuery.Rows outboxes,
             no.sikt.graphitron.emit.RecordAccessorQuery.Rows recordAccessors,
             no.sikt.graphitron.emit.ServiceEmission services) {
         return generateTypeSpec(typeName, parentTable, resultType, fields, assembled, outputPackage,
             graphitronSchema, dualWiring, launchers, routineWrites, no.sikt.graphitron.emit.RootFrame.Rows.empty(),
-            keyProjections, errorChannels, outboxes, recordAccessors, services,
+            errorChannels, outboxes, recordAccessors, services,
             no.sikt.graphitron.emit.ConnectionKeyShape.none(), no.sikt.graphitron.emit.ProjectionFlip.none());
     }
 
@@ -729,7 +688,6 @@ public class TypeFetcherGenerator {
             no.sikt.graphitron.plan.LauncherRelation launchers,
             no.sikt.graphitron.emit.RoutineWriteQuery.Rows routineWrites,
             no.sikt.graphitron.emit.RootFrame.Rows rootFrames,
-            no.sikt.graphitron.command.KeyProjectionRelation keyProjections,
             no.sikt.graphitron.emit.ErrorChannelRelation errorChannels,
             no.sikt.graphitron.emit.OutboxQuery.Rows outboxes,
             no.sikt.graphitron.emit.RecordAccessorQuery.Rows recordAccessors,
@@ -750,7 +708,6 @@ public class TypeFetcherGenerator {
         // which records the dependency; class assembly drains the set below to decide which
         // helper methods to materialise.
         var ctx = new TypeFetcherEmissionContext(typeName, graphitronSchema);
-        ctx.setKeyProjections(keyProjections);
         ctx.setErrorChannels(errorChannels);
         ctx.setOutboxes(outboxes);
         ctx.setRecordAccessors(recordAccessors);
@@ -778,17 +735,6 @@ public class TypeFetcherGenerator {
                 ? no.sikt.graphitron.rewrite.model.SourceShape.Table
                 : no.sikt.graphitron.rewrite.model.SourceShape.Record,
             sourceIsOutcome, outputPackage);
-
-        // Build the decode* helper-name resolver from every @nodeId record-decode target on this
-        // class BEFORE any field body emits, then stash it on ctx. Every naming site reads this one
-        // resolver, so a call site and its helper agree on the name by construction. A projected
-        // argMapping binding decodes a node id into that node type's own record; one class hosts one
-        // body under one name however many sites call it.
-        var scalarDecoders = new java.util.LinkedHashMap<String,
-            CallSiteExtraction.NodeIdDecodeRecord>();
-        collectProjectionDecoders(keyProjections, typeName, outputPackage, scalarDecoders);
-        var fetchersHelperNames = FetchersHelperNames.of(scalarDecoders.keySet());
-        ctx.setFetchersHelperNames(fetchersHelperNames);
 
         // One decode-helper registry per <Type>Fetchers class: split rows-method and lookup-rows
         // filter sites that decode a @nodeId argument lift a per-class private static helper through
@@ -836,7 +782,7 @@ public class TypeFetcherGenerator {
                     builder.addMethod(no.sikt.graphitron.render.RootLauncherRenderer
                         .render(launcherRow, launchers.carrierDsl(), ctx.connections(), CodeBlock.of(""),
                             TenantDslEmitter.fanOutNarrowing(ctx, launcherRow, outputPackage),
-                            ctx.argPathHelpers(), ctx.projectedKeyHost()));
+                            ctx.argPathHelpers()));
                 }
                 case ChildField.BatchedTableField btf -> {
                     // One fetcher builder for both source shapes: the stored
@@ -858,7 +804,7 @@ public class TypeFetcherGenerator {
                     builder.addMethod(no.sikt.graphitron.render.RootLauncherRenderer
                         .render(batchedRow, launchers.carrierDsl(), ctx.connections(), dslDeclaration,
                             TenantDslEmitter.fanOutNarrowing(ctx, batchedRow, outputPackage),
-                            ctx.argPathHelpers(), ctx.projectedKeyHost()));
+                            ctx.argPathHelpers()));
                     // The correlated-lookup row additionally owns the VALUES-building
                     // input-rows helper, named by the row's minted ref (one derivation with
                     // the body's call). The env-based variant reads args from
@@ -895,7 +841,7 @@ public class TypeFetcherGenerator {
                     builder.addMethod(buildQueryTableFetcher(ctx, f, interfaceRow,
                         rootFrames.frameFor(f.parentTypeName(), f.name()), rootFrames.tenantType(), outputPackage));
                     builder.addMethod(no.sikt.graphitron.render.RootLauncherRenderer
-                        .render(interfaceRow, launchers.carrierDsl(), ctx.connections(), ctx.argPathHelpers(), ctx.projectedKeyHost()));
+                        .render(interfaceRow, launchers.carrierDsl(), ctx.connections(), ctx.argPathHelpers()));
                 }
                 case QueryField.QueryInterfaceField f -> {
                     var participantFilters = participantFiltersByTypename(f.participantFilters());
@@ -939,7 +885,7 @@ public class TypeFetcherGenerator {
                     launchers.rowFor(f.parentTypeName(), f.name()).orElse(null), launchers.carrierDsl()));
                 // Both @routine-writing shapes render from their store rows, a frame around a body.
                 // What rides beside them are per-class collectors (the arg-path helpers, the
-                // projected-key host, the request-context seam), drains rather than decisions: an
+                // request-context seam), drains rather than decisions: an
                 // emitted call and the helper it names have to land on one class together.
                 case MutationField.MutationRoutineWriteField f ->
                     renderRoutineWrite(ctx, builder, f, routineWrites, outputPackage);
@@ -974,7 +920,7 @@ public class TypeFetcherGenerator {
                     builder.addMethod(no.sikt.graphitron.render.RootLauncherRenderer.render(
                         interfaceBatchedRow, launchers.carrierDsl(), ctx.connections(),
                         TenantDslEmitter.resolve(ctx, f, outputPackage).declaration(),
-                        ctx.argPathHelpers(), ctx.projectedKeyHost()));
+                        ctx.argPathHelpers()));
                 }
                 // ParticipantColumnReferenceField: the value is materialised in the parent record by
                 // the enclosing TableInterfaceField fetcher's discriminator-gated correlated
@@ -1081,7 +1027,7 @@ public class TypeFetcherGenerator {
                     builder.addMethod(no.sikt.graphitron.render.RootLauncherRenderer
                         .render(pivotRow, launchers.carrierDsl(), ctx.connections(),
                             TenantDslEmitter.resolve(ctx, f, outputPackage).declaration(),
-                            ctx.argPathHelpers(), ctx.projectedKeyHost()));
+                            ctx.argPathHelpers()));
                 }
                 case ChildField.RecordReadField ignored         -> { /* locator read reified by FetcherEmitter.bind, collected below */ }
                 // The @service record-composite carrier's data field: the Outcome/source
@@ -1140,14 +1086,6 @@ public class TypeFetcherGenerator {
         }
         if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.OUTBOX_JSON_VALUE)) {
             builder.addMethod(no.sikt.graphitron.emit.OutboxEmitter.jsonValueHelper());
-        }
-
-        // Emit one decode<TypeName>Record helper per node type a projected binding on this class
-        // decodes into. The decode map was collected up front so the resolver could size the
-        // decode* namespace; reuse it here.
-        for (var rec : scalarDecoders.values()) {
-            builder.addMethod(InputBeanInstantiationEmitter.buildRecordDecodeHelper(rec, fetchersHelperNames,
-                outputPackage));
         }
 
         // Emit orderBy helper methods for fields with a dynamic @orderBy argument. Covers
@@ -4677,7 +4615,7 @@ public class TypeFetcherGenerator {
         ctx.addCompanionMethod(no.sikt.graphitron.render.RootLauncherRenderer.render(
             row, carrierDsl, ctx.connections(), TenantDslEmitter.resolve(ctx, field, outputPackage,
                 TenantDslEmitter.EmptyAnswerSite.Gated.INSTANCE).declaration(),
-            ctx.argPathHelpers(), ctx.projectedKeyHost()));
+            ctx.argPathHelpers()));
 
         var body = CodeBlock.builder()
             .add(emitKeysTransaction(ctx, field.name(), reentry.correlation(), statement, isList, outputPackage));

@@ -101,19 +101,6 @@ class DetectionReadReachGateTest {
         // operand's slot projection, slot parameter, call parameter and decode shape, so it expands
         // no rule at read cadence.
         REACH.put("NodeIdDecodeCoverageFacts", Set.of());
-
-        REACH.put("ResolvedKeyProjections", Set.of(
-            "graphitron_argmapping_match",
-            "graphql_element_field",
-            "intent_argmapping_bound_parameter_type",
-            "intent_argmapping_key_column_candidate",
-            // Three relations left this set when the view implementation of nodehood went. The
-            // node identity a projection needs is read off graphitron_node now, which is a table,
-            // so the seek costs nothing here and the tiered union behind it is not re-expanded per
-            // driving row. The defect rule and the membership view were reached only through that
-            // union, and went with it.
-            "intent_resolved_node_key_projection",
-            "intent_resolved_node_key_shape"));
     }
 
     @Test
@@ -125,7 +112,7 @@ class DetectionReadReachGateTest {
             // would satisfy an equality against sets nobody had filled in.
             assertThat(observed.values().stream().mapToInt(Set::size).sum())
                 .as("view bodies the detection pass expands, across every component")
-                .isGreaterThan(13);
+                .isGreaterThan(7);
             assertThat(observed)
                 .as("what the detection pass evaluates on every read, per component. A relation "
                     + "arriving here is a rule a dev round re-expands at boot and after every "

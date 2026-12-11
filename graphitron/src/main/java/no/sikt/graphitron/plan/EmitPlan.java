@@ -1,7 +1,6 @@
 package no.sikt.graphitron.plan;
 
 import no.sikt.graphitron.command.GlobalCommand;
-import no.sikt.graphitron.command.KeyProjectionRelation;
 import no.sikt.graphitron.command.GlobalUnitKind;
 import no.sikt.graphitron.command.UnitRef;
 import no.sikt.graphitron.emit.ConnectionQuery;
@@ -14,7 +13,6 @@ import no.sikt.graphitron.emit.RoutineWriteQuery;
 import no.sikt.graphitron.model.read.StoreHandle;
 
 import no.sikt.graphitron.rewrite.GraphitronSchema;
-import no.sikt.graphitron.model.derive.ResolvedKeyProjections;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.emit.SessionIdentityRows;
 
@@ -42,9 +40,7 @@ import java.util.Map;
  * generator families' membership loops replaced kind by kind), the routine-write rows
  * ({@link RoutineWriteQuery}: the routine-write emitter's own query, read once per run with each
  * write's frame and connection beside it and carried here so the reachability check below and the
- * emission read one answer), and the key-projection relation
- * ({@link no.sikt.graphitron.command.KeyProjectionRelation}: one row per {@code argMapping} binding
- * that decodes a node id and projects one of its key columns), and the store's verdict on each root
+ * emission read one answer), and the store's verdict on each root
  * read ({@link RootQuery}), read once and handed to the launchers and to the frame reader.
  * The shell folds over the rows and renders; membership decisions that used to sit in the shell
  * (the federation {@code @oneOf} gate) or inside a generator's early return (entity dispatch on a
@@ -56,7 +52,6 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                        ProjectionRelation projections, LauncherRelation launchers,
                        FetcherEdgeRelation fetcherEdges, TypeUnitRelation typeUnits,
                        RoutineWriteQuery.Rows routineWrites,
-                       KeyProjectionRelation keyProjections,
                        ErrorChannelRelation errorChannels,
                        OutboxQuery.Rows outboxes,
                        SessionIdentityRows sessionIdentity,
@@ -86,9 +81,6 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         if (routineWrites == null) {
             throw new IllegalArgumentException("the plan carries the routine-write rows; no rows is a value, not null");
         }
-        if (keyProjections == null) {
-            throw new IllegalArgumentException("the plan carries the key-projection relation; an empty relation is a value, not null");
-        }
         if (errorChannels == null) {
             throw new IllegalArgumentException("the plan carries the error-channel relation; an empty relation is a value, not null");
         }
@@ -102,10 +94,9 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
      * Produces the plan for one run. {@code federationLink} and {@code usesOneOf} are the
      * bundle's schema-level facts; the graph's session identity, read from the store
      * ({@link SessionIdentityRows}), decides the connection runtime's hook unit;
-     * {@code outputPackage} anchors every unit name. {@code projections} is the store's resolved
-     * key projections and {@code store} the open handle each planner reads its own facts through;
-     * both arrive from the fact store rather than from the walk, and {@link #produceWithoutStore}
-     * is the arm for a caller that has neither.
+     * {@code outputPackage} anchors every unit name. {@code store} is the open handle each planner
+     * reads its own facts through, which arrive from the fact store rather than from the walk, and
+     * {@link #produceWithoutStore} is the arm for a caller that has none.
      *
      * <p>A planner's query is its own. What one needs is its business, so this method hands the
      * handle down rather than reading on anyone's behalf, and a second planner wanting the same
@@ -125,14 +116,13 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                                    boolean federationLink,
                                    boolean usesOneOf,
                                    String outputPackage,
-                                   ResolvedKeyProjections.Projections projections,
                                    StoreHandle store) {
-        return produce(schema, federationLink, usesOneOf, outputPackage, projections, store,
+        return produce(schema, federationLink, usesOneOf, outputPackage, store,
             no.sikt.graphitron.rewrite.FetcherOwnership.NONE);
     }
 
     /**
-     * {@link #produce(GraphitronSchema, boolean, boolean, String, ResolvedKeyProjections.Projections, StoreHandle)},
+     * {@link #produce(GraphitronSchema, boolean, boolean, String, StoreHandle)},
      * the fetcher-hosting rows asking {@code ownership} which fields have a fetcher: a field the store
      * owns does, whatever the classified model made of it, so its type is planned a fetchers class and
      * a registrations body.
@@ -141,10 +131,9 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                                    boolean federationLink,
                                    boolean usesOneOf,
                                    String outputPackage,
-                                   ResolvedKeyProjections.Projections projections,
                                    StoreHandle store,
                                    no.sikt.graphitron.rewrite.FetcherOwnership ownership) {
-        return produce(schema, federationLink, usesOneOf, outputPackage, projections, store,
+        return produce(schema, federationLink, usesOneOf, outputPackage, store,
             store == null ? SessionIdentityRows.empty() : SessionIdentityRows.read(store), ownership);
     }
 
@@ -213,7 +202,6 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                                     boolean federationLink,
                                     boolean usesOneOf,
                                     String outputPackage,
-                                    ResolvedKeyProjections.Projections projections,
                                     StoreHandle store,
                                     SessionIdentityRows sessionIdentity,
                                     no.sikt.graphitron.rewrite.FetcherOwnership ownership) {
@@ -287,8 +275,6 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         requireEveryServiceKeyIsProjected(frames, projectionRelation, units);
         var launchers = LauncherCommands.produce(schema, conditions, outputPackage,
             projectionRelation.dslProjections(), store, rootReads);
-        var keyProjections = KeyProjectionCommands.produce(projections);
-        requireEveryProjectionIsReachable(keyProjections, launchers, conditions);
         LauncherCommands.requireResolvedOrderingsAreLowered(launchers, projectionRelation);
         return new EmitPlan(globals, conditions,
             projectionRelation,
@@ -296,50 +282,10 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
             FetcherEdgeCommands.produce(schema, conditions, outputPackage, launchers),
             typeUnits(store, schema, outputPackage, ownership),
             routineWrites,
-            keyProjections,
             errorChannels,
             outboxes,
             sessionIdentity,
             rootReads);
-    }
-
-    /**
-     * Refuses a plan whose projected {@code argMapping} binding sits at a coordinate no wired emitter
-     * owns.
-     *
-     * <p>The gate exists because a projection is invisible to the emitter that would mishandle it. A
-     * projected path is spelled exactly like an ordinary dotted one, so an emitter with no projection
-     * in hand renders the ordinary nested read: a base64 node id pulled off the wire map and handed to
-     * a routine parameter, which is the silence this whole family exists to close, arriving through the
-     * back door of an unwired site. The store-side deferral catches an unwired <em>site</em>, keyed on
-     * the directive; it cannot see that one site's emitters are wired unevenly, and the child-side
-     * routine hop reached through a {@link no.sikt.graphitron.rewrite.model.JoinStep} rather than
-     * through a command row is exactly that case.
-     *
-     * <p>Reachability is asked as row presence rather than re-derived: the coordinate has a condition
-     * row whose glue renders the projected read, or a routine read the store renders whole. A routine write, and a routine read the store renders, read
-     * their node ids off the store's fills ({@link no.sikt.graphitron.emit.RoutineArgumentEmitter})
-     * rather than off a projection, so a write's coordinates carry none here and a read's is reached. Wiring a further shape means adding its relation here, and until
-     * then the shape fails the build naming its coordinate.
-     */
-    private static void requireEveryProjectionIsReachable(KeyProjectionRelation keyProjections,
-            LauncherRelation launchers, ConditionRelation conditions) {
-        for (var projection : keyProjections.rows()) {
-            String type = projection.coordinate().getTypeName();
-            String field = projection.coordinate().getFieldName();
-            boolean reached = launchers.rootReadFor(type, field).filter(root -> root.routine() != null).isPresent()
-                || !conditions.rowsFor(type, field).isEmpty();
-            if (!reached) {
-                throw new IllegalStateException(
-                    "the argMapping entry '" + projection.argumentPath() + "' at '" + type + "."
-                    + field + "' projects key column '" + projection.column().sqlName() + "' of node"
-                    + " type '" + projection.nodeTypeName() + "', but no emitter at that coordinate"
-                    + " reads a projection: the coordinate holds no routine read the store renders and no"
-                    + " condition row. Emitting it as an ordinary"
-                    + " nested read would hand the consumer the base64 node id verbatim, so the build"
-                    + " stops here instead");
-            }
-        }
     }
 
     /**
@@ -425,16 +371,10 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
 
     /**
      * The plan of a caller with no fact store to read: every relation the walk still produces, and
-     * empty relations for the two that no longer walk. Named for what it lacks rather than
-     * defaulted into {@link #produce}, because the absence is not benign, and the two absences
-     * differ in kind.
+     * empty rows for those read from the store. Named for what it lacks rather than defaulted into
+     * {@link #produce}, because the absence is not benign.
      *
-     * <p>An empty key-projection relation means a projected {@code argMapping} binding renders as
-     * an ordinary nested read, which is the raw-base64 emission that family exists to stop, so a
-     * caller reaching for this arm is asserting its graph has no projected binding rather than
-     * being handed that assumption silently.
-     *
-     * <p>Holding no routine-write rows is the sharper one: they are read from the store, so a
+     * <p>Holding no routine-write rows is the sharpest: they are read from the store, so a
      * graph whose mutations do write through {@code @routine} has no row for them here and their
      * emission fails by name. This arm is for callers that emit no mutation fetchers at all.
      */
@@ -442,8 +382,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                                                boolean federationLink,
                                                boolean usesOneOf,
                                                String outputPackage) {
-        return produce(schema, federationLink, usesOneOf, outputPackage,
-            ResolvedKeyProjections.Projections.empty(), null);
+        return produce(schema, federationLink, usesOneOf, outputPackage, null);
     }
 
     /**
@@ -457,8 +396,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                                                boolean usesOneOf,
                                                String outputPackage,
                                                SessionIdentityRows sessionIdentity) {
-        return produce(schema, federationLink, usesOneOf, outputPackage,
-            ResolvedKeyProjections.Projections.empty(), null, sessionIdentity,
+        return produce(schema, federationLink, usesOneOf, outputPackage, null, sessionIdentity,
             no.sikt.graphitron.rewrite.FetcherOwnership.NONE);
     }
 

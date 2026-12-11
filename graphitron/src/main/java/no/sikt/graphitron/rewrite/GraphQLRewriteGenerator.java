@@ -398,7 +398,7 @@ public class GraphQLRewriteGenerator {
         }
         return new Captured(walkErrors, errors,
             EmitPlan.produce(schema, federationLink, bundle.usesOneOf(), outputPackage,
-                storeFacts.keyProjections(), store, FetcherOwnership.of(services)), warnings);
+                store, FetcherOwnership.of(services)), warnings);
     }
 
     private GraphIdentity graphIdentity() {
@@ -589,7 +589,6 @@ public class GraphQLRewriteGenerator {
             plan.launchers(), plan.typeUnits().fetchers(), plan.typeUnits().errorFetchers(),
             plan.routineWrites(),
             rootFrames,
-            plan.keyProjections(),
             plan.errorChannels(),
             plan.outboxes(),
             recordAccessors,
