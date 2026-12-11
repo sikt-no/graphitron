@@ -242,6 +242,21 @@ consider an sql query a private thing and each emitter should have its own").
     censused (`7eda4ced12`, `1eb8ddd140`). The absence is decided only where the query can prove it,
     a depth at a time from the deepest nesting occurrence; a node id, an `@externalField` and a
     `@service` are unprovable members, run by nothing to decide it.
+  * **The manual states the stored nesting absence** `open`. Four passages still describe the walk's
+    rule, which counts every `@externalField` and an empty list, while a nesting type already flipped
+    to the store (`CityNames`) follows the stored one, where a member the query cannot prove absent
+    takes no part: `map-types-to-tables.adoc` § "When a single object resolves to null" (~201, ~211),
+    `externalField.adoc` (~70), `splitQuery.adoc` (~99) and `migrating-from-legacy.adoc` (~236-238).
+    Each states the stored rule, `code-generation-triggers.adoc` § the absence rule being the source,
+    with the walk's behaviour kept only as a marked note for types not yet flipped. A `docs` change,
+    so the full build.
+  * **A nesting's provable members are stated once** `open`, a design for Alf before anything is cut.
+    `graphitron_occurrence_nesting_absence_rule.sql` spells "has an absence column, or is a nesting
+    field with an absence row" four times, and `ProjectionEmitter` (~276-288) works the same
+    membership out again and throws where it finds none. A stored member relation, written in the
+    same depth loop in `OccurrenceAbsences` before each depth's absence rows, would hold it once: the
+    mode rule becomes one `EXISTS` over it, `ProjectionQuery` reads the members, and the emitter's
+    throw becomes a key the tables hold. The emitter's "column-mapped fields" wording follows it.
   * **A nesting type and the units that nest it are emitted from the store, censused** `open`.
     A nesting type's fetchers read the row as the unit writes it, so they flip together with the
     unit of every parent that reaches the type, and not before. `ProjectionFlip` decides the flip
@@ -1103,7 +1118,12 @@ the store is not, each emitter's query being its own.
     `ArgmappingProjectionDefects` and its detections, the three
     `intent_argmapping_` projection views, `intent_resolved_node_key_shape` and
     `intent_argmapping_bound_parameter_type`, with their gate entries and fact documents. R876 keeps
-    `graphitron_argmapping_candidate` and `graphitron_argmapping_match`.
+    `graphitron_argmapping_candidate` and `graphitron_argmapping_match`. Before anything goes, each
+    unpinned verdict row of `argmapping-projection-defect.graphqls` (eleven when last counted) is
+    pinned to the store code that refuses the same case, so nothing `ArgmappingProjectionDefects`
+    refuses today is accepted once it goes; a case with no store code stops the work for a ruling.
+    `facts/undecided/resolved-node-key-projection.graphqls` goes with the views, the undecided
+    ceiling coming down by one.
 
 ## The order model (2026-12-02)
 
@@ -1213,6 +1233,27 @@ Sub-agents map, read and convert in parallel, one emitter each, with one build-r
 time (the `delegate-to-subagents` skill). A node taken up, a design fork and a hand-over each consult
 the principles-architect, and a ruling heard enters the `docs/architecture/` page that owns it the
 day it is given.
+
+Where to pick up (2026-12-11). Landed since 2026-12-10: the path element key hierarchy, S3, the
+sort-key path inference and `SORT_KEY_NOT_A_COLUMN`'s removal, the shared transaction body
+(`OwnedTransactionBody`), the stored nesting absence rule, and the generator's key-projection route.
+The order of work from here, each node's own text saying what closes it:
+
+1. "The intent node-key relations go", pinning the verdict rows first.
+2. S4, deleting the old order relations, which nothing outside their own writer rules reads.
+3. "The manual states the stored nesting absence", a known fault; and "A nesting's provable members
+   are stated once" taken to Alf as a design.
+4. The open Query-root routine nodes: the generated-scalar component, tenant routing, the payload
+   return, a read reaching a discriminated table, and a keyless table's `#tableKey` order.
+5. "A DML write's fetcher is emitted from the store", whose transaction body has landed; R1256's
+   begin message on a DML field now needs only its store deferral lifted.
+
+Two things a session here meets that are not this item's. The full build can fail
+`GraphQLQueryTest.allContentFaceted_countsOnlyRowsOfAKnownDiscriminatorValue` when test classes run
+in parallel: `DmlReprojectionExecutionTest` inserts two `content` rows and deletes them only in
+`@AfterEach`, so the faceted count sees them in between. It passes alone; file it as a Backlog item.
+And a rebase that moves `graphitron-sakila-db`'s `init.sql` leaves the test database stale: re-seed
+it as `.claude/web-environment.md` says before suspecting a diff.
 
 ## Retired vocabulary
 
