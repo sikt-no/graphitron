@@ -7,7 +7,7 @@ priority: 4
 theme: runtime-connection
 depends-on: [mutation-transaction-hook]
 created: 2026-12-10
-last-updated: 2026-12-10
+last-updated: 2026-12-11
 ---
 
 # On owned connections a consumer can run an action after a real commit, never after a rollback
@@ -45,7 +45,7 @@ The first client of the design. It goes into `docs/architecture/reference/runtim
 > Graphitron.afterCommit(ctx, jobRunner::wake);
 > ```
 >
-> Inside a mutation field's transaction it runs after the field commits; inside a transaction a `transactionControl: SERVICE` service opens, after that transaction commits. Registered inside a nested `transaction(...)`, it waits for the outermost commit, and is dropped if the nested scope rolls back. It is dropped when the transaction rolls back. Under `CommitPolicy.ROLLBACK_ONLY` every action is dropped, wherever it is registered. Otherwise, with no transaction open, the write it follows has already committed, so it runs at once: register it after the write it depends on. Actions run in the order registered, on the thread that committed, before the next field starts, so hand slow work to an executor. An action that throws changes nothing that has committed: it is logged as an ERROR naming the action's class and the class of what it threw, and the remaining actions run. On a `DSLContext` Graphitron did not create (the escape hatch) `afterCommit` throws `IllegalStateException`; use a `TransactionListener` there.
+> Inside a mutation field's transaction it runs after the field commits; inside a transaction a `transactionControl: SERVICE` service opens, after that transaction commits. Registered inside a nested `transaction(...)`, it waits for the outermost commit, and is dropped if the nested scope rolls back. It is dropped when the transaction rolls back. Under `CommitPolicy.ROLLBACK_ONLY` every action is dropped, wherever it is registered. Otherwise, with no transaction open, the write it follows has already committed, so it runs at once: register it after the write it depends on. Actions run in the order registered, on the thread that committed, before the next field starts, so hand slow work to an executor. An action that throws changes nothing that has committed: it is logged as an ERROR naming the action's class and the class of what it threw, and the remaining actions run. An action runs at most once: if closing the transaction fails after its commit went through, its actions are dropped. On a `DSLContext` Graphitron did not create (the escape hatch) `afterCommit` throws `IllegalStateException`; use a `TransactionListener` there.
 >
 > Call it from one place of your own, an interface your services depend on, so they do not import the generated facade. If what you need after a commit is to wake a process that listens, `pg_notify` on PostgreSQL or `DBMS_ALERT.SIGNAL` on Oracle, issued in the transaction, does it with no callback.
 
@@ -59,11 +59,12 @@ The first client of the design. It goes into `docs/architecture/reference/runtim
   * on failure of any scope: the pop, then the rollback, and its actions are dropped.
   The pop ordering `commit` and `end` keep today (pop only once the close succeeded on success, pop first on failure) is unchanged; the actions run after the pop on success, so an action that opens a transaction of its own on the context starts from an empty stack.
 * **Registration.** `GraphitronTransactionProvider.afterCommit(Runnable)` appends to the innermost scope's actions, or runs the action at once when no scope is open. Under `CommitPolicy.ROLLBACK_ONLY` it drops the action, whatever the stack holds. The decision is made on the policy, which is fixed at construction, not by asking the connection: under `ROLLBACK_ONLY` an empty stack does not mean the write committed, because after the first field's savepoint closes the operation transaction stays open with autocommit off until `PinnedConnection.release` discards it. The consumer entry point is `Graphitron.afterCommit(DSLContext ctx, Runnable action)` on the facade (`GraphitronFacadeGenerator`, beside `requestRejection`), which resolves `GraphitronTransactionProvider.of(ctx)` and delegates, throwing `IllegalStateException` naming the escape hatch where that is `null`. Emitted in every owned build, Java 17.
-* **A throwing action.** Caught, logged as one ERROR line naming the action's class and the thrown class, and the remaining actions run; the field's result, already committed, stands.
+* **A throwing action.** Contained by the one containment every call into consumer code goes through, so the line cannot drift from the hooks': the provider calls `ErrorRouter.contained`'s subject form, `contained(hookClass, hook, call, subject)`, which the implementing change makes package-private as its field form already is (both classes are fixed runtime, emitted into `<outputPackage>.schema` in every build). The call runs the action and answers a non-null value, so only a throw is logged, as one ERROR line naming the action's class, the thrown class and the subject "after commit"; only a `VirtualMachineError` propagates. The remaining actions run, and the field's result, already committed, stands.
+* **A failure after the commit.** `settle` commits and then re-asserts autocommit; where the re-assertion throws, the scope stays open as today and the rollback that follows drops its actions although the transaction committed. Actions are therefore at most once, and the user documentation says so; running them from the failure arm would need the close to tell a committed scope from an uncommitted one, which no other caller needs.
 * **Multi-connection fields.** Each connection has its own provider, so each connection's actions run after that connection commits, in the order the carrier commits them.
 * **No request needed.** An action is a closure, so this item does not need the request's `GraphQLContext` in the carrier; R1129 adds it for its hook.
-* **The hook rule, restated by what a hook decides.** `runtime-api.adoc` § Consumer hooks on `GraphitronRuntime` says "a hook that throws never fails the request". `VouchedValueLimit` already fails closed and R1129's `MutationHook` fails its field, so a third named exception is the wrong shape. The implementing change rewrites the passage to: a hook that tunes a default (`FetcherErrorLog`, `FetcherErrorResponse`, `BatchSizeLimit`) fails open, the default standing and one ERROR line logged; a hook whose effect the request relies on fails closed (`VouchedValueLimit` admits nothing, a `MutationHook` that throws fails its field); an after-commit action runs after the outcome is settled, so it fails nothing and is logged. If R1129 has already restated the passage by decision, this item adds only the after-commit sentence.
-* **Passages this changes.** The provider's javadoc ("knows nothing about hooks, handles, or payloads", as R1129 leaves it) says it runs the actions registered on its scopes. `runtime-extension-points.adoc`'s owned-path transactions section gains the owned counterpart of its escape-hatch `TransactionListener` sentence, and its `ROLLBACK_ONLY` paragraph states that every after-commit action is dropped.
+* **The runtime-hook rule is not this item's to restate.** `runtime-api.adoc` § Consumer hooks on `GraphitronRuntime` says "a hook that throws never fails the request: the default stands", which holds for all four hooks in that table, `VouchedValueLimit` included: it fails closed on its answer, but on a throw `vouchedValueCap` falls back to `DEFAULT_VOUCHED_VALUE_LIMIT`. An after-commit action is not a hook on `GraphitronRuntime` (no wither, a per-call registration through the facade), and a throwing one already fails nothing, so this item leaves the passage as it is and states the action's throw behaviour where `afterCommit` is documented. The passage becomes false only when R1129's `MutationHook`, which rolls back its transaction and fails its field on a throw, joins the table, so R1129 restates it; its "Passages this changes" names the passage.
+* **Passages this changes.** The provider's javadoc ("knows nothing about hooks, handles, or payloads", as R1129 leaves it) says it runs the actions registered on its scopes. The `ErrorRouter` class javadoc, which names the calls that go through the one containment, names the after-commit action among them. `runtime-extension-points.adoc`'s owned-path transactions section gains the owned counterpart of its escape-hatch `TransactionListener` sentence, and its `ROLLBACK_ONLY` paragraph states that every after-commit action is dropped.
 
 ## Tests
 
@@ -73,14 +74,16 @@ Unit tier, `GraphitronTransactionProviderGeneratorTest` over the emitted provide
 * One registered in a savepoint runs after the outermost commit; it is dropped when the savepoint rolls back and the outer scope commits.
 * Under `COMMIT`, with no scope open, it runs at once.
 * Under `ROLLBACK_ONLY` it never runs: not when registered inside a field's scope or a nested `transaction(...)`, and not when registered with the stack empty after an earlier field's `end`, while the operation transaction is still open.
-* A throwing action is logged and the next one runs.
+* A throwing action is logged once through the containment, naming its class, and the next one runs.
+* A commit whose autocommit re-assertion throws drops the scope's actions.
 * With R1129's hook installed, the order on a written top-level scope is hook, `BEFORE_COMMIT` step, commit, action.
 
 Execution tier, in `graphitron-sakila-example` beside `MutationScopeExecutionTest` and `TransactionProviderExecutionTest`:
 
 * An action registered by a mutation `@service` reads, on a separate connection, the row the field wrote: it ran after the commit. A field that rolls back runs none.
 * A `transactionControl: SERVICE` service that commits twice runs each transaction's actions after that commit.
-* Under `ROLLBACK_ONLY` no action runs, including one a `transactionControl: SERVICE` service registers after its `transaction(...)` returns; in the multi-tenant fixture an action on a tenant's context runs after that tenant's connection commits.
+* Under `ROLLBACK_ONLY` no action runs, including one a `transactionControl: SERVICE` service registers after its `transaction(...)` returns.
+* Under `COMMIT`, in the multi-tenant fixture, an action on a tenant's context runs after that tenant's connection commits.
 * `Graphitron.afterCommit` on an escape-hatch `DSLContext` throws.
 
 Compilation tier: the sakila example compiles the facade method at `<release>17</release>`.
@@ -96,8 +99,8 @@ Compilation tier: the sakila example compiles the facade method at `<release>17<
 `principles-architect` was consulted on R1250's earlier draft, which carried this design; the points bearing on this item and what was done with each:
 
 3. **After-commit and R1129 both add per-scope state, rewrite `commit`/`end`/`close` and the savepoint versus top-level dispatch; with no edge the second reworks the first.** Adopted. This item depends on R1129, shares one per-scope state object with it, settles everything in one close path, and states why the actions are a scope-registered list rather than a third step timing. Its request-context remark does not apply: actions are closures and need no request.
-4. **The case against database-native after-commit is thin; `afterCommit` is a permanent contract and makes services call the generated facade.** Adapted. The weighing is stated, with Oracle's `DBMS_ALERT` beside `pg_notify` so dialect no longer decides it; the recommendation is to hold the item until the reporter says whether the database route serves, and the documentation recommends wrapping `afterCommit` behind the consumer's own interface.
-5. **Restate the throwing-hook rule once by what the hook decides, coordinated with R1129.** Adopted: the restated passage is written out above, with what the change does whichever order the two land in.
+4. **The case against database-native after-commit is thin; `afterCommit` is a permanent contract and makes services call the generated facade.** Adapted. The weighing is stated, with Oracle's `DBMS_ALERT` beside `pg_notify` so dialect no longer decides it; the recommendation to hold the item until the reporter says whether the database route serves was overtaken by the decision recorded under "Whether to build it", and the documentation recommends wrapping `afterCommit` behind the consumer's own interface.
+5. **Restate the throwing-hook rule once by what the hook decides, coordinated with R1129.** Moved to R1129 on the round 2 revision: see the third consultation below.
 
 Kept as the architect found them clean: dropping actions under `ROLLBACK_ONLY`, and the test tiers.
 
@@ -106,6 +109,12 @@ Consulted again on the round 1 revision, on the registration rule under `ROLLBAC
 1. **Decide on the policy.** `CommitPolicy` is fixed provider configuration, and the provider's `getAutoCommit()` reads interrogate only state Graphitron asserted; reading the connection to rediscover the policy would make the consumer-facing rule carry an exception. Adopted: registration drops on the policy, and every successful `Savepointed` close has a scope below it, stated as an invariant rather than kept as a defensive arm.
 2. **"Where nothing commits" claims too much.** Under `ROLLBACK_ONLY` a service-controlled field's first acquisition already starts the discarded transaction, so the only committed write whose action is dropped is one in a Query operation. Adopted: the user documentation states the drop without that reason.
 3. **The passages the change touches.** Adopted: the user documentation, the close-path bullet, the open forks, both test tiers, and the `ROLLBACK_ONLY` paragraph in `runtime-extension-points.adoc`.
+
+Consulted a third time on the round 2 revision, on whether this item keeps a corrected restatement of the runtime-hook rule or drops it:
+
+1. **Drop it here; the item that introduces the exception restates the rule, and that restatement has to arrive.** R1129's `withMutationHook` puts `MutationHook` in the § Consumer hooks table and makes "the default stands" false, and a rule's page changes in the same commit as its code (`docs/manual/reference/index.adoc`). Adopted: this item drops the restatement, and R1129's "Passages this changes" now names the `runtime-api.adoc` passage, its table row and the `ErrorRouter` class javadoc.
+2. **What the restatement must not claim.** That any hook fails closed on a throw except `MutationHook`; that a throwing `MutationHook` fails the request (it fails its field); that it is logged as the contained one-line ERROR (it goes through `surfaceClientErrorOrRedact`). Carried to R1129's bullet as written.
+3. **Route the after-commit catch through the one containment, or say why the provider cannot reach it.** Adopted: the provider reaches `ErrorRouter`'s subject form of `contained` in the same package (see "A throwing action").
 
 ## Reviewer findings
 
@@ -140,3 +149,9 @@ Non-blocking:
 * Architect consultation point 4 still reads "the recommendation is to hold the item until the reporter says"; the decision recorded under "Whether to build it" superseded that, and the record should say what was done with it now.
 * A failure after the JDBC commit (the autocommit re-assertion in `settle`) leaves the scope open, so the follow-up rollback drops actions over a transaction that did commit. That keeps "never after a rollback" but not "runs once committed"; one sentence in the user documentation saying an action can be lost when the close fails after the commit would make the contract exact.
 * The third execution-tier bullet joins a `ROLLBACK_ONLY` case and a multi-tenant case that can only run under `COMMIT`; stating the policy of the second case keeps an implementer from writing it under the wrong one.
+
+### Author response to round 2 (2026-12-11)
+
+1. The restatement is dropped. All four hooks on `GraphitronRuntime` fail open on a throw, `VouchedValueLimit` included, and an after-commit action is not one of them and fails nothing, so the passage stays true through this item. It stops being true when R1129's `MutationHook` joins the table, so R1129 owns it: its "Passages this changes" now names the passage, with what it must not claim. With the restatement gone, the "third named exception" argument goes with it. The architect's third consultation is recorded above, and its containment point is adopted: a throwing action is logged through `ErrorRouter.contained`.
+
+Non-blocking: architect point 4 records that the decision overtook the hold; the user documentation and plan state that an action is at most once, dropped when the close fails after the commit, with a unit test; the multi-tenant execution case is its own bullet, under `COMMIT`.

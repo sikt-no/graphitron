@@ -37,7 +37,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-12-07 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
 | `R1255` | A cold capture costs close to what a warm one does | Spec | 2026-12-10 | [plan](cold-capture-near-warm.md) |
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
-| `R1252` | On owned connections a consumer can run an action after a real commit, never after a rollback <sub>blocked by: [mutation-transaction-hook](mutation-transaction-hook.md)</sub> | Spec | 2026-12-10 | [plan](owned-connection-after-commit-actions.md) |
+| `R1252` | On owned connections a consumer can run an action after a real commit, never after a rollback <sub>blocked by: [mutation-transaction-hook](mutation-transaction-hook.md)</sub> | Spec | 2026-12-11 <sub>created 2026-12-10</sub> | [plan](owned-connection-after-commit-actions.md) |
 | `R623` | Redirect Maven output to a log file in web sessions via .mvn/maven.config | Spec | 2026-08-11 <sub>created 2026-08-10</sub> | [plan](web-session-maven-build-log.md) |
 | `R842` | Refused patterns gather in one section instead of a residue in every table | Spec | 2026-08-26 | [plan](refused-patterns-gather-in-one-section.md) |
 | `R736` | The classifier trace goes silent mid-fork: resetForTesting(null) in @AfterEach truncates leaf-coverage by test ordering | Spec | 2026-08-19 | [plan](trace-writer-disabled-for-rest-of-fork.md) |
@@ -64,7 +64,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
 | `R1256` | With begin messages configured, every mutation field with @outbox writes one before its writes, so a change-data-capture reader has the context before the row changes | In Review | 2026-12-11 <sub>created 2026-12-10</sub> | [plan](outbox-begin-message.md) |
-| `R1129` | A consumer hook that runs once in every mutation transaction that writes | Spec | 2026-12-09 <sub>created 2026-10-29</sub> | [plan](mutation-transaction-hook.md) |
+| `R1129` | A consumer hook that runs once in every mutation transaction that writes | Spec | 2026-12-11 <sub>created 2026-10-29</sub> | [plan](mutation-transaction-hook.md) |
 | `R730` | The javadoc reference gate reaches test sources, and the capture-API residue it missed | Ready | 2026-08-19 | [plan](capture-api-residue-after-nodehood-move.md) |
 | `R393` | Declare the joined-table base-to-detail join on @discriminator(reference:) | Spec | 2026-08-13 <sub>created 2026-06-26</sub> | [plan](joined-table-base-detail-fk-override.md) |
 | `R92` | Surface database CHECK constraints as Jakarta validation rules | Spec | 2026-08-06 | [plan](catalog-check-constraint-validation.md) |

@@ -7,7 +7,7 @@ priority: 6
 theme: runtime-connection
 depends-on: []
 created: 2026-10-29
-last-updated: 2026-12-09
+last-updated: 2026-12-11
 ---
 
 # A consumer hook that runs once in every mutation transaction that writes
@@ -93,7 +93,7 @@ The user documentation states the guarantee, and states first-write as what the 
 * **Hook failure routing.** A throw is wrapped in `MutationHookException`, rolls back the transaction it ran in, and marks the field failed. `ErrorRouter.claim` declines a chain carrying it, so no `@error` channel turns an infrastructure fault into business data; the ordinary `surfaceClientErrorOrRedact` path then logs and redacts it. The router already declines a rejected mount and a failed outbox emit in one condition, so this makes that condition one predicate over all three infrastructure faults (mount, outbox emit, hook) rather than a third arm.
 * **No hook registered.** Behaviour is unchanged; the step list holds only what `@outbox` installs.
 * **One source for the handle.** The hook's handle parameter reads `store_graph_session_handle` and nothing else, so the interface is fixed before any consumer implements it.
-* **Passages this changes.** The provider's javadoc says it "knows nothing about hooks, handles, or payloads"; after this it runs the steps it is given, with the scope and handle passed to it, and the javadoc says so. Its "A step before the outermost commit" section becomes the step list's.
+* **Passages this changes.** The provider's javadoc says it "knows nothing about hooks, handles, or payloads"; after this it runs the steps it is given, with the scope and handle passed to it, and the javadoc says so. Its "A step before the outermost commit" section becomes the step list's. `runtime-api.adoc` § Consumer hooks on `GraphitronRuntime` gains a `MutationHook` row (`withMutationHook(hook)`), and its rule "a hook that throws never fails the request: the default stands", true of the four hooks there today, is restated by whether the hook has a default to fall back to: a hook that tunes a default is contained on a throw, the default standing and one ERROR line logged; `MutationHook` has none, so a throw rolls back the transaction it ran in and fails its field, logged and redacted as an unclaimed exception, and the request carries on. The restatement must not say any other hook fails closed on a throw (`VouchedValueLimit` fails closed on its answer only), that a throwing `MutationHook` fails the request, or that it is logged as the contained one-line ERROR. The `ErrorRouter` class javadoc, which states the same containment rule, says `MutationHook` is the call that does not go through it. (R1252, which depends on this item, leaves the passage to it.)
 
 ### Tests
 
