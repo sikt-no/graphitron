@@ -261,6 +261,8 @@ class OwnedTransactionBodyExecutionTest {
         var env = DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
             .graphQLContext(GraphQLContext.newContext().build())
             .executionId(ExecutionId.from(marker))
+            .mergedField(graphql.execution.MergedField.newMergedField(
+                graphql.language.Field.newField(method).build()).build())
             .arguments(() -> graphql.collect.ImmutableMapWithNullValues.copyOf(arguments))
             .build();
         try {

@@ -47,6 +47,7 @@ class OutboxBeginEmitterExecutionTest {
     private static final String PACKAGE = "outboxbeginrun";
     private static final ClassName RUNTIME = ClassName.get(OutboxFailureRuntime.class);
     private static final String EXECUTION = "execution-1";
+    private static final String ALIAS = "made";
 
     private static EmittedCodeHarness harness;
     private static Map<String, Method> methods;
@@ -125,6 +126,8 @@ class OutboxBeginEmitterExecutionTest {
         var env = DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
             .graphQLContext(GraphQLContext.newContext().build())
             .executionId(ExecutionId.from(EXECUTION))
+            .mergedField(graphql.execution.MergedField.newMergedField(
+                graphql.language.Field.newField("field").alias(ALIAS).build()).build())
             .arguments(() -> graphql.collect.ImmutableMapWithNullValues.copyOf(arguments))
             .build();
         try {
@@ -160,15 +163,18 @@ class OutboxBeginEmitterExecutionTest {
     @Test
     void aConfiguredBegin_writesTheCommonPayload_underTheDefaultEvent() {
         assertThat(written("Fetchers.outboxBeginWriteInField", Map.of("marker", "m")))
-            .containsExactly(Map.of("type", "Mutation.writeInField.begin", "execution", "\"" + EXECUTION + "\""));
+            .containsExactly(Map.of("type", "Mutation.writeInField.begin", "execution", "\"" + EXECUTION + "\"",
+                "response", "\"" + ALIAS + "\""));
     }
 
     @Test
     void theContinuation_writesTheSameKeys_underTheContinuationEvent() {
         assertThat(written("Fetchers.outboxBeginWriteOwn", Map.of("marker", "m")))
-            .containsExactly(Map.of("type", "Mutation.writeOwn.begin", "execution", "\"" + EXECUTION + "\""));
+            .containsExactly(Map.of("type", "Mutation.writeOwn.begin", "execution", "\"" + EXECUTION + "\"",
+                "response", "\"" + ALIAS + "\""));
         assertThat(written("Fetchers.outboxContinueWriteOwn", Map.of("marker", "m")))
-            .containsExactly(Map.of("type", "Mutation.writeOwn.begin.cont", "execution", "\"" + EXECUTION + "\""));
+            .containsExactly(Map.of("type", "Mutation.writeOwn.begin.cont", "execution", "\"" + EXECUTION + "\"",
+                "response", "\"" + ALIAS + "\""));
     }
 
     @Test
