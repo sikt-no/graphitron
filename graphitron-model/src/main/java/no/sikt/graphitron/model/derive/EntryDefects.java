@@ -155,7 +155,10 @@ public final class EntryDefects {
     public static final Rule SERVICE_RETURNS =
         Rule.file("graphitron", "occurrence-producers", "graphitron_occurrence_service_return_entry_defect_rule");
 
-    /** The facets of a connection its producers disagree on or graphitron does not generate yet. */
+    /**
+     * The facets of a connection its producers disagree on, a @routine's root connection's @reference
+     * facet, and an @asFacet field surfacing nowhere or not yet.
+     */
     public static final Rule FACETS =
         Rule.file("graphitron", "occurrence-producers", "graphitron_occurrence_facet_entry_defect_rule");
 
@@ -275,7 +278,7 @@ public final class EntryDefects {
     /**
      * The keys and lift defects' rule, {@link OccurrenceDepthDefects}. The stage raises its other
      * families from rules of their own beside it, {@link #RESULT_SHAPES}, {@link #PARTICIPANT_DETAILS}, {@link #COLUMNS},
-     * {@link #NEEDS}, {@link #FILTERS}, {@link #ROUTINE_WRITES} and {@link #SPLIT_QUERIES}: H2 keeps a parsed copy of a union
+     * {@link #NEEDS}, {@link #FILTERS}, {@link #ROUTINE_WRITES}, {@link #SPLIT_QUERIES}, {@link #FACET_CARRIERS} and {@link #FACET_REFERENCES}: H2 keeps a parsed copy of a union
      * at every level of its nesting, so no rule nests one deeper than seven.
      */
     public static final Rule DEPTHS = Rule.file("graphitron", "occurrence-depth-defects",
@@ -314,6 +317,19 @@ public final class EntryDefects {
     public static final Rule SPLIT_QUERIES =
         Rule.file("graphitron", "occurrence-depth-defects",
             "graphitron_occurrence_split_query_entry_defect_rule");
+
+    /**
+     * The faceted connections graphitron does not generate facets for, a routine-read one or one whose
+     * element is not one table's.
+     */
+    public static final Rule FACET_CARRIERS =
+        Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_facet_carrier_entry_defect_rule");
+
+    /** The {@code @reference} facets a connection graphitron generates facets for cannot count. */
+    public static final Rule FACET_REFERENCES =
+        Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_facet_reference_entry_defect_rule");
 
     /**
      * The entity key stage's rule, {@link EntityKeyAlternatives}. The stage raises its @accept family

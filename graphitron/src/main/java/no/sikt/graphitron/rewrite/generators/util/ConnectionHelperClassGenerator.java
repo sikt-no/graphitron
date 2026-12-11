@@ -25,8 +25,9 @@ import java.util.OptionalInt;
  * runs on ({@code dsl}), and the nested count and facet types: {@value #TOTAL_COUNT_CLASS_NAME}
  * (the count behind {@code totalCount}), {@value #SCOPED_CLASS_NAME} (a root connection's own
  * {@code count(*)}), {@value #BATCH_COUNTS_CLASS_NAME} (one grouped count per DataLoader batch,
- * handing out a {@value #SLOT_CLASS_NAME} per parent) and {@value #FACET_SPEC_CLASS_NAME} (one
- * facet arm). It resolves no field: the store-rendered {@code Connections} classes do.
+ * handing out a {@value #SLOT_CLASS_NAME} per parent), {@value #BATCH_FACETS_CLASS_NAME} (one
+ * grouped facet statement per DataLoader batch, likewise by slot) and
+ * {@value #FACET_SPEC_CLASS_NAME} (one facet arm). It resolves no field: the store-rendered {@code Connections} classes do.
  *
  * <p>Cursor encoding: a JSON array with one element per order column and no whitespace, SQL
  * {@code NULL} as {@code null}, encoded as URL-safe Base64 without padding. Which party writes an
@@ -88,6 +89,9 @@ public class ConnectionHelperClassGenerator {
 
     /** The {@code TotalCount} a {@code BatchCounts} hands out per parent index, nested in it. */
     public static final String SLOT_CLASS_NAME = "Slot";
+
+    /** The nested per-batch memo whose slots share one grouped facet statement. */
+    public static final String BATCH_FACETS_CLASS_NAME = "BatchFacets";
 
     /** The nested runtime entry for one facet arm. */
     public static final String FACET_SPEC_CLASS_NAME = "FacetSpec";
@@ -730,10 +734,6 @@ public class ConnectionHelperClassGenerator {
         var listOfEntryMap = ParameterizedTypeName.get(LIST_CLASS, mapStringObject);
         var facetsReturn = ParameterizedTypeName.get(MAP, ClassName.get(String.class), listOfEntryMap);
         var selectedFieldClass = ClassName.get("graphql.schema", "SelectedField");
-        var record3 = ParameterizedTypeName.get(ClassName.get("org.jooq", "Record3"),
-            ClassName.get(String.class), ClassName.get(String.class), ClassName.get(Integer.class));
-        var orderByStepOfRecord3 = ParameterizedTypeName.get(
-            ClassName.get("org.jooq", "SelectOrderByStep"), record3);
         var conditionClass = ClassName.get("org.jooq", "Condition");
         var jooqFieldWildcard = ParameterizedTypeName.get(JOOQ_FIELD,
             com.palantir.javapoet.WildcardTypeName.subtypeOf(Object.class));
@@ -756,6 +756,63 @@ public class ConnectionHelperClassGenerator {
             .addStatement("return specs")
             .build();
 
+        // facetArms: the UNION ALL of one GROUP BY arm per spec, each under base AND every other
+        // facet's predicate, selecting the facet label, the batch index where idx is given (the
+        // batched producer's, grouping every parent of a batch in the one statement), the value as
+        // TEXT and the count. Shared by facetBuckets and BatchFacets, so the two bucket alike.
+        var selectOrderByStep = ParameterizedTypeName.get(ClassName.get("org.jooq", "SelectOrderByStep"), RECORD);
+        var fieldOfInteger = ParameterizedTypeName.get(JOOQ_FIELD, ClassName.get(Integer.class));
+        var selectFieldWildcard = ParameterizedTypeName.get(ClassName.get("org.jooq", "SelectField"),
+            WildcardTypeName.subtypeOf(Object.class));
+        var facetArms = MethodSpec.methodBuilder("facetArms")
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .returns(selectOrderByStep)
+            .addParameter(DSL_CONTEXT, "dsl")
+            .addParameter(listOfFacetSpec, "specs")
+            .addParameter(CONDITION, "base")
+            .addParameter(ParameterizedTypeName.get(MAP, ClassName.get(String.class), CONDITION), "facetConditions")
+            .addParameter(fieldOfInteger, "idx")
+            .addStatement("$T union = null", selectOrderByStep)
+            .addCode("for ($T f : specs) {\n", facetSpecClass)
+            .addCode("    $T cond = base;\n", conditionClass)
+            .addCode("    for ($T<String, $T> e : facetConditions.entrySet()) {\n",
+                ClassName.get("java.util", "Map", "Entry"), conditionClass)
+            .addCode("        if (!e.getKey().equals(f.label())) cond = cond.and(e.getValue());\n")
+            .addCode("    }\n")
+            .addCode("    $T col = f.column();\n", jooqFieldWildcard)
+            .addCode("    if (!f.valueNullable()) cond = cond.and(col.isNotNull());\n")
+            .addCode("    $T cnt = f.countKey().length == 0 ? $T.count() : $T.countDistinct(f.countKey());\n",
+                fieldOfInteger, DSL, DSL)
+            .addCode("    $T<$T> select = new $T<>();\n", LIST_CLASS, selectFieldWildcard, ARRAY_LIST)
+            .addCode("    select.add($T.inline(f.label()).as(\"facet\"));\n", DSL)
+            .addCode("    if (idx != null) select.add(idx.as(\"idx\"));\n")
+            .addCode("    select.add(col.cast(String.class).as(\"value\"));\n")
+            .addCode("    select.add(cnt.as(\"cnt\"));\n")
+            .addCode("    $T arm = dsl.select(select).from(f.source()).where(cond)\n", selectOrderByStep)
+            .addCode("        .groupBy(idx == null ? $T.<$T>of(col) : $T.<$T>of(idx, col));\n",
+                LIST_CLASS, jooqFieldWildcard, LIST_CLASS, jooqFieldWildcard)
+            .addCode("    union = union == null ? arm : union.unionAll(arm);\n")
+            .addCode("}\n")
+            .addStatement("return union")
+            .build();
+
+        // facetEntry: one bucket of facet f, its value decoded back through the column's DataType.
+        // DSL.val(Object, DataType<T>).getValue() is the non-deprecated wire-to-typed coercion: the
+        // column's Converter applies, null in, null out (a preserved NULL bucket stays null).
+        var facetEntry = MethodSpec.methodBuilder("facetEntry")
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .returns(mapStringObject)
+            .addParameter(facetSpecClass, "f")
+            .addParameter(String.class, "value")
+            .addParameter(Integer.class, "count")
+            .addStatement("Object typed = value == null ? null : $T.val((Object) value, f.column().getDataType()).getValue()",
+                DSL)
+            .addStatement("$T<String, Object> entry = new $T<>()", hashMap, hashMap)
+            .addStatement("entry.put(\"value\", typed)")
+            .addStatement("entry.put(\"count\", count)")
+            .addStatement("return entry")
+            .build();
+
         // The env is read only for the selected immediate fields.
         var facetBucketsMethod = MethodSpec.methodBuilder("facetBuckets")
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
@@ -767,23 +824,7 @@ public class ConnectionHelperClassGenerator {
             .addParameter(listOfFacetSpec, "facetSpecs")
             .addStatement("$T<$T> specs = selectedFacetSpecs(env, facetSpecs)", LIST_CLASS, facetSpecClass)
             .addCode("if (specs.isEmpty()) return $T.of();\n", MAP)
-            .addStatement("$T union = null", orderByStepOfRecord3)
-            .addCode("for ($T f : specs) {\n", facetSpecClass)
-            .addCode("    $T cond = base;\n", conditionClass)
-            .addCode("    for ($T<String, $T> e : facetConditions.entrySet()) {\n",
-                ClassName.get("java.util", "Map", "Entry"), conditionClass)
-            .addCode("        if (!e.getKey().equals(f.label())) cond = cond.and(e.getValue());\n")
-            .addCode("    }\n")
-            .addCode("    $T col = f.column();\n", jooqFieldWildcard)
-            .addCode("    if (!f.valueNullable()) cond = cond.and(col.isNotNull());\n")
-            .addCode("    $T cnt = f.countKey().length == 0 ? $T.count() : $T.countDistinct(f.countKey());\n",
-                ParameterizedTypeName.get(JOOQ_FIELD, ClassName.get(Integer.class)), DSL, DSL)
-            .addCode("    $T arm = dsl.select($T.inline(f.label()).as(\"facet\"),"
-                + " col.cast(String.class).as(\"value\"), cnt.as(\"cnt\"))\n", orderByStepOfRecord3, DSL)
-            .addCode("        .from(f.source()).where(cond).groupBy(col);\n")
-            .addCode("    union = union == null ? arm : union.unionAll(arm);\n")
-            .addCode("}\n")
-            .addStatement("$T<$T> rows = union.fetch()", RESULT, record3)
+            .addStatement("$T<$T> rows = facetArms(dsl, specs, base, facetConditions, null).fetch()", RESULT, RECORD)
             .addStatement("$T<String, $T> byLabel = new $T<>()",
                 ClassName.get("java.util", "Map"), facetSpecClass, hashMap)
             .addStatement("$T<String, $T> out = new $T<>()",
@@ -792,18 +833,11 @@ public class ConnectionHelperClassGenerator {
             .addCode("    byLabel.put(f.label(), f);\n")
             .addCode("    out.put(f.label(), new $T<>());\n", ARRAY_LIST)
             .addCode("}\n")
-            .addCode("for ($T row : rows) {\n", record3)
-            .addCode("    $T f = byLabel.get(row.value1());\n", facetSpecClass)
+            .addCode("for ($T row : rows) {\n", RECORD)
+            .addCode("    $T f = byLabel.get(row.get(\"facet\", String.class));\n", facetSpecClass)
             .addCode("    if (f == null) continue;\n")
-            .addCode("    $T col = f.column();\n", jooqFieldWildcard)
-            // DSL.val(Object, DataType<T>).getValue() is the non-deprecated wire→typed coercion:
-            // the column's Converter applies, null in, null out (a preserved NULL bucket stays null).
-            .addCode("    Object typed = row.value2() == null ? null"
-                + " : $T.val((Object) row.value2(), col.getDataType()).getValue();\n", DSL)
-            .addCode("    $T<String, Object> entry = new $T<>();\n", hashMap, hashMap)
-            .addCode("    entry.put(\"value\", typed);\n")
-            .addCode("    entry.put(\"count\", row.value3());\n")
-            .addCode("    out.get(f.label()).add(entry);\n")
+            .addCode("    out.get(f.label()).add(facetEntry(f, row.get(\"value\", String.class),"
+                + " row.get(\"cnt\", Integer.class)));\n")
             .addCode("}\n")
             .addCode("for ($T list : out.values()) {\n", listOfEntryMap)
             .addCode("    list.sort($L::compareFacetEntries);\n", CLASS_NAME)
@@ -869,6 +903,7 @@ public class ConnectionHelperClassGenerator {
             .addType(totalCountInterface())
             .addType(scopedClass(totalCountRef, tableWildcard))
             .addType(batchCountsClass(outputPackage, totalCountRef, tableWildcard))
+            .addType(batchFacetsClass(outputPackage, listOfFacetSpec, facetsReturn))
             .addMethod(encodeCursor)
             .addMethod(cursorTexts)
             .addMethod(cursorText)
@@ -889,6 +924,8 @@ public class ConnectionHelperClassGenerator {
             .addMethod(hasPreviousPageMethod)
             .addMethod(cursorOfMethod)
             .addMethod(facetBucketsMethod)
+            .addMethod(facetArms)
+            .addMethod(facetEntry)
             .addMethod(selectedFacetSpecs)
             .addMethod(compareFacetEntries)
             .addMethod(compareFacetValues);
@@ -1007,7 +1044,7 @@ public class ConnectionHelperClassGenerator {
      * per request and DataLoaders are request-scoped. Synchronized because the connections of one
      * batch may resolve on different threads under an executor strategy.
      *
-     * <p>Producers: {@link no.sikt.graphitron.rewrite.generators.SplitRowsMethodEmitter#buildScatterConnectionByIdxHelper()}
+     * <p>Producers: the batched connection rows method {@link no.sikt.graphitron.render.BatchedRowsFragments} renders
      * and the batched connection rows method of
      * {@link no.sikt.graphitron.rewrite.generators.MultiTablePolymorphicEmitter}.
      */
@@ -1089,6 +1126,139 @@ public class ConnectionHelperClassGenerator {
                     .addStatement("counts = filled")
                     .endControlFlow()
                     .addStatement("return counts[index]")
+                    .build())
+                .build())
+            .build();
+    }
+
+    /**
+     * The per-batch facets memo, {@link #batchCountsClass}'s facet sibling. A batched producer
+     * creates one per DataLoader batch over its facet base, per-facet conditions and specs, whose
+     * sources each project the parent's batch index, and hands slot {@code i} to parent {@code i}'s
+     * connection's facets closure. The first slot to resolve runs {@code facetArms} once, grouped by
+     * the index beside the facet column, and fills every parent's buckets; later slots read them.
+     * An index with no group row has no buckets, an empty list per selected facet, which is what a
+     * parent whose connection is empty buckets. A failed statement is kept and rethrown by every
+     * later slot. The memo is keyed by the selected facet labels: every parent of a batch resolves
+     * one field with one selection, so in practice one key is filled, and a differing selection
+     * gets its own statement rather than another's buckets.
+     *
+     * <p>Leans on the invariant {@code BatchCounts} does: every connection of a batch would bucket
+     * on the same context. Synchronized for the same reason.
+     */
+    private static TypeSpec batchFacetsClass(String outputPackage, TypeName listOfFacetSpec, TypeName facetsReturn) {
+        var batchFacetsRef = ClassName.get(outputPackage + ".util", CLASS_NAME, BATCH_FACETS_CLASS_NAME);
+        var facetSpecClass = ClassName.get(outputPackage + ".util", CLASS_NAME, FACET_SPEC_CLASS_NAME);
+        var fieldOfInteger = ParameterizedTypeName.get(JOOQ_FIELD, ClassName.get(Integer.class));
+        var mapOfConditions = ParameterizedTypeName.get(MAP, ClassName.get(String.class), CONDITION);
+        var setOfString = ParameterizedTypeName.get(ClassName.get("java.util", "Set"), ClassName.get(String.class));
+        var perIndex = ParameterizedTypeName.get(LIST_CLASS, facetsReturn);
+        var hashMap = ClassName.get("java.util", "HashMap");
+        var linkedHashMap = ClassName.get("java.util", "LinkedHashMap");
+        var linkedHashSet = ClassName.get("java.util", "LinkedHashSet");
+        var mapStringObject = ParameterizedTypeName.get(MAP, ClassName.get(String.class), ClassName.get(Object.class));
+        var listOfEntryMap = ParameterizedTypeName.get(LIST_CLASS, mapStringObject);
+
+        var slotClass = TypeSpec.classBuilder(SLOT_CLASS_NAME)
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
+            .addJavadoc("One parent's view of the batch's grouped facet buckets.\n")
+            .addField(FieldSpec.builder(batchFacetsRef, "facets", Modifier.PRIVATE, Modifier.FINAL).build())
+            .addField(FieldSpec.builder(int.class, "index", Modifier.PRIVATE, Modifier.FINAL).build())
+            .addMethod(MethodSpec.constructorBuilder()
+                .addModifiers(Modifier.PRIVATE)
+                .addParameter(batchFacetsRef, "facets")
+                .addParameter(int.class, "index")
+                .addStatement("this.facets = facets")
+                .addStatement("this.index = index")
+                .build())
+            .addMethod(MethodSpec.methodBuilder("buckets")
+                .addModifiers(Modifier.PUBLIC)
+                .returns(facetsReturn)
+                .addParameter(DSL_CONTEXT, "dsl")
+                .addParameter(ENV, "env")
+                .addStatement("return facets.buckets(dsl, env, index)")
+                .build())
+            .build();
+
+        return TypeSpec.classBuilder(BATCH_FACETS_CLASS_NAME)
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
+            .addJavadoc("The facet buckets of one DataLoader batch, computed by one grouped statement the first time\n"
+                + "any of its slots resolves the facets field, then answered from memory, as {@code BatchCounts}\n"
+                + "answers the counts. An index with no group row has an empty list per selected facet; a failed\n"
+                + "statement is rethrown by every later slot rather than re-run.\n")
+            .addField(FieldSpec.builder(CONDITION, "base", Modifier.PRIVATE, Modifier.FINAL).build())
+            .addField(FieldSpec.builder(mapOfConditions, "facetConditions", Modifier.PRIVATE, Modifier.FINAL).build())
+            .addField(FieldSpec.builder(listOfFacetSpec, "facetSpecs", Modifier.PRIVATE, Modifier.FINAL).build())
+            .addField(FieldSpec.builder(fieldOfInteger, "idx", Modifier.PRIVATE, Modifier.FINAL).build())
+            .addField(FieldSpec.builder(int.class, "keyCount", Modifier.PRIVATE, Modifier.FINAL).build())
+            .addField(FieldSpec.builder(ParameterizedTypeName.get(MAP, setOfString, perIndex), "filled",
+                Modifier.PRIVATE, Modifier.FINAL).initializer("new $T<>()", hashMap).build())
+            .addField(FieldSpec.builder(ParameterizedTypeName.get(MAP, setOfString, ClassName.get(RuntimeException.class)),
+                "failures", Modifier.PRIVATE, Modifier.FINAL).initializer("new $T<>()", hashMap).build())
+            .addType(slotClass)
+            .addMethod(MethodSpec.constructorBuilder()
+                .addModifiers(Modifier.PUBLIC)
+                .addParameter(CONDITION, "base")
+                .addParameter(mapOfConditions, "facetConditions")
+                .addParameter(listOfFacetSpec, "facetSpecs")
+                .addParameter(fieldOfInteger, "idx")
+                .addParameter(int.class, "keyCount")
+                .addStatement("this.base = base")
+                .addStatement("this.facetConditions = facetConditions")
+                .addStatement("this.facetSpecs = facetSpecs")
+                .addStatement("this.idx = idx")
+                .addStatement("this.keyCount = keyCount")
+                .build())
+            .addMethod(MethodSpec.methodBuilder("slot")
+                .addModifiers(Modifier.PUBLIC)
+                .returns(batchFacetsRef.nestedClass(SLOT_CLASS_NAME))
+                .addParameter(int.class, "index")
+                .addStatement("return new $T(this, index)", batchFacetsRef.nestedClass(SLOT_CLASS_NAME))
+                .build())
+            .addMethod(MethodSpec.methodBuilder("buckets")
+                .addModifiers(Modifier.PRIVATE, Modifier.SYNCHRONIZED)
+                .returns(facetsReturn)
+                .addParameter(DSL_CONTEXT, "dsl")
+                .addParameter(ENV, "env")
+                .addParameter(int.class, "index")
+                .addCode(CodeBlock.builder()
+                    .addStatement("$T<$T> specs = selectedFacetSpecs(env, facetSpecs)", LIST_CLASS, facetSpecClass)
+                    .addStatement("if (specs.isEmpty()) return $T.of()", MAP)
+                    .addStatement("$T labels = new $T<>()", setOfString, linkedHashSet)
+                    .addStatement("for ($T f : specs) labels.add(f.label())", facetSpecClass)
+                    .addStatement("$T failure = failures.get(labels)", RuntimeException.class)
+                    .addStatement("if (failure != null) throw failure")
+                    .addStatement("$T buckets = filled.get(labels)", perIndex)
+                    .beginControlFlow("if (buckets == null)")
+                    .addStatement("$T byLabel = new $T<>()",
+                        ParameterizedTypeName.get(MAP, ClassName.get(String.class), facetSpecClass), linkedHashMap)
+                    .addStatement("for ($T f : specs) byLabel.put(f.label(), f)", facetSpecClass)
+                    .addStatement("$T fill = new $T<>(keyCount)", perIndex, ARRAY_LIST)
+                    .beginControlFlow("for (int i = 0; i < keyCount; i++)")
+                    .addStatement("$T slotBuckets = new $T<>()", facetsReturn, linkedHashMap)
+                    .addStatement("for (String label : labels) slotBuckets.put(label, new $T<>())", ARRAY_LIST)
+                    .addStatement("fill.add(slotBuckets)")
+                    .endControlFlow()
+                    .beginControlFlow("try")
+                    .beginControlFlow("for ($T row : facetArms(dsl, specs, base, facetConditions, idx).fetch())", RECORD)
+                    .addStatement("$T f = byLabel.get(row.get($S, String.class))", facetSpecClass, "facet")
+                    .addStatement("if (f == null) continue")
+                    .addStatement("fill.get(row.get($S, Integer.class)).get(f.label()).add(facetEntry(f,"
+                        + " row.get($S, String.class), row.get($S, Integer.class)))", "idx", "value", "cnt")
+                    .endControlFlow()
+                    .nextControlFlow("catch ($T e)", RuntimeException.class)
+                    .addStatement("failures.put(labels, e)")
+                    .addStatement("throw e")
+                    .endControlFlow()
+                    .beginControlFlow("for ($T slotBuckets : fill)", facetsReturn)
+                    .beginControlFlow("for ($T list : slotBuckets.values())", listOfEntryMap)
+                    .addStatement("list.sort($L::compareFacetEntries)", CLASS_NAME)
+                    .endControlFlow()
+                    .endControlFlow()
+                    .addStatement("filled.put(labels, fill)")
+                    .addStatement("buckets = fill")
+                    .endControlFlow()
+                    .addStatement("return buckets.get(index)")
                     .build())
                 .build())
             .build();

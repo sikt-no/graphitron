@@ -96,7 +96,7 @@ public final class RootReadEmitter {
      * their piece lands here; a lookup is never a connection.
      */
     public static boolean renders(Emitted root) {
-        return root.discriminated() == null && root.facets().isEmpty()
+        return root.discriminated() == null && !root.faceted()
             && (root.keys().isEmpty() || root.pageSize() == null);
     }
 

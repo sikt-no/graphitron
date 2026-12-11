@@ -40,8 +40,8 @@ public final class ConnectionConstruction {
      * {@code new Connections.<Type>(...)} over the over-fetched rows in {@code rowsLocal}.
      * {@code countOf} is the count closure (read only where the producer counts), {@code facetsOf}
      * the facets closure (read only where it fills facets), {@code null} for a producer that builds
-     * none: only a root producer over one table buckets facets, and the store refuses every other
-     * faceted producer before anything is emitted.
+     * none. Every producer of a faceted connection builds one: the store refuses a faceted connection
+     * no producer buckets before anything is emitted.
      */
     public static CodeBlock build(ClassName helper, FieldConnection connection, String rowsLocal,
             CodeBlock countOf, CodeBlock facetsOf) {
@@ -57,14 +57,22 @@ public final class ConnectionConstruction {
     }
 
     /**
-     * The empty page: no rows, no further page either way, and a count of 0 where the class
-     * counts, which is what a parent whose query found nothing counts too.
+     * The empty page: no rows, no further page either way, a count of 0 where the class counts and
+     * no buckets for any facet where it fills facets, which is what a parent whose query found
+     * nothing counts and buckets too.
      */
     public static CodeBlock empty(ClassName helper, FieldConnection connection) {
+        var list = ClassName.get("java.util", "List");
         var code = CodeBlock.builder()
             .add("new $T($T.of(), false, false, $T.cursorOf($T.of())", classOf(helper, connection),
-                ClassName.get("java.util", "List"), helper, ClassName.get("java.util", "List"));
-        tail(code, connection, CodeBlock.of("$L -> 0", COUNT_ENV), null);
+                list, helper, list);
+        var noBuckets = CodeBlock.builder();
+        for (int i = 0; i < connection.facets().size(); i++) {
+            noBuckets.add(i == 0 ? "$T.of()" : ", $T.of()", list);
+        }
+        tail(code, connection, CodeBlock.of("$L -> 0", COUNT_ENV),
+            connection.faceted() ? CodeBlock.of("$L -> new $T($L)", FACETS_ENV, facetsRecord(helper, connection),
+                noBuckets.build()) : null);
         return code.add(")").build();
     }
 
@@ -104,17 +112,37 @@ public final class ConnectionConstruction {
     }
 
     /**
-     * The facets closure of a faceted root producer: when the client reads the facets field it
-     * buckets the producer's {@code facetBase}, {@code facetConditions} and {@code facetSpecs}
-     * locals, then builds the type's facets record from the buckets, one component per facet the
-     * producer surfaces, in the store's order ({@link FieldConnection#facets()}), each bucket a record
-     * of the facet's value type. A facet the client did not select has no buckets and its component
-     * stays {@code null}, unread.
+     * The facets closure of a faceted producer over one page: when the client reads the facets field
+     * it buckets the producer's {@code facetBase}, {@code facetConditions} and {@code facetSpecs}
+     * locals, then builds the type's facets record from the buckets ({@link #facetsFrom}).
      */
     public static CodeBlock facetsOf(ClassName helper, FieldConnection connection, boolean routed) {
+        return facetsFrom(helper, connection, CodeBlock.of("$T.facetBuckets($L, $L, facetBase, facetConditions, facetSpecs)",
+            helper, closureDsl(helper, routed, FACETS_ENV), FACETS_ENV));
+    }
+
+    /**
+     * The facets closure of a faceted batched producer, one per parent: when the client reads the
+     * facets field it reads the parent's slot {@code slot} of the batch's {@code batchFacets} local,
+     * whose first read buckets every parent of the batch in one statement, then builds the type's
+     * facets record from the parent's buckets ({@link #facetsFrom}).
+     */
+    public static CodeBlock batchFacetsOf(ClassName helper, FieldConnection connection, boolean routed,
+            CodeBlock slot) {
+        return facetsFrom(helper, connection, CodeBlock.of("batchFacets.slot($L).buckets($L, $L)",
+            slot, closureDsl(helper, routed, FACETS_ENV), FACETS_ENV));
+    }
+
+    /**
+     * A facets closure over {@code buckets}, an expression of the facet buckets by label read in the
+     * closure: the type's facets record from the buckets, one component per facet the producer
+     * surfaces, in the store's order ({@link FieldConnection#facets()}), each bucket a record of the
+     * facet's value type. A facet the client did not select has no buckets and its component stays
+     * {@code null}, unread.
+     */
+    private static CodeBlock facetsFrom(ClassName helper, FieldConnection connection, CodeBlock bucketsOf) {
         var facets = ClassName.get(helper.packageName(), FACETS_CLASS_NAME);
-        var record = facets.nestedClass(
-            no.sikt.graphitron.model.grammar.FacetNaming.facetsTypeName(connection.connectionTypeName()));
+        var record = facetsRecord(helper, connection);
         var components = CodeBlock.builder();
         for (int i = 0; i < connection.facets().size(); i++) {
             var facet = connection.facets().get(i);
@@ -135,12 +163,17 @@ public final class ConnectionConstruction {
         return CodeBlock.builder()
             .add("$L -> {\n", FACETS_ENV)
             .indent()
-            .add("$T buckets = $T.facetBuckets($L, $L, facetBase, facetConditions, facetSpecs);\n",
-                buckets, helper, closureDsl(helper, routed, FACETS_ENV), FACETS_ENV)
+            .add("$T buckets = $L;\n", buckets, bucketsOf)
             .add("return new $T(\n$>$L$<);\n", record, components.build())
             .unindent()
             .add("}")
             .build();
+    }
+
+    /** The facets record of {@code connection}'s type, in the facets unit beside {@code helper}. */
+    private static ClassName facetsRecord(ClassName helper, FieldConnection connection) {
+        return ClassName.get(helper.packageName(), FACETS_CLASS_NAME).nestedClass(
+            no.sikt.graphitron.model.grammar.FacetNaming.facetsTypeName(connection.connectionTypeName()));
     }
 
     /**
@@ -159,8 +192,8 @@ public final class ConnectionConstruction {
         if (connection.faceted()) {
             if (facetsOf == null) {
                 throw new IllegalStateException("Graphitron generator bug: connection field '"
-                    + connection.parentTypeName() + "." + connection.fieldName() + "' fills facets, which"
-                    + " only a root producer over one table builds; the store refuses any other");
+                    + connection.parentTypeName() + "." + connection.fieldName() + "' fills facets and its"
+                    + " producer binds no facets closure; every producer of a faceted connection binds one");
             }
             code.add(",\n$L", facetsOf);
         }

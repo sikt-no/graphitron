@@ -4354,6 +4354,162 @@ class GraphQLQueryTest {
             .extractingByKey("actorsByKey", as(LIST)).isEmpty();
     }
 
+    // ===== Faceted batched child and @table interface connections =====
+    // Bounded to films 1 and 2, whose film_actor rows no other class writes: film 1 casts PENELOPE
+    // GUINESS and NICK WAHLBERG, film 2 PENELOPE GUINESS and ED CHASE.
+
+    @SuppressWarnings("unchecked")
+    private static Map<Integer, Map<String, Object>> connectionsByFilm(Map<String, Object> data, String field) {
+        return ((List<Map<String, Object>>) data.get("filmById")).stream().collect(java.util.stream.Collectors.toMap(
+            f -> (Integer) f.get("filmId"), f -> (Map<String, Object>) f.get(field)));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<org.assertj.core.groups.Tuple> facetBuckets(Map<String, Object> connection, String facet) {
+        return buckets((List<Map<String, Object>>) ((Map<String, Object>) connection.get("facets")).get(facet));
+    }
+
+    @Test
+    void actorsFaceted_countsPerParent_inOneFacetStatementPerBatch() {
+        // One statement for the films, one for the batch's pages, one for every film's facets.
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("""
+            { filmById(film_id: ["1", "2"]) { filmId actorsFaceted {
+                nodes { actorId }
+                facets { lastName { value count } firstName { value count } }
+            } } }""");
+        assertThat(QUERY_COUNT.get()).isEqualTo(3);
+        var byFilm = connectionsByFilm(data, "actorsFaceted");
+        assertThat(facetBuckets(byFilm.get(1), "lastName")).containsExactly(
+            org.assertj.core.groups.Tuple.tuple("GUINESS", 1),
+            org.assertj.core.groups.Tuple.tuple("WAHLBERG", 1));
+        assertThat(facetBuckets(byFilm.get(2), "lastName")).containsExactly(
+            org.assertj.core.groups.Tuple.tuple("CHASE", 1),
+            org.assertj.core.groups.Tuple.tuple("GUINESS", 1));
+        assertThat(facetBuckets(byFilm.get(2), "firstName")).containsExactly(
+            org.assertj.core.groups.Tuple.tuple("ED", 1),
+            org.assertj.core.groups.Tuple.tuple("PENELOPE", 1));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void castFaceted_underNestingType_countsPerParentFilm() {
+        // The faceted child sits in FilmInfo, a plain object bound to the film row: its facets are
+        // counted per parent film just as Film.actorsFaceted's are.
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("""
+            { filmById(film_id: ["1", "2"]) { filmId info { castFaceted {
+                nodes { actorId }
+                facets { lastName { value count } }
+            } } } }""");
+        assertThat(QUERY_COUNT.get()).isEqualTo(3);
+        var byFilm = ((List<Map<String, Object>>) data.get("filmById")).stream().collect(
+            java.util.stream.Collectors.toMap(f -> (Integer) f.get("filmId"),
+                f -> (Map<String, Object>) ((Map<String, Object>) f.get("info")).get("castFaceted")));
+        assertThat(facetBuckets(byFilm.get(1), "lastName")).containsExactly(
+            org.assertj.core.groups.Tuple.tuple("GUINESS", 1),
+            org.assertj.core.groups.Tuple.tuple("WAHLBERG", 1));
+        assertThat(facetBuckets(byFilm.get(2), "lastName")).containsExactly(
+            org.assertj.core.groups.Tuple.tuple("CHASE", 1),
+            org.assertj.core.groups.Tuple.tuple("GUINESS", 1));
+    }
+
+    @Test
+    void actorsFaceted_filterOnOneFacet_ownCountsUnchanged_siblingRestrictedPerParent() {
+        Map<String, Object> data = execute("""
+            { filmById(film_id: ["1", "2"]) { filmId actorsFaceted(filter: { lastName: ["GUINESS"] }) {
+                nodes { lastName }
+                facets { lastName { value count } firstName { value count } }
+            } } }""");
+        var byFilm = connectionsByFilm(data, "actorsFaceted");
+        assertThat(facetBuckets(byFilm.get(1), "lastName")).containsExactly(
+            org.assertj.core.groups.Tuple.tuple("GUINESS", 1),
+            org.assertj.core.groups.Tuple.tuple("WAHLBERG", 1));
+        assertThat(facetBuckets(byFilm.get(1), "firstName")).containsExactly(
+            org.assertj.core.groups.Tuple.tuple("PENELOPE", 1));
+        assertThat(facetBuckets(byFilm.get(2), "firstName")).containsExactly(
+            org.assertj.core.groups.Tuple.tuple("PENELOPE", 1));
+        assertThat((List<Map<String, Object>>) byFilm.get(1).get("nodes"))
+            .extracting(n -> n.get("lastName")).containsExactly("GUINESS");
+    }
+
+    @Test
+    void actorsFaceted_referenceFacet_countsEachParentsActorsOncePerTitle() {
+        // filmTitle runs from each actor to every film they play in. For film 1's cast, ACADEMY
+        // DINOSAUR holds both actors and ACE GOLDFINGER only PENELOPE; the bucket counts actors of
+        // film 1, which is what filtering film 1's actors on that title returns.
+        Map<String, Object> data = execute("""
+            { filmById(film_id: ["1", "2"]) { filmId actorsFaceted {
+                facets { filmTitle { value count } }
+            } } }""");
+        var byFilm = connectionsByFilm(data, "actorsFaceted");
+        assertThat(facetBuckets(byFilm.get(1), "filmTitle"))
+            .contains(org.assertj.core.groups.Tuple.tuple("ACADEMY DINOSAUR", 2),
+                org.assertj.core.groups.Tuple.tuple("ACE GOLDFINGER", 1));
+        assertThat(facetBuckets(byFilm.get(2), "filmTitle"))
+            .contains(org.assertj.core.groups.Tuple.tuple("ACADEMY DINOSAUR", 1),
+                org.assertj.core.groups.Tuple.tuple("ACE GOLDFINGER", 2));
+        Map<String, Object> filtered = execute("""
+            { filmById(film_id: ["1"]) { filmId actorsFaceted(filter: { filmTitle: ["ACE GOLDFINGER"] }) {
+                nodes { lastName }
+            } } }""");
+        assertThat((List<Map<String, Object>>) connectionsByFilm(filtered, "actorsFaceted").get(1).get("nodes"))
+            .extracting(n -> n.get("lastName")).containsExactly("GUINESS");
+    }
+
+    @Test
+    void actorsExceptEdFaceted_facetBaseCarriesTheHopFilter() {
+        // The path's last hop narrows to actors not named ED, so film 2's page holds PENELOPE alone
+        // and its facets count her alone: no CHASE bucket.
+        Map<String, Object> data = execute("""
+            { filmById(film_id: ["2"]) { filmId actorsExceptEdFaceted {
+                nodes { lastName }
+                facets { lastName { value count } }
+            } } }""");
+        var film2 = connectionsByFilm(data, "actorsExceptEdFaceted").get(2);
+        assertThat((List<Map<String, Object>>) film2.get("nodes"))
+            .extracting(n -> n.get("lastName")).containsExactly("GUINESS");
+        assertThat(facetBuckets(film2, "lastName")).containsExactly(
+            org.assertj.core.groups.Tuple.tuple("GUINESS", 1));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void allContentFaceted_countsOnlyRowsOfAKnownDiscriminatorValue() {
+        // The seeded PODCAST row names no participant: it is on no page, so it is in no bucket.
+        // Each bucket counts what filtering on its value returns.
+        Map<String, Object> data = execute(
+            "{ allContentFaceted { totalCount facets { contentType { value count } } } }");
+        var connection = (Map<String, Object>) data.get("allContentFaceted");
+        var buckets = (List<Map<String, Object>>) ((Map<String, Object>) connection.get("facets")).get("contentType");
+        assertThat(buckets).extracting(b -> b.get("value")).containsExactlyInAnyOrder("FILM", "SHORT");
+        assertThat(buckets.stream().mapToInt(b -> (Integer) b.get("count")).sum())
+            .isEqualTo(connection.get("totalCount"));
+        for (var bucket : buckets) {
+            Map<String, Object> filtered = execute("{ allContentFaceted(filter: { contentType: [\""
+                + bucket.get("value") + "\"] }) { totalCount } }");
+            assertThat(((Map<String, Object>) filtered.get("allContentFaceted")).get("totalCount"))
+                .isEqualTo(bucket.get("count"));
+        }
+    }
+
+    @Test
+    void filmContentsFaceted_countsPerParent_andDropsTheUnknownDiscriminatorValue() {
+        // Film 2's content is a FILM row and a PODCAST row; only the FILM row is on its page and in
+        // its buckets.
+        Map<String, Object> data = execute("""
+            { filmById(film_id: ["1", "2"]) { filmId filmContentsFaceted {
+                totalCount
+                facets { contentType { value count } }
+            } } }""");
+        var byFilm = connectionsByFilm(data, "filmContentsFaceted");
+        assertThat(facetBuckets(byFilm.get(2), "contentType")).containsExactly(
+            org.assertj.core.groups.Tuple.tuple("FILM", 1));
+        assertThat(byFilm.get(2).get("totalCount")).isEqualTo(1);
+        assertThat(facetBuckets(byFilm.get(1), "contentType")).containsExactly(
+            org.assertj.core.groups.Tuple.tuple("FILM", 1));
+    }
+
     // ===== Film.actorsConnection — @splitQuery + @asConnection =====
 
     @SuppressWarnings("unchecked")

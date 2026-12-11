@@ -1216,6 +1216,10 @@ type Query {
     # cross-table participant field rides the select list as a subselect, so the paginating
     # statement is the base table alone and one row is one entity.
     allContentConnection(last: Int, before: String): [Content!]! @asConnection
+    # Faceted twin of allContentConnection: facets on a connection over a @table interface. The
+    # counts read the base table under the page's own known-value restriction, so the PODCAST row
+    # no participant names is in no bucket, as it is on no page.
+    allContentFaceted(filter: ContentFacetFilter, last: Int, before: String): [Content!]! @asConnection
 
     # Connection twin of allParties: the joined-table shape, where the paginating statement also
     # carries the discriminator-gated detail LEFT JOIN. That join is proven 1:0..1 at build time
@@ -3305,6 +3309,28 @@ type Film implements Node & Searchable @table(name: "film") @node {
     # windowed select list as its gated subselect.
     filmContentsConnection(last: Int, before: String): [Content!]!
         @asConnection @reference(path: [{key: "content_film_id_fkey"}])
+    # Faceted twin of filmContentsConnection: per-parent facets on a batched connection over a
+    # @table interface, one facet statement per batch grouped on the parent's index.
+    filmContentsFaceted(filter: ContentFacetFilter, last: Int, before: String): [Content!]!
+        @asConnection @reference(path: [{key: "content_film_id_fkey"}])
+    # Faceted twin of actorsConnection, a batched child connection: a column facet on the actor's
+    # own table and a @reference facet fanning out from the actor to every film they play in, which
+    # counts each actor once per title.
+    actorsFaceted(filter: ActorFacetFilter, first: Int, after: String): [Actor!]! @asConnection
+        @reference(path: [
+            {key: "film_actor_film_id_fkey"},
+            {key: "film_actor_actor_id_fkey"}
+        ]) @defaultOrder(primaryKey: true)
+    # The same child under a hop that narrows its path to actors not named ED: the facet base
+    # carries the hop's filter as the page does, so no CHASE bucket appears.
+    actorsExceptEdFaceted(filter: ActorFacetFilter, first: Int, after: String): [Actor!]! @asConnection
+        @reference(path: [
+            {key: "film_actor_film_id_fkey"},
+            {key: "film_actor_actor_id_fkey", condition: {
+                className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+                method: "actorIsNotEd"
+            }}
+        ]) @defaultOrder(primaryKey: true)
     # Same-table nesting: FilmDetailsForMethod is a plain object child with no boundary directive,
     # so it stays bound to this film row (a NestingField) and its columns project off the parent
     # film record.
@@ -3609,6 +3635,13 @@ type FilmInfo {
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])
+    # A faceted batched connection inside a plain-object NestingField: the same facets as
+    # Film.actorsFaceted, counted per parent film from the nested depth.
+    castFaceted(filter: ActorFacetFilter, first: Int, after: String): [Actor!]! @asConnection
+        @reference(path: [
+            {key: "film_actor_film_id_fkey"},
+            {key: "film_actor_actor_id_fkey"}
+        ]) @defaultOrder(primaryKey: true)
 }
 
 type FilmMeta {
@@ -4649,6 +4682,21 @@ input FilmFacetFilter {
 input CityFacetFilter {
     country:  [String!] @reference(path: [{table: "country"}]) @field(name: "country") @asFacet
     district: [String!] @reference(path: [{table: "address"}]) @field(name: "district") @asFacet
+}
+
+# Facets on a batched child connection, for Film.actorsFaceted, Film.actorsExceptEdFaceted and
+# FilmInfo.castFaceted.
+input ActorFacetFilter {
+    lastName:  [String!] @field(name: "LAST_NAME") @asFacet
+    firstName: [String!] @field(name: "FIRST_NAME") @asFacet
+    filmTitle: [String!] @field(name: "TITLE") @asFacet
+        @reference(path: [{key: "film_actor_actor_id_fkey"}, {key: "film_actor_film_id_fkey"}])
+}
+
+# A facet on the discriminator column of a @table interface, for Query.allContentFaceted and
+# Film.filmContentsFaceted.
+input ContentFacetFilter {
+    contentType: [String!] @field(name: "CONTENT_TYPE") @asFacet
 }
 
 # A to-one @reference facet over film_actor's composite key, for Query.filmActorsFaceted.

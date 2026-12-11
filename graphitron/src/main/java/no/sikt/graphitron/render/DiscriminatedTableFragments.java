@@ -132,7 +132,7 @@ public final class DiscriminatedTableFragments {
 
     /**
      * Everything that decides <em>what the query selects</em>: the discriminator {@code IN}
-     * restriction ANDed into the caller's {@code condition}, the {@link #FIELDS_LOCAL}
+     * restriction, bound to {@link #RESTRICTION_LOCAL} and ANDed into the caller's {@code condition}, the {@link #FIELDS_LOCAL}
      * declaration and every term that lands in it (the routing alias, the per-branch
      * {@code $project} calls, the base slice, the caller's {@code alwaysProject} columns, and the
      * gated cross-table subselects). Emits no statement, so a caller may read the populated
@@ -242,20 +242,35 @@ public final class DiscriminatedTableFragments {
     }
 
     /**
-     * {@code condition = condition.and(<qualified discriminator>.in(v1, v2, ...))}, restricting
-     * to rows with a known discriminator value; nothing when {@code knownValues} is empty. Each
-     * value is a {@link #discriminatorValue} typed bind.
+     * The local {@link #discriminatorFilter} binds the known-value restriction to, which a faceted
+     * connection's facet base ANDs as the page's condition does; declared only where
+     * {@link #restricts} holds.
+     */
+    public static final String RESTRICTION_LOCAL = "discriminatorRestriction";
+
+    /** Whether {@link #projection} declares {@link #RESTRICTION_LOCAL}: the source names known values. */
+    public static boolean restricts(LaunchSource.DiscriminatedTable source) {
+        return !source.knownValues().isEmpty();
+    }
+
+    /**
+     * {@code Condition discriminatorRestriction = <qualified discriminator>.in(v1, v2, ...)} and
+     * {@code condition = condition.and(discriminatorRestriction)}, restricting to rows with a known
+     * discriminator value; nothing when {@code knownValues} is empty. Each value is a
+     * {@link #discriminatorValue} typed bind. The restriction is a local of its own so a facet base,
+     * which counts the same rows the page reads without the page's own filters, can AND it too.
      */
     private static CodeBlock discriminatorFilter(LaunchSource.DiscriminatedTable source, String tableLocal) {
-        if (source.knownValues().isEmpty()) {
+        if (!restricts(source)) {
             return CodeBlock.of("");
         }
         var inArgs = source.knownValues().stream()
             .map(v -> discriminatorValue(tableLocal, source.discriminatorColumn(), v))
             .collect(CodeBlock.joining(", "));
         return CodeBlock.builder()
-            .addStatement("condition = condition.and($L.in($L))",
+            .addStatement("$T $L = $L.in($L)", ClassName.get("org.jooq", "Condition"), RESTRICTION_LOCAL,
                 discriminatorRef(tableLocal, source.discriminatorColumn()), inArgs)
+            .addStatement("condition = condition.and($L)", RESTRICTION_LOCAL)
             .build();
     }
 

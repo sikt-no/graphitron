@@ -550,13 +550,20 @@ consider an sql query a private thing and each emitter should have its own").
       the walk's one-hop special case goes with this node rather than being re-classified first:
       `ParticipantColumnReferenceField`, `LauncherCommands.crossTableTerms`, the
       `CrossTableTerm` branch and `DiscriminatedTableFragments.crossTableProjections`, and the
-      `ScalarSubselect.gate` they carry beside the participant row gate.
+      `ScalarSubselect.gate` they carry beside the participant row gate. Its facets come with it, the
+      facet base carrying the same known-value restriction as the page.
     * **A faceted root connection is rendered from its own query** `blocked`, on "An order is one emitted method, called by the root's helper and by a child's query". Its
       facets and the steps each one groups across are read by a query of its own, so
-      `storeFacetPlanOf` and its `hopOf` go, and with them `RootQuery.facets`, which the walk's
-      `rootCatalogRow` reads today as a second reader. With it the store lifts
+      `storeFacetPlanOf` and its `hopOf` go, and with them the walk's other reads of `FacetsQuery`,
+      in `rootCatalogRow` and the batched and interface result shapes. With it the store lifts
       `FACETED_ROUTINE_CONNECTION_UNSUPPORTED`, a faceted routine connection grouping over its call,
-      and `defects/root-routine-read`'s `filmsForActorFaceted` returns to a near miss.
+      and `defects/root-routine-read`'s `filmsForActorFaceted` returns to a near miss. Its query is
+      the facets query keyed by producing occurrence that already serves batched and discriminated
+      producers; the flip renders a child's per-parent facets and a discriminated connection's, whose
+      base carries the known-value restriction, from it as well. The flip reshapes that query rather
+      than reading it as it stands: its facet steps take records of their own rather than
+      `RootQuery`'s pairs and join method, the column pairs folded per step with a multiset, and the
+      per-field collapse `LauncherCommands` does over it goes with the launcher rows.
     * **A root's condition call and its compile edges read the store's rows** `open`. The callers'
       condition signatures and `PlanCompileGraph`'s edges to the conditions classes still come off the
       walk's `ConditionCommand` rows while the classes are rendered from the store; until they move, the
@@ -641,6 +648,7 @@ consider an sql query a private thing and each emitter should have its own").
     producer renderers read the store rather than `LauncherCommand` rows. The facets records and the
     producers' facets closures read the store through the plan's facets command; the facet plans'
     groupings and condition fragments are still built from the classifier's facet specs, until R876's "A connection's facets are a producer of their own".
+    The facet plans the batched and discriminated arms bind go with it.
 
 * **A write's re-read reads what was committed, for every write shape** `open`. Update and insert are
   pinned (`DmlReprojectionExecutionTest`), and a delete reads nothing back: it answers the ids its
@@ -996,7 +1004,10 @@ the store is not, each emitter's query being its own.
     It does not wait for the projection units: its `$project` stays the walk's until that tier flips, as
     the store-emitted roots' does (Alf, 2026-11-25). A child `@routine` arrives as the first step of the
     split's join path, never as a `ROUTINE` producer: a split child routine is a `SELECT` producer
-    whose path starts at the routine.
+    whose path starts at the routine. A faceted child connection's facets are per parent, one
+    statement per batch grouped on the parent's index, the `BatchFacets` shape; L4's load keeps it.
+    A faceted child connection whose path steps through a `@routine` stays
+    `FACETED_ROUTINE_CONNECTION_UNSUPPORTED` until this node renders it.
   * **A connection-typed field's fetcher is emitted from the store, on its stated connection**
     `blocked`, on "The projection units are rendered from the store" and "The root query fetchers are emitted from the store". A connection field and its count and facet siblings read
     their query and connection off the store. R1119's slice 8e.3 shipped ahead of it on the walk (Alf,

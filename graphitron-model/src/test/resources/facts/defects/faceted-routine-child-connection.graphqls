@@ -1,0 +1,47 @@
+# A child connection whose path steps through a @routine surfacing facets is valid and not generated
+# yet: each parent's page reads the routine's call, and the facet counts group over rows a statement
+# reads off a table. Each is FACETED_ROUTINE_CONNECTION_UNSUPPORTED alone, whatever its element and
+# wherever on its path the routine stands: Actor.films, the routine first and its element a type no
+# table binds; Actor.recentFilms, the routine first and on to film; FilmCast.castFilms, the routine
+# second, after film_actor. Actor.recentFilmsByLanguage is Actor.recentFilms with a facet its
+# @reference path binds, which draws neither reference code: the routine code says why its facets are
+# not counted. The unfaceted spellings are scenarios/routine-child-connection's, with no defect.
+
+type ActorFilm { filmId: Int @field(name: "film_id"), title: String }
+type Film @table(name: "film") { title: String }
+
+input ActorFilmFacetFilter { title: [String!] @field(name: "title") @asFacet }
+input FilmTitleFacetFilter { filmTitle: [String!] @field(name: "title") @asFacet }
+input FilmLanguageFacetFilter {
+  languageName: [String!] @field(name: "name") @reference(path: [{key: "film_language_id_fkey"}]) @asFacet
+}
+
+type Actor @table(name: "actor") {
+  films(minLength: Int!, filter: ActorFilmFacetFilter): [ActorFilm!]
+    @asConnection(defaultFirstValue: 10)
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+  recentFilms(minLength: Int!, filter: FilmTitleFacetFilter): [Film!] @asConnection
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+  recentFilmsByLanguage(minLength: Int!, filter: FilmLanguageFacetFilter): [Film!] @asConnection
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+}
+
+type FilmCast @table(name: "film") {
+  castFilms(minLength: Int!, filter: ActorFilmFacetFilter): [ActorFilm!] @asConnection
+    @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+}
+
+type Query { actors: [Actor!]!, casts: [FilmCast!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'FACET%'", rows: """
+  code,                                   coordinate
+  FACETED_ROUTINE_CONNECTION_UNSUPPORTED, Actor.films
+  FACETED_ROUTINE_CONNECTION_UNSUPPORTED, Actor.recentFilms
+  FACETED_ROUTINE_CONNECTION_UNSUPPORTED, Actor.recentFilmsByLanguage
+  FACETED_ROUTINE_CONNECTION_UNSUPPORTED, FilmCast.castFilms
+  """)

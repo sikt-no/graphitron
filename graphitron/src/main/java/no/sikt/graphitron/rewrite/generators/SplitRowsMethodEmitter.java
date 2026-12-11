@@ -175,43 +175,31 @@ public final class SplitRowsMethodEmitter {
 
     /**
      * Connection-cardinality sibling of {@link #buildScatterByIdxHelper}. Buckets the flat
-     * windowed result by {@code __idx__} and hands each parent's bucket, with that parent's slot of
-     * one {@code ConnectionHelper.BatchCounts} over the batch's count source, to the
-     * {@code connection} function the rows method passes, which builds the connection class its
-     * field's type names over the batch's shared {@code PageRequest}. Generic in that class, so
+     * windowed result by {@code __idx__} and hands each parent's bucket, with that parent's index,
+     * to the {@code connection} function the rows method passes, which builds the connection class
+     * its field's type names over the batch's shared {@code PageRequest}, its count and facets
+     * closures reading the parent's slot of the batch's {@code ConnectionHelper.BatchCounts} and
+     * {@code ConnectionHelper.BatchFacets}, which the rows method holds. Generic in that class, so
      * one helper serves every connection field of a fetchers class whatever type each returns.
      * Emitted once per fetcher class that has any connection-returning Split* field.
      *
      * <p>Each parent's bucket is 0..(pageSize+1) rows, the over-fetch-by-1 living per partition
      * in the windowed CTE, so the connection function trims it and reads the page flags off it.
-     *
-     * <p>{@code countSource} is the shared cursor-independent count derived table emitted by
-     * the rows method. The one {@code BatchCounts} runs one {@code count(*)} grouped by
-     * {@code __idx__} for the whole batch the first time any parent's {@code totalCount} is read
-     * (same shape as the polymorphic batched path over its shared {@code pages} table).
      */
-    public static MethodSpec buildScatterConnectionByIdxHelper(String outputPackage) {
+    public static MethodSpec buildScatterConnectionByIdxHelper() {
         TypeName resultRecord = ParameterizedTypeName.get(ClassName.get("org.jooq", "Result"), RECORD);
-        var connectionHelper = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage).connectionHelper();
-        ClassName helperClass = ClassName.get(connectionHelper.packageName(), connectionHelper.simpleName());
-        ClassName batchCountsClass = helperClass.nestedClass(
-            no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator.BATCH_COUNTS_CLASS_NAME);
-        ClassName totalCountClass = helperClass.nestedClass(
-            no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator.TOTAL_COUNT_CLASS_NAME);
-        TypeName tableWildcard = ParameterizedTypeName.get(TABLE, WildcardTypeName.subtypeOf(Object.class));
         TypeName listOfRecord = ParameterizedTypeName.get(LIST, RECORD);
         TypeName listOfListOfRecord = ParameterizedTypeName.get(LIST, listOfRecord);
         var connection = com.palantir.javapoet.TypeVariableName.get("C");
         TypeName listOfConnection = ParameterizedTypeName.get(LIST, connection);
         TypeName build = ParameterizedTypeName.get(ClassName.get("java.util.function", "BiFunction"),
-            listOfRecord, totalCountClass, connection);
+            listOfRecord, ClassName.get(Integer.class), connection);
         return MethodSpec.methodBuilder("scatterConnectionByIdx")
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
             .addTypeVariable(connection)
             .returns(listOfConnection)
             .addParameter(resultRecord, "flat")
             .addParameter(int.class, "keyCount")
-            .addParameter(tableWildcard, "countSource")
             .addParameter(build, "connection")
             .addCode(CodeBlock.builder()
                 .addStatement("$T buckets = new $T<>(keyCount)", listOfListOfRecord, ARRAY_LIST)
@@ -222,11 +210,9 @@ public final class SplitRowsMethodEmitter {
                 .addStatement("int idx = r.get($S, $T.class)", IDX_COLUMN, Integer.class)
                 .addStatement("buckets.get(idx).add(r)")
                 .endControlFlow()
-                .addStatement("$T counts = new $T(countSource, countSource.field($S, $T.class), keyCount)",
-                    batchCountsClass, batchCountsClass, IDX_COLUMN, Integer.class)
                 .addStatement("$T out = new $T<>(keyCount)", listOfConnection, ARRAY_LIST)
                 .beginControlFlow("for (int i = 0; i < keyCount; i++)")
-                .addStatement("out.add(connection.apply(buckets.get(i), counts.slot(i)))")
+                .addStatement("out.add(connection.apply(buckets.get(i), i))")
                 .endControlFlow()
                 .addStatement("return out")
                 .build())

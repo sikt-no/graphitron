@@ -17,8 +17,9 @@ import static no.sikt.graphitron.rewrite.BuildContext.DIR_NODE_ID;
  * ({@code GraphitronSchemaBuilder.rejectFacetMisuse}) surfaces the same non-null reason as the
  * build diagnostic. One predicate, two consumers, so the passes cannot drift (a facet the
  * promoter synthesises is by construction one the reduction accepts, and vice versa). The
- * use-keyed checks (reachability, override, carrier scope, duplicate labels) stay in the
- * reduction: they need the consuming-coordinate view the promoter's per-field walk does not have.
+ * use-keyed duplicate-label checks stay in the reduction: they need the consuming-coordinate view
+ * the promoter's per-field walk does not have. Whether a facet surfaces, and whether its connection
+ * can count it, are the store's defects.
  */
 final class FacetFieldValidation {
 

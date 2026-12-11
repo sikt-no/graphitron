@@ -51,6 +51,10 @@ import java.util.Optional;
  * as the store's condition signature states it ({@link no.sikt.graphitron.emit.BatchedGlueQuery}):
  * the run's own answer, which a nesting-reached type's batched children are produced against too.
  *
+ * <p>{@link #facets} is each faceted connection's facets by field, collapsed from the store's
+ * ({@link no.sikt.graphitron.emit.FacetsQuery}): the run's own answer, which a nesting-reached type's
+ * connections are produced against too.
+ *
  * <p><b>Method-name census.</b> Coordinate uniqueness does not imply method-name uniqueness:
  * the {@code rows} / {@code load} / {@code lookup} formulas upper-camel a field name, which is
  * not injective, and several naming schemes mint onto one fetchers class. This relation
@@ -75,32 +79,36 @@ public record LauncherRelation(CoordinateIndex<LauncherCommand> index, CarrierDs
         Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.Emitted> roots,
         Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.NodeFetcher> nodeFetchers,
         Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.MultiTable> multiTables,
-        Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue) {
+        Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue,
+        FieldFacets facets) {
 
     /** The relation over {@code rows}, with nothing the store states. */
     public LauncherRelation(List<LauncherCommand> rows, CarrierDsl carrierDsl,
             no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections) {
-        this(rows, carrierDsl, connections, Map.of(), Map.of(), Map.of(), Map.of());
+        this(rows, carrierDsl, connections, Map.of(), Map.of(), Map.of(), Map.of(),
+            FieldFacets.EMPTY);
     }
 
     /**
      * The relation over {@code rows}, with the root reads, node fetchers and multi-table roots the store
-     * states, and its batched children's condition signatures.
+     * states, its batched children's condition signatures and its faceted connections' facets.
      */
     public LauncherRelation(List<LauncherCommand> rows, CarrierDsl carrierDsl,
             no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections,
             Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.Emitted> roots,
             Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.NodeFetcher> nodeFetchers,
             Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.MultiTable> multiTables,
-            Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue) {
+            Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue,
+            FieldFacets facets) {
         this(CoordinateIndex.of(rows, LauncherCommand::coordinate, "launcher"), carrierDsl, connections,
-            roots, nodeFetchers, multiTables, batchedGlue);
+            roots, nodeFetchers, multiTables, batchedGlue, facets);
     }
 
     public LauncherRelation {
         Objects.requireNonNull(index, "index");
         Objects.requireNonNull(carrierDsl, "carrierDsl");
         Objects.requireNonNull(connections, "connections");
+        Objects.requireNonNull(facets, "facets");
         roots = Map.copyOf(roots);
         nodeFetchers = Map.copyOf(nodeFetchers);
         multiTables = Map.copyOf(multiTables);

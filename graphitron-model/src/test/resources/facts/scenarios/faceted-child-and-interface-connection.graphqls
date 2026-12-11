@@ -1,0 +1,91 @@
+# The faceted connections whose facets are generated beside the root's over a @table-bound object: one
+# under another type, fetched in a batch over its parents and counted per parent, and one over a @table
+# interface whose participants a @discriminate column tells apart, at the root and under a type. The
+# store states each one's facets as it does a root's, by producing occurrence: the facet, the filter
+# field occurrence its values arrive through and the column that occurrence binds, on the connection's
+# own table or where a @reference path lands. A batched child under a nesting type, a plain object
+# bound to its parent's row, is an occurrence of its own and states its facets the same way. None of
+# them draws a facet defect.
+
+type Address @table(name: "address") { district: String }
+type Customer @table(name: "customer") { firstName: String @field(name: "first_name") }
+
+input CustomerFilter {
+  firstName: [String!] @field(name: "first_name") @asFacet
+  district: [String!] @field(name: "district") @reference(path: [{key: "customer_address_id_fkey"}]) @asFacet
+}
+
+type Store @table(name: "store") {
+  customers(filter: CustomerFilter): [Customer!]! @asConnection @defaultOrder(primaryKey: true)
+  summary: StoreSummary
+}
+
+type StoreSummary {
+  customers(filter: CustomerFilter): [Customer!]! @asConnection @defaultOrder(primaryKey: true)
+}
+
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
+  contentId: Int! @field(name: "CONTENT_ID")
+  title: String! @field(name: "TITLE")
+}
+
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
+  contentId: Int! @field(name: "CONTENT_ID")
+  title: String! @field(name: "TITLE")
+}
+
+type ShortContent implements Content @table(name: "content") @discriminator(value: "SHORT") {
+  contentId: Int! @field(name: "CONTENT_ID")
+  title: String! @field(name: "TITLE")
+}
+
+input ContentFilter { title: [String!] @field(name: "TITLE") @asFacet }
+
+type Film @table(name: "film") {
+  contents(filter: ContentFilter): [Content!]!
+    @asConnection @reference(path: [{key: "content_film_id_fkey"}]) @defaultOrder(primaryKey: true)
+}
+
+type Query {
+  stores: [Store!]!
+  films: [Film!]!
+  contents(filter: ContentFilter): [Content!]! @asConnection @defaultOrder(primaryKey: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_facet", rows: """
+  coordinate,      facet_name, position, filter_argument_name, filter_coordinate,                   facet_type_name
+  Store.customers, firstName,  1,        filter,               Store.customers(filter.firstName:),  CustomerFilter
+  Store.customers, district,   2,        filter,               Store.customers(filter.district:),   CustomerFilter
+  Store.summary.customers, firstName, 1, filter, Store.summary.customers(filter.firstName:), CustomerFilter
+  Store.summary.customers, district,  2, filter, Store.summary.customers(filter.district:),  CustomerFilter
+  Film.contents,   title,      1,        filter,               Film.contents(filter.title:),        ContentFilter
+  Query.contents,  title,      1,        filter,               Query.contents(filter.title:),       ContentFilter
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_column", where: "coordinate LIKE '%(filter.%'", rows: """
+  coordinate,                          table_name, column_name
+  Store.customers(filter.firstName:),  customer,   first_name
+  Store.customers(filter.district:),   address,    district
+  Store.summary.customers(filter.firstName:), customer, first_name
+  Store.summary.customers(filter.district:),  address,  district
+  Film.contents(filter.title:),        content,    title
+  Query.contents(filter.title:),       content,    title
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer", where: "coordinate IN ('Store.customers', 'Store.summary.customers', 'Film.contents', 'Query.contents')", rows: """
+  coordinate,      kind,   start
+  Store.customers, SELECT, CHILD
+  Store.summary.customers, SELECT, CHILD
+  Film.contents,   SELECT, CHILD
+  Query.contents,  SELECT, ROOT
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  code,                                     coordinate
+  FACETED_CONNECTION_UNSUPPORTED,           Store.customers
+  FACETED_CONNECTION_UNSUPPORTED,           Store.summary.customers
+  FACETED_CONNECTION_UNSUPPORTED,           Film.contents
+  FACETED_CONNECTION_UNSUPPORTED,           Query.contents
+  FACET_REFERENCE_WITHOUT_PRIMARY_KEY,      Store.customers
+  FACET_REFERENCE_UNDER_CONDITION_OVERRIDE, Store.customers
+  """)

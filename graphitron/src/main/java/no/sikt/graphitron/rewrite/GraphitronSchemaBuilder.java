@@ -1213,21 +1213,16 @@ public class GraphitronSchemaBuilder {
      * {@code @field}-bound scalar/enum column, optionally through {@code @reference};
      * {@code @condition} / {@code @nodeId} bindings and {@code ID} fields are unsupported) are
      * authored-directive facts at the input type's member coordinate. Whether a facet surfaces
-     * anywhere, and whether the connection surfacing it is one the facet aggregate is generated
-     * for, are the store's defects ({@code FACET_SURFACED_NOWHERE},
-     * {@code FACETED_CONNECTION_UNSUPPORTED}), judged per producing occurrence and stopping the
-     * build before this walk runs.
+     * anywhere, whether the connection surfacing it is one the facet aggregate is generated for,
+     * and whether that connection can count a {@code @reference} facet, are the store's defects
+     * ({@code FACET_SURFACED_NOWHERE}, {@code FACETED_CONNECTION_UNSUPPORTED} and its siblings),
+     * judged per producing occurrence and stopping the build before this walk runs.
      *
      * <p>Rejecting {@code ID} fields outright, rather than only {@code @nodeId} co-occurrence,
      * keeps the rule readable off the SDL: an {@code ID} field is where a node-id reading can arise
      * without a directive to point at, and a facet groups on a plain column. A narrower rule
      * would have to re-derive which readings are node ids to say which {@code ID} fields are
      * admissible.
-     *
-     * <p>A {@code @reference} facet adds three use-keyed checks per consuming carrier
-     * ({@link #unsupportedReferenceFacetReason}): the carrier must read from a table, not a
-     * {@code @routine}, that table must have a primary key, and no {@code @condition(override: true)}
-     * may suppress the facet's own filter, whose join path the facet's counts follow.
      *
      * <p>The carrier scan is sourced off the connection-synthesis relation's directive-driven
      * rows (the validator mirrors the classifier: exactly the carriers the walk promoted are the
@@ -1238,11 +1233,7 @@ public class GraphitronSchemaBuilder {
      * {@link GraphitronSchemaValidator} drains; it demotes no verdict.
      */
     private static void rejectFacetMisuse(BuildContext ctx, ConnectionSynthesisRelation connectionSynthesis) {
-        // Per directive-driven carrier the facet aggregate is generated for: its facet names and
-        // its reference facets. A carrier it is not generated for is the store's
-        // FACETED_CONNECTION_UNSUPPORTED, so its reference facets are not judged here.
-        String queryRootName = ctx.schema.getQueryType() != null
-            ? ctx.schema.getQueryType().getName() : null;
+        // Per directive-driven carrier: its facet names, unique across its filter surface.
         for (var row : connectionSynthesis.rows().values()) {
             if (!(row instanceof no.sikt.graphitron.rewrite.model.ConnectionSynthesis.DirectiveDriven)) {
                 continue;
@@ -1251,8 +1242,6 @@ public class GraphitronSchemaBuilder {
             var field = obj.getFieldDefinition(row.fieldName());
             {
                 String carrierCoordinate = obj.getName() + "." + field.getName();
-                String unsupportedReason = unsupportedFacetCarrierReason(
-                    ctx, obj, field, queryRootName, carrierCoordinate);
                 var facetNamesOnCarrier = new LinkedHashSet<String>();
                 var duplicateFacetNames = new LinkedHashSet<String>();
                 var filterParamNameCounts = new LinkedHashMap<String, Integer>();
@@ -1264,17 +1253,6 @@ public class GraphitronSchemaBuilder {
                         for (var inputField : in.getFieldDefinitions()) {
                             filterParamNameCounts.merge(inputField.getName(), 1, Integer::sum);
                             if (!inputField.hasAppliedDirective(DIR_AS_FACET)) continue;
-                            if (unsupportedReason == null) {
-                                String referenceReason = unsupportedReferenceFacetReason(
-                                    ctx, field, arg, inputField, carrierCoordinate);
-                                if (referenceReason != null) {
-                                    String coordinate = in.getName() + "." + inputField.getName();
-                                    ctx.addDiagnostic(ValidationError.forField(coordinate,
-                                        Rejection.invalidSchema("Field '" + coordinate + "': "
-                                            + referenceReason),
-                                        locationOf(inputField)));
-                                }
-                            }
                             if (!facetNamesOnCarrier.add(inputField.getName())) {
                                 duplicateFacetNames.add(inputField.getName());
                                 ctx.addDiagnostic(ValidationError.forField(carrierCoordinate,
@@ -1320,71 +1298,6 @@ public class GraphitronSchemaBuilder {
                     locationOf(field)));
             }
         }
-    }
-
-    /**
-     * Why a consuming {@code @asConnection} carrier is outside the v1 facet emitter's scope,
-     * or {@code null} when it is served. The v1 facet plan is built only by the root Query
-     * single-table connection fetcher; child ({@code @splitQuery}) carriers and interface/union
-     * elements paginate through emitters that bind no plan, so their facets would silently
-     * resolve to null.
-     */
-    private static String unsupportedFacetCarrierReason(BuildContext ctx, GraphQLObjectType parent,
-            GraphQLFieldDefinition field, String queryRootName, String carrierCoordinate) {
-        if (!parent.getName().equals(queryRootName)) {
-            return "consumer '" + carrierCoordinate + "' is not a root Query field";
-        }
-        var element = GraphQLTypeUtil.unwrapAll(field.getType());
-        // The verdict and not the directive: a hop-less @routine read's element is bound to the
-        // routine's result at the producing edge, so reading the SDL here would tell an author who
-        // stopped restating the routine as a @table that their element is not table-backed.
-        if (!(element instanceof GraphQLObjectType elementObj)
-                || !(ctx.lookAheadVerdict(elementObj.getName())
-                        instanceof GraphitronType.TableBackedType)) {
-            return "consumer '" + carrierCoordinate
-                + "' does not return a table-backed object element";
-        }
-        return null;
-    }
-
-    /**
-     * Why a served carrier cannot count a {@code @reference}-bound facet on its filter argument
-     * {@code arg}, or {@code null} when it can (or the field is not a well-formed reference facet;
-     * a malformed one is reported by {@link #rejectFacetMisuse}). The facet's counts join its path
-     * onto the carrier's table and count distinct carrier rows by its primary key, along the join
-     * path its own filter term carries; a carrier lacking any of the three cannot serve it.
-     */
-    private static String unsupportedReferenceFacetReason(BuildContext ctx,
-            GraphQLFieldDefinition carrier, GraphQLArgument arg,
-            graphql.schema.GraphQLInputObjectField inputField, String carrierCoordinate) {
-        if (!inputField.hasAppliedDirective(DIR_REFERENCE)
-                || FacetFieldValidation.definitionKeyedRejection(inputField) != null) {
-            return null;
-        }
-        String prefix = "a @reference facet joins its path onto the connection's table and counts "
-            + "distinct rows by that table's primary key; ";
-        if (carrier.hasAppliedDirective(DIR_ROUTINE)) {
-            return null; // the store's FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED
-        }
-        var element = GraphQLTypeUtil.unwrapAll(carrier.getType());
-        if (element instanceof GraphQLObjectType elementObj
-                && ctx.lookAheadVerdict(elementObj.getName()) instanceof GraphitronType.TableBackedType tb
-                && !tb.table().hasPrimaryKey()) {
-            return prefix + "consumer '" + carrierCoordinate + "' returns rows of table '"
-                + tb.table().tableName() + "', which has no primary key. Remove @reference or "
-                + "@asFacet, or declare a primary key on the table";
-        }
-        var fieldCondition = ctx.readConditionDirective(carrier);
-        var argCondition = ctx.readConditionDirective(arg);
-        if ((fieldCondition != null && fieldCondition.override())
-                || (argCondition != null && argCondition.override())) {
-            String where = fieldCondition != null && fieldCondition.override()
-                ? "on the field" : "on its argument '" + arg.getName() + "'";
-            return "a @reference facet takes its join path from its own generated filter; consumer '"
-                + carrierCoordinate + "' carries @condition(override: true) " + where + ", which "
-                + "replaces that filter. Remove @reference or @asFacet, or the override";
-        }
-        return null;
     }
 
     /**

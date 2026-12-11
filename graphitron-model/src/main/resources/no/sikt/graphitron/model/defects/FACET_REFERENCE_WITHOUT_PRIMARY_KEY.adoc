@@ -1,0 +1,5 @@
+Reported at the connection field, the detail naming the first such facet.
+
+A facet carrying `@reference` counts its buckets by joining its path onto the connection's table and counting distinct rows by that table's primary key, since a path that fans out repeats a row once per related row. The connection's table has no primary key to count by.
+
+*Instead.* Remove `@reference` and facet on a column of the connection's own table, remove `@asFacet`, or declare a primary key on the table. See xref:directives/asFacet.adoc#constraints[`@asFacet` constraints].

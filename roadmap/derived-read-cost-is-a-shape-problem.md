@@ -309,7 +309,8 @@ preparation over a `graphitron` test phase (`roadmap/audits/2026-11-02-where-the
   produced, and is counted by running that producer's statement where graphitron selected it; it
   runs only when queried.
 * **A connection's facets are a producer of their own** `open`. The `FACETS` sibling of
-  `totalCount`, with the same start.
+  `totalCount`, with the same start. Its start is root or child, a child's facets per parent, and
+  its element a table-bound object or `@table` interface.
 * **A count or facets graphitron cannot run is a defect** `open`. Under a producer graphitron
   does not compose, a `@service` or an index-backed connection, a `totalCount` or facets raises a
   defect rather than generating nothing. No connection producer today is one: every page is built

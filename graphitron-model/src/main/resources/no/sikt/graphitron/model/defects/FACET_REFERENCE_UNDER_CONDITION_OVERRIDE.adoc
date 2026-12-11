@@ -1,0 +1,5 @@
+Reported at the connection field, the detail naming the first such facet.
+
+A facet carrying `@reference` takes the join path its counts follow from its own generated filter, the `EXISTS` over that path. `@condition(override: true)` on the connection field, or on the filter argument the facet arrives through, replaces the generated filter, so the facet has no path to follow.
+
+*Instead.* Remove the override, remove `@reference` and facet on a column of the connection's own table, or remove `@asFacet`. See xref:directives/asFacet.adoc#constraints[`@asFacet` constraints].

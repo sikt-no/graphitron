@@ -100,7 +100,7 @@ class BatchedGlueKeysTest {
             .filter(f -> f.name().equals("categoryCounts")).findFirst().orElseThrow();
         List<GraphitronField> nested = List.copyOf(nesting.nestedFields());
         var reached = LauncherCommands.produceWithoutSchema(nested, DEFAULT_OUTPUT_PACKAGE,
-            CarrierDsl.ENV_ACQUIRED, schema, launchers.connections(), launchers.batchedGlue());
+            CarrierDsl.ENV_ACQUIRED, schema, launchers.connections(), launchers.batchedGlue(), launchers.facets());
         var where = row(reached, "ActorCategoryCounts", "counts").where();
         assertThat(where).isNotNull();
         assertThat(where.takesKeys()).isTrue();

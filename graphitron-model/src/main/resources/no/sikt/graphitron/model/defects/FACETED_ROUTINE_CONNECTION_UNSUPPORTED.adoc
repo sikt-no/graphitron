@@ -1,6 +1,6 @@
 Reported at the connection field. The schema is valid; the build stops until graphitron generates the shape.
 
-A root `Query` connection whose rows a `@routine` reads may take a filter with `@asFacet` fields:
+A connection read through a `@routine` may take a filter with `@asFacet` fields, at the root `Query` type, where the routine's call is the connection's rows:
 
 [source,graphql]
 ----
@@ -13,6 +13,17 @@ type Query {
 }
 ----
 
-The connection's page reads the routine's call, its arguments bound, and the facet counts are grouped over the rows of a table the connection reads. A routine's rows come from its call rather than from a table, and graphitron does not group facet counts over that call yet.
+or under another type, where the connection's path steps through the routine, here on to the `film` rows its result names:
 
-*Instead.* Remove `@asFacet` from the filter's fields, or read the connection from a `@table` type and filter it there. See xref:directives/asFacet.adoc#constraints[`@asFacet` constraints].
+[source,graphql]
+----
+type Actor @table(name: "actor") {
+  recentFilms(minLength: Int!, filter: TitleFacetFilter): [Film!] @asConnection
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+}
+----
+
+A root connection's page reads the routine's call, its arguments bound, and a child connection's pages each parent's rows through that call. The facet counts are grouped over the rows of a table the connection reads, and graphitron does not group them through a routine's call yet, at the root or per parent.
+
+*Instead.* Remove `@asFacet` from the filter's fields, or read the connection from a `@table` type without the routine and filter it there. See xref:directives/asFacet.adoc#constraints[`@asFacet` constraints].

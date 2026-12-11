@@ -44,6 +44,17 @@ public final class JoinFragments {
         return emitKeyedJoin(cp, /*joinedAlias=*/hopAlias, prevAlias, hopAlias);
     }
 
+    /**
+     * Forward-order sibling of {@link #emitForwardJoin} whose ON is always the explicit
+     * column-equality conjunction over the slots, a catalog FK's included. Where the chain already
+     * holds another alias of the hop's origin table, {@code .onKey(Keys.<CONSTANT>)} cannot tell
+     * which alias the key leaves from and resolves it against the first; naming {@code prevAlias}
+     * in the ON leaves nothing to resolve.
+     */
+    public static CodeBlock emitForwardJoinOnSlots(On.ColumnPairs cp, String prevAlias, String hopAlias) {
+        return CodeBlock.of(".join($L).on($L)", hopAlias, slotEquality(cp, prevAlias, hopAlias));
+    }
+
     private static CodeBlock emitKeyedJoin(On.ColumnPairs cp, String joinedAlias,
             String prevAlias, String hopAlias) {
         return switch (cp.keying()) {
@@ -51,19 +62,22 @@ public final class JoinFragments {
                 joinedAlias, CatalogRefs.className(k.fk().keysClassName()), k.fk().constantName());
             // Neither derivation has a foreign-key Keys constant to name, so the ON is the
             // explicit column-equality conjunction over the slots.
-            case On.Keying.NameMatchedKey _, On.Keying.PrimaryKey _ -> {
-                var on = CodeBlock.builder();
-                int i = 0;
-                for (var slot : cp.slots()) {
-                    if (i > 0) on.add(".and(");
-                    on.add("$L", ColumnComparison.equality(
-                        prevAlias, slot.sourceSide(), hopAlias, slot.targetSide()));
-                    if (i > 0) on.add(")");
-                    i++;
-                }
-                yield CodeBlock.of(".join($L).on($L)", joinedAlias, on.build());
-            }
+            case On.Keying.NameMatchedKey _, On.Keying.PrimaryKey _ ->
+                CodeBlock.of(".join($L).on($L)", joinedAlias, slotEquality(cp, prevAlias, hopAlias));
         };
+    }
+
+    private static CodeBlock slotEquality(On.ColumnPairs cp, String prevAlias, String hopAlias) {
+        var on = CodeBlock.builder();
+        int i = 0;
+        for (var slot : cp.slots()) {
+            if (i > 0) on.add(".and(");
+            on.add("$L", ColumnComparison.equality(
+                prevAlias, slot.sourceSide(), hopAlias, slot.targetSide()));
+            if (i > 0) on.add(")");
+            i++;
+        }
+        return on.build();
     }
 
     /**

@@ -1,0 +1,32 @@
+# A @reference facet counts distinct rows of the connection's table by its primary key, since the path
+# it joins may fan out. Query.listings reads film_list, which has none, and surfaces a facet its
+# @reference path binds, so it draws FACET_REFERENCE_WITHOUT_PRIMARY_KEY at the field, the detail naming
+# the facet. Query.films surfaces a facet on the same column over film, which has one, and is the near
+# miss, as is Query.listingTitles, whose facet is a column of film_list's own and counts rows.
+
+type Film @table(name: "film") { title: String }
+type FilmListing @table(name: "film_list") { title: String }
+
+input FilmLanguageFilter { languageName: [String!] @field(name: "name") @reference(path: [{key: "film_language_id_fkey"}]) @asFacet }
+input ListingLanguageFilter {
+  languageName: [String!] @field(name: "name") @reference(path: [
+    {table: "film", condition: {className: "no.sikt.graphitron.rewrite.test.conditions.FacetPathFixtures", method: "listedFilm"}},
+    {key: "film_language_id_fkey"}]) @asFacet
+}
+input ListingTitleFilter { listingTitle: [String!] @field(name: "title") @asFacet }
+
+type Query {
+  films(filter: FilmLanguageFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)
+  listings(filter: ListingLanguageFilter): [FilmListing!]! @asConnection @defaultOrder(fields: [{name: "title"}])
+  listingTitles(filter: ListingTitleFilter): [FilmListing!]! @asConnection @defaultOrder(fields: [{name: "title"}])
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'FACET_REFERENCE_WITHOUT_PRIMARY_KEY'", rows: """
+  code,                                coordinate
+  FACET_REFERENCE_WITHOUT_PRIMARY_KEY, Query.listings
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'FACET_REFERENCE_WITHOUT_PRIMARY_KEY'", rows: """
+  code,                                detail
+  FACET_REFERENCE_WITHOUT_PRIMARY_KEY, languageName
+  """)

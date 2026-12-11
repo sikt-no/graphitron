@@ -214,10 +214,11 @@ public final class LauncherCommands {
             ? no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections.empty()
             : no.sikt.graphitron.emit.ConnectionsQuery.byField(store);
         var units = new GeneratedUnits(outputPackage);
-        // Each root's facets per occurrence, which a faceted root the walk still launches groups by.
+        // Each faceted connection's facets by field, which every launcher of one groups by: a root's, a
+        // batched child's, over a plain or a discriminated table.
         var facets = store == null
-            ? java.util.Map.<String, List<no.sikt.graphitron.emit.RootQuery.Facet>>of()
-            : no.sikt.graphitron.emit.RootQuery.facets(store);
+            ? FieldFacets.EMPTY
+            : FieldFacets.of(no.sikt.graphitron.emit.FacetsQuery.read(store));
         // What each batched child's condition method takes, the store's signature its glue is rendered
         // from; a caller with no store has no condition methods rendered, and so none to call.
         var batchedGlue = store == null
@@ -241,9 +242,10 @@ public final class LauncherCommands {
                     case DML_REENTRY -> dmlRowOf(schema, requireDmlCarrier(field), units);
                     case ROOT_CATALOG -> roots.get(field.qualifiedName())
                         instanceof no.sikt.graphitron.emit.RootQuery.Emitted emitted
-                        ? storeRootRow(emitted, units)
-                        : rootCatalogRow(schema, field, conditions, units, facets.get(field.qualifiedName()));
-                    case BATCHED_CHILD_CATALOG -> batchedChildRow(schema, field, conditions, units, batchedGlue);
+                        ? storeRootRow(emitted, units, facets)
+                        : rootCatalogRow(schema, field, conditions, units, facets);
+                    case BATCHED_CHILD_CATALOG -> batchedChildRow(schema, field, conditions, units, batchedGlue,
+                        facets);
                 };
                 if (launcher != null) {
                     rows.add(launcher);
@@ -278,7 +280,7 @@ public final class LauncherCommands {
             }
         }
         return new LauncherRelation(rows, carrierDsl, connections, emittedRoots, nodeFetchers, multiTables,
-            batchedGlue);
+            batchedGlue, facets);
     }
 
     /**
@@ -289,7 +291,7 @@ public final class LauncherCommands {
      * is null exactly when the read finds no row. A lookup is RootReadEmitter's.
      */
     private static LauncherCommand storeRootRow(no.sikt.graphitron.emit.RootQuery.Emitted root,
-            GeneratedUnits units) {
+            GeneratedUnits units, FieldFacets facets) {
         if (!root.keys().isEmpty()) {
             throw new IllegalStateException("Graphitron generator bug (root launcher): the store states the lookup "
                 + root.coordinate() + " whole and RootReadEmitter does not render it; a lookup is rendered there");
@@ -306,7 +308,7 @@ public final class LauncherCommands {
                     units.orderByResult())
                 : columnsOf(fixedOf(root.order(), new int[1]), root, units);
             result = new ResultShape.Connection(ordering, root.pageSize(), units.connectionHelper(),
-                storeFacetPlanOf(root, units));
+                storeFacetPlanOf(root, facets, units));
         } else if (root.list() && root.choice() != null) {
             result = new ResultShape.RecordList(new Ordering.Helper(
                 units.orderByHelperMethod(root.parentType(), root.fieldName()), units.orderByResult()));
@@ -334,24 +336,54 @@ public final class LauncherCommands {
      * facet grouping by the column its filter binds, on the connection's table or across the steps its
      * path takes, and the table's primary key as the key a facet across steps counts distinct.
      */
-    private static FacetPlan storeFacetPlanOf(no.sikt.graphitron.emit.RootQuery.Emitted root, GeneratedUnits units) {
-        if (root.facets().isEmpty()) {
+    private static FacetPlan storeFacetPlanOf(no.sikt.graphitron.emit.RootQuery.Emitted root,
+            FieldFacets facets, GeneratedUnits units) {
+        if (!root.faceted()) {
             return null;
         }
-        return facetPlanOf(root.parentType(), root.fieldName(), root.facets(),
-            root.condition() != null && root.condition().takesContext(),
-            root.condition() != null && root.condition().takesSession(), root.table().primaryKeyColumns(), units);
+        return facetPlanOf(root.parentType(), root.fieldName(), facets,
+            root.condition() == null ? null : new GlueCall(units.conditionMethod(root.parentType(), root.fieldName()),
+                root.condition().takesContext(), root.condition().takesSession()),
+            root.table().primaryKeyColumns(), units);
     }
 
-    /** A root's facet plan from the store's facets of its occurrence; see {@link #storeFacetPlanOf}. */
+    /**
+     * A connection's facet plan from the store's facets of its field, {@code null} where the field
+     * surfaces none: the base fragment and each facet's own, called as the field's condition
+     * method {@code where} is, and {@code distinctKey}, the connection's table's primary key, the key a
+     * facet across steps counts distinct. A field the store states facetless surfaces none; one it
+     * states faceted with no facets read is a store answer the defects stop before anything is emitted.
+     */
     private static FacetPlan facetPlanOf(String parentType, String fieldName,
-            List<no.sikt.graphitron.emit.RootQuery.Facet> facets, boolean takesEnv, boolean takesDsl,
+            FieldFacets facets, GlueCall where,
             List<no.sikt.graphitron.model.jooq.ColumnRef> distinctKey, GeneratedUnits units) {
+        if (!facets.faceted(parentType, fieldName)) {
+            return null;
+        }
+        var stored = facets.of(parentType, fieldName);
+        if (stored == null) {
+            throw new IllegalStateException("Graphitron generator bug (facet plan): the store states "
+                + parentType + "." + fieldName + " a faceted connection and no column or bucket type for one of"
+                + " its facets, where the facet's filter field binds a column or is refused");
+        }
+        if (where == null) {
+            throw new IllegalStateException("Graphitron generator bug (facet plan): the store states "
+                + parentType + "." + fieldName + " a faceted connection with no condition method, where its"
+                + " facets are filters and every filtered field has one");
+        }
+        return facetPlanOf(parentType, fieldName, stored, where.takesEnv(), where.takesDsl(), where.takesKeys(),
+            distinctKey, units);
+    }
+
+    /** A facet plan from the store's facets of one field; see {@link #storeFacetPlanOf}. */
+    private static FacetPlan facetPlanOf(String parentType, String fieldName,
+            List<no.sikt.graphitron.emit.FacetsQuery.Facet> facets, boolean takesEnv, boolean takesDsl,
+            boolean takesKeys, List<no.sikt.graphitron.model.jooq.ColumnRef> distinctKey, GeneratedUnits units) {
         var entries = facets.stream().map(facet -> {
             var spec = new FacetSpec(facet.filterArgument(), facet.name(), facet.column().sqlName(),
                 facet.valueType(), facet.valueNullable(), facet.bucketType(), facet.referenceBound());
             var fragment = new GlueCall(units.facetConditionMethod(parentType, fieldName, facet.name()),
-                takesEnv, takesDsl);
+                takesEnv, takesDsl, takesKeys);
             FacetPlan.Grouping grouping = facet.steps().isEmpty()
                 ? new FacetPlan.Grouping.CarrierColumn(facet.column())
                 : new FacetPlan.Grouping.Reached(
@@ -360,14 +392,14 @@ public final class LauncherCommands {
             return new FacetPlan.Entry(spec, fragment, grouping);
         }).toList();
         return new FacetPlan(new GlueCall(units.facetBaseConditionMethod(parentType, fieldName),
-            takesEnv, takesDsl), entries, distinctKey);
+            takesEnv, takesDsl, takesKeys), entries, distinctKey);
     }
 
     /**
      * A facet path's step as a join: on the foreign key it rides or the primary key it joins a row to
      * itself on, its condition method narrowing that join, or on its condition method alone.
      */
-    private static no.sikt.graphitron.rewrite.model.JoinStep.Hop hopOf(no.sikt.graphitron.emit.RootQuery.FacetStep step) {
+    private static no.sikt.graphitron.rewrite.model.JoinStep.Hop hopOf(no.sikt.graphitron.emit.FacetsQuery.FacetStep step) {
         var method = step.method() == null ? null : new no.sikt.graphitron.rewrite.model.JoinConditionRef(
             new no.sikt.graphitron.rewrite.model.MethodRef.StaticOnly(step.method().className(),
                 step.method().methodName(), null, List.of(), List.of()));
@@ -512,25 +544,26 @@ public final class LauncherCommands {
      * statement (membership lives on the verdict alone).
      */
     private static LauncherCommand rootCatalogRow(GraphitronSchema schema, GraphitronField field,
-            ConditionRelation conditions, GeneratedUnits units, List<no.sikt.graphitron.emit.RootQuery.Facet> facets) {
+            ConditionRelation conditions, GeneratedUnits units, FieldFacets facets) {
         return switch (field) {
             case QueryField.QueryTableField qtf -> {
+                var stored = facets.of(qtf.parentTypeName(), qtf.name());
                 if (qtf.routine() instanceof RoutineResolution.Chain chain) {
                     yield routineRow(qtf, chain, whereOf(qtf, conditions),
-                        facetPlanOf(schema, qtf, conditions, units, facets), units);
+                        facetPlanOf(schema, qtf, conditions, units, stored), units);
                 }
                 // A root lookup launches through no row; the store renders or refuses it.
                 if (keyedLookupOf(schema.operationMembersOf(qtf.parentTypeName(), qtf.name())) != null) {
                     yield null;
                 }
                 yield row(qtf, whereOf(qtf, conditions), units,
-                    facetPlanOf(schema, qtf, conditions, units, facets),
+                    facetPlanOf(schema, qtf, conditions, units, stored),
                     tenancyOf(schema, qtf, units));
             }
             case QueryField.QueryTableInterfaceField qtif -> interfaceRow(qtif,
                 schema.joinedTableReprojectionOf(qtif.returnType().returnTypeName()),
                 schema::fieldsOf,
-                whereOf(qtif.parentTypeName(), qtif.name(), conditions), units);
+                whereOf(qtif.parentTypeName(), qtif.name(), conditions), units, facets);
             default -> throw new IllegalStateException(
                 "Graphitron generator bug (launcher production): coordinate '"
                 + field.qualifiedName() + "' (" + field.getClass().getSimpleName()
@@ -546,7 +579,8 @@ public final class LauncherCommands {
      */
     private static LauncherCommand batchedChildRow(GraphitronSchema schema, GraphitronField field,
             ConditionRelation conditions, GeneratedUnits units,
-            java.util.Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue) {
+            java.util.Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue,
+            FieldFacets facets) {
         return switch (field) {
             case ChildField.BatchedTableField btf -> {
                 var mapping = keyedLookupOf(
@@ -555,13 +589,13 @@ public final class LauncherCommands {
                     ? batchedLookupRow(btf, mapping,
                         batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units),
                         tenancyOf(schema, btf.parentTypeName(), btf.name(), units), units)
-                    : batchedRow(btf, schema, conditions, units, batchedGlue);
+                    : batchedRow(btf, schema, conditions, units, batchedGlue, facets);
             }
             case ChildField.BatchedPivotField bpf -> batchedPivotRow(bpf, units);
             case ChildField.BatchedTableInterfaceField btif -> batchedInterfaceChildRow(btif,
                 schema.joinedTableReprojectionOf(btif.returnType().returnTypeName()),
                 schema::fieldsOf,
-                batchedWhereOf(btif.parentTypeName(), btif.name(), batchedGlue, units), units);
+                batchedWhereOf(btif.parentTypeName(), btif.name(), batchedGlue, units), units, facets);
             default -> throw new IllegalStateException(
                 "Graphitron generator bug (launcher production): coordinate '"
                 + field.qualifiedName() + "' (" + field.getClass().getSimpleName()
@@ -692,8 +726,9 @@ public final class LauncherCommands {
      * nesting-reached type, so its carriers route exactly as the run's do; the WHERE ref derives from the field's
      * own filters through the same naming formula the condition producer mints (the schema-free
      * sibling of the relation copy; both ends read {@code GeneratedUnits}, so they cannot
-     * disagree). Facetedness is a schema fact, so schema-free connection rows are facetless by
-     * construction, matching what a schema-free assembly can classify.
+     * disagree). Facetedness is the store's: a nesting-reached type's connections read the run's
+     * {@code facets}, and a schema-free assembly, which has no store, passes none, so its connection
+     * rows are facetless.
      *
      * <p>The walk reads the same membership predicate as the schema path
      * ({@link #verdictOf(List, DeliveryFact, OutputField)}), sourced from the leaf projection
@@ -706,7 +741,8 @@ public final class LauncherCommands {
     public static LauncherRelation produceWithoutSchema(List<? extends GraphitronField> fields,
             String outputPackage, CarrierDsl carrierDsl) {
         return produceWithoutSchema(fields, outputPackage, carrierDsl, null,
-            no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections.empty(), java.util.Map.of());
+            no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections.empty(), java.util.Map.of(),
+            FieldFacets.EMPTY);
     }
 
     /**
@@ -720,12 +756,15 @@ public final class LauncherCommands {
      * relation for the renderers; empty for a schema-free assembly, whose connection fields then
      * fail by name when rendered. {@code batchedGlue} is the run's own store answer for its batched
      * children's condition methods ({@link LauncherRelation#batchedGlue()}); empty for a schema-free
-     * assembly, which renders no condition methods.
+     * assembly, which renders no condition methods. {@code facets} is the run's own store answer for
+     * its faceted connections ({@link LauncherRelation#facets()}); empty for a schema-free assembly,
+     * whose connections are facetless.
      */
     public static LauncherRelation produceWithoutSchema(List<? extends GraphitronField> fields,
             String outputPackage, CarrierDsl carrierDsl, GraphitronSchema presenceSchema,
             no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections,
-            java.util.Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue) {
+            java.util.Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue,
+            FieldFacets facets) {
         var units = new GeneratedUnits(outputPackage);
         var rows = new ArrayList<LauncherCommand>();
         // The schema view's stand-in for the alias-owner projection: a schema-free assembly's own
@@ -764,7 +803,7 @@ public final class LauncherCommands {
                 // fallback the retired inline assembly took on a null schema.
                 case QueryField.QueryTableInterfaceField qtif ->
                     interfaceRow(qtif, no.sikt.graphitron.rewrite.JoinedTableReprojection.EMPTY,
-                        fieldsOfType, glueFromInterfaceFilters(qtif, units), units);
+                        fieldsOfType, glueFromInterfaceFilters(qtif, units), units, facets);
                 case ChildField.BatchedTableField btf -> {
                     var mapping = keyedLookupOf(OperationMembers.membersOf(btf));
                     var glue = batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units);
@@ -773,7 +812,7 @@ public final class LauncherCommands {
                         : batchedRow(btf, glue, new TenantStrategy.Single(), units,
                             presenceSchema == null ? NO_PRESENCE : presenceOf(btf, presenceSchema,
                                 probe -> glueFromFilters(probe.field().parentTypeName(),
-                                    probe.field().name(), probe.filters(), units)));
+                                    probe.field().name(), probe.filters(), units)), facets);
                 }
                 case ChildField.BatchedPivotField bpf -> batchedPivotRow(bpf, units);
                 // The residence split is a classified-schema fact, the root interface arm's
@@ -782,7 +821,7 @@ public final class LauncherCommands {
                     no.sikt.graphitron.rewrite.JoinedTableReprojection.EMPTY,
                     fieldsOfType,
                     batchedWhereOf(btif.parentTypeName(), btif.name(), batchedGlue, units),
-                    units);
+                    units, facets);
                 default -> throw new IllegalStateException(
                     "Graphitron generator bug (schema-free launcher production): field '"
                     + field.qualifiedName() + "' received a launch verdict but has no"
@@ -793,7 +832,8 @@ public final class LauncherCommands {
                 rows.add(launcher);
             }
         }
-        return new LauncherRelation(rows, carrierDsl, connections);
+        return new LauncherRelation(rows, carrierDsl, connections, java.util.Map.of(), java.util.Map.of(),
+            java.util.Map.of(), batchedGlue, facets);
     }
 
     /**
@@ -885,16 +925,13 @@ public final class LauncherCommands {
      * schema's joined-table reprojection fold) and the per-participant branches. Always
      * single-tenant: the fan-out ladder rejects {@code @tenantFanOut} on interface-typed fields.
      *
-     * <p>The connection arm's facet plan is {@code null}, and legitimately so at both ends: no
-     * facet synthesis reaches this coordinate, because
-     * {@link no.sikt.graphitron.rewrite.GraphitronSchemaBuilder#unsupportedFacetCarrierReason}
-     * rejects a carrier whose element is not a {@code @table}-backed object type at the SDL
-     * boundary, which an interface element never is.
+     * <p>The connection arm carries the facet plan where the connection surfaces facets, its
+     * distinct key the base table's primary key, as a plain table root's is.
      */
     private static LauncherCommand interfaceRow(QueryField.QueryTableInterfaceField qtif,
             no.sikt.graphitron.rewrite.JoinedTableReprojection reprojection,
             java.util.function.Function<String, List<? extends GraphitronField>> fieldsOfType,
-            GlueCall where, GeneratedUnits units) {
+            GlueCall where, GeneratedUnits units, FieldFacets facets) {
         var ordering = orderingOf(qtif.orderBy(), qtif.parentTypeName(), qtif.name(), units);
         return new LauncherCommand(
             units.launcherMethod(qtif.parentTypeName(), qtif.name()),
@@ -908,15 +945,20 @@ public final class LauncherCommands {
             where,
             new Invocation.Direct(),
             new TenantStrategy.Single(),
-            interfaceResultOf(qtif, ordering, units),
+            interfaceResultOf(qtif, ordering, units,
+                facetPlanOf(qtif.parentTypeName(), qtif.name(), facets, where,
+                    qtif.returnType().table().primaryKeyColumns(), units)),
             units.selectionOccurrences());
     }
 
-    /** The discriminated root's payload shape, forked on the coordinate's wrapper. */
+    /**
+     * The discriminated root's payload shape, forked on the coordinate's wrapper, the connection arm
+     * carrying the facet plan where the connection surfaces facets.
+     */
     private static ResultShape interfaceResultOf(QueryField.QueryTableInterfaceField qtif,
-            Ordering ordering, GeneratedUnits units) {
+            Ordering ordering, GeneratedUnits units, FacetPlan facets) {
         if (qtif.returnType().wrapper() instanceof FieldWrapper.Connection conn) {
-            return connectionShape(conn, ordering, qtif.qualifiedName(), null, units);
+            return connectionShape(conn, ordering, qtif.qualifiedName(), facets, units);
         }
         return qtif.returnType().wrapper().isList()
             ? new ResultShape.RecordList(ordering)
@@ -1057,10 +1099,12 @@ public final class LauncherCommands {
     private static LauncherCommand batchedRow(
             no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField btf,
             GraphitronSchema schema, ConditionRelation conditions, GeneratedUnits units,
-            java.util.Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue) {
+            java.util.Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue,
+            FieldFacets facets) {
         return batchedRow(btf, batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units),
             tenancyOf(schema, btf.parentTypeName(), btf.name(), units), units,
-            presenceOf(btf, schema, probe -> whereOf(probe.field().parentTypeName(), probe.field().name(), conditions)));
+            presenceOf(btf, schema, probe -> whereOf(probe.field().parentTypeName(), probe.field().name(), conditions)),
+            facets);
     }
 
     /** A batched child's presence slots: the columns its fetcher checks and its probe. */
@@ -1085,7 +1129,8 @@ public final class LauncherCommands {
 
     private static LauncherCommand batchedRow(
             no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField btf,
-            GlueCall where, TenantStrategy tenancy, GeneratedUnits units, ChainPresence presence) {
+            GlueCall where, TenantStrategy tenancy, GeneratedUnits units, ChainPresence presence,
+            FieldFacets facets) {
         return new LauncherCommand(
             units.rowsMethod(btf.parentTypeName(), btf.name()),
             FieldCoordinates.coordinates(btf.parentTypeName(), btf.name()),
@@ -1095,7 +1140,9 @@ public final class LauncherCommands {
             where,
             new Invocation.Batched(btf.sourceKey(), btf.loaderRegistration()),
             tenancy,
-            batchedResultOf(btf, units),
+            batchedResultOf(btf, units,
+                facetPlanOf(btf.parentTypeName(), btf.name(), facets, where,
+                    btf.returnType().table().primaryKeyColumns(), units)),
             units.selectionOccurrences());
     }
 
@@ -1118,7 +1165,7 @@ public final class LauncherCommands {
             no.sikt.graphitron.rewrite.model.ChildField.BatchedTableInterfaceField btif,
             no.sikt.graphitron.rewrite.JoinedTableReprojection reprojection,
             java.util.function.Function<String, List<? extends GraphitronField>> fieldsOfType,
-            GlueCall where, GeneratedUnits units) {
+            GlueCall where, GeneratedUnits units, FieldFacets facets) {
         return new LauncherCommand(
             units.rowsMethod(btif.parentTypeName(), btif.name()),
             FieldCoordinates.coordinates(btif.parentTypeName(), btif.name()),
@@ -1133,24 +1180,23 @@ public final class LauncherCommands {
             where,
             new Invocation.Batched(btif.sourceKey(), btif.loaderRegistration()),
             new TenantStrategy.Single(),
-            interfaceChildResultOf(btif, units),
+            interfaceChildResultOf(btif, units,
+                facetPlanOf(btif.parentTypeName(), btif.name(), facets, where,
+                    btif.returnType().table().primaryKeyColumns(), units)),
             units.selectionOccurrences());
     }
 
     /**
      * The batched discriminated child's payload shape, forked on the coordinate's wrapper. The
-     * connection arm derives through {@link #connectionShape}, the same home both root arms use.
-     * Its facet plan is {@code null} for the reason {@link #interfaceRow}'s is:
-     * {@link no.sikt.graphitron.rewrite.GraphitronSchemaBuilder#unsupportedFacetCarrierReason}
-     * rejects a carrier whose element is not a {@code @table}-backed object type at the SDL
-     * boundary, which an interface element never is.
+     * connection arm derives through {@link #connectionShape}, the same home both root arms use,
+     * carrying the facet plan where the connection surfaces facets.
      */
     private static ResultShape interfaceChildResultOf(
             no.sikt.graphitron.rewrite.model.ChildField.BatchedTableInterfaceField btif,
-            GeneratedUnits units) {
+            GeneratedUnits units, FacetPlan facets) {
         var ordering = orderingOf(btif.orderBy(), btif.parentTypeName(), btif.name(), units);
         if (btif.returnType().wrapper() instanceof FieldWrapper.Connection conn) {
-            return connectionShape(conn, ordering, btif.qualifiedName(), null, units);
+            return connectionShape(conn, ordering, btif.qualifiedName(), facets, units);
         }
         return new ResultShape.RecordList(ordering);
     }
@@ -1237,8 +1283,8 @@ public final class LauncherCommands {
     /**
      * The batched child's payload shape: the connection wrapper carries the ordering (total
      * there, validator-enforced), the wrapper's default page size and the connection runtime's
-     * refs, exactly the root connection's derivation minus facets (facet synthesis is a
-     * directive-driven root-carrier concern); otherwise the per-key cardinality fact decides
+     * refs and the facet plan where the connection surfaces facets, exactly the root connection's
+     * derivation; otherwise the per-key cardinality fact decides
      * between the single and list shapes. The list shape carries the coordinate's own ordering,
      * the same projection the connection arm above performs: how a child's rows are fetched
      * does not change what the field returns, so a batched list obeys the {@code @defaultOrder}
@@ -1246,12 +1292,13 @@ public final class LauncherCommands {
      * unordered, where "no ordering" is the honest shape for one row.
      */
     private static ResultShape batchedResultOf(
-            no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField btf, GeneratedUnits units) {
+            no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField btf, GeneratedUnits units,
+            FacetPlan facets) {
         if (btf.returnType().wrapper()
                 instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.Connection conn) {
             return connectionShape(conn,
                 orderingOf(btf.orderBy(), btf.parentTypeName(), btf.name(), units),
-                btf.qualifiedName(), null, units);
+                btf.qualifiedName(), facets, units);
         }
         return btf.emitsSingleRecordPerKey()
             ? new ResultShape.SingleRecord()
@@ -1321,7 +1368,7 @@ public final class LauncherCommands {
      * key is the row's table's primary key.
      */
     private static FacetPlan facetPlanOf(GraphitronSchema schema, QueryField.QueryTableField qtf,
-            ConditionRelation conditions, GeneratedUnits units, List<no.sikt.graphitron.emit.RootQuery.Facet> stored) {
+            ConditionRelation conditions, GeneratedUnits units, List<no.sikt.graphitron.emit.FacetsQuery.Facet> stored) {
         var specs = ConditionCommands.facetsFor(schema, qtf.parentTypeName(), qtf.name());
         if (specs.isEmpty()) {
             return null;
@@ -1334,7 +1381,7 @@ public final class LauncherCommands {
         // groups by what the store states for it.
         if (stored != null && !stored.isEmpty()) {
             return facetPlanOf(qtf.parentTypeName(), qtf.name(), stored, row.readsRequestContext(),
-                row.readsSession(), row.table().primaryKeyColumns(), units);
+                row.readsSession(), false, row.table().primaryKeyColumns(), units);
         }
         var fragmentRefs = row.facets().stream().map(f -> f.method()).toList();
         var ownByField = new java.util.HashMap<String, FacetFragment.Own>();

@@ -1,0 +1,38 @@
+# A @reference facet takes the join path its counts follow from its own generated filter, which
+# @condition(override: true) replaces. Query.filmsOverridden writes the override on the field and
+# Query.filmsArgumentOverridden on the filter argument the facet arrives through, so each draws
+# FACET_REFERENCE_UNDER_CONDITION_OVERRIDE at the field, the detail naming the facet. Query.films takes
+# the same filter with no override and is the near miss, as is Query.filmsTitleOverridden, whose facet
+# under the field's override is a column of film's own and groups on it without a path.
+
+type Film @table(name: "film") { title: String }
+
+input FilmLanguageFilter {
+  languageName: [String!] @field(name: "name") @reference(path: [{key: "film_language_id_fkey"}]) @asFacet
+}
+input FilmTitleFilter { title: [String!] @field(name: "title") @asFacet }
+
+type Query {
+  films(filter: FilmLanguageFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)
+  filmsOverridden(filter: FilmLanguageFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+                           method: "outerOverrideMethod"}, override: true)
+  filmsArgumentOverridden(filter: FilmLanguageFilter
+      @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+                             method: "outerOverrideMethod"}, override: true)): [Film!]!
+    @asConnection @defaultOrder(primaryKey: true)
+  filmsTitleOverridden(filter: FilmTitleFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+                           method: "outerOverrideMethod"}, override: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'FACET_REFERENCE_UNDER_CONDITION_OVERRIDE'", rows: """
+  code,                                     coordinate
+  FACET_REFERENCE_UNDER_CONDITION_OVERRIDE, Query.filmsArgumentOverridden
+  FACET_REFERENCE_UNDER_CONDITION_OVERRIDE, Query.filmsOverridden
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,                                     detail
+  FACET_REFERENCE_UNDER_CONDITION_OVERRIDE, languageName
+  """)

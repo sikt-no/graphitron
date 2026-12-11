@@ -307,7 +307,7 @@ public final class BatchedRowsFragments {
             TableAliasFragments.tableAliasesBeside(row.selectionOccurrences())));
 
         if (row.result() instanceof no.sikt.graphitron.command.ResultShape.Connection conn) {
-            discriminatedConnectionTail(body, chain, prelude, conn, connections.at(row.coordinate().getTypeName(), row.coordinate().getFieldName()),
+            discriminatedConnectionTail(body, row, chain, prelude, conn, connections.at(row.coordinate().getTypeName(), row.coordinate().getFieldName()),
                 carrierDsl);
             return body.build();
         }
@@ -348,9 +348,10 @@ public final class BatchedRowsFragments {
      * {@link DiscriminatedTableFragments#joinedStep}), and the count topology is the same chain
      * without them, because a key-preserving 1:0..1 LEFT JOIN cannot change the count. The
      * {@code condition} local already carries the discriminator {@code IN} restriction the
-     * projection half ANDed in, so the page and the count agree on it by construction.
+     * projection half ANDed in, so the page and the count agree on it by construction; a faceted
+     * connection's facet base ANDs the same restriction, so its buckets count the same rows.
      */
-    private static void discriminatedConnectionTail(CodeBlock.Builder body,
+    private static void discriminatedConnectionTail(CodeBlock.Builder body, LauncherCommand row,
             LaunchSource.DiscriminatedCorrelatedChain chain, PreludeBindings prelude,
             no.sikt.graphitron.command.ResultShape.Connection conn, no.sikt.graphitron.emit.ConnectionsQuery.FieldConnection built,
             no.sikt.graphitron.command.CarrierDsl carrierDsl) {
@@ -378,7 +379,12 @@ public final class BatchedRowsFragments {
             prelude.firstAlias(), chain.correlation(), prelude.joinOnAlias(),
             prelude.joinOnCols(), prelude.joinOnParentCols(), prelude.keyRestriction());
 
-        windowedPageTail(body, stepDeclaration, countFrom.build(), "condition", conn, built, carrierDsl);
+        var facets = built.faceted()
+            ? facetBindings(row, chain, prelude, conn,
+                DiscriminatedTableFragments.restricts(chain.discriminated())
+                    ? CodeBlock.of(DiscriminatedTableFragments.RESTRICTION_LOCAL) : null)
+            : null;
+        windowedPageTail(body, stepDeclaration, countFrom.build(), "condition", conn, built, carrierDsl, facets);
     }
 
     /**
@@ -441,7 +447,8 @@ public final class BatchedRowsFragments {
         fromBridgeAndParentJoin(countFrom, chain.joinPath(), prelude.aliases(), prelude.firstAlias(),
             chain.correlation(), prelude.joinOnAlias(), prelude.joinOnCols(), prelude.joinOnParentCols(), prelude.keyRestriction());
 
-        windowedPageTail(body, step.build(), countFrom.build(), "where", conn, built, carrierDsl);
+        var facets = built.faceted() ? facetBindings(row, chain, prelude, conn, null) : null;
+        windowedPageTail(body, step.build(), countFrom.build(), "where", conn, built, carrierDsl, facets);
     }
 
     /**
@@ -479,11 +486,13 @@ public final class BatchedRowsFragments {
      * binder and the discriminated one cannot drift: the ROW_NUMBER projection partitioned by
      * the idx scatter key over the page's effective ordering, the seek applied pre-rank on the
      * ranked inner table, the {@code asTable("ranked")} staging, the outer {@code __rn__ <=
-     * limit} page filter, and the cursor-independent count source feeding
-     * {@code scatterConnectionByIdx}, which groups it by idx once per batch for every
-     * parent's {@code totalCount}. The scatter hands each parent's rows and count slot to the
-     * connection class the row names; the count closure's context rides the run's
-     * carrier-routing fact.
+     * limit} page filter, and the cursor-independent count source the batch's
+     * {@code BatchCounts} groups by idx once for every parent's {@code totalCount}. A faceted
+     * connection's {@code facets}, the binder's facet bindings, feed the batch's
+     * {@code BatchFacets} likewise, grouped by idx beside each facet column once for every
+     * parent's facets. {@code scatterConnectionByIdx} hands each parent's rows and index to the
+     * connection class the row names, whose closures read that index's slots; their context rides
+     * the run's carrier-routing fact.
      *
      * <p>Preconditions: {@link #pageRequestLocals} has run ({@code page} and {@code selectFields}
      * are in scope), the prelude's {@code parentInput} is in scope, and the caller has declared
@@ -496,7 +505,7 @@ public final class BatchedRowsFragments {
     private static void windowedPageTail(CodeBlock.Builder body, CodeBlock stepDeclaration,
             CodeBlock countFromTopology, String whereLocal,
             no.sikt.graphitron.command.ResultShape.Connection conn, no.sikt.graphitron.emit.ConnectionsQuery.FieldConnection built,
-            no.sikt.graphitron.command.CarrierDsl carrierDsl) {
+            no.sikt.graphitron.command.CarrierDsl carrierDsl, CodeBlock facets) {
         body.addStatement("$T<Integer> idxField = parentInput.field(0, $T.class)",
             FIELD, Integer.class);
         body.addStatement("selectFields.add(idxField.as($S))", IDX_COLUMN);
@@ -536,11 +545,24 @@ public final class BatchedRowsFragments {
         count.unindent();
         body.add(count.build());
 
-        var countOf = ConnectionConstruction.countOf(CodeBlock.of("pageCount.count($L)",
-            ConnectionConstruction.closureDsl(helper,
-                carrierDsl == no.sikt.graphitron.command.CarrierDsl.ROUTED, ConnectionConstruction.COUNT_ENV)));
-        body.addStatement("return scatterConnectionByIdx(flat, keys.size(), countSource, (pageRows, pageCount) -> $L)",
-            ConnectionConstruction.build(helper, built, "pageRows", countOf, null));
+        var batchCounts = helper.nestedClass(
+            no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator.BATCH_COUNTS_CLASS_NAME);
+        body.addStatement("$T batchCounts = new $T(countSource, countSource.field($S, $T.class), keys.size())",
+            batchCounts, batchCounts, IDX_COLUMN, Integer.class);
+        boolean routed = carrierDsl == no.sikt.graphitron.command.CarrierDsl.ROUTED;
+        CodeBlock facetsOf = null;
+        if (facets != null) {
+            var batchFacets = helper.nestedClass(
+                no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator.BATCH_FACETS_CLASS_NAME);
+            body.add(facets);
+            body.addStatement("$T batchFacets = new $T(facetBase, facetConditions, facetSpecs, idxField, keys.size())",
+                batchFacets, batchFacets);
+            facetsOf = ConnectionConstruction.batchFacetsOf(helper, built, routed, CodeBlock.of("slot"));
+        }
+        var countOf = ConnectionConstruction.countOf(CodeBlock.of("batchCounts.slot(slot).count($L)",
+            ConnectionConstruction.closureDsl(helper, routed, ConnectionConstruction.COUNT_ENV)));
+        body.addStatement("return scatterConnectionByIdx(flat, keys.size(), (pageRows, slot) -> $L)",
+            ConnectionConstruction.build(helper, built, "pageRows", countOf, facetsOf));
     }
 
     /**
@@ -819,13 +841,24 @@ public final class BatchedRowsFragments {
             onCond.add(".and($L)", keyRestriction);
         }
         sel.add(".from(parentInput)\n");
+        parentJoins(sel, path, aliases, firstAlias, correlation, onCond.build());
+    }
+
+    /**
+     * The joins of {@link #fromBridgeAndParentJoin} after its {@code parentInput} anchor: the
+     * step-0 attach on {@code onCond}, then the forward bridging hops. They chain on a select's
+     * FROM and on the {@code parentInput} table alike, which is how {@link #facetBindings} reads
+     * the same topology as a table expression.
+     */
+    private static void parentJoins(CodeBlock.Builder sel, List<JoinStep> path, List<String> aliases,
+            String firstAlias, ParentCorrelation correlation, CodeBlock onCond) {
         switch (correlation) {
             case ParentCorrelation.OnFkSlots ignored ->
-                sel.add(".join($L).on($L)\n", firstAlias, onCond.build());
+                sel.add(".join($L).on($L)\n", firstAlias, onCond);
             case ParentCorrelation.OnLiftedSlots ignored ->
-                sel.add(".join($L).on($L)\n", firstAlias, onCond.build());
+                sel.add(".join($L).on($L)\n", firstAlias, onCond);
             case ParentCorrelation.OnParentJoin pj -> {
-                sel.add(".join(parentAlias).on($L)\n", onCond.build());
+                sel.add(".join(parentAlias).on($L)\n", onCond);
                 switch (pj.firstHop().on()) {
                     case On.ColumnPairs cp -> sel.add("$L\n",
                         JoinFragments.emitForwardJoin(cp, "parentAlias", firstAlias));
@@ -864,6 +897,25 @@ public final class BatchedRowsFragments {
      */
     private static CodeBlock whereCondition(LauncherCommand row, LaunchSource.Correlated chain,
             PreludeBindings prelude) {
+        return andGlue(hopFilters(chain, prelude), row.where(), prelude);
+    }
+
+    /** {@code filters} with {@code glue} off the terminal alias ANDed on, {@code filters} where there is none. */
+    private static CodeBlock andGlue(CodeBlock filters, no.sikt.graphitron.command.GlueCall glue,
+            PreludeBindings prelude) {
+        if (glue == null) {
+            return filters;
+        }
+        return CodeBlock.builder().add(filters).add("\n        .and($L)",
+            RootLauncherRenderer.glueExpression(glue, prelude.terminalAlias())).build();
+    }
+
+    /**
+     * The hop half of {@link #whereCondition}: {@code DSL.noCondition()} AND-ed with each hop's
+     * filter, which a faceted connection's facet base carries too, since its buckets count the rows
+     * the page reads without the page's own filter arguments.
+     */
+    private static CodeBlock hopFilters(LaunchSource.Correlated chain, PreludeBindings prelude) {
         var where = CodeBlock.builder();
         where.add("$T.noCondition()", DSL);
         List<JoinStep> path = chain.joinPath();
@@ -888,11 +940,52 @@ public final class BatchedRowsFragments {
                     PathFragments.emitTwoArgMethodCall(hop.filter(), srcAlias, tgtAlias));
             }
         }
-        if (row.where() != null) {
-            where.add("\n        .and($L)",
-                RootLauncherRenderer.glueExpression(row.where(), prelude.terminalAlias()));
-        }
         return where.build();
+    }
+
+    /**
+     * A faceted batched connection's facet bindings, the root's ({@link RootLauncherRenderer}) over
+     * the batch: {@code facetJoin}, the page's topology as a table expression, so every facet arm
+     * projects the parent's batch index; {@code facetBase}, the hop filters and the base fragment off
+     * the terminal alias, with {@code baseRestriction} ANDed on where not {@code null}; then the
+     * per-facet map and specs, a carrier-column facet reading {@code facetJoin} and a reached one
+     * joining its hops onto it.
+     */
+    private static CodeBlock facetBindings(LauncherCommand row, LaunchSource.Correlated chain,
+            PreludeBindings prelude, no.sikt.graphitron.command.ResultShape.Connection conn,
+            CodeBlock baseRestriction) {
+        var plan = conn.facets();
+        if (plan == null) {
+            throw new IllegalStateException("Graphitron generator bug (batched facets): connection field '"
+                + row.coordinate() + "' fills facets and its row carries no facet plan");
+        }
+        var code = CodeBlock.builder();
+        var join = CodeBlock.builder();
+        join.add("$T<?> facetJoin = parentInput\n", TABLE);
+        join.indent();
+        var onCond = CodeBlock.builder();
+        TableRef ownerTable = chain.correlation().parentKeyOwnerTable();
+        for (int i = 0; i < prelude.joinOnCols().size(); i++) {
+            if (i > 0) onCond.add(".and(");
+            onCond.add("$L", ColumnComparison.equalityAgainstField(
+                prelude.joinOnAlias(), prelude.joinOnCols().get(i), prelude.joinOnParentCols().get(i),
+                parentInputFieldLookup(prelude.joinOnParentCols().get(i), ownerTable)));
+            if (i > 0) onCond.add(")");
+        }
+        if (prelude.keyRestriction() != null) {
+            onCond.add(".and($L)", prelude.keyRestriction());
+        }
+        parentJoins(join, chain.joinPath(), prelude.aliases(), prelude.firstAlias(), chain.correlation(),
+            onCond.build());
+        join.unindent();
+        code.add(join.build());
+        code.add(";\n");
+        var base = andGlue(hopFilters(chain, prelude), plan.base(), prelude);
+        code.addStatement("$T facetBase = $L", ClassName.get("org.jooq", "Condition"),
+            baseRestriction == null ? base : CodeBlock.of("$L\n        .and($L)", base, baseRestriction));
+        code.add(RootLauncherRenderer.facetMapAndSpecs(conn, "facetJoin", prelude.terminalAlias(),
+            CodeBlock.of("facetJoin")));
+        return code.build();
     }
 
     private static ClassName className(no.sikt.graphitron.command.UnitRef ref) {

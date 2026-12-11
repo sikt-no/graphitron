@@ -1,5 +1,5 @@
 Reported at the connection field. The schema is valid; the build stops until graphitron generates the shape.
 
-The facet counts are computed by the root `Query` fetcher, over the rows of one table. A faceted connection under another type, fetched in a batch over its parents, or one over an interface or a union, has no fetcher that computes them yet.
+The facet counts are grouped over the rows of one table: a connection over a `@table`-bound object type or a `@table` interface, at the root `Query` type or under another type, where each parent's counts are its own rows'. A faceted connection over a union, or over an interface whose implementing types are on several tables, has no statement that counts them yet.
 
-*Instead.* Move the connection to the root `Query` type, or remove `@asFacet` from its filter. xref:directives/asFacet.adoc#constraints[`@asFacet` constraints] lists where facets are generated.
+*Instead.* Return a `@table` type, or a `@table` interface whose implementing types a `@discriminate` column tells apart, or remove `@asFacet` from its filter. xref:directives/asFacet.adoc#constraints[`@asFacet` constraints] lists where facets are generated.

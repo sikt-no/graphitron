@@ -370,7 +370,7 @@ public final class RootLauncherRenderer {
                 .build()));
         CodeBlock facetsOf = null;
         if (built.faceted()) {
-            code.add(facetBindings(connection, fromLocal, aliasLocal));
+            code.add(facetBindings(connection, fromLocal, aliasLocal, null));
             facetsOf = ConnectionConstruction.facetsOf(helperClass, built, carrierDsl == CarrierDsl.ROUTED);
         }
         code.addStatement("$T pageCondition = condition", CONDITION);
@@ -433,11 +433,18 @@ public final class RootLauncherRenderer {
                 .add(".limit(page.limit())\n")
                 .add(".fetch()")
                 .build()));
-        // No facets: a faceted connection over an interface element is the store's
-        // FACETED_CONNECTION_UNSUPPORTED, so none reaches here.
+        // The facets count the base table's rows, one per entity as the page's are, under the base
+        // fragment and the known-value restriction the page's condition carries.
+        CodeBlock facetsOf = null;
+        if (built.faceted()) {
+            code.add(facetBindings(connection, tableLocal, tableLocal,
+                DiscriminatedTableFragments.restricts(disc)
+                    ? CodeBlock.of(DiscriminatedTableFragments.RESTRICTION_LOCAL) : null));
+            facetsOf = ConnectionConstruction.facetsOf(helperClass, built, carrierDsl == CarrierDsl.ROUTED);
+        }
         code.addStatement("$T pageCondition = condition", CONDITION);
         code.addStatement("return $L", ConnectionConstruction.build(helperClass, built,
-            "result", scopedCount(helperClass, tableLocal, carrierDsl), null));
+            "result", scopedCount(helperClass, tableLocal, carrierDsl), facetsOf));
         return code.build();
     }
 
@@ -448,13 +455,30 @@ public final class RootLauncherRenderer {
      * local ({@code tableLocal}), counting rows. A reached facet declares one aliased table local
      * per hop, joins them onto the carrier's table local forward along the reach with each hop's
      * own filter ANDed onto that hop's {@code ON}, groups on the terminal alias's column and counts
-     * distinct over the plan's key on the carrier's table local.
+     * distinct over the plan's key on the carrier's table local. {@code baseRestriction}, where not
+     * {@code null}, is ANDed onto the base fragment: a predicate the page's condition carries
+     * beside its filters, which the facets count under too.
      */
     private static CodeBlock facetBindings(ResultShape.Connection connection, String fromLocal,
-            String tableLocal) {
+            String tableLocal, CodeBlock baseRestriction) {
         var plan = connection.facets();
         var code = CodeBlock.builder();
-        code.addStatement("$T facetBase = $L", CONDITION, glueExpression(plan.base(), tableLocal));
+        var base = glueExpression(plan.base(), tableLocal);
+        code.addStatement("$T facetBase = $L", CONDITION,
+            baseRestriction == null ? base : CodeBlock.of("$L.and($L)", base, baseRestriction));
+        code.add(facetMapAndSpecs(connection, fromLocal, tableLocal, CodeBlock.of("$L", tableLocal)));
+        return code.build();
+    }
+
+    /**
+     * The per-facet condition map and runtime specs of {@link #facetBindings}, shared with the batched
+     * connection's: {@code joinStart} is the table expression a reached facet's hops join onto, the
+     * carrier's table local at the root and the parent-correlated join chain under a batched parent.
+     */
+    static CodeBlock facetMapAndSpecs(ResultShape.Connection connection, String fromLocal,
+            String tableLocal, CodeBlock joinStart) {
+        var plan = connection.facets();
+        var code = CodeBlock.builder();
         code.addStatement("$T<String, $T> facetConditions = new $T<>()",
             ClassName.get("java.util", "Map"), CONDITION, ClassName.get("java.util", "LinkedHashMap"));
         for (var facet : plan.facets()) {
@@ -479,7 +503,8 @@ public final class RootLauncherRenderer {
                 }
                 case FacetPlan.Grouping.Reached reached -> {
                     String sourceLocal = "facet" + i + "Source";
-                    code.add(reachedSource(reached.reach(), "facet" + i + "Hop", tableLocal, sourceLocal));
+                    code.add(reachedSource(reached.reach(), "facet" + i + "Hop", tableLocal, joinStart,
+                        sourceLocal));
                     source = CodeBlock.of("$L", sourceLocal);
                     column = CodeBlock.of("$L.$L", "facet" + i + "Hop" + (reached.reach().size() - 1),
                         reached.column().javaName());
@@ -501,13 +526,17 @@ public final class RootLauncherRenderer {
     /**
      * A reached facet's joined source: one aliased table local per hop (named
      * {@code <hopPrefix><index>}, aliased in SQL by the same name so two facets crossing one table
-     * do not collide), then {@code <tableLocal>} inner-joined forward along the hops through
-     * {@link PathFragments#emitForwardBridging}, with a hop's own {@code filter()} ANDed onto that
-     * hop's {@code ON}: for an inner join that is the predicate the filter's {@code EXISTS} puts in
-     * its {@code WHERE}.
+     * do not collide), then {@code joinStart} inner-joined forward along the hops, the first hop
+     * leaving {@code <tableLocal>}, with a hop's own {@code filter()} ANDed onto that hop's
+     * {@code ON}: for an inner join that is the predicate the filter's {@code EXISTS} puts in its
+     * {@code WHERE}. A keyed hop's {@code ON} names its previous alias
+     * ({@link JoinFragments#emitForwardJoinOnSlots}) rather than its key: {@code joinStart} can
+     * already hold the hop's origin table, a batched child's path to its parent among them, and a
+     * key would resolve against that alias rather than the hop's own previous one. Any other hop
+     * joins through {@link PathFragments#emitForwardBridging}.
      */
     private static CodeBlock reachedSource(no.sikt.graphitron.command.ReachPath reach, String hopPrefix,
-            String tableLocal, String sourceLocal) {
+            String tableLocal, CodeBlock joinStart, String sourceLocal) {
         var code = CodeBlock.builder();
         for (int h = 0; h < reach.size(); h++) {
             var target = reach.hop(h).targetTable();
@@ -515,12 +544,14 @@ public final class RootLauncherRenderer {
                 CatalogRefs.tableClass(target), hopPrefix + h,
                 CatalogRefs.constantsClass(target), target.javaFieldName(), hopPrefix + h);
         }
-        var joined = CodeBlock.builder().add("$L", tableLocal).indent();
+        var joined = CodeBlock.builder().add("$L", joinStart).indent();
         for (int h = 0; h < reach.size(); h++) {
             var hop = reach.hop(h);
             String prev = h == 0 ? tableLocal : hopPrefix + (h - 1);
             String alias = hopPrefix + h;
-            joined.add("\n$L", PathFragments.emitForwardBridging(hop, prev, alias));
+            joined.add("\n$L", hop.on() instanceof no.sikt.graphitron.rewrite.model.On.ColumnPairs cp
+                ? JoinFragments.emitForwardJoinOnSlots(cp, prev, alias)
+                : PathFragments.emitForwardBridging(hop, prev, alias));
             if (hop.filter() != null) {
                 joined.add(".and($L)", PathFragments.emitTwoArgMethodCall(hop.filter(), prev, alias));
             }
