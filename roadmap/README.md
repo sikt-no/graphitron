@@ -59,10 +59,10 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1217` | An argMapping binds a node id as sent with encoded(...) | Ready | 2026-11-30 | [plan](argmapping-binds-encoded-node-id.md) |
 | `R555` | Deprecate @externalField: fold the computed-field shape into @service | Ready | 2026-08-06 <sub>created 2026-07-28</sub> | [plan](deprecate-externalfield-fold-into-service.md) |
 | `R467` | Upgrade graphql-java 25.0 -> 26.0 | Ready | 2026-08-08 <sub>created 2026-07-10</sub> | [plan](upgrade-graphql-java-26.md) |
-| `R1256` | With begin messages configured, every mutation field with @outbox writes one before its writes, so a change-data-capture reader has the context before the row changes | Ready | 2026-12-12 <sub>created 2026-12-10</sub> | [plan](outbox-begin-message.md) |
 | `R1131` | A clean build runs in under five minutes <sub>blocked by: [tests-read-shared-fact-stores](tests-read-shared-fact-stores.md)</sub> | In Progress | 2026-12-08 <sub>created 2026-10-30</sub> | [plan](clean-build-under-five-minutes.md) |
 | `R1160` | Every schema a test captures is a fact document, and the test strategy is rebuilt on them | In Progress | 2026-12-02 <sub>created 2026-11-06</sub> | [plan](tests-read-shared-fact-stores.md) |
 | `R1107` | Two foreign keys to a node type resolve to the one whose referenced columns are the node key | In Progress | 2026-12-10 <sub>created 2026-10-27</sub> | [plan](fk-ambiguity-resolved-by-node-key-columns.md) |
+| `R1256` | With begin messages configured, every mutation field with @outbox writes one before its writes, so a change-data-capture reader has the context before the row changes | In Progress | 2026-12-12 <sub>created 2026-12-10</sub> | [plan](outbox-begin-message.md) |
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
 | `R1129` | A consumer hook that runs once in every mutation transaction that writes | Spec | 2026-12-11 <sub>created 2026-10-29</sub> | [plan](mutation-transaction-hook.md) |
@@ -666,7 +666,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R1181` [**A connection ordered on a date or timestamp column holding infinity cannot page past it**](infinity-in-a-date-or-timestamp-order-column.md) — Backlog, bug
 - `R460` [**Targeted read-only enforcement for query paths graphitron does not control (@routine, @service)**](query-read-only-enforcement.md) — Backlog, architecture
 - `R1108` [**The user manual documents the owned-connection engine as the primary path**](manual-catches-up-with-owned-connection-engine.md) — Backlog, docs
-- `R1256` [**With begin messages configured, every mutation field with @outbox writes one before its writes, so a change-data-capture reader has the context before the row changes**](outbox-begin-message.md) — Ready, feature
+- `R1256` [**With begin messages configured, every mutation field with @outbox writes one before its writes, so a change-data-capture reader has the context before the row changes**](outbox-begin-message.md) — In Progress, feature
 - `R1129` [**A consumer hook that runs once in every mutation transaction that writes**](mutation-transaction-hook.md) — Spec, feature
 - `R996` [**A tenant-scoped row referencing another tenant routes on the referenced tenant**](cross-tenant-reference-from-tenant-scoped-parent.md) — Backlog, architecture
 - `R505` [**Tenant-index tables: per-row tenant routing off an index parent**](tenant-index-parent-row-routing.md) — Backlog, architecture
