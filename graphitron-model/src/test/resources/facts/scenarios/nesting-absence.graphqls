@@ -123,28 +123,54 @@ type Query {
   cities: [City!]!
 }
 
+# Each provable member and how it is proved; an @externalField, a @service, a condition-only
+# reference and the never-absent Language.names under outer and mixed have none.
+extend schema @expectEquals(relation: "graphitron_occurrence_provable_member", rows: """
+  coordinate,                     nesting_coordinate,  proof
+  Film.facts.length,              Film.facts,          COLUMNS
+  Film.facts.releaseYear,         Film.facts,          COLUMNS
+  Film.facts.description,         Film.facts,          COLUMNS
+  Film.extras.description,        Film.extras,         COLUMNS
+  Film.extras.originalLanguage,   Film.extras,         COLUMNS
+  Film.extras.rated,              Film.extras,         NESTING
+  Film.extras.rated.textRating,   Film.extras.rated,   COLUMNS
+  ProjectNote.about.project,      ProjectNote.about,   COLUMNS
+  ProjectNote.about.body,         ProjectNote.about,   COLUMNS
+  Customer.contact.email,         Customer.contact,    COLUMNS
+  City.place.name,                City.place,          COLUMNS
+  Film.wrapper.facts,             Film.wrapper,        NESTING
+  Film.wrapper.facts.length,      Film.wrapper.facts,  COLUMNS
+  Film.wrapper.facts.releaseYear, Film.wrapper.facts,  COLUMNS
+  Film.wrapper.facts.description, Film.wrapper.facts,  COLUMNS
+  Film.wrapper.description,       Film.wrapper,        COLUMNS
+  Language.labels.name,           Language.labels,     COLUMNS
+  Language.tagged.name,           Language.tagged,     COLUMNS
+  Language.outer.name,            Language.outer,      COLUMNS
+  Language.mixed.name,            Language.mixed,      COLUMNS
+  """)
+
 # Each column-mapped field's parent-row columns, a key's columns each their own row.
 extend schema @expectEquals(relation: "graphitron_occurrence_absence_column", rows: """
-  coordinate,                    nesting_coordinate, table_name,   column_name
-  Film.facts.length,             Film.facts,         film,         length
-  Film.facts.releaseYear,        Film.facts,         film,         release_year
-  Film.facts.description,        Film.facts,         film,         description
-  Film.extras.description,       Film.extras,        film,         description
-  Film.extras.originalLanguage,  Film.extras,        film,         original_language_id
-  Film.extras.rated.textRating,  Film.extras.rated,  film,         text_rating
-  ProjectNote.about.project,     ProjectNote.about,  project_note, org_id
-  ProjectNote.about.project,     ProjectNote.about,  project_note, project_id
-  ProjectNote.about.body,        ProjectNote.about,  project_note, body
-  Customer.contact.email,        Customer.contact,   customer,     email
-  City.place.name,               City.place,         city,         city
-  Film.wrapper.facts.length,         Film.wrapper.facts, film,     length
-  Film.wrapper.facts.releaseYear,    Film.wrapper.facts, film,     release_year
-  Film.wrapper.facts.description,    Film.wrapper.facts, film,     description
-  Film.wrapper.description,      Film.wrapper,       film,         description
-  Language.labels.name,          Language.labels,    language,     name
-  Language.tagged.name,          Language.tagged,    language,     name
-  Language.outer.name,           Language.outer,     language,     name
-  Language.mixed.name,           Language.mixed,     language,     name
+  coordinate,                      table_name,    column_name
+  Film.facts.length,               film,          length
+  Film.facts.releaseYear,          film,          release_year
+  Film.facts.description,          film,          description
+  Film.extras.description,         film,          description
+  Film.extras.originalLanguage,    film,          original_language_id
+  Film.extras.rated.textRating,    film,          text_rating
+  ProjectNote.about.project,       project_note,  org_id
+  ProjectNote.about.project,       project_note,  project_id
+  ProjectNote.about.body,          project_note,  body
+  Customer.contact.email,          customer,      email
+  City.place.name,                 city,          city
+  Film.wrapper.facts.length,       film,          length
+  Film.wrapper.facts.releaseYear,  film,          release_year
+  Film.wrapper.facts.description,  film,          description
+  Film.wrapper.description,        film,          description
+  Language.labels.name,            language,      name
+  Language.tagged.name,            language,      name
+  Language.outer.name,             language,      name
+  Language.mixed.name,             language,      name
   """)
 
 # Each nesting occurrence the query can prove absent; Customer.contact, City.place, Language.names,

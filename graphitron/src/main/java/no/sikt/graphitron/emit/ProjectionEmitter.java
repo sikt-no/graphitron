@@ -40,8 +40,9 @@ import java.util.Objects;
  *
  * <p>Each nesting occurrence the store states can be absent projects one boolean, whatever the
  * selection, under an alias the unit's class declares once as a constant: whether the object is
- * absent on the row, the parent-row columns its column-mapped fields read being null as its mode
- * says, any of its non-null ones or all of them.
+ * absent on the row, its provable members being absent as its mode says, any of its non-null ones
+ * or all of them: a member by its parent-row columns being null, or an inner nesting field by its own
+ * absence.
  *
  * <p>Every reason is a fact not yet stated or a shape not yet rendered, and each closes as its node
  * lands; at the flip each that remains becomes a stored defect of basis {@code UNSUPPORTED}, and
@@ -265,25 +266,30 @@ public final class ProjectionEmitter {
     }
 
     /**
-     * Whether the nesting occurrence {@code arm} is absent on the row, as one condition: each field
-     * taking part absent where any of its parent-row columns is null, or, a nesting field of its own,
-     * by its own absence; joined by {@code or} where any of the object's non-null ones being absent
-     * makes it so, by {@code and} where all of them must be.
+     * Whether the nesting occurrence {@code arm} is absent on the row, as one condition over the
+     * members the store says take part, in the order their fields are declared: a {@code COLUMNS}
+     * member absent where any of its parent-row columns is null, a {@code NESTING} member by its own
+     * absence; joined by {@code or} under {@code ANY}, by {@code and} under {@code ALL}.
      */
     private static CodeBlock absence(ProjectionQuery.Arm arm) {
         var absence = arm.absence();
         var members = new ArrayList<CodeBlock>();
         for (var field : arm.nested()) {
-            if (absence.any() && !field.nonNull()) continue;
-            var columns = absence.columns().get(field.coordinate());
-            if (columns != null) {
-                var nulls = columns.stream().map(c -> CodeBlock.of("table.$L.isNull()", c.javaName())).toList();
-                members.add(nulls.size() == 1 ? nulls.get(0) : CodeBlock.of("$T.or($L)", DSL, CodeBlock.join(nulls, ", ")));
-            } else if (nesting(field) && field.absence() != null) {
+            var member = absence.members().get(field.coordinate());
+            if (member == null) continue;
+            if (member.nesting()) {
+                if (field.absence() == null) {
+                    throw new IllegalStateException("The store states " + field.coordinate()
+                        + " is proved by its own absence, but states none for it");
+                }
                 members.add(absence(field));
+            } else {
+                var nulls = member.columns().stream().map(c -> CodeBlock.of("table.$L.isNull()", c.javaName())).toList();
+                members.add(nulls.size() == 1 ? nulls.get(0) : CodeBlock.of("$T.or($L)", DSL, CodeBlock.join(nulls, ", ")));
             }
         }
         if (members.isEmpty()) {
+            // The mode rule states an absence only where some member takes part.
             throw new IllegalStateException("The store states " + arm.coordinate() + " can be absent, "
                 + absence.mode() + ", but none of its fields takes part");
         }

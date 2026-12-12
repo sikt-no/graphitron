@@ -243,21 +243,29 @@ consider an sql query a private thing and each emitter should have its own").
     censused (`7eda4ced12`, `1eb8ddd140`). The absence is decided only where the query can prove it,
     a depth at a time from the deepest nesting occurrence; a node id, an `@externalField` and a
     `@service` are unprovable members, run by nothing to decide it.
-  * **The manual states the stored nesting absence** `open`. Four passages still describe the walk's
-    rule, which counts every `@externalField` and an empty list, while a nesting type already flipped
-    to the store (`CityNames`) follows the stored one, where a member the query cannot prove absent
-    takes no part: `map-types-to-tables.adoc` § "When a single object resolves to null" (~201, ~211),
-    `externalField.adoc` (~70), `splitQuery.adoc` (~99) and `migrating-from-legacy.adoc` (~236-238).
-    Each states the stored rule, `code-generation-triggers.adoc` § the absence rule being the source,
-    with the walk's behaviour kept only as a marked note for types not yet flipped. A `docs` change,
-    so the full build.
-  * **A nesting's provable members are stated once** `open`, a design for Alf before anything is cut.
-    `graphitron_occurrence_nesting_absence_rule.sql` spells "has an absence column, or is a nesting
-    field with an absence row" four times, and `ProjectionEmitter` (~276-288) works the same
-    membership out again and throws where it finds none. A stored member relation, written in the
-    same depth loop in `OccurrenceAbsences` before each depth's absence rows, would hold it once: the
-    mode rule becomes one `EXISTS` over it, `ProjectionQuery` reads the members, and the emitter's
-    throw becomes a key the tables hold. The emitter's "column-mapped fields" wording follows it.
+  * **The manual states the stored nesting absence** `done`, folded into the flip that changes an
+    answer (Alf, 2026-12-12). No passage is wrong today: the one flipped nesting type, `CityNames`,
+    holds only `@service` fields, which the walk's rule and the stored one both answer as always an
+    object (`NEVER` in the census). Stating the stored rule ahead of the flip would make the manual
+    false for every nesting type holding an `@externalField` or a list, and no author-facing wording
+    can say which types have flipped. So each passage changes in the commit that makes its test
+    re-pin: the nesting passages with "A nesting type and the units that nest it are emitted from
+    the store, censused", and the row-of-nulls sentence for a `@table` child with "A child read
+    inline is emitted from the store". `code-generation-triggers.adoc` § the absence rule is the
+    source meanwhile.
+  * **A nesting's provable members are stated once** `done` (Alf, 2026-12-12, the variant naming
+    each member's proof). `graphitron_occurrence_provable_member` holds each field occurrence under a
+    nesting occurrence the query can decide absent from its parent's row, and its proof: `COLUMNS`,
+    its parent-row columns in `graphitron_occurrence_absence_column`, now keyed under the member
+    with `nesting_coordinate` moved to the member; `NESTING`, an inner nesting field with an absence
+    row of its own. `OccurrenceAbsences` writes it a depth at a time from the deepest, before each
+    depth's nesting absences, the `COLUMNS` members from the staged absence columns and the
+    `NESTING` members from the depth below. The mode rule reads it in an `EXISTS` and a `NOT
+    EXISTS` in place of the four spellings, `ProjectionQuery` reads only the members that take part
+    under each mode, and `ProjectionEmitter` renders each by its proof and decides nothing. That some
+    member takes part is the mode rule's `EXISTS`, which no key can hold, so the emitter's throw
+    stays as the invariant's message. Pinned by `nesting-absence.graphqls` and
+    `nesting-absence-chain.graphqls`; the census's absence modes did not move.
   * **A nesting type and the units that nest it are emitted from the store, censused** `open`.
     A nesting type's fetchers read the row as the unit writes it, so they flip together with the
     unit of every parent that reaches the type, and not before. `ProjectionFlip` decides the flip
@@ -332,6 +340,10 @@ consider an sql query a private thing and each emitter should have its own").
     unit with `.limit(1)` under its result key; the flip of the readers replaces it with a plain
     correlated row, which a single child's identifying lookup keys or its to-one path make exact. A
     nullable one is read the same way, null exactly where its read finds no row (Alf, 2026-11-15).
+    That flip changes `map-types-to-tables.adoc` § "When a single object resolves to `null`" in the
+    same commit as `TableChildNullContractExecutionTest`'s re-pin: today the passage gives a `@table`
+    child whose columns are all null the walk's null, so its sentence splits from the nesting case,
+    which flips separately.
   * **A projection's SQL names read like the schema** `blocked`, on "The projection units are rendered
     from the store", with whose readers' flip it lands; off the critical path. The generated
     SQL is to be easy to read; a hashed name is hostile to that (Alf, 2026-11-13). Today an aliased
@@ -1272,8 +1284,8 @@ The order of work from here, each node's own text saying what closes it:
 
 1. "The intent node-key relations go" (done, 2026-12-12).
 2. S4, deleting the old order relations (done, 2026-12-12).
-3. "The manual states the stored nesting absence", a known fault; and "A nesting's provable members
-   are stated once" taken to Alf as a design.
+3. "The manual states the stored nesting absence", folded into the flips; and "A nesting's
+   provable members are stated once" (both done, 2026-12-12).
 4. The open Query-root routine nodes: the generated-scalar component, tenant routing, the payload
    return, a read reaching a discriminated table, and a keyless table's `#tableKey` order.
 5. "A DML write's fetcher is emitted from the store", whose transaction body has landed; R1256's
@@ -1351,6 +1363,10 @@ Recorded as each node lands.
   `PRIMARY_KEY` and `WRITTEN`: a list's orders are its choices, stated per occurrence and bound
   table in `graphitron_occurrence_ordering_choice` and the relations under it, the table's own key
   the choice `#tableKey`.
+* `graphitron_occurrence_absence_column.nesting_coordinate`, `ProjectionQuery.Absence.columns` and
+  _column-mapped field_ for a nesting's absence: a member is provable where
+  `graphitron_occurrence_provable_member` holds it, `COLUMNS` or `NESTING`, its nesting occurrence
+  on the member and its columns keyed under it, read as `ProjectionQuery.Member`.
 
 ## Reviewer findings
 

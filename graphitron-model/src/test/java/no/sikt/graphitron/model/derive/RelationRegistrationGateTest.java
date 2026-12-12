@@ -330,6 +330,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_interface_shared_field", Arm.DERIVED);
         registrations.put("graphitron_occurrence_projection", Arm.DERIVED);
         registrations.put("graphitron_occurrence_inline_call", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_provable_member", Arm.DERIVED);
         registrations.put("graphitron_occurrence_absence_column", Arm.DERIVED);
         registrations.put("graphitron_occurrence_nesting_absence", Arm.DERIVED);
         registrations.put("graphitron_tabletype_session", Arm.DERIVED);

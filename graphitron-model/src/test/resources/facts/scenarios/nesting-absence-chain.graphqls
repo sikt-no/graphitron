@@ -27,12 +27,22 @@ type Query {
   films: [Film!]!
 }
 
+# Each provable member and how it is proved: the inner nesting fields by their own absence.
+extend schema @expectEquals(relation: "graphitron_occurrence_provable_member", rows: """
+  coordinate,                            nesting_coordinate,        proof
+  Film.shelf.section.facts.length,       Film.shelf.section.facts,  COLUMNS
+  Film.shelf.section.facts.description,  Film.shelf.section.facts,  COLUMNS
+  Film.shelf.section.facts,              Film.shelf.section,        NESTING
+  Film.shelf.section,                    Film.shelf,                NESTING
+  Film.shelf.label,                      Film.shelf,                COLUMNS
+  """)
+
 # The column fields' parent-row columns, all under the innermost nesting occurrence.
 extend schema @expectEquals(relation: "graphitron_occurrence_absence_column", rows: """
-  coordinate,                            nesting_coordinate,        table_name, column_name
-  Film.shelf.section.facts.length,       Film.shelf.section.facts,  film,       length
-  Film.shelf.section.facts.description,  Film.shelf.section.facts,  film,       description
-  Film.shelf.label,                      Film.shelf,                film,       description
+  coordinate,                            table_name,  column_name
+  Film.shelf.section.facts.length,       film,        length
+  Film.shelf.section.facts.description,  film,        description
+  Film.shelf.label,                      film,        description
   """)
 
 # Each nesting occurrence the query can prove absent, and by any or all of its provable members.

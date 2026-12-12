@@ -30,6 +30,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING_ABSENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PROVABLE_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TABLE;
@@ -180,22 +181,36 @@ public final class ProjectionQuery {
 
     /**
      * When a nesting occurrence is absent, as the store states it: {@code ANY} where it is absent
-     * when any of its non-null column-mapped fields is, {@code ALL} where only when all of them are;
-     * and the parent-row columns whose null makes each of its column-mapped fields absent, by the
-     * field's occurrence, any of a field's columns null making it so. A nesting field of its own is
-     * column-mapped where its own arm states an absence.
+     * when any of its non-null provable members is, {@code ALL} where only when all of them are; and
+     * the members that take part, by the field's occurrence: under {@code ANY} its non-null provable
+     * members, under {@code ALL} every provable one.
      */
-    public record Absence(String mode, Map<String, List<Column>> columns) {
+    public record Absence(String mode, Map<String, Member> members) {
         public Absence {
             Objects.requireNonNull(mode, "mode");
-            var copied = new LinkedHashMap<String, List<Column>>();
-            columns.forEach((coordinate, of) -> copied.put(coordinate, List.copyOf(of)));
-            columns = java.util.Collections.unmodifiableMap(copied);
+            members = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(members));
         }
 
-        /** Whether any one of the fields taking part being absent makes the object so, rather than all of them. */
+        /** Whether any one of the members taking part being absent makes the object so, rather than all of them. */
         public boolean any() {
             return "ANY".equals(mode);
+        }
+    }
+
+    /**
+     * A member taking part in its nesting occurrence's absence, and how it is proved: {@code COLUMNS}
+     * absent where any of {@code columns}, parent-row columns in catalog order, is null;
+     * {@code NESTING} an inner nesting field, absent by its own arm's absence, with no columns.
+     */
+    public record Member(String proof, List<Column> columns) {
+        public Member {
+            Objects.requireNonNull(proof, "proof");
+            columns = List.copyOf(columns);
+        }
+
+        /** Whether it is an inner nesting field, absent by its own absence. */
+        public boolean nesting() {
+            return "NESTING".equals(proof);
         }
     }
 
@@ -531,25 +546,38 @@ public final class ProjectionQuery {
     }
 
     /**
-     * Each nesting occurrence that can be absent, by its coordinate: its mode, and the parent-row
-     * columns of each of its fields that has any, in the columns' catalog order.
+     * Each nesting occurrence that can be absent, by its coordinate: its mode, and the members taking
+     * part, each with its proof and, a {@code COLUMNS} member, its parent-row columns in their catalog
+     * order.
      */
     private static Map<String, Absence> absences(StoreHandle store) {
         var ac = GRAPHITRON_OCCURRENCE_ABSENCE_COLUMN;
         var c = SQL_COLUMN;
-        var columns = new LinkedHashMap<String, Map<String, List<Column>>>();
+        var columns = new LinkedHashMap<String, List<Column>>();
         store.dsl()
-            .select(ac.NESTING_COORDINATE, ac.COORDINATE, ac.TABLE_SOURCE_NAME, ac.TABLE_SCHEMA, ac.TABLE_NAME,
-                c.COLUMN_NAME, c.JOOQ_NAME)
+            .select(ac.COORDINATE, ac.TABLE_SOURCE_NAME, ac.TABLE_SCHEMA, ac.TABLE_NAME, c.COLUMN_NAME, c.JOOQ_NAME)
             .from(ac)
             .join(c).on(c.SOURCE_NAME.eq(ac.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(ac.TABLE_SCHEMA),
                 c.TABLE_NAME.eq(ac.TABLE_NAME), c.COLUMN_NAME.eq(ac.COLUMN_NAME))
             .where(ac.GRAPH_NAME.eq(store.graphName()))
-            .orderBy(ac.NESTING_COORDINATE, ac.COORDINATE, c.ORDINAL)
-            .forEach(row -> columns.computeIfAbsent(row.value1(), x -> new LinkedHashMap<>())
-                .computeIfAbsent(row.value2(), x -> new ArrayList<>())
-                .add(column(row.value3(), row.value4(), row.value5(), row.value6(), row.value7())));
+            .orderBy(ac.COORDINATE, c.ORDINAL)
+            .forEach(row -> columns.computeIfAbsent(row.value1(), x -> new ArrayList<>())
+                .add(column(row.value2(), row.value3(), row.value4(), row.value5(), row.value6())));
+        var pm = GRAPHITRON_OCCURRENCE_PROVABLE_MEMBER;
+        var o = GRAPHITRON_OCCURRENCE;
+        var f = GRAPHITRON_FIELD;
         var na = GRAPHITRON_OCCURRENCE_NESTING_ABSENCE;
+        var members = new LinkedHashMap<String, Map<String, Member>>();
+        store.dsl()
+            .select(pm.NESTING_COORDINATE, pm.COORDINATE, pm.PROOF)
+            .from(pm)
+            .join(na).on(na.GRAPH_NAME.eq(pm.GRAPH_NAME), na.COORDINATE.eq(pm.NESTING_COORDINATE))
+            .join(o).on(o.GRAPH_NAME.eq(pm.GRAPH_NAME), o.COORDINATE.eq(pm.COORDINATE))
+            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .where(pm.GRAPH_NAME.eq(store.graphName()), na.MODE.eq("ALL").or(f.NON_NULL))
+            .orderBy(pm.NESTING_COORDINATE, pm.COORDINATE)
+            .forEach(row -> members.computeIfAbsent(row.value1(), x -> new LinkedHashMap<>())
+                .put(row.value2(), new Member(row.value3(), columns.getOrDefault(row.value2(), List.of()))));
         var absences = new LinkedHashMap<String, Absence>();
         store.dsl()
             .select(na.COORDINATE, na.MODE)
@@ -557,7 +585,7 @@ public final class ProjectionQuery {
             .where(na.GRAPH_NAME.eq(store.graphName()))
             .orderBy(na.COORDINATE)
             .forEach(row -> absences.put(row.value1(),
-                new Absence(row.value2(), columns.getOrDefault(row.value1(), Map.of()))));
+                new Absence(row.value2(), members.getOrDefault(row.value1(), Map.of()))));
         return absences;
     }
 

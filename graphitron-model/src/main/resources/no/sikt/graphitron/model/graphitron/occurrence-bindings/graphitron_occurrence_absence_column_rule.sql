@@ -1,4 +1,5 @@
--- The parent-row columns whose null makes a field under a nesting field absent. A column field read
+-- The parent-row columns whose null makes a field under a nesting field absent, each such field a
+-- COLUMNS member of graphitron_occurrence_provable_member, staged from these rows. A column field read
 -- off the parent's row is absent where its column is null. A field reached down a path is absent
 -- where any column of its first step's key on the parent's side is: a reference to a table-bound
 -- object, single or list, and a scalar whose column lies down the path. No other field takes part:
@@ -7,7 +8,6 @@
 -- no column.
 SELECT m.graph_name,
        m.coordinate,
-       m.parent_coordinate AS nesting_coordinate,
        oc.table_source_name,
        oc.table_schema,
        oc.table_name,
@@ -29,7 +29,6 @@ SELECT m.graph_name,
 UNION
 SELECT m.graph_name,
        m.coordinate,
-       m.parent_coordinate AS nesting_coordinate,
        sc.from_source_name,
        sc.from_schema,
        sc.from_table,
