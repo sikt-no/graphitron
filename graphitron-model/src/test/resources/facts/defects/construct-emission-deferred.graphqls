@@ -1,11 +1,12 @@
 # A @construct builds its field's object from the parent's row. Its mapping is captured as every
 # argMapping is: a ROOT site owned by argMapping, and pairs looked up in the parent's row, ROW, whether
-# the column is written bare or as $source. Its field is a nesting field, as Film.plain is without
-# one: it claims nothing, so it is no producer candidate, its reader reads NESTED, it is a nesting
-# occurrence, and no FIELD_WITHOUT_FETCHER is raised at it; it contends with other claims as
-# CONSTRUCT. Until graphitron generates the object, each @construct whose field has an occurrence is
+# the column is written bare or as $source. A @construct is a binding claim, CONSTRUCT, naming
+# nothing: what its field's occurrence takes is built from the parent's row through the mapping. It is
+# no producer, so its field is a nesting field, as Film.plain is without one: no producer candidate,
+# its reader reads NESTED, it is a nesting occurrence, and no FIELD_WITHOUT_FETCHER is raised at it.
+# Until graphitron generates the object, each @construct whose field has an occurrence is
 # CONSTRUCT_EMISSION_DEFERRED, once per application. Film.plain, the same type reached with no
-# @construct, draws nothing.
+# @construct, claims nothing and draws nothing.
 
 type Film @table(name: "film") {
   title: String
@@ -44,7 +45,18 @@ extend schema @expectEquals(relation: "graphitron_argmapping_pair", rows: """
   Film.originalLanguage, NAME,        language_id, original_language_id, ROW,     DEFAULT
   """)
 
-extend schema @assertEmpty(relation: "graphitron_claim", where: "coordinate IN ('Film.language', 'Film.originalLanguage', 'Film.plain')")
+extend schema @expectEquals(relation: "graphitron_claim", where: "coordinate IN ('Film.language', 'Film.originalLanguage', 'Film.plain')", rows: """
+  coordinate,            kind,      claimer,               priority, stage
+  Film.language,         CONSTRUCT, Film.language,         0,        binding-claims
+  Film.originalLanguage, CONSTRUCT, Film.originalLanguage, 0,        binding-claims
+  """)
+
+# Its binding claim names nothing: the mapping is what fills the type it builds.
+extend schema @expectEquals(relation: "graphitron_binding_claim", where: "kind = 'CONSTRUCT' AND named IS NULL AND target_name IS NULL", rows: """
+  coordinate
+  Film.language
+  Film.originalLanguage
+  """)
 
 extend schema @assertEmpty(relation: "graphitron_producer_candidate", where: "field_name IN ('language', 'originalLanguage', 'plain')")
 
@@ -62,7 +74,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_nesting", rows: """
   Film.plain,            LanguageStub
   """)
 
-extend schema @expectEquals(relation: "graphitron_claim_contender", where: "kind IN ('CONSTRUCT', 'REFERENCE', 'SPLIT_QUERY')", rows: """
+# The claim the conflict rule weighs at each construct field, alone there, so no conflict.
+extend schema @expectEquals(relation: "graphitron_claim_contender", where: "coordinate IN ('Film.language', 'Film.originalLanguage', 'Film.plain')", rows: """
   coordinate,            kind
   Film.language,         CONSTRUCT
   Film.originalLanguage, CONSTRUCT

@@ -23,25 +23,3 @@ SELECT DISTINCT pc.graph_name, pc.element_coordinate, 'ROUTINE'
    AND NOT EXISTS (SELECT 1 FROM graphitron_claim r
                     WHERE r.graph_name = pc.graph_name AND r.coordinate = pc.element_coordinate
                       AND r.kind = 'ROUTINE'))
-UNION ALL
--- A @construct claims nothing, running no query of its own, yet its field builds its object from the
--- parent's row and can be nothing else beside, so it contends as CONSTRUCT.
-SELECT DISTINCT da.graph_name, da.coordinate, 'CONSTRUCT'
-  FROM graphitron_directive_application da
- WHERE da.graph_name = ?1 AND (da.directive_name = 'construct')
-UNION ALL
--- Beside a @construct, a path written on its field contends as REFERENCE and a @splitQuery as
--- SPLIT_QUERY: neither contends anywhere else, so no schema without a @construct gains a contender.
-SELECT DISTINCT pc.graph_name, pc.element_coordinate, 'REFERENCE'
-  FROM graphitron_join_path_claim pc
- WHERE pc.graph_name = ?1 AND (pc.claim_kind = 'FIELD'
-   AND EXISTS (SELECT 1 FROM graphitron_directive_application da
-                WHERE da.graph_name = pc.graph_name AND da.coordinate = pc.element_coordinate
-                  AND da.directive_name = 'construct'))
-UNION ALL
-SELECT DISTINCT sq.graph_name, sq.coordinate, 'SPLIT_QUERY'
-  FROM graphitron_directive_application sq
- WHERE sq.graph_name = ?1 AND (sq.directive_name = 'splitQuery'
-   AND EXISTS (SELECT 1 FROM graphitron_directive_application da
-                WHERE da.graph_name = sq.graph_name AND da.coordinate = sq.coordinate
-                  AND da.directive_name = 'construct'))
