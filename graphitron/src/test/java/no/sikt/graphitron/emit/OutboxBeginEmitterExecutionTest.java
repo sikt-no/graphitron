@@ -145,10 +145,12 @@ class OutboxBeginEmitterExecutionTest {
                 }
                 var out = new java.util.ArrayList<Map<String, String>>();
                 // The rows this transaction wrote, which no other test's committed rows are.
-                for (var message : tx.fetch("select id::text, type from outbox"
+                for (var message : tx.fetch("select id::text, type, written_by from outbox"
                         + " where xmin = pg_current_xact_id()::xid order by ctid")) {
                     var one = new LinkedHashMap<String, String>();
                     one.put("type", message.get(1, String.class));
+                    // The function target's rows say they came through it; the table target's carry the default.
+                    if ("routine".equals(message.get(2, String.class))) one.put("written_by", "routine");
                     tx.fetch("select e.key, e.value::text from outbox o, jsonb_each(o.payload::jsonb) e"
                             + " where o.id::text = ? order by e.key", message.get(0, String.class))
                         .forEach(r -> one.put(r.get(0, String.class), r.get(1, String.class)));
@@ -191,20 +193,23 @@ class OutboxBeginEmitterExecutionTest {
     @Test
     void aConfiguredBegin_toTheFunctionTarget_carriesBothConfiguredPayloads() {
         assertThat(written("RoutineFetchers.outboxBeginWriteInField", Map.of("marker", "m")))
-            .containsExactly(Map.of("type", "RoutineContext", "execution", "\"" + EXECUTION + "\"",
-                "response", "\"" + ALIAS + "\"", "where", "\"Mutation.writeInField\""));
+            .containsExactly(Map.of("type", "RoutineContext", "written_by", "routine",
+                "execution", "\"" + EXECUTION + "\"", "response", "\"" + ALIAS + "\"",
+                "where", "\"Mutation.writeInField\""));
     }
 
     @Test
     void theContinuation_toTheFunctionTarget_restatesTheConfiguredBegin() {
         assertThat(written("RoutineFetchers.outboxContinueWriteOwn", Map.of("marker", "m")))
-            .containsExactly(Map.of("type", "RoutineContext.cont", "execution", "\"" + EXECUTION + "\"",
-                "response", "\"" + ALIAS + "\"", "where", "\"Mutation.writeOwn\""));
+            .containsExactly(Map.of("type", "RoutineContext.cont", "written_by", "routine",
+                "execution", "\"" + EXECUTION + "\"", "response", "\"" + ALIAS + "\"",
+                "where", "\"Mutation.writeOwn\""));
     }
 
     @Test
     void anOverridingBegin_toTheFunctionTarget_andItsContinuation_writeItsOwnMapping() {
-        var expected = Map.of("execution", "\"" + EXECUTION + "\"", "response", "\"" + ALIAS + "\"", "marker", "\"m\"");
+        var expected = Map.of("written_by", "routine", "execution", "\"" + EXECUTION + "\"",
+            "response", "\"" + ALIAS + "\"", "marker", "\"m\"");
         var begin = new LinkedHashMap<String, String>(expected);
         begin.put("type", "AppliedContext");
         var continuation = new LinkedHashMap<String, String>(expected);

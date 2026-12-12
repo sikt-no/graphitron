@@ -22,9 +22,9 @@ import java.util.function.Function;
  * ({@link #hasCompanion}). Where it has none, a write that is an {@link Expression} is the lambda's
  * expression and a write that takes {@link Statements} is followed by the return of the value they
  * left. Where it has one, the lambda is a block: the begin companion first, once per call, then the
- * write, then the success companion with what was written, then its return. Only a service write's
- * row states a begin message today; the store refuses one on a DML write, so for a DML write the
- * place before the write stays empty.
+ * write, then the success companion with what was written, then its return. A DML write and a
+ * service write in graphitron's transaction take their begin message from the same place, once per
+ * call however many rows the write takes.
  *
  * <p>The body names the local the written value is held in, {@link #WRITTEN}, and a
  * {@link Statements} write is rendered into that name. The companions the body renders come back as

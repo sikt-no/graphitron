@@ -217,6 +217,16 @@ On a `@service` with `transactionControl: SERVICE` the field opens no transactio
 * `MutationScopeExecutionTest`'s service-owned `@outbox` cases now pin the success message written once after the call; `outboxServiceMessageRefused` reaches the refusal through the outbox's refusing trigger.
 * The `$scope.executionId` and `$scope.responseKey` requirement is raised in its own arm only once the configured payloads are free of faults, so one `@outbox` never carries two `OUTBOX_PAYLOAD_INVALID` rows.
 * `$scope.responseKey` and its requirement beside `$scope.executionId` were added in implementation, after the Spec → Ready sign-off, from the hendelseslogg consumer's need to name one execution of a field; see Round 5, finding 7.
+* Where the Tests section's names landed:
+  * `aServiceThatCommitsTwice_writesABeginThenAContinuation_andItsSuccessAfter` and `aFirstTransactionTheServiceRollsBack_takesItsBeginMessage_andTheNextTransactionWritesIt` are one case, `OutboxBeginExecutionTest.aServiceThatOwnsItsTransactions_opensEachWithItsBeginMessage_untilOneCommits_thenTheContinuation`; without `<begin>`, `MutationScopeExecutionTest.aServiceControlledField_writesItsSuccessMessageOnce_inATransactionOfItsOwn_afterItsService` replaces `aServiceControlledField_writesAMessageInEachTransactionItsServiceCommits_withThatTransactionsId`.
+  * `aTransactionThatOnlyReads_carriesItsContextMessage` is `OutboxBeginExecutionTest.aTransactionThatOnlyReads_opensWithItsBeginMessage_whichCommitsAlone`; without `<begin>`, `aTransactionThatOnlyReads_carriesNoMessage` became `MutationScopeExecutionTest.aServiceThatCommittedNothing_stillGetsItsSuccessMessage`.
+  * `aServiceControlledField_thatFailsAfterItsServiceCommitted_writesItsBeginAndItsFailureMessages` is `OutboxBeginExecutionTest.aFieldThatFailsAfterItsServiceCommitted_keepsItsBeginMessage_andWritesItsErrorMessage`; without `<begin>`, `MutationScopeExecutionTest.aServiceControlledField_thatFailsAfterItsServiceCommitted_writesItsFailureMessageAlone`.
+  * The nested transaction is `OutboxBeginExecutionTest.aNestedTransaction_isASavepoint_andGetsNoMessageOfItsOwn`; `MutationScopeExecutionTest`'s nested case keeps its name.
+  * `aContextMessageThatFailsToWrite_failsTheTransactionItOpens` is `OutboxBeginExecutionTest.aContextMessageThatFailsToWrite_failsTheTransactionItOpens_andTheFieldsErrorMessageFollows`, and `aSuccessMessageThatFailsToWrite_failsTheField_andWritesItsFailureMessages` keeps its name there.
+  * The failure and `VALIDATION` cases named for `ServiceOutboxExecutionTest` are `OutboxBeginExecutionTest.aFieldThatFails_rollsItsBeginMessageBack_andWritesItsErrorMessage` and `aValidationRefusalInGraphitronsTransaction_rollsItsBeginMessageBack_andWritesItsErrorMessage`, since only that build configures `<begin>`.
+  * The function target is shown by `OutboxBeginEmitterExecutionTest`'s routine cases, which read `written_by = 'routine'`, not by a case in `OutboxFunctionExecutionTest`.
+* `underRollbackOnly_theBeginAndContinuationMessages_areDiscardedWithEverythingElse` and the refused half of `aValidationRefusalInGraphitronsTransaction_…` assert absence only; that the message would have been written is carried by the sibling cases, `aServiceThatOwnsItsTransactions_…` for the same field and the accepted half of the validation case.
+* An empty `<begin/>` turning begin messages on is pinned at the Maven binding by `OutboxBeginBindingTest`, through the configurator Maven configures a mojo with; a recapture with `<begin>` taken out sweeps the begin row, its payload entries and the contexts, `WarmStartRefreshTest.aRecaptureWithoutBegin_sweepsTheBeginRowAndTheContexts`. `FactDocuments` refuses `outboxBeginEvent` or `outboxBeginPayload` without `outboxBegin: true`.
 
 ## For the changelog at Done
 
@@ -387,3 +397,8 @@ Reviewed the whole implementation (`ec0f8e9` through `dc97977`) against the plan
    * `FactDocuments` ignores `outboxBeginEvent` and `outboxBeginPayload` unless `outboxBegin: true` is set, silently; a document that sets only the payload gets no begin row.
    * Nothing at plugin level pins that an empty `<begin/>` binds to an `OutboxBeginBinding` and so turns begin messages on; the fact documents reach it through `FactDocuments`, not the Maven binding.
    * No test captures again with `<begin>` removed; the sweep is correct by reading.
+
+> **Response:**
+> 1. `OwnedTransactionBody`'s class javadoc says a DML write and a service write in graphitron's transaction take their begin message from the same place.
+> 2. As built maps each name the Tests section gives to the case that carries it.
+> 3. All taken. As built says which positive case each absence-only case leans on; the function-target cases read `written_by = 'routine'`; `FactDocuments` refuses a begin event or payload without `outboxBegin: true`; `OutboxBeginBindingTest` binds `<begin/>`, `<begin>` with content and no `<begin>` through Maven's configurator; `WarmStartRefreshTest.aRecaptureWithoutBegin_sweepsTheBeginRowAndTheContexts` captures again with `<begin>` removed.

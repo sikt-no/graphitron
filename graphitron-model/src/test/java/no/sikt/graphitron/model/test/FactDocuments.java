@@ -535,14 +535,20 @@ public final class FactDocuments {
             var session = !bool(directive, "sessionState") && handle.isEmpty()
                 ? SessionStateConfig.none()
                 : SessionStateConfig.from(handle.orElse(null), null, null);
+            var begin = bool(directive, "outboxBegin");
+            var beginEvent = string(directive, "outboxBeginEvent");
+            var beginPayload = string(directive, "outboxBeginPayload");
+            if (!begin && (beginEvent.isPresent() || beginPayload.isPresent())) {
+                // As <event> or <payload> outside a <begin> element would be: nothing turns begin messages on.
+                throw new IllegalArgumentException("@withConfiguration(outboxBeginEvent:, outboxBeginPayload:) "
+                    + "need outboxBegin: true");
+            }
             var outbox = OutboxConfig.from(string(directive, "outboxTable").orElse(null),
                 string(directive, "outboxFunction").orElse(null),
                 roles(strings(directive, "outboxColumns")),
                 roles(strings(directive, "outboxParameters")),
                 string(directive, "outboxPayload").orElse(null),
-                bool(directive, "outboxBegin"),
-                string(directive, "outboxBeginEvent").orElse(null),
-                string(directive, "outboxBeginPayload").orElse(null));
+                begin, beginEvent.orElse(null), beginPayload.orElse(null));
             return new SubjectConfig(Optional.empty(), Optional.empty(),
                 string(directive, "supergraph"), output, string(directive, "tenantColumn"), lint,
                 session, integer(directive, "maxAllowedPageSize"), outbox);

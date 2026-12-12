@@ -52,6 +52,9 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SESSION_SUPPLIED;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SESSION_HANDLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX_BEGIN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_CONTEXT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_CONTEXT_CONTINUATION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_MESSAGE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX_ROLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_DEPENDENCY;
@@ -452,6 +455,68 @@ class WarmStartRefreshTest {
                 .as("with its record").isEqualTo(records);
             return null;
         });
+    }
+
+    private static final String OUTBOX_SDL = """
+        type Query { films: [Film] }
+        type Film @table(name: "film") { title: String }
+        type Mutation {
+          writeOwn(marker: String!): String @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"},
+            transactionControl: SERVICE)
+            @outbox(argMapping: "marker: marker")
+        }
+        """;
+
+    /**
+     * A recapture with {@code <begin>} taken out of the {@code <outbox>} block sweeps the begin row,
+     * its payload entries and every context the begin row carried, and keeps the field's message.
+     */
+    @Test
+    void aRecaptureWithoutBegin_sweepsTheBeginRowAndTheContexts() {
+        var jooq = new CatalogInput(JOOQ_PACKAGE, TestRunContext.of().codegenLoader());
+        var classpath = List.of(no.sikt.graphitron.model.test.ClasspathCorpus.catalog(),
+            no.sikt.graphitron.model.test.ClasspathCorpus.service());
+        FACTS.lendMixed("begin-recapture", jooq, lent -> {
+            CapturedStore.writeSource(lent.directory(), OUTBOX_SDL);
+            var plain = CapturedStore.withCatalog(CapturedStore.corpusOf(lent.directory()), jooq);
+            var common = "execution: $scope.executionId, response: $scope.responseKey";
+            var withBegin = withOutbox(plain, no.sikt.graphitron.model.config.OutboxConfig.from(
+                "outbox", null, Map.of(), Map.of(), common, true, null, "where: $scope.coordinate"));
+            var withoutBegin = withOutbox(plain, no.sikt.graphitron.model.config.OutboxConfig.from(
+                "outbox", null, Map.of(), Map.of(), common));
+            var graph = new GraphIdentity(lent.graphName(), lent.directory());
+            var store = lent.dsl();
+            var name = lent.graphName();
+
+            readGraph(store, graph, withBegin, classpath, jooq, now());
+            assertThat(store.fetchCount(STORE_GRAPH_OUTBOX_BEGIN, STORE_GRAPH_OUTBOX_BEGIN.GRAPH_NAME.eq(name))).isOne();
+            assertThat(store.fetchCount(STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY, STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.GRAPH_NAME.eq(name)
+                .and(STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.PAYLOAD.eq("BEGIN")))).isOne();
+            assertThat(store.fetchCount(GRAPHITRON_OUTBOX_CONTEXT, GRAPHITRON_OUTBOX_CONTEXT.GRAPH_NAME.eq(name)))
+                .as("the field's context").isOne();
+            assertThat(store.fetchCount(GRAPHITRON_OUTBOX_CONTEXT_CONTINUATION,
+                GRAPHITRON_OUTBOX_CONTEXT_CONTINUATION.GRAPH_NAME.eq(name))).as("and its continuation").isOne();
+
+            readGraph(store, graph, withoutBegin, classpath, jooq, now());
+            assertThat(store.fetchCount(STORE_GRAPH_OUTBOX_BEGIN, STORE_GRAPH_OUTBOX_BEGIN.GRAPH_NAME.eq(name)))
+                .as("the begin row goes").isZero();
+            assertThat(store.fetchCount(STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY, STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.GRAPH_NAME.eq(name)
+                .and(STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.PAYLOAD.eq("BEGIN")))).as("with its payload's entries").isZero();
+            assertThat(store.fetchCount(GRAPHITRON_OUTBOX_CONTEXT, GRAPHITRON_OUTBOX_CONTEXT.GRAPH_NAME.eq(name)))
+                .as("and the context").isZero();
+            assertThat(store.fetchCount(GRAPHITRON_OUTBOX_CONTEXT_CONTINUATION,
+                GRAPHITRON_OUTBOX_CONTEXT_CONTINUATION.GRAPH_NAME.eq(name))).as("and its continuation").isZero();
+            assertThat(store.fetchCount(GRAPHITRON_OUTBOX_MESSAGE, GRAPHITRON_OUTBOX_MESSAGE.GRAPH_NAME.eq(name)))
+                .as("the field's success message stays").isOne();
+            return null;
+        });
+    }
+
+    private static SubjectConfig withOutbox(SubjectConfig config,
+                                            no.sikt.graphitron.model.config.OutboxConfig outbox) {
+        return new SubjectConfig(config.recipe(), config.jooqPackage(), config.supergraph(), config.output(),
+            config.tenantColumn(), config.lint(), config.sessionState(), config.maxAllowedPageSize(), outbox);
     }
 
     /** One reading of {@code graph} over {@code classpath} at {@code readAt}, through {@code dsl}. */
