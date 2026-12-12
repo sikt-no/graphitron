@@ -1,7 +1,7 @@
 ---
 id: R1232
 title: "@construct builds a type from the current context through argMapping"
-status: Spec
+status: Ready
 bucket: feature
 priority: 4
 theme: nodeid
@@ -372,3 +372,20 @@ Question 2 fails on one point.
 Corrected in passing: the old `tilordnet_subjekt_id` in § The mapping's right-hand side and § Presence now reads `saksbehandler_subjekt_id`, as in the Goal.
 
 > **Response (2026-12-12):** All four places and both stale passages are brought along. `NESTING_SLOT_TYPES_DIFFER` is judged at `occurrence-values`, in § Filling slots and § Refusals alike, the first stage that sees both kinds of fill. A construct under a service's object has no gate (§ Sequencing, § Refusals): it reads no projection unit and is store-owned whole, the gate staying per table parent. Step 4 lifts `CONSTRUCT_FIELD_UNSUPPORTED` for the `id` of a constructed `@node` only, and says what stays refused (§ Which fields a constructed type may hold). § Presence names the service parent as its exception: the fetcher decides at run time, by `graphitron_occurrence_absence_member`, written at `occurrence-values` with R1228's mode, which a fact document pins. § Slots' fetcher bullet reads the record's components, and § The mapping's right-hand side names the service's object.
+
+### Round 6 (session_01WkW2JFQuSqXKgz2cLEjFgr, 2026-12-12): signed off
+
+Round 5's finding is answered, all four places and both stale passages:
+- `NESTING_SLOT_TYPES_DIFFER` is judged at `occurrence-values`, in § Filling slots and § Refusals alike;
+- a construct under a service's object has no `ProjectionFlip` gate, and the gate stays per table parent;
+- step 4 lifts `CONSTRUCT_FIELD_UNSUPPORTED` for a constructed `@node`'s `id` only, and says what stays refused;
+- § Presence names the service parent as its exception, stated in `graphitron_occurrence_absence_member` at `occurrence-values`. That stage is where the value bindings it reads are written, and R1228's mode relation is upstream of it.
+
+Question 1: the Goal says what lands for a consumer. Opptak reaches `Personbruker` with no `@table`, and the view and its foreign keys go. The steps reach it, with `depends-on` naming R1228 for the flips. Question 2: every part extends a shape in the tree:
+- the nesting occurrence;
+- the existing per-occurrence column and value bindings as the fill;
+- one more contender arm for conflicts;
+- `StoreOwnedField` and `FetcherOwnership` for the walk's stand-down;
+- a table subtype and a constructed subtype of `graphitron_node`.
+
+I would hand it to an implementer as written.
