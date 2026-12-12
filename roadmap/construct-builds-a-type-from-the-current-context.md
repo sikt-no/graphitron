@@ -288,6 +288,19 @@ Alf answered "Ja" on 2026-12-12 to each of six proposals; each is stated where i
 3. `Personbruker` keeps its `@node` without `@table`; an id taken in decodes through it (§ `@node` on a constructed type).
 4. `@construct` is the source of a constructed type's value, a record internal to graphitron, and `@node` consumes it (Alf: "det er @construct som er kilden til record. @node konsumerer"). No type graphitron generates reaches the developer's code: services take and return their own types, and `@construct` maps from a service's result to the `@node` type (Alf: "service kan ikke være avhengig av typer generert av Graphitron. Dette er en Graphitron-intern type.").
 
+## As built
+
+Step 1, the store half (2026-12-12), in the commits `feat(R1232)!: directives.graphqls no longer declares @experimental_constructType` through `feat(R1232): a construct's stub reads its node id from its parent's row`. Where it departs from the plan:
+
+- **The contenders are claim kinds of a family of their own.** `graphitron_claim_contender.kind` references `graphitron_claim_kind`, so `CONSTRUCT`, `REFERENCE` and `SPLIT_QUERY` are rows there, of the family `CONTENDER`: kinds no stage claims and only the claim conflict rule weighs. The arms are in `path-claims/graphitron_claim_contender_rule.sql`, the relation the conflict rule reads, rather than in the defect rule; `ClaimConflicts` names `@construct`, `@reference` and `@splitQuery` in the conflict message off them.
+- **`CONSTRUCT_FIELD_UNSUPPORTED` judges a field by its binding claims and written directives**, not by `graphitron_claim`, which `type-claims` writes after `binding-claims`: a field reads a slot when it has an element slot, no binding claim but `COLUMN` or `FOREIGN_NODE_ID`, and none of `@reference`, `@splitQuery`, `@externalField`, `@service`, `@routine` or `@mutation` written. A field whose only producer claim comes from `@lookupKey` is not caught.
+- **`PARAMETER_UNFILLED` and `CONSTRUCT_FIELD_UNSUPPORTED` report once per `@construct`**, the first unfilled slot or unsupported field in the detail, as the existing `PARAMETER_UNFILLED` rules do.
+- **Slot pairing compares names exactly**, and a construct pair binds a slot only with context `ROW` and a path of one name; a longer path is `ARGMAPPING_PATH_UNRESOLVED`.
+- **Column defects stand down under a construct**, so a slot spelled unlike every parent column draws no `COLUMN_UNRESOLVED`; a right-hand side naming no parent column is `ARGMAPPING_PATH_UNRESOLVED`, an arm of the occurrence-bindings parts rule, reported at the mapping string with a detail part per entry.
+- **`NODE_ID_FOREIGN_NOT_ROW_FIELD`'s moved arm** reads `graphitron_occurrence_source_table` and details `not read from a table row`; every field has a depth-0 occurrence, so a table-less type nothing returns is still refused.
+- **The node id absence arm is two `UNION` arms**, foreign and local, rather than one.
+- **`NESTING_SLOT_TYPES_DIFFER` is reported at the nesting field's definition**, a construct field included, typed by `sql_column.binding_type`, over column fills not reached through a join path step.
+
 ## Other solutions we've considered
 
 - **The construct relation at occurrence grain.** The plan signed on 2026-12-03 keyed it per field occurrence (`graphitron_occurrence_construct_slot`, keyed (graph, field occurrence coordinate, position)), written by a new stage `occurrence-constructs` right after `occurrences`. Not taken: the pairing reads nothing per occurrence, so it would restate one value on every occurrence; it needed a new unique constraint on `graphitron_occurrence (graph_name, coordinate, element_coordinate)`, and a new stage between `occurrences` and `argmapping-landings` that renumbers every later stage.
