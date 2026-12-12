@@ -1,0 +1,84 @@
+# One type built by @construct under two @table parents whose filling columns differ in name. The
+# type's fields give its slots, graphitron_element_slot: languageId reads language_id through its
+# @field(name:), label reads label by its own name. Each construct's mapping pairs its left-hand names
+# with those slots, graphitron_construct_slot, and each field under the construct binds the column its
+# pair names in the parent's row, in place of its slot's spelling: under Film the language from
+# original_language_id though film has a language_id of the slot's name, and the label from title,
+# though film has no label; under Language from its language_id and its name. Neither parent is
+# asked for a column named label, so nothing is unresolved. Each construct is still deferred until
+# graphitron generates it.
+#
+# OwnerStub's one field encodes another subgraph's id from its key slot, language_id, and the foreign
+# node id rules read the translation the same way: under Film its key column is original_language_id,
+# under Language language_id. A foreign @nodeId on a type bound to no table is still refused at its
+# declaration until the refusal moves to the occurrence, so it draws NODE_ID_FOREIGN_NOT_ROW_FIELD.
+
+type Film @table(name: "film") {
+  title: String
+  originalLanguage: LanguageStub @construct(argMapping: "language_id: original_language_id, label: title")
+  originalOwner: OwnerStub @construct(argMapping: "language_id: original_language_id")
+}
+
+type Language @table(name: "language") {
+  name: String
+  stub: LanguageStub @construct(argMapping: "language_id: $source.language_id, label: name")
+  owner: OwnerStub @construct(argMapping: "language_id: language_id")
+}
+
+"A type bound to no table: a slot through @field(name:), and a plain field's slot by its own name."
+type LanguageStub {
+  languageId: Int @field(name: "language_id")
+  label: String
+}
+
+"A type bound to no table whose one field reads its key slot."
+type OwnerStub {
+  owner: ID @nodeId(typeId: "70001", keyColumns: ["language_id"])
+}
+
+type Query {
+  films: [Film!]!
+  languages: [Language!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  coordinate,            code
+  Film.originalLanguage, CONSTRUCT_EMISSION_DEFERRED
+  Film.originalOwner,    CONSTRUCT_EMISSION_DEFERRED
+  Language.owner,        CONSTRUCT_EMISSION_DEFERRED
+  Language.stub,         CONSTRUCT_EMISSION_DEFERRED
+  OwnerStub.owner,       NODE_ID_FOREIGN_NOT_ROW_FIELD
+  """)
+
+extend schema @expectEquals(relation: "graphitron_element_slot", where: "coordinate LIKE '%Stub.%'", rows: """
+  coordinate,              position, spelling
+  LanguageStub.label,      0,        label
+  LanguageStub.languageId, 0,        language_id
+  OwnerStub.owner,         0,        language_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_construct_slot", rows: """
+  coordinate,            element_coordinate,      position, target_name
+  Film.originalLanguage, LanguageStub.label,      0,        label
+  Film.originalLanguage, LanguageStub.languageId, 0,        language_id
+  Film.originalOwner,    OwnerStub.owner,         0,        language_id
+  Language.owner,        OwnerStub.owner,         0,        language_id
+  Language.stub,         LanguageStub.label,      0,        label
+  Language.stub,         LanguageStub.languageId, 0,        language_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_column", rows: """
+  coordinate,                        bound,           column_name
+  Film.title,                        public.film,     title
+  Film.originalLanguage.label,       public.film,     title
+  Film.originalLanguage.languageId,  public.film,     original_language_id
+  Language.name,                     public.language, name
+  Language.stub.label,               public.language, name
+  Language.stub.languageId,          public.language, language_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_foreign_node_id_column", rows: """
+  coordinate,                bound,           position, column_name
+  Film.originalOwner.owner,  public.film,     0,        original_language_id
+  Language.owner.owner,      public.language, 0,        language_id
+  """)

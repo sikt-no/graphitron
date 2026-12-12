@@ -12,7 +12,8 @@
 # call, which the id must then agree with. A root handed a connection and naming no tenant is refused
 # alone, the payload's films under it running on the key it hands down; and the session handle alone
 # is a connection too, so a call taking only $session and naming no tenant is refused as one handed
-# the jOOQ context is.
+# the jOOQ context is. $tenant in a @construct's mapping, Film.languageStub, names a tenant nothing
+# routes by either.
 
 extend schema @withConfiguration(tenantColumn: "film_id", sessionState: true,
   sessionHandle: "no.sikt.graphitron.rewrite.test.services.FilmKeySummary")
@@ -21,7 +22,10 @@ type Film @table(name: "film") @node {
   title: String
   rated(org: Int @tenant): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
+  languageStub: LanguageStub @construct(argMapping: "$tenant: film_id, language_id: language_id")
 }
+
+type LanguageStub { languageId: Int @field(name: "language_id") }
 
 type FilmActor @table(name: "film_actor") @node { actorId: Int @field(name: "actor_id") }
 union FilmThing = Film | FilmActor
@@ -125,6 +129,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   TENANT_SITE_UNSUPPORTED,      Query.filmsOnCondition
   TENANT_MARKER_BESIDE_NODE_ID, Query.filmByMarkedNodeId(id:)
   TENANT_SITE_UNSUPPORTED,      Film.rated(org:)
+  TENANT_SITE_UNSUPPORTED,      Film.languageStub
   TENANT_SITE_UNSUPPORTED,      Query.filmsMarked(filmId:)
   """)
 
@@ -135,6 +140,7 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   TENANT_VALUE_TYPE_DISAGREES, java.lang.String where the tenant column is java.lang.Integer
   TENANT_VALUE_TYPE_DISAGREES, the input object FilmWhere where the tenant column is java.lang.Integer
   TENANT_SITE_UNSUPPORTED,     condition
+  TENANT_SITE_UNSUPPORTED,     construct
   TENANT_SITE_UNSUPPORTED,     Film.rated
   TENANT_SITE_UNSUPPORTED,     Query.filmsMarked
   """)

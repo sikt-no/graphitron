@@ -1,0 +1,97 @@
+# A field of a type a @construct builds reads a slot the mapping fills: a column field, or a foreign
+# @nodeId's key columns. A field that reads none is CONSTRUCT_FIELD_UNSUPPORTED at the @construct, the
+# detail the field: an inner nesting field, another object, a field carrying @reference, @splitQuery,
+# @service or @externalField, and a local @nodeId. Each stub here holds one such field beside the slot
+# its construct fills, so each construct names its own. Film.plain, whose stub holds only a column
+# field, is the near miss: it draws only the deferral every reached @construct draws. A field reading
+# no slot has none the mapping must fill, so nothing beside it is unfilled.
+
+type Film @table(name: "film") {
+  title: String
+  nesting: NestingStub @construct(argMapping: "language_id: language_id")
+  object: ObjectStub @construct(argMapping: "language_id: language_id")
+  referenced: ReferenceStub @construct(argMapping: "language_id: language_id")
+  split: SplitStub @construct(argMapping: "language_id: language_id")
+  serviced: ServiceStub @construct(argMapping: "language_id: language_id")
+  external: ExternalStub @construct(argMapping: "language_id: language_id")
+  identified: NodeIdStub @construct(argMapping: "language_id: language_id")
+  plain: PlainStub @construct(argMapping: "language_id: language_id")
+}
+
+type Language @table(name: "language") {
+  name: String
+}
+
+type InnerStub {
+  languageId: Int @field(name: "language_id")
+}
+
+type NestingStub {
+  languageId: Int @field(name: "language_id")
+  inner: InnerStub
+}
+
+type ObjectStub {
+  languageId: Int @field(name: "language_id")
+  language: Language
+}
+
+type ReferenceStub {
+  languageId: Int @field(name: "language_id")
+  language: Language @reference(path: [{table: "language"}])
+}
+
+type SplitStub {
+  languageId: Int @field(name: "language_id")
+  language: Language @splitQuery
+}
+
+type ServiceStub {
+  languageId: Int @field(name: "language_id")
+  shouted: String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
+}
+
+type ExternalStub {
+  languageId: Int @field(name: "language_id")
+  english: Boolean
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmExtensions", method: "isEnglish"})
+}
+
+type NodeIdStub {
+  languageId: Int @field(name: "language_id")
+  id: ID! @nodeId
+}
+
+type PlainStub {
+  languageId: Int @field(name: "language_id")
+}
+
+type Query {
+  films: [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'CONSTRUCT_FIELD_UNSUPPORTED'", rows: """
+  coordinate,      code
+  Film.external,   CONSTRUCT_FIELD_UNSUPPORTED
+  Film.identified, CONSTRUCT_FIELD_UNSUPPORTED
+  Film.nesting,    CONSTRUCT_FIELD_UNSUPPORTED
+  Film.object,     CONSTRUCT_FIELD_UNSUPPORTED
+  Film.referenced, CONSTRUCT_FIELD_UNSUPPORTED
+  Film.serviced,   CONSTRUCT_FIELD_UNSUPPORTED
+  Film.split,      CONSTRUCT_FIELD_UNSUPPORTED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'CONSTRUCT_FIELD_UNSUPPORTED'", rows: """
+  code,                        detail
+  CONSTRUCT_FIELD_UNSUPPORTED, ExternalStub.english
+  CONSTRUCT_FIELD_UNSUPPORTED, NodeIdStub.id
+  CONSTRUCT_FIELD_UNSUPPORTED, NestingStub.inner
+  CONSTRUCT_FIELD_UNSUPPORTED, ObjectStub.language
+  CONSTRUCT_FIELD_UNSUPPORTED, ReferenceStub.language
+  CONSTRUCT_FIELD_UNSUPPORTED, ServiceStub.shouted
+  CONSTRUCT_FIELD_UNSUPPORTED, SplitStub.language
+  """)
+
+# Every slot that is one is filled, and a field reading none is not a slot left unfilled.
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: "code IN ('PARAMETER_UNFILLED', 'ARGMAPPING_PARAMETER_UNKNOWN')")

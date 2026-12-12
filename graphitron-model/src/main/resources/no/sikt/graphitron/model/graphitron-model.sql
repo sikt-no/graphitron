@@ -5167,6 +5167,42 @@ COMMENT ON COLUMN graphitron_element_slot.coordinate IS 'the field, input field 
 COMMENT ON COLUMN graphitron_element_slot.position IS 'where the value sits among the element''s slots: 0 for a scalar or enum element reading one column, and a foreign @nodeId''s keyColumns position, from 0, for each of its key columns';
 COMMENT ON COLUMN graphitron_element_slot.spelling IS 'the name the value is read by, as written: the @field(name:) where one is claimed and the element''s own name otherwise, or the keyColumns element. What it finds, and how many, is the reader''s question, judged on the table the occurrence lands on';
 
+-- Which pair of a @construct's mapping fills each slot of the type it builds, stated once at the
+-- definition: the binding rules read it under the construct's occurrences, in place of the slot's
+-- own spelling.
+CREATE TABLE graphitron_construct_slot (
+  graph_name         VARCHAR NOT NULL,
+  coordinate         VARCHAR NOT NULL,
+  element_coordinate VARCHAR NOT NULL,
+  position           INT     NOT NULL,
+  directive_name     VARCHAR NOT NULL,
+  ordinal            INT     NOT NULL,
+  owner              VARCHAR NOT NULL,
+  target_kind        VARCHAR NOT NULL,
+  target_name        VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, element_coordinate, position),
+  -- The slot it fills, so a slot the type no longer reads takes its fill with it.
+  FOREIGN KEY (graph_name, element_coordinate, position)
+    REFERENCES graphitron_element_slot (graph_name, coordinate, position) ON DELETE CASCADE,
+  -- The pair filling it, so a mapping no longer written takes its fills with it.
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name)
+    REFERENCES graphitron_argmapping_pair (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name)
+    ON DELETE CASCADE,
+  CHECK (directive_name = 'construct'),
+  CHECK (owner = 'argMapping'),
+  CHECK (target_kind = 'NAME')
+);
+COMMENT ON TABLE graphitron_construct_slot IS 'One slot of the type a @construct builds, and the pair of its mapping filling it: one row per construct field, slot element and position. For example Film.originalLanguage with @construct(argMapping: "language_id: original_language_id") fills the slot LanguageStub.languageId reads at 0, language_id, from the pair naming language_id.';
+COMMENT ON COLUMN graphitron_construct_slot.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_construct_slot.coordinate IS 'the field carrying the @construct, as the pair spells it';
+COMMENT ON COLUMN graphitron_construct_slot.element_coordinate IS 'the field of the built type reading the slot, as graphitron_element_slot spells it';
+COMMENT ON COLUMN graphitron_construct_slot.position IS 'the slot''s position among the field''s slots, as graphitron_element_slot states it';
+COMMENT ON COLUMN graphitron_construct_slot.directive_name IS 'always construct, pinned so the foreign key holds the row to a pair of that directive';
+COMMENT ON COLUMN graphitron_construct_slot.ordinal IS 'the @construct application''s ordinal, as the pair states it';
+COMMENT ON COLUMN graphitron_construct_slot.owner IS 'always argMapping, the mapping''s owner at a @construct';
+COMMENT ON COLUMN graphitron_construct_slot.target_kind IS 'always NAME: a left-hand side naming a slot';
+COMMENT ON COLUMN graphitron_construct_slot.target_name IS 'the left-hand side as written, which is the slot''s spelling; the right-hand side is the pair''s, read where it is resolved';
+
 CREATE TABLE graphitron_node_keycolumn (
   graph_name        VARCHAR NOT NULL,
   type_name         VARCHAR NOT NULL,
@@ -14898,6 +14934,7 @@ INSERT INTO meta_stage_write VALUES
   ('binding-claims', 'graphitron_binding_claim'),
   ('binding-claims', 'graphitron_binding_claim_container'),
   ('binding-claims', 'graphitron_element_slot'),
+  ('binding-claims', 'graphitron_construct_slot'),
   ('binding-claims', 'graphitron_claim'),
   ('binding-claims', 'graphitron_entry_defect'),
   ('binding-claims', 'graphitron_defect'),
@@ -15286,6 +15323,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('macro-expansion', 'anchor'),
   ('argmapping-pairs', 'argmapping-sites'),
   ('argmapping-pairs', 'code-references'),
+  ('binding-claims', 'argmapping-pairs'),
   ('binding-claims', 'code-references'),
   ('binding-claims', 'directive-applications'),
   ('binding-claims', 'federation-vocabulary'),
@@ -16307,6 +16345,9 @@ INSERT INTO meta_grain VALUES
   ('element-slot',
    'one value one field, input field or argument reads, at one position, in one graph',
    'graph_name, coordinate, position', 'sdl'),
+  ('construct-slot',
+   'one slot of the type one @construct builds, filled from its mapping, in one graph',
+   'graph_name, coordinate, element_coordinate, position', 'sdl'),
   ('occurrence-identifying-key',
    'one column of one key identifying a row of the one table a list or connection occurrence reads, in one graph',
    'graph_name, coordinate, bound, rank, position', 'sdl'),
@@ -17039,7 +17080,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('TENANT_SITE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_SITE_UNSUPPORTED',
    'An argMapping names $tenant, or @tenant marks an argument or input field, where nothing routes by it yet: the tenant is named for a root @service''s call, so write $tenant in that @service''s argMapping, or mark a value it reads. A child service runs on its parent''s tenant, and a query binds it through @field(name:) on the tenant column.'),
   ('CONTEXT_SITE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_CONTEXT_SITE_UNSUPPORTED',
-   'An argMapping binds a parameter to $context.<key> under @condition, @routine, @outbox, a @reference path step''s condition or @record, whose generated code does not read it yet: on @service write the pair; elsewhere name the key in contextArguments where the directive takes them, which fills the parameter of the same name.'),
+   'An argMapping binds a parameter to $context.<key> under @condition, @routine, @outbox, @construct, a @reference path step''s condition or @record, whose generated code does not read it yet: on @service write the pair; elsewhere name the key in contextArguments where the directive takes them, which fills the parameter of the same name.'),
   ('PARENT_KEYS_SITE_UNSUPPORTED', 'error', 'GRAPHITRON', 'GRAPHITRON_PARENT_KEYS_SITE_UNSUPPORTED',
    'An argMapping binds a parameter to $parentKeys under a directive other than @condition, and only a @condition is folded into a statement graphitron builds for a batch of parents, whose keys the sigil names: write it in the @condition argMapping of a @splitQuery field or a child connection.'),
   ('CONDITION_PARENT_KEYS_WITHOUT_BATCH', 'error', 'GRAPHITRON', 'GRAPHITRON_CONDITION_PARENT_KEYS_WITHOUT_BATCH',
@@ -17073,7 +17114,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('ROUTINE_BOUND_INPUT_FILTERED', 'error', 'GRAPHITRON', 'GRAPHITRON_ROUTINE_BOUND_INPUT_FILTERED',
    'An argument or input field a @routine parameter binds carries @field or @condition, but the call spends its value on the parameter and the value never reaches the read, so the filter the directive asks for would do nothing: drop the directive, or filter on another argument.'),
   ('PARAMETER_UNFILLED', 'error', 'GRAPHITRON', 'GRAPHITRON_PARAMETER_UNFILLED',
-   'A parameter of a method a @service or a @condition calls, or of a @routine, binds nothing: no argMapping entry names it, no argument has its name, and neither a context key nor its type gives it a value, so the call has nothing to pass it. Bind it in argMapping, or in contextArguments where the directive has one, or name it after the argument it takes; a @routine''s $source.<column> binds it only where the column is one of the row the routine is applied to.'),
+   'A parameter of a method a @service or a @condition calls, or of a @routine, binds nothing: no argMapping entry names it, no argument has its name, and neither a context key nor its type gives it a value, so the call has nothing to pass it. Bind it in argMapping, or in contextArguments where the directive has one, or name it after the argument it takes; a @routine''s $source.<column> binds it only where the column is one of the row the routine is applied to. A slot of the type a @construct builds is filled only by an entry of its mapping naming it: add one.'),
   ('PARAMETER_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_PARAMETER_AMBIGUOUS',
    'A parameter of a method a @service or a @condition calls could take more than one of the call''s arguments by type, or an argument it could take could go to another parameter as well, so nothing says which: name it after its argument, or bind it in argMapping.'),
   ('PARAMETER_FILLED_TWICE', 'error', 'GRAPHITRON', 'GRAPHITRON_PARAMETER_FILLED_TWICE',
@@ -17095,7 +17136,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('ARGMAPPING_UNPARSEABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_UNPARSEABLE',
    'An argMapping does not parse, so none of its entries binds anything and each parameter would be bound by name as though nothing were written: write each entry as parameter: path, separated by commas.'),
   ('ARGMAPPING_PARAMETER_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_PARAMETER_UNKNOWN',
-   'An argMapping entry''s left side names a parameter the called method does not have, so the value it binds reaches nothing: name one of the method''s parameters.'),
+   'An argMapping entry''s left side names a parameter the called method does not have, or, at a @construct, a slot the type it builds does not read, so the value it binds reaches nothing: name one of the method''s parameters, or one of the type''s slots.'),
   ('SCOPE_MEMBER_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_SCOPE_MEMBER_UNKNOWN',
    'An argMapping entry reads a member of $scope that the field''s scope does not have: it offers coordinate, operationName, alias, responseKey and executionId.'),
   ('ARGMAPPING_SOURCE_MISFIT', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_SOURCE_MISFIT',
@@ -17178,6 +17219,10 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A @construct sits on a field returning a list, a @table type, an interface, a union, a scalar or an enum. A construct builds one object of a type bound to no table from its parent''s row, its fields reading the slots the mapping fills: return a single object type without @table.'),
   ('CONSTRUCT_EMISSION_DEFERRED', 'error', 'UNSUPPORTED', 'GRAPHITRON_CONSTRUCT_EMISSION_DEFERRED',
    'A @construct is captured and judged, but graphitron does not generate the object it builds yet.'),
+  ('CONSTRUCT_FIELD_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_CONSTRUCT_FIELD_UNSUPPORTED',
+   'A field of the type a @construct builds reads no slot its mapping could fill: an inner nesting field or another object, a @reference, @splitQuery, @service or @externalField, or a local @nodeId, which graphitron does not generate under a construct yet. Keep the type to column fields and foreign @nodeId fields.'),
+  ('CONSTRUCT_SIGIL_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_CONSTRUCT_SIGIL_UNSUPPORTED',
+   'A @construct''s mapping fills a slot from $session, $scope or $result, which graphitron does not generate under a construct yet: fill the slot from a column of the parent''s row.'),
   ('NODE_ID_NOT_ID_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_NOT_ID_TYPE',
    'A @nodeId sits on a slot whose type is not ID, and every encode and decode is an ID''s, so the directive would bind the wire value undecoded: change the type to ID or remove the directive.'),
   ('NODE_WITHOUT_NODE_INTERFACE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_WITHOUT_NODE_INTERFACE',
@@ -19004,6 +19049,10 @@ INSERT INTO meta_relation VALUES
    'One value an element reads, at one position, by the spelling it reads it under: one row per element and position.',
    'For example Inventory.inventoryId with @field(name: "inventory_id") reads inventory_id at 0, Inventory.title with no @field reads title, and @nodeId(typeId: "20017", keyColumns: ["inventory_id", "film_id"]) reads inventory_id at 0 and film_id at 1.',
    'What a field reads by is a fact of its definition: the column binding, the foreign node id binding and their defects each spelled it inline, as the @field(name:) or the element''s own name, or the keyColumns element as written. Stated once here, at the element and not per occurrence, so those readers join one relation and a nesting type''s slot set is a query over it. Written by binding-claims beside the COLUMN claims it reads, cascading from the element.'),
+  ('graphitron_construct_slot', 'construct-slot', 'graphitron',
+   'One slot of the type a @construct builds, and the pair of its mapping filling it: one row per construct field, slot element and position.',
+   'For example Film.originalLanguage with @construct(argMapping: "language_id: original_language_id") fills the slot LanguageStub.languageId reads at 0, language_id, from the pair naming language_id.',
+   'A @construct says which of its parent''s values fill the slots of the type it builds, and the binding rules read that in place of each slot''s own spelling. Which pair fills which slot reads only the written mapping, the construct''s target and the slots, so it varies by definition and not by occurrence, and is stated once here rather than on every occurrence of the construct; resolving the right-hand side to a column needs the occurrence''s table and stays the binding rules''. Not a binding subtype: written by binding-claims after the slots it pairs with, before the bindings that read it, cascading from the slot and from the pair.'),
   ('graphitron_field_many', 'graph-field', 'graphitron',
    'A field that returns many of its target: one row per field returning a list or a connection.',
    'For example films: [Film!]! and films: FilmsConnection are rows here, and film: Film is not.',

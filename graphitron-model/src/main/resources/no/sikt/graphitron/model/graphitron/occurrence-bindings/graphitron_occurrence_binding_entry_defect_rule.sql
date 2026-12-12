@@ -327,6 +327,12 @@ SELECT DISTINCT e.graph_name,
  WHERE cl.graph_name = ?1 AND (cl.kind = 'FOREIGN_NODE_ID' AND n.landing_table IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_foreign_node_id fb
                     WHERE fb.graph_name = o.graph_name AND fb.coordinate = o.coordinate)
+   -- Under a @construct its mapping fills the key slots, never parent columns of their spelling.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence po
+                     JOIN graphql_directive_application d
+                       ON d.graph_name = po.graph_name AND d.coordinate = po.element_coordinate
+                      AND d.directive_name = 'construct'
+                    WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate)
    AND (SELECT COUNT(*) FROM sql_column_spelling c
          WHERE c.source_name = n.landing_source_name AND c.table_schema = n.landing_schema
            AND c.table_name = n.landing_table

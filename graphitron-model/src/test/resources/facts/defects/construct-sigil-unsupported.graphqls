@@ -1,0 +1,41 @@
+# A @construct fills its slots from the parent's row. A slot filled from $session, $scope or $result is
+# CONSTRUCT_SIGIL_UNSUPPORTED at the mapping, the detail the right-hand side as written: coherent, but
+# not generated under a construct yet. The sigil's own checks skip a construct's mapping, so the author
+# sees one refusal: no session is configured here, and $scope.nothing names no member of a scope, yet
+# neither SESSION_BINDING_WITHOUT_IDENTITY nor SCOPE_MEMBER_UNKNOWN is raised. Film.plain, filled from
+# a column, is the near miss.
+
+type Film @table(name: "film") {
+  title: String
+  fromSession: LanguageStub @construct(argMapping: "language_id: $session")
+  fromScope: LanguageStub @construct(argMapping: "language_id: $scope.nothing")
+  fromResult: LanguageStub @construct(argMapping: "language_id: $result.languageId")
+  plain: LanguageStub @construct(argMapping: "language_id: language_id")
+}
+
+type LanguageStub {
+  languageId: Int @field(name: "language_id")
+}
+
+type Query {
+  films: [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'CONSTRUCT_SIGIL_UNSUPPORTED'", rows: """
+  coordinate,       code
+  Film.fromResult,  CONSTRUCT_SIGIL_UNSUPPORTED
+  Film.fromScope,   CONSTRUCT_SIGIL_UNSUPPORTED
+  Film.fromSession, CONSTRUCT_SIGIL_UNSUPPORTED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'CONSTRUCT_SIGIL_UNSUPPORTED'", rows: """
+  code,                        detail
+  CONSTRUCT_SIGIL_UNSUPPORTED, $result.languageId
+  CONSTRUCT_SIGIL_UNSUPPORTED, $scope.nothing
+  CONSTRUCT_SIGIL_UNSUPPORTED, $session
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: "code IN ('SESSION_BINDING_WITHOUT_IDENTITY', 'SESSION_HANDLE_UNNAMED', 'SESSION_MEMBER_UNKNOWN', 'SCOPE_MEMBER_UNKNOWN')")
+
+# The slot is filled by its pair, whatever it is looked up in, so none is unfilled.
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: "code IN ('PARAMETER_UNFILLED', 'ARGMAPPING_PARAMETER_UNKNOWN')")

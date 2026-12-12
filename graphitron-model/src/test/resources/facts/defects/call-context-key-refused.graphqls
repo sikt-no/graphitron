@@ -4,9 +4,15 @@
 # what it fills. A pair not written as one parameter and exactly one key fills nothing at any site and
 # is the author's to fix: nothing after the dot, a second dot, or $tenant on its left. A parameter
 # given a key twice, by two contextArguments elements or by an element and a pair, is filled by
-# neither: each writing is a row, none written once.
+# neither: each writing is a row, none written once. A @construct's mapping does not read a $context
+# pair either, so Customer.addressStub's is refused at its entry too.
 
-type Customer @table(name: "customer") { firstName: String @field(name: "first_name") }
+type Customer @table(name: "customer") {
+  firstName: String @field(name: "first_name")
+  addressStub: AddressStub @construct(argMapping: "address_id: $context.addressId")
+}
+
+type AddressStub { addressId: Int @field(name: "address_id") }
 
 type Query {
   # The pair fills userId from the key viewerId, and is refused at this site.
@@ -41,8 +47,9 @@ extend schema @expectEquals(relation: "graphitron_call_context_key", rows: """
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
   code IN ('CONTEXT_KEY_DUPLICATE', 'CONTEXT_KEY_MALFORMED', 'CONTEXT_SITE_UNSUPPORTED')
   """, rows: """
-  code,                     detail,            part
-  CONTEXT_SITE_UNSUPPORTED, $context.viewerId, 0
+  code,                     detail,             part
+  CONTEXT_SITE_UNSUPPORTED, $context.viewerId,  0
+  CONTEXT_SITE_UNSUPPORTED, $context.addressId, 0
   CONTEXT_KEY_DUPLICATE,    userId,            0
   CONTEXT_KEY_MALFORMED,    $context.,         0
   CONTEXT_KEY_MALFORMED,    $context.a.b,      0
@@ -52,6 +59,7 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
   code,                     coordinate
   CONTEXT_SITE_UNSUPPORTED, Query.customersByPair
+  CONTEXT_SITE_UNSUPPORTED, Customer.addressStub
   CONTEXT_KEY_DUPLICATE,    Query.listedAndPaired
   CONTEXT_KEY_DUPLICATE,    Query.twiceListed
   CONTEXT_KEY_MALFORMED,    Query.noKey

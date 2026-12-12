@@ -28,9 +28,25 @@ directive @construct(argMapping: String!) on FIELD_DEFINITION
 
 The returned type's definition gives its slots. A field's slot is the column it reads: its xref:field.adoc[`@field(name:)`] where it has one, else its own name. A foreign xref:nodeId.adoc[`@nodeId(typeId:, keyColumns:)`] field reads one slot per key column, named as written.
 
+Only those two kinds of field read a slot, so they are what a constructed type holds. A field that reads none has nothing the mapping could fill: an inner nesting field or another object, a field carrying xref:reference.adoc[`@reference`], xref:splitQuery.adoc[`@splitQuery`], xref:service.adoc[`@service`] or xref:externalField.adoc[`@externalField`], or a local `@nodeId`. Such a field is not generated under a construct yet (xref:../defects.adoc#construct-field-unsupported[`CONSTRUCT_FIELD_UNSUPPORTED`], at the `@construct`, the detail naming the field).
+
+== The mapping
+
+The left-hand side of each entry names a slot of the returned type, spelled as the field reading it spells it. The right-hand side names what fills it, and under every parent the field reads that value in place of a column of the slot's own name.
+
+The mapping closes the scope: every slot is filled by the entry naming it, and a slot no entry names is not filled from a parent column of the same name, even where the parent has one.
+
+* A left-hand name that is no slot of the returned type is refused at the mapping (xref:../defects.adoc#argmapping-parameter-unknown[`ARGMAPPING_PARAMETER_UNKNOWN`]), the detail the name written.
+* A slot no entry fills is refused at the `@construct` (xref:../defects.adoc#parameter-unfilled[`PARAMETER_UNFILLED`]), the detail the slot.
+
 == The default context
 
 A bare name on the right-hand side is looked up in the directive's default context, as in every `argMapping`. For `@service` and `@routine` that is the field's arguments; a `@construct` field has no arguments to bind, so its default is the parent's row. A bare `original_language_id` and `$source.original_language_id` name the same column.
+
+Other sigils fill no slot here:
+
+* `$session`, `$scope` and `$result` are not generated under a construct yet (xref:../defects.adoc#construct-sigil-unsupported[`CONSTRUCT_SIGIL_UNSUPPORTED`]), the detail the right-hand side as written. The sigil's own checks are not made at a construct, so this is the one refusal.
+* `$context`, `$parentKeys` and `$tenant` are refused as at every directive that does not read them (xref:../defects.adoc#context-site-unsupported[`CONTEXT_SITE_UNSUPPORTED`], xref:../defects.adoc#parent-keys-site-unsupported[`PARENT_KEYS_SITE_UNSUPPORTED`], xref:../defects.adoc#tenant-site-unsupported[`TENANT_SITE_UNSUPPORTED`]).
 
 == Canonical example
 
@@ -38,15 +54,19 @@ A bare name on the right-hand side is looked up in the directive's default conte
 ----
 type LanguageStub {
   languageId: Int @field(name: "language_id")
+  label: String
 }
 
 type Film @table(name: "film") {
-  language: LanguageStub @construct(argMapping: "language_id: language_id")
-  originalLanguage: LanguageStub @construct(argMapping: "language_id: original_language_id")
+  originalLanguage: LanguageStub @construct(argMapping: "language_id: original_language_id, label: title")
+}
+
+type Language @table(name: "language") {
+  stub: LanguageStub @construct(argMapping: "language_id: language_id, label: name")
 }
 ----
 
-`LanguageStub` has one slot, `language_id`. Under `Film.language` it is filled from the film's `language_id`, under `Film.originalLanguage` from its `original_language_id`.
+`LanguageStub` has two slots, `language_id` and `label`. Under `Film.originalLanguage` they are filled from the film's `original_language_id` and `title`, though the film has a `language_id` of its own; under `Language.stub` from the language's `language_id` and `name`.
 
 == Constraints
 

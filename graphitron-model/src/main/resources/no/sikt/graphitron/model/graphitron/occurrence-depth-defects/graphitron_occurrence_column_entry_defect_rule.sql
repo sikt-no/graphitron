@@ -4,7 +4,8 @@
 -- by case, the SQL name before the generated one, with no candidate or more than one on the landing
 -- table. A walk that stopped lands nowhere and draws only its path's defect, and a field of a type
 -- with no table under a written path is a @pivot's projection or under REFERENCE_WITHOUT_TARGET_TABLE,
--- with no column to judge. A declaration reached
+-- with no column to judge, and a field under a @construct reads the column its mapping names, not
+-- its slot's spelling. A declaration reached
 -- at several occurrences is one site, reported once, the detail the spelling. Reported at the @field
 -- where one is written, since that is the spelling to fix, and at the field otherwise. Output fields
 -- here: an input field writing a jOOQ record is judged on the record's table by its own arm below,
@@ -49,6 +50,12 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name) AS source_name,
                       AND d.directive_name IN ('service', 'routine', 'pivot'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id ni
                     WHERE ni.graph_name = o.graph_name AND ni.coordinate = o.coordinate)
+   -- Under a @construct its mapping fills the slot, never a parent column of the slot's spelling.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence po
+                     JOIN graphql_directive_application d
+                       ON d.graph_name = po.graph_name AND d.coordinate = po.element_coordinate
+                      AND d.directive_name = 'construct'
+                    WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence po
                      JOIN graphitron_join_path_claim pc
                        ON pc.graph_name = po.graph_name AND pc.element_coordinate = po.element_coordinate
@@ -164,6 +171,12 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name),
                       AND d.directive_name IN ('service', 'routine', 'pivot'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id ni
                     WHERE ni.graph_name = o.graph_name AND ni.coordinate = o.coordinate)
+   -- Under a @construct its mapping fills the slot, never a parent column of the slot's spelling.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence po
+                     JOIN graphql_directive_application d
+                       ON d.graph_name = po.graph_name AND d.coordinate = po.element_coordinate
+                      AND d.directive_name = 'construct'
+                    WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence po
                      JOIN graphitron_join_path_claim pc
                        ON pc.graph_name = po.graph_name AND pc.element_coordinate = po.element_coordinate

@@ -1,0 +1,5 @@
+Reported at the `@construct`'s `argMapping`, the detail the right-hand side as written. Valid: filling a slot from the session, the field's scope or what a producer returned is coherent; graphitron does not generate it under a construct yet.
+
+A construct's right-hand side is looked up in the parent's row by default, a bare name and `$source.<column>` naming the same column. `$session`, `$scope` and `$result` name values the generated construct does not read, so the slot would be left without a value. The sigil's own checks, such as whether the session handle offers the member, are not made at a construct, so this is the one refusal.
+
+*Instead.* Fill the slot from a column of the parent's row. See xref:directives/construct.adoc[`@construct`].
