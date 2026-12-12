@@ -1,13 +1,13 @@
 ---
 id: R1256
 title: "With begin messages configured, every mutation field with @outbox writes one before its writes, so a change-data-capture reader has the context before the row changes"
-status: In Review
+status: Ready
 bucket: feature
 priority: 5
 theme: runtime-connection
 depends-on: []
 created: 2026-12-10
-last-updated: 2026-12-11
+last-updated: 2026-12-12
 ---
 
 # With begin messages configured, every mutation field with @outbox writes one before its writes, so a change-data-capture reader has the context before the row changes
@@ -374,3 +374,16 @@ Reviewed the implementation (`ec0f8e9ce`, `286a516cb`, `7979ad788`, `485c42884`,
 > 6. `ARGMAPPING_SOURCE_MISFIT.adoc` lists `$result` or `$error` on a `BEGIN` message.
 > 7. Settled under finding 7 above.
 > 8. All taken: the `SUCCESS` value and the directive description name the service-owned case; `mojo-configuration.adoc` says before its write or before its service runs; `outbox.adoc` names `response` under the example and opens one paragraph with the promise; `OUTBOX_NOT_A_WRITE.adoc` names the service-owned case; the relay how-to closes the group at the commit holding the success messages, or after the failure messages; the `Outboxes` javadoc names the context relations; the Tests section names `scenarios/`. R1129's body is its author's.
+
+### Round 6 (In Review → Done: not approved, two corrections)
+
+Reviewed the whole implementation (`ec0f8e9` through `dc97977`) against the plan, with the full verification build green at `41d4408`. No correctness bug found. Store: one context row per field, the applied and configured arms decided alike in the message and context rules, every reader of the payload entries and payload keys filtering `payload` where it must, each defect arm firing once per cause, the stage order and the sweep (begin payload entries, then the begin row cascading the context and its subtypes) as designed. Runtime: the provider's step runs once the outermost scope is recorded and never for a nested one, a throw in it is rolled back through jOOQ's follow-up call, the service step rewrites a begin message its transaction rolled back, success messages of a service that owns its transactions are written after the step is restored and only on `Success`, and the emitters filter the applied `BEGIN` row out of the success and failure companions. The round-5 demonstrations exist and assert what the response claims; the execution tests scope every count to a marker, execution id, operation name or transaction the test owns. The retirement sweep is clean outside roadmap prose (R1129's body is its author's), and the manual carries no roadmap markers.
+
+1. **Correct before Done: `OwnedTransactionBody`'s class javadoc states a fact that is no longer true.** It says only a service write's row states a begin message and the store refuses one on a DML write; since `62b250c` a DML write gets its begin message from this very body. (Gate question three: a javadoc naming a live thing wrongly.)
+2. **Correct before Done: the Tests section names demonstrations the tree does not have, and As built does not map them** (gate question four). `MutationScopeExecutionTest` has none of `aServiceThatCommitsTwice_writesABeginThenAContinuation_andItsSuccessAfter`, `aTransactionThatOnlyReads_carriesItsContextMessage`, `aFirstTransactionTheServiceRollsBack_takesItsBeginMessage_andTheNextTransactionWritesIt` or `aServiceControlledField_thatFailsAfterItsServiceCommitted_writesItsBeginAndItsFailureMessages` (their substance is in `OutboxBeginExecutionTest`, the rollback-then-rewrite case folded into `aServiceThatOwnsItsTransactions_…`; the nested case keeps its old name); the failure and `VALIDATION` cases said to live in `ServiceOutboxExecutionTest` are in `OutboxBeginExecutionTest`; `OutboxFunctionExecutionTest` has no begin case, the function target being shown by `OutboxBeginEmitterExecutionTest` instead. A line per name under As built is enough.
+3. **Fold in, not blocking.**
+   * `underRollbackOnly_…` and `aValidationRefusalInGraphitronsTransaction_…` assert absence only, so they cannot tell a message rolled back from one never written; the sibling positive cases carry that weight, which is acceptable if said.
+   * `OutboxBeginEmitterExecutionTest`'s function-target cases do not read `written_by = 'routine'`, so a companion inserting into the table directly would pass them.
+   * `FactDocuments` ignores `outboxBeginEvent` and `outboxBeginPayload` unless `outboxBegin: true` is set, silently; a document that sets only the payload gets no begin row.
+   * Nothing at plugin level pins that an empty `<begin/>` binds to an `OutboxBeginBinding` and so turns begin messages on; the fact documents reach it through `FactDocuments`, not the Maven binding.
+   * No test captures again with `<begin>` removed; the sweep is correct by reading.
