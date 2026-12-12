@@ -58,17 +58,6 @@ final class DirectiveSupportReport {
     ) {}
 
     /**
-     * Directives the rewrite declares and implements (or partially wires) but that are
-     * deliberately not advertised in the first release:
-     * {@code @experimental_constructType} has no emitter yet (R69). They are withheld from the
-     * supported list with no migration note, because using them is neither an error nor
-     * something a migrating consumer must remove; they are simply outside the v1 surface. See
-     * roadmap item R400. Re-advertising one later is a one-line edit here.
-     */
-    static final java.util.Set<String> WITHHELD_FROM_V1 =
-        java.util.Set.of("experimental_constructType");
-
-    /**
      * CLI entry. Three positional args (legacy directives file, rewrite directives file,
      * colon-separated fixture directories) followed by optional flags:
      *
@@ -579,7 +568,7 @@ final class DirectiveSupportReport {
 
         out.append("=== Supported directives\n\n");
         // Criterion is "declared by the rewrite generator and on the v1 advertised surface"
-        // (the list gates on rewriteByName.containsKey minus the withheld set below),
+        // (the list gates on rewriteByName.containsKey),
         // not "exercised by a fixture": migration mode never computes the fixture-use signal into
         // this list, so claiming per-directive fixture coverage here asserts an invariant nothing
         // pins (R346, decision 2). The "documented in the architecture chapter" clause stays: it
@@ -588,7 +577,6 @@ final class DirectiveSupportReport {
            .append("Each is documented in the architecture chapter:\n\n");
         var supported = allNames.stream()
             .filter(n -> rewriteByName.containsKey(n))
-            .filter(n -> !WITHHELD_FROM_V1.contains(n))
             .sorted()
             .toList();
         for (String name : supported) {
@@ -616,9 +604,6 @@ final class DirectiveSupportReport {
             Directive l = legacyByName.get(name);
             Directive r = rewriteByName.get(name);
             if (l == null || r == null) continue;
-            // Don't advertise argument-shape changes for directives we no longer present as
-            // supported: withheld ones are outside the v1 surface (R400).
-            if (WITHHELD_FROM_V1.contains(name)) continue;
             List<String> diff = argShapeDiff(l, r);
             if (!diff.isEmpty()) changes.add(new Row(name, true, true, fixtureUses.contains(name), diff));
         }

@@ -50,9 +50,7 @@ public final class GraphQLSelectionParser {
     /**
      * Parses {@code input} as a comma-separated list of {@code key: dotted.path} entries.
      *
-     * <p>Shared entry point for {@code argMapping} dot-path expressions and
-     * {@code @experimental_constructType(selection: ...)}; both accept the same shape.
-     * Raises {@link GraphQLSelectionParseException} on syntactic problems. Duplicate-key
+     * <p>The entry point for {@code argMapping} dot-path expressions. Raises {@link GraphQLSelectionParseException} on syntactic problems. Duplicate-key
      * detection is delegated to the consumer, since "duplicate Java parameter" reads
      * differently from "duplicate GraphQL field" depending on the binder.
      */

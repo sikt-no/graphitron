@@ -45,6 +45,7 @@ The rewrite generator declares and supports the following directives. Each is do
 
 These directives existed in legacy graphitron but are removed in the rewrite. Drop them from your schema (or replace per the notes below) before migrating:
 
+* `@experimental_constructType`
 * `@experimental_procedureCall`
 * `@multitableReference`
 * `@notGenerated`

@@ -3090,14 +3090,6 @@ COMMENT ON COLUMN graphitron_root_routine_head.coordinate IS 'Type.field, genera
 COMMENT ON COLUMN graphitron_root_routine_head.directive_name IS 'always routine; carried so the row references the head application whole';
 COMMENT ON COLUMN graphitron_root_routine_head.ordinal IS 'the head application''s ordinal, the greatest among the field''s @routine applications that name a routine';
 
--- @experimental_constructType has no relation, and unlike every other name in this section it
--- is not a graphitron directive: its declaration in directives.graphqls is a bug (the census
--- found no consumer anywhere; the declaration's only effect is that emission strips
--- applications, silently swallowing a directive graphitron does not own). Once the stray
--- declaration is removed the name is foreign like any user-authored directive and its
--- applications land in the graphql_ family as fidelity rows, re-emitted verbatim; the store
--- needs no special case for it.
-
 -- Retired directives get no relation of their own; graphql_directive_application holds their
 -- applications.
 --

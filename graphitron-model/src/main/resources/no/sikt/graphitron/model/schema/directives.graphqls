@@ -759,26 +759,3 @@ nullable. One voucher per accepting type: the scope and vouched-for fields are t
 """
 directive @requiresVoucher on OBJECT | FIELD_DEFINITION
 
-"""
-Specifies how fields should be resolved for nested types. This would typically be used with non-resolvable federation entities.
-"""
-directive @experimental_constructType(
-  """
-  The selection argument specifies how we can construct the type of this field.
-  The key side references the field in the type we are constructing while the value side denotes the column we want to fetch the data from.
-  This is similar to what goes inside a selection set in GraphQL. The differences are:
-  - Does not support arguments
-  - Does not support variables
-  - Does not support nesting
-
-  Examples:
-  ```graphql
-  @experimental_constructType(selection: "firstName: FIRST_NAME, lastName: LAST_NAME")
-  @experimental_constructType(selection: \"""
-      first_name,
-      surname: LAST_NAME
-  \""")
-  ```
-  """
-  selection: String
-) on FIELD_DEFINITION

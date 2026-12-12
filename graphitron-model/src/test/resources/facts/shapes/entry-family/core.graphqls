@@ -1,7 +1,5 @@
 # A schema that applies every graphitron directive the decode writes a relation for, spread over
-# two documents. One declared name is left out because nothing decodes it: no code reads an
-# application of `@experimental_constructType` at all. It stays declared so a consumer's existing
-# use still parses, so its absence here is not a coverage hole.
+# two documents.
 #
 # It exists because a gate over the as-written half of the `graphitron_` family had nothing to
 # compare. The schemas the capture cases carry are each about one question, so most of that half
