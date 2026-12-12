@@ -76,7 +76,7 @@ type Language @table(name: "language") {
 
 == When the object is `null`
 
-The constructed object is `null` where the columns filling its slots say so, decided in the parent's query and never in a fetcher. A foreign `@nodeId` field counts by its key slots, `null` where any of the columns filling them is, as the id it encodes would be. If the type has non-null fields reading slots, the object is `null` where any of them would be; otherwise where all of them would be. In the example below `OwnerStub`, whose one field is a non-null id, is `null` under `Film` where the film's `original_language_id` is, and under `Language` where its `language_id` is: the columns the mappings fill the key slot from, not a column of the slot's own name. On a non-null field a `null` object is GraphQL's non-null error. See xref:../how-to/map-types-to-tables.adoc#single-object-null[When a single object resolves to `null`].
+The constructed object is `null` where the columns filling its slots say so, decided in the parent's query and never in a fetcher. A foreign `@nodeId` field counts by its key slots, `null` where any of the columns filling them is, as the id it encodes would be. If the type has non-null fields reading slots, the object is `null` where any of them would be; otherwise where all of them would be. In the example below `OwnerStub`, whose one field is a non-null id, is `null` under `Film` where the film's `original_language_id` is, and under `Language` where its `language_id` is: the columns the mappings fill the key slot from, not a column of the slot's own name. On a non-null field a `null` object is GraphQL's non-null error. See xref:../../how-to/map-types-to-tables.adoc#single-object-null[When a single object resolves to `null`].
 
 [source,graphql]
 ----
