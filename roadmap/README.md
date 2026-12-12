@@ -42,9 +42,9 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R736` | The classifier trace goes silent mid-fork: resetForTesting(null) in @AfterEach truncates leaf-coverage by test ordering | Spec | 2026-08-19 | [plan](trace-writer-disabled-for-rest-of-fork.md) |
 | `R1248` | graphitron:generate and graphitron:validate hold their fact store in memory <sub>blocked by: [cold-capture-near-warm](cold-capture-near-warm.md)</sub> | Spec | 2026-12-10 | [plan](generate-cold-run-store-in-memory.md) |
 | `R1246` | @asFacet on batched child connections and table-interface connections | Ready | 2026-12-11 <sub>created 2026-12-10</sub> | [plan](faceted-child-and-table-interface-connections.md) |
-| `R1232` | @construct builds a type from the current context through argMapping <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Ready | 2026-12-12 <sub>created 2026-12-02</sub> | [plan](construct-builds-a-type-from-the-current-context.md) |
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
 | `R1252` | On owned connections a consumer can run an action after a real commit, never after a rollback <sub>blocked by: [mutation-transaction-hook](mutation-transaction-hook.md)</sub> | Ready | 2026-12-11 <sub>created 2026-12-10</sub> | [plan](owned-connection-after-commit-actions.md) |
+| `R1232` | @construct builds a type from the current context through argMapping <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | In Progress | 2026-12-12 <sub>created 2026-12-02</sub> | [plan](construct-builds-a-type-from-the-current-context.md) |
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
 | `R1255` | A cold capture costs close to what a warm one does | In Review | 2026-12-11 <sub>created 2026-12-10</sub> | [plan](cold-capture-near-warm.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
@@ -560,7 +560,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R929` [**A @referenceFor route is a discovered key in the store**](store-reads-no-referencefor-step.md) — Backlog, bug
 - `R1205` [**An unrouted @nodeId argument under a field-level @condition(override: true) is refused, though the override suppresses the predicate a route would serve**](unrouted-nodeid-under-field-level-override-refused.md) — Spec, bug
 - `R897` [**typeId uniqueness is enforced per graph and claimed at supergraph scope**](typeid-unique-at-supergraph-scope.md) — Backlog, validation
-- `R1232` [**@construct builds a type from the current context through argMapping**](construct-builds-a-type-from-the-current-context.md) — Ready, feature, blocked by [emitters-read-the-store](emitters-read-the-store.md)
+- `R1232` [**@construct builds a type from the current context through argMapping**](construct-builds-a-type-from-the-current-context.md) — In Progress, feature, blocked by [emitters-read-the-store](emitters-read-the-store.md)
 - `R588` [**Diagnostics for `implements Node @table` over a table with no node metadata**](node-without-metadata-diagnostics.md) — Backlog, dx
 - `R267` [**Replace deprecated-for-removal DataType.convert(Object) in NodeIdEncoder.decode<Type>**](nodeid-encoder-deprecated-convert.md) — Backlog, tech-debt
 - `R1033` [**The @nodeId decode census covers a @table-only target with catalog node metadata**](nodeid-census-of-table-only-targets.md) — Backlog, architecture
