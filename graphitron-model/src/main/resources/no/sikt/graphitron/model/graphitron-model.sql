@@ -10279,11 +10279,11 @@ CREATE TABLE graphitron_occurrence_absence_column (
 );
 COMMENT ON TABLE graphitron_occurrence_absence_column IS 'One parent-row column whose null makes a field occurrence under a nesting field absent: one row per occurrence and column. For example Film.facts.length is absent where film.length is null, and ProjectNote.about.project where either of project_note.org_id and project_note.project_id is, the two columns of its first step''s key.';
 COMMENT ON COLUMN graphitron_occurrence_absence_column.graph_name IS 'the owning graph''s partition, carried from the occurrence';
-COMMENT ON COLUMN graphitron_occurrence_absence_column.coordinate IS 'the field occurrence, a COLUMNS member: a column field or a reference whose first step joins on a key; a reference into graphitron_occurrence_provable_member';
+COMMENT ON COLUMN graphitron_occurrence_absence_column.coordinate IS 'the field occurrence, a COLUMNS member: a column field, a node id read off the parent''s row or a reference whose first step joins on a key; a reference into graphitron_occurrence_provable_member';
 COMMENT ON COLUMN graphitron_occurrence_absence_column.table_source_name IS 'the catalog source of the parent''s table';
 COMMENT ON COLUMN graphitron_occurrence_absence_column.table_schema IS 'the parent''s table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_absence_column.table_name IS 'the parent''s table, whose row the nesting field reads';
-COMMENT ON COLUMN graphitron_occurrence_absence_column.column_name IS 'the column: a column field''s own, or a column of its first step''s key on the parent''s side, each of a key''s columns its own row, any of them null making the field absent';
+COMMENT ON COLUMN graphitron_occurrence_absence_column.column_name IS 'the column: a column field''s own, a key column of a node id on the parent''s table, or a column of its first step''s key on the parent''s side, each of a key''s columns its own row, any of them null making the field absent';
 
 CREATE TABLE graphitron_occurrence_nesting_absence (
   graph_name VARCHAR   NOT NULL,
@@ -14608,6 +14608,9 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-depths', 'graphitron_path_need_table'),
   ('occurrence-values', 'graphitron_occurrence_binding'),
   ('occurrence-values', 'graphitron_occurrence_binding_value'),
+  ('occurrence-values', 'graphitron_entry_defect'),
+  ('occurrence-values', 'graphitron_defect'),
+  ('occurrence-values', 'graphitron_defect_detail'),
   ('occurrence-participants', 'graphitron_entry_defect'),
   ('occurrence-participants', 'graphitron_defect'),
   ('occurrence-participants', 'graphitron_defect_detail'),
@@ -14964,7 +14967,10 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-tenants', 'routine-results'),
   ('occurrence-tenants', 'table-types'),
   ('occurrence-tenants', 'tenant-columns'),
+  ('occurrence-values', 'binding-claims'),
+  ('occurrence-values', 'occurrence-bindings'),
   ('occurrence-values', 'occurrence-depths'),
+  ('occurrence-values', 'occurrences'),
   ('occurrences', 'federation-vocabulary'),
   ('occurrences', 'field-targets'),
   ('occurrences', 'macro-expansion'),
@@ -15068,6 +15074,7 @@ INSERT INTO meta_stage_write_kind VALUES
   ('occurrence-tenants', 'graphitron_entry_defect', 'stage', 'occurrence-tenants'),
   ('occurrence-depth-defects', 'graphitron_entry_defect', 'stage', 'occurrence-depth-defects'),
   ('entity-key-alternatives', 'graphitron_entry_defect', 'stage', 'entity-key-alternatives'),
+  ('occurrence-values', 'graphitron_entry_defect', 'stage', 'occurrence-values'),
   ('outbox', 'graphitron_entry_defect', 'stage', 'outbox'),
   ('type-backings', 'graphitron_entry_defect', 'stage', 'type-backings');
 
@@ -16525,7 +16532,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('SERVICE_HOLDER_UNBUILDABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_SERVICE_HOLDER_UNBUILDABLE',
    'An instance @service method''s class has no public constructor the generated code can call, one taking nothing or only a DSLContext: add one, or make the method static.'),
   ('ARGMAPPING_PATH_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_PATH_UNRESOLVED',
-   'An argMapping right-hand side names a path that does not exist: through the call''s arguments and input fields, on a field beginning with one of the field''s arguments, on an argument or an input field with a field of what that opens into, and each further name a field of the input type before it; or, after $result, through the fields of what the field returns.'),
+   'An argMapping right-hand side names a path that does not exist: through the call''s arguments and input fields, on a field beginning with one of the field''s arguments, on an argument or an input field with a field of what that opens into, and each further name a field of the input type before it; after $result, through the fields of what the field returns; or, at a @construct, a column of the parent''s row, by one name.'),
   ('ARGMAPPING_UNPARSEABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_UNPARSEABLE',
    'An argMapping does not parse, so none of its entries binds anything and each parameter would be bound by name as though nothing were written: write each entry as parameter: path, separated by commas.'),
   ('ARGMAPPING_PARAMETER_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_PARAMETER_UNKNOWN',
@@ -16607,7 +16614,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('NODE_ID_FOREIGN_TYPE_ID_LOCAL', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_FOREIGN_TYPE_ID_LOCAL',
    'A @nodeId(typeId:) names the typeId of a node this subgraph declares, so the id is this subgraph''s own and could be encoded two ways: write typeName: naming that node instead.'),
   ('NODE_ID_FOREIGN_NOT_ROW_FIELD', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_FOREIGN_NOT_ROW_FIELD',
-   'A @nodeId(typeId:, keyColumns:) sits on an argument or input field, a field of a type bound to no table, or a field following a @reference path. Another subgraph''s id is only encoded, from columns of the row the field''s own @table type reads, so there is no row to read the key from, or a decode nothing performs: move it to a field of a @table type, without @reference.'),
+   'A @nodeId(typeId:, keyColumns:) sits on an argument or input field, a field following a @reference path, or a field one of whose occurrences reads no table row. Another subgraph''s id is only encoded, from columns of the row the field''s occurrence reads, its @table type''s or, on a nesting type, its parent''s, so there is no row to read the key from, or a decode nothing performs: move it to a field read off a table row, without @reference.'),
   ('CONSTRUCT_TARGET_INVALID', 'error', 'GRAPHITRON', 'GRAPHITRON_CONSTRUCT_TARGET_INVALID',
    'A @construct sits on a field returning a list, a @table type, an interface, a union, a scalar or an enum. A construct builds one object of a type bound to no table from its parent''s row, its fields reading the slots the mapping fills: return a single object type without @table.'),
   ('CONSTRUCT_EMISSION_DEFERRED', 'error', 'UNSUPPORTED', 'GRAPHITRON_CONSTRUCT_EMISSION_DEFERRED',
@@ -16616,6 +16623,12 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A field of the type a @construct builds reads no slot its mapping could fill: an inner nesting field or another object, a @reference, @splitQuery, @service or @externalField, or a local @nodeId, which graphitron does not generate under a construct yet. Keep the type to column fields and foreign @nodeId fields.'),
   ('CONSTRUCT_SIGIL_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_CONSTRUCT_SIGIL_UNSUPPORTED',
    'A @construct''s mapping fills a slot from $session, $scope or $result, which graphitron does not generate under a construct yet: fill the slot from a column of the parent''s row.'),
+  ('CONSTRUCT_SOURCE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_CONSTRUCT_SOURCE_UNSUPPORTED',
+   'A @construct is reached where its field''s occurrence reads no table row, under an object a service hands back or with no source at all, and graphitron fills a construct''s slots only from the columns of its parent''s row yet: reach it from a @table type.'),
+  ('NODE_ID_FOREIGN_NESTING_DEFERRED', 'error', 'UNSUPPORTED', 'GRAPHITRON_NODE_ID_FOREIGN_NESTING_DEFERRED',
+   'A @nodeId(typeId:, keyColumns:) sits on a field of a nesting type, read off its parent''s row, which graphitron does not generate yet: move it to a field of the @table parent.'),
+  ('NESTING_SLOT_TYPES_DIFFER', 'error', 'GRAPHITRON', 'GRAPHITRON_NESTING_SLOT_TYPES_DIFFER',
+   'One slot of a nesting type is filled with values of different Java types under different parents, and each field of the type has one fetcher reading the slot as one type: fill the slot from columns of one Java type under every parent.'),
   ('NODE_ID_NOT_ID_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_NOT_ID_TYPE',
    'A @nodeId sits on a slot whose type is not ID, and every encode and decode is an ID''s, so the directive would bind the wire value undecoded: change the type to ID or remove the directive.'),
   ('NODE_WITHOUT_NODE_INTERFACE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_WITHOUT_NODE_INTERFACE',

@@ -40,15 +40,14 @@ SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
  WHERE cl.graph_name = ?1 AND (cl.kind = 'FOREIGN_NODE_ID' AND da.source_line IS NOT NULL)
  GROUP BY cl.graph_name, da.source_name, da.source_line, da.source_column
 UNION ALL
--- A foreign typeId: anywhere but an output field of a @table type reading its own row: an argument
--- or input field would decode another subgraph's id, which nothing here does, and a field of a type
--- bound to no table, or one following a @reference path, has no row of its own to read the key
--- from. Reported at the @nodeId, the detail which.
+-- A foreign typeId: on an argument or input field, which would decode another subgraph's id, which
+-- nothing here does, or beside a @reference path, which reads another row than the field's own.
+-- Reported at the @nodeId, the detail which. Whether the field's own row is a table row is a fact
+-- of each occurrence, judged at occurrence-bindings.
 SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_FOREIGN_NOT_ROW_FIELD' AS code,
        CASE WHEN e.element_kind <> 'FIELD' THEN 'not an output field'
-            WHEN r.coordinate IS NOT NULL THEN 'beside @reference'
-            ELSE 'not on a @table type' END AS detail,
+            ELSE 'beside @reference' END AS detail,
        'binding-claims' AS stage
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application_authored da
@@ -56,12 +55,8 @@ SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
    AND da.directive_name = 'nodeId'
   JOIN graphitron_element e
     ON e.graph_name = cl.graph_name AND e.coordinate = cl.coordinate
-  LEFT JOIN graphitron_field f
-    ON f.graph_name = cl.graph_name AND f.coordinate = cl.coordinate
-  LEFT JOIN graphitron_tabletype tt
-    ON tt.graph_name = f.graph_name AND tt.type_name = f.type_name
   LEFT JOIN graphitron_directive_application r
     ON r.graph_name = cl.graph_name AND r.coordinate = cl.coordinate
    AND r.directive_name = 'reference' AND r.ordinal = 0
  WHERE cl.graph_name = ?1 AND (cl.kind = 'FOREIGN_NODE_ID' AND da.source_line IS NOT NULL
-   AND (e.element_kind <> 'FIELD' OR r.coordinate IS NOT NULL OR tt.type_name IS NULL))
+   AND (e.element_kind <> 'FIELD' OR r.coordinate IS NOT NULL))

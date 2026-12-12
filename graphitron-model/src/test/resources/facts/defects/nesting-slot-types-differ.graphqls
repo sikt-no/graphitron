@@ -1,0 +1,59 @@
+# A plain nesting type under two parents whose columns filling one slot disagree in Java type:
+# Activity's active slot is staff.active, a boolean, under Staff, and customer.active, an integer,
+# under Customer. Each field of Activity has one fetcher, reading the slot as one type, so
+# NESTING_SLOT_TYPES_DIFFER at each nesting field, the detail the slot and the type it fills it with.
+#
+# Named under Language and Category fills its name slot from a char and a varchar, both read as a
+# String, the near miss.
+
+type Staff @table(name: "staff") {
+  activity: Activity
+}
+
+type Customer @table(name: "customer") {
+  activity: Activity
+}
+
+"A nesting type whose one slot two parents fill from columns of different types."
+type Activity {
+  active: Boolean
+}
+
+type Language @table(name: "language") {
+  named: Named
+}
+
+type Category @table(name: "category") {
+  named: Named
+}
+
+"A nesting type whose one slot both parents fill with a String."
+type Named {
+  name: String
+}
+
+type Query {
+  staff: [Staff!]!
+  customers: [Customer!]!
+  languages: [Language!]!
+  categories: [Category!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'NESTING_SLOT_TYPES_DIFFER'", rows: """
+  coordinate,        code
+  Customer.activity, NESTING_SLOT_TYPES_DIFFER
+  Staff.activity,    NESTING_SLOT_TYPES_DIFFER
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'NESTING_SLOT_TYPES_DIFFER'", rows: """
+  code,                      detail
+  NESTING_SLOT_TYPES_DIFFER, active: java.lang.Boolean
+  NESTING_SLOT_TYPES_DIFFER, active: java.lang.Integer
+  """)
+
+# Both fills are the columns of each parent's own row.
+extend schema @expectEquals(relation: "graphitron_occurrence_column", where: "coordinate LIKE '%.activity.%'", rows: """
+  coordinate,               bound,           column_name
+  Customer.activity.active, public.customer, active
+  Staff.activity.active,    public.staff,    active
+  """)

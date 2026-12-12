@@ -1,0 +1,56 @@
+# A @construct whose field's occurrence reads no table row: Query.carrier's service hands back a
+# FilmBlurbHolder, so FilmCarrier.stub is read off that object, and graphitron fills a construct's
+# slots only from its parent's row yet. CONSTRUCT_SOURCE_UNSUPPORTED at the @construct, the detail
+# the class. Its mapping names no column of any row, and no ARGMAPPING_PATH_UNRESOLVED stands beside
+# the deferral: the path is not looked up where the source is not a table row.
+#
+# Under Film the same stub is read off the film row: no CONSTRUCT_SOURCE_UNSUPPORTED there. Its
+# mapping's right-hand sides are looked up on film: language_id names a column, misspelt names none
+# and a path of two names names nothing in a row, each ARGMAPPING_PATH_UNRESOLVED at the mapping.
+# Language.stub's mapping names columns of language alone, the near miss.
+
+type Film @table(name: "film") {
+  title: String
+  stub: LanguageStub @construct(argMapping: "language_id: language_id")
+  misspelt: LanguageStub @construct(argMapping: "language_id: langauge_id")
+  pathed: LanguageStub @construct(argMapping: "language_id: language.language_id")
+}
+
+type Language @table(name: "language") {
+  name: String
+  stub: LanguageStub @construct(argMapping: "language_id: $source.language_id")
+}
+
+type FilmCarrier {
+  stub: LanguageStub @construct(argMapping: "language_id: blurb")
+}
+
+"A type bound to no table, with one slot."
+type LanguageStub {
+  languageId: Int @field(name: "language_id")
+}
+
+type Query {
+  films: [Film!]!
+  languages: [Language!]!
+  carrier(filmId: Int!): FilmCarrier
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolderService", method: "byId"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  code IN ('CONSTRUCT_SOURCE_UNSUPPORTED', 'ARGMAPPING_PATH_UNRESOLVED')
+  """, rows: """
+  coordinate,       code
+  Film.misspelt,    ARGMAPPING_PATH_UNRESOLVED
+  Film.pathed,      ARGMAPPING_PATH_UNRESOLVED
+  FilmCarrier.stub, CONSTRUCT_SOURCE_UNSUPPORTED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
+  code IN ('CONSTRUCT_SOURCE_UNSUPPORTED', 'ARGMAPPING_PATH_UNRESOLVED')
+  """, rows: """
+  code,                         detail
+  ARGMAPPING_PATH_UNRESOLVED,   langauge_id
+  ARGMAPPING_PATH_UNRESOLVED,   language.language_id
+  CONSTRUCT_SOURCE_UNSUPPORTED, an instance of no.sikt.graphitron.rewrite.test.services.FilmBlurbHolder
+  """)

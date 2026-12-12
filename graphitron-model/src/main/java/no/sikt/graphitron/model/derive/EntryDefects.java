@@ -87,7 +87,10 @@ public final class EntryDefects {
     public static final Parts ARGMAPPING_LANDING_PARTS =
         new Parts("argmapping-landings", "graphitron", "graphitron_argmapping_landing_entry_defect_pair_rule");
 
-    /** occurrence-bindings' parts: a {@code $parentKeys} pair no batch fills, or fills in no key shape. */
+    /**
+     * occurrence-bindings' parts: a {@code $parentKeys} pair no batch fills, or fills in no key shape,
+     * and a {@code @construct} path naming no column of its parent's row.
+     */
     public static final Parts CONDITION_PARENT_KEY_PARTS = new Parts("occurrence-bindings", "graphitron",
         "graphitron_occurrence_condition_parent_keys_entry_defect_pair_rule");
 
@@ -181,6 +184,17 @@ public final class EntryDefects {
     /** A {@code @construct} its field reaches, which graphitron does not generate yet. */
     public static final Rule CONSTRUCTS =
         Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_construct_entry_defect_rule");
+
+    /**
+     * A foreign {@code @nodeId} an occurrence of which reads no table row, and one under a nesting
+     * occurrence, which graphitron does not generate yet.
+     */
+    public static final Rule FOREIGN_NODE_IDS =
+        Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_foreign_node_id_entry_defect_rule");
+
+    /** The occurrence-values stage's rule: a nesting type's slot its fills give values of more than one type. */
+    public static final Rule NESTING_SLOTS =
+        Rule.file("graphitron", "occurrence-values", "graphitron_occurrence_nesting_slot_entry_defect_rule");
 
     /** A row input's @condition its needs reach by different steps, which the read cannot choose between. */
     public static final Rule FILTER_CONDITIONS =

@@ -1,0 +1,5 @@
+Reported at each nesting field filling the slot with a type another fill of it disagrees with, the detail naming the slot and the Java type that field fills it with.
+
+A nesting type, an object with no table of its own, is read off its parent's row, and each of its fields reads a slot, a value named by its column: its `@field(name:)`, or its own name. Each parent's query fills the slot from a column of its row, the column of the slot's name, or under a xref:directives/construct.adoc[`@construct`] the column the mapping names. The type's fields have one fetcher each, reading the slot as one Java type whatever parent filled it, so every column filling one slot must have the same Java type, after any converter the column carries. Where two parents fill a slot from columns of different types, the fetcher could read only one of them.
+
+*Next step.* Fill the slot from columns of one Java type under every parent, with a converter in the jOOQ code generation where the database types differ, or give each parent its own nesting type. See xref:directives/construct.adoc[`@construct`].

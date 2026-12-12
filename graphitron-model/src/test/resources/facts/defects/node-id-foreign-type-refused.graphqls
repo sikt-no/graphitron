@@ -1,6 +1,7 @@
 # What the manual refuses of @nodeId(typeId:, keyColumns:), the id of a node another subgraph owns,
-# one case per rule, each at the @nodeId, or at the keyColumns element that names no column. Film
-# is this subgraph's node under typeId FilmT, so a foreign id under that typeId is its own.
+# one case per rule, each at the @nodeId, or at the keyColumns element that names no column. Whether
+# the field reads a table row is judged at its occurrences. Film is this subgraph's node under typeId
+# FilmT, so a foreign id under that typeId is its own.
 
 interface Node { id: ID! }
 
@@ -23,10 +24,22 @@ type Inventory @table(name: "inventory") {
   referenced: ID @nodeId(typeId: "T5", keyColumns: ["film_id"]) @reference(path: [{table: "film"}])
 }
 
+type ForeignCarrier {
+  "Read off the object a service hands back, so no table row holds the key columns."
+  ref: ID @nodeId(typeId: "T8", keyColumns: ["film_id"])
+}
+
+"A type bound to no table that no field returns: its field's own occurrence reads no row."
+type Unbound {
+  ref: ID @nodeId(typeId: "T9", keyColumns: ["film_id"])
+}
+
 type Query {
   "An argument would decode another subgraph's id, which nothing does."
   inventories(ref: ID @nodeId(typeId: "T7", keyColumns: ["film_id"])): [Inventory]
   films: [Film]
+  carrier(filmId: Int!): ForeignCarrier
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolderService", method: "byId"})
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
@@ -34,6 +47,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   """, rows: """
   coordinate,              code
   Film.keysOnly,           NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED
+  ForeignCarrier.ref,      NODE_ID_FOREIGN_NOT_ROW_FIELD
+  Unbound.ref,             NODE_ID_FOREIGN_NOT_ROW_FIELD
   Inventory.local,         NODE_ID_FOREIGN_TYPE_ID_LOCAL
   Inventory.misspelt,      COLUMN_UNRESOLVED
   Inventory.referenced,    NODE_ID_FOREIGN_NOT_ROW_FIELD
@@ -49,6 +64,7 @@ extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
   NODE_ID_FOREIGN_NOT_ROW_FIELD,      beside @reference
   NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED, typeId without keyColumns
   NODE_ID_FOREIGN_NOT_ROW_FIELD,      not an output field
+  NODE_ID_FOREIGN_NOT_ROW_FIELD,      not read from a table row
   """)
 
 # A key with an element that resolves to nothing binds nothing, since it would pack another id; the

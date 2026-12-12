@@ -1,0 +1,5 @@
+Reported at the `@nodeId`, once for its field wherever the field is reached under a nesting field. Valid: a foreign `@nodeId(typeId:, keyColumns:)` on a nesting type reads its key slots off its parent's row, under a xref:directives/construct.adoc[`@construct`] the columns the mapping fills them from; graphitron does not generate it there yet.
+
+A nesting type, an object with no table of its own, is read off its parent's row, and its fields read slots that row fills. A foreign `@nodeId` on one reads one slot per key column, so under two parents it may read two tables' columns, while the generated encoder reads one table per declaration. The store refuses the shape until the encoder reads each occurrence's own columns, so a build applying one stops here rather than encoding the id from the wrong columns.
+
+*Instead.* Until it is generated, put the `@nodeId(typeId:, keyColumns:)` on a field of the xref:directives/table.adoc[`@table`] parent, whose row holds the key columns. See xref:directives/nodeId.adoc[`@nodeId`].
