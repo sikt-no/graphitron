@@ -1,0 +1,5 @@
+Reported at the `@construct`, once for its field, the detail saying what the field's occurrence reads instead of a table row: an instance of the class a parent's producer hands back, or no row or object. Valid: a construct under an object a xref:directives/service.adoc[`@service`] returns is coherent, its slots filled from the object's accessors; graphitron does not generate it there yet.
+
+A construct fills the slots of the type it builds from its parent's row, the right-hand side of each pair naming a column of the table that row is read from. Under an object a service hands back there is no row, only the object's accessors, and with no source at all there is nothing to fill a slot from.
+
+*Instead.* Reach the construct from a xref:directives/table.adoc[`@table`] type, or a nesting type under one, whose row holds the columns the mapping names. See xref:directives/construct.adoc[`@construct`].

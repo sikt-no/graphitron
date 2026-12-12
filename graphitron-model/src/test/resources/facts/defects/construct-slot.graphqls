@@ -10,8 +10,14 @@
 #
 # OwnerStub's one field encodes another subgraph's id from its key slot, language_id, and the foreign
 # node id rules read the translation the same way: under Film its key column is original_language_id,
-# under Language language_id. A foreign @nodeId on a type bound to no table is still refused at its
-# declaration until the refusal moves to the occurrence, so it draws NODE_ID_FOREIGN_NOT_ROW_FIELD.
+# under Language language_id. Each occurrence reads its parent's row, a table row, so
+# NODE_ID_FOREIGN_NOT_ROW_FIELD admits it; graphitron does not generate a foreign @nodeId under a
+# nesting occurrence yet, so it draws NODE_ID_FOREIGN_NESTING_DEFERRED instead.
+#
+# Each stub is absent where the columns filling its slots say so. LanguageStub's fields are nullable,
+# so it is absent where all of its columns are null. OwnerStub's one field is a non-null node id,
+# absent where its key column is, which is the column the mapping fills the slot from: under Film
+# where original_language_id is null, under Language where language_id is.
 
 type Film @table(name: "film") {
   title: String
@@ -33,7 +39,7 @@ type LanguageStub {
 
 "A type bound to no table whose one field reads its key slot."
 type OwnerStub {
-  owner: ID @nodeId(typeId: "70001", keyColumns: ["language_id"])
+  owner: ID! @nodeId(typeId: "70001", keyColumns: ["language_id"])
 }
 
 type Query {
@@ -47,7 +53,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   Film.originalOwner,    CONSTRUCT_EMISSION_DEFERRED
   Language.owner,        CONSTRUCT_EMISSION_DEFERRED
   Language.stub,         CONSTRUCT_EMISSION_DEFERRED
-  OwnerStub.owner,       NODE_ID_FOREIGN_NOT_ROW_FIELD
+  OwnerStub.owner,       NODE_ID_FOREIGN_NESTING_DEFERRED
   """)
 
 extend schema @expectEquals(relation: "graphitron_element_slot", where: "coordinate LIKE '%Stub.%'", rows: """
@@ -81,4 +87,24 @@ extend schema @expectEquals(relation: "graphitron_occurrence_foreign_node_id_col
   coordinate,                bound,           position, column_name
   Film.originalOwner.owner,  public.film,     0,        original_language_id
   Language.owner.owner,      public.language, 0,        language_id
+  """)
+
+# Each stub field's parent-row columns: a column field's the column its pair names, and the node id's
+# its key column, as the mapping fills it under each parent.
+extend schema @expectEquals(relation: "graphitron_occurrence_absence_column", rows: """
+  coordinate,                        nesting_coordinate,    table_name, column_name
+  Film.originalLanguage.label,       Film.originalLanguage, film,       title
+  Film.originalLanguage.languageId,  Film.originalLanguage, film,       original_language_id
+  Film.originalOwner.owner,          Film.originalOwner,    film,       original_language_id
+  Language.stub.label,               Language.stub,         language,   name
+  Language.stub.languageId,          Language.stub,         language,   language_id
+  Language.owner.owner,              Language.owner,        language,   language_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_nesting_absence", rows: """
+  coordinate,            mode
+  Film.originalLanguage, ALL
+  Film.originalOwner,    ANY
+  Language.owner,        ANY
+  Language.stub,         ALL
   """)

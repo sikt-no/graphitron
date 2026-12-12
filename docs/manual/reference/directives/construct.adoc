@@ -6,7 +6,7 @@ Builds the annotated field's object from its parent's row. The field returns a s
 
 The field runs no query of its own: its values are columns of the row its parent is read from, selected in the parent's query.
 
-IMPORTANT: Graphitron does not generate a `@construct` field yet. A build applying one is refused with xref:../defects.adoc#construct-emission-deferred[`CONSTRUCT_EMISSION_DEFERRED`] at the directive; the editor already reports what is wrong with the mapping and the field.
+IMPORTANT: Graphitron does not generate a `@construct` field yet. A build applying one is refused with xref:../defects.adoc#construct-emission-deferred[`CONSTRUCT_EMISSION_DEFERRED`] at the directive, and a foreign `@nodeId` field of the constructed type with xref:../defects.adoc#node-id-foreign-nesting-deferred[`NODE_ID_FOREIGN_NESTING_DEFERRED`] at its `@nodeId`; the editor already reports what is wrong with the mapping and the field.
 
 == SDL signature
 
@@ -28,7 +28,7 @@ directive @construct(argMapping: String!) on FIELD_DEFINITION
 
 The returned type's definition gives its slots. A field's slot is the column it reads: its xref:field.adoc[`@field(name:)`] where it has one, else its own name. A foreign xref:nodeId.adoc[`@nodeId(typeId:, keyColumns:)`] field reads one slot per key column, named as written.
 
-Only those two kinds of field read a slot, so they are what a constructed type holds. A field that reads none has nothing the mapping could fill: an inner nesting field or another object, a field carrying xref:reference.adoc[`@reference`], xref:splitQuery.adoc[`@splitQuery`], xref:service.adoc[`@service`] or xref:externalField.adoc[`@externalField`], or a local `@nodeId`. Such a field is not generated under a construct yet (xref:../defects.adoc#construct-field-unsupported[`CONSTRUCT_FIELD_UNSUPPORTED`], at the `@construct`, the detail naming the field).
+Only those two kinds of field read a slot, so they are what a constructed type holds: plain column fields, and foreign `@nodeId` fields encoding another subgraph's id from the key slots. A field that reads none has nothing the mapping could fill: an inner nesting field or another object, a field carrying xref:reference.adoc[`@reference`], xref:splitQuery.adoc[`@splitQuery`], xref:service.adoc[`@service`] or xref:externalField.adoc[`@externalField`], or a local `@nodeId`. Such a field is not generated under a construct yet (xref:../defects.adoc#construct-field-unsupported[`CONSTRUCT_FIELD_UNSUPPORTED`], at the `@construct`, the detail naming the field).
 
 == The mapping
 
@@ -38,6 +38,12 @@ The mapping closes the scope: every slot is filled by the entry naming it, and a
 
 * A left-hand name that is no slot of the returned type is refused at the mapping (xref:../defects.adoc#argmapping-parameter-unknown[`ARGMAPPING_PARAMETER_UNKNOWN`]), the detail the name written.
 * A slot no entry fills is refused at the `@construct` (xref:../defects.adoc#parameter-unfilled[`PARAMETER_UNFILLED`]), the detail the slot.
+
+== Where the parent's row comes from
+
+A construct is built from a table row: its field is on a xref:table.adoc[`@table`] type, or on a nesting type read off one, and the mapping's right-hand sides name columns of that row's table. A construct reached where no table row is read, under an object a xref:service.adoc[`@service`] returns or with no source at all, is not generated yet (xref:../defects.adoc#construct-source-unsupported[`CONSTRUCT_SOURCE_UNSUPPORTED`], at the `@construct`, the detail what the source is).
+
+A right-hand side naming no column of the parent's table, by its SQL or its jOOQ name, or a path of more than one name, which names nothing in a row, is refused at the mapping (xref:../defects.adoc#argmapping-path-unresolved[`ARGMAPPING_PATH_UNRESOLVED`]), the detail the right-hand side as written.
 
 == The default context
 
@@ -67,6 +73,29 @@ type Language @table(name: "language") {
 ----
 
 `LanguageStub` has two slots, `language_id` and `label`. Under `Film.originalLanguage` they are filled from the film's `original_language_id` and `title`, though the film has a `language_id` of its own; under `Language.stub` from the language's `language_id` and `name`.
+
+== When the object is `null`
+
+The constructed object is `null` where the columns filling its slots say so, decided in the parent's query and never in a fetcher. A foreign `@nodeId` field counts by its key slots, `null` where any of the columns filling them is, as the id it encodes would be. If the type has non-null fields reading slots, the object is `null` where any of them would be; otherwise where all of them would be. In the example below `OwnerStub`, whose one field is a non-null id, is `null` under `Film` where the film's `original_language_id` is, and under `Language` where its `language_id` is: the columns the mappings fill the key slot from, not a column of the slot's own name. On a non-null field a `null` object is GraphQL's non-null error. See xref:../how-to/map-types-to-tables.adoc#single-object-null[When a single object resolves to `null`].
+
+[source,graphql]
+----
+type OwnerStub {
+  owner: ID! @nodeId(typeId: "70001", keyColumns: ["language_id"])
+}
+
+type Film @table(name: "film") {
+  originalOwner: OwnerStub @construct(argMapping: "language_id: original_language_id")
+}
+
+type Language @table(name: "language") {
+  owner: OwnerStub @construct(argMapping: "language_id: language_id")
+}
+----
+
+== One type under several parents
+
+Every column filling one slot has the same Java type, under every parent, after any converter the column carries: each field of the constructed type has one fetcher, reading the slot as one type whatever parent filled it. Where two parents fill a slot from columns of different types the nesting fields are refused, each with the type it fills the slot with (xref:../defects.adoc#nesting-slot-types-differ[`NESTING_SLOT_TYPES_DIFFER`]). The rule is the one every nesting type follows, the slot being filled from the column of its own name where no `@construct` says otherwise.
 
 == Constraints
 

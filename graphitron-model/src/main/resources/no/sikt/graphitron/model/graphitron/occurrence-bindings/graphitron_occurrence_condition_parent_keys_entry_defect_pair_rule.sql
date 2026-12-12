@@ -1,7 +1,9 @@
--- The $parentKeys entries the occurrence-bindings stage refuses, one row per entry and code: the
+-- The argMapping entries the occurrence-bindings stage refuses, one row per entry and code: the
 -- stage raises the string's defect once per code from these rows, each row's detail a part of that
--- defect's, at the entry's position. Where the fill rule wrote a SOURCE fill, the pair is judged
--- off graphitron_condition_parent_keys_fill, which the stage stores first.
+-- defect's, at the entry's position. The $parentKeys entries first; where the fill rule wrote a
+-- SOURCE fill, the pair is judged off graphitron_condition_parent_keys_fill, which the stage stores
+-- first. Last a @construct's entries, each path looked up on the table its occurrence's row is read
+-- from, beside the bindings that resolve it the same way.
 -- One row per entry and code, the detail the least of the code's at the entry.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, d.code,
        'occurrence-bindings' AS stage, MIN(d.detail) AS detail
@@ -105,6 +107,23 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, 
    WHERE f.graph_name = ?1
    GROUP BY f.graph_name, f.source_name, f.source_line, f.source_column, f.position
   HAVING COUNT(DISTINCT f.key_source_name || '.' || f.key_schema || '.' || f.key_table) > 1
+  )
+  UNION ALL
+  (
+  -- A @construct's right-hand side naming no column of the table its occurrence's row is read from:
+  -- the path is looked up in the parent's row, where one name is a column and anything else names
+  -- nothing. Judged only where the occurrence reads a table row, CONSTRUCT_SOURCE_UNSUPPORTED
+  -- covering the rest. The detail is the right-hand side as written.
+  SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
+         'ARGMAPPING_PATH_UNRESOLVED', p.bound_to
+    FROM graphitron_argmapping_pair p
+    JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.element_coordinate = p.coordinate
+    JOIN graphitron_occurrence_source_table st ON st.graph_name = o.graph_name AND st.coordinate = o.coordinate
+   WHERE p.graph_name = ?1 AND p.directive_name = 'construct' AND p.context = 'ROW'
+     AND NOT (COALESCE(p.path_segments, 0) = 1
+              AND EXISTS (SELECT 1 FROM sql_column_spelling c
+                           WHERE c.source_name = st.table_source_name AND c.table_schema = st.table_schema
+                             AND c.table_name = st.table_name AND c.spelling_upper = UPPER(p.path_head)))
   )
   ) d
  WHERE d.graph_name = ?1

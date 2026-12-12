@@ -1,5 +1,5 @@
-Reported at the `@nodeId`, the detail saying where it sits: not an output field, beside `@reference`, or not on a `@table` type.
+Reported at the `@nodeId`, the detail saying where it sits: not an output field, beside `@reference`, or not read from a table row, where one of the field's occurrences reads no row of a table.
 
-The id of a node another subgraph owns is only encoded, never decoded, and it is encoded from columns of the row the field's own xref:directives/table.adoc[`@table`] type reads. On an argument or input field it would have to be decoded, which nothing does; on a type bound to no table, or a field following a xref:directives/reference.adoc[`@reference`] path, there is no row of the field's own to read the key columns from.
+The id of a node another subgraph owns is only encoded, never decoded, and it is encoded from columns of the row the field's occurrence reads: on a xref:directives/table.adoc[`@table`] type its own row, and on a nesting type, an object with no table of its own, its parent's row. On an argument or input field it would have to be decoded, which nothing does; on a field following a xref:directives/reference.adoc[`@reference`] path, or one reached where no table row is read, such as under an object a xref:directives/service.adoc[`@service`] returns, there is no row to read the key columns from.
 
-*Next step.* Move it to an output field of a `@table` type whose table holds the key columns, without `@reference`. See xref:directives/nodeId.adoc[`@nodeId`].
+*Next step.* Move it to an output field read off a table row that holds the key columns, without `@reference`. See xref:directives/nodeId.adoc[`@nodeId`].

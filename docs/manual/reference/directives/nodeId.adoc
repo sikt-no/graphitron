@@ -396,10 +396,12 @@ The build refuses:
 
 * `typeId:` without `keyColumns:`, or the reverse; the pair beside `typeName:`, which names a node this subgraph knows, is reported as the two claims conflicting;
 * a `typeId:` a node of this subgraph carries, which `typeName:` already encodes from that node's key;
-* the pair on an argument or input field, which would have to decode another subgraph's id, on a field of a type bound to no table, or beside xref:reference.adoc[`@reference`], neither of which has a row of the field's own to read the key from;
+* the pair on an argument or input field, which would have to decode another subgraph's id, beside xref:reference.adoc[`@reference`], or on a field reached where no table row is read, such as under an object a xref:service.adoc[`@service`] returns, neither of which has a row to read the key from;
 * a `keyColumns` element the parent's table has no column for, reported at the element.
 
 A foreign `typeId:` does not count towards the uniqueness of this subgraph's own typeIds, being the owner's.
+
+On a nesting type, an object with no table of its own read off its parent's row, the field reads its key slots, one per key column, named as written, and the parent's row fills them: from the columns of those names, or under xref:construct.adoc[`@construct`] from the columns the mapping names. So one stub type serves several parents whose columns are named differently, and the nesting object is `null` where a column filling the key is. Graphitron does not generate such a field yet: it is refused at the `@nodeId` with xref:../defects.adoc#node-id-foreign-nesting-deferred[`NODE_ID_FOREIGN_NESTING_DEFERRED`] until it does, so keep the field on the `@table` parent for now.
 
 == Editor support
 

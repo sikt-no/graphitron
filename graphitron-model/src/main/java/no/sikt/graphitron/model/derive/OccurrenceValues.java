@@ -14,8 +14,9 @@ import static org.jooq.impl.DSL.noCondition;
  * source reads its value by, off the accessor path that meets its need, staged with the {@code VALUE}
  * rows of {@code graphitron_occurrence_binding} derived from it.
  *
- * <p>Runs after the occurrence depths, whose accessor paths it reads. The prune deletes the stale
- * values and {@code VALUE} bindings, the kind being the slice.
+ * <p>Runs after the occurrence depths, whose accessor paths it reads, and the occurrence bindings,
+ * whose column fills its defects judge. The prune deletes the stale values and {@code VALUE}
+ * bindings, the kind being the slice. Last it raises the stage's defects.
  */
 public final class OccurrenceValues {
 
@@ -37,5 +38,7 @@ public final class OccurrenceValues {
                 v.SLOT_SOURCE_NAME, v.SLOT_CLASS_NAME, v.SLOT_METHOD_NAME, v.SLOT_DESCRIPTOR),
             noCondition(), GRAPHITRON_OCCURRENCE_BINDING.KIND.eq(VALUE),
             STAGE, "graphitron_occurrence_value_rule", graph);
+        // Last, the stage's defects: the fills of a nesting type's slots that disagree in type.
+        EntryDefects.derive(dsl, graph, EntryDefects.NESTING_SLOTS);
     }
 }

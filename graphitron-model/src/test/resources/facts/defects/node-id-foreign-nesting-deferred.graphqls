@@ -1,0 +1,73 @@
+# A foreign @nodeId on a nesting type, read off its parent's row: each occurrence reads a table row,
+# so NODE_ID_FOREIGN_NOT_ROW_FIELD admits it, and it binds the key column of its parent's table. The
+# encoder reads one table per declaration, so graphitron does not generate it yet:
+# NODE_ID_FOREIGN_NESTING_DEFERRED at the @nodeId, once for both parents. The same id on the @table
+# type itself is the near miss, drawing nothing.
+#
+# The nesting field is absent where the node id's key column is null, the id being its one field and
+# non-null. A local @nodeId on a nesting type counts the same way, its key columns on the row being
+# read: FilmKey under Film is absent where film_id is null. Under Inventory its key is carried from
+# film's, a key of another table than the row being read, so it takes no part and FilmKey is never
+# absent there.
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID!
+  title: String
+  key: FilmKey
+  "The near miss: a foreign id on the @table type's own row."
+  language: ID @nodeId(typeId: "70002", keyColumns: ["language_id"])
+  spoken: Spoken
+}
+
+type Language @table(name: "language") {
+  name: String
+  spoken: Spoken
+}
+
+"A nesting type whose one field reads its key slot off the parent's row."
+type Spoken {
+  language: ID! @nodeId(typeId: "70002", keyColumns: ["language_id"])
+}
+
+type Inventory @table(name: "inventory") {
+  key: FilmKey
+}
+
+"A nesting type whose one field is the parent film's own id."
+type FilmKey {
+  film: ID! @nodeId(typeName: "Film")
+}
+
+type Query {
+  inventories: [Inventory!]!
+  films: [Film!]!
+  languages: [Language!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'NODE_ID_FOREIGN_%'", rows: """
+  coordinate,      code
+  Spoken.language, NODE_ID_FOREIGN_NESTING_DEFERRED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_foreign_node_id_column", rows: """
+  coordinate,               bound,           position, column_name
+  Film.language,            public.film,     0,        language_id
+  Film.spoken.language,     public.film,     0,        language_id
+  Language.spoken.language, public.language, 0,        language_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_absence_column", rows: """
+  coordinate,               nesting_coordinate, table_name, column_name
+  Film.key.film,            Film.key,           film,       film_id
+  Film.spoken.language,     Film.spoken,        film,       language_id
+  Language.spoken.language, Language.spoken,    language,   language_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_nesting_absence", rows: """
+  coordinate,      mode
+  Film.key,        ANY
+  Film.spoken,     ANY
+  Language.spoken, ANY
+  """)
