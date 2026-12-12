@@ -1,13 +1,17 @@
 # $parentKeys is a @condition's: written in a @service's argMapping it is refused at the entry, since a
 # child @service takes its batch's keys by its parameter's shape and no other directive has a batch the
-# sigil could name. The same sigil in a @condition's argMapping draws nothing.
+# sigil could name, a @construct's among them. The same sigil in a @condition's argMapping draws
+# nothing.
 
 type Film @table(name: "film") {
   title: String
   shape: String @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.CallShapeService", method: "byFilm",
       argMapping: "films: $parentKeys"})
+  languageStub: LanguageStub @construct(argMapping: "language_id: $parentKeys")
 }
+
+type LanguageStub { languageId: Int @field(name: "language_id") }
 
 type Language @table(name: "language") {
   name: String
@@ -23,6 +27,7 @@ type Query {
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'PARENT_KEYS_SITE_UNSUPPORTED'", rows: """
   code,                         coordinate
+  PARENT_KEYS_SITE_UNSUPPORTED, Film.languageStub
   PARENT_KEYS_SITE_UNSUPPORTED, Film.shape
   """)
 
@@ -30,11 +35,13 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
     rows: """
   code,                         detail
   PARENT_KEYS_SITE_UNSUPPORTED, $parentKeys
+  PARENT_KEYS_SITE_UNSUPPORTED, $parentKeys
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
   code = 'PARENT_KEYS_SITE_UNSUPPORTED'
   """, rows: """
   part, code,                         detail
+  0,        PARENT_KEYS_SITE_UNSUPPORTED, $parentKeys
   0,        PARENT_KEYS_SITE_UNSUPPORTED, $parentKeys
   """)

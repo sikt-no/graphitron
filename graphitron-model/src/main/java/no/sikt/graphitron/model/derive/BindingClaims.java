@@ -10,6 +10,7 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM_CONTAINER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT_SLOT;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.name;
@@ -67,7 +68,8 @@ public final class BindingClaims {
      * States the graph's binding claims: the subtype staged from its rule and the claims derived from
      * it, every binding claim having a subtype row; the subtype pruned, then the stage's claims, then
      * the claims merged before the subtype. Then the containers and the element slots, whose rules
-     * read the merged subtype.
+     * read the merged subtype, and the slots each {@code @construct}'s mapping fills, which read the
+     * element slots.
      */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var c = GRAPHITRON_CLAIM;
@@ -91,6 +93,12 @@ public final class BindingClaims {
         RuleText.stage(dsl, s, List.of(s.GRAPH_NAME, s.COORDINATE, s.POSITION),
             List.of(s.GRAPH_NAME, s.COORDINATE, s.POSITION, s.SPELLING), noCondition(), "graphitron", STAGE,
             "graphitron_element_slot_rule", graph);
+        // Which pair of each @construct's mapping fills which slot, after the slots it pairs with.
+        var cs = GRAPHITRON_CONSTRUCT_SLOT;
+        var constructKey = List.<Field<?>>of(cs.GRAPH_NAME, cs.COORDINATE, cs.ELEMENT_COORDINATE, cs.POSITION);
+        RuleText.stage(dsl, cs, constructKey, List.of(cs.GRAPH_NAME, cs.COORDINATE, cs.ELEMENT_COORDINATE,
+                cs.POSITION, cs.DIRECTIVE_NAME, cs.ORDINAL, cs.OWNER, cs.TARGET_KIND, cs.TARGET_NAME),
+            noCondition(), "graphitron", STAGE, "graphitron_construct_slot_rule", graph);
         EntryDefects.derive(dsl, graph, EntryDefects.BINDING_CLAIMS, EntryDefects.BINDING_CLAIM_FOREIGNS,
             EntryDefects.BINDING_CLAIM_CONSTRUCTS);
     }

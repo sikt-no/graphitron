@@ -5,7 +5,9 @@
 -- copy of a union at every level of its nesting. The
 -- $session arms read every argMapping entry whose right side reads the session handle, bare or by
 -- member; those judging the member read it off what the pair wrote, as
--- graphitron_spelled_session_member states it, at the entry the pair rides along.
+-- graphitron_spelled_session_member states it, at the entry the pair rides along. None of the $session
+-- or $scope arms judges an entry of a @construct's mapping, which CONSTRUCT_SIGIL_UNSUPPORTED refuses
+-- whole, so the author sees one refusal.
 (
 (
 SELECT sp.graph_name,
@@ -18,6 +20,10 @@ SELECT sp.graph_name,
        sp.bound_to AS detail
   FROM graphitron_ast_argmapping_pair_entry sp
  WHERE sp.graph_name = ?1 AND (sp.bound_to = '$session' OR LEFT(sp.bound_to, 9) = '$session.') AND (NOT EXISTS (SELECT 1 FROM store_graph_session_supplied s WHERE s.graph_name = sp.graph_name))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_site cs
+                    WHERE cs.graph_name = sp.graph_name AND cs.source_name = sp.source_name
+                      AND cs.source_line = sp.source_line AND cs.source_column = sp.source_column
+                      AND cs.directive_name = 'construct')
 UNION ALL
 -- The session is configured and no handle class is named, so there is nothing for the sigil to read.
 SELECT sp.graph_name,
@@ -31,6 +37,10 @@ SELECT sp.graph_name,
   FROM graphitron_ast_argmapping_pair_entry sp
  WHERE sp.graph_name = ?1 AND (sp.bound_to = '$session' OR LEFT(sp.bound_to, 9) = '$session.') AND (EXISTS (SELECT 1 FROM store_graph_session_supplied s WHERE s.graph_name = sp.graph_name)
    AND NOT EXISTS (SELECT 1 FROM store_graph_session_handle h WHERE h.graph_name = sp.graph_name))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_site cs
+                    WHERE cs.graph_name = sp.graph_name AND cs.source_name = sp.source_name
+                      AND cs.source_line = sp.source_line AND cs.source_column = sp.source_column
+                      AND cs.directive_name = 'construct')
 )
 UNION ALL
 (
@@ -48,7 +58,7 @@ SELECT pr.graph_name,
   FROM graphitron_argmapping_pair pr
   JOIN graphitron_spelled_session_member sm
     ON sm.graph_name = pr.graph_name AND sm.spelling = pr.bound_to
- WHERE pr.graph_name = ?1
+ WHERE pr.graph_name = ?1 AND pr.directive_name <> 'construct'
    AND EXISTS (SELECT 1 FROM graphitron_session_handle hf WHERE hf.graph_name = sm.graph_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_session_handle_member m
                     WHERE m.graph_name = sm.graph_name AND m.member_name = sm.member_name)
@@ -65,7 +75,7 @@ SELECT pr.graph_name,
   FROM graphitron_argmapping_pair pr
   JOIN graphitron_spelled_session_member sm
     ON sm.graph_name = pr.graph_name AND sm.spelling = pr.bound_to
- WHERE pr.graph_name = ?1
+ WHERE pr.graph_name = ?1 AND pr.directive_name <> 'construct'
    AND (SELECT COUNT(*) FROM graphitron_session_handle_member m
          WHERE m.graph_name = sm.graph_name AND m.member_name = sm.member_name) > 1
 )
@@ -112,7 +122,8 @@ SELECT t.graph_name,
           LEFT JOIN graphitron_spelled_session_member sm
             ON sm.graph_name = pr.graph_name AND sm.spelling = pr.bound_to
          -- The handle found is a filter rather than a join.
-         WHERE pr.graph_name = ?1 AND (pr.bound_to = '$session' OR sm.member_name IS NOT NULL)
+         WHERE pr.graph_name = ?1 AND pr.directive_name <> 'construct'
+           AND (pr.bound_to = '$session' OR sm.member_name IS NOT NULL)
            AND EXISTS (SELECT 1 FROM graphitron_session_handle hf WHERE hf.graph_name = pr.graph_name)
            AND (sm.member_name IS NULL
             OR (SELECT COUNT(*) FROM graphitron_session_handle_member m
@@ -169,6 +180,7 @@ SELECT p.graph_name,
 )
 UNION ALL
 (
+(
 -- A $context pair not written as one parameter and exactly one key: nothing after the dot, a
 -- second dot, or $tenant on its left, which names no parameter to fill. It fills nothing at any
 -- site, so this is the author's to fix. The detail is the pair's right side as written.
@@ -185,6 +197,20 @@ SELECT p.graph_name,
    AND (p.target_kind <> 'NAME' OR CHAR_LENGTH(p.bound_to) = 9
         OR POSITION('.' IN SUBSTRING(p.bound_to, 10)) > 0))
 UNION ALL
+-- A @construct's slot filled from $session, $scope or $result: coherent, but the generated construct
+-- reads only the parent's row yet. The detail is the pair's right side as written.
+SELECT p.graph_name,
+       p.source_name,
+       p.source_line,
+       p.source_column,
+       p.position,
+       'CONSTRUCT_SIGIL_UNSUPPORTED' AS code,
+       'argmapping-pairs' AS stage,
+       p.bound_to AS detail
+  FROM graphitron_argmapping_pair p
+ WHERE p.graph_name = ?1 AND (p.directive_name = 'construct' AND p.context IN ('SESSION', 'SCOPE', 'RESULT'))
+)
+UNION ALL
 (
 -- $scope.<member> naming no member of the field's scope. The detail is the member written.
 SELECT p.graph_name,
@@ -197,7 +223,11 @@ SELECT p.graph_name,
        SUBSTRING(p.bound_to, 8) AS detail
   FROM graphitron_ast_argmapping_pair_entry p
  WHERE p.graph_name = ?1 AND (LEFT(p.bound_to, 7) = '$scope.'
-   AND SUBSTRING(p.bound_to, 8) NOT IN (SELECT sc.name FROM graphitron_outbox_scope_member sc))
+   AND SUBSTRING(p.bound_to, 8) NOT IN (SELECT sc.name FROM graphitron_outbox_scope_member sc)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_site cs
+                    WHERE cs.graph_name = p.graph_name AND cs.source_name = p.source_name
+                      AND cs.source_line = p.source_line AND cs.source_column = p.source_column
+                      AND cs.directive_name = 'construct'))
 UNION ALL
 -- A name on an entry's left side that no parameter of the called method carries: the method the
 -- mapping's code reference, which shares the site's key, resolved to. Silent where the reference

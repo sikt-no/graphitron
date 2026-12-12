@@ -16,6 +16,10 @@
 # A root @routine's mapping is judged the same way against the routine's IN parameters:
 # rentMisnamed names pInventoryIdz, which rent_film has no parameter of, so the entry is refused for the
 # name; rentNamed names both parameters right and draws neither this nor an unfilled parameter.
+# A @construct's mapping is judged against the slots of the type it builds: Film.misnamedStub names
+# language_idz, which no field of LanguageStub reads, so the entry is refused for the name, and the
+# slot language_id it was meant for is unfilled at the @construct, since the mapping closes the scope
+# and film's own language_id does not fill it. Film.namedStub names the slot and draws neither.
 #
 # A root has no parent to batch against, so a parameter taking a batch of keys, records or rows, is
 # one nothing fills there, at Query and Mutation alike, whatever the method returns. A list parameter
@@ -26,9 +30,13 @@ input FilmIdInput { filmId: ID }
 
 type Film @table(name: "film") {
   title: String
+  misnamedStub: LanguageStub @construct(argMapping: "language_idz: language_id")
+  namedStub: LanguageStub @construct(argMapping: "language_id: language_id")
   unfilledChild: String @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.ParameterShapeService", method: "byTitle"})
 }
+
+type LanguageStub { languageId: Int @field(name: "language_id") }
 
 type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
 
@@ -190,4 +198,24 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   code,                         coordinate
   ARGMAPPING_PARAMETER_UNKNOWN, Mutation.rentNamed
   PARAMETER_UNFILLED,           Mutation.rentNamed
+  """)
+
+# A @construct's name no slot of its type reads is refused at its mapping, with the name written, and
+# the slot it left unfilled at the @construct, with the slot.
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                         coordinate
+  ARGMAPPING_PARAMETER_UNKNOWN, Film.misnamedStub
+  PARAMETER_UNFILLED,           Film.misnamedStub
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,                         detail
+  ARGMAPPING_PARAMETER_UNKNOWN, language_idz
+  PARAMETER_UNFILLED,           language_id
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  code,                         coordinate
+  ARGMAPPING_PARAMETER_UNKNOWN, Film.namedStub
+  PARAMETER_UNFILLED,           Film.namedStub
   """)
