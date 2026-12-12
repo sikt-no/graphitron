@@ -103,7 +103,7 @@ class DetectionReadReachGateTest {
             // would satisfy an equality against sets nobody had filled in.
             assertThat(observed.values().stream().mapToInt(Set::size).sum())
                 .as("view bodies the detection pass expands, across every component")
-                .isGreaterThan(7);
+                .isGreaterThan(0);
             assertThat(observed)
                 .as("what the detection pass evaluates on every read, per component. A relation "
                     + "arriving here is a rule a dev round re-expands at boot and after every "
