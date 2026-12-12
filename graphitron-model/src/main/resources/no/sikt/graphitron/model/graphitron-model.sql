@@ -4017,13 +4017,31 @@ CREATE TABLE graphitron_argmapping_pair (
   target_kind    VARCHAR   NOT NULL,
   target_name    VARCHAR   NOT NULL,
   bound_to       VARCHAR   NOT NULL,
-  -- The path the right-hand side names, an @outbox's $result sigil taken off, in its parts.
+  -- Where the path is looked up: a written sigil, else the directive's default context, which is
+  -- the field's arguments except at @construct, whose default is the parent's row.
+  context        VARCHAR   GENERATED ALWAYS AS
+    (CASE WHEN LEFT(bound_to, 1) <> '$' THEN CASE WHEN directive_name = 'construct' THEN 'ROW' ELSE 'ARGUMENT' END
+          WHEN REGEXP_LIKE(bound_to, '^\$source(\.|$)')
+            THEN CASE WHEN directive_name = 'construct' THEN 'ROW' ELSE 'SOURCE' END
+          WHEN REGEXP_LIKE(bound_to, '^\$result(\.|$)') THEN 'RESULT'
+          WHEN REGEXP_LIKE(bound_to, '^\$error(\.|$)') THEN 'ERROR'
+          WHEN REGEXP_LIKE(bound_to, '^\$session(\.|$)') THEN 'SESSION'
+          WHEN REGEXP_LIKE(bound_to, '^\$scope(\.|$)') THEN 'SCOPE'
+          WHEN REGEXP_LIKE(bound_to, '^\$context(\.|$)') THEN 'CONTEXT'
+          WHEN REGEXP_LIKE(bound_to, '^\$parentKeys(\.|$)') THEN 'PARENT_KEYS'
+          WHEN REGEXP_LIKE(bound_to, '^\$tenant(\.|$)') THEN 'TENANT'
+          ELSE 'UNKNOWN' END) NOT NULL,
+  context_origin VARCHAR   GENERATED ALWAYS AS
+    (CASE WHEN LEFT(bound_to, 1) = '$' THEN 'WRITTEN' ELSE 'DEFAULT' END) NOT NULL,
+  -- The path the right-hand side names, any leading sigil taken off, in its parts; a bare sigil
+  -- names no path.
   path_segments  INT       GENERATED ALWAYS AS
-    (CHAR_LENGTH(REGEXP_REPLACE(bound_to, '^\$result\.', '')) - CHAR_LENGTH(REPLACE(REGEXP_REPLACE(bound_to, '^\$result\.', ''), '.', '')) + 1) NOT NULL,
-  path_head      VARCHAR   GENERATED ALWAYS AS (REGEXP_REPLACE(REGEXP_REPLACE(bound_to, '^\$result\.', ''), '\..*$', '')) NOT NULL,
+    (CASE WHEN REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', '') = '' THEN 0
+          ELSE CHAR_LENGTH(REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', '')) - CHAR_LENGTH(REPLACE(REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', ''), '.', '')) + 1 END) NOT NULL,
+  path_head      VARCHAR   GENERATED ALWAYS AS (REGEXP_REPLACE(REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', ''), '\..*$', '')) NOT NULL,
   path_rest      VARCHAR   GENERATED ALWAYS AS
-    (CASE WHEN POSITION('.' IN REGEXP_REPLACE(bound_to, '^\$result\.', '')) = 0 THEN ''
-          ELSE SUBSTRING(REGEXP_REPLACE(bound_to, '^\$result\.', ''), POSITION('.' IN REGEXP_REPLACE(bound_to, '^\$result\.', '')) + 1) END) NOT NULL,
+    (CASE WHEN POSITION('.' IN REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', '')) = 0 THEN ''
+          ELSE SUBSTRING(REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', ''), POSITION('.' IN REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', '')) + 1) END) NOT NULL,
   source_name    VARCHAR   NOT NULL,
   source_line    INT       NOT NULL,
   source_column  INT       NOT NULL,
@@ -4047,8 +4065,10 @@ COMMENT ON COLUMN graphitron_argmapping_pair.owner IS 'what the mapping is writt
 COMMENT ON COLUMN graphitron_argmapping_pair.target_kind IS 'what the pair''s left side is, as on graphitron_ast_argmapping_pair_entry; with its name, the pair''s part of the key';
 COMMENT ON COLUMN graphitron_argmapping_pair.target_name IS 'the pair''s left side, the parameter or key it binds, completing the key: a mapping names one target once, and of two naming one the first written is kept';
 COMMENT ON COLUMN graphitron_argmapping_pair.bound_to IS 'the right-hand side as written, an argument path or a sigil';
-COMMENT ON COLUMN graphitron_argmapping_pair.path_segments IS 'how many dot-separated names the path has, a leading $result. not counted: input.ids has two';
-COMMENT ON COLUMN graphitron_argmapping_pair.path_head IS 'the path''s first name, a leading $result. taken off: input for input.ids, film for $result.film.id';
+COMMENT ON COLUMN graphitron_argmapping_pair.context IS 'where the path is looked up: ARGUMENT, the field''s arguments, for a bare name at a directive defaulting to them; ROW, the parent''s row, for a bare name or $source. at @construct; SOURCE for $source. elsewhere; RESULT, ERROR, SESSION, SCOPE, CONTEXT, PARENT_KEYS or TENANT for that sigil; UNKNOWN for a $ the grammar knows no sigil by';
+COMMENT ON COLUMN graphitron_argmapping_pair.context_origin IS 'WRITTEN where the right-hand side spells its sigil, DEFAULT where the context is the directive''s default';
+COMMENT ON COLUMN graphitron_argmapping_pair.path_segments IS 'how many dot-separated names the path has, a leading sigil not counted: input.ids has two, $result.film.id two, a bare $result none';
+COMMENT ON COLUMN graphitron_argmapping_pair.path_head IS 'the path''s first name, a leading sigil taken off: input for input.ids, film for $result.film.id, empty for a bare sigil';
 COMMENT ON COLUMN graphitron_argmapping_pair.path_rest IS 'what follows the path''s first name and its dot, empty where the path is one name: ids for input.ids';
 COMMENT ON COLUMN graphitron_argmapping_pair.source_name IS 'the file the mapping string was written in; with the line, the column and the position, the pair''s entry, where a defect about it points';
 COMMENT ON COLUMN graphitron_argmapping_pair.source_line IS 'source line of the mapping string';
