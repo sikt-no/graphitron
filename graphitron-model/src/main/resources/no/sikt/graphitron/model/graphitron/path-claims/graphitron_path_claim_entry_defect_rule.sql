@@ -1,13 +1,14 @@
--- The path-claims stage's own defects: a path claim with no table to arrive at, and two claims an
--- element cannot hold together, the path steps through a @routine among them.
+-- The path-claims stage's own defects: a path claim with no table to arrive at, two claims an
+-- element cannot hold together, the path steps through a @routine among them, and a construct field
+-- read another way.
 -- A claim on an output field whose target type has no one table to arrive at, at the claim's written
 -- position: a path written on the field, or a @referenceFor naming a member, that reaches an object
 -- type with no table, a union, or an interface with no table of its own. A single-table interface
 -- has its table. Judged only where the target could bind a table: a scalar or an enum read through a
 -- path takes its column wherever the path arrives, and a @pivot reads its projection from the path's
 -- last table, so neither has a table to be missing; a path ending on a @routine lands on its
--- function's derived table, which needs none. A path beside a @construct is the claim conflict below
--- and not this. The detail is the target type.
+-- function's derived table, which needs none. A path on a field claiming CONSTRUCT is the claim
+-- conflict below and not this. The detail is the target type.
 SELECT c.graph_name, c.source_name, c.source_line, c.source_column,
        'REFERENCE_WITHOUT_TARGET_TABLE' AS code, c.target_type AS detail, 'path-claims' AS stage
   FROM graphitron_join_path_claim c
@@ -46,9 +47,9 @@ SELECT c.graph_name, c.source_name, c.source_line, c.source_column,
                        ON ef.graph_name = da.graph_name AND ef.coordinate = da.coordinate
                     WHERE ef.graph_name = f.graph_name AND ef.type_name = f.type_name
                       AND ef.field_name = f.field_name AND da.directive_name = 'pivot')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application ca
-                    WHERE ca.graph_name = c.graph_name AND ca.coordinate = c.element_coordinate
-                      AND ca.directive_name = 'construct'))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_claim cc
+                    WHERE cc.graph_name = c.graph_name AND cc.coordinate = c.element_coordinate
+                      AND cc.kind = 'CONSTRUCT'))
 UNION ALL
 -- A @routine naming a routine more than one schema declares with a generated call, at the @routine:
 -- nothing says which it calls. The detail is the name as written.
@@ -84,3 +85,25 @@ SELECT COALESCE(fd.graph_name, td.graph_name) AS graph_name,
   LEFT JOIN graphql_ast_type_declaration_entry td
     ON td.graph_name = ?1 AND td.graph_name = x.graph_name AND td.name = x.coordinate AND NOT td.is_extension
  WHERE x.graph_name = ?1 AND (fd.source_name IS NOT NULL OR td.source_name IS NOT NULL)
+UNION ALL
+-- A field claiming CONSTRUCT takes its value from the parent's row, so a path written on it (a
+-- @reference) or a @splitQuery beside it says the field is read some other way. Neither is a claim,
+-- so no pair above weighs it: the conflict is stated here, at the field's declaration. Where another
+-- claim contends at the field, no inclusion row admits it beside CONSTRUCT, so the pairs above
+-- already raise the one conflict.
+SELECT fd.graph_name, fd.source_name, fd.source_line, fd.source_column,
+       'CLAIMS_CONFLICT' AS code, CAST(NULL AS VARCHAR) AS detail, 'path-claims' AS stage
+  FROM graphitron_claim c
+  JOIN graphitron_field f ON f.graph_name = c.graph_name AND f.coordinate = c.coordinate
+  JOIN graphql_ast_field_definition_entry fd
+    ON fd.graph_name = f.graph_name AND fd.type_name = f.type_name AND fd.name = f.field_name
+ WHERE c.graph_name = ?1 AND (c.kind = 'CONSTRUCT'
+   AND (EXISTS (SELECT 1 FROM graphitron_join_path_claim pc
+                 WHERE pc.graph_name = c.graph_name AND pc.element_coordinate = c.coordinate
+                   AND pc.claim_kind = 'FIELD')
+        OR EXISTS (SELECT 1 FROM graphitron_directive_application sq
+                    WHERE sq.graph_name = c.graph_name AND sq.coordinate = c.coordinate
+                      AND sq.directive_name = 'splitQuery'))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_claim_contender o
+                    WHERE o.graph_name = c.graph_name AND o.coordinate = c.coordinate
+                      AND o.kind <> 'CONSTRUCT'))

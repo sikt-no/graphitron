@@ -1,5 +1,5 @@
 -- What each field, input field and argument's written directives claim it binds to. None of the
--- three directives repeats, so an element's one application of each is its ordinal 0; a refused
+-- four directives repeats, so an element's one application of each is its ordinal 0; a refused
 -- schema repeating one still claims once. An enum value's @field names the sort column its @order
 -- reads, which binds no occurrence, and claims nothing here. Each claim is the element's own, at
 -- priority 0.
@@ -64,6 +64,18 @@ SELECT e.graph_name, e.coordinate, 'EXPRESSION', e.coordinate, CAST(NULL AS VARC
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
    AND da.directive_name = 'externalField'
+ WHERE e.graph_name = ?1 AND (e.element_kind = 'FIELD')
+UNION ALL
+-- @construct, on an output field: its occurrence takes a value built from the parent's row through
+-- the mapping, which names nothing here, graphitron_construct_slot pairing it with the slots it fills.
+-- It binds no column or node id of its own, and runs nothing.
+SELECT e.graph_name, e.coordinate, 'CONSTRUCT', e.coordinate, CAST(NULL AS VARCHAR),
+       CAST(NULL AS VARCHAR), CAST(0 AS INTEGER), 'binding-claims', da.source_name, da.source_line,
+       da.source_column, e.graph_name, e.coordinate
+  FROM graphitron_element e
+  JOIN graphitron_directive_application_authored da
+    ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
+   AND da.directive_name = 'construct'
  WHERE e.graph_name = ?1 AND (e.element_kind = 'FIELD')
 UNION ALL
 -- The voucher field minted on a type marked @issue or @accept: its value is the voucher, which

@@ -100,7 +100,7 @@ Every column filling one slot has the same Java type, under every parent, after 
 == Constraints
 
 * The field returns a single object type bound to no table. A list, a `@table` type, an interface, a union, a scalar or an enum is refused (xref:../defects.adoc#construct-target-invalid[`CONSTRUCT_TARGET_INVALID`]), the detail naming what the field returns.
-* A `@construct` claims nothing, but its field is built from the parent's row and nothing else: beside a `@service`, a `@routine`, a `@mutation`, a `@lookupKey`, a `@field`, a `@nodeId`, an `@externalField`, a `@reference` or a `@splitQuery` it is refused (xref:../defects.adoc#claims-conflict[`CLAIMS_CONFLICT`]).
+* A `@construct` claims how its field binds, as an `@externalField` does, and runs nothing: its field is built from the parent's row and nothing else. Beside a `@service`, a `@routine`, a `@mutation`, a `@lookupKey`, a `@field`, a `@nodeId`, an `@externalField`, a `@reference` or a `@splitQuery` it is refused (xref:../defects.adoc#claims-conflict[`CLAIMS_CONFLICT`]).
 
 == See also
 

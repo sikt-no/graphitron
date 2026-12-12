@@ -9,9 +9,11 @@
 # @field(name:) beside a @nodeId names where the decoded value goes rather than claiming a column.
 # A claim is what was written, so a @table the catalog lacks conflicts as much as one it answers.
 # film_fn is no routine the catalog has, which is a defect of its own and not this document's.
-# A @construct claims nothing, but contends as CONSTRUCT: beside a claim it is a conflict, and so it
-# is beside a @reference or a @splitQuery, which contend only at a @construct; the path to a type
-# with no table beside it is that conflict, not REFERENCE_WITHOUT_TARGET_TABLE.
+# A @construct is a binding claim, CONSTRUCT: beside a producer claim it is a conflict, and beside
+# another binding claim too, a field binding one way. A @reference or a @splitQuery is no claim, but
+# on a field claiming CONSTRUCT it is a conflict all the same, stated by its own arm, with the
+# CONSTRUCT claim under it; the path to a type with no table there is that conflict, not
+# REFERENCE_WITHOUT_TARGET_TABLE.
 
 type Film @table(name: "film") {
   title: String
@@ -43,6 +45,9 @@ type Film @table(name: "film") {
   constructAndReference: LanguageStub @construct(argMapping: "language_id: language_id")
     @reference(path: [{table: "language"}])
   constructAndSplitQuery: LanguageStub @construct(argMapping: "language_id: language_id") @splitQuery
+  "A @construct and a @field(name:) are two binding claims, and neither outranks the other."
+  constructAndNamed: LanguageStub @construct(argMapping: "language_id: language_id")
+    @field(name: "original_language_id")
   splitRoutineAndKey(film_id: [Int!] @lookupKey): [Film!]! @splitQuery @routine(name: "film_fn")
 }
 
@@ -107,6 +112,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   code,                    coordinate
   CLAIMS_CONFLICT,         Failure
   CLAIMS_CONFLICT,         Misspelt
+  CLAIMS_CONFLICT,         Film.constructAndNamed
   CLAIMS_CONFLICT,         Film.constructAndReference
   CLAIMS_CONFLICT,         Film.constructAndService
   CLAIMS_CONFLICT,         Film.constructAndSplitQuery
@@ -132,14 +138,16 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
 # The path beside a @construct is the conflict alone.
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: "code = 'REFERENCE_WITHOUT_TARGET_TABLE'")
 
-# The contenders a @construct brings, at its fields alone.
-extend schema @expectEquals(relation: "graphitron_claim_contender", where: "kind IN ('CONSTRUCT', 'REFERENCE', 'SPLIT_QUERY')", rows: """
+# What the conflict rule weighs at each construct field: its CONSTRUCT claim, and the claim beside
+# it where there is one; a @reference or a @splitQuery weighs nothing there.
+extend schema @expectEquals(relation: "graphitron_claim_contender", where: "coordinate LIKE 'Film.construct%'", rows: """
   coordinate,                  kind
+  Film.constructAndNamed,      COLUMN
+  Film.constructAndNamed,      CONSTRUCT
   Film.constructAndReference,  CONSTRUCT
-  Film.constructAndReference,  REFERENCE
   Film.constructAndService,    CONSTRUCT
+  Film.constructAndService,    SERVICE
   Film.constructAndSplitQuery, CONSTRUCT
-  Film.constructAndSplitQuery, SPLIT_QUERY
   """)
 
 # Every claim under every claim defect, by its kind.
@@ -149,7 +157,12 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_claim", rows: """
   CLAIMS_CONFLICT,         Failure,                     TABLE_TYPE
   CLAIMS_CONFLICT,         Misspelt,                    ERROR_TYPE
   CLAIMS_CONFLICT,         Misspelt,                    TABLE_TYPE
+  CLAIMS_CONFLICT,         Film.constructAndNamed,      COLUMN
+  CLAIMS_CONFLICT,         Film.constructAndNamed,      CONSTRUCT
+  CLAIMS_CONFLICT,         Film.constructAndReference,  CONSTRUCT
+  CLAIMS_CONFLICT,         Film.constructAndService,    CONSTRUCT
   CLAIMS_CONFLICT,         Film.constructAndService,    SERVICE
+  CLAIMS_CONFLICT,         Film.constructAndSplitQuery, CONSTRUCT
   CLAIMS_CONFLICT,         Film.namedAndComputed,       COLUMN
   CLAIMS_CONFLICT,         Film.namedAndComputed,       EXPRESSION
   CLAIMS_CONFLICT,         Film.readNamedId,            EXPRESSION

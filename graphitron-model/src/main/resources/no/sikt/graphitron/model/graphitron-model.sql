@@ -4306,11 +4306,11 @@ CREATE TABLE graphitron_claim_kind (
   kind   VARCHAR NOT NULL,
   family VARCHAR NOT NULL,
   PRIMARY KEY (kind),
-  CHECK (family IN ('PRODUCER', 'BINDING', 'TYPE', 'CONTENDER'))
+  CHECK (family IN ('PRODUCER', 'BINDING', 'TYPE'))
 );
 COMMENT ON TABLE graphitron_claim_kind IS 'One kind of thing an element can claim, with the family it belongs to. For example SERVICE is a PRODUCER kind and NODE_ID a BINDING kind.';
 COMMENT ON COLUMN graphitron_claim_kind.kind IS 'the kind claimed, and the whole key; unique across families, so a claim''s kind names its family alone';
-COMMENT ON COLUMN graphitron_claim_kind.family IS 'which question the kind answers: PRODUCER, what a field runs, BINDING, what an occurrence of the element takes, TYPE, what a type stands for, or CONTENDER, a kind no stage claims and only the claim conflict rule weighs, standing for what contends beside a @construct. A reader picks among the claims of one family at one element; kinds of different families answer different questions';
+COMMENT ON COLUMN graphitron_claim_kind.family IS 'which question the kind answers: PRODUCER, what a field runs, BINDING, what an occurrence of the element takes, or TYPE, what a type stands for. A reader picks among the claims of one family at one element; kinds of different families answer different questions';
 
 -- Which pairs of claims may stand at one element. Any two claims at one element conflict unless a
 -- row here admits the pair, or names the defect the pair is reported under instead.
@@ -4381,8 +4381,8 @@ CREATE TABLE graphitron_claim_contender (
 );
 COMMENT ON TABLE graphitron_claim_contender IS 'One kind of claim that contends at a declared element when the claims standing there are weighed against each other: one row per element and kind. For example a field carrying @service and @lookupKey has a SERVICE and a LOOKUP row, and a field whose written path steps through a @routine no claim holds has a ROUTINE row beside its producer''s.';
 COMMENT ON COLUMN graphitron_claim_contender.graph_name IS 'the owning graph''s partition, anchored by store_graph';
-COMMENT ON COLUMN graphitron_claim_contender.coordinate IS 'the declared element, as graphitron_claim spells it; a field''s coordinate where the kind is a @routine its written path steps through, a @construct, or a path or @splitQuery written beside one';
-COMMENT ON COLUMN graphitron_claim_contender.kind IS 'the kind contending, a graphitron_claim_kind: the strongest claim of its family at the element, a claim another of its family outranks being no contender; ROUTINE for a @routine the field''s written path steps through where no claim of that kind stands; CONSTRUCT for a @construct, which claims nothing; and, at a field carrying a @construct, REFERENCE for a path written on it and SPLIT_QUERY for a @splitQuery; completing the key';
+COMMENT ON COLUMN graphitron_claim_contender.coordinate IS 'the declared element, as graphitron_claim spells it; a field''s coordinate where the kind is a @routine its written path steps through';
+COMMENT ON COLUMN graphitron_claim_contender.kind IS 'the kind contending, a graphitron_claim_kind: the strongest claim of its family at the element, a claim another of its family outranks being no contender; or ROUTINE for a @routine the field''s written path steps through where no claim of that kind stands; completing the key';
 
 -- What a field claims it runs: the producer family of the claims, one row per claim. A field with
 -- one kind is a producer of that kind, and a field with two is the defect; a reader counts kinds,
@@ -4414,19 +4414,20 @@ CREATE TABLE graphitron_binding_claim (
   -- The claim it details, whose prune takes this row with it.
   FOREIGN KEY (graph_name, coordinate, kind, claimer)
     REFERENCES graphitron_claim (graph_name, coordinate, kind, claimer) ON DELETE CASCADE,
-  CHECK (kind IN ('COLUMN', 'NODE_ID', 'FOREIGN_NODE_ID', 'EXPRESSION', 'VOUCHER')),
+  CHECK (kind IN ('COLUMN', 'NODE_ID', 'FOREIGN_NODE_ID', 'EXPRESSION', 'VOUCHER', 'CONSTRUCT')),
   -- An expression names nothing here; its method is the binding's. Nor does a voucher, which its
-  -- marker's own relations state.
-  CHECK (kind NOT IN ('EXPRESSION', 'VOUCHER') OR named IS NULL),
+  -- marker's own relations state, nor a construct, whose mapping graphitron_construct_slot pairs
+  -- with the slots it fills.
+  CHECK (kind NOT IN ('EXPRESSION', 'VOUCHER', 'CONSTRUCT') OR named IS NULL),
   -- Only a node id has somewhere else to put its decoded value.
   CHECK (kind = 'NODE_ID' OR target_name IS NULL)
 );
 COMMENT ON TABLE graphitron_binding_claim IS 'What one binding claim names: one row per binding claim in graphitron_claim. For example a field carrying @field(name: "title") has a COLUMN row naming title, and an input field carrying @nodeId(typeName: "Film") @field(name: "film") a NODE_ID row naming Film with film as its target.';
 COMMENT ON COLUMN graphitron_binding_claim.graph_name IS 'the owning graph''s partition, carried from the claim';
 COMMENT ON COLUMN graphitron_binding_claim.coordinate IS 'the declared element claiming, as graphitron_element spells it: Film.title, FilmInput.title or Query.films(title:)';
-COMMENT ON COLUMN graphitron_binding_claim.kind IS 'the graphitron_occurrence_binding kind claimed: COLUMN from @field(name:), NODE_ID from @nodeId, FOREIGN_NODE_ID from @nodeId(typeId:) naming a node another subgraph owns, EXPRESSION from @externalField, VOUCHER from @issue or @accept';
+COMMENT ON COLUMN graphitron_binding_claim.kind IS 'the kind claimed: COLUMN from @field(name:), NODE_ID from @nodeId, FOREIGN_NODE_ID from @nodeId(typeId:) naming a node another subgraph owns, EXPRESSION from @externalField, VOUCHER from @issue or @accept, each a graphitron_occurrence_binding kind; and CONSTRUCT from @construct, a value built from the parent''s row through its mapping, which binds no place of its own: its occurrence is a nesting occurrence, and the fields of the type it builds bind through graphitron_construct_slot';
 COMMENT ON COLUMN graphitron_binding_claim.claimer IS 'the element whose fact implies the claim, the element itself for every claim written today; with the three columns before it, graphitron_claim''s key';
-COMMENT ON COLUMN graphitron_binding_claim.named IS 'what the claim names, as written: the column for COLUMN, the node type for NODE_ID, the owner''s typeId for FOREIGN_NODE_ID. Null for a bare @nodeId, whose node type the binding infers, and for EXPRESSION';
+COMMENT ON COLUMN graphitron_binding_claim.named IS 'what the claim names, as written: the column for COLUMN, the node type for NODE_ID, the owner''s typeId for FOREIGN_NODE_ID. Null for a bare @nodeId, whose node type the binding infers, and for EXPRESSION, VOUCHER and CONSTRUCT';
 COMMENT ON COLUMN graphitron_binding_claim.target_name IS 'where a NODE_ID claim''s decoded value goes, as a @field(name:) beside the @nodeId writes it: the member of the class an occurrence binds into. Whether a target is meaningful depends on the occurrence''s source, so the claim states it and the reader judges it; null where no @field is written and on every other kind';
 
 -- ==== SQL catalog facts ===========================================================
@@ -16191,13 +16192,11 @@ INSERT INTO graphitron_claim_kind VALUES
   ('FOREIGN_NODE_ID', 'BINDING'),
   ('EXPRESSION', 'BINDING'),
   ('VOUCHER',    'BINDING'),
+  ('CONSTRUCT',  'BINDING'),
   ('TABLE_TYPE', 'TYPE'),
   ('ERROR_TYPE', 'TYPE'),
   ('SCALAR_TYPE', 'TYPE'),
-  ('GENERATED_SCALAR', 'TYPE'),
-  ('CONSTRUCT',  'CONTENDER'),
-  ('REFERENCE',  'CONTENDER'),
-  ('SPLIT_QUERY', 'CONTENDER');
+  ('GENERATED_SCALAR', 'TYPE');
 
 INSERT INTO graphitron_claim_inclusion VALUES
   ('LOOKUP', 'ROUTINE', 'ROUTINE_LOOKUP_DEFERRED');
@@ -16868,7 +16867,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_claim_contender', 'claim-contender', 'graphitron',
    'One kind of claim that contends at a declared element when the claims standing there are weighed against each other: one row per element and kind.',
    'For example a field carrying @service and @lookupKey has a SERVICE and a LOOKUP row, and a field whose written path steps through a @routine no claim holds has a ROUTINE row beside its producer''s.',
-   'The path claims'' conflict rule pairs each contender at an element with every other, reading the set twice in one block, and spelled it as a common table expression the rule files no longer hold. Each reader of graphitron_claim picks its own winner; these are this rule''s: the strongest claim of each family, and a @routine a field''s written path steps through, which is a step of the path and never a producer, weighed as the ROUTINE its application writes; and a @construct, which builds its field''s object from the parent''s row and so claims nothing, weighed as CONSTRUCT, with a path or a @splitQuery written beside it weighed as REFERENCE and SPLIT_QUERY, which contend nowhere else, so no schema without a @construct gains a contender. Written by path-claims after the path claims it reads and before the defects that read it. A coordinate is not held to graphitron_element: like a claim, it is the element claimed for, and the stage''s prune removes a row a reading no longer states.'),
+   'The path claims'' conflict rule pairs each contender at an element with every other, reading the set twice in one block, and spelled it as a common table expression the rule files no longer hold. Each reader of graphitron_claim picks its own winner; these are this rule''s: the strongest claim of each family, and a @routine a field''s written path steps through, which is a step of the path and never a producer, weighed as the ROUTINE its application writes. Written by path-claims after the path claims it reads and before the defects that read it. A coordinate is not held to graphitron_element: like a claim, it is the element claimed for, and the stage''s prune removes a row a reading no longer states.'),
   ('graphitron_join_path_claim', 'path-claim', 'graphitron',
    'One place a path is written, by the declared element it is written on and the type it reaches: one row per field declaration writing @routine or @reference, @referenceFor application, argument and input field writing a path.',
    'For example Store.people with @referenceFor(type: "Staff") is the claim (Store.people, Staff), of kind REFERENCE_FOR.',
