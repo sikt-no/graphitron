@@ -64,7 +64,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1107` | Two foreign keys to a node type resolve to the one whose referenced columns are the node key | In Progress | 2026-12-10 <sub>created 2026-10-27</sub> | [plan](fk-ambiguity-resolved-by-node-key-columns.md) |
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
-| `R1256` | With begin messages configured, every mutation field with @outbox writes one before its writes, so a change-data-capture reader has the context before the row changes | In Review | 2026-12-12 <sub>created 2026-12-10</sub> | [plan](outbox-begin-message.md) |
 | `R1129` | A consumer hook that runs once in every mutation transaction that writes | Spec | 2026-12-11 <sub>created 2026-10-29</sub> | [plan](mutation-transaction-hook.md) |
 | `R730` | The javadoc reference gate reaches test sources, and the capture-API residue it missed | Ready | 2026-08-19 | [plan](capture-api-residue-after-nodehood-move.md) |
 | `R393` | Declare the joined-table base-to-detail join on @discriminator(reference:) | Spec | 2026-08-13 <sub>created 2026-06-26</sub> | [plan](joined-table-base-detail-fk-override.md) |
@@ -666,7 +665,6 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R1181` [**A connection ordered on a date or timestamp column holding infinity cannot page past it**](infinity-in-a-date-or-timestamp-order-column.md) — Backlog, bug
 - `R460` [**Targeted read-only enforcement for query paths graphitron does not control (@routine, @service)**](query-read-only-enforcement.md) — Backlog, architecture
 - `R1108` [**The user manual documents the owned-connection engine as the primary path**](manual-catches-up-with-owned-connection-engine.md) — Backlog, docs
-- `R1256` [**With begin messages configured, every mutation field with @outbox writes one before its writes, so a change-data-capture reader has the context before the row changes**](outbox-begin-message.md) — In Review, feature
 - `R1129` [**A consumer hook that runs once in every mutation transaction that writes**](mutation-transaction-hook.md) — Spec, feature
 - `R996` [**A tenant-scoped row referencing another tenant routes on the referenced tenant**](cross-tenant-reference-from-tenant-scoped-parent.md) — Backlog, architecture
 - `R505` [**Tenant-index tables: per-row tenant routing off an index parent**](tenant-index-parent-row-routing.md) — Backlog, architecture
