@@ -27,6 +27,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_SITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_PAIR_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_PATH_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ROUTINE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE;
@@ -1054,6 +1055,7 @@ public final class Steps {
         var da = GRAPHQL_DIRECTIVE_APPLICATION.as("da");
         var ams = GRAPHITRON_ARGMAPPING_SITE.as("ams");
         var am = GRAPHITRON_AST_ARGMAPPING_PAIR_ENTRY.as("am");
+        var pr = GRAPHITRON_ARGMAPPING_PAIR.as("pr");
         var f = GRAPHITRON_FIELD.as("f");
         var a = GRAPHQL_ARGUMENT.as("a");
         var c = SQL_COLUMN.as("c");
@@ -1068,11 +1070,14 @@ public final class Steps {
             .leftJoin(am).on(am.GRAPH_NAME.eq(ams.GRAPH_NAME), am.SOURCE_NAME.eq(ams.SOURCE_NAME),
                 am.SOURCE_LINE.eq(ams.SOURCE_LINE), am.SOURCE_COLUMN.eq(ams.SOURCE_COLUMN),
                 am.TARGET_KIND.eq("NAME"), am.TARGET_NAME.eq(sp.JOOQ_NAME))
+            .leftJoin(pr).on(pr.GRAPH_NAME.eq(am.GRAPH_NAME), pr.SOURCE_NAME.eq(am.SOURCE_NAME),
+                pr.SOURCE_LINE.eq(am.SOURCE_LINE), pr.SOURCE_COLUMN.eq(am.SOURCE_COLUMN),
+                pr.POSITION.eq(am.POSITION))
             .leftJoin(f).on(f.GRAPH_NAME.eq(graph), f.COORDINATE.eq(claimCoordinate))
             .leftJoin(a).on(a.GRAPH_NAME.eq(f.GRAPH_NAME), a.TYPE_NAME.eq(f.TYPE_NAME),
                 a.FIELD_NAME.eq(f.FIELD_NAME), a.ARGUMENT_NAME.eq(coalesce(am.ROOT_NAME, sp.JOOQ_NAME)))
             .leftJoin(c).on(c.SOURCE_NAME.eq(from.source()), c.TABLE_SCHEMA.eq(from.schema()),
-                c.TABLE_NAME.eq(from.name()), am.HEAD_PATH.eq("$source"),
+                c.TABLE_NAME.eq(from.name()), pr.CONTEXT.eq("SOURCE"),
                 c.COLUMN_NAME_UPPER.eq(am.TAIL_NAME_UPPER))
             .where(sp.SOURCE_NAME.eq(routine.source()), sp.TABLE_SCHEMA.eq(routine.schema()),
                 sp.ROUTINE_NAME.eq(routine.name()))
