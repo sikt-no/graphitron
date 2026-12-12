@@ -19,7 +19,7 @@ class DeclaredDirectivesTest {
     @Test
     void pinsTheDeclaredDirectiveNames() {
         assertThat(DeclaredDirectives.names()).containsExactlyInAnyOrder(
-            "accept", "asConnection", "assertType", "asFacet", "condition", "defaultOrder", "defaultTenant", "discriminate",
+            "accept", "asConnection", "assertType", "asFacet", "condition", "construct", "defaultOrder", "defaultTenant", "discriminate",
             "discriminator", "enum", "error", "externalField",
             "field", "generatedScalar", "index", "issue", "lookupKey", "mutation", "node",
             "nodeId", "order", "orderBy", "outbox", "pivot", "record", "reference",

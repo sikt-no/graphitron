@@ -1,0 +1,71 @@
+# A @construct builds one object of a type bound to no table. On a field returning a list, a @table
+# type, an interface, a union, a scalar or an enum it is CONSTRUCT_TARGET_INVALID at the @construct,
+# the detail what the field returns. Film.stub, a single object type without @table, is the near
+# miss: it draws only the deferral every reached @construct draws.
+
+type Film @table(name: "film") {
+  "A list has no one object to build."
+  stubs: [LanguageStub!] @construct(argMapping: "language_id: language_id")
+  "A @table type is read from its own table."
+  language: Language @construct(argMapping: "language_id: language_id")
+  "An interface has no one set of fields to fill."
+  named: Named @construct(argMapping: "language_id: language_id")
+  "Nor has a union."
+  either: Either @construct(argMapping: "language_id: language_id")
+  "A scalar has no fields."
+  rating: String @construct(argMapping: "language_id: language_id")
+  "Nor has an enum."
+  kind: FilmKind @construct(argMapping: "language_id: language_id")
+  stub: LanguageStub @construct(argMapping: "language_id: language_id")
+}
+
+type LanguageStub {
+  languageId: Int @field(name: "language_id")
+}
+
+type OtherStub {
+  languageId: Int @field(name: "language_id")
+}
+
+type Language @table(name: "language") {
+  name: String
+}
+
+interface Named {
+  languageId: Int
+}
+
+union Either = LanguageStub | OtherStub
+
+enum FilmKind { SHORT LONG }
+
+type Query {
+  films: [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'CONSTRUCT_%'", rows: """
+  coordinate,    code
+  Film.either,   CONSTRUCT_EMISSION_DEFERRED
+  Film.either,   CONSTRUCT_TARGET_INVALID
+  Film.kind,     CONSTRUCT_EMISSION_DEFERRED
+  Film.kind,     CONSTRUCT_TARGET_INVALID
+  Film.language, CONSTRUCT_EMISSION_DEFERRED
+  Film.language, CONSTRUCT_TARGET_INVALID
+  Film.named,    CONSTRUCT_EMISSION_DEFERRED
+  Film.named,    CONSTRUCT_TARGET_INVALID
+  Film.rating,   CONSTRUCT_EMISSION_DEFERRED
+  Film.rating,   CONSTRUCT_TARGET_INVALID
+  Film.stub,     CONSTRUCT_EMISSION_DEFERRED
+  Film.stubs,    CONSTRUCT_EMISSION_DEFERRED
+  Film.stubs,    CONSTRUCT_TARGET_INVALID
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'CONSTRUCT_TARGET_INVALID'", rows: """
+  code,                     detail
+  CONSTRUCT_TARGET_INVALID, a list of LanguageStub
+  CONSTRUCT_TARGET_INVALID, the @table type Language
+  CONSTRUCT_TARGET_INVALID, the interface Named
+  CONSTRUCT_TARGET_INVALID, the union Either
+  CONSTRUCT_TARGET_INVALID, the scalar String
+  CONSTRUCT_TARGET_INVALID, the enum FilmKind
+  """)

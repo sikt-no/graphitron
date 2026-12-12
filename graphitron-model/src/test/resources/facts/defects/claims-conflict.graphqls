@@ -9,6 +9,9 @@
 # @field(name:) beside a @nodeId names where the decoded value goes rather than claiming a column.
 # A claim is what was written, so a @table the catalog lacks conflicts as much as one it answers.
 # film_fn is no routine the catalog has, which is a defect of its own and not this document's.
+# A @construct claims nothing, but contends as CONSTRUCT: beside a claim it is a conflict, and so it
+# is beside a @reference or a @splitQuery, which contend only at a @construct; the path to a type
+# with no table beside it is that conflict, not REFERENCE_WITHOUT_TARGET_TABLE.
 
 type Film @table(name: "film") {
   title: String
@@ -35,7 +38,16 @@ type Film @table(name: "film") {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
     @routine(name: "film_fn")
   routineOnly: [Film!]! @routine(name: "film_fn")
+  constructAndService: LanguageStub @construct(argMapping: "language_id: language_id")
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
+  constructAndReference: LanguageStub @construct(argMapping: "language_id: language_id")
+    @reference(path: [{table: "language"}])
+  constructAndSplitQuery: LanguageStub @construct(argMapping: "language_id: language_id") @splitQuery
   splitRoutineAndKey(film_id: [Int!] @lookupKey): [Film!]! @splitQuery @routine(name: "film_fn")
+}
+
+type LanguageStub {
+  languageId: Int @field(name: "language_id")
 }
 
 type Failure @table(name: "film") @error(handlers: [{handler: DATABASE}]) {
@@ -95,6 +107,9 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   code,                    coordinate
   CLAIMS_CONFLICT,         Failure
   CLAIMS_CONFLICT,         Misspelt
+  CLAIMS_CONFLICT,         Film.constructAndReference
+  CLAIMS_CONFLICT,         Film.constructAndService
+  CLAIMS_CONFLICT,         Film.constructAndSplitQuery
   CLAIMS_CONFLICT,         Film.namedAndComputed
   CLAIMS_CONFLICT,         Film.readNamedId
   CLAIMS_CONFLICT,         Film.readTwice
@@ -114,6 +129,19 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   CLAIMS_CONFLICT,         Unreached.serviceAndNodeId
   """)
 
+# The path beside a @construct is the conflict alone.
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: "code = 'REFERENCE_WITHOUT_TARGET_TABLE'")
+
+# The contenders a @construct brings, at its fields alone.
+extend schema @expectEquals(relation: "graphitron_claim_contender", where: "kind IN ('CONSTRUCT', 'REFERENCE', 'SPLIT_QUERY')", rows: """
+  coordinate,                  kind
+  Film.constructAndReference,  CONSTRUCT
+  Film.constructAndReference,  REFERENCE
+  Film.constructAndService,    CONSTRUCT
+  Film.constructAndSplitQuery, CONSTRUCT
+  Film.constructAndSplitQuery, SPLIT_QUERY
+  """)
+
 # Every claim under every claim defect, by its kind.
 extend schema @expectEquals(relation: "graphitron_entry_defect_claim", rows: """
   code,                    coordinate,                  kind
@@ -121,6 +149,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_claim", rows: """
   CLAIMS_CONFLICT,         Failure,                     TABLE_TYPE
   CLAIMS_CONFLICT,         Misspelt,                    ERROR_TYPE
   CLAIMS_CONFLICT,         Misspelt,                    TABLE_TYPE
+  CLAIMS_CONFLICT,         Film.constructAndService,    SERVICE
   CLAIMS_CONFLICT,         Film.namedAndComputed,       COLUMN
   CLAIMS_CONFLICT,         Film.namedAndComputed,       EXPRESSION
   CLAIMS_CONFLICT,         Film.readNamedId,            EXPRESSION

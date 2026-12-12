@@ -1,0 +1,5 @@
+Reported at the `@construct`, the detail naming what the field returns: a list, a `@table` type, an interface, a union, a scalar or an enum.
+
+A construct builds one object from its parent's row: the type the field returns is bound to no table, and each of its fields reads a slot, a value the mapping fills from a column of the parent. A list has no one object to build. A xref:directives/table.adoc[`@table`] type is read from rows of its own table, never from its parent's. An interface or a union has no one set of fields to fill, and a scalar or an enum has no fields at all.
+
+*Next step.* Return a single object type without `@table` whose fields read the slots the mapping fills. To reach rows of a table, use xref:directives/reference.adoc[`@reference`] instead. See xref:directives/construct.adoc[`@construct`].

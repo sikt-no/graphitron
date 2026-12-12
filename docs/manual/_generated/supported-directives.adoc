@@ -10,6 +10,7 @@ The rewrite generator declares and supports the following directives. Each is do
 * `@asFacet`
 * `@assertType`
 * `@condition`
+* `@construct`
 * `@defaultOrder`
 * `@defaultTenant`
 * `@discriminate`
