@@ -74,15 +74,6 @@ class DetectionReadReachGateTest {
     static {
         REACH.put("ClaimConflicts", Set.of());
 
-        REACH.put("ArgmappingProjectionDefects", Set.of(
-            "graphitron_argmapping_match",
-            "graphql_element_field",
-            "intent_argmapping_bound_parameter_type",
-            "intent_argmapping_key_column_candidate",
-            "intent_argmapping_projection_defect",
-            "intent_resolved_node_key_projection",
-            "intent_resolved_node_key_shape"));
-
         // graphql_poly_member is the participants of a field's target, read beside the stored target
         // and binding. It is the union of the two captured member tables, and the
         // reference-for application that reaches it answers no slower than it did through the

@@ -19,8 +19,7 @@ import java.util.Set;
  *
  * <p>Each family keeps its own typed product rather than being flattened to errors here: the
  * authored-claim family's field verdicts are read by the LSP snapshot's {@code Conflicted}
- * projection overlay, and the {@code argMapping} family's defects carry the coordinates a consumer
- * would otherwise recover by parsing a message. {@link #violations()} is the one place the error
+ * projection overlay. {@link #violations()} is the one place the error
  * stream is assembled, in family declaration order, so no caller decides the order for itself.
  *
  * <p>{@link #referenceForParticipants} is the family whose question no single coordinate can ask:
@@ -44,7 +43,6 @@ import java.util.Set;
  * The record is therefore what one open store yielded, violations and emission facts alike.
  */
 public record StoreDetections(ClaimConflicts.Detection claims,
-                              ArgmappingProjectionDefects.Detection argmappingProjections,
                               ReferenceForParticipantDefects.Detection referenceForParticipants,
                               SessionIdentityDefects.Detection sessionIdentity,
                               NodeIdDecodeCoverageFacts.Facts nodeIdDecodeCoverage,
@@ -67,7 +65,6 @@ public record StoreDetections(ClaimConflicts.Detection claims,
     public static Map<String, Set<Table<?>>> reads() {
         var roster = new LinkedHashMap<String, Set<Table<?>>>();
         roster.put("ClaimConflicts", ClaimConflicts.READS);
-        roster.put("ArgmappingProjectionDefects", ArgmappingProjectionDefects.READS);
         roster.put("ReferenceForParticipantDefects", ReferenceForParticipantDefects.READS);
         roster.put("SessionIdentityDefects", SessionIdentityDefects.READS);
         roster.put("NodeIdDecodeCoverageFacts", NodeIdDecodeCoverageFacts.READS);
@@ -87,7 +84,6 @@ public record StoreDetections(ClaimConflicts.Detection claims,
             case ClassifiedRun.Absent ignored -> StoreDetections.empty();
             case ClassifiedRun.Present present -> {
                 yield new StoreDetections(ClaimConflicts.detect(dsl, graphName),
-                    ArgmappingProjectionDefects.detect(dsl, graphName),
                     ReferenceForParticipantDefects.detect(dsl, graphName),
                     SessionIdentityDefects.detect(dsl, graphName),
                     NodeIdDecodeCoverageFacts.read(dsl, graphName),
@@ -99,7 +95,6 @@ public record StoreDetections(ClaimConflicts.Detection claims,
     /** The empty detection, for callers running capture without the detection pass. */
     public static StoreDetections empty() {
         return new StoreDetections(ClaimConflicts.Detection.empty(),
-            ArgmappingProjectionDefects.Detection.empty(),
             ReferenceForParticipantDefects.Detection.empty(),
             SessionIdentityDefects.Detection.empty(),
             NodeIdDecodeCoverageFacts.Facts.empty(),
@@ -109,7 +104,6 @@ public record StoreDetections(ClaimConflicts.Detection claims,
     /** Every violation every family minted, each family's own order preserved within it. */
     public List<ValidationError> violations() {
         var out = new ArrayList<>(claims.violations());
-        out.addAll(argmappingProjections.violations());
         out.addAll(referenceForParticipants.violations());
         out.addAll(sessionIdentity.violations());
         return List.copyOf(out);

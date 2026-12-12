@@ -350,8 +350,7 @@ class RulePlanGateTest {
         "graphql_schema_problem",
         "graphitron_minted_conflict",
         "rejection_validation_error",
-        "rejection_validation_error_directive",
-        "intent_argmapping_projection_defect");
+        "rejection_validation_error_directive");
 
     private static List<String> unexplained() {
         return unexplainedReads(reads(PLANS)).stream().map(RulePlanGateTest::describe).toList();

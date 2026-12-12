@@ -108,15 +108,6 @@ Under an input object built into a jOOQ record, a nested input groups onto the r
 
 *Next step.* Correct case or pull in the missing schema file. xref:directives/nodeId.adoc[`@nodeId` directive reference] covers the typeName resolution.
 
-[#attempt-nodeid-key-column]
-=== nodeid-key-column
-
-*Sample line.* `[author-error] @node keyColumns 'customer_id' did not match a column on table 'customer'; did you mean: CUSTOMER_ID`.
-
-*Cause.* A `@node` directive's `keyColumns:` or `legacyKeyColumns:` argument named a column the bound table doesn't carry.
-
-*Next step.* Correct case (jOOQ-generated identifiers are usually upper-snake) or update the list after a schema change. xref:directives/node.adoc[`@node` directive reference] covers the `keyColumns:` and `legacyKeyColumns:` contracts.
-
 == Drift protection
 
 `DiagnosticsDocCoverageTest` asserts every value of `RejectionKind` and `Rejection.AttemptKind` has an anchored `=== <kebab-case-name>` heading on this page, and every such heading corresponds to an enum value. A new diagnostic added to one of these enums cannot land green without a doc paragraph; an obsolete code's removal forces the heading's removal.

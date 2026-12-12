@@ -390,8 +390,8 @@ final class RoutineDirectiveResolver {
      * output against the declared type rejects the binding the decode exists to make work. The
      * checks below are also structurally unable to judge it: the key list and the column's binding
      * type are captured facts, and this runs before capture. So the whole judgment is the store's,
-     * which has an arm for each way it fails,
-     * {@link no.sikt.graphitron.model.derive.ArgmappingProjectionDefects} decoding them.
+     * which refuses each way it fails as an entry defect at the pair, the {@code @nodeId} or the
+     * node type.
      * Standing aside here rather than there is not a second copy of that rule: it is this gate
      * declining to answer a question about a value it is not looking at.
      */

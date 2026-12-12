@@ -320,15 +320,13 @@ own owes the same order.
 
 It would be dishonest to present this as enforced. Most of it is not.
 
-It would also be misleading to present the store as though every relation in it followed the page.
-The `intent_` family does not. It accumulated before this discipline was settled, it is the place
-rules went when nobody decided where they belonged, and it is dissolving: a rule that reads one
-family's facts moves into that family, and the ones this work has reached have been deleted rather
-than improved. It is the second largest family in the store, so a reader will meet it early. Do not
-model on it, and do not take a shape found there as precedent.
+The store once held a family that followed none of this. The `intent_` family accumulated before
+this discipline was settled, the place rules went when nobody decided where they belonged, and it
+dissolved: a rule that read one family's facts moved into that family, and the rest were deleted
+rather than improved, the last of them once the stages stating their facts had landed. No relation
+carries the prefix now, and a shape remembered from it is no precedent.
 
-New work builds new and clean. It reads no `intent_` relation or view, even as a stopgap: a fact
-that exists only there is captured or derived properly first. And it adds nothing to the derivation
+New work builds new and clean. It adds nothing to the derivation
 gatherer, which is dissolving too, unless the change dissolves something there; a derivation step
 moves to its owner's anchor phase. Both rules exist because a new reader or step in a dissolving
 family is one more thing to dissolve later. Before placing a change, check the owner in

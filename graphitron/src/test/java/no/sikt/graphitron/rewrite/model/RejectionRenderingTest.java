@@ -110,13 +110,6 @@ class RejectionRenderingTest {
     }
 
     @Test
-    void unknownNodeIdKeyColumnFactoryTagsAttemptKindNodeIdKeyColumn() {
-        var r = (Rejection.AuthorError.UnknownName) Rejection.unknownNodeIdKeyColumn(
-            "key column 'id_3' could not be resolved", "id_3", List.of("id_1", "id_2"));
-        assertThat(r.attemptKind()).isEqualTo(Rejection.AttemptKind.NODEID_KEY_COLUMN);
-    }
-
-    @Test
     void prefixedWithPreservesUnknownNameTypedFields() {
         var inner = (Rejection.AuthorError.UnknownName) Rejection.unknownColumn(
             "column 'titel' not found on table 'film'", "titel", List.of("title", "title_ft"));

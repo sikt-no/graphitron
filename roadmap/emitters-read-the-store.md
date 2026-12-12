@@ -1050,7 +1050,7 @@ the store is not, each emitter's query being its own.
     A faceted child connection whose path steps through a `@routine` stays
     `FACETED_ROUTINE_CONNECTION_UNSUPPORTED` until this node renders it.
   * **A connection-typed field's fetcher is emitted from the store, on its stated connection**
-    `blocked`, on "The projection units are rendered from the store" and "The root query fetchers are emitted from the store". A connection field and its count and facet siblings read
+    `blocked`, on "A projection unit is emitted from the store, censused" and "The root query fetchers are emitted from the store". A connection field and its count and facet siblings read
     their query and connection off the store. R1119's slice 8e.3 shipped ahead of it on the walk (Alf,
     2026-12-07): the walk's count and facets closures capture the producer's `dsl` wherever the
     `ConnectionKey` has parts, so this node takes a connection below a vouched entity over from the walk
@@ -1140,16 +1140,18 @@ the store is not, each emitter's query being its own.
     (`defects/routine-node-id-slot`), which replaces the plan's reachability gate. A Query-root
     routine read returning an interface or a union is refused whatever its path as
     `ROUTINE_RETURN_NOT_OBJECT` (`defects/routine-read-polymorphic-return`).
-  * **The intent node-key relations go** `open`.
-    `ArgmappingProjectionDefects` and its detections, the three
-    `intent_argmapping_` projection views, `intent_resolved_node_key_shape` and
-    `intent_argmapping_bound_parameter_type`, with their gate entries and fact documents. R876 keeps
-    `graphitron_argmapping_candidate` and `graphitron_argmapping_match`. Before anything goes, each
-    unpinned verdict row of `argmapping-projection-defect.graphqls` (eleven when last counted) is
-    pinned to the store code that refuses the same case, so nothing `ArgmappingProjectionDefects`
-    refuses today is accepted once it goes; a case with no store code stops the work for a ruling.
-    `facts/undecided/resolved-node-key-projection.graphqls` goes with the views, the undecided
-    ceiling coming down by one.
+  * **The intent node-key relations go** `done`. `ArgmappingProjectionDefects`, `NodeIdMessages`,
+    `Rejection.unknownNodeIdKeyColumn` and its attempt kind, and the five views, which were the
+    whole of the `intent_` family, are gone with their gate entries; the family is retired from
+    `meta_family`, and `facts/undecided/resolved-node-key-projection.graphqls` went with the views.
+    Each verdict row of `argmapping-projection-defect.graphqls` is pinned to the store code refusing
+    it, at the pair, the `@nodeId` or the node type, and so is the type mismatch of
+    `node-id-decode-mapped-parameter.graphqls`; the primitive-parameter arm was
+    `NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT` already, and the deferral arm could not fire, every site
+    being an emitting one. One case had no store code: a whole composite id an `argMapping` hands
+    to a parameter of the node's own record, refused as a bare binding and accepted by the store as
+    the whole key landing on the record, as it is where the parameter is reached by name. Alf ruled
+    it accepted (2026-12-12), and the document holds it as a near miss.
 
 ## The order model (2026-12-02)
 
@@ -1265,7 +1267,7 @@ sort-key path inference and `SORT_KEY_NOT_A_COLUMN`'s removal, the shared transa
 (`OwnedTransactionBody`), the stored nesting absence rule, and the generator's key-projection route.
 The order of work from here, each node's own text saying what closes it:
 
-1. "The intent node-key relations go", pinning the verdict rows first.
+1. "The intent node-key relations go" (done, 2026-12-12).
 2. S4, deleting the old order relations, which nothing outside their own writer rules reads.
 3. "The manual states the stored nesting absence", a known fault; and "A nesting's provable members
    are stated once" taken to Alf as a design.
@@ -1329,6 +1331,16 @@ Recorded as each node lands.
   the `Optional<OutboxHook>` parameters of `emitKeysTransaction` and `perRowLoop`: a
   write's transaction body and its `@outbox` companions are rendered by `OwnedTransactionBody`, which
   the walk hands its statement.
+* `ArgmappingProjectionDefects`, its `BARE_NODE_ID`, `MISSING_TYPE_NAME`, `UNKNOWN_KEY_COLUMN` and
+  `KEY_COLUMN_TYPE_MISMATCH` verdicts, `NodeIdMessages`, `StoreDetections.argmappingProjections`,
+  `Rejection.unknownNodeIdKeyColumn`, `Rejection.AttemptKind.NODEID_KEY_COLUMN` and the glossary's
+  `nodeid-key-column`: an `argMapping` binding opening a node id is refused by the store's entry
+  defects, `NODE_ID_COLUMN_UNNAMED`, `ARGMAPPING_KEY_COLUMN_UNRESOLVED`,
+  `NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT`, `NODE_ID_TARGET_UNRESOLVED` and `NODE_WITHOUT_KEY`.
+* `intent_resolved_node_key_shape`, `intent_argmapping_bound_parameter_type`,
+  `intent_argmapping_key_column_candidate`, `intent_resolved_node_key_projection`,
+  `intent_argmapping_projection_defect`, and the `intent_` family itself: no relation carries the
+  prefix, and `meta_family` no longer rosters it.
 
 ## Reviewer findings
 

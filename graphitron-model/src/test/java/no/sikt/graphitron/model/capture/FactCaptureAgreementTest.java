@@ -74,8 +74,8 @@ import no.sikt.graphitron.model.diagnostics.ValidationError;
  *       rows are derived in the widest sense of the arm, being rows the DDL alone determines
  *       rather than anything a run reads, which is why the rosters sit here. A pure re-projection
  *       (the {@code diagnostic} union) registers the base relations it projects and its
- *       agreement is vacuous by construction; a semantic derivation (the {@code intent_} claim
- *       views and the demand relations) registers with its own anchor instead, which lives with
+ *       agreement is vacuous by construction; a semantic derivation (a claim view or a demand
+ *       relation) registers with its own anchor instead, which lives with
  *       its reader's test
  *       (the authored-claim views carry their reason in two places, because a rule reading what an
  *       author wrote is asked both what it makes of a set of applications and whether real SDL

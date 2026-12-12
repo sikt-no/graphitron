@@ -102,7 +102,7 @@ Every fact in the store is there because somebody decided it was worth capturing
 
 **A stored relation owes three things:** an owner, which is the code that writes it, declared in `meta_relation`; a grain, said as a sentence that finishes cleanly; and a mark and a sweep, which is what makes deletion work, since the sweep is what lets `ON DELETE CASCADE` collect anything that hung off a thing the corpus no longer has.
 
-The `intent_` family follows none of this. It accumulated before the discipline settled and is dissolving; do not take a shape found there as precedent.
+The `intent_` family, which followed none of this, has dissolved; a shape remembered from it is no precedent.
 
 Full version: `docs/architecture/explanation/modeling-discipline.adoc`.
 

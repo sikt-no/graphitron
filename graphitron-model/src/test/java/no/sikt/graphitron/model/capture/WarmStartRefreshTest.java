@@ -725,12 +725,12 @@ class WarmStartRefreshTest {
     }
 
     /**
-     * {@link #TABLE_BOUND_SDL} captured over a real catalog, so the intent targets take rows.
+     * {@link #TABLE_BOUND_SDL} captured over a real catalog, so the table-bound relations take rows.
      *
      * <p>With the corpus rather than {@code SubjectConfig.none()}, which is what makes that
      * sentence true. The document gatherer re-reads the corpus from configuration, and the entry
      * relations it anchors are swept against what it wrote, so a pass given no corpus loses every
-     * {@code @table} binding to that sweep and leaves the whole intent_ family empty however bound
+     * {@code @table} binding to that sweep and leaves every relation reading a binding empty however bound
      * the schema is. {@code CapturedStore.corpusOf} exists for exactly this and its own comment
      * names the silence.
      */

@@ -10,7 +10,7 @@ flowchart LR
     A[".graphqls files"] --> B["SchemaLoader<br/>(parse + auto-inject<br/>directives.graphqls)"]
     B --> C["GraphitronSchemaBuilder<br/>(classification walk;<br/>transitional surface)"]
     B --> D["ModelCapture<br/>(total transcription into<br/>the store's base relations)"]
-    D --> E["Claims and violations<br/>(intent_ claim views,<br/>violation facts)"]
+    D --> E["Claims and violations<br/>(claims, entry defects,<br/>violation facts)"]
     C --> F["GraphitronSchemaValidator<br/>(fused with store-derived<br/>violations)"]
     E --> F
     F --> G["EmitPlan<br/>(join facts into<br/>command relations)"]
@@ -60,7 +60,7 @@ Accepted, where the store generates them: a row or record key read off the membe
 
 == Claims and violations as facts
 
-Above the base relations the DDL defines the `intent_` family as views, a family that is dissolving into the families that own its facts. What every element claims is `graphitron_claim`, by kind and priority, and two claims an element cannot hold together are a `CLAIMS_CONFLICT` entry defect, which `ClaimConflicts` projects into the same located `ValidationError` the retired walk-side detector sites used to produce. The diagnostic relations (`rejection_`, `lint_`, `build_warning_`, `javac_`) record rejection, lint, advisory and compile rows, unioned by the deliberately prefix-less `diagnostic` read surface that the MCP diagnostics tools serve; why a violation is a row rather than a log line is xref:fact-model.adoc[The fact model]. The diagnostics writers run in the dev session, which holds a live store handle across builds.
+Above the base relations the owning gatherers derive what each fact means, each in its own family. What every element claims is `graphitron_claim`, by kind and priority, and two claims an element cannot hold together are a `CLAIMS_CONFLICT` entry defect, which `ClaimConflicts` projects into the same located `ValidationError` the retired walk-side detector sites used to produce. The diagnostic relations (`rejection_`, `lint_`, `build_warning_`, `javac_`) record rejection, lint, advisory and compile rows, unioned by the deliberately prefix-less `diagnostic` read surface that the MCP diagnostics tools serve; why a violation is a row rather than a log line is xref:fact-model.adoc[The fact model]. The diagnostics writers run in the dev session, which holds a live store handle across builds.
 
 == Validation derives
 

@@ -44,7 +44,7 @@ import java.util.stream.Stream;
  * <li>{@code dead}: nothing reaches it and nothing names it.</li>
  * </ul>
  *
- * <p>A view under {@code intent_} is marked dissolving, since those take no further investment and an {@code untested} one among them is not a call for a test. Written
+ * <p>Written
  * to {@code target/view-census/views.tsv}, one row per view with its definition's length in
  * characters, which is what its parsed form costs every store, and the views its own body reads,
  * since no view reads another and the count of those that do is the measure that rule is held to.
@@ -112,7 +112,7 @@ class ViewCensusReport {
 
         var mainReferences = mainReferences(views);
         var rows = new ArrayList<String>();
-        rows.add("view\tverdict\tdissolving\tchars\treads_views\tmain_modules\ttest_modules\tnamed_in_main");
+        rows.add("view\tverdict\tchars\treads_views\tmain_modules\ttest_modules\tnamed_in_main");
         int viewUponView = 0;
         var tally = new TreeMap<String, Integer>();
         var chars = new TreeMap<String, Long>();
@@ -127,8 +127,7 @@ class ViewCensusReport {
             } else {
                 verdict = "dead";
             }
-            boolean dissolving = view.startsWith("intent_");
-            tally.merge(verdict + (dissolving ? "/dissolving" : ""), 1, Integer::sum);
+            tally.merge(verdict, 1, Integer::sum);
             chars.merge(verdict, (long) length.get(view), Long::sum);
             var named = new ArrayList<>(mainReferences.getOrDefault(view, Set.of()));
             var readsViews = new TreeSet<String>();
@@ -141,7 +140,7 @@ class ViewCensusReport {
             if (!readsViews.isEmpty()) {
                 viewUponView++;
             }
-            rows.add(String.join("\t", view, verdict, dissolving ? "yes" : "", Integer.toString(length.get(view)),
+            rows.add(String.join("\t", view, verdict, Integer.toString(length.get(view)),
                 String.join(",", readsViews),
                 String.join(",", directByMain.getOrDefault(view, Set.of())),
                 String.join(",", directByTest.getOrDefault(view, Set.of())),

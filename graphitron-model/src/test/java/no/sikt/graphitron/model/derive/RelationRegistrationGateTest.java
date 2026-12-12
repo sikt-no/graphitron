@@ -401,12 +401,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_type_backing", Arm.DERIVED);
         registrations.put("code_classpath_class", Arm.DERIVED);
         registrations.put("code_class_exit", Arm.DERIVED);
-        registrations.put("intent_resolved_node_key_shape", Arm.DERIVED);
         registrations.put("graphitron_argmapping_match", Arm.DERIVED);
-        registrations.put("intent_argmapping_bound_parameter_type", Arm.DERIVED);
-        registrations.put("intent_argmapping_key_column_candidate", Arm.DERIVED);
-        registrations.put("intent_resolved_node_key_projection", Arm.DERIVED);
-        registrations.put("intent_argmapping_projection_defect", Arm.DERIVED);
         registrations.put("graphitron_fetcher", Arm.DERIVED);
         registrations.put("graphitron_producer", Arm.DERIVED);
         registrations.put("graphitron_producer_candidate", Arm.DERIVED);
