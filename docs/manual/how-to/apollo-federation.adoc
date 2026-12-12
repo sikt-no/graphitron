@@ -4,7 +4,7 @@
 
 When your SDL declares an Apollo Federation `@link`, `Graphitron.buildSchema(...)` returns a federation-wrapped `GraphQLSchema` directly: `_Service.sdl`, `_entities`, the synthesised `_Entity` union, and per-type entity dispatchers are wired automatically. Without the `@link` the call returns a vanilla schema and the federation surface stays out of the build entirely. The whole transport is a small surface (one SDL declaration, one or two dependencies, one customizer hook), but it has a few sharp edges that are easy to trip over (double-wrapping with `Federation.transform`, mixing `@link` and manual directive declarations, the `<schemaInput tag>` implicit opt-in).
 
-This recipe walks the operational mechanics: declaring the `@link`, building the federation-wrapped schema, swapping in a custom entity fetcher for hand-rolled types, and the constraints around the customizer hook. For entity declaration (`@key`, `@key(resolvable: false)`, multi-alternative dispatch, the `@experimental_constructType` stub-from-another-subgraph pattern), read xref:federation-keys.adoc[How-to: Federation key fields] first.
+This recipe walks the operational mechanics: declaring the `@link`, building the federation-wrapped schema, swapping in a custom entity fetcher for hand-rolled types, and the constraints around the customizer hook. For entity declaration (`@key`, `@key(resolvable: false)`, multi-alternative dispatch), read xref:federation-keys.adoc[How-to: Federation key fields] first.
 
 == Declare the federation `@link`
 

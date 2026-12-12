@@ -174,30 +174,6 @@ class DirectiveSupportReportTest {
     }
 
     @Test
-    void renderMigrationWithholdsNotInUseDirectivesFromSupported() {
-        // A rewrite that declares a genuinely-supported directive (table), the withheld-but-declared
-        // one (experimental_constructType), and @record (deprecated + silently ignored, kept as-is
-        // for v1, NOT dropped).
-        java.util.function.Function<String, DirectiveSupportReport.Directive> d =
-            name -> new DirectiveSupportReport.Directive(name, List.of(), List.of("FIELD_DEFINITION"));
-        var declared = List.of(
-            d.apply("table"),
-            d.apply("experimental_constructType"),
-            d.apply("record"));
-
-        String fragment = DirectiveSupportReport.renderMigration(declared, declared, java.util.Set.of());
-
-        var supportedSection = fragment.substring(
-            fragment.indexOf("=== Supported directives"),
-            fragment.indexOf("=== Legacy-only directives"));
-        // Genuinely supported directive is advertised; @record is kept as-is (deprecated + silently
-        // ignored, not dropped), so it stays under Supported too.
-        assertThat(supportedSection).contains("`@table`").contains("`@record`");
-        // The withheld directive never appears under "Supported".
-        assertThat(supportedSection).doesNotContain("`@experimental_constructType`");
-    }
-
-    @Test
     void renderMigrationStatesNoChanges_whenLegacyAndRewriteAgree() {
         var d = new DirectiveSupportReport.Directive("table",
             List.of(new DirectiveSupportReport.Arg("name", "String!", null)),

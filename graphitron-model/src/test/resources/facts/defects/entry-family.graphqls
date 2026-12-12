@@ -10,8 +10,8 @@ extend schema @withFacts(docs: [
 extend schema @expectEquals(relation: "graphql_ast_directive_application_entry",
     where: "name IN ('orderBy', 'lookupKey', 'asFacet')", rows: """
   name,      source_line
-  orderBy,   61
-  lookupKey, 68
+  orderBy,   59
+  lookupKey, 66
   asFacet,   28
   asFacet,   29
   """)
