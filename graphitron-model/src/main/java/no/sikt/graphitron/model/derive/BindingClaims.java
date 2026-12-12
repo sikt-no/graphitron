@@ -10,6 +10,7 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM_CONTAINER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT_SLOT;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.noCondition;
@@ -65,7 +66,8 @@ public final class BindingClaims {
     /**
      * States the graph's binding claims: the subtype staged from its rule and the claims derived from
      * it, every binding claim having a subtype row; the subtype pruned, then the stage's claims, then
-     * the claims merged before the subtype. Then the containers, whose rule reads the merged subtype.
+     * the claims merged before the subtype. Then the containers and the element slots, whose rules
+     * read the merged subtype.
      */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var c = GRAPHITRON_CLAIM;
@@ -84,6 +86,11 @@ public final class BindingClaims {
         var containerKey = List.of(k.GRAPH_NAME, k.COORDINATE, k.KIND, k.CLAIMER);
         RuleText.stage(dsl, k, containerKey, containerKey, noCondition(), "graphitron", STAGE,
             "graphitron_binding_claim_container_rule", graph);
+        // What each element reads by, after the COLUMN claims whose names it reads.
+        var s = GRAPHITRON_ELEMENT_SLOT;
+        RuleText.stage(dsl, s, List.of(s.GRAPH_NAME, s.COORDINATE, s.POSITION),
+            List.of(s.GRAPH_NAME, s.COORDINATE, s.POSITION, s.SPELLING), noCondition(), "graphitron", STAGE,
+            "graphitron_element_slot_rule", graph);
         EntryDefects.derive(dsl, graph, EntryDefects.BINDING_CLAIMS, EntryDefects.BINDING_CLAIM_FOREIGNS);
     }
 

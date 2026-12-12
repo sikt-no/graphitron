@@ -5149,6 +5149,24 @@ COMMENT ON COLUMN graphitron_binding_claim_container.coordinate IS 'the declared
 COMMENT ON COLUMN graphitron_binding_claim_container.kind IS 'always NODE_ID, pinned so the foreign key holds the row to a node id claim';
 COMMENT ON COLUMN graphitron_binding_claim_container.claimer IS 'the element itself';
 
+-- What a field reads by, stated once at the element: the binding rules and the column defects join
+-- it rather than each spelling the slot inline.
+CREATE TABLE graphitron_element_slot (
+  graph_name VARCHAR NOT NULL,
+  coordinate VARCHAR NOT NULL,
+  position   INT     NOT NULL,
+  spelling   VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, position),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_element (graph_name, coordinate) ON DELETE CASCADE,
+  CHECK (position >= 0)
+);
+COMMENT ON TABLE graphitron_element_slot IS 'One value an element reads, at one position, by the spelling it reads it under: one row per element and position. For example Inventory.inventoryId with @field(name: "inventory_id") reads inventory_id at 0, Inventory.store_id with no @field reads store_id, and @nodeId(typeId: "20017", keyColumns: ["store_id", "film_id"]) reads store_id at 0 and film_id at 1.';
+COMMENT ON COLUMN graphitron_element_slot.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_element_slot.coordinate IS 'the field, input field or argument reading, as graphitron_element spells it';
+COMMENT ON COLUMN graphitron_element_slot.position IS 'where the value sits among the element''s slots: 0 for a scalar or enum element reading one column, and a foreign @nodeId''s keyColumns position, from 0, for each of its key columns';
+COMMENT ON COLUMN graphitron_element_slot.spelling IS 'the name the value is read by, as written: the @field(name:) where one is claimed and the element''s own name otherwise, or the keyColumns element. What it finds, and how many, is the reader''s question, judged on the table the occurrence lands on';
+
 CREATE TABLE graphitron_node_keycolumn (
   graph_name        VARCHAR NOT NULL,
   type_name         VARCHAR NOT NULL,
@@ -14291,6 +14309,7 @@ INSERT INTO meta_stage_write VALUES
   ('producer-claims', 'graphitron_claim'),
   ('binding-claims', 'graphitron_binding_claim'),
   ('binding-claims', 'graphitron_binding_claim_container'),
+  ('binding-claims', 'graphitron_element_slot'),
   ('binding-claims', 'graphitron_claim'),
   ('binding-claims', 'graphitron_entry_defect'),
   ('binding-claims', 'graphitron_defect'),
@@ -15676,6 +15695,9 @@ INSERT INTO meta_grain VALUES
    'graph_name, coordinate, choice, bound, position, hop, ordinal', 'sdl'),
   ('occurrence-input-order-key',
    'one key at one position of the order one plural routine write keeps, in one graph',
+   'graph_name, coordinate, position', 'sdl'),
+  ('element-slot',
+   'one value one field, input field or argument reads, at one position, in one graph',
    'graph_name, coordinate, position', 'sdl'),
   ('occurrence-identifying-key',
    'one column of one key identifying a row of the one table a list or connection occurrence reads, in one graph',
@@ -18335,6 +18357,10 @@ INSERT INTO meta_relation VALUES
    'A @nodeId naming an interface or union that is no node type itself: one row per NODE_ID binding claim naming one, the claim naming the type.',
    'For example an argument carrying @nodeId(typeName: "AddressOccupant"), a union of Customer and Staff, has a row, and one naming Film has none.',
    'Whether an id is of one node type or of several is asked by the decode shape, the container defects and the member rule, each of which joined the claim, the type and the node again and spelled it slightly differently; stated once here, at the claim it details, cascading with it.'),
+  ('graphitron_element_slot', 'element-slot', 'graphitron',
+   'One value an element reads, at one position, by the spelling it reads it under: one row per element and position.',
+   'For example Inventory.inventoryId with @field(name: "inventory_id") reads inventory_id at 0, Inventory.store_id with no @field reads store_id, and @nodeId(typeId: "20017", keyColumns: ["store_id", "film_id"]) reads store_id at 0 and film_id at 1.',
+   'What a field reads by is a fact of its definition: the column binding, the foreign node id binding and their defects each spelled it inline, as the @field(name:) or the element''s own name, or the keyColumns element as written. Stated once here, at the element and not per occurrence, so those readers join one relation and a nesting type''s slot set is a query over it. Written by binding-claims beside the COLUMN claims it reads, cascading from the element.'),
   ('graphitron_field_many', 'graph-field', 'graphitron',
    'A field that returns many of its target: one row per field returning a list or a connection.',
    'For example films: [Film!]! and films: FilmsConnection are rows here, and film: Film is not.',
