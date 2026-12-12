@@ -6,7 +6,8 @@
 -- has its table. Judged only where the target could bind a table: a scalar or an enum read through a
 -- path takes its column wherever the path arrives, and a @pivot reads its projection from the path's
 -- last table, so neither has a table to be missing; a path ending on a @routine lands on its
--- function's derived table, which needs none. The detail is the target type.
+-- function's derived table, which needs none. A path beside a @construct is the claim conflict below
+-- and not this. The detail is the target type.
 SELECT c.graph_name, c.source_name, c.source_line, c.source_column,
        'REFERENCE_WITHOUT_TARGET_TABLE' AS code, c.target_type AS detail, 'path-claims' AS stage
   FROM graphitron_join_path_claim c
@@ -44,7 +45,10 @@ SELECT c.graph_name, c.source_name, c.source_line, c.source_column,
                      JOIN graphql_argument_element ef
                        ON ef.graph_name = da.graph_name AND ef.coordinate = da.coordinate
                     WHERE ef.graph_name = f.graph_name AND ef.type_name = f.type_name
-                      AND ef.field_name = f.field_name AND da.directive_name = 'pivot'))
+                      AND ef.field_name = f.field_name AND da.directive_name = 'pivot')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application ca
+                    WHERE ca.graph_name = c.graph_name AND ca.coordinate = c.element_coordinate
+                      AND ca.directive_name = 'construct'))
 UNION ALL
 -- A @routine naming a routine more than one schema declares with a generated call, at the @routine:
 -- nothing says which it calls. The detail is the name as written.

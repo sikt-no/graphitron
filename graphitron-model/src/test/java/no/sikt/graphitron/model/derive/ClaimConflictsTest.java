@@ -65,6 +65,9 @@ class ClaimConflictsTest {
         assertThat(reported).containsExactly(
             entry("Failure", conflict("table", "error")),
             entry("Misspelt", conflict("table", "error")),
+            entry("Film.constructAndReference", conflict("construct", "reference")),
+            entry("Film.constructAndService", conflict("service", "construct")),
+            entry("Film.constructAndSplitQuery", conflict("construct", "splitQuery")),
             entry("Film.namedAndComputed", conflict("externalField", "field")),
             entry("Film.readNamedId", conflict("externalField", "nodeId")),
             entry("Film.readTwice", conflict("externalField", "nodeId")),

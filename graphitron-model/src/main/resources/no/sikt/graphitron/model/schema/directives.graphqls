@@ -642,6 +642,24 @@ directive @routine(
 ) repeatable on FIELD_DEFINITION
 
 """
+Builds the field's object from its parent's row. The field returns a single object type with no
+`@table`, whose fields read named values, its slots, and the mapping says which of the parent's
+columns fills each, so one such type serves every parent whatever each calls its columns. The field
+runs no query of its own: its values are columns of the parent's. Graphitron does not generate it
+yet, and refuses a schema that applies it.
+"""
+directive @construct(
+  """
+  Fills the returned type's slots. Each entry is `slot: source`; multiple entries are
+  comma-separated. A slot is the column a field of the returned type reads: its `@field(name:)`,
+  else its own name, and each key column a foreign `@nodeId(typeId:, keyColumns:)` names. The
+  source is a column of the parent's row: a bare name is looked up there, the same as
+  `$source.<column>`.
+  """
+  argMapping: String!
+) on FIELD_DEFINITION
+
+"""
 Writes one message to the transactional outbox at the moment named by `on`. A `SUCCESS` message,
 the default, is written every time the mutation field succeeds, inside the transaction that made
 the change, so the message exists if and only if the write committed, or, for a service that

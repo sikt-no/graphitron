@@ -82,7 +82,8 @@ public final class OccurrenceBindings {
             "graphitron", "occurrence-bindings", "graphitron_condition_parent_keys_fill_rule", graph);
         EntryDefectKeyColumns.derive(dsl, graph, EntryDefects.BINDINGS.stage());
         EntryDefects.derive(dsl, graph, EntryDefects.CONDITION_PARENT_KEY_PARTS, EntryDefects.BINDINGS,
-            EntryDefects.METHOD_BINDINGS, EntryDefects.FIELD_READS, EntryDefects.FILTER_CONDITIONS);
+            EntryDefects.METHOD_BINDINGS, EntryDefects.FIELD_READS, EntryDefects.FILTER_CONDITIONS,
+            EntryDefects.CONSTRUCTS);
     }
 
     /**

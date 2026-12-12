@@ -16,10 +16,12 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM_CONTENDER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_PATH_STEP;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_FIELD_DEFINITION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_TYPE_DECLARATION_ENTRY;
 
@@ -29,7 +31,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_TYPE_DECLARATION_ENTRY
  * the directives that wrote the claims and path steps under it, aggregated into the one message a
  * build report names them in. The defects and their claims are the facts; which directive wrote a
  * claim is read off the application at the claim's written position, and the message is this
- * reader's own.
+ * reader's own. A {@code @construct} claims nothing, so it, and a path or {@code @splitQuery} beside
+ * it, are named off the contenders the conflict rule weighed at the field.
  */
 public final class ClaimConflicts {
 
@@ -45,7 +48,11 @@ public final class ClaimConflicts {
     public static final Set<Table<?>> READS = Set.of(GRAPHITRON_ENTRY_DEFECT,
         GRAPHITRON_ENTRY_DEFECT_CLAIM, GRAPHITRON_ENTRY_DEFECT_PATH_STEP, GRAPHITRON_CLAIM,
         GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED, GRAPHQL_AST_FIELD_DEFINITION_ENTRY,
-        GRAPHQL_AST_TYPE_DECLARATION_ENTRY);
+        GRAPHQL_AST_TYPE_DECLARATION_ENTRY, GRAPHITRON_FIELD, GRAPHITRON_CLAIM_CONTENDER);
+
+    /** The contender kinds no claim stands behind, by the directive each is written as. */
+    private static final Map<String, String> PATH_KIND_DIRECTIVES = Map.of(
+        "CONSTRUCT", "construct", "REFERENCE", "reference", "SPLIT_QUERY", "splitQuery");
 
     /** The detection pass's typed product. */
     public record Detection(List<ValidationError> violations) {
@@ -117,6 +124,20 @@ public final class ClaimConflicts {
             .where(ps.GRAPH_NAME.eq(graphName))
             .forEach(r -> out.computeIfAbsent(new Site(r.value1(), r.value2(), r.value3(), r.value4()),
                 k -> new TreeSet<>()).add(AuthoredClaim.ROUTINE.directive()));
+        var e = GRAPHITRON_ENTRY_DEFECT;
+        var fe = GRAPHQL_AST_FIELD_DEFINITION_ENTRY;
+        var f = GRAPHITRON_FIELD;
+        var cc = GRAPHITRON_CLAIM_CONTENDER;
+        dsl.selectDistinct(e.SOURCE_NAME, e.SOURCE_LINE, e.SOURCE_COLUMN, e.CODE, cc.KIND)
+            .from(e)
+            .join(fe).on(fe.GRAPH_NAME.eq(e.GRAPH_NAME), fe.SOURCE_NAME.eq(e.SOURCE_NAME),
+                fe.SOURCE_LINE.eq(e.SOURCE_LINE), fe.SOURCE_COLUMN.eq(e.SOURCE_COLUMN))
+            .join(f).on(f.GRAPH_NAME.eq(fe.GRAPH_NAME), f.TYPE_NAME.eq(fe.TYPE_NAME), f.FIELD_NAME.eq(fe.NAME))
+            .join(cc).on(cc.GRAPH_NAME.eq(f.GRAPH_NAME), cc.COORDINATE.eq(f.COORDINATE),
+                cc.KIND.in(PATH_KIND_DIRECTIVES.keySet()))
+            .where(e.GRAPH_NAME.eq(graphName), e.CODE.eq(CONFLICT))
+            .forEach(r -> out.computeIfAbsent(new Site(r.value1(), r.value2(), r.value3(), r.value4()),
+                k -> new TreeSet<>()).add(PATH_KIND_DIRECTIVES.get(r.value5())));
         return out;
     }
 

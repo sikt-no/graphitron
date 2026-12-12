@@ -4306,11 +4306,11 @@ CREATE TABLE graphitron_claim_kind (
   kind   VARCHAR NOT NULL,
   family VARCHAR NOT NULL,
   PRIMARY KEY (kind),
-  CHECK (family IN ('PRODUCER', 'BINDING', 'TYPE'))
+  CHECK (family IN ('PRODUCER', 'BINDING', 'TYPE', 'CONTENDER'))
 );
 COMMENT ON TABLE graphitron_claim_kind IS 'One kind of thing an element can claim, with the family it belongs to. For example SERVICE is a PRODUCER kind and NODE_ID a BINDING kind.';
 COMMENT ON COLUMN graphitron_claim_kind.kind IS 'the kind claimed, and the whole key; unique across families, so a claim''s kind names its family alone';
-COMMENT ON COLUMN graphitron_claim_kind.family IS 'which question the kind answers: PRODUCER, what a field runs, BINDING, what an occurrence of the element takes, or TYPE, what a type stands for. A reader picks among the claims of one family at one element; kinds of different families answer different questions';
+COMMENT ON COLUMN graphitron_claim_kind.family IS 'which question the kind answers: PRODUCER, what a field runs, BINDING, what an occurrence of the element takes, TYPE, what a type stands for, or CONTENDER, a kind no stage claims and only the claim conflict rule weighs, standing for what contends beside a @construct. A reader picks among the claims of one family at one element; kinds of different families answer different questions';
 
 -- Which pairs of claims may stand at one element. Any two claims at one element conflict unless a
 -- row here admits the pair, or names the defect the pair is reported under instead.
@@ -4381,8 +4381,8 @@ CREATE TABLE graphitron_claim_contender (
 );
 COMMENT ON TABLE graphitron_claim_contender IS 'One kind of claim that contends at a declared element when the claims standing there are weighed against each other: one row per element and kind. For example a field carrying @service and @lookupKey has a SERVICE and a LOOKUP row, and a field whose written path steps through a @routine no claim holds has a ROUTINE row beside its producer''s.';
 COMMENT ON COLUMN graphitron_claim_contender.graph_name IS 'the owning graph''s partition, anchored by store_graph';
-COMMENT ON COLUMN graphitron_claim_contender.coordinate IS 'the declared element, as graphitron_claim spells it; a field''s coordinate where the kind is a @routine its written path steps through';
-COMMENT ON COLUMN graphitron_claim_contender.kind IS 'the kind contending, a graphitron_claim_kind: the strongest claim of its family at the element, a claim another of its family outranks being no contender; or ROUTINE for a @routine the field''s written path steps through where no claim of that kind stands; completing the key';
+COMMENT ON COLUMN graphitron_claim_contender.coordinate IS 'the declared element, as graphitron_claim spells it; a field''s coordinate where the kind is a @routine its written path steps through, a @construct, or a path or @splitQuery written beside one';
+COMMENT ON COLUMN graphitron_claim_contender.kind IS 'the kind contending, a graphitron_claim_kind: the strongest claim of its family at the element, a claim another of its family outranks being no contender; ROUTINE for a @routine the field''s written path steps through where no claim of that kind stands; CONSTRUCT for a @construct, which claims nothing; and, at a field carrying a @construct, REFERENCE for a path written on it and SPLIT_QUERY for a @splitQuery; completing the key';
 
 -- What a field claims it runs: the producer family of the claims, one row per claim. A field with
 -- one kind is a producer of that kind, and a field with two is the defect; a reader counts kinds,
@@ -14663,6 +14663,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('outbox', 'node-key-columns'),
   ('outbox', 'nodes'),
   ('outbox', 'occurrence-bindings'),
+  ('path-claims', 'directive-applications'),
   ('path-claims', 'field-targets'),
   ('path-claims', 'tenant-columns'),
   ('path-elements', 'spelled-tables'),
@@ -16145,7 +16146,10 @@ INSERT INTO graphitron_claim_kind VALUES
   ('TABLE_TYPE', 'TYPE'),
   ('ERROR_TYPE', 'TYPE'),
   ('SCALAR_TYPE', 'TYPE'),
-  ('GENERATED_SCALAR', 'TYPE');
+  ('GENERATED_SCALAR', 'TYPE'),
+  ('CONSTRUCT',  'CONTENDER'),
+  ('REFERENCE',  'CONTENDER'),
+  ('SPLIT_QUERY', 'CONTENDER');
 
 INSERT INTO graphitron_claim_inclusion VALUES
   ('LOOKUP', 'ROUTINE', 'ROUTINE_LOOKUP_DEFERRED');
@@ -16563,6 +16567,10 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A @nodeId(typeId:) names the typeId of a node this subgraph declares, so the id is this subgraph''s own and could be encoded two ways: write typeName: naming that node instead.'),
   ('NODE_ID_FOREIGN_NOT_ROW_FIELD', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_FOREIGN_NOT_ROW_FIELD',
    'A @nodeId(typeId:, keyColumns:) sits on an argument or input field, a field of a type bound to no table, or a field following a @reference path. Another subgraph''s id is only encoded, from columns of the row the field''s own @table type reads, so there is no row to read the key from, or a decode nothing performs: move it to a field of a @table type, without @reference.'),
+  ('CONSTRUCT_TARGET_INVALID', 'error', 'GRAPHITRON', 'GRAPHITRON_CONSTRUCT_TARGET_INVALID',
+   'A @construct sits on a field returning a list, a @table type, an interface, a union, a scalar or an enum. A construct builds one object of a type bound to no table from its parent''s row, its fields reading the slots the mapping fills: return a single object type without @table.'),
+  ('CONSTRUCT_EMISSION_DEFERRED', 'error', 'UNSUPPORTED', 'GRAPHITRON_CONSTRUCT_EMISSION_DEFERRED',
+   'A @construct is captured and judged, but graphitron does not generate the object it builds yet.'),
   ('NODE_ID_NOT_ID_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_NOT_ID_TYPE',
    'A @nodeId sits on a slot whose type is not ID, and every encode and decode is an ID''s, so the directive would bind the wire value undecoded: change the type to ID or remove the directive.'),
   ('NODE_WITHOUT_NODE_INTERFACE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_WITHOUT_NODE_INTERFACE',
@@ -16802,7 +16810,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_claim_contender', 'claim-contender', 'graphitron',
    'One kind of claim that contends at a declared element when the claims standing there are weighed against each other: one row per element and kind.',
    'For example a field carrying @service and @lookupKey has a SERVICE and a LOOKUP row, and a field whose written path steps through a @routine no claim holds has a ROUTINE row beside its producer''s.',
-   'The path claims'' conflict rule pairs each contender at an element with every other, reading the set twice in one block, and spelled it as a common table expression the rule files no longer hold. Each reader of graphitron_claim picks its own winner; these are this rule''s: the strongest claim of each family, and a @routine a field''s written path steps through, which is a step of the path and never a producer, weighed as the ROUTINE its application writes. Written by path-claims after the path claims it reads and before the defects that read it. A coordinate is not held to graphitron_element: like a claim, it is the element claimed for, and the stage''s prune removes a row a reading no longer states.'),
+   'The path claims'' conflict rule pairs each contender at an element with every other, reading the set twice in one block, and spelled it as a common table expression the rule files no longer hold. Each reader of graphitron_claim picks its own winner; these are this rule''s: the strongest claim of each family, and a @routine a field''s written path steps through, which is a step of the path and never a producer, weighed as the ROUTINE its application writes; and a @construct, which builds its field''s object from the parent''s row and so claims nothing, weighed as CONSTRUCT, with a path or a @splitQuery written beside it weighed as REFERENCE and SPLIT_QUERY, which contend nowhere else, so no schema without a @construct gains a contender. Written by path-claims after the path claims it reads and before the defects that read it. A coordinate is not held to graphitron_element: like a claim, it is the element claimed for, and the stage''s prune removes a row a reading no longer states.'),
   ('graphitron_join_path_claim', 'path-claim', 'graphitron',
    'One place a path is written, by the declared element it is written on and the type it reaches: one row per field declaration writing @routine or @reference, @referenceFor application, argument and input field writing a path.',
    'For example Store.people with @referenceFor(type: "Staff") is the claim (Store.people, Staff), of kind REFERENCE_FOR.',

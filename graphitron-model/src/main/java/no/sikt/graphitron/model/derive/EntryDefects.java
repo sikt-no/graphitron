@@ -178,6 +178,10 @@ public final class EntryDefects {
     public static final Rule FIELD_READS =
         Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_field_read_entry_defect_rule");
 
+    /** A {@code @construct} its field reaches, which graphitron does not generate yet. */
+    public static final Rule CONSTRUCTS =
+        Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_construct_entry_defect_rule");
+
     /** A row input's @condition its needs reach by different steps, which the read cannot choose between. */
     public static final Rule FILTER_CONDITIONS =
         Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_filter_condition_entry_defect_rule");
@@ -437,6 +441,10 @@ public final class EntryDefects {
     /** The binding-claims stage's rule for a {@code @nodeId(typeId:, keyColumns:)}, another subgraph's node id. */
     public static final Rule BINDING_CLAIM_FOREIGNS =
         Rule.file("graphitron", "binding-claims", "graphitron_binding_claim_foreign_entry_defect_rule");
+
+    /** The binding-claims stage's rule for a {@code @construct}, judged at the definition it is written on. */
+    public static final Rule BINDING_CLAIM_CONSTRUCTS =
+        Rule.file("graphitron", "binding-claims", "graphitron_binding_claim_construct_entry_defect_rule");
 
     /** The spelled-tables stage's rule, {@link SpelledTables}: a written table name's resolution. */
     public static final Rule SPELLED_TABLES =

@@ -91,7 +91,8 @@ public final class BindingClaims {
         RuleText.stage(dsl, s, List.of(s.GRAPH_NAME, s.COORDINATE, s.POSITION),
             List.of(s.GRAPH_NAME, s.COORDINATE, s.POSITION, s.SPELLING), noCondition(), "graphitron", STAGE,
             "graphitron_element_slot_rule", graph);
-        EntryDefects.derive(dsl, graph, EntryDefects.BINDING_CLAIMS, EntryDefects.BINDING_CLAIM_FOREIGNS);
+        EntryDefects.derive(dsl, graph, EntryDefects.BINDING_CLAIMS, EntryDefects.BINDING_CLAIM_FOREIGNS,
+            EntryDefects.BINDING_CLAIM_CONSTRUCTS);
     }
 
     /** {@code column} of the staged subtype, which names the claim's columns as the claim does. */

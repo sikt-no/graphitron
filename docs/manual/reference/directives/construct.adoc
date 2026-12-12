@@ -1,0 +1,61 @@
+= @construct
+:description: Build a field's object from its parent's row, filling the slots its type's fields read from the parent's columns.
+:!toc:
+
+Builds the annotated field's object from its parent's row. The field returns a single object type with no xref:table.adoc[`@table`]; each of that type's fields reads a named value, a _slot_, and the mapping says which column of the parent fills each. One such type serves every parent, whatever each parent calls the column, so a stub for an entity another subgraph owns needs no view or table behind it to be reached from several tables.
+
+The field runs no query of its own: its values are columns of the row its parent is read from, selected in the parent's query.
+
+IMPORTANT: Graphitron does not generate a `@construct` field yet. A build applying one is refused with xref:../defects.adoc#construct-emission-deferred[`CONSTRUCT_EMISSION_DEFERRED`] at the directive; the editor already reports what is wrong with the mapping and the field.
+
+== SDL signature
+
+[source,graphql]
+----
+directive @construct(argMapping: String!) on FIELD_DEFINITION
+----
+
+[cols="1,2,4"]
+|===
+|Name |Type |Description
+
+|`argMapping`
+|`String!`
+|The slots and what fills them. Each entry is `slot: source`; multiple entries are comma-separated, the same syntax as `argMapping` on xref:service.adoc[`@service`] and xref:routine.adoc[`@routine`].
+|===
+
+== Slots
+
+The returned type's definition gives its slots. A field's slot is the column it reads: its xref:field.adoc[`@field(name:)`] where it has one, else its own name. A foreign xref:nodeId.adoc[`@nodeId(typeId:, keyColumns:)`] field reads one slot per key column, named as written.
+
+== The default context
+
+A bare name on the right-hand side is looked up in the directive's default context, as in every `argMapping`. For `@service` and `@routine` that is the field's arguments; a `@construct` field has no arguments to bind, so its default is the parent's row. A bare `original_language_id` and `$source.original_language_id` name the same column.
+
+== Canonical example
+
+[source,graphql]
+----
+type LanguageStub {
+  languageId: Int @field(name: "language_id")
+}
+
+type Film @table(name: "film") {
+  language: LanguageStub @construct(argMapping: "language_id: language_id")
+  originalLanguage: LanguageStub @construct(argMapping: "language_id: original_language_id")
+}
+----
+
+`LanguageStub` has one slot, `language_id`. Under `Film.language` it is filled from the film's `language_id`, under `Film.originalLanguage` from its `original_language_id`.
+
+== Constraints
+
+* The field returns a single object type bound to no table. A list, a `@table` type, an interface, a union, a scalar or an enum is refused (xref:../defects.adoc#construct-target-invalid[`CONSTRUCT_TARGET_INVALID`]), the detail naming what the field returns.
+* A `@construct` claims nothing, but its field is built from the parent's row and nothing else: beside a `@service`, a `@routine`, a `@mutation`, a `@lookupKey`, a `@field`, a `@nodeId`, an `@externalField`, a `@reference` or a `@splitQuery` it is refused (xref:../defects.adoc#claims-conflict[`CLAIMS_CONFLICT`]).
+
+== See also
+
+* xref:reference.adoc[`@reference`] reaches a type that is a table of its own, through a foreign key.
+* xref:nodeId.adoc[`@nodeId`] encodes the id of a node another subgraph owns from columns of the row.
+
+xref:../index.adoc[← Reference index]
