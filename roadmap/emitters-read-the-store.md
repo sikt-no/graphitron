@@ -7,7 +7,7 @@ priority: 1
 theme: model-cleanup
 depends-on: []
 created: 2026-12-01
-last-updated: 2026-12-11
+last-updated: 2026-12-12
 ---
 
 # Generated code is emitted from the store, each emitter owning its query and its side of every seam
@@ -63,7 +63,8 @@ The walk's read path is gone
     ├── The root query fetchers are emitted from the store
     ├── A child read inline is emitted from the store
     │   ├── An inline list is emitted from the store in its stated or chosen order
-    │   └── A single child is looked up by its keys
+    │   ├── A single child is looked up by its keys
+    │   └── An inline child whose path step is joined by a condition method is emitted from the store
     ├── A narrowed inline list is emitted from the store
     ├── A pivot is stated at its occurrence and projected inline
     ├── An order is one emitted method, called by the root's helper and by a child's query
@@ -276,6 +277,21 @@ consider an sql query a private thing and each emitter should have its own").
     it. The first flip that changes an answer re-pins `TableChildNullContractExecutionTest` and
     changes `map-types-to-tables.adoc` § "When a single object resolves to `null`",
     `externalField.adoc`, `migrating-from-legacy.adoc` and `splitQuery.adoc`.
+  * **ProjectionFlip admits a unit reached through the node fetcher, `_entities`, a connection and a payload lift** `blocked`,
+    on "Whether the entity dispatch and the node fetcher are emitted is stated once", R876's "Query.node and _entities resolve apart",
+    "A connection's producer returns the connection, and its fields read it", "A connection-typed field's fetcher is emitted from the store, on its stated connection",
+    L6, L17 and "A batched child's fetcher is emitted from the store, on its stated connection".
+    `ProjectionFlip.of` strikes a unit unless every reach is the store's, and `reachedByStore`
+    (`ProjectionFlip.java`, ~255-264) counts only a `RootQuery.Emitted` root that
+    `RootReadEmitter.renders`, returning the type and taking no session, or a child read inline by a
+    flipped unit. Filed on Alf's ruling of 2026-12-12 from R1232's census of Opptak (FS main
+    `946fc4aa20`, graphitron `0bb92a3d4b`): of `Sak`'s 38 reaches only `Query.sakerV2` counts, the
+    rest being 33 payload `@splitQuery` fields under `@service` mutations,
+    `Query.sakerV2.edges.node` and `.nodes`, `Query.opptakNode` and `_entities`, and `Merknad` is
+    reached the same way, so `@construct` in Opptak waits on it. Each reach is admitted as the node
+    rendering it from the store lands: the node fetcher on the first, `_entities` on R876's, a
+    connection's `edges.node` and `nodes` on the two connection nodes, a payload lift on L6, L17
+    and the batched child's fetcher.
   * **A projection unit is emitted from the store, censused** `open`. A `ProjectionQuery` and a
     `ProjectionEmitter`, additive and uncalled, render a type's unit from `graphitron_occurrence_column`,
     `graphitron_occurrence_node_id`, each occurrence's path and, for a scalar down a path, its join
@@ -306,7 +322,7 @@ consider an sql query a private thing and each emitter should have its own").
     `graphitron_occurrence_call_method` under its call for the method, and calls the method on the
     unit's row under today's result-key formula, beneath a nullable nesting field too, where the
     expression is an unprovable member of the nesting's absence.
-  * **A child read inline is emitted from the store** `blocked`, on "An inline list is emitted from the store in its stated or chosen order" and "A single child is looked up by its keys". A
+  * **A child read inline is emitted from the store** `blocked`, on "An inline list is emitted from the store in its stated or chosen order", "A single child is looked up by its keys" and "An inline child whose path step is joined by a condition method is emitted from the store". A
     `NESTED` occurrence read down a path rather than off its parent's row, a table-bound type joined
     or listed, or a plain type over a routine's rows, is rendered by `ProjectionEmitter` as a single
     join or a list multiset over the rows its path reaches, calling the child type's own unit where
@@ -360,6 +376,16 @@ consider an sql query a private thing and each emitter should have its own").
     own node's decoded through `NodeIdDecodeEmitter` from the projection query's own read, one
     carried back from another table's node read from `graphitron_occurrence_node_id_carried`;
     closes before the flip.
+  * **An inline child whose path step is joined by a condition method is emitted from the store** `open`.
+    `ProjectionEmitter.landing` finds no table where a step is not `pairsOnly`, one a condition
+    method joins or filters beside its column pairs (`step.conditioned()`), so `inlineReason`
+    refuses such a child, single or list, as `INLINE_CHILD` (`ProjectionEmitter.java`, ~364-378); no
+    node named it, the "Left" of `SCALAR_PATH` under "A projection unit is emitted from the store, censused" being the same hop under a scalar.
+    Filed on Alf's ruling of 2026-12-12 from R1232's census of Opptak (FS main `946fc4aa20`,
+    graphitron `0bb92a3d4b`), which finds it on `Sak.soker`, `Sak.gjeldendeGskVedtak`,
+    `Sak.merknaderPaSoknaden`, `Sak.vgsDokumenter` and `Merknad.uRegOrganisasjon`, holding back
+    those units and units downstream such as `GskVedtak` and `Soker`, and with them `@construct`
+    in Opptak.
   * **An order is one emitted method, called by the root's helper and by a child's query** `open`.
     It lands ahead of the root emitters' own queries, which call it. Each `@order` and
     `@defaultOrder` the store states becomes one generated `public static` method over its target table,
