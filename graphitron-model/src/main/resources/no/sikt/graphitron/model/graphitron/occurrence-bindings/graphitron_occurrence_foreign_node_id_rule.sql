@@ -18,23 +18,19 @@ SELECT DISTINCT o.graph_name,
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = cl.graph_name AND x.coordinate = cl.coordinate
                       AND x.kind <> 'FOREIGN_NODE_ID')
-  JOIN graphitron_directive_application_authored da
-    ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
-   AND da.directive_name = 'nodeId'
   JOIN graphitron_path_need_table n
     ON n.graph_name = o.graph_name AND n.coordinate = o.coordinate
  WHERE o.graph_name = ?1 AND o.kind = 'FIELD' AND n.landing_table IS NOT NULL
-   AND EXISTS (SELECT 1 FROM graphitron_ast_foreign_node_id_keycolumn_entry e
-                WHERE e.graph_name = da.graph_name AND e.source_name = da.source_name
-                  AND e.application_line = da.source_line AND e.application_column = da.source_column)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_foreign_node_id_keycolumn_entry e
-                    WHERE e.graph_name = da.graph_name AND e.source_name = da.source_name
-                      AND e.application_line = da.source_line AND e.application_column = da.source_column
+   -- Its key columns are the element's slots, one per keyColumns element.
+   AND EXISTS (SELECT 1 FROM graphitron_element_slot s
+                WHERE s.graph_name = o.graph_name AND s.coordinate = o.element_coordinate)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_element_slot s
+                    WHERE s.graph_name = o.graph_name AND s.coordinate = o.element_coordinate
                       AND NOT EXISTS (SELECT 1 FROM sql_column_spelling c
                                        WHERE c.source_name = n.landing_source_name
                                          AND c.table_schema = n.landing_schema
                                          AND c.table_name = n.landing_table
-                                         AND c.spelling_upper = UPPER(e.column_ref) AND c.reach = 1))
+                                         AND c.spelling_upper = UPPER(s.spelling) AND c.reach = 1))
    AND NOT EXISTS (SELECT 1 FROM graphql_directive_application d
                     WHERE d.graph_name = o.graph_name AND d.coordinate = o.element_coordinate
                       AND d.directive_name = 'reference')

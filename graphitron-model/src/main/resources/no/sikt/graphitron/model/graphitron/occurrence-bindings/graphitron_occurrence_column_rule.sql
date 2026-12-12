@@ -1,5 +1,5 @@
 -- A scalar or enum occurrence that reads or binds a column, on each table its path lands on: the
--- @field(name:) where one is claimed and the element's own name otherwise, folded by case, the SQL
+-- element's slot (graphitron_element_slot) at position 0, folded by case, the SQL
 -- name before the generated one, and exactly one column answering. An occurrence claiming a node id
 -- or an expression, or running a call or a pivot of its own, reads no column here, and neither does
 -- an id: ID with no @field on a node or a type implementing Node, nor at an argument or input field
@@ -24,9 +24,9 @@ SELECT DISTINCT o.graph_name,
     ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   LEFT JOIN graphitron_argument a
     ON a.graph_name = o.graph_name AND a.coordinate = o.element_coordinate
-  JOIN graphitron_type t
-    ON t.graph_name = o.graph_name AND t.type_name = COALESCE(f.named_type, a.named_type)
-   AND t.kind IN ('SCALAR', 'ENUM')
+  -- The spelling the element reads by, which only a scalar or enum element has at position 0.
+  JOIN graphitron_element_slot s
+    ON s.graph_name = o.graph_name AND s.coordinate = o.element_coordinate AND s.position = 0
   LEFT JOIN graphitron_binding_claim cl
     ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate
    AND cl.kind = 'COLUMN'
@@ -39,7 +39,7 @@ SELECT DISTINCT o.graph_name,
   JOIN sql_column_spelling c
     ON c.source_name = COALESCE(jp.target_source_name, n.landing_source_name) AND c.table_schema = COALESCE(jp.target_schema, n.landing_schema)
    AND c.table_name = COALESCE(jp.target_table, n.landing_table)
-   AND c.spelling_upper = UPPER(COALESCE(cl.named, o.name)) AND c.reach = 1
+   AND c.spelling_upper = UPPER(s.spelling) AND c.reach = 1
  WHERE o.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate
                       AND x.kind IN ('NODE_ID', 'FOREIGN_NODE_ID', 'EXPRESSION', 'VOUCHER'))

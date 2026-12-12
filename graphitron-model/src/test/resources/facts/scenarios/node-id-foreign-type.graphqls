@@ -9,6 +9,8 @@ type Inventory @table(name: "inventory") {
   storeFilmId: ID @nodeId(typeId: "20017", keyColumns: ["store_id", "film_id"])
   filmId: ID @nodeId(typeId: "F", keyColumns: "film_id")
   filmOfOwner: ID @nodeId(typeId: "Film", keyColumns: ["FILM_ID"])
+  inventoryId: Int @field(name: "inventory_id")
+  store_id: Int
 }
 
 type Query {
@@ -41,7 +43,21 @@ extend schema @expectEquals(relation: "graphitron_binding_claim", where: "coordi
   coordinate,          kind,            named, target_name
   Inventory.filmId,      FOREIGN_NODE_ID, F,
   Inventory.filmOfOwner, FOREIGN_NODE_ID, Film,
+  Inventory.inventoryId, COLUMN,          inventory_id,
   Inventory.storeFilmId, FOREIGN_NODE_ID, 20017,
+  """)
+
+# What each field reads by, stated once at the field: a foreign @nodeId one slot per key column, at
+# its keyColumns position and spelled as written; a column field one slot at position 0, its
+# @field(name:) where written and its own name otherwise.
+extend schema @expectEquals(relation: "graphitron_element_slot", where: "coordinate LIKE 'Inventory.%'", rows: """
+  coordinate,            position, spelling
+  Inventory.filmId,      0,        film_id
+  Inventory.filmOfOwner, 0,        FILM_ID
+  Inventory.inventoryId, 0,        inventory_id
+  Inventory.storeFilmId, 0,        store_id
+  Inventory.storeFilmId, 1,        film_id
+  Inventory.store_id,    0,        store_id
   """)
 
 # Each binds at the table its row is read from, under the owner's typeId, and packs the columns of
@@ -59,6 +75,13 @@ extend schema @expectEquals(relation: "graphitron_occurrence_foreign_node_id_col
   Inventory.filmOfOwner, 0,        film_id
   Inventory.storeFilmId, 0,        store_id
   Inventory.storeFilmId, 1,        film_id
+  """)
+
+# The column fields beside them bind the column their slot spells.
+extend schema @expectEquals(relation: "graphitron_occurrence_column", rows: """
+  coordinate,            column_name
+  Inventory.inventoryId, inventory_id
+  Inventory.store_id,    store_id
   """)
 
 extend schema @assertEmpty(relation: "graphitron_occurrence_node_id")

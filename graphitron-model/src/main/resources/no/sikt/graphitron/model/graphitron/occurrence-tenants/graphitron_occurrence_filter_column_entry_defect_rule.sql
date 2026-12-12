@@ -14,7 +14,7 @@
 SELECT o.graph_name, COALESCE(da.source_name, el.source_name) AS source_name,
        COALESCE(da.source_line, el.source_line) AS source_line,
        COALESCE(da.source_column, el.source_column) AS source_column,
-       'COLUMN_UNRESOLVED' AS code, MIN(COALESCE(cl.named, o.name)) AS detail, 'occurrence-tenants' AS stage
+       'COLUMN_UNRESOLVED' AS code, MIN(sl.spelling) AS detail, 'occurrence-tenants' AS stage
   FROM graphitron_occurrence o
   JOIN graphql_ast_element_entry el
     ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
@@ -30,8 +30,8 @@ SELECT o.graph_name, COALESCE(da.source_name, el.source_name) AS source_name,
     ON ft.graph_name = ff.graph_name AND ft.type_name = ff.type_name AND ft.field_name = ff.field_name
   LEFT JOIN graphitron_routine_result rr
     ON rr.graph_name = ff.graph_name AND rr.type_name = ff.type_name AND rr.field_name = ff.field_name
-  LEFT JOIN graphitron_binding_claim cl
-    ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate AND cl.kind = 'COLUMN'
+  JOIN graphitron_element_slot sl
+    ON sl.graph_name = o.graph_name AND sl.coordinate = o.element_coordinate AND sl.position = 0
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'field'
@@ -85,7 +85,7 @@ UNION ALL
 -- predicate compares the value and the participant cannot be filtered. The detail is the spelling.
 SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
        COALESCE(da.source_column, el.source_column),
-       'COLUMN_UNRESOLVED', MIN(COALESCE(cl.named, o.name)), 'occurrence-tenants'
+       'COLUMN_UNRESOLVED', MIN(sl.spelling), 'occurrence-tenants'
   FROM graphitron_occurrence o
   JOIN graphql_ast_element_entry el
     ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
@@ -95,8 +95,8 @@ SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
     ON jp.graph_name = n.graph_name AND jp.coordinate = n.coordinate AND jp.target_type = n.target_type
   -- The participant the need reaches, a table-bound type.
   JOIN graphitron_tabletype tt ON tt.graph_name = n.graph_name AND tt.type_name = n.target_type
-  LEFT JOIN graphitron_binding_claim cl
-    ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate AND cl.kind = 'COLUMN'
+  JOIN graphitron_element_slot sl
+    ON sl.graph_name = o.graph_name AND sl.coordinate = o.element_coordinate AND sl.position = 0
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'field'
@@ -128,7 +128,7 @@ UNION ALL
 -- compares the value on any of them. The detail is the spelling.
 SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
        COALESCE(da.source_column, el.source_column),
-       'COLUMN_UNRESOLVED', MIN(COALESCE(cl.named, o.name)), 'occurrence-tenants'
+       'COLUMN_UNRESOLVED', MIN(sl.spelling), 'occurrence-tenants'
   FROM graphitron_occurrence o
   JOIN graphql_ast_element_entry el
     ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
@@ -142,8 +142,8 @@ SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
   JOIN graphitron_field ff ON ff.graph_name = fo.graph_name AND ff.coordinate = fo.element_coordinate
   JOIN graphitron_field_target ft
     ON ft.graph_name = ff.graph_name AND ft.type_name = ff.type_name AND ft.field_name = ff.field_name
-  LEFT JOIN graphitron_binding_claim cl
-    ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate AND cl.kind = 'COLUMN'
+  JOIN graphitron_element_slot sl
+    ON sl.graph_name = o.graph_name AND sl.coordinate = o.element_coordinate AND sl.position = 0
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'field'

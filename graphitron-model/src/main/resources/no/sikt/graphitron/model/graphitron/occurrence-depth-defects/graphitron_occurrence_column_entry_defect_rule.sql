@@ -1,7 +1,7 @@
 -- Column defect rule: the rows the occurrence-depth-defects stage writes into graphitron_entry_defect.
 -- A scalar or enum field's occurrence whose spelling names no column, or several, where its path
--- lands: the occurrences the column rule takes, the @field(name:) or the field's own name folded by
--- case, the SQL name before the generated one, with no candidate or more than one on the landing
+-- lands: the occurrences the column rule takes, the element's slot (graphitron_element_slot) folded
+-- by case, the SQL name before the generated one, with no candidate or more than one on the landing
 -- table. A walk that stopped lands nowhere and draws only its path's defect, and a field of a type
 -- with no table under a written path is a @pivot's projection or under REFERENCE_WITHOUT_TARGET_TABLE,
 -- with no column to judge. A declaration reached
@@ -11,7 +11,7 @@
 -- and one consumed any other way by what consumes it.
 SELECT o.graph_name, COALESCE(da.source_name, gf.source_name) AS source_name,
        COALESCE(da.source_line, gf.source_line) AS source_line, COALESCE(da.source_column, gf.source_column) AS source_column,
-       'COLUMN_UNRESOLVED' AS code, MIN(COALESCE(cl.named, o.name)) AS detail, 'occurrence-depth-defects' AS stage
+       'COLUMN_UNRESOLVED' AS code, MIN(s.spelling) AS detail, 'occurrence-depth-defects' AS stage
   FROM graphitron_occurrence o
   JOIN graphitron_field f
     ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -27,6 +27,8 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name) AS source_name,
   LEFT JOIN graphitron_binding_claim cl
     ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate
    AND cl.kind = 'COLUMN'
+  JOIN graphitron_element_slot s
+    ON s.graph_name = o.graph_name AND s.coordinate = o.element_coordinate AND s.position = 0
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'field'
@@ -62,7 +64,7 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name) AS source_name,
                              WHERE nd.graph_name = f.graph_name AND nd.type_name = f.type_name)))
    AND NOT EXISTS (SELECT 1 FROM sql_column_spelling m
                     WHERE m.source_name = COALESCE(jp.target_source_name, n.landing_source_name) AND m.table_schema = COALESCE(jp.target_schema, n.landing_schema)
-                      AND m.table_name = COALESCE(jp.target_table, n.landing_table) AND m.spelling_upper = UPPER(COALESCE(cl.named, o.name)))
+                      AND m.table_name = COALESCE(jp.target_table, n.landing_table) AND m.spelling_upper = UPPER(s.spelling))
  GROUP BY o.graph_name, COALESCE(da.source_name, gf.source_name),
           COALESCE(da.source_line, gf.source_line), COALESCE(da.source_column, gf.source_column)
 UNION ALL
@@ -126,7 +128,7 @@ SELECT n.graph_name, COALESCE(da.source_name, gf.source_name),
 UNION ALL
 SELECT o.graph_name, COALESCE(da.source_name, gf.source_name),
        COALESCE(da.source_line, gf.source_line), COALESCE(da.source_column, gf.source_column),
-       'COLUMN_AMBIGUOUS', MIN(COALESCE(cl.named, o.name)), 'occurrence-depth-defects'
+       'COLUMN_AMBIGUOUS', MIN(s.spelling), 'occurrence-depth-defects'
   FROM graphitron_occurrence o
   JOIN graphitron_field f
     ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -142,6 +144,8 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name),
   LEFT JOIN graphitron_binding_claim cl
     ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate
    AND cl.kind = 'COLUMN'
+  JOIN graphitron_element_slot s
+    ON s.graph_name = o.graph_name AND s.coordinate = o.element_coordinate AND s.position = 0
   LEFT JOIN graphitron_directive_application_authored da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'field'
@@ -175,7 +179,7 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name),
                              WHERE nd.graph_name = f.graph_name AND nd.type_name = f.type_name)))
    AND EXISTS (SELECT 1 FROM sql_column_spelling m
                 WHERE m.source_name = COALESCE(jp.target_source_name, n.landing_source_name) AND m.table_schema = COALESCE(jp.target_schema, n.landing_schema)
-                  AND m.table_name = COALESCE(jp.target_table, n.landing_table) AND m.spelling_upper = UPPER(COALESCE(cl.named, o.name))
+                  AND m.table_name = COALESCE(jp.target_table, n.landing_table) AND m.spelling_upper = UPPER(s.spelling)
                   AND m.reach > 1)
  GROUP BY o.graph_name, COALESCE(da.source_name, gf.source_name),
           COALESCE(da.source_line, gf.source_line), COALESCE(da.source_column, gf.source_column)
@@ -195,7 +199,7 @@ SELECT v.graph_name, v.source_name, v.source_line, v.source_column, v.code,
   FROM (SELECT o.graph_name, COALESCE(da.source_name, el.source_name) AS source_name,
                COALESCE(da.source_line, el.source_line) AS source_line,
                COALESCE(da.source_column, el.source_column) AS source_column,
-               COALESCE(cl.named, o.name)
+               s.spelling
                || COALESCE((SELECT ', under ' || MIN(po.name) || ', named like the embeddable '
                                    || MIN(tf.field_name) || ' of ' || st.table_name
                                    || ', which an input does not bind to yet'
@@ -209,11 +213,11 @@ SELECT v.graph_name, v.source_name, v.source_line, v.source_column, v.code,
                                AND UPPER(COALESCE(pcl.named, po.name)) IN (tf.field_name_upper, tf.jooq_name_upper)
                              WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate
                                AND po.kind = 'INPUT_FIELD'), '') AS detail,
-               COALESCE(cl.named, o.name) AS spelling,
+               s.spelling AS spelling,
                CASE WHEN EXISTS (SELECT 1 FROM sql_column_spelling sp
                                   WHERE sp.source_name = st.source_name AND sp.table_schema = st.table_schema
                                     AND sp.table_name = st.table_name
-                                    AND sp.spelling_upper = UPPER(COALESCE(cl.named, o.name)) AND sp.reach > 1)
+                                    AND sp.spelling_upper = UPPER(s.spelling) AND sp.reach > 1)
                     THEN 'COLUMN_AMBIGUOUS'
                     WHEN NOT EXISTS (SELECT 1 FROM graphitron_occurrence_column oc
                                       WHERE oc.graph_name = o.graph_name AND oc.coordinate = o.coordinate
@@ -231,8 +235,8 @@ SELECT v.graph_name, v.source_name, v.source_line, v.source_column, v.code,
            AND st.table_name = pr.record_table
           JOIN graphql_ast_element_entry el
             ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
-          LEFT JOIN graphitron_binding_claim cl
-            ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate AND cl.kind = 'COLUMN'
+          JOIN graphitron_element_slot s
+            ON s.graph_name = o.graph_name AND s.coordinate = o.element_coordinate AND s.position = 0
           LEFT JOIN graphitron_directive_application_authored da
             ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
            AND da.directive_name = 'field'

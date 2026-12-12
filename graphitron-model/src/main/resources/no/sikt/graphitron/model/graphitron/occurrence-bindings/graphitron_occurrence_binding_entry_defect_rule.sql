@@ -302,21 +302,24 @@ UNION ALL
 -- A foreign @nodeId the stage wrote no binding for, at each keyColumns element that names no column
 -- of the table the field's row is read from, or more than one: a key missing a column packs a
 -- different id, which is why the binding is absent. Reported at the element as written, the detail
--- its spelling, once per element.
+-- the slot's spelling, once per element.
 SELECT DISTINCT e.graph_name,
        e.source_name,
        e.source_line,
        e.source_column,
        'COLUMN_UNRESOLVED' AS code,
-       e.column_ref AS detail,
+       s.spelling AS detail,
        'occurrence-bindings' AS stage
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId'
+   AND da.directive_name = 'nodeId' AND da.ordinal = 0
   JOIN graphitron_ast_foreign_node_id_keycolumn_entry e
     ON e.graph_name = da.graph_name AND e.source_name = da.source_name
    AND e.application_line = da.source_line AND e.application_column = da.source_column
+  -- The slot the element states, read where it was written.
+  JOIN graphitron_element_slot s
+    ON s.graph_name = cl.graph_name AND s.coordinate = cl.coordinate AND s.position = e.position
   JOIN graphitron_occurrence o
     ON o.graph_name = cl.graph_name AND o.element_coordinate = cl.coordinate AND o.kind = 'FIELD'
   JOIN graphitron_path_need_table n
@@ -327,4 +330,4 @@ SELECT DISTINCT e.graph_name,
    AND (SELECT COUNT(*) FROM sql_column_spelling c
          WHERE c.source_name = n.landing_source_name AND c.table_schema = n.landing_schema
            AND c.table_name = n.landing_table
-           AND c.spelling_upper = UPPER(e.column_ref) AND c.reach = 1) <> 1)
+           AND c.spelling_upper = UPPER(s.spelling) AND c.reach = 1) <> 1)
