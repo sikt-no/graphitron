@@ -12542,279 +12542,8 @@ CREATE TABLE graphitron_order_input (
 COMMENT ON TABLE graphitron_order_input IS 'The input type an @orderBy argument takes, as it shapes the argument: one row per such type with one non-null sort enum field and one direction field. For example FilmOrderBy picks an order by its field FilmOrderBy.field and its direction by FilmOrderBy.direction.';
 COMMENT ON COLUMN graphitron_order_input.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_order_input.type_name IS 'the input type, taken by at least one argument written @orderBy; the shape is the type''s wherever it is taken; an argument taking it as a list is refused, ORDER_INPUT_LIST';
-COMMENT ON COLUMN graphitron_order_input.sort_field_name IS 'the field typed as the sort enum, whose values carry @order or @index, non-null, a value of the input naming no choice being refused, ORDER_INPUT_SHAPE; each value is a choice graphitron_occurrence_order states at every occurrence of an argument taking the type';
+COMMENT ON COLUMN graphitron_order_input.sort_field_name IS 'the field typed as the sort enum, whose values carry @order or @index, non-null, a value of the input naming no choice being refused, ORDER_INPUT_SHAPE; each value is a choice graphitron_occurrence_ordering_choice states at every occurrence of an argument taking the type';
 COMMENT ON COLUMN graphitron_order_input.direction_field_name IS 'the other enum field, which picks the direction a choice is read in; the fields are told apart by type, not name';
-
-CREATE TABLE graphitron_order (
-  graph_name            VARCHAR   NOT NULL,
-  order_kind            VARCHAR   NOT NULL,
-  choice                VARCHAR   NOT NULL,
-  read_source_name      VARCHAR   NOT NULL,
-  read_schema           VARCHAR   NOT NULL,
-  read_table            VARCHAR   NOT NULL,
-  application_directive VARCHAR,
-  application_ordinal   INT,
-  surface               VARCHAR   NOT NULL,
-  direction             VARCHAR,
-  PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table),
-  -- What the index subtype references, so only an INDEX order has one.
-  UNIQUE (graph_name, order_kind, choice, read_source_name, read_schema, read_table, surface),
-  -- The application the order is written in and the table it is read against are what the order is,
-  -- not sources it aggregates, so it goes with either; the occurrences it is derived from are
-  -- reclaimed by the stage's prune instead.
-  FOREIGN KEY (graph_name, choice, application_directive, application_ordinal)
-    REFERENCES graphitron_directive_application (graph_name, coordinate, directive_name, ordinal)
-    ON DELETE CASCADE,
-  FOREIGN KEY (read_source_name, read_schema, read_table)
-    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
-  CHECK (order_kind IN ('WRITTEN', 'PRIMARY_KEY')),
-  CHECK (surface IN ('PRIMARY_KEY', 'INDEX', 'FIELDS')),
-  CHECK (direction IN ('ASC', 'DESC')),
-  CHECK ((order_kind = 'PRIMARY_KEY') = (application_directive IS NULL)),
-  CHECK (order_kind = 'WRITTEN' OR surface = 'PRIMARY_KEY'),
-  CHECK ((application_directive IS NULL) = (application_ordinal IS NULL))
-);
-COMMENT ON TABLE graphitron_order IS 'One order read against one table: one row per written @defaultOrder, @order or @index and table its names resolve against, and one per table whose primary key a list with no @defaultOrder falls back to, whichever occurrences read it. For example FilmSort.TITLE read against public.film is one order however many fields take FilmSort, and Query.films and Query.filmRows with no @defaultOrder both read the one order film_pkey of public.film.';
-COMMENT ON COLUMN graphitron_order.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_order.order_kind IS 'WRITTEN, an order an author wrote, a @defaultOrder, @order or @index, or PRIMARY_KEY, the order of the table''s primary key a list with no @defaultOrder falls back to, one per table (Alf, 2026-11-28)';
-COMMENT ON COLUMN graphitron_order.choice IS 'the order''s name, completing the key with the kind: for a WRITTEN order the coordinate it is written at, a field''s for its @defaultOrder, an enum value''s for a choice; for the PRIMARY_KEY order the primary key constraint''s name';
-COMMENT ON COLUMN graphitron_order.read_source_name IS 'the catalog source of the table the order''s names resolve against';
-COMMENT ON COLUMN graphitron_order.read_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_order.read_table IS 'the table the order''s names, keys and index resolve against, completing the key: the table a field reads';
-COMMENT ON COLUMN graphitron_order.application_directive IS 'the directive the order is written in, defaultOrder, order or index, at the choice''s coordinate; null exactly for the PRIMARY_KEY order, which nobody wrote';
-COMMENT ON COLUMN graphitron_order.application_ordinal IS 'the application''s ordinal at the choice''s coordinate, null with the directive';
-COMMENT ON COLUMN graphitron_order.surface IS 'what the order sorts by: PRIMARY_KEY, the table''s primary key, written primaryKey: true or the order nobody wrote; INDEX, a database index''s columns; FIELDS, the elements written';
-COMMENT ON COLUMN graphitron_order.direction IS 'the direction a @defaultOrder application writes for the whole order, which each fields element''s own overrides; null where none is written, on an @order or @index choice, which declares no such argument, and on the PRIMARY_KEY order, each key read ascending';
-
-CREATE TABLE graphitron_occurrence_order (
-  graph_name    VARCHAR   NOT NULL,
-  coordinate    VARCHAR   NOT NULL,
-  bound         VARCHAR   NOT NULL,
-  choice        VARCHAR   NOT NULL,
-  kind          VARCHAR   NOT NULL,
-  argument_coordinate    VARCHAR,
-  order_kind             VARCHAR   NOT NULL,
-  order_choice           VARCHAR   NOT NULL,
-  read_source_name       VARCHAR   NOT NULL,
-  read_schema            VARCHAR   NOT NULL,
-  read_table             VARCHAR   NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, bound, choice),
-  -- The order the occurrence reads, written before it from the same inputs.
-  FOREIGN KEY (graph_name, order_kind, order_choice, read_source_name, read_schema, read_table)
-    REFERENCES graphitron_order (graph_name, order_kind, choice, read_source_name, read_schema, read_table)
-    ON DELETE CASCADE,
-  -- The table the order's names resolve against, so an order cannot outlive the table it reads.
-  FOREIGN KEY (read_source_name, read_schema, read_table)
-    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
-  -- The table the list reads, so an order cannot outlive the list's binding.
-  FOREIGN KEY (graph_name, coordinate, bound)
-    REFERENCES graphitron_occurrence_binding_table (graph_name, coordinate, bound) ON DELETE CASCADE,
-  -- The argument a choice is picked through, so a choice goes with the argument.
-  FOREIGN KEY (graph_name, argument_coordinate)
-    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (kind IN ('DEFAULT', 'CHOICE')),
-  CHECK ((kind = 'CHOICE') = (argument_coordinate IS NOT NULL))
-);
-COMMENT ON TABLE graphitron_occurrence_order IS 'One order a table-bound list or connection can be read in: one row per field occurrence, table it reads, and order, the default and each choice its @orderBy argument offers. For example Query.films reads public.film by default in primary-key order, and with an @orderBy over FilmSort also in each of FilmSort.TITLE and FilmSort.FILM_ID.';
-COMMENT ON COLUMN graphitron_occurrence_order.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_order.coordinate IS 'the list or connection field occurrence, inline, split or at the root alike';
-COMMENT ON COLUMN graphitron_occurrence_order.bound IS 'the table the field reads, as its TABLE binding spells it, which the order''s names resolve against; one per participant table where the field reads several';
-COMMENT ON COLUMN graphitron_occurrence_order.choice IS 'the coordinate the order is stated at, completing the key: the field''s own declared coordinate for its default, written or not, and the enum value''s for a choice. Which application it is written in, what it sorts by and in which direction are graphitron_order''s, at the choice and the table read';
-COMMENT ON COLUMN graphitron_occurrence_order.kind IS 'DEFAULT, the order the field is read in when the client asks for none, or CHOICE, one the client selects through the @orderBy argument';
-COMMENT ON COLUMN graphitron_occurrence_order.argument_coordinate IS 'the @orderBy argument occurrence a CHOICE is picked through, beneath the field occurrence, for example Query.films(order:); null exactly for a DEFAULT';
-COMMENT ON COLUMN graphitron_occurrence_order.order_kind IS 'the kind of the order the occurrence reads, as graphitron_order keys it: WRITTEN, or PRIMARY_KEY for the order of the table a list with no @defaultOrder falls back to';
-COMMENT ON COLUMN graphitron_occurrence_order.order_choice IS 'the name of the order the occurrence reads, as graphitron_order keys it: the choice for a written order, the primary key constraint''s name for the order nobody wrote';
-COMMENT ON COLUMN graphitron_occurrence_order.read_source_name IS 'the catalog source of the table the order''s names resolve against';
-COMMENT ON COLUMN graphitron_occurrence_order.read_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_occurrence_order.read_table IS 'the table the order''s names, keys and index resolve against, which with the choice names the graphitron_order this occurrence reads it in: the table the field reads, bound''s';
-
-CREATE TABLE graphitron_order_index (
-  graph_name        VARCHAR   NOT NULL,
-  order_kind VARCHAR NOT NULL,
-  choice            VARCHAR   NOT NULL,
-  read_source_name VARCHAR NOT NULL,
-  read_schema      VARCHAR NOT NULL,
-  read_table       VARCHAR NOT NULL,
-  surface           VARCHAR   NOT NULL,
-  index_source_name VARCHAR   NOT NULL,
-  index_schema      VARCHAR   NOT NULL,
-  index_table       VARCHAR   NOT NULL,
-  index_name        VARCHAR   NOT NULL,
-  PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table),
-  FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, surface)
-    REFERENCES graphitron_order (graph_name, order_kind, choice, read_source_name, read_schema, read_table, surface) ON DELETE CASCADE,
-  FOREIGN KEY (index_source_name, index_schema, index_table, index_name)
-    REFERENCES sql_index (source_name, table_schema, table_name, index_name) ON DELETE CASCADE,
-  CHECK (surface = 'INDEX')
-);
-COMMENT ON TABLE graphitron_order_index IS 'The database index an order sorts by: one row per INDEX order and table it is read against. For example Film.actorsByIndex reads public.actor by default in the order of its index idx_actor_last_name.';
-COMMENT ON COLUMN graphitron_order_index.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_order_index.order_kind IS 'WRITTEN or PRIMARY_KEY, as graphitron_order keys the order';
-COMMENT ON COLUMN graphitron_order_index.choice IS 'the coordinate the order is stated at, as graphitron_order keys it';
-COMMENT ON COLUMN graphitron_order_index.read_source_name IS 'the catalog source of the table the order is read against';
-COMMENT ON COLUMN graphitron_order_index.read_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_order_index.read_table IS 'the table the order is read against, completing the order''s key';
-COMMENT ON COLUMN graphitron_order_index.surface IS 'always INDEX, pinned so the foreign key holds the row to an INDEX order';
-COMMENT ON COLUMN graphitron_order_index.index_source_name IS 'the catalog source declaring the index';
-COMMENT ON COLUMN graphitron_order_index.index_schema IS 'the index''s schema';
-COMMENT ON COLUMN graphitron_order_index.index_table IS 'the index''s table, the one the field reads';
-COMMENT ON COLUMN graphitron_order_index.index_name IS 'the index as the catalog names it, which the application''s spelling meets folded by case';
-
-CREATE TABLE graphitron_order_sort_key (
-  graph_name VARCHAR   NOT NULL,
-  order_kind VARCHAR NOT NULL,
-  choice     VARCHAR   NOT NULL,
-  read_source_name VARCHAR NOT NULL,
-  read_schema      VARCHAR NOT NULL,
-  read_table       VARCHAR NOT NULL,
-  position   INT       NOT NULL,
-  kind       VARCHAR   NOT NULL,
-  direction  VARCHAR   NOT NULL,
-  collation  VARCHAR,
-  PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position),
-  -- What each subtype references, so a subtype row can only hang under a key of its own kind.
-  UNIQUE (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind),
-  FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table)
-    REFERENCES graphitron_order (graph_name, order_kind, choice, read_source_name, read_schema, read_table) ON DELETE CASCADE,
-  CHECK (kind IN ('COLUMN', 'PATH')),
-  CHECK (direction IN ('ASC', 'DESC')),
-  CHECK (position >= 0)
-);
-COMMENT ON TABLE graphitron_order_sort_key IS 'One key an order sorts by: one row per order, table it is read against, and position in it, the supertype of the column a key reads. For example Query.films ordered by its default sorts by film_id ascending at position 0, a COLUMN key.';
-COMMENT ON COLUMN graphitron_order_sort_key.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_order_sort_key.order_kind IS 'WRITTEN or PRIMARY_KEY, as graphitron_order keys the order';
-COMMENT ON COLUMN graphitron_order_sort_key.choice IS 'the coordinate the order is stated at, as graphitron_order keys it';
-COMMENT ON COLUMN graphitron_order_sort_key.read_source_name IS 'the catalog source of the table the order is read against';
-COMMENT ON COLUMN graphitron_order_sort_key.read_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_order_sort_key.read_table IS 'the table the order is read against, completing the order''s key';
-COMMENT ON COLUMN graphitron_order_sort_key.position IS 'the key''s place in the order, numbered from zero: the column''s in a primary key or an index, the element''s index in a written fields list. Keys sort by it ascending; a written element that states no key leaves a gap, and is refused';
-COMMENT ON COLUMN graphitron_order_sort_key.kind IS 'what the key reads: COLUMN, a column of the table, and PATH, a column read through to-one hops, graphitron_order_sort_key_hop, landing on the table its subtype graphitron_order_sort_key_landing names, each naming its column in graphitron_order_sort_key_column';
-COMMENT ON COLUMN graphitron_order_sort_key.direction IS 'ASC or DESC, resolved: the element''s own direction, else the application''s, else ascending. A runtime choice''s direction field applies on top of it at run time';
-COMMENT ON COLUMN graphitron_order_sort_key.collation IS 'the collation the element names, as written, null where none is; a database-specific name resolving against nothing here';
-
-CREATE TABLE graphitron_order_sort_key_hop (
-  graph_name             VARCHAR   NOT NULL,
-  order_kind VARCHAR NOT NULL,
-  choice                 VARCHAR   NOT NULL,
-  read_source_name VARCHAR NOT NULL,
-  read_schema      VARCHAR NOT NULL,
-  read_table       VARCHAR NOT NULL,
-  position               INT       NOT NULL,
-  hop                    INT       NOT NULL,
-  constraint_source_name VARCHAR   NOT NULL,
-  constraint_schema      VARCHAR   NOT NULL,
-  constraint_table       VARCHAR   NOT NULL,
-  constraint_name        VARCHAR   NOT NULL,
-  direction              VARCHAR   NOT NULL,
-  from_source_name       VARCHAR   NOT NULL,
-  from_schema            VARCHAR   NOT NULL,
-  from_table             VARCHAR   NOT NULL,
-  to_source_name         VARCHAR   NOT NULL,
-  to_schema              VARCHAR   NOT NULL,
-  to_table               VARCHAR   NOT NULL,
-  to_one                 BOOLEAN   NOT NULL,
-  PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, hop),
-  FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position)
-    REFERENCES graphitron_order_sort_key (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position) ON DELETE CASCADE,
-  FOREIGN KEY (constraint_source_name, constraint_schema, constraint_table, constraint_name)
-    REFERENCES sql_referential_constraint (source_name, table_schema, table_name, constraint_name) ON DELETE CASCADE,
-  CHECK (direction IN ('FORWARD', 'BACKWARD')),
-  CHECK (hop >= 0)
-);
-COMMENT ON TABLE graphitron_order_sort_key_hop IS 'One hop of a sort key''s path: one row per sort key and hop, the foreign key its element names, the way it runs, the tables it joins and whether it reaches one row. For example Store.films ordered by the name of each film''s original language hops once, forward along film_original_language_id_fkey from film to language, to-one.';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.order_kind IS 'WRITTEN or PRIMARY_KEY, as graphitron_order keys the order';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.choice IS 'the coordinate the order is stated at, as graphitron_order keys it';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.read_source_name IS 'the catalog source of the table the order is read against';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.read_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.read_table IS 'the table the order is read against, completing the order''s key';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.position IS 'the sort key''s place in the order';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.hop IS 'the hop''s place in the path, its element''s index, completing the key';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.constraint_source_name IS 'the catalog source of the table holding the key';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.constraint_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.constraint_table IS 'the table holding the key';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.constraint_name IS 'the key''s SQL name';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.direction IS 'FORWARD from the table holding the key to the table it references, BACKWARD the other way';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.from_source_name IS 'the catalog source of the table the hop leaves';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.from_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.from_table IS 'the table the hop leaves: the list''s own at the first hop, the one the hop before landed on after it';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.to_source_name IS 'the catalog source of the table the hop lands on';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.to_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.to_table IS 'the table the hop lands on';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.to_one IS 'whether one row the hop leaves reaches at most one row, as sql_referential_constraint_reach states the key does ridden the hop''s direction';
-
-CREATE TABLE graphitron_order_sort_key_landing (
-  graph_name     VARCHAR   NOT NULL,
-  order_kind VARCHAR NOT NULL,
-  choice         VARCHAR   NOT NULL,
-  read_source_name VARCHAR NOT NULL,
-  read_schema      VARCHAR NOT NULL,
-  read_table       VARCHAR NOT NULL,
-  position       INT       NOT NULL,
-  kind           VARCHAR   NOT NULL,
-  to_source_name VARCHAR   NOT NULL,
-  to_schema      VARCHAR   NOT NULL,
-  to_table       VARCHAR   NOT NULL,
-  PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position),
-  -- On the key rather than its last hop, which the stage deletes and inserts anew where it changed.
-  FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind)
-    REFERENCES graphitron_order_sort_key (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind)
-    ON DELETE CASCADE,
-  FOREIGN KEY (to_source_name, to_schema, to_table)
-    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
-  CHECK (kind = 'PATH')
-);
-COMMENT ON TABLE graphitron_order_sort_key_landing IS 'The table a PATH sort key''s whole path lands on: one row per such key whose every element is a to-one hop and none carries a condition. For example Store.films ordered by the name of each film''s original language lands on public.language.';
-COMMENT ON COLUMN graphitron_order_sort_key_landing.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_order_sort_key_landing.order_kind IS 'WRITTEN or PRIMARY_KEY, as graphitron_order keys the order';
-COMMENT ON COLUMN graphitron_order_sort_key_landing.choice IS 'the coordinate the order is stated at, as graphitron_order keys it';
-COMMENT ON COLUMN graphitron_order_sort_key_landing.read_source_name IS 'the catalog source of the table the order is read against';
-COMMENT ON COLUMN graphitron_order_sort_key_landing.read_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_order_sort_key_landing.read_table IS 'the table the order is read against, completing the order''s key';
-COMMENT ON COLUMN graphitron_order_sort_key_landing.position IS 'the key''s place in the order, completing the key';
-COMMENT ON COLUMN graphitron_order_sort_key_landing.kind IS 'always PATH, pinned so the foreign key holds the row to a key of that kind';
-COMMENT ON COLUMN graphitron_order_sort_key_landing.to_source_name IS 'the catalog source of the table the path lands on';
-COMMENT ON COLUMN graphitron_order_sort_key_landing.to_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_order_sort_key_landing.to_table IS 'the table the path''s last hop lands on, whose columns the element''s name is spelled against';
-
-CREATE TABLE graphitron_order_sort_key_column (
-  graph_name        VARCHAR   NOT NULL,
-  order_kind VARCHAR NOT NULL,
-  choice            VARCHAR   NOT NULL,
-  read_source_name VARCHAR NOT NULL,
-  read_schema      VARCHAR NOT NULL,
-  read_table       VARCHAR NOT NULL,
-  position          INT       NOT NULL,
-  kind              VARCHAR   NOT NULL,
-  table_source_name VARCHAR   NOT NULL,
-  table_schema      VARCHAR   NOT NULL,
-  table_name        VARCHAR   NOT NULL,
-  column_name       VARCHAR   NOT NULL,
-  PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position),
-  FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind)
-    REFERENCES graphitron_order_sort_key (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind)
-    ON DELETE CASCADE,
-  CHECK (kind IN ('COLUMN', 'PATH'))
-);
-CREATE INDEX graphitron_order_sort_key_column_graph_column_ix
-  ON graphitron_order_sort_key_column (table_source_name, table_schema, table_name, column_name, graph_name);
-COMMENT ON INDEX graphitron_order_sort_key_column_graph_column_ix IS 'Serves the order completion rule, which asks whether one graph''s order already sorts by a given column: with the graph, so no plan reaches the rows through the column alone and reads every graph''s.';
--- Declared after its index, for the reason graphitron_call_parameter_table gives.
-ALTER TABLE graphitron_order_sort_key_column ADD FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
-  REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE;
-COMMENT ON TABLE graphitron_order_sort_key_column IS 'The column a sort key reads: one row per COLUMN key, a column of the list''s own table, and per PATH key whose path resolves, the column where it lands. For example Query.films ordered by its default reads film_id of public.film at position 0.';
-COMMENT ON COLUMN graphitron_order_sort_key_column.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_order_sort_key_column.order_kind IS 'WRITTEN or PRIMARY_KEY, as graphitron_order keys the order';
-COMMENT ON COLUMN graphitron_order_sort_key_column.choice IS 'the coordinate the order is stated at, as graphitron_order keys it';
-COMMENT ON COLUMN graphitron_order_sort_key_column.read_source_name IS 'the catalog source of the table the order is read against';
-COMMENT ON COLUMN graphitron_order_sort_key_column.read_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_order_sort_key_column.read_table IS 'the table the order is read against, completing the order''s key';
-COMMENT ON COLUMN graphitron_order_sort_key_column.position IS 'the key''s place in the order, completing the key';
-COMMENT ON COLUMN graphitron_order_sort_key_column.kind IS 'COLUMN or PATH, pinned so the foreign key holds the row to a key of that kind; a reader of the list''s own columns reads COLUMN rows';
-COMMENT ON COLUMN graphitron_order_sort_key_column.table_source_name IS 'the catalog source of the table';
-COMMENT ON COLUMN graphitron_order_sort_key_column.table_schema IS 'the table''s schema';
-COMMENT ON COLUMN graphitron_order_sort_key_column.table_name IS 'the table';
-COMMENT ON COLUMN graphitron_order_sort_key_column.column_name IS 'the column, as the catalog spells it: a primary key''s or an index''s own, or the one a written name reaches through sql_column_spelling';
 
 CREATE TABLE graphitron_occurrence_identifying_key_column (
   graph_name        VARCHAR   NOT NULL,
@@ -12848,36 +12577,6 @@ COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.table_source_name
 COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.table_schema IS 'the table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.table_name IS 'the table';
 COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.column_name IS 'the column, as the catalog spells it';
-
-CREATE TABLE graphitron_order_completion (
-  graph_name       VARCHAR   NOT NULL,
-  order_kind       VARCHAR   NOT NULL,
-  choice           VARCHAR   NOT NULL,
-  read_source_name VARCHAR   NOT NULL,
-  read_schema      VARCHAR   NOT NULL,
-  read_table       VARCHAR   NOT NULL,
-  position         INT       NOT NULL,
-  direction        VARCHAR   NOT NULL,
-  column_name      VARCHAR   NOT NULL,
-  PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position),
-  FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table)
-    REFERENCES graphitron_order (graph_name, order_kind, choice, read_source_name, read_schema, read_table)
-    ON DELETE CASCADE,
-  FOREIGN KEY (read_source_name, read_schema, read_table, column_name)
-    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE,
-  CHECK (direction IN ('ASC', 'DESC')),
-  CHECK (position >= 0)
-);
-COMMENT ON TABLE graphitron_order_completion IS 'One row-key column an order is completed with after its written keys, so the order identifies a row: one row per order, table it is read against, and position in the row key. For example FilmSort.TITLE read against public.film is completed with film_id, ascending as title is, however many fields read it.';
-COMMENT ON COLUMN graphitron_order_completion.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_order_completion.order_kind IS 'WRITTEN or PRIMARY_KEY, as graphitron_order keys the order';
-COMMENT ON COLUMN graphitron_order_completion.choice IS 'the order''s name, as graphitron_order keys it';
-COMMENT ON COLUMN graphitron_order_completion.read_source_name IS 'the catalog source of the table the order is read against';
-COMMENT ON COLUMN graphitron_order_completion.read_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_order_completion.read_table IS 'the table the order is read against, whose key completes it';
-COMMENT ON COLUMN graphitron_order_completion.position IS 'the column''s place in the row key, completing the key; the columns follow every written key in this order, a listed one leaving a gap';
-COMMENT ON COLUMN graphitron_order_completion.direction IS 'the direction of the order''s last written key, so a uniform order stays uniform and a client''s direction reverses these with the rest';
-COMMENT ON COLUMN graphitron_order_completion.column_name IS 'the read table''s column, as the catalog spells it';
 
 CREATE TABLE graphitron_occurrence_ordering_choice (
   graph_name VARCHAR   NOT NULL,
@@ -14706,15 +14405,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-orderings', 'graphitron_defect_detail'),
   ('occurrence-orderings', 'graphitron_sort_enum'),
   ('occurrence-orderings', 'graphitron_order_input'),
-  ('occurrence-orderings', 'graphitron_occurrence_order'),
-  ('occurrence-orderings', 'graphitron_order'),
-  ('occurrence-orderings', 'graphitron_order_index'),
-  ('occurrence-orderings', 'graphitron_order_sort_key'),
-  ('occurrence-orderings', 'graphitron_order_sort_key_column'),
-  ('occurrence-orderings', 'graphitron_order_sort_key_hop'),
-  ('occurrence-orderings', 'graphitron_order_sort_key_landing'),
   ('occurrence-orderings', 'graphitron_occurrence_identifying_key_column'),
-  ('occurrence-orderings', 'graphitron_order_completion'),
   ('occurrence-orderings', 'graphitron_occurrence_ordering_choice'),
   ('occurrence-orderings', 'graphitron_occurrence_ordering_choice_value'),
   ('occurrence-orderings', 'graphitron_occurrence_ordering'),
@@ -15934,18 +15625,6 @@ INSERT INTO meta_grain VALUES
   ('occurrence-lookup-key',
    'one argument or input-field occurrence written @lookupKey that one field occurrence narrows by, at one table it reads, in one graph',
    'graph_name, coordinate, bound, key_coordinate', 'sdl'),
-  ('occurrence-order',
-   'one order one list or connection occurrence can be read in at one table it reads, in one graph',
-   'graph_name, coordinate, bound, choice', 'sdl'),
-  ('order',
-   'one order, written at a coordinate or the table''s own primary key, read against one table, in one graph',
-   'graph_name, order_kind, choice, read_source_name, read_schema, read_table', 'sdl'),
-  ('order-sort-key',
-   'one key at one position of one order read against one table, in one graph',
-   'graph_name, order_kind, choice, read_source_name, read_schema, read_table, position', 'sdl'),
-  ('order-sort-key-hop',
-   'one hop of the path one sort key reads its column through, in one graph',
-   'graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, hop', 'sdl'),
   ('occurrence-ordering',
    'one list or connection occurrence read in an order it states, in one graph',
    'graph_name, coordinate', 'sdl'),
@@ -18016,42 +17695,10 @@ INSERT INTO meta_relation VALUES
    'One producer owing its answer in the order of its input, a plural identifying field: one row per producing occurrence answering one item per element of a list argument.',
    'For example Query.filmsByKey(film_id: [Int!] @lookupKey) owes its films in the order of film_id, declared by LOOKUP_KEY, and Mutation.createFilms(in: [FilmInput!]!) in the order of in, by WRITE_SHAPE.',
    'Output keeping the order of its input is owed only by a plural identifying field (Alf, 2026-11-18), and @lookupKey or, on a mutation, the shape of an insert, a delete or a routine write declares one, so it is stated once here and each kind''s reader decides how to keep it: graphitron_occurrence_input_order_key states a routine write''s written order on the routine''s result, and the depth defects refuse a table-returning routine with none. Written by the occurrence-lookup-keys stage after the lookup keys it reads, staged.'),
-  ('graphitron_order', 'order', 'graphitron',
-   'One order read against one table: one row per written @defaultOrder, @order or @index and table its names resolve against, and one per table whose primary key a list with no @defaultOrder falls back to, whichever occurrences read it.',
-   'For example FilmSort.TITLE read against public.film is one order however many fields take FilmSort, and Query.films and Query.filmRows with no @defaultOrder both read the one order film_pkey of public.film.',
-   'An order''s keys are a fact about the order resolved against one table, so they are stated once here, and every occurrence reading the order references it rather than restating them. Keyed by its kind and name (Alf, 2026-11-28): a WRITTEN order by the coordinate it is written at, the PRIMARY_KEY order nobody wrote by its constraint, one per table. The anchor of the order family: written by the occurrence-orderings stage before the occurrence orders that reference it, from the same inputs their rule reads, and before the order''s index and keys; staged, a row that changed going with its keys and its occurrences by cascade.'),
-  ('graphitron_order_index', 'order', 'graphitron',
-   'The database index an order sorts by: one row per INDEX order and table it is read against.',
-   'For example Film.actorsByIndex reads public.actor by default in the order of its index idx_actor_last_name.',
-   'Which catalog index an application''s spelling meets is matched once, here, so the sort keys read the index''s columns and ELEMENT_UNRESOLVED reads its absence rather than each repeating the match. Written by the occurrence-orderings stage after the orders, before their keys.'),
-  ('graphitron_occurrence_order', 'occurrence-order', 'graphitron',
-   'One order a table-bound list or connection can be read in: one row per field occurrence, table it reads, and order, the default and each choice its @orderBy argument offers.',
-   'For example Query.films reads public.film by default in primary-key order, and with an @orderBy over FilmSort also in each of FilmSort.TITLE and FilmSort.FILM_ID.',
-   'A list''s multiset orders its rows as the walk''s ordering did, so what it orders by is stated at the occurrence, where the table its names resolve against is the binding''s: the default a @defaultOrder writes or the primary key it falls back to, and one choice per value of the sort enum an @orderBy argument offers, so a reader renders the runtime switch off rows, each referencing the graphitron_order it reads. Read off the one ordering decode @defaultOrder and @order share, joined to the application by its position. Written by the occurrence-orderings stage after graphitron_order, staged. Read by the inline child''s multiset once "A child read inline is emitted from the store" lands, and with it the $project flip; the root fetchers read it when they flip.'),
-  ('graphitron_order_sort_key', 'order-sort-key', 'graphitron',
-   'One key an order sorts by: one row per order, table it is read against, and position in it, the supertype of the column a key reads.',
-   'For example Query.films ordered by its default sorts by film_id ascending at position 0, a COLUMN key.',
-   'The keys in order with their resolved direction and the collation written, the supertype of what a key reads, as a join path step is of its kinds: a column, or a column read through a path whose steps no relation resolves yet, which has no subtype until one does. Written by the occurrence-orderings stage after the orders, staged; a key whose kind changed takes its subtype with it. Read by the inline child''s multiset once "A child read inline is emitted from the store" lands, and with it the $project flip; the root fetchers read it when they flip.'),
   ('graphitron_occurrence_identifying_key_column', 'occurrence-identifying-key', 'graphitron',
    'One column of one key identifying a row of the one table a looked-up single child reads: one row per occurrence, table, key and position in the key.',
    'For example Film.language looked up by its keys reads public.language, identified by language_pkey''s language_id.',
-   'The keys a single child''s lookup keys must cover one of, decided at the occurrence: the primary key, the node key of the type the child returns, and each unique key whose columns refuse NULL. An order''s completion is decided per order instead, in graphitron_order_completion, where the node key completes nothing; a unique key''s columns refusing NULL is a join over the captured catalog, stated here rather than anchored.'),
-  ('graphitron_order_completion', 'order-sort-key', 'graphitron',
-   'One row-key column an order is completed with after its written keys, so the order identifies a row: one row per order, table it is read against, and position in the row key.',
-   'For example FilmSort.TITLE read against public.film is completed with film_id, ascending as title is, however many fields read it.',
-   'The keys an order owes for identifying a row, stated beside the written ones rather than among them, so the written keys stay the decode''s alone and each relation is written by one rule. Decided once per order and table (Alf, 2026-11-28): the primary key, else the first unique key sql_constraint.identifies_row marks, and no node key. Written after the written keys'' columns it reads.'),
-  ('graphitron_order_sort_key_hop', 'order-sort-key-hop', 'graphitron',
-   'One hop of a sort key''s path: one row per sort key and hop, the foreign key its element names, the way it runs, the tables it joins and whether it reaches one row.',
-   'For example Store.films ordered by the name of each film''s original language hops once, forward along film_original_language_id_fkey from film to language, to-one.',
-   'A sort key''s path at the sort key''s own grain rather than an occurrence''s need: an order''s position is no occurrence, and an @order on an enum value is shared by every field taking its type. Written a hop at a time, as the direction of each hop is decided by where the one before it landed.'),
-  ('graphitron_order_sort_key_landing', 'order-sort-key', 'graphitron',
-   'The table a PATH sort key''s whole path lands on: one row per such key whose every element is a to-one hop and none carries a condition.',
-   'For example Store.films ordered by the name of each film''s original language lands on public.language.',
-   'The PATH subtype of a sort key: whether a path is whole is decided once, here, where the column the name spells and the refusal of a name the landing table lacks both read it. Written by the occurrence-orderings stage after the hops and before the columns.'),
-  ('graphitron_order_sort_key_column', 'order-sort-key', 'graphitron',
-   'The column a sort key reads: one row per COLUMN key, a column of the list''s own table, and per PATH key whose path resolves, the column where it lands.',
-   'For example Query.films ordered by its default reads film_id of public.film at position 0.',
-   'The column a sort key reads, the one relation for it whatever reaches it: a primary key''s or an index''s own column, the one a written name reaches through sql_column_spelling, or the one a path lands on, so a name is resolved by an equijoin on the spelling rather than matched inline. Written by the occurrence-orderings stage after the keys and their hops.'),
+   'The keys a single child''s lookup keys must cover one of, decided at the occurrence: the primary key, the node key of the type the child returns, and each unique key whose columns refuse NULL. An ordering''s completion is decided per choice and bound table instead, in graphitron_occurrence_ordering_completion, where the node key completes nothing; a unique key''s columns refusing NULL is a join over the captured catalog, stated here rather than anchored.'),
   ('graphitron_occurrence_ordering_choice', 'occurrence-ordering-choice', 'graphitron',
    'One order a table-bound list or connection a query reads offers: one row per field occurrence and member of its choice set, the table''s key, a @defaultOrder written on the field, and each value of the sort enum its first @orderBy argument takes.',
    'For example Query.films with an @orderBy over FilmSort offers #tableKey, FilmSort.TITLE and FilmSort.LENGTH.',

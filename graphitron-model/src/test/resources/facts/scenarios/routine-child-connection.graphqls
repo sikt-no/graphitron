@@ -87,28 +87,47 @@ extend schema @expectEquals(relation: "graphitron_occurrence_filter_term",
   Actor.filmsSakila(title:),           films_for_actor
   """)
 
-extend schema @expectEquals(relation: "graphitron_occurrence_order",
+# Each field's default and the choices it offers: Actor.films and Actor.filmsSakila read in their own
+# @defaultOrder and offer ActorFilmSort, Actor.recentFilms, with no order written, is read in #tableKey.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering",
     where: "coordinate IN ('Actor.films', 'Actor.filmsSakila', 'Actor.recentFilms')", rows: """
-  coordinate,        bound,                  choice,                kind
-  Actor.films,       public.films_for_actor, Actor.films,           DEFAULT
-  Actor.films,       public.films_for_actor, ActorFilmSort.FILM_ID, CHOICE
-  Actor.films,       public.films_for_actor, ActorFilmSort.TITLE,   CHOICE
-  Actor.filmsSakila, public.films_for_actor, Actor.filmsSakila,     DEFAULT
-  Actor.filmsSakila, public.films_for_actor, ActorFilmSort.FILM_ID, CHOICE
-  Actor.filmsSakila, public.films_for_actor, ActorFilmSort.TITLE,   CHOICE
-  Actor.recentFilms, public.film,            Actor.recentFilms,     DEFAULT
+  coordinate,        argument_coordinate,      default_choice
+  Actor.films,       Actor.films(orderBy:),    Actor.films
+  Actor.filmsSakila, Actor.filmsSakila(sort:), Actor.filmsSakila
+  Actor.recentFilms, ,                         #tableKey
   """)
 
-# An order is stated once for the table it is read against: Actor.films and Actor.filmsSakila both
-# pick from ActorFilmSort over films_for_actor, and read one row for each of its orders.
-extend schema @expectEquals(relation: "graphitron_order",
-    where: "choice IN ('Actor.films', 'Actor.filmsSakila', 'film_pkey', 'ActorFilmSort.FILM_ID', 'ActorFilmSort.TITLE')", rows: """
-  order_kind,  choice,                read_table,      surface
-  WRITTEN,     Actor.films,           films_for_actor, FIELDS
-  WRITTEN,     Actor.filmsSakila,     films_for_actor, FIELDS
-  PRIMARY_KEY, film_pkey,             film,            PRIMARY_KEY
-  WRITTEN,     ActorFilmSort.FILM_ID, films_for_actor, FIELDS
-  WRITTEN,     ActorFilmSort.TITLE,   films_for_actor, FIELDS
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_choice",
+    where: "coordinate IN ('Actor.films', 'Actor.filmsSakila', 'Actor.recentFilms')", rows: """
+  coordinate,        choice,                kind
+  Actor.films,       #tableKey,             TABLE_KEY
+  Actor.films,       Actor.films,           DEFAULT_ORDER
+  Actor.films,       ActorFilmSort.FILM_ID, ENUM_VALUE
+  Actor.films,       ActorFilmSort.TITLE,   ENUM_VALUE
+  Actor.filmsSakila, #tableKey,             TABLE_KEY
+  Actor.filmsSakila, Actor.filmsSakila,     DEFAULT_ORDER
+  Actor.filmsSakila, ActorFilmSort.FILM_ID, ENUM_VALUE
+  Actor.filmsSakila, ActorFilmSort.TITLE,   ENUM_VALUE
+  Actor.recentFilms, #tableKey,             TABLE_KEY
+  """)
+
+# Each choice sorts the table its field binds: Actor.films and Actor.filmsSakila both pick from
+# ActorFilmSort over films_for_actor, each field stating the same keys for itself, and
+# Actor.recentFilms reads film by its key.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key",
+    where: "coordinate IN ('Actor.films', 'Actor.filmsSakila', 'Actor.recentFilms')", rows: """
+  coordinate,        choice,                bound,                  position
+  Actor.films,       #tableKey,             public.films_for_actor, 0
+  Actor.films,       #tableKey,             public.films_for_actor, 1
+  Actor.films,       Actor.films,           public.films_for_actor, 0
+  Actor.films,       ActorFilmSort.FILM_ID, public.films_for_actor, 0
+  Actor.films,       ActorFilmSort.TITLE,   public.films_for_actor, 0
+  Actor.filmsSakila, #tableKey,             public.films_for_actor, 0
+  Actor.filmsSakila, #tableKey,             public.films_for_actor, 1
+  Actor.filmsSakila, Actor.filmsSakila,     public.films_for_actor, 0
+  Actor.filmsSakila, ActorFilmSort.FILM_ID, public.films_for_actor, 0
+  Actor.filmsSakila, ActorFilmSort.TITLE,   public.films_for_actor, 0
+  Actor.recentFilms, #tableKey,             public.film,            0
   """)
 
 extend schema @assertAbsent(relation: "graphitron_occurrence_producer", rows: """

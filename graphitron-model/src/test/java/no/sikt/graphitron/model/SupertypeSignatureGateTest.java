@@ -297,15 +297,7 @@ class SupertypeSignatureGateTest {
         // least of its subtypes' depths, which is another fact than either level's, so it does not
         // carry theirs: a type reached nearer through one table still hands a second table on from
         // the depth that table is reached at.
-        Set.of("graphitron_result_pivot", "graphitron_result_table"),
-        // An order's keys and landings stated per occurrence and bound table beside the same facts
-        // stated per written order: the occurrence relations replace the order ones, so each pair is
-        // the same payload under the old key and the new, and comes
-        // off this roster the day the order relations are deleted. The key columns are no pair: the
-        // occurrence's carries the bound a COLUMN key's column is held to; nor are the hops, the
-        // occurrence's a supertype of the ways a hop joins.
-        Set.of("graphitron_occurrence_ordering_key", "graphitron_order_sort_key"),
-        Set.of("graphitron_occurrence_ordering_key_landing", "graphitron_order_sort_key_landing"));
+        Set.of("graphitron_result_pivot", "graphitron_result_table"));
 
     /**
      * Every view that reconstructs a set by unioning its members and naming its payload, as
@@ -322,12 +314,10 @@ class SupertypeSignatureGateTest {
         // makes for every coordinate, made here for carriers alone, and stored for the reason the
         // set above gives.
         "graphitron_carrier_directive_rule|graphitron_configured_tag,graphql_directive_application_arg",
-        // A sort key's column, a primary key's or an index's own column in its own order: a key
-        // and an index are catalog facts of different kinds, and the order reads either by the
-        // surface written, stored as the key's column subtype so its readers stop reconstructing it.
-        "graphitron_order_sort_key_column_rule|sql_constraint_column,sql_index_column",
-        // The same read for a choice's key per bound table, beside the order's until the order
-        // relations are deleted, on the terms of the pairs at the end of the roster above.
+        // A choice's key column per bound table, a primary key's or an index's own column in its own
+        // order: a key and an index are catalog facts of different kinds, and the choice reads either
+        // by the surface written, stored as the key's column subtype so its readers stop
+        // reconstructing it.
         "graphitron_occurrence_ordering_key_column_rule|sql_constraint_column,sql_index_column",
         // A result step reads the last depth's rows with what each hands on: a table's row its table, a
         // pivot's row its field, columns the supertype graphitron_result does not hold.

@@ -313,10 +313,12 @@ An order's tiebreak is decided once per order and table it is read against, not 
 `NULL`, appended after the written keys unless they already list the primary key or such a unique
 key. A type's node key no longer completes an order, so two fields reading one order over one table
 share one completion and one method. The order a list falls back on where it writes none is the
-table's own: one order per table, kind `PRIMARY_KEY` and named by the primary-key constraint
-(`film_pkey`), beside the written orders, kind `WRITTEN` and named by the coordinate they are
-written at; `graphitron_order` is keyed by kind, name and table, and an occurrence references the
-order it reads (Alf, 2026-11-28). A read over several tables appends each participant's whole
+table's own: the choice `#tableKey`, kind `TABLE_KEY`, beside the written choices, an enum value's
+or a `@defaultOrder`'s, named by the coordinate they are written at (Alf, 2026-11-28). The store
+states each choice per occurrence and table read, in `graphitron_occurrence_ordering_choice` and
+the relations under it; since a choice is spelled by what was written, every occurrence offering it
+on one table states the same keys and completion, and `OrderMethodQuery` reads one method per choice
+and table from them. A read over several tables appends each participant's whole
 primary key, then the participant's type name, so the order is deterministic across the union and
 the cursor records which participant it belongs to; `ORDER_POSITIONS_DISAGREE` compares these
 completed keys (Alf, 2026-11-28: "I said we append the pk from the participants table so we get

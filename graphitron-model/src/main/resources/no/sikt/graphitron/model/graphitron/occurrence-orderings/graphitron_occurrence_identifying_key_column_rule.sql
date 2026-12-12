@@ -2,7 +2,7 @@
 -- The keys identifying a row of the one table a looked-up single child reads, ranked: its primary key,
 -- the node key of the type it returns where that type's table is its own, and each unique key none of
 -- whose columns admits NULL, in the order the generated model enumerates them; the child's lookup keys
--- must cover one. An order's completion is the order's own, graphitron_order_completion. Stated at the occurrence
+-- must cover one. An ordering's completion is its own, graphitron_occurrence_ordering_completion. Stated at the occurrence
 -- rather than the table because the ranking includes the node key of the type the occurrence returns,
 -- a type-grain fact, so the pick is only decided where table and type meet; whether a unique key
 -- identifies a row is the key's own, sql_constraint.identifies_row.

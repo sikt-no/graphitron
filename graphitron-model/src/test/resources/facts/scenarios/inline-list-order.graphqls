@@ -2,7 +2,7 @@
 # table's primary key, an index or named elements, or the primary key a list with none falls back
 # to; and each choice an @orderBy argument offers, one per value of its sort enum. Each key is a
 # column of the list's table or a column read through a path, in order,
-# with its direction and collation. Each order is stated once, whichever fields read it, and
+# with its direction and collation. Each choice is stated at every field offering it, and
 # completed by what identifies a row of its table: the primary key, else a unique key none of whose
 # columns admits NULL; a node key completes nothing.
 
@@ -84,7 +84,7 @@ type Query {
     holders: [RoleHolder!]!
     stores: [Store!]!
     stints: [Stint!]! @defaultOrder(fields: [{name: "valid_from"}])
-    # The same choices as actorsOrdered: one order each, read by both.
+    # The same choices as actorsOrdered: each stated at both, with the same keys.
     actorsAgain(order: ActorOrderBy @orderBy): [Actor!]!
     badges: [Badge!]! @defaultOrder(fields: [{name: "person_id"}])
     node(id: ID!): Node
@@ -94,102 +94,139 @@ interface Node {
     id: ID!
 }
 
-extend schema @expectEquals(relation: "graphitron_occurrence_order", rows: """
-  coordinate,          bound,                  choice,              kind,    argument_coordinate,         order_kind,  order_choice
-  Film.actors,         public.actor,           Film.actors,         DEFAULT,                             ,WRITTEN,     Film.actors
-  Film.actorsByIndex,  public.actor,           Film.actorsByIndex,  DEFAULT,                             ,WRITTEN,     Film.actorsByIndex
-  Query.actorsOrdered, public.actor,           ActorSort.ACTOR_ID,  CHOICE,  Query.actorsOrdered(order:), WRITTEN,     ActorSort.ACTOR_ID
-  Query.actorsOrdered, public.actor,           ActorSort.BY_INDEX,  CHOICE,  Query.actorsOrdered(order:), WRITTEN,     ActorSort.BY_INDEX
-  Query.actorsOrdered, public.actor,           ActorSort.LAST_NAME, CHOICE,  Query.actorsOrdered(order:), WRITTEN,     ActorSort.LAST_NAME
-  Query.actorsOrdered, public.actor,           Query.actorsOrdered, DEFAULT,                             ,PRIMARY_KEY, actor_pkey
-  Query.actorsAgain,   public.actor,           ActorSort.ACTOR_ID,  CHOICE,  Query.actorsAgain(order:),   WRITTEN,     ActorSort.ACTOR_ID
-  Query.actorsAgain,   public.actor,           ActorSort.BY_INDEX,  CHOICE,  Query.actorsAgain(order:),   WRITTEN,     ActorSort.BY_INDEX
-  Query.actorsAgain,   public.actor,           ActorSort.LAST_NAME, CHOICE,  Query.actorsAgain(order:),   WRITTEN,     ActorSort.LAST_NAME
-  Query.actorsAgain,   public.actor,           Query.actorsAgain,   DEFAULT,                             ,PRIMARY_KEY, actor_pkey
-  Query.badges,        public.stint_badge,     Query.badges,        DEFAULT,                             ,WRITTEN,     Query.badges
-  Language.films,      public.film,            Language.films,      DEFAULT,                             ,WRITTEN,     Language.films
-  Query.films,         public.film,            Query.films,         DEFAULT,                             ,PRIMARY_KEY, film_pkey
-  Query.holders,       public.role_holder,     Query.holders,       DEFAULT,                             ,PRIMARY_KEY, role_holder_pkey
-  Query.stints,        public.stint,           Query.stints,        DEFAULT,                             ,WRITTEN,     Query.stints
-  Query.stores,        public.store,           Query.stores,        DEFAULT,                             ,PRIMARY_KEY, store_pkey
-  RoleHolder.roles,    public.role_assignment, RoleHolder.roles,    DEFAULT,                             ,WRITTEN,     RoleHolder.roles
-  Store.films,         public.film,            Store.films,         DEFAULT,                             ,WRITTEN,     Store.films
+# Each list's default, and the argument a client picks another choice through.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering", rows: """
+  coordinate,          argument_coordinate,         default_choice
+  Film.actors,         ,                            Film.actors
+  Film.actorsByIndex,  ,                            Film.actorsByIndex
+  Language.films,      ,                            Language.films
+  Query.actorsAgain,   Query.actorsAgain(order:),   #tableKey
+  Query.actorsOrdered, Query.actorsOrdered(order:), #tableKey
+  Query.badges,        ,                            Query.badges
+  Query.films,         ,                            #tableKey
+  Query.holders,       ,                            #tableKey
+  Query.stints,        ,                            Query.stints
+  Query.stores,        ,                            #tableKey
+  RoleHolder.roles,    ,                            RoleHolder.roles
+  Store.films,         ,                            Store.films
   """)
 
-# Each order once, whichever occurrences read it: a list with no @defaultOrder reads its table's own
-# primary-key order, named by the constraint.
-extend schema @expectEquals(relation: "graphitron_order", rows: """
-  order_kind,  choice,              read_table,      surface
-  WRITTEN,     ActorSort.ACTOR_ID,  actor,           PRIMARY_KEY
-  WRITTEN,     ActorSort.BY_INDEX,  actor,           INDEX
-  WRITTEN,     ActorSort.LAST_NAME, actor,           FIELDS
-  WRITTEN,     Film.actors,         actor,           FIELDS
-  WRITTEN,     Film.actorsByIndex,  actor,           INDEX
-  WRITTEN,     Language.films,      film,            FIELDS
-  PRIMARY_KEY, actor_pkey,          actor,           PRIMARY_KEY
-  PRIMARY_KEY, film_pkey,           film,            PRIMARY_KEY
-  PRIMARY_KEY, role_holder_pkey,    role_holder,     PRIMARY_KEY
-  WRITTEN,     Query.stints,        stint,           FIELDS
-  PRIMARY_KEY, store_pkey,          store,           PRIMARY_KEY
-  WRITTEN,     Query.badges,        stint_badge,     FIELDS
-  WRITTEN,     RoleHolder.roles,    role_assignment, FIELDS
-  WRITTEN,     Store.films,         film,            FIELDS
+# Each list's choices, stated at every field offering them: every list offers #tableKey, its table's
+# key, which a list with no @defaultOrder is read in, beside its @defaultOrder and each value of its
+# sort enum.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_choice", rows: """
+  coordinate,          choice,              kind
+  Film.actors,         #tableKey,           TABLE_KEY
+  Film.actors,         Film.actors,         DEFAULT_ORDER
+  Film.actorsByIndex,  #tableKey,           TABLE_KEY
+  Film.actorsByIndex,  Film.actorsByIndex,  DEFAULT_ORDER
+  Language.films,      #tableKey,           TABLE_KEY
+  Language.films,      Language.films,      DEFAULT_ORDER
+  Query.actorsAgain,   #tableKey,           TABLE_KEY
+  Query.actorsAgain,   ActorSort.ACTOR_ID,  ENUM_VALUE
+  Query.actorsAgain,   ActorSort.BY_INDEX,  ENUM_VALUE
+  Query.actorsAgain,   ActorSort.LAST_NAME, ENUM_VALUE
+  Query.actorsOrdered, #tableKey,           TABLE_KEY
+  Query.actorsOrdered, ActorSort.ACTOR_ID,  ENUM_VALUE
+  Query.actorsOrdered, ActorSort.BY_INDEX,  ENUM_VALUE
+  Query.actorsOrdered, ActorSort.LAST_NAME, ENUM_VALUE
+  Query.badges,        #tableKey,           TABLE_KEY
+  Query.badges,        Query.badges,        DEFAULT_ORDER
+  Query.films,         #tableKey,           TABLE_KEY
+  Query.holders,       #tableKey,           TABLE_KEY
+  Query.stints,        #tableKey,           TABLE_KEY
+  Query.stints,        Query.stints,        DEFAULT_ORDER
+  Query.stores,        #tableKey,           TABLE_KEY
+  RoleHolder.roles,    #tableKey,           TABLE_KEY
+  RoleHolder.roles,    RoleHolder.roles,    DEFAULT_ORDER
+  Store.films,         #tableKey,           TABLE_KEY
+  Store.films,         Store.films,         DEFAULT_ORDER
   """)
 
-extend schema @expectEquals(relation: "graphitron_order_sort_key", rows: """
-  choice,              read_table,      position, kind,   direction, collation
-  Film.actors,         actor,           0,        COLUMN, DESC,      C
-  Film.actors,         actor,           1,        COLUMN, ASC,
-  Film.actorsByIndex,  actor,           0,        COLUMN, DESC,
-  ActorSort.ACTOR_ID,  actor,           0,        COLUMN, ASC,
-  ActorSort.BY_INDEX,  actor,           0,        COLUMN, ASC,
-  ActorSort.LAST_NAME, actor,           0,        COLUMN, DESC,
-  actor_pkey,          actor,           0,        COLUMN, ASC,
-  Language.films,      film,            0,        COLUMN, DESC,
-  Language.films,      film,            1,        COLUMN, ASC,
-  film_pkey,           film,            0,        COLUMN, ASC,
-  role_holder_pkey,    role_holder,     0,        COLUMN, ASC,
-  Query.stints,        stint,           0,        COLUMN, ASC,
-  store_pkey,          store,           0,        COLUMN, ASC,
-  Query.badges,        stint_badge,     0,        COLUMN, ASC,
-  RoleHolder.roles,    role_assignment, 0,        COLUMN, ASC,
-  Store.films,         film,            0,        PATH,   ASC,
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key", rows: """
+  coordinate,          choice,              bound,                  position, kind,   direction, collation
+  Film.actors,         #tableKey,           public.actor,           0,        COLUMN, ASC,
+  Film.actors,         Film.actors,         public.actor,           0,        COLUMN, DESC,      C
+  Film.actors,         Film.actors,         public.actor,           1,        COLUMN, ASC,
+  Film.actorsByIndex,  #tableKey,           public.actor,           0,        COLUMN, ASC,
+  Film.actorsByIndex,  Film.actorsByIndex,  public.actor,           0,        COLUMN, DESC,
+  Language.films,      #tableKey,           public.film,            0,        COLUMN, ASC,
+  Language.films,      Language.films,      public.film,            0,        COLUMN, DESC,
+  Language.films,      Language.films,      public.film,            1,        COLUMN, ASC,
+  Query.actorsAgain,   #tableKey,           public.actor,           0,        COLUMN, ASC,
+  Query.actorsAgain,   ActorSort.ACTOR_ID,  public.actor,           0,        COLUMN, ASC,
+  Query.actorsAgain,   ActorSort.BY_INDEX,  public.actor,           0,        COLUMN, ASC,
+  Query.actorsAgain,   ActorSort.LAST_NAME, public.actor,           0,        COLUMN, DESC,
+  Query.actorsOrdered, #tableKey,           public.actor,           0,        COLUMN, ASC,
+  Query.actorsOrdered, ActorSort.ACTOR_ID,  public.actor,           0,        COLUMN, ASC,
+  Query.actorsOrdered, ActorSort.BY_INDEX,  public.actor,           0,        COLUMN, ASC,
+  Query.actorsOrdered, ActorSort.LAST_NAME, public.actor,           0,        COLUMN, DESC,
+  Query.badges,        #tableKey,           public.stint_badge,     0,        COLUMN, ASC,
+  Query.badges,        Query.badges,        public.stint_badge,     0,        COLUMN, ASC,
+  Query.films,         #tableKey,           public.film,            0,        COLUMN, ASC,
+  Query.holders,       #tableKey,           public.role_holder,     0,        COLUMN, ASC,
+  Query.stints,        #tableKey,           public.stint,           0,        COLUMN, ASC,
+  Query.stints,        #tableKey,           public.stint,           1,        COLUMN, ASC,
+  Query.stints,        Query.stints,        public.stint,           0,        COLUMN, ASC,
+  Query.stores,        #tableKey,           public.store,           0,        COLUMN, ASC,
+  RoleHolder.roles,    #tableKey,           public.role_assignment, 0,        COLUMN, ASC,
+  RoleHolder.roles,    #tableKey,           public.role_assignment, 1,        COLUMN, ASC,
+  RoleHolder.roles,    #tableKey,           public.role_assignment, 2,        COLUMN, ASC,
+  RoleHolder.roles,    RoleHolder.roles,    public.role_assignment, 0,        COLUMN, ASC,
+  Store.films,         #tableKey,           public.film,            0,        COLUMN, ASC,
+  Store.films,         Store.films,         public.film,            0,        PATH,   ASC,
   """)
 
-extend schema @expectEquals(relation: "graphitron_order_sort_key_column", rows: """
-  choice,              read_table,      position, column_name
-  Film.actors,         actor,           0,        last_name
-  Film.actors,         actor,           1,        first_name
-  Film.actorsByIndex,  actor,           0,        last_name
-  ActorSort.ACTOR_ID,  actor,           0,        actor_id
-  ActorSort.BY_INDEX,  actor,           0,        last_name
-  ActorSort.LAST_NAME, actor,           0,        last_name
-  actor_pkey,          actor,           0,        actor_id
-  Language.films,      film,            0,        title
-  Language.films,      film,            1,        film_id
-  film_pkey,           film,            0,        film_id
-  role_holder_pkey,    role_holder,     0,        holder_id
-  Query.stints,        stint,           0,        valid_from
-  store_pkey,          store,           0,        store_id
-  Query.badges,        stint_badge,     0,        person_id
-  RoleHolder.roles,    role_assignment, 0,        role_code
-  Store.films,         film,            0,        name
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_column", rows: """
+  coordinate,          choice,              bound,                  position, column_name
+  Film.actors,         #tableKey,           public.actor,           0,        actor_id
+  Film.actors,         Film.actors,         public.actor,           0,        last_name
+  Film.actors,         Film.actors,         public.actor,           1,        first_name
+  Film.actorsByIndex,  #tableKey,           public.actor,           0,        actor_id
+  Film.actorsByIndex,  Film.actorsByIndex,  public.actor,           0,        last_name
+  Language.films,      #tableKey,           public.film,            0,        film_id
+  Language.films,      Language.films,      public.film,            0,        title
+  Language.films,      Language.films,      public.film,            1,        film_id
+  Query.actorsAgain,   #tableKey,           public.actor,           0,        actor_id
+  Query.actorsAgain,   ActorSort.ACTOR_ID,  public.actor,           0,        actor_id
+  Query.actorsAgain,   ActorSort.BY_INDEX,  public.actor,           0,        last_name
+  Query.actorsAgain,   ActorSort.LAST_NAME, public.actor,           0,        last_name
+  Query.actorsOrdered, #tableKey,           public.actor,           0,        actor_id
+  Query.actorsOrdered, ActorSort.ACTOR_ID,  public.actor,           0,        actor_id
+  Query.actorsOrdered, ActorSort.BY_INDEX,  public.actor,           0,        last_name
+  Query.actorsOrdered, ActorSort.LAST_NAME, public.actor,           0,        last_name
+  Query.badges,        #tableKey,           public.stint_badge,     0,        badge_id
+  Query.badges,        Query.badges,        public.stint_badge,     0,        person_id
+  Query.films,         #tableKey,           public.film,            0,        film_id
+  Query.holders,       #tableKey,           public.role_holder,     0,        holder_id
+  Query.stints,        #tableKey,           public.stint,           0,        person_id
+  Query.stints,        #tableKey,           public.stint,           1,        valid_from
+  Query.stints,        Query.stints,        public.stint,           0,        valid_from
+  Query.stores,        #tableKey,           public.store,           0,        store_id
+  RoleHolder.roles,    #tableKey,           public.role_assignment, 0,        holder_id
+  RoleHolder.roles,    #tableKey,           public.role_assignment, 1,        role_code
+  RoleHolder.roles,    #tableKey,           public.role_assignment, 2,        role_name
+  RoleHolder.roles,    RoleHolder.roles,    public.role_assignment, 0,        role_code
+  Store.films,         #tableKey,           public.film,            0,        film_id
+  Store.films,         Store.films,         public.film,            0,        name
   """)
 
-# The row-key columns completing an order that lists no identifying key, after its written keys in
-# the last one's direction, decided once per order and table: the primary key, else a unique key
-# whose columns refuse null, as stint_person_from_key's person_id completes Query.stints. A path key
-# counts for nothing, and a node key completes nothing, so RoleHolder.roles over role_assignment,
+# The row-key columns completing a choice that lists no identifying key, after its written keys in
+# the last one's direction, decided per field, choice and bound table: the primary key, else a unique
+# key whose columns refuse null, as stint_person_from_key's person_id completes Query.stints. A path
+# key counts for nothing, and a node key completes nothing, so RoleHolder.roles over role_assignment,
 # which has no key, is left to the column it lists.
-extend schema @expectEquals(relation: "graphitron_order_completion", rows: """
-  choice,              read_table, position, direction, column_name
-  Film.actors,         actor,      0,        ASC,       actor_id
-  Film.actorsByIndex,  actor,      0,        DESC,      actor_id
-  ActorSort.BY_INDEX,  actor,      0,        ASC,       actor_id
-  ActorSort.LAST_NAME, actor,      0,        DESC,      actor_id
-  Query.stints,        stint,      0,        ASC,       person_id
-  Query.badges,        stint_badge, 0,       ASC,       badge_id
-  Store.films,         film,       0,        ASC,       film_id
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_completion", rows: """
+  coordinate,          choice,              bound,              position, direction, column_name
+  Film.actors,         Film.actors,         public.actor,       0,        ASC,       actor_id
+  Film.actorsByIndex,  Film.actorsByIndex,  public.actor,       0,        DESC,      actor_id
+  Query.actorsAgain,   ActorSort.BY_INDEX,  public.actor,       0,        ASC,       actor_id
+  Query.actorsAgain,   ActorSort.LAST_NAME, public.actor,       0,        DESC,      actor_id
+  Query.actorsOrdered, ActorSort.BY_INDEX,  public.actor,       0,        ASC,       actor_id
+  Query.actorsOrdered, ActorSort.LAST_NAME, public.actor,       0,        DESC,      actor_id
+  Query.badges,        Query.badges,        public.stint_badge, 0,        ASC,       badge_id
+  Query.stints,        Query.stints,        public.stint,       0,        ASC,       person_id
+  Store.films,         Store.films,         public.film,        0,        ASC,       film_id
   """)
 
 # A sort key's path is written in the one path grammar and its key resolved as any written key is.
@@ -202,11 +239,13 @@ extend schema @expectEquals(relation: "graphitron_path_element_key", where: """
   film,             film_original_language_id_fkey
   """)
 
-# The index each INDEX order sorts by, matched once; the keys above read its columns from here.
-extend schema @expectEquals(relation: "graphitron_order_index", rows: """
-  choice,             read_table, index_table, index_name
-  Film.actorsByIndex, actor,      actor,       idx_actor_last_name
-  ActorSort.BY_INDEX, actor,      actor,       idx_actor_last_name
+# The index each choice written with an index sorts by on the table its field binds, matched at
+# every field offering it; the keys above read its columns from here.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_index", rows: """
+  coordinate,          choice,             bound,        index_table, index_name
+  Film.actorsByIndex,  Film.actorsByIndex, public.actor, actor,       idx_actor_last_name
+  Query.actorsAgain,   ActorSort.BY_INDEX, public.actor, actor,       idx_actor_last_name
+  Query.actorsOrdered, ActorSort.BY_INDEX, public.actor, actor,       idx_actor_last_name
   """)
 
 extend schema @expectEquals(relation: "graphitron_order_input", rows: """

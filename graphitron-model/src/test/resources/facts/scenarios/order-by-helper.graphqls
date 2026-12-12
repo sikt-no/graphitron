@@ -25,13 +25,14 @@ type Query {
     filmsPicked(order: FilmOrderBy @orderBy): [Film!]! @defaultOrder(fields: [{name: "title"}])
 }
 
-extend schema @expectEquals(relation: "graphitron_order_sort_key_column",
-    where: "choice <> 'Query.filmsComposed'", rows: """
-  choice,                     read_table, position, column_name
-  Query.filmsPicked,          film,       0,        title
-  FilmSort.FILM_ID,           film,       0,        film_id
-  FilmSort.LENGTH,            film,       0,        length
-  FilmSort.ORIGINAL_LANGUAGE, film,       0,        name
-  FilmSort.TITLE,             film,       0,        title
-  FilmSort.TITLE_DESC,        film,       0,        title
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_column",
+    where: "coordinate = 'Query.filmsPicked'", rows: """
+  coordinate,        choice,                     bound,       position, kind,   table_name, column_name
+  Query.filmsPicked, #tableKey,                  public.film, 0,        COLUMN, film,       film_id
+  Query.filmsPicked, FilmSort.FILM_ID,           public.film, 0,        COLUMN, film,       film_id
+  Query.filmsPicked, FilmSort.LENGTH,            public.film, 0,        COLUMN, film,       length
+  Query.filmsPicked, FilmSort.ORIGINAL_LANGUAGE, public.film, 0,        PATH,   language,   name
+  Query.filmsPicked, FilmSort.TITLE,             public.film, 0,        COLUMN, film,       title
+  Query.filmsPicked, FilmSort.TITLE_DESC,        public.film, 0,        COLUMN, film,       title
+  Query.filmsPicked, Query.filmsPicked,          public.film, 0,        COLUMN, film,       title
   """)

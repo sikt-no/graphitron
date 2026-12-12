@@ -80,15 +80,15 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_method",
   Query.filmsForActorJoined, 0,        filmOfActorFilm
   """)
 
-# Each connection's order: the routine's own rows by the column its @defaultOrder names, the
-# catalog terminus's by film's key.
-extend schema @expectEquals(relation: "graphitron_occurrence_order",
+# Each connection's default: the routine's own rows in the @defaultOrder written on the field, the
+# catalog terminus's in #tableKey, film's key.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering",
     where: "coordinate IN ('Query.filmsForActorPage', 'Query.catalogFilmsForActorPage', 'Query.filmsForActorSorted')",
     rows: """
-  coordinate,                     read_table
-  Query.catalogFilmsForActorPage, film
-  Query.filmsForActorPage,        films_for_actor
-  Query.filmsForActorSorted,      films_for_actor
+  coordinate,                     default_choice
+  Query.catalogFilmsForActorPage, #tableKey
+  Query.filmsForActorPage,        Query.filmsForActorPage
+  Query.filmsForActorSorted,      Query.filmsForActorSorted
   """)
 
 # The field binds the table its rows are read off, and its condition method is stated there alone.
@@ -111,4 +111,17 @@ extend schema @expectEquals(relation: "graphitron_occurrence_row_input",
   Query.filmsForActorFiltered(filter:),         film
   Query.filmsForActorFiltered(filter.languageName:), film
   Query.filmsForActorFiltered(title:),          film
+  """)
+
+# The table each connection's choices read: the routine's own rows for the two routine connections,
+# film for the catalog terminus.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key", where: "position = 0 AND coordinate IN ('Query.catalogFilmsForActorPage', 'Query.filmsForActorPage', 'Query.filmsForActorSorted')", rows: """
+  coordinate,                     choice,                    bound
+  Query.catalogFilmsForActorPage, #tableKey,                 public.film
+  Query.filmsForActorPage,        #tableKey,                 public.films_for_actor
+  Query.filmsForActorPage,        Query.filmsForActorPage,   public.films_for_actor
+  Query.filmsForActorSorted,      #tableKey,                 public.films_for_actor
+  Query.filmsForActorSorted,      ActorFilmSort.FILM_ID,     public.films_for_actor
+  Query.filmsForActorSorted,      ActorFilmSort.TITLE,       public.films_for_actor
+  Query.filmsForActorSorted,      Query.filmsForActorSorted, public.films_for_actor
   """)

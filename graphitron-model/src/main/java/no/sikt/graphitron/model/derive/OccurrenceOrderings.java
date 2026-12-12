@@ -11,7 +11,6 @@ import java.util.stream.Stream;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_INPUT_ORDER_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_CHOICE_VALUE;
@@ -24,14 +23,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_MATCHED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_PAIR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_LANDING;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_COMPLETION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_INDEX;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_INPUT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_HOP;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_LANDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SORT_ENUM;
 import static org.jooq.impl.DSL.noCondition;
 
@@ -42,19 +34,13 @@ import static org.jooq.impl.DSL.noCondition;
  * cannot state, from the stage's own rules.
  *
  * <p>After {@link OccurrenceLookupKeys}, reading only what {@link OccurrenceBindings} and the stages
- * before it wrote: the table a list's binding reads and the catalog. Each relation is written after the one its rule reads, the argument shapes before the
- * orders their choices are, the orders, each stated once, before the
- * occurrences' orders that reference them, an order before its keys, a key before its column, the
- * keys identifying a looked-up child's rows after them, and an order's completion after the written
- * columns it reads. A
- * sort key's path is written a hop at a time after the keys, the table a whole path lands on after
- * its hops, and the column it lands on with the columns the other keys read, after that.
- *
- * <p>Beside those, each list's choice set and its default, and what each choice resolves to on each
- * table the list binds, in the same order: the choices and the enum value each names before the
- * ordering naming its default among them, then per bound table the index, the keys, their hops, each
- * pass of hops followed by the key or primary key each rides and the column pairs it joins on, the
- * landings and columns, and the completion.
+ * before it wrote: the table a list's binding reads and the catalog. Each relation is written after
+ * the one its rule reads: the sort enums and the {@code @orderBy} input types' shapes first, then the
+ * keys identifying a looked-up child's rows, then each list's choice set and its default, and what
+ * each choice resolves to on each table the list binds: the choices and the enum value each names
+ * before the ordering naming its default among them, then per bound table the index, the keys, their
+ * hops, each pass of hops followed by the key or primary key each rides and the column pairs it joins
+ * on, the landings and columns, and the completion.
  *
  * <p>Last, the keys a plural routine write keeps its input's order by, read off the routine's own
  * result: that order is no list's choice, so it hangs under the write's input order.
@@ -70,17 +56,8 @@ public final class OccurrenceOrderings {
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         replace(dsl, GRAPHITRON_SORT_ENUM, "graphitron_sort_enum_rule", graph);
         replace(dsl, GRAPHITRON_ORDER_INPUT, "graphitron_order_input_rule", graph);
-        replace(dsl, GRAPHITRON_ORDER, "graphitron_order_rule", graph);
-        replace(dsl, GRAPHITRON_OCCURRENCE_ORDER, "graphitron_occurrence_order_rule", graph);
-        replace(dsl, GRAPHITRON_ORDER_INDEX, "graphitron_order_index_rule", graph);
-        replace(dsl, GRAPHITRON_ORDER_SORT_KEY, "graphitron_order_sort_key_rule", graph);
-        hops(dsl, GRAPHITRON_ORDER_SORT_KEY_HOP, GRAPHITRON_ORDER_SORT_KEY_HOP.HOP, "graphitron_order_sort_key_hop_rule",
-            graph);
-        replace(dsl, GRAPHITRON_ORDER_SORT_KEY_LANDING, "graphitron_order_sort_key_landing_rule", graph);
-        replace(dsl, GRAPHITRON_ORDER_SORT_KEY_COLUMN, "graphitron_order_sort_key_column_rule", graph);
         replace(dsl, GRAPHITRON_OCCURRENCE_IDENTIFYING_KEY_COLUMN, "graphitron_occurrence_identifying_key_column_rule",
             graph);
-        replace(dsl, GRAPHITRON_ORDER_COMPLETION, "graphitron_order_completion_rule", graph);
         replace(dsl, GRAPHITRON_OCCURRENCE_ORDERING_CHOICE, "graphitron_occurrence_ordering_choice_rule", graph);
         replace(dsl, GRAPHITRON_OCCURRENCE_ORDERING_CHOICE_VALUE, "graphitron_occurrence_ordering_choice_value_rule",
             graph);

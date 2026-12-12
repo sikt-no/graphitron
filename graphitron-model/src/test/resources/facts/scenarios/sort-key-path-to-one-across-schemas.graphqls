@@ -12,9 +12,9 @@ type Query {
     notesByEventName: [Note!]! @defaultOrder(fields: [{name: "name", path: [{key: "multischema_a.note_event_fk"}]}])
 }
 
-extend schema @expectEquals(relation: "graphitron_order_sort_key_hop", rows: """
-  choice,                 hop, constraint_name, direction, to_schema,     to_table, to_one
-  Query.notesByEventName, 0,   note_event_fk,   FORWARD,   multischema_a, event,    TRUE
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_hop", rows: """
+  coordinate,             choice,                 bound,              position, hop, kind, from_table, to_table, to_one
+  Query.notesByEventName, Query.notesByEventName, multischema_a.note, 0,        0,   KEY,  note,       event,    TRUE
   """)
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect", where: "code IN ('SORT_KEY_PATH_TO_MANY', 'SORT_KEY_COLUMN_OFF_PATH')")

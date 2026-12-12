@@ -71,7 +71,7 @@ The walk's read path is gone
     │   ├── A root list in its default order calls its order's method (done)
     │   ├── A child list in its default order calls its order's method
     │   ├── A list's orders are a choice set with its default among them
-    │   │   └── S0, S0a, S0c, S1, S3 done → S4 delete; S0b after the walk
+    │   │   └── S0, S0a, S0c, S1, S3, S4 done; S0b after the walk
     │   ├── The root's @orderBy helper calls its choices' order methods
     │   ├── A child list's choices call their order methods
     │   └── A connection page calls its order's method
@@ -468,7 +468,12 @@ consider an sql query a private thing and each emitter should have its own").
         `ProjectionQuery`, `RoutineWriteQuery` and the ordering defect rules read the occurrence
         ordering relations; outside their own writers nothing reads `graphitron_order`,
         `graphitron_occurrence_order` or the `graphitron_order_sort_key` family.
-      * **S4. The old order relations are deleted** `open`.
+      * **S4. The old order relations are deleted** `done`. `graphitron_order`,
+        `graphitron_occurrence_order`, `graphitron_order_index`, `graphitron_order_sort_key` and its
+        `_hop`, `_landing` and `_column`, and `graphitron_order_completion` are gone with their rules,
+        their grains and their gate rows; each fact document's claim on one is restated on the
+        occurrence ordering relation stating the same fact, at its grain. `graphitron_order_input`
+        stays, the ordering rules reading it.
     * **The root's `@orderBy` helper calls its choices' order methods** `open`.
       It is a dispatch, one call per choice with the request's direction and the default's call when
       the client gives none; roots with a connection page keep today's helper until the page calls
@@ -763,7 +768,7 @@ consider an sql query a private thing and each emitter should have its own").
     here.
   * **L4. A child connection page is a `LATERAL` load** `blocked`, on L3 and "A connection page
     calls its order's method". It reads the ordering relations S1 wrote, never
-    `graphitron_occurrence_order`, which S4 deletes, and its per-parent order is asserted on its own,
+    `graphitron_occurrence_order`, which S4 deleted, and its per-parent order is asserted on its own,
     not against the walk's windowed page, which has no outer order and is not fixed.
   * **L5. A polymorphic child is one load** `blocked`, on L3 and the participant decision in "The
     projection units are rendered from the store". `PolymorphicLiftQuery`'s per-participant
@@ -827,9 +832,7 @@ consider an sql query a private thing and each emitter should have its own").
     A meta relation states that a relation is deprecated, one row each, keyed to `meta_relation`,
     with the relation that replaces it where one exists; a relation without a `meta_relation` row is
     declared first. A gate scans `graphitron/src/main/java` for the store relations the emitters read
-    and fails on a deprecated one not on its roster, which only shrinks. Marked: the old ordering
-    family (`graphitron_occurrence_order`, `graphitron_order`, `_order_completion`, `_order_sort_key`,
-    `_column`, `_hop`), the field-grain producer family (`graphitron_producer`, `_routine`, `_write`,
+    and fails on a deprecated one not on its roster, which only shrinks. Marked: the field-grain producer family (`graphitron_producer`, `_routine`, `_write`,
     `graphitron_fetcher`, `graphitron_result_pivot`), `graphql_poly_member`,
     `sql_name_matched_key_column` and `graphitron_argument_reachable_input`. A relation an item still
     has undecided is left to that item. This item makes a relation possible to delete; the item that
@@ -1268,7 +1271,7 @@ sort-key path inference and `SORT_KEY_NOT_A_COLUMN`'s removal, the shared transa
 The order of work from here, each node's own text saying what closes it:
 
 1. "The intent node-key relations go" (done, 2026-12-12).
-2. S4, deleting the old order relations, which nothing outside their own writer rules reads.
+2. S4, deleting the old order relations (done, 2026-12-12).
 3. "The manual states the stored nesting absence", a known fault; and "A nesting's provable members
    are stated once" taken to Alf as a design.
 4. The open Query-root routine nodes: the generated-scalar component, tenant routing, the payload
@@ -1341,6 +1344,13 @@ Recorded as each node lands.
   `intent_argmapping_key_column_candidate`, `intent_resolved_node_key_projection`,
   `intent_argmapping_projection_defect`, and the `intent_` family itself: no relation carries the
   prefix, and `meta_family` no longer rosters it.
+* `graphitron_order`, `graphitron_occurrence_order`, `graphitron_order_index`,
+  `graphitron_order_sort_key`, `graphitron_order_sort_key_hop`, `graphitron_order_sort_key_landing`,
+  `graphitron_order_sort_key_column`, `graphitron_order_completion`, their grains `order`,
+  `occurrence-order`, `order-sort-key` and `order-sort-key-hop`, and an order's `order_kind`
+  `PRIMARY_KEY` and `WRITTEN`: a list's orders are its choices, stated per occurrence and bound
+  table in `graphitron_occurrence_ordering_choice` and the relations under it, the table's own key
+  the choice `#tableKey`.
 
 ## Reviewer findings
 

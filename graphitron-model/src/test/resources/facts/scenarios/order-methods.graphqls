@@ -46,34 +46,41 @@ type Query {
     eventsB: [EventB!]!
 }
 
-extend schema @expectEquals(relation: "graphitron_order", where: "read_table = 'event'", rows: """
-  order_kind,  choice,                    read_schema,   read_table, surface
-  PRIMARY_KEY, event_pkey,                multischema_a, event,      PRIMARY_KEY
-  PRIMARY_KEY, event_pkey,                multischema_b, event,      PRIMARY_KEY
+# The two event tables, one name in two schemas, are each read in #tableKey, their own primary key, at
+# the field that binds each.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key",
+    where: "coordinate IN ('Query.eventsA', 'Query.eventsB')", rows: """
+  coordinate,    choice,    bound,               position, kind
+  Query.eventsA, #tableKey, multischema_a.event, 0,        COLUMN
+  Query.eventsB, #tableKey, multischema_b.event, 0,        COLUMN
   """)
 
-extend schema @expectEquals(relation: "graphitron_order", where: "read_table IN ('film', 'cursor_sort_value')", rows: """
-  order_kind,  choice,                     read_table,        surface
-  PRIMARY_KEY, film_pkey,                  film,              PRIMARY_KEY
-  WRITTEN,     FilmSort.TITLE,             film,              FIELDS
-  WRITTEN,     FilmSort.LENGTH_DESC,       film,              FIELDS
-  WRITTEN,     FilmSort.ORIGINAL_LANGUAGE, film,              FIELDS
-  WRITTEN,     FilmSort.TITLE_C,           film,              FIELDS
-  WRITTEN,     Query.filmsByRate,          film,              FIELDS
-  PRIMARY_KEY, cursor_sort_value_pkey,     cursor_sort_value, PRIMARY_KEY
-  WRITTEN,     SortValueSort.NUMBERS,      cursor_sort_value, FIELDS
-  WRITTEN,     SortValueSort.AT_TIME,      cursor_sort_value, FIELDS
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key",
+    where: "coordinate IN ('Query.films', 'Query.filmsByRate', 'Query.sortValues')", rows: """
+  coordinate,        choice,                     bound,                    position, kind
+  Query.films,       #tableKey,                  public.film,              0,        COLUMN
+  Query.films,       FilmSort.LENGTH_DESC,       public.film,              0,        COLUMN
+  Query.films,       FilmSort.ORIGINAL_LANGUAGE, public.film,              0,        PATH
+  Query.films,       FilmSort.TITLE,             public.film,              0,        COLUMN
+  Query.films,       FilmSort.TITLE_C,           public.film,              0,        COLUMN
+  Query.filmsByRate, #tableKey,                  public.film,              0,        COLUMN
+  Query.filmsByRate, Query.filmsByRate,          public.film,              0,        COLUMN
+  Query.filmsByRate, Query.filmsByRate,          public.film,              1,        COLUMN
+  Query.sortValues,  #tableKey,                  public.cursor_sort_value, 0,        COLUMN
+  Query.sortValues,  SortValueSort.AT_TIME,      public.cursor_sort_value, 0,        COLUMN
+  Query.sortValues,  SortValueSort.NUMBERS,      public.cursor_sort_value, 0,        COLUMN
   """)
 
-extend schema @expectEquals(relation: "graphitron_order_completion", where: "read_table IN ('film', 'cursor_sort_value')", rows: """
-  choice,                     read_table,        position, direction, column_name
-  FilmSort.TITLE,             film,              0,        ASC,       film_id
-  FilmSort.LENGTH_DESC,       film,              0,        DESC,      film_id
-  FilmSort.ORIGINAL_LANGUAGE, film,              0,        ASC,       film_id
-  FilmSort.TITLE_C,           film,              0,        ASC,       film_id
-  Query.filmsByRate,          film,              0,        ASC,       film_id
-  SortValueSort.NUMBERS,      cursor_sort_value, 0,        ASC,       row_id
-  SortValueSort.AT_TIME,      cursor_sort_value, 0,        ASC,       row_id
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_completion",
+    where: "coordinate IN ('Query.films', 'Query.filmsByRate', 'Query.sortValues')", rows: """
+  coordinate,        choice,                     bound,                    position, direction, column_name
+  Query.films,       FilmSort.LENGTH_DESC,       public.film,              0,        DESC,      film_id
+  Query.films,       FilmSort.ORIGINAL_LANGUAGE, public.film,              0,        ASC,       film_id
+  Query.films,       FilmSort.TITLE,             public.film,              0,        ASC,       film_id
+  Query.films,       FilmSort.TITLE_C,           public.film,              0,        ASC,       film_id
+  Query.filmsByRate, Query.filmsByRate,          public.film,              0,        ASC,       film_id
+  Query.sortValues,  SortValueSort.AT_TIME,      public.cursor_sort_value, 0,        ASC,       row_id
+  Query.sortValues,  SortValueSort.NUMBERS,      public.cursor_sort_value, 0,        ASC,       row_id
   """)
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect")

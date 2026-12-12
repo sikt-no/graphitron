@@ -36,23 +36,23 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   SORT_KEY_COLUMN_OFF_PATH, public.language
   """)
 
-extend schema @expectEquals(relation: "graphitron_order_sort_key_hop", rows: """
-  choice,                        hop, constraint_name,                direction, from_table, to_table, to_one
-  Query.filmsByOriginalLanguage, 0,   film_original_language_id_fkey, FORWARD,   film,       language, TRUE
-  Query.filmsByCondition,        0,   film_language_id_fkey,          FORWARD,   film,       language, TRUE
-  Query.languagesByFilm,         0,   film_language_id_fkey,          BACKWARD,  language,   film,     FALSE
-  Query.filmsByNoColumn,         0,   film_language_id_fkey,          FORWARD,   film,       language, TRUE
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_hop", rows: """
+  coordinate,                    choice,                        bound,           position, hop, kind, from_table, to_table, to_one
+  Query.filmsByCondition,        Query.filmsByCondition,        public.film,     0,        0,   KEY,  film,       language, TRUE
+  Query.filmsByNoColumn,         Query.filmsByNoColumn,         public.film,     0,        0,   KEY,  film,       language, TRUE
+  Query.filmsByOriginalLanguage, Query.filmsByOriginalLanguage, public.film,     0,        0,   KEY,  film,       language, TRUE
+  Query.languagesByFilm,         Query.languagesByFilm,         public.language, 0,        0,   KEY,  language,   film,     FALSE
   """)
 
 # A whole path lands where its last hop does, whether or not its name is a column there; a path a
 # hop refuses, or a condition, lands nowhere.
-extend schema @expectEquals(relation: "graphitron_order_sort_key_landing", rows: """
-  choice,                        kind, to_table
-  Query.filmsByOriginalLanguage, PATH, language
-  Query.filmsByNoColumn,         PATH, language
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_landing", rows: """
+  coordinate,                    choice,                        bound,       position, kind, to_table
+  Query.filmsByNoColumn,         Query.filmsByNoColumn,         public.film, 0,        PATH, language
+  Query.filmsByOriginalLanguage, Query.filmsByOriginalLanguage, public.film, 0,        PATH, language
   """)
 
-extend schema @expectEquals(relation: "graphitron_order_sort_key_column", rows: """
-  choice,                        kind, table_name, column_name
-  Query.filmsByOriginalLanguage, PATH, language,   name
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_column", where: "choice <> '#tableKey'", rows: """
+  coordinate,                    choice,                        bound,       position, kind, table_name, column_name
+  Query.filmsByOriginalLanguage, Query.filmsByOriginalLanguage, public.film, 0,        PATH, language,   name
   """)

@@ -10,9 +10,21 @@ type Query {
   address(addressId: Int! @field(name: "address_id")): Address
 }
 
-# The order nobody wrote, stated once per participant table the list reads: that table's primary key.
-extend schema @expectEquals(relation: "graphitron_occurrence_order", where: "coordinate = 'Address.occupants'", rows: """
-  coordinate,        bound,           choice,            kind,    argument_coordinate, order_kind,  order_choice
-  Address.occupants, public.customer, Address.occupants, DEFAULT,                    ,PRIMARY_KEY, customer_pkey
-  Address.occupants, public.staff,    Address.occupants, DEFAULT,                    ,PRIMARY_KEY, staff_pkey
+# The order nobody wrote: the list is read in #tableKey, each participant table's primary key, and
+# offers nothing else.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering", where: "coordinate = 'Address.occupants'", rows: """
+  coordinate,        argument_coordinate, default_choice
+  Address.occupants, ,                    #tableKey
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_choice", where: "coordinate = 'Address.occupants'", rows: """
+  coordinate,        choice,    kind
+  Address.occupants, #tableKey, TABLE_KEY
+  """)
+
+# #tableKey resolves once per participant table the list reads, each to that table's primary key.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key", where: "position = 0 AND coordinate = 'Address.occupants'", rows: """
+  coordinate,        choice,    bound
+  Address.occupants, #tableKey, public.customer
+  Address.occupants, #tableKey, public.staff
   """)

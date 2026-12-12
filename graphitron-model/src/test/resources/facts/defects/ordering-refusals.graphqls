@@ -109,13 +109,13 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   359,         LIST_ORDER_UNDETERMINED
   """)
 
-extend schema @expectEquals(relation: "graphitron_occurrence_order", where: "kind = 'CHOICE'", rows: """
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_choice", where: "kind = 'ENUM_VALUE'", rows: """
   coordinate,                    choice
   Film.actorsSorted,             ActorSort.LAST_NAME
-  Query.actorsFullySorted,       ActorFullSort.LAST_NAME
-  Query.actorsFullySorted,       ActorFullSort.ACTOR_ID
   Query.actorsDefaultSaid,       ActorSort.LAST_NAME
   Query.actorsDefaultUnsaid,     ActorSort.LAST_NAME
+  Query.actorsFullySorted,       ActorFullSort.ACTOR_ID
+  Query.actorsFullySorted,       ActorFullSort.LAST_NAME
   Query.filmRowsChosen,          ActorFilmChoiceSort.TITLE
   Query.filmRowsChosenDefaulted, ActorFilmChoiceSort.TITLE
   Query.filmRowsChosenRequired,  ActorFilmChoiceSort.TITLE
@@ -219,14 +219,14 @@ extend type Film {
         @defaultOrder(fields: [{name: "last_name"}])
 }
 
-extend schema @expectEquals(relation: "graphitron_order",
-    where: "choice IN ('ActorFilmChoiceSort.TITLE', 'ActorFullSort.ACTOR_ID', 'ActorFullSort.LAST_NAME', 'ActorSort.LAST_NAME', 'RoleChoiceSort.CODE')", rows: """
-  choice,                    surface
-  ActorFilmChoiceSort.TITLE, FIELDS
-  ActorFullSort.ACTOR_ID,    PRIMARY_KEY
-  ActorFullSort.LAST_NAME,   FIELDS
-  ActorSort.LAST_NAME,       FIELDS
-  RoleChoiceSort.CODE,       FIELDS
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key",
+    where: "coordinate IN ('Film.actorsSorted', 'Query.actorsFullySorted', 'Query.filmRowsChosen', 'Query.rolesChosen') AND choice <> '#tableKey'", rows: """
+  coordinate,              choice,                    bound,                  position, kind
+  Film.actorsSorted,       ActorSort.LAST_NAME,       public.actor,           0,        COLUMN
+  Query.actorsFullySorted, ActorFullSort.ACTOR_ID,    public.actor,           0,        COLUMN
+  Query.actorsFullySorted, ActorFullSort.LAST_NAME,   public.actor,           0,        COLUMN
+  Query.filmRowsChosen,    ActorFilmChoiceSort.TITLE, public.films_for_actor, 0,        COLUMN
+  Query.rolesChosen,       RoleChoiceSort.CODE,       public.role_assignment, 0,        COLUMN
   """)
 
 # An @orderBy argument whose input type's sort field is nullable is refused where the argument is

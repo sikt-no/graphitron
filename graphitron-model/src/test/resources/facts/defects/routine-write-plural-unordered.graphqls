@@ -68,11 +68,6 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN, last_name
   """)
 
-extend schema @assertAbsent(relation: "graphitron_order_sort_key_hop", rows: """
-  choice
-  Mutation.rentFilmsByCustomerKey
-  """)
-
 # A write's order is no list's, so neither path writes a hop or draws a path refusal: the table step
 # too, which a read's path would ride as an inferred key.
 extend schema @assertAbsent(relation: "graphitron_entry_defect", rows: """
@@ -94,12 +89,12 @@ extend schema @assertAbsent(relation: "graphitron_occurrence_ordering_key_hop", 
   Mutation.rentFilmsByCustomerKey
   """)
 
-# The table each read's order reads, stated on the order: the table the field reads, so a root list
-# of rentals reads rental. A plural routine write has no read order: the write side states its order.
-extend schema @expectEquals(relation: "graphitron_occurrence_order",
+# Each read's ordering, stated at its occurrence: a root list of rentals is read in #tableKey,
+# rental's key. A plural routine write has no read ordering: the write side states its order.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering",
     where: "coordinate IN ('Mutation.rentFilmsInOrder', 'Mutation.rentFilmsByRentalDate', 'Query.rentals')", rows: """
-  coordinate,                     read_schema, read_table
-  Query.rentals,                  public,      rental
+  coordinate,    argument_coordinate, default_choice
+  Query.rentals, ,                    #tableKey
   """)
 
 # How each value reaches the routine's parameter: the list of inventory ids copied into the INTEGER[]
@@ -109,4 +104,11 @@ extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction"
   coordinate,                               extraction
   Mutation.rentFilmsInOrder(customerId:),   AS_SENT
   Mutation.rentFilmsInOrder(inventoryIds:), LIST_TO_ARRAY
+  """)
+
+# The table the read's ordering reads, stated per choice and bound table: the table the field reads,
+# so a root list of rentals reads rental.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key", where: "position = 0 AND coordinate = 'Query.rentals'", rows: """
+  coordinate,    choice,    bound
+  Query.rentals, #tableKey, public.rental
   """)

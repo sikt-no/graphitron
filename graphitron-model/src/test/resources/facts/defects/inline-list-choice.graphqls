@@ -31,21 +31,26 @@ type Query {
     categories: [Category!]!
 }
 
-extend schema @expectEquals(relation: "graphitron_occurrence_order", where: "coordinate = 'Category.filmsChosen'", rows: """
-  choice,               kind,    argument_coordinate,          order_kind,  order_choice
-  Category.filmsChosen, DEFAULT,                              , PRIMARY_KEY, film_pkey
-  FilmSort.LENGTH,      CHOICE,  Category.filmsChosen(order:), WRITTEN,     FilmSort.LENGTH
-  FilmSort.NAME_C,      CHOICE,  Category.filmsChosen(order:), WRITTEN,     FilmSort.NAME_C
-  FilmSort.TITLE,       CHOICE,  Category.filmsChosen(order:), WRITTEN,     FilmSort.TITLE
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering", where: "coordinate = 'Category.filmsChosen'", rows: """
+  coordinate,           argument_coordinate,          default_choice
+  Category.filmsChosen, Category.filmsChosen(order:), #tableKey
   """)
 
-extend schema @expectEquals(relation: "graphitron_order",
-    where: "choice IN ('film_pkey', 'FilmSort.LENGTH', 'FilmSort.NAME_C', 'FilmSort.TITLE')", rows: """
-  order_kind,  choice,          surface
-  PRIMARY_KEY, film_pkey,       PRIMARY_KEY
-  WRITTEN,     FilmSort.LENGTH, FIELDS
-  WRITTEN,     FilmSort.NAME_C, FIELDS
-  WRITTEN,     FilmSort.TITLE,  FIELDS
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_choice", where: "coordinate = 'Category.filmsChosen'", rows: """
+  coordinate,           choice,          kind
+  Category.filmsChosen, #tableKey,       TABLE_KEY
+  Category.filmsChosen, FilmSort.LENGTH, ENUM_VALUE
+  Category.filmsChosen, FilmSort.NAME_C, ENUM_VALUE
+  Category.filmsChosen, FilmSort.TITLE,  ENUM_VALUE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key", where: "coordinate = 'Category.filmsChosen'", rows: """
+  coordinate,           choice,          bound,       position, kind
+  Category.filmsChosen, #tableKey,       public.film, 0,        COLUMN
+  Category.filmsChosen, FilmSort.LENGTH, public.film, 0,        COLUMN
+  Category.filmsChosen, FilmSort.LENGTH, public.film, 1,        COLUMN
+  Category.filmsChosen, FilmSort.NAME_C, public.film, 0,        COLUMN
+  Category.filmsChosen, FilmSort.TITLE,  public.film, 0,        COLUMN
   """)
 # What each @order field list says, as written: an element per position in the order the author wrote
 # them, each element's own fields beside it.
