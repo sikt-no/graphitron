@@ -106,7 +106,9 @@ public final class OutboxQuery {
      * outermost first: to the member a {@code RESULT_MEMBER} ends on, or to the record a
      * {@code RESULT_NODE_ID} encodes; empty for every other key, and where the value passes through.
      * {@code keyPosition} is the position in {@code nodeType}'s key of the column an {@code ARGUMENT}
-     * names past a node id, which the key decodes; null where the argument is carried as sent.
+     * or {@code RESULT_NODE_ID} names past a node id: an argument key decodes it, a result key reads
+     * that column instead of encoding the id; null where the argument is carried as sent or the id
+     * encoded.
      * {@code steps} are, for an {@code ARGUMENT}, the names from the argument down to the occurrence
      * its path lands on, the node id where a key column is named past one; {@code lists} the
      * positions above that landing whose value is a list, each read once per element; and
@@ -524,10 +526,11 @@ public final class OutboxQuery {
      * The methods a key read off a service's returned value calls, outermost first: each step of its
      * path that reads a member, by the member its value binding names, or for the record a node id is
      * encoded from, by the member its producer's keys are read through. A step the value passes through
-     * calls nothing, and a node id's own last step is the encoding, not a call.
+     * calls nothing, and a node id's own last step is the encoding, not a call, as is a key column
+     * named past it, which names no step.
      */
     private static List<Accessor> accessors(StoreHandle store, String coordinate, int ordinal, String key,
-                                            boolean nodeId) {
+                                            boolean nodeId, boolean keyColumn) {
         var st = GRAPHITRON_ARGMAPPING_STEP;
         var oc = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
@@ -546,7 +549,7 @@ public final class OutboxQuery {
                 cs.METHOD_NAME.eq(v.SLOT_METHOD_NAME), cs.DESCRIPTOR.eq(v.SLOT_DESCRIPTOR))
             .where(st.GRAPH_NAME.eq(store.graphName()), st.DIRECTIVE_NAME.eq("outbox"),
                 st.COORDINATE.eq(coordinate), st.ORDINAL.eq(ordinal), st.TARGET_KIND.eq("NAME"), st.TARGET_NAME.eq(key),
-                nodeId ? st.CONSUMED.lt(st.SEGMENTS) : DSL.noCondition())
+                nodeId ? st.CONSUMED.lt(keyColumn ? st.SEGMENTS.minus(1) : st.SEGMENTS) : DSL.noCondition())
             .orderBy(st.CONSUMED)
             .fetch(r -> r.value2() == null ? null : new Accessor(r.value2(), r.value3()))
             .stream().filter(Objects::nonNull).toList();
@@ -590,7 +593,8 @@ public final class OutboxQuery {
                     l.nodeType(),
                     l.keyPosition(),
                     readsValue
-                        ? accessors(store, coordinate, m.ordinal(), l.key(), kind == LeafKind.RESULT_NODE_ID)
+                        ? accessors(store, coordinate, m.ordinal(), l.key(), kind == LeafKind.RESULT_NODE_ID,
+                            l.keyPosition() != null)
                         : List.of(),
                     l.steps().stream().map(RawStep::name).toList(),
                     java.util.stream.IntStream.range(0, l.steps().size() - 1)

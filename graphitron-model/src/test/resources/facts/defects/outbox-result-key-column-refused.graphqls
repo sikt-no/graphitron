@@ -1,0 +1,51 @@
+# A name past the node id a $result path ends on must be a key column of it. createFilm names nope,
+# which Film's key does not have: the key column is unresolved, refused where the pair is written as an
+# argument path's is, and the key is no source misfit besides. A @service path that reaches the id
+# through a list stays refused with or without a key column after it, as a $result path through a list
+# is there: films reads Film.id through results.
+
+extend schema @withConfiguration(outboxTable: "outbox")
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+}
+
+input FilmInput { title: String }
+
+type FilmWithActorsResult { film: Film! @field(name: "filmRecord") }
+type FilmsWithActorsPayload { results: [FilmWithActorsResult] }
+
+type Mutation {
+  createFilm(in: FilmInput!): Film
+    @mutation(typeName: INSERT)
+    @outbox(argMapping: "nope: $result.id.nope")
+  films(filmIds: [Int!]!): FilmsWithActorsPayload
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmsWithActorsService", method: "create"})
+    @outbox(argMapping: "firstIds: $result.results.film.id.film_id")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  code IN ('ARGMAPPING_KEY_COLUMN_UNRESOLVED', 'ARGMAPPING_SOURCE_MISFIT')
+  """, rows: """
+  code,                             coordinate
+  ARGMAPPING_KEY_COLUMN_UNRESOLVED, Mutation.createFilm
+  ARGMAPPING_SOURCE_MISFIT,         Mutation.films
+  """)
+
+# The key columns the unresolved name could have meant: Film's one.
+extend schema @expectEquals(relation: "graphitron_entry_defect_key_column", rows: """
+  landing_coordinate, bound,       position
+  Film.id,            public.film, 0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'ARGMAPPING_SOURCE_MISFIT'", rows: """
+  code,                     detail
+  ARGMAPPING_SOURCE_MISFIT, "firstIds: $result.results.film.id.film_id (through a list, where a key holds one value)"
+  """)
+
+# Neither is a key of its message.
+extend schema @assertEmpty(relation: "graphitron_outbox_key", where: "key_name IN ('nope', 'firstIds')")

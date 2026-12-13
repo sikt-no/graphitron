@@ -156,6 +156,35 @@ class OutboxExecutionTest {
     }
 
     @Test
+    void insert_aKeyColumnNamedPastTheResultId_isReadOffTheWrittenRow() {
+        var title = marker();
+        execute("mutation { createFilmOutbox(in: {title: \"" + title + "\", languageId: 1}) { id } }");
+
+        Object filmId = dsl.fetchOne("select film_id from film where title = ?", title).get(0);
+        Object filmKey = dsl.fetchOne("select (payload ->> 'filmKey')::int from outbox"
+            + " where type = 'FilmCreated' and payload ->> 'title' = ?", title).get(0);
+        assertThat(filmKey).as("the film_id of the row the write produced, not its encoded id").isEqualTo(filmId);
+    }
+
+    @Test
+    void bulkInsert_aKeyColumnNamedPastTheResultId_isAnArrayOfTheColumn() {
+        var a = marker();
+        var b = marker();
+        var data = execute("mutation { createFilmsOutbox(in: ["
+            + "{title: \"" + a + "\", languageId: 1}, {title: \"" + b + "\", languageId: 1}]) { id } }");
+        var ids = ((List<Map<String, Object>>) data.get("createFilmsOutbox")).stream()
+            .map(r -> (String) r.get("id")).toList();
+
+        String filmIds = dsl.fetchOne("select jsonb_agg(film_id order by film_id)::text from film"
+            + " where title in (?, ?)", a, b).get(0, String.class);
+        String filmKeys = dsl.fetchOne("select (select jsonb_agg(k order by k::text::int)"
+            + " from jsonb_array_elements(payload -> 'filmKeys') k)::text"
+            + " from outbox where type = 'FilmsCreated' and payload -> 'ids' @> to_jsonb(?::text)", ids.get(0))
+            .get(0, String.class);
+        assertThat(filmKeys).as("one film_id per written row").isEqualTo(filmIds);
+    }
+
+    @Test
     void delete_writesTheDeletedNodeId() {
         var title = marker();
         execute("mutation { createFilmOutbox(in: {title: \"" + title + "\", languageId: 1}) { id } }");

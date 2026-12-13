@@ -586,8 +586,9 @@ public final class OutboxEmitter {
 
     /**
      * A {@code $result} key over a service's returned value: the value itself, a member read through
-     * the methods its path calls, or a node id encoded from the record the last of them returns. A
-     * value missing on the way is a JSON null.
+     * the methods its path calls, or a node id encoded from the record the last of them returns, or
+     * the one key column of it the path names, read off that record. A value missing on the way is a
+     * JSON null.
      */
     private static CodeBlock valueLeaf(Row row, Leaf leaf, String entries, CodeBlock key, String local,
                                        String outputPackage) {
@@ -612,8 +613,16 @@ public final class OutboxEmitter {
             throw new IllegalStateException("the node type " + leaf.nodeType() + " read by "
                 + row.typeName() + "." + row.fieldName() + " states no key column");
         }
-        var encoder = ClassName.get(outputPackage + ".util", "NodeIdEncoder");
         String record = current;
+        if (leaf.keyPosition() != null) {
+            var column = node.columns().get(leaf.keyPosition());
+            return b.addStatement("$L.add($L.value($L($L == null ? null : $L.get($T.$L.$L))))",
+                    entries, key, JSON_VALUE_HELPER, record, record,
+                    CatalogRefs.className(node.table().constantsClassName()), node.table().javaFieldName(),
+                    column.javaName())
+                .build();
+        }
+        var encoder = ClassName.get(outputPackage + ".util", "NodeIdEncoder");
         var args = CodeBlock.join(node.columns().stream()
             .map(c -> CodeBlock.of("$L.get($T.$L.$L)", record,
                 CatalogRefs.className(node.table().constantsClassName()), node.table().javaFieldName(),
@@ -757,7 +766,10 @@ public final class OutboxEmitter {
         };
     }
 
-    /** The encoded node id(s) of the written rows: a value, or an array of them for a list result. */
+    /**
+     * The encoded node id(s) of the written rows, or the one key column of it a path names: a value,
+     * or an array of them for a list result.
+     */
     private static CodeBlock nodeIds(Row row, Leaf leaf, boolean listResult, String outputPackage) {
         var encoder = ClassName.get(outputPackage + ".util", "NodeIdEncoder");
         var node = row.nodeKeys().get(leaf.nodeType());
@@ -765,6 +777,13 @@ public final class OutboxEmitter {
         if (columns == null || columns.isEmpty()) {
             throw new IllegalStateException("the node type " + leaf.nodeType() + " read by "
                 + row.typeName() + "." + row.fieldName() + " states no key column");
+        }
+        if (leaf.keyPosition() != null) {
+            var column = columns.get(leaf.keyPosition());
+            return listResult
+                ? CodeBlock.of("$T.jsonbArray(written.stream().map(r -> $T.val(r.get(t.$L))).toList())",
+                    DSL, DSL, column.javaName())
+                : CodeBlock.of("$T.val(written.get(t.$L))", DSL, column.javaName());
         }
         String method = NodeIdHelperNames.encode(leaf.nodeType());
         if (listResult) {

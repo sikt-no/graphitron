@@ -19,8 +19,9 @@ SELECT r.graph_name,
                      WHERE sm.graph_name = r.graph_name AND sm.spelling = r.bound_to)
             ELSE r.bound_to END AS source_path,
        CASE WHEN LEFT(r.bound_to, 1) <> '$' THEN COALESCE(ld.landing_coordinate, dc.landing_coordinate)
-            WHEN LEFT(r.bound_to, 8) = '$result.' THEN ld.landing_coordinate END AS landing_coordinate,
-       CASE WHEN LEFT(r.bound_to, 1) <> '$' THEN dc.column_name ELSE tc.column_name END AS column_name,
+            WHEN LEFT(r.bound_to, 8) = '$result.' THEN COALESCE(ld.landing_coordinate, dc.landing_coordinate) END AS landing_coordinate,
+       CASE WHEN LEFT(r.bound_to, 1) <> '$' OR dc.key_position IS NOT NULL THEN dc.column_name
+            ELSE tc.column_name END AS column_name,
        CASE WHEN r.bound_to = '$result' OR (LEFT(r.bound_to, 8) = '$result.' AND nid.coordinate IS NOT NULL)
             THEN nt.node_type_name
             WHEN LEFT(r.bound_to, 1) <> '$' THEN dc.node_type_name END AS node_type_name,
@@ -50,8 +51,9 @@ SELECT r.graph_name,
             ld (graph_name, coordinate, ordinal, key_name, call_coordinate, landing_coordinate)
     ON ld.graph_name = r.graph_name AND ld.coordinate = r.coordinate AND ld.ordinal = r.ordinal
    AND ld.key_name = r.key_name
-  -- The key column an argument path names past a node id, which the key decodes: the id it lands
-  -- on, the node type whose id it is and the column.
+  -- The key column an argument or $result path names past a node id: the id it lands on, the node
+  -- type whose id it is and the column. An argument key decodes it out of the id; a $result key reads
+  -- it off the written row.
   LEFT JOIN (SELECT DISTINCT kc.graph_name, kc.coordinate, kc.ordinal, kc.target_name,
                     kc.landing_coordinate, n.node_type_name, n.column_name, kc.position
                FROM graphitron_argmapping_landing_key_column kc
@@ -62,11 +64,12 @@ SELECT r.graph_name,
             dc (graph_name, coordinate, ordinal, key_name, landing_coordinate, node_type_name,
                 column_name, key_position)
     ON dc.graph_name = r.graph_name AND dc.coordinate = r.coordinate AND dc.ordinal = r.ordinal
-   AND dc.key_name = r.key_name AND LEFT(r.bound_to, 1) <> '$'
-  -- The node id a $result field packs, off its landed occurrence, at the written table.
+   AND dc.key_name = r.key_name AND (LEFT(r.bound_to, 1) <> '$' OR LEFT(r.bound_to, 8) = '$result.')
+  -- The node id a $result field packs, off its landed occurrence, at the written table: where the
+  -- path stops on it, or names a key column past it.
   LEFT JOIN (SELECT DISTINCT graph_name, coordinate, table_source_name, table_schema, table_name
                FROM graphitron_occurrence_node_id) nid
-    ON nid.graph_name = r.graph_name AND nid.coordinate = ld.landing_coordinate
+    ON nid.graph_name = r.graph_name AND nid.coordinate = COALESCE(ld.landing_coordinate, dc.landing_coordinate)
    AND LEFT(r.bound_to, 8) = '$result.'
    AND nid.table_source_name = w.table_source_name AND nid.table_schema = w.table_schema
    AND nid.table_name = w.table_name
@@ -80,7 +83,7 @@ SELECT r.graph_name,
          AND nt.node_type_name IS NOT NULL)
      OR (r.origin = 'MESSAGE' AND LEFT(r.bound_to, 8) = '$result.' AND w.kind IS NOT NULL
          AND m.written_in IN ('FIELD_TRANSACTION', 'AFTER_SERVICE')
-         AND POSITION('.' IN SUBSTRING(r.bound_to, 9)) = 0
+         AND (POSITION('.' IN SUBSTRING(r.bound_to, 9)) = 0 OR dc.key_position IS NOT NULL)
          AND ((nid.coordinate IS NOT NULL AND nt.node_type_name IS NOT NULL)
               OR (nid.coordinate IS NULL AND tc.column_name IS NOT NULL AND w.kind <> 'DELETE')))
      OR (r.origin = 'MESSAGE' AND LEFT(r.bound_to, 7) = '$scope.'
@@ -126,7 +129,8 @@ SELECT r.graph_name,
 UNION ALL
 -- A $result over a service's returned value: bare, a scalar return a payload can carry; a path read
 -- whole ending on a member a payload can carry; or ending after a record lifted onto a node type's
--- table, on that node's id whose key is the table's primary key. Gated on when the message is
+-- table, on that node's id whose key is the table's primary key, or on a key column named past that
+-- id, read off the record. Gated on when the message is
 -- written, not on its outcome: only a message written after the call returned, in the field's
 -- transaction or after a service that owns its transactions, has a returned value to read; a begin
 -- message is written before it, so its $result is left unkeyed, for the defect rule to refuse.
@@ -140,12 +144,13 @@ SELECT r.graph_name,
        CASE WHEN r.bound_to = '$result' THEN 'ROOT'
             WHEN rec.step_coordinate IS NOT NULL THEN 'NODE_ID' ELSE 'MEMBER' END AS reads,
        CASE WHEN r.bound_to = '$result' THEN CAST(NULL AS VARCHAR) ELSE SUBSTRING(r.bound_to, 9) END AS source_path,
-       ld.landing_coordinate,
-       CAST(NULL AS VARCHAR) AS column_name,
+       COALESCE(ld.landing_coordinate, rk.landing_coordinate) AS landing_coordinate,
+       rk.column_name,
        CASE WHEN rec.step_coordinate IS NOT NULL
-            THEN (SELECT MIN(oni.node_type_name) FROM graphitron_occurrence_node_id oni
-                   WHERE oni.graph_name = r.graph_name AND oni.coordinate = ld.landing_coordinate) END AS node_type_name,
-       CAST(NULL AS INT) AS key_position,
+            THEN COALESCE(rk.node_type_name,
+                          (SELECT MIN(oni.node_type_name) FROM graphitron_occurrence_node_id oni
+                            WHERE oni.graph_name = r.graph_name AND oni.coordinate = ld.landing_coordinate)) END AS node_type_name,
+       rk.key_position,
        CAST(NULL AS VARCHAR) AS outcome_type_name,
        CAST(NULL AS VARCHAR) AS errors_field_name
   FROM graphitron_outbox_written_key r
@@ -166,24 +171,42 @@ SELECT r.graph_name,
             ld (graph_name, coordinate, ordinal, key_name, call_coordinate, landing_coordinate)
     ON ld.graph_name = r.graph_name AND ld.coordinate = r.coordinate AND ld.ordinal = r.ordinal
    AND ld.key_name = r.key_name
+  -- The key column a $result path names past a node id, as an argument path's is resolved.
+  LEFT JOIN (SELECT DISTINCT kc.graph_name, kc.coordinate, kc.ordinal, kc.target_name,
+                    kc.landing_coordinate, n.node_type_name, n.column_name, kc.position
+               FROM graphitron_argmapping_landing_key_column kc
+               JOIN graphitron_occurrence_node_id n
+                 ON n.graph_name = kc.graph_name AND n.coordinate = kc.landing_coordinate
+                AND n.bound = kc.bound AND n.position = kc.position
+              WHERE kc.graph_name = ?1 AND kc.directive_name = 'outbox')
+            rk (graph_name, coordinate, ordinal, key_name, landing_coordinate, node_type_name,
+                column_name, key_position)
+    ON rk.graph_name = r.graph_name AND rk.coordinate = r.coordinate AND rk.ordinal = r.ordinal
+   AND rk.key_name = r.key_name AND LEFT(r.bound_to, 8) = '$result.'
   LEFT JOIN graphitron_occurrence_binding_value last
     ON last.graph_name = r.graph_name AND last.coordinate = ld.landing_coordinate
    AND last.slot_method_name IS NOT NULL
-  -- The step before a $result path's last, where it reads the record a member hands back and the
-  -- field lifts onto its table, through no list.
-  LEFT JOIN (SELECT st.graph_name, st.coordinate, st.ordinal, st.target_name, st.step_coordinate
+  -- The step before the one a $result path lands on, the last it consumes, where it reads the record a
+  -- member hands back and the field lifts onto its table, through no list.
+  LEFT JOIN (SELECT st.graph_name, st.coordinate, st.ordinal, st.target_name, st.step_coordinate, st.consumed
                FROM graphitron_argmapping_step st
+               JOIN graphitron_argmapping_landing la
+                 ON la.graph_name = st.graph_name AND la.coordinate = st.coordinate
+                AND la.directive_name = st.directive_name AND la.ordinal = st.ordinal AND la.owner = st.owner
+                AND la.target_kind = st.target_kind AND la.target_name = st.target_name
+                AND la.call_coordinate = st.call_coordinate
                JOIN graphitron_occurrence so
                  ON so.graph_name = st.graph_name AND so.coordinate = st.step_coordinate
                JOIN graphitron_field sf
                  ON sf.graph_name = so.graph_name AND sf.coordinate = so.element_coordinate
               WHERE st.graph_name = ?1 AND st.directive_name = 'outbox'
-                AND LEFT(st.bound_to, 8) = '$result.' AND st.consumed = st.segments - 1
+                AND LEFT(st.bound_to, 8) = '$result.'
+                AND st.consumed = st.segments - CASE WHEN la.trailing_name IS NULL THEN 1 ELSE 2 END
                 AND NOT sf.is_list
                 AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift pl
                              WHERE pl.graph_name = st.graph_name AND pl.coordinate = st.step_coordinate
                                AND pl.read = 'ACCESSOR' AND pl.arity = 'ONE'))
-            rec (graph_name, coordinate, ordinal, key_name, step_coordinate)
+            rec (graph_name, coordinate, ordinal, key_name, step_coordinate, consumed)
     ON rec.graph_name = r.graph_name AND rec.coordinate = r.coordinate AND rec.ordinal = r.ordinal
    AND rec.key_name = r.key_name
  WHERE r.graph_name = ?1 AND (r.origin = 'MESSAGE' AND NOT rf.is_list AND m.written_in IN ('FIELD_TRANSACTION', 'AFTER_SERVICE')
@@ -245,20 +268,21 @@ SELECT r.graph_name,
                           WHERE pr.graph_name = r.graph_name AND pr.coordinate = r.coordinate
                             AND pr.ordinal = r.ordinal AND pr.target_name = r.key_name
                             AND pr.directive_name = 'outbox' AND LEFT(pr.bound_to, 8) = '$result.'
-                            AND pr.consumed < pr.segments - 1
+                            AND pr.consumed < rec.consumed
                             AND (psf.is_list
                                  OR NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_value pv
                                                  WHERE pv.graph_name = pr.graph_name
                                                    AND pv.coordinate = pr.step_coordinate)))
-         -- The one node bound to the id's table, whose key is the table's primary key.
-         AND EXISTS (SELECT 1 FROM graphitron_occurrence_node_id oni
+         -- A key column named past the id; or else the one node bound to the id's table, whose key is
+         -- the table's primary key, which the id is encoded from.
+         AND (rk.key_position IS NOT NULL OR EXISTS (SELECT 1 FROM graphitron_occurrence_node_id oni
                       JOIN graphitron_node_table nt2
                         ON nt2.graph_name = oni.graph_name AND nt2.table_source_name = oni.table_source_name
                        AND nt2.table_schema = oni.table_schema AND nt2.table_name = oni.table_name
                        AND nt2.node_count = 1 AND nt2.node_type_name = oni.node_type_name
                       JOIN graphitron_node_key_is_primary kp
                         ON kp.graph_name = nt2.graph_name AND kp.type_name = nt2.node_type_name
-                     WHERE oni.graph_name = r.graph_name AND oni.coordinate = ld.landing_coordinate))))
+                     WHERE oni.graph_name = r.graph_name AND oni.coordinate = ld.landing_coordinate)))))
 UNION ALL
 -- An $error path on an ERROR message, resolved against the errors field graphitron_producer_outcome
 -- names for the field: __typename, the error type's name, which no type declares as a field; or a

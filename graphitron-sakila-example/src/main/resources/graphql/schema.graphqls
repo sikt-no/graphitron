@@ -6039,7 +6039,7 @@ type Mutation {
     # DML sites: single and bulk insert, single and bulk ID-returning delete.
     createFilmOutbox(in: FilmCreateInput!): Film
         @mutation(typeName: INSERT)
-        @outbox(event: "FilmCreated", argMapping: "filmId: $result.id, title: $result.title, requested: in.title")
+        @outbox(event: "FilmCreated", argMapping: "filmId: $result.id, title: $result.title, requested: in.title, filmKey: $result.id.film_id")
         @outbox(event: "FilmAudit", argMapping: "alias: $scope.alias, at: $scope.coordinate, requested: in.title")
     # A message key reading the session handle the owned acquisition mounted: it fails the field on
     # a caller-supplied DSLContext, which carries no handle.
@@ -6048,7 +6048,7 @@ type Mutation {
         @outbox(event: "FilmCreatedBy", argMapping: "by: $session.principal, session: $session.sessionNo, title: in.title")
     createFilmsOutbox(in: [FilmCreateInput!]!): [Film!]!
         @mutation(typeName: INSERT)
-        @outbox(event: "FilmsCreated", argMapping: "ids: $result.id")
+        @outbox(event: "FilmsCreated", argMapping: "ids: $result.id, filmKeys: $result.id.film_id")
     deleteFilmOutbox(in: FilmDeleteInput!): ID
         @mutation(typeName: DELETE, table: "film")
         @outbox(event: "FilmDeleted", argMapping: "id: $result")
@@ -6159,7 +6159,7 @@ type Mutation {
             className: "no.sikt.graphitron.rewrite.test.services.FilmCardFactoryService",
             method: "create"
         })
-        @outbox(event: "FilmCardMade", argMapping: "film: $result.film.id")
+        @outbox(event: "FilmCardMade", argMapping: "film: $result.film.id, filmKey: $result.film.id.film_id")
     # A payload key takes a node id as the API's clients see it, encoded, whatever its key, and a list
     # of them as an array, while the service decodes the same ids into the records it takes; a key
     # column named past the id is decoded out of it, or out of each id of a list.

@@ -11505,14 +11505,14 @@ CREATE TABLE graphitron_outbox_key (
   -- it holds, takes the key with it.
   FOREIGN KEY (graph_name, outcome_type_name, errors_field_name)
     REFERENCES graphitron_errors_field (graph_name, type_name, field_name) ON DELETE CASCADE,
-  -- The key column an argument key decodes, so a node whose key changes takes it.
+  -- The key column an argument key decodes or a $result key reads, so a node whose key changes takes it.
   FOREIGN KEY (graph_name, node_type_name, key_position)
     REFERENCES graphitron_node_keycolumn (graph_name, type_name, position) ON DELETE CASCADE,
   -- The occurrence the path lands on, whose steps an argument key is read through, so a place the
   -- corpus no longer reaches takes the key.
   FOREIGN KEY (graph_name, landing_coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (key_position IS NULL OR fill = 'ARGUMENT'),
+  CHECK (key_position IS NULL OR fill = 'ARGUMENT' OR reads = 'NODE_ID'),
   CHECK (origin IN ('MESSAGE', 'COMMON')),
   CHECK (fill IN ('ARGUMENT', 'RESULT', 'ERROR', 'SCOPE', 'SESSION_MEMBER')),
   CHECK ((fill = 'RESULT') = (reads IS NOT NULL)),
@@ -11528,12 +11528,12 @@ COMMENT ON COLUMN graphitron_outbox_key.key_name IS 'the payload key; with the m
 COMMENT ON COLUMN graphitron_outbox_key.origin IS 'MESSAGE where the @outbox''s own argMapping writes it, COMMON where the configured common payload does';
 COMMENT ON COLUMN graphitron_outbox_key.position IS 'its place in the mapping that writes it, the order the payload is built in';
 COMMENT ON COLUMN graphitron_outbox_key.fill IS 'what fills it, on graphitron_occurrence_call_parameter''s terms: ARGUMENT, an argument or input field its path lands on; RESULT, what the call returns; ERROR, on an ERROR message only as RESULT is on a SUCCESS one, the error the call failed with, its type name or a field every error type the field''s errors field holds declares with one type; SCOPE, a member of the field''s scope; SESSION_MEMBER, a member of the session handle';
-COMMENT ON COLUMN graphitron_outbox_key.reads IS 'for a RESULT key, what it reads of the result: ROOT, the result whole; NODE_ID, a node''s id; COLUMN, a column of the written row; MEMBER, a member of the object a service returns. Null for every other fill';
+COMMENT ON COLUMN graphitron_outbox_key.reads IS 'for a RESULT key, what it reads of the result: ROOT, the result whole; NODE_ID, a node''s id, or with key_position the one key column of it the path names past it; COLUMN, a column of the written row; MEMBER, a member of the object a service returns. Null for every other fill';
 COMMENT ON COLUMN graphitron_outbox_key.source_path IS 'the source as written without its sigil, null for the result whole';
 COMMENT ON COLUMN graphitron_outbox_key.landing_coordinate IS 'the occurrence an ARGUMENT or RESULT path lands on, whose binding the key reads; null where no path is written';
-COMMENT ON COLUMN graphitron_outbox_key.column_name IS 'the written table''s column a COLUMN key reads, off the landed occurrence''s column binding; or the key column an ARGUMENT key names past a node id, which it decodes';
-COMMENT ON COLUMN graphitron_outbox_key.node_type_name IS 'the node type whose id a ROOT or NODE_ID key encodes, or whose id an ARGUMENT key naming a key column decodes';
-COMMENT ON COLUMN graphitron_outbox_key.key_position IS 'for an ARGUMENT key naming a key column past a node id, the column''s position in the node''s key, which the key decodes out of each id; null where the argument is carried as the client sent it';
+COMMENT ON COLUMN graphitron_outbox_key.column_name IS 'the written table''s column a COLUMN key reads, off the landed occurrence''s column binding; or the key column an ARGUMENT or NODE_ID key names past a node id, which an ARGUMENT key decodes and a NODE_ID key reads off the written row or the returned record';
+COMMENT ON COLUMN graphitron_outbox_key.node_type_name IS 'the node type whose id a ROOT or NODE_ID key encodes, or whose key column an ARGUMENT or NODE_ID key names past the id';
+COMMENT ON COLUMN graphitron_outbox_key.key_position IS 'for an ARGUMENT or NODE_ID key naming a key column past a node id, the column''s position in the node''s key: an ARGUMENT key decodes it out of each id, a NODE_ID key reads that column instead of encoding the id; null where the key carries the argument as the client sent it or the id encoded';
 COMMENT ON COLUMN graphitron_outbox_key.outcome_type_name IS 'for an ERROR key, the type the field returns, which declares the errors field the key resolved against; null for every other fill';
 COMMENT ON COLUMN graphitron_outbox_key.errors_field_name IS 'for an ERROR key, the errors field of the returned type, as graphitron_producer_outcome names it; with the type, a graphitron_errors_field key. Null for every other fill';
 

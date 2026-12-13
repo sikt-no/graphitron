@@ -5,7 +5,9 @@
 -- a member whose yield JSON cannot carry, a landed $result path that reads no node id, column or
 -- value the message can take, $result or $error on a begin message, written before the field
 -- writes, $result on a message written before or after the call's value exists, $error on a SUCCESS one, or an $error the field's errors field does not resolve, or a
--- field without one. A source not found is a defect of its sigil, raised where its facts are. The detail is the entry and why.
+-- field without one. A source not found is a defect of its sigil, raised where its facts are, and a
+-- name past a node id that is no key column of it is the key column's, ARGMAPPING_KEY_COLUMN_UNRESOLVED.
+-- The detail is the entry and why.
 SELECT u.graph_name,
        u.source_name,
        u.source_line,
@@ -113,5 +115,15 @@ SELECT u.graph_name,
          WHERE sm.graph_name = u.graph_name AND sm.spelling = u.bound_to) = 1
     OR u.bound_to = '$result'
     OR (LEFT(u.bound_to, 8) = '$result.' AND (rl.key_name IS NOT NULL
-                                               OR u.written_in NOT IN ('FIELD_TRANSACTION', 'AFTER_SERVICE')))
+                                               OR u.written_in NOT IN ('FIELD_TRANSACTION', 'AFTER_SERVICE'))
+        AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+                         WHERE l.graph_name = u.graph_name AND l.coordinate = u.coordinate
+                           AND l.directive_name = 'outbox' AND l.ordinal = u.ordinal
+                           AND l.target_name = u.key_name AND l.receives = 'COLUMN'
+                           AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_key_column kc
+                                            WHERE kc.graph_name = l.graph_name AND kc.coordinate = l.coordinate
+                                              AND kc.directive_name = l.directive_name AND kc.ordinal = l.ordinal
+                                              AND kc.owner = l.owner AND kc.target_kind = l.target_kind
+                                              AND kc.target_name = l.target_name
+                                              AND kc.call_coordinate = l.call_coordinate)))
     OR u.bound_to = '$error' OR LEFT(u.bound_to, 7) = '$error.')

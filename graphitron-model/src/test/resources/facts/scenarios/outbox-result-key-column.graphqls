@@ -1,0 +1,56 @@
+# A $result path ending on a node id may name one key column of it, as an argument path may, and the
+# payload key then carries that column instead of the encoded id. The column is the one the landing
+# resolves past the id, at its position in the node's key, and the key reads it where the result has
+# it: off the written row on a @mutation, one value per written row on a list result, or off the record
+# a @service hands back, through the members its path calls to reach it.
+
+extend schema @withConfiguration(outboxTable: "outbox")
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+}
+
+input FilmInput { title: String }
+
+# FilmCardData's film() returns the FilmRecord of film.
+type FilmCardWrapper { film: Film }
+
+type Mutation {
+  createFilm(in: FilmInput!): Film
+    @mutation(typeName: INSERT)
+    @outbox(event: "FilmCreated", argMapping: "filmId: $result.id.film_id")
+  createFilms(in: [FilmInput!]!): [Film!]!
+    @mutation(typeName: INSERT)
+    @outbox(event: "FilmsCreated", argMapping: "filmIds: $result.id.film_id")
+  card(filmId: Int!): FilmCardWrapper
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCardFactoryService", method: "create"})
+    @outbox(event: "FilmCardMade", argMapping: "filmId: $result.film.id.film_id")
+}
+
+# Each path lands on Film.id, the name past it trailing, and hands its key the one column it names.
+extend schema @expectEquals(relation: "graphitron_argmapping_landing", where: "directive_name = 'outbox'", rows: """
+  coordinate,           target_name, landing_coordinate, trailing_name, receives
+  Mutation.createFilm,  filmId,      Film.id,            film_id,       COLUMN
+  Mutation.createFilms, filmIds,     Film.id,            film_id,       COLUMN
+  Mutation.card,        filmId,      Film.id,            film_id,       COLUMN
+  """)
+
+# The column is resolved as an argument path's is, at its position in Film's key.
+extend schema @expectEquals(relation: "graphitron_argmapping_landing_key_column", where: "directive_name = 'outbox'", rows: """
+  coordinate,           target_name, landing_coordinate, bound,       position
+  Mutation.createFilm,  filmId,      Film.id,            public.film, 0
+  Mutation.createFilms, filmIds,     Film.id,            public.film, 0
+  Mutation.card,        filmId,      Film.id,            public.film, 0
+  """)
+
+# A node id key naming that column: Film's, at position 0.
+extend schema @expectEquals(relation: "graphitron_outbox_key", rows: """
+  coordinate,           key_name, fill,   reads,   source_path,     landing_coordinate, column_name, node_type_name, key_position
+  Mutation.createFilm,  filmId,   RESULT, NODE_ID, id.film_id,      Film.id,            film_id,     Film,           0
+  Mutation.createFilms, filmIds,  RESULT, NODE_ID, id.film_id,      Film.id,            film_id,     Film,           0
+  Mutation.card,        filmId,   RESULT, NODE_ID, film.id.film_id, Film.id,            film_id,     Film,           0
+  """)

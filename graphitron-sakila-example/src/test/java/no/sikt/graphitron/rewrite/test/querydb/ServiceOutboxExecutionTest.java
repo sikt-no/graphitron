@@ -128,6 +128,15 @@ class ServiceOutboxExecutionTest {
         assertThat(payloads("FilmCardMade", "film", NodeIdEncoder.encodeFilm(7))).isNotEmpty();
     }
 
+    @Test
+    void aKeyColumnNamedPastAResultNodeId_isReadOffTheRecordAMemberHandsBack() {
+        var result = execute("mutation { outboxFilmCard(filmId: 7) { film { id } } }");
+
+        assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
+        assertThat(payloads("FilmCardMade", "filmKey", "7"))
+            .as("the record's film_id, not its encoded id").isNotEmpty();
+    }
+
     private static Map<String, Object> message(String type, String key, String value, String select) {
         var written = dsl.fetch("select " + select + " from outbox where type = ? and payload ->> ? = ?"
             + " order by 1 desc", type, key, value).intoMaps();
