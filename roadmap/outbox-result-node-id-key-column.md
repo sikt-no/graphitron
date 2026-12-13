@@ -1,7 +1,7 @@
 ---
 id: R1263
 title: "An @outbox argMapping path on $result that ends on a node id may name a key column after it, carrying that column"
-status: In Progress
+status: In Review
 bucket: feature
 priority: 3
 theme: runtime-connection
