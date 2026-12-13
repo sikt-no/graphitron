@@ -1116,6 +1116,9 @@ classified records have no reader left and can go with the walk.
     member of a root write's payload bound to a table other than the written one is never produced.
 * **A `@mutation(table:)` that disagrees with its return's table is a defect** `open`, E's.
   `WRITE_TABLES_DISAGREE` raises it at the `@mutation`; what remains is its detail naming both tables.
+* **A child `@routine` or a write returning an interface or union is refused in the store** `open`. The walk
+  refuses both and the store does not where the participants' keys agree, so it owes the refusal before the walk's
+  goes, and before the participant codes may narrow to the producers that read participant keys.
 * **The producer's readers read the occurrence producer, and the field-keyed family goes, claimed by B** `open`.
   `graphitron_occurrence_producer` and its start and call subtypes state per occurrence what
   `graphitron_producer`, `_service`, `_routine`, `_write` and `graphitron_service_holder` state per
@@ -1140,14 +1143,6 @@ classified records have no reader left and can go with the walk.
     `graphitron_result_pivot` goes, and a type both nested under a table's field and pivoted holds
     two shapes, `RESULT_SHAPES_CONFLICT`; R1096 plans `@localized`
     on a constructed row, which this replaces.
-* **The backing closure stops at a table-bound type** `open`, off the critical path. The class a
-  table-bound type holds is its record class, which `BOUND_TABLE` already states, so the
-  `graphitron_type_backing` closure need not walk on from it; since a service's object passes
-  through to its payload's data element, the rule takes about 0.9 s to 1.4 s on sis at load 9 to 10
-  (2026-10-29), its new seed arm 7 ms of that and the rest the walk from the 18 new seed classes into
-  the table-bound types their members return, a cost accepted until this lands. Its merge is the
-  build's second costliest statement to plan, 235 ms a prepare and 221 CPU-seconds over a
-  `graphitron` test phase, reaching 29 relations through 3 views (`roadmap/audits/2026-11-02-where-the-build-spends-its-cpu.md`).
 * **A routine's result is an object of its function's record class** `open`, off the critical path. An unbound type a
   `@routine` returns is a result, an OBJECT whose class is the function's record off
   `sql_table.record_class_fqn`, whether the routine is a producer (a root, `@splitQuery`, under an
