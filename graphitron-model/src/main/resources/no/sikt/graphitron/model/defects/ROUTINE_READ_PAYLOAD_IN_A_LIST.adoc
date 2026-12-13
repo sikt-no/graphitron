@@ -1,0 +1,5 @@
+Reported at the root field.
+
+A `@routine` on the query root returning an object with no table of its own is a payload, holding the keys every row of the routine names for the field that re-reads them. The routine's rows fill one payload, and a list of payloads, how its rows would be shared out over several, is not generated yet.
+
+*Next step.* Return one payload, or return the `@table` type itself, the routine's rows read as its rows. See xref:directives/routine.adoc#payload[Returning a payload].

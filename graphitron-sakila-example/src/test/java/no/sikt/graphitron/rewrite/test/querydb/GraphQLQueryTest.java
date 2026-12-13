@@ -8459,6 +8459,23 @@ class GraphQLQueryTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void actorFilmsPayload_aQueryRoutinesPayloadReReadsTheFilmsItsRowsName_inTheirOrder() {
+        // films_for_actor's rows name film ids; the payload's data field reads those films off film,
+        // in a statement of its own, in the order the routine returned its rows.
+        var expected = dsl.fetch("select film_id, title from films_for_actor(1, 1) with ordinality order by ordinality")
+            .map(r -> List.<Object>of(r.get(0, Integer.class), r.get(1, String.class)));
+        assertThat(expected).as("actor 1 has films in the seeded catalog").isNotEmpty();
+        var result = executeRaw("{ actorFilmsPayload(actorId: 1, minLength: 1) { films { id title } } }");
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        var films = (List<Map<String, Object>>) ((Map<String, Object>) ((Map<String, Object>)
+            result.getData()).get("actorFilmsPayload")).get("films");
+        assertThat(films).hasSize(expected.size());
+        assertThat(films).extracting(f -> f.get("title"))
+            .containsExactlyElementsOf(expected.stream().map(r -> r.get(1)).toList());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void rentFilms_aListCarrierReReadsEveryCapturedKeyInTheRoutinesOrder() {
         // rent_films writes one rental per inventory id, first then second. The payload's list data
         // field re-reads each captured key, in the order the routine returned them.

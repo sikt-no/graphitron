@@ -36,6 +36,8 @@ public enum LintRule {
     NO_DEPRECATED_DIRECTIVE_USAGE("no-deprecated-directive-usage", Source.ENGINE),
     NO_TYPENAME_PREFIX("no-typename-prefix", Source.ENGINE),
     SPLITQUERY_REDUNDANT_ON_SERVICE_CHILD("splitquery-redundant-on-service-child", Source.ENGINE),
+    CONNECTION_ORDER_NOT_UNIQUE("connection-order-not-unique", Source.ENGINE),
+    LIST_ORDER_NOT_UNIQUE("list-order-not-unique", Source.ENGINE),
 
     // Classifier-owned advisories (surfaced and tagged here, not re-derived; no engine visitor).
     SPLITQUERY_REDUNDANT_ON_DISCRIMINATED_INTERFACE_CHILD(
@@ -43,8 +45,6 @@ public enum LintRule {
     REDUNDANT_RECORD_DIRECTIVE("redundant-record-directive", Source.CLASSIFIER),
     ASCONNECTION_SAME_TABLE_PK_IN("asconnection-same-table-pk-in", Source.CLASSIFIER),
     DML_WRITE_LENGTH_UNROUTED("dml-write-length-unrouted", Source.CLASSIFIER),
-    CONNECTION_ORDER_NOT_UNIQUE("connection-order-not-unique", Source.CLASSIFIER),
-    LIST_ORDER_NOT_UNIQUE("list-order-not-unique", Source.CLASSIFIER),
 
     // Codegen advisories: facts the generator's own producers state, folded in at report assembly,
     // not derived from the AST and not from a per-field classifier verdict, so neither an engine

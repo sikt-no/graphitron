@@ -137,13 +137,24 @@ SELECT p.graph_name,
                            AND tt.kind IN ('INTERFACE', 'UNION'))))
 UNION ALL
 -- A re-read under a routine: the routine's result rows are its function's, not the target's, so the
--- target's own key is matched out of them by name and the field re-reads its table, as many keys per
--- parent as the field declares; keyed on the target's primary key, which ck holds as the key on the
--- hop's arrival where it is a primary key.
+-- target's own key is matched out of them by name and the field re-reads its table; keyed on the
+-- target's primary key, which ck holds as the key on the hop's arrival where it is a primary key.
+-- Under a routine read on the query root the call's rows are as many as the function returns, which
+-- nothing bounds, so it hands many keys whatever the field declares; under a write as many as the
+-- field declares.
 SELECT p.graph_name,
        p.coordinate,
        'COLUMNS' AS read,
-       CASE WHEN f.is_list THEN 'MANY' ELSE 'ONE' END AS arity,
+       CASE WHEN f.is_list THEN 'MANY'
+            WHEN EXISTS (SELECT 1 FROM graphitron_occurrence po
+                           JOIN graphitron_field pf
+                             ON pf.graph_name = po.graph_name AND pf.coordinate = po.element_coordinate
+                           JOIN graphql_root_operation ro
+                             ON ro.graph_name = pf.graph_name AND ro.type_name = pf.type_name
+                            AND ro.operation = 'QUERY'
+                          WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate)
+              THEN 'MANY'
+            ELSE 'ONE' END AS arity,
        b.table_source_name AS key_source_name,
        b.table_schema AS key_schema,
        b.table_name AS key_table,

@@ -69,16 +69,10 @@ final class OrderByResolver {
 
     /**
      * Outcome of {@link #resolve}: {@link Ok} carries the {@link OrderBySpec}, {@link Rejected} the
-     * failure. {@code keyless} is {@code true} when the field is a single-table list or
-     * connection with a non-empty order over a table with no {@link RowIdentity.Keyed row key}, so
-     * nothing could be appended and the order's uniqueness is the author's word; the caller turns
-     * it into the {@code connection-order-not-unique} or {@code list-order-not-unique} lint
-     * finding, by the field's shape.
+     * failure.
      */
     sealed interface Resolved {
-        record Ok(OrderBySpec spec, boolean keyless) implements Resolved {
-            Ok(OrderBySpec spec) { this(spec, false); }
-        }
+        record Ok(OrderBySpec spec) implements Resolved {}
         record Rejected(Rejection rejection) implements Resolved {
             public String message() { return rejection.message(); }
         }
@@ -153,11 +147,6 @@ final class OrderByResolver {
         }
         if (resolved == null) {
             resolved = completed(resolveDefaultOrderSpec(fieldDef, tableSqlName, scope), identity);
-        }
-        if (resolved instanceof Resolved.Ok ok
-                && identity.orElse(null) instanceof RowIdentity.Keyless
-                && !isEmpty(ok.spec())) {
-            return new Resolved.Ok(ok.spec(), true);
         }
         return resolved;
     }
@@ -270,16 +259,6 @@ final class OrderByResolver {
 
     private static Resolved completed(Resolved resolved, Optional<RowIdentity> identity) {
         return resolved instanceof Resolved.Ok ok ? new Resolved.Ok(completed(ok.spec(), identity)) : resolved;
-    }
-
-    /** Whether {@code spec} orders by nothing, for every value a request could pick. */
-    private static boolean isEmpty(OrderBySpec spec) {
-        return switch (spec) {
-            case OrderBySpec.None n -> true;
-            case OrderBySpec.Fixed fixed -> fixed.entries().isEmpty();
-            case OrderBySpec.Argument arg -> isEmpty(arg.base())
-                && arg.namedOrders().stream().allMatch(named -> named.order().entries().isEmpty());
-        };
     }
 
     /**

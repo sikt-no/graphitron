@@ -158,6 +158,12 @@ public class TypeFetcherGenerator {
         var result = new ArrayList<TypeSpec>(rows.size() + errorRows.size());
         for (var row : rows) {
             var type = schema.type(row.typeName());
+            // A payload a query root routine read returns hosts only its re-reading fields, which the
+            // store renders whatever the classified model made of the type.
+            if (services.routinePayloads().payloadFields().containsKey(row.typeName())) {
+                result.add(generatePayloadType(row.typeName(), services.routinePayloads(), outputPackage));
+                continue;
+            }
             if (type instanceof GraphitronType.TableType || type instanceof GraphitronType.NodeType
                     || type instanceof GraphitronType.RootType || type instanceof GraphitronType.ResultType) {
                 result.add(generateForType(schema, row.typeName(), assembled, outputPackage,
@@ -753,6 +759,10 @@ public class TypeFetcherGenerator {
             // A root read the store states whole is rendered off the store's values, launched through no
             // row, whatever leaf the walk gave its field.
             if (emitRootRead(ctx, builder, launchers, rootFrames, field, outputPackage)) {
+                continue;
+            }
+            // A routine read on the query root returning a payload, rendered off the store's rows.
+            if (emitRoutinePayloadRead(ctx, builder, field, outputPackage)) {
                 continue;
             }
             switch (field) {
@@ -1355,6 +1365,72 @@ public class TypeFetcherGenerator {
         builder.addMethod(rendered.body());
         rendered.helpers().forEach(builder::addMethod);
         return true;
+    }
+
+    /**
+     * Renders the routine read at {@code field}'s coordinate where the store states it returning a
+     * payload: the frame around a call to the body RoutinePayloadEmitter renders, on the connection the
+     * store states for the read, and the body's node id decode helpers. Whether it does is the store's
+     * answer, so no leaf the walk gave the field is consulted.
+     */
+    private static boolean emitRoutinePayloadRead(TypeFetcherEmissionContext ctx, TypeSpec.Builder builder,
+            GraphitronField field, String outputPackage) {
+        var rows = ctx.services().routinePayloads();
+        var read = rows.readAt(field.parentTypeName(), field.name());
+        if (read.isEmpty()) {
+            return false;
+        }
+        var row = read.get();
+        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
+        var fetchers = className(units.fetchers(ctx.parentTypeName()));
+        String bodyName = field.name() + "Call";
+        var rendered = no.sikt.graphitron.emit.RoutinePayloadEmitter.body(row, rows, bodyName,
+            new no.sikt.graphitron.emit.NodeIdDecodeEmitter.Runtime(
+                no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage), outputPackage));
+        var frame = rows.frameFor(row);
+        builder.addMethod(no.sikt.graphitron.emit.FrameEmitter.render(frame,
+            units.fetcherEntryMethod(ctx.parentTypeName(), field.name()).methodName(),
+            rendered.body().returnType(), new no.sikt.graphitron.emit.FrameEmitter.Body.Call(fetchers, bodyName),
+            frameRuntime(ctx, units), true, false,
+            no.sikt.graphitron.emit.FrameConnections.of(frame, rows.connectionFor(row), false,
+                rows.tenantType(), routing(outputPackage), row.coordinate())));
+        builder.addMethod(rendered.body());
+        rendered.helpers().forEach(builder::addMethod);
+        return true;
+    }
+
+    /**
+     * The fetchers class of a payload a query root routine read returns: each re-reading field's
+     * fetcher RoutinePayloadEmitter renders, its lift, and the lifted table's derived source table,
+     * nested once. A payload several reads return is re-read the same way under each, off the keys its
+     * parent holds, so the first read's row renders the field.
+     */
+    private static TypeSpec generatePayloadType(String typeName, no.sikt.graphitron.emit.RoutinePayloadQuery.Rows rows,
+            String outputPackage) {
+        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
+        var fetchersRef = units.fetchers(typeName);
+        var fetchers = className(fetchersRef);
+        var builder = TypeSpec.classBuilder(fetchersRef.simpleName()).addModifiers(Modifier.PUBLIC);
+        var ctx = new TypeFetcherEmissionContext(typeName, null);
+        var frame = frameRuntime(ctx, units);
+        var nested = new java.util.HashSet<String>();
+        for (var field : rows.payloadFields().get(typeName)) {
+            var row = rows.reReadsAt(typeName, field).getFirst();
+            var reRead = no.sikt.graphitron.emit.RoutinePayloadEmitter.reRead(row, rows, fetchers,
+                className(units.typeClass(rows.liftFor(row).targetType())),
+                no.sikt.graphitron.render.ProjectionCall.selectionOccurrencesClass(outputPackage), frame,
+                TenantDslEmitter.ownedConnectionsClass(outputPackage),
+                no.sikt.graphitron.emit.ConnectionKeyShape.className(outputPackage));
+            builder.addMethod(reRead.fetcher());
+            builder.addMethod(reRead.lift());
+            if (nested.add(reRead.source().simpleName())) {
+                builder.addType(reRead.sourceTable());
+            }
+        }
+        if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.GRAPHITRON_CONTEXT)) {
+            builder.addMethod(buildGraphitronContextHelper(outputPackage));
+        }
+        return builder.build();
     }
 
     /**

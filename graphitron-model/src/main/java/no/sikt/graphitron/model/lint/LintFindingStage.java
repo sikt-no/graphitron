@@ -35,7 +35,8 @@ import static org.jooq.impl.DSL.selectOne;
  *
  * <p>It reads what {@code anchor} writes, the deprecations the documents state, and what
  * {@code configuration} writes, the declarations the consumer excluded, beside the entry relations
- * and the configuration; it runs last.
+ * and the configuration; the order rules read the occurrences, their bindings, producers and
+ * orderings as well. It runs last.
  */
 public final class LintFindingStage {
 
@@ -57,7 +58,9 @@ public final class LintFindingStage {
         "input_object_name_suffix_rule",
         "no_deprecated_directive_usage_rule",
         "no_typename_prefix_rule",
-        "splitquery_redundant_on_service_child_rule");
+        "splitquery_redundant_on_service_child_rule",
+        "connection_order_not_unique_rule",
+        "list_order_not_unique_rule");
 
     private static final Field<String> PLACE = field(name("PLACE"), SQLDataType.VARCHAR);
     private static final Field<String> MESSAGE = field(name("MESSAGE"), SQLDataType.VARCHAR);

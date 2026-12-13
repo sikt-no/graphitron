@@ -26,7 +26,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE;
+import static no.sikt.graphitron.model.Tables.GRAPHQL_ROOT_OPERATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_VOUCHED_FOR;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_DIRECTIVE_APPLICATION_ENTRY;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_TENANT_COLUMN;
@@ -89,6 +91,13 @@ public final class ServiceEmission {
     private final Set<String> owned;
     /** The fields the store states a fetcher for, by their declared coordinate. */
     private final Set<String> fetched;
+    /**
+     * The fields of a query root {@code @routine} read and of the payload it returns, by their declared
+     * coordinate: the store renders them whole, by other emitters than this one; see {@link #rendersRoutineRead}.
+     */
+    private final Set<String> routineReads;
+    /** The query root routine reads returning a payload, which {@link RoutinePayloadEmitter} renders. */
+    private final RoutinePayloadQuery.Rows routinePayloads;
     /** The coordinates whose walk errors are the store's to judge; see {@link #walkSilenced()}. */
     private final Set<String> silenced;
     private final Map<String, FrameQuery.Row> frames;
@@ -115,6 +124,7 @@ public final class ServiceEmission {
     private final Set<String> sessionProjections;
 
     private ServiceEmission(boolean stored, Set<String> owned, Set<String> fetched,
+                            Set<String> routineReads, RoutinePayloadQuery.Rows routinePayloads,
                             Set<String> silenced,
                             Map<String, FrameQuery.Row> frames, Map<String, CallQuery.Row> calls,
                             Map<String, FillQuery.Row> fills, Map<String, Map<Integer, BuildQuery.Result>> builds,
@@ -127,6 +137,8 @@ public final class ServiceEmission {
         this.stored = stored;
         this.owned = owned;
         this.fetched = fetched;
+        this.routineReads = routineReads;
+        this.routinePayloads = routinePayloads;
         this.silenced = silenced;
         this.frames = frames;
         this.calls = calls;
@@ -149,7 +161,7 @@ public final class ServiceEmission {
      * the classified model's own tests are.
      */
     public static ServiceEmission none() {
-        return new ServiceEmission(false, Set.of(), Set.of(), Set.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), Set.of(),
+        return new ServiceEmission(false, Set.of(), Set.of(), Set.of(), RoutinePayloadQuery.Rows.empty(), Set.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), Set.of(),
             Map.of(),
             Set.of(), Map.of(), Optional.empty(), Set.of(), Set.of());
     }
@@ -162,19 +174,35 @@ public final class ServiceEmission {
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var services = Set.copyOf(store.dsl().select(p.COORDINATE).from(p)
             .where(p.GRAPH_NAME.eq(store.graphName()), p.KIND.eq("SERVICE")).fetch(p.COORDINATE));
-        // The services' lifts: a routine write's is rendered beside its own body.
-        var lifts = byCoordinate(LiftQuery.read(store).stream().filter(l -> services.contains(l.coordinate())).toList(),
+        var graphFrames = FrameQuery.read(store);
+        var graphLifts = LiftQuery.read(store);
+        var graphConnections = ConnectionQuery.read(store);
+        var graphSessionProjections = ProjectionSessionQuery.read(store);
+        // The services' lifts: a routine write's is rendered beside its own body, and a routine
+        // payload's re-read beside its fetcher.
+        var lifts = byCoordinate(graphLifts.stream().filter(l -> services.contains(l.coordinate())).toList(),
             LiftQuery.Row::coordinate);
         var targets = new HashMap<String, String>();
         lifts.forEach((coordinate, row) -> targets.put(coordinate, row.targetType()));
         var owned = owned(store);
+        var routineReads = routineReads(store);
+        var payloads = RoutinePayloadQuery.read(store);
+        var routinePayloads = payloads.rows().isEmpty() ? payloads
+            : payloads.framed(graphFrames, graphConnections, graphLifts, NodeIdDecodeQuery.read(store),
+                graphSessionProjections, ConnectionQuery.tenantType(store));
+        var callers = new HashSet<String>(services);
+        callers.addAll(rootRoutines(store));
+        var silencedFields = new HashSet<String>(owned);
+        silencedFields.addAll(routineReads);
         return new ServiceEmission(
             true,
             owned,
             fetched(store),
-            walkSilenced(store, services, owned),
+            routineReads,
+            routinePayloads,
+            walkSilenced(store, callers, silencedFields),
             // The services' frames: a routine write's is framed by its own emitter.
-            byCoordinate(FrameQuery.read(store).stream().filter(f -> services.contains(f.coordinate())).toList(),
+            byCoordinate(graphFrames.stream().filter(f -> services.contains(f.coordinate())).toList(),
                 FrameQuery.Row::coordinate),
             byCoordinate(CallQuery.read(store), CallQuery.Row::coordinate),
             byCoordinate(FillQuery.read(store), FillQuery.Row::coordinate),
@@ -185,10 +213,10 @@ public final class ServiceEmission {
             serviceControlled(store),
             DiscriminatedQuery.read(store, targets),
             toldApart(store),
-            ConnectionQuery.read(store),
+            graphConnections,
             ConnectionQuery.tenantType(store),
             unkeyed(store),
-            ProjectionSessionQuery.read(store));
+            graphSessionProjections);
     }
 
     /**
@@ -226,6 +254,45 @@ public final class ServiceEmission {
             .fetch(o.ELEMENT_COORDINATE));
     }
 
+    /** The query root occurrences whose producer calls a routine, by coordinate. */
+    private static Set<String> rootRoutines(StoreHandle store) {
+        var p = GRAPHITRON_OCCURRENCE_PRODUCER;
+        var o = GRAPHITRON_OCCURRENCE;
+        var f = GRAPHITRON_FIELD;
+        var ro = GRAPHQL_ROOT_OPERATION;
+        return Set.copyOf(store.dsl().selectDistinct(p.COORDINATE)
+            .from(p)
+            .join(o).on(o.GRAPH_NAME.eq(p.GRAPH_NAME), o.COORDINATE.eq(p.COORDINATE))
+            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .join(ro).on(ro.GRAPH_NAME.eq(f.GRAPH_NAME), ro.TYPE_NAME.eq(f.TYPE_NAME), ro.OPERATION.eq("QUERY"))
+            .where(p.GRAPH_NAME.eq(store.graphName()), p.KIND.eq("ROUTINE"), p.START.eq("ROOT"))
+            .fetch(p.COORDINATE));
+    }
+
+    /**
+     * The fields the store renders a query root {@code @routine} read through, by declared coordinate:
+     * each read's own field, and every field directly under a read whose result is an object, the
+     * payload the read hands its keys in. Neither is the classified model's to emit or judge.
+     */
+    private static Set<String> routineReads(StoreHandle store) {
+        var p = GRAPHITRON_OCCURRENCE_PRODUCER;
+        var o = GRAPHITRON_OCCURRENCE;
+        var res = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
+        var child = GRAPHITRON_OCCURRENCE.as("payload_field");
+        var roots = rootRoutines(store);
+        var out = new HashSet<String>(store.dsl().selectDistinct(o.ELEMENT_COORDINATE)
+            .from(o)
+            .where(o.GRAPH_NAME.eq(store.graphName()), o.COORDINATE.in(roots))
+            .fetch(o.ELEMENT_COORDINATE));
+        out.addAll(store.dsl().selectDistinct(child.ELEMENT_COORDINATE)
+            .from(res)
+            .join(child).on(child.GRAPH_NAME.eq(res.GRAPH_NAME), child.PARENT_COORDINATE.eq(res.COORDINATE),
+                child.KIND.eq("FIELD"))
+            .where(res.GRAPH_NAME.eq(store.graphName()), res.SHAPE.eq("OBJECT"), res.COORDINATE.in(roots))
+            .fetch(child.ELEMENT_COORDINATE));
+        return Set.copyOf(out);
+    }
+
     /** The fields the store states a fetcher for, by their declared coordinate. */
     private static Set<String> fetched(StoreHandle store) {
         var fe = GRAPHITRON_FETCHER;
@@ -237,8 +304,9 @@ public final class ServiceEmission {
 
     /**
      * The coordinates the classified model's errors are not asked at, the store judging them: each
-     * owned field, its arguments, and the input fields and input types reached through a service's
-     * arguments and through nothing else. An input field or input type also reached through another
+     * owned field and each field a query root routine read renders through, their arguments, and the
+     * input fields and input types reached through a service's or such a read's arguments and through
+     * nothing else. An input field or input type also reached through another
      * field's arguments keeps the classified model's errors, which that field still answers to.
      */
     private static Set<String> walkSilenced(StoreHandle store, Set<String> services, Set<String> owned) {
@@ -347,6 +415,20 @@ public final class ServiceEmission {
      */
     public boolean owns(String fieldCoordinate) {
         return owned.contains(fieldCoordinate);
+    }
+
+    /**
+     * Whether the field at {@code fieldCoordinate} is a query root {@code @routine} read's, or a field
+     * of the payload such a read returns: the store renders it whole, though not here, so it gets a
+     * fetcher whatever the classified model made of it.
+     */
+    public boolean rendersRoutineRead(String fieldCoordinate) {
+        return routineReads.contains(fieldCoordinate);
+    }
+
+    /** The query root routine reads returning a payload, with what each is rendered from. */
+    public RoutinePayloadQuery.Rows routinePayloads() {
+        return routinePayloads;
     }
 
     /**

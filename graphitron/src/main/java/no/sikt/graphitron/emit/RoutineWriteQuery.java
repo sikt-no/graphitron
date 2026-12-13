@@ -719,48 +719,14 @@ public final class RoutineWriteQuery {
     // -------------------------------------------------------------------------------------
 
     /**
-     * Each admitted re-reading child's captured key pairing, keyed by the child's coordinate: the
-     * routine result's column of each name beside the primary-key column of that name on the table
-     * the child's fill names, in key order. The relation holds only total pairings, since a
-     * capture missing one key column filters on a partial key and re-reads a row the write did not
-     * commit. The routine result is the function's own table, the routine the parent's producer
-     * calls.
+     * Each admitted re-reading child's captured key pairing, keyed by the child's coordinate, as
+     * {@link RoutineCaptureQuery} states it, which a routine read on the query root returning a payload
+     * shares.
      */
     private static Map<String, List<Pair>> reReadPairs(StoreHandle store, List<Occurrence> admitted) {
-        var co = GRAPHITRON_OCCURRENCE.as("re_reading");
-        var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
-        var pr = GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
-        var nm = SQL_NAME_MATCHED_KEY_COLUMN;
-        var src = SQL_COLUMN.as("source_column");
-        var tgt = SQL_COLUMN.as("target_column");
-        var children = admitted.stream()
+        return RoutineCaptureQuery.pairs(store, admitted.stream()
             .flatMap(o -> o.reReads().stream().map(RawReRead::coordinate))
-            .toList();
-        var byKey = new LinkedHashMap<String, List<Pair>>();
-        store.dsl()
-            .select(kr.COORDINATE,
-                src.COLUMN_NAME, src.JOOQ_NAME, src.BINDING_TYPE,
-                tgt.COLUMN_NAME, tgt.JOOQ_NAME, tgt.BINDING_TYPE)
-            .from(kr)
-            .join(co).on(co.GRAPH_NAME.eq(kr.GRAPH_NAME), co.COORDINATE.eq(kr.COORDINATE))
-            .join(pr).on(pr.GRAPH_NAME.eq(co.GRAPH_NAME), pr.COORDINATE.eq(co.PARENT_COORDINATE))
-            .join(nm).on(nm.SOURCE_NAME.eq(pr.ROUTINE_SOURCE_NAME),
-                nm.TABLE_SCHEMA.eq(pr.TABLE_SCHEMA), nm.TABLE_NAME.eq(pr.ROUTINE_NAME),
-                nm.TO_SOURCE_NAME.eq(kr.KEY_SOURCE_NAME), nm.TO_SCHEMA.eq(kr.KEY_SCHEMA),
-                nm.TO_TABLE.eq(kr.KEY_TABLE))
-            .join(src).on(src.SOURCE_NAME.eq(pr.ROUTINE_SOURCE_NAME),
-                src.TABLE_SCHEMA.eq(pr.TABLE_SCHEMA), src.TABLE_NAME.eq(pr.ROUTINE_NAME),
-                src.COLUMN_NAME.eq(nm.COLUMN_NAME))
-            .join(tgt).on(tgt.SOURCE_NAME.eq(kr.KEY_SOURCE_NAME),
-                tgt.TABLE_SCHEMA.eq(kr.KEY_SCHEMA), tgt.TABLE_NAME.eq(kr.KEY_TABLE),
-                tgt.COLUMN_NAME.eq(nm.TO_COLUMN))
-            .where(kr.GRAPH_NAME.eq(store.graphName()), kr.READ.eq("COLUMNS"),
-                kr.COORDINATE.in(children))
-            .orderBy(kr.COORDINATE, nm.POSITION)
-            .forEach(r -> byKey
-                .computeIfAbsent(r.value1(), key -> new ArrayList<>())
-                .add(pair(r.value2(), r.value3(), r.value4(), r.value5(), r.value6(), r.value7())));
-        return byKey;
+            .toList());
     }
 
     private static Pair pair(String sourceSql, String sourceJava, String sourceType,

@@ -63,6 +63,33 @@ A field whose path ends on a `@routine` gives the type it returns the routine's 
 
 So `@table` cannot name a function: `@table(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr")` on `Tilgang` fails the build, and the editor reports it as `GRAPHITRON_TABLE_NAMES_ROUTINE`. Remove the directive; the field carrying `@routine` is what says where the type's rows come from. It belongs to the field because that is where the routine is called: a `@table` on the type would read as a claim that it is a stored table, would have to repeat the routine's name and agree with it, and would weld the type to one routine.
 
+[[payload]]
+=== Returning a payload
+
+A `Query` field may return a payload instead: a plain object with no table of its own, holding one data field that reads a table's rows off the routine's result. The routine's rows are not the payload's; they name the rows the data field reads.
+
+[source,graphql]
+----
+type Film @table(name: "film") { title: String }
+
+type FilmsPayload { films: [Film] }
+
+type Query {
+    wrapped(actorId: Int!, minLength: Int!): FilmsPayload
+        @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+}
+----
+
+It runs as two statements. The first calls the routine and captures, from each row it returns, the data field's table's primary-key columns, matched by name among the routine's result columns (`films_for_actor` returns `film_id`), in the order the routine returned its rows. The second reads that table's rows for the captured keys, projecting what the client selected under the data field, in the same order. The routine is never called again. A result exposing no such columns is `NO_ROUTE_TO_TARGET` at the data field; expose the key from the routine.
+
+This is the shape a payload carrier on `Mutation` has (see <<write,Writes on Mutation>>), with nothing written. What it does not take yet is refused, each with its own code:
+
+* The data field is a list. A routine returns any number of rows, none included, so a single data field, nullable or not, is `MANY_KEYS_INTO_ONE`; a connection is `CONNECTION_UNDER_HANDED_RESULT`.
+* The payload holds the keys and nothing else, so every other field on it is `ROUTINE_READ_RESULT_HOLDS_ONLY_KEYS`, a node id encoded from the table's key among them; an errors field has no frame to catch into and is `FIELD_WITHOUT_FETCHER`.
+* One data field per payload: a second is `ROUTINE_READ_SEVERAL_RE_READS_UNSUPPORTED`.
+* The data field's path is the one step from the routine's result to its table: a `@reference` walking on from there is `ROUTINE_READ_RE_READ_PATH_UNSUPPORTED`.
+* The field returns one payload: a list of payloads is `ROUTINE_READ_PAYLOAD_IN_A_LIST`.
+
 [[read-surface]]
 == The read surface: filtering, ordering and pagination
 
@@ -306,7 +333,7 @@ type Query {
 }
 ----
 
-The marked value is read as the tenant, and it may also fill a parameter of the routine. A Query `@routine` with no marked value is refused, `UNROUTED_ROUTINE_READ`, and one whose only marked value may be left out, `TENANT_SLOTS_OPTIONAL_ONLY`. A `@routine` on `Mutation` names no tenant: it runs on the default source, and the marker on one of its arguments is refused as `TENANT_SITE_UNSUPPORTED` (see <<write,Writes on Mutation>>).
+The marked value is read as the tenant, and it may also fill a parameter of the routine. A routine returning a <<payload,payload>> is routed the same way, and its data field reads its table on the connection the routine ran on, the keys being that tenant's. A Query `@routine` with no marked value is refused, `UNROUTED_ROUTINE_READ`, and one whose only marked value may be left out, `TENANT_SLOTS_OPTIONAL_ONLY`. A `@routine` on `Mutation` names no tenant: it runs on the default source, and the marker on one of its arguments is refused as `TENANT_SITE_UNSUPPORTED` (see <<write,Writes on Mutation>>).
 
 [[write]]
 == Writes on Mutation
@@ -416,8 +443,9 @@ Because the batch is keyed by the routine's column-bound inputs, `@splitQuery` o
 
 == Constraints
 
-* Where the path ends on the routine, the return type needs no `@table`: its rows are the routine's result, which is no table binding (see <<result,The type's rows are the routine's result>>). Where it does carry `@table`, the hop from the routine's result to that table is inferred, keyed by the table's primary-key columns matched by name among the routine's result columns, exactly as `@reference(path: [{table: ...}])` written after the routine would be; a result exposing no such columns is the same build error the written hop gets, and the editor reports it at the `@routine` as `GRAPHITRON_NO_ROUTE_TO_TARGET`. This holds at root and child positions, on reads; a `Mutation` field's routine is a write, whose return is re-read as described under <<write,Writes on Mutation>>. That covers a bare `@routine` field and a path whose `@reference` applications all come *before* the routine, since hops written before it move where the path starts and never where it ends. `@table` naming the function fails the build as `GRAPHITRON_TABLE_NAMES_ROUTINE`. A return type that cannot hold a row (a scalar, an interface, a union) is rejected with `@routine could not bind the return type ... to its result table`. On a `Query` field, an interface or a union return, bare or as a connection's node, is refused whatever the path, a `@reference` path out of the result to the interface's table included: a read of several types' rows off a routine is not generated yet, and the editor reports it at the field as `GRAPHITRON_ROUTINE_RETURN_NOT_OBJECT`.
+* Where the path ends on the routine, the return type needs no `@table`: its rows are the routine's result, which is no table binding (see <<result,The type's rows are the routine's result>>). Where it does carry `@table`, the hop from the routine's result to that table is inferred, keyed by the table's primary-key columns matched by name among the routine's result columns, exactly as `@reference(path: [{table: ...}])` written after the routine would be; a result exposing no such columns is the same build error the written hop gets, and the editor reports it at the `@routine` as `GRAPHITRON_NO_ROUTE_TO_TARGET`. This holds at root and child positions, on reads; a `Mutation` field's routine is a write, whose return is re-read as described under <<write,Writes on Mutation>>. That covers a bare `@routine` field and a path whose `@reference` applications all come *before* the routine, since hops written before it move where the path starts and never where it ends. `@table` naming the function fails the build as `GRAPHITRON_TABLE_NAMES_ROUTINE`. A return type that cannot hold a row (a scalar, an interface, a union) is rejected with `@routine could not bind the return type ... to its result table` at a child position. On a `Query` field, a scalar, an interface or a union return, bare or as a connection's node, is refused whatever the path, a `@reference` path out of the result to the interface's table included: a read of several types' rows off a routine is not generated yet, and the editor reports it at the field as `GRAPHITRON_ROUTINE_RETURN_NOT_OBJECT`.
 * Where the chain hops *after* the routine, the return type must be `@table`-bound and the chain's last node must be that table. The landing there is a catalog table, which is a table type in the schema in its own right, so its `@table` is that type's own binding rather than a second spelling of the routine's name. A non-`@table` return is rejected with `@routine with @reference requires a @table-annotated return type`, and the editor reports it at the field as `GRAPHITRON_REFERENCE_WITHOUT_TARGET_TABLE`: a `@reference` arrives only at a `@table`, a `@routine` before it included; a mismatch between the return and the landing is rejected with `@routine could not be resolved — the field's @table type ... does not match the routine's result table ...`.
+* Without `@reference` on a Query field, the return may be a payload: one list data field of a `@table` type, which reads that table's rows for the keys the routine's rows name (see <<payload,Returning a payload>>).
 * Without `@reference` on a Mutation field, the return may instead be a payload carrier (exactly one nullable `@table`-element data field plus an optional errors-shaped field). A carrier's rows are not the routine's result: they are what the data field re-reads post-commit, not what the field returns. The carrier + `@reference` combination is rejected as a directive conflict, and `@reference` on the carrier's data field is deferred (see <<write,Writes on Mutation>>).
 * `name:` must resolve to a *table-valued function* in the jOOQ catalog. A name that resolves to nothing, a blank one, or one that resolves to a plain table or view is reported at the `@routine` as `GRAPHITRON_ELEMENT_UNRESOLVED`, at a root as at a child position. A name that exists as a database routine but is not table-valued (a procedure, or a scalar or void function) is reported as deferred with a pointer to the follow-up item carrying that call surface; only a genuinely absent name gets the unknown-name rejection.
 * On a root field composing a chain (`Query` and `Mutation` alike), `@routine` must be the first directive application: a root chain has no implicit head, so the routine supplies it. A root routine's parameters bind from GraphQL arguments only, no table standing there to read a column of.

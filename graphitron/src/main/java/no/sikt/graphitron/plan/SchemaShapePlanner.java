@@ -79,6 +79,17 @@ public final class SchemaShapePlanner {
                 rows.add(new TypeUnitCommand.SchemaShapeUnit(name, units.schemaShape(name), form,
                     registersFetchers(schema, reach, name, entry.getValue(), ownership)));
             });
+        // A payload a query root routine read returns is the store's whole: the classified model leaves
+        // it unclassified, an object no field it classifies leads to, and it gets its class here.
+        var classified = new java.util.HashSet<String>();
+        rows.forEach(r -> classified.add(r.typeName()));
+        for (var name : ownership.payloadFields().keySet()) {
+            if (classified.add(name)) {
+                rows.add(new TypeUnitCommand.SchemaShapeUnit(name, units.schemaShape(name),
+                    TypeUnitCommand.SchemaShapeForm.OBJECT, true));
+            }
+        }
+        rows.sort(java.util.Comparator.comparing(TypeUnitCommand.SchemaShapeUnit::typeName));
         return List.copyOf(rows);
     }
 
@@ -100,6 +111,9 @@ public final class SchemaShapePlanner {
                                              String name, GraphitronType type, FetcherOwnership ownership) {
         if (type instanceof GraphitronType.ConnectionType || type instanceof GraphitronType.EdgeType) {
             return false;
+        }
+        if (ownership.payloadFields().containsKey(name)) {
+            return true;
         }
         if (type instanceof GraphitronType.FacetsType || type instanceof GraphitronType.FacetValueType) {
             return true;

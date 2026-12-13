@@ -213,6 +213,10 @@ input CustomerDistrictBeanInput {
     addressDistrict: String @field(name: "district") @reference(path: [{key: "customer_address_id_fkey"}])
 }
 
+# A query root routine read's payload: films_for_actor's rows name the films, and the data field
+# reads them off film by the film_id each row carries, in the routine's order.
+type ActorFilmsPayload { films: [Film!]! }
+
 type Query {
     customers(active: Boolean @field(name: "ACTIVEBOOL")): [Customer!]! @auth(role: "admin")
     # Env-appending condition glue fixture: @condition(contextArguments:) on a root coordinate.
@@ -785,6 +789,9 @@ type Query {
     filmsForActorByRentalRate(actorId: Int!, minLength: Int!, order: ActorFilmRateOrderBy @orderBy): [ActorFilm!]!
         @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
         @defaultOrder(fields: [{name: "rental_rate", path: [{table: "film"}]}], direction: DESC)
+    # A routine read returning a payload: the call captures the film keys, the data field re-reads them.
+    actorFilmsPayload(actorId: Int!, minLength: Int!): ActorFilmsPayload
+        @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
     # The @orderBy argument on a plain list: each @order value arrives completed with film_id, so
     # the tied films 2 and 3 keep one order.
     filmsByLanguagesList(order: FilmLanguageOrderBy @orderBy): [Film!]! @defaultOrder(fields: [

@@ -8,8 +8,9 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
- * Which fields of the classified model get a fetcher, the store emitting the services. A field
- * {@link ServiceEmission#owns the store owns} gets one, whatever the classified model made of it,
+ * Which fields of the classified model get a fetcher, the store emitting the services and the query
+ * root routine reads. A field {@link ServiceEmission#owns the store owns} or
+ * {@link ServiceEmission#rendersRoutineRead renders a routine read through} gets one, whatever the classified model made of it,
  * an {@link GraphitronField.UnclassifiedField} included: the store judged it, and the classified
  * model's refusal there is dropped. A {@link GraphitronField.StoreOwnedField} the store does not own
  * gets none, since nothing in the schema leads to it; one the store states a fetcher for all the
@@ -24,19 +25,36 @@ import java.util.function.Predicate;
 public final class FetcherOwnership {
 
     /** No store: nothing owned, every classified field keeps its classified fetcher. */
-    public static final FetcherOwnership NONE = new FetcherOwnership(coordinate -> false, coordinate -> {});
+    public static final FetcherOwnership NONE = new FetcherOwnership(coordinate -> false, coordinate -> {},
+        java.util.Map.of());
 
     private final Predicate<String> owns;
     private final Consumer<String> requireOwnedWhereFetched;
+    private final java.util.Map<String, java.util.List<String>> payloadFields;
 
-    private FetcherOwnership(Predicate<String> owns, Consumer<String> requireOwnedWhereFetched) {
+    private FetcherOwnership(Predicate<String> owns, Consumer<String> requireOwnedWhereFetched,
+                             java.util.Map<String, java.util.List<String>> payloadFields) {
         this.owns = Objects.requireNonNull(owns, "owns");
         this.requireOwnedWhereFetched = Objects.requireNonNull(requireOwnedWhereFetched, "requireOwnedWhereFetched");
+        this.payloadFields = java.util.Map.copyOf(payloadFields);
     }
 
-    /** What {@code services} owns, and which fields its store states a fetcher for. */
+    /**
+     * What {@code services} owns, with the fields a query root routine read renders through, and which
+     * fields its store states a fetcher for.
+     */
     public static FetcherOwnership of(ServiceEmission services) {
-        return new FetcherOwnership(services::owns, services::requireOwnedWhereFetched);
+        return new FetcherOwnership(c -> services.owns(c) || services.rendersRoutineRead(c),
+            services::requireOwnedWhereFetched, services.routinePayloads().payloadFields());
+    }
+
+    /**
+     * The payload types a query root routine read returns, each with its re-reading fields, whose
+     * fetchers the store renders: each such type gets a fetchers class and a registrations body
+     * registering those fields, whatever the classified model made of it.
+     */
+    public java.util.Map<String, java.util.List<String>> payloadFields() {
+        return payloadFields;
     }
 
     /** Whether the store owns {@code field}, its fetcher emitted from the store. */

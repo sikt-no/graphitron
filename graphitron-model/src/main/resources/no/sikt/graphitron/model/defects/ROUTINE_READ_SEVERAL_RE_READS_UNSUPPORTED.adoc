@@ -1,0 +1,5 @@
+Reported at the root field, the detail giving how many fields re-read the result.
+
+A `@routine` on the query root returning an object with no table of its own is a payload: the read captures the keys of the table its data field re-reads, matched by name out of the routine's rows, and that field re-reads the table by them. The read captures the keys of one such field. More than one is not generated yet.
+
+*Next step.* Keep one field re-reading the routine's rows. See xref:directives/routine.adoc#payload[Returning a payload].

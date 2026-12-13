@@ -195,25 +195,6 @@ class TenantFanOutClassificationTest {
     }
 
     @Test
-    void markerOnRoutineFieldRejects() {
-        // Without this rung a marked routine field (table-returning, tenant-scoped, unbound)
-        // escapes every other rejection, classifies FanOut, and dies only at the
-        // generation-time DSL-site throw, a located-rejection gap.
-        var schema = build("""
-            type Film @table(name: "film") { title: String }
-            type Query {
-              recentFilms(actorId: Int!, minLength: Int!): [Film!]!
-                @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
-                @reference(path: [{table: "film"}])
-                @tenantFanOut
-            }
-            """);
-
-        assertFanOutRejection(schema, "Query.recentFilms",
-            "a database routine's SQL is not graphitron's", "tenantFanOut", "routine");
-    }
-
-    @Test
     void markerOnAFieldOfANestingParentRejects_v1SupportsRootsAndTableParents() {
         // A nesting type's members never reach the fold as classified OutputField coordinates,
         // so the marker sweep (the completeness backstop) is what turns this into a rejection:

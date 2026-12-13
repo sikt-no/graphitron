@@ -36,7 +36,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * not ask. A producer under a table-row parent, or under a nesting field reading one, carries a lift
  * too, but its parent holds a row, not an object, so the comparison leaves them out. A
  * {@code @service} producer is the store's alone, the walk classifying no such field, so the store's
- * service lifts are left out as well.
+ * service lifts are left out as well, and so are the lifts under a type the walk does not classify,
+ * the payload a query root {@code @routine} read returns.
  */
 @PipelineTier
 class ProducerFillPinTest {
@@ -44,7 +45,8 @@ class ProducerFillPinTest {
 
     @Test
     void theStoreTakesKeysAsTheClassifierLiftsThem() throws Exception {
-        var walked = walked(SakilaExampleSchema.walked());
+        var schema = SakilaExampleSchema.walked();
+        var walked = walked(schema);
         var stored = SakilaExampleSchema.read(graph -> {
             var dsl = graph.handle().dsl();
             var k = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
@@ -75,6 +77,10 @@ class ProducerFillPinTest {
                     (x, y) -> x.equals(y) ? x : x + " | " + y));
             return rows;
         });
+        // The payload of a query root @routine read is the store's whole, the walk classifying
+        // neither the read nor the type it returns, so its data field's lift is the store's alone.
+        stored.keySet().removeIf(coordinate ->
+            !schema.types().containsKey(coordinate.substring(0, coordinate.indexOf('.'))));
         assertThat(walked).as("the classifier lifts keys off a held object at this many fields")
             .hasSizeGreaterThanOrEqualTo(30);
         var onlyWalked = new TreeMap<>(walked);

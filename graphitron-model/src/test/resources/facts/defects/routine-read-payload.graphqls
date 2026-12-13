@@ -1,0 +1,114 @@
+# The shapes of a Query-root @routine payload the store refuses: an object with no table of its own,
+# holding the keys its data field re-reads out of the routine's rows.
+# - Query.twice's payload is re-read by two fields, and the read captures the keys of one:
+#   ROUTINE_READ_SEVERAL_RE_READS_UNSUPPORTED at the root field, the detail the count.
+# - Query.listOf returns a list of payloads, which one capture does not fill:
+#   ROUTINE_READ_PAYLOAD_IN_A_LIST.
+# - WithScalar.count and WithPlainId.id beside the data field re-read nothing, and the payload holds
+#   only keys: ROUTINE_READ_RESULT_HOLDS_ONLY_KEYS at each. WithNodeId.filmId, a node id encoded from
+#   film's key, is refused so too, beside NODE_ID_LANDS_ON_TABLE, the node-id rule taking no routine's
+#   name-matched keys as the path to film. WithErrors.errors is FIELD_WITHOUT_FETCHER's: no frame
+#   catches into it.
+# - Single.film and SingleNonNull.film take the routine's rows, as many as the function returns, into
+#   one: MANY_KEYS_INTO_ONE, which covers the non-null one too, a routine that may return many being
+#   one that may return none.
+# - Conn.films re-reads the rows as a connection, which a handed result cannot page:
+#   CONNECTION_UNDER_HANDED_RESULT.
+# - LangPayload.languages walks on from film to language: ROUTINE_READ_RE_READ_PATH_UNSUPPORTED, the
+#   detail the table the second step reaches.
+# The near misses draw nothing: Query.wrapped's [Film], Query.nonNullList's [Film!]!, Query.refd's
+# data field writing its one step as a @reference, and Mutation.rent, whose payload's single field
+# re-reads what a write returned, as many as it declares.
+
+interface Node { id: ID! }
+type Film implements Node @node @table(name: "film") { id: ID! @nodeId title: String }
+type Language @table(name: "language") { name: String }
+type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
+type DbErr @error(handlers: [{handler: DATABASE}]) { path: [String!]! message: String! }
+union ReadError = DbErr
+
+type FilmsPayload { films: [Film] }
+type NonNullList { films: [Film!]! }
+type RefdPayload { films: [Film] @reference(path: [{table: "film"}]) }
+type Twice { films: [Film] others: [Film] }
+type WithScalar { films: [Film] count: Int }
+type WithPlainId { films: [Film] id: ID }
+type WithNodeId { films: [Film] filmId: ID @nodeId(typeName: "Film") }
+type WithErrors { films: [Film] errors: [ReadError] }
+type Single { film: Film }
+type SingleNonNull { film: Film! }
+type Conn { films: FilmConnection }
+type FilmConnection { edges: [FilmEdge] pageInfo: PageInfo! }
+type FilmEdge { node: Film cursor: String }
+type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String endCursor: String }
+type LangPayload { languages: [Language] @reference(path: [{table: "film"}, {key: "film_language_id_fkey"}]) }
+type RentalPayload { rental: Rental }
+
+type Query {
+  node(id: ID!): Node
+  wrapped(actorId: Int!, minLength: Int!): FilmsPayload
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  nonNullList(actorId: Int!, minLength: Int!): NonNullList
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  refd(actorId: Int!, minLength: Int!): RefdPayload
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  twice(actorId: Int!, minLength: Int!): Twice
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  listOf(actorId: Int!, minLength: Int!): [FilmsPayload]
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+  withScalar(actorId: Int!, minLength: Int!): WithScalar
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  withPlainId(actorId: Int!, minLength: Int!): WithPlainId
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  withNodeId(actorId: Int!, minLength: Int!): WithNodeId
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  withErrors(actorId: Int!, minLength: Int!): WithErrors
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  single(actorId: Int!, minLength: Int!): Single
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  singleNonNull(actorId: Int!, minLength: Int!): SingleNonNull
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  conn(actorId: Int!, minLength: Int!): Conn
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  langs(actorId: Int!, minLength: Int!): LangPayload
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+}
+
+type Mutation {
+  rent(inventoryId: Int!, customerId: Int!): RentalPayload
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                                      coordinate
+  ROUTINE_READ_SEVERAL_RE_READS_UNSUPPORTED, Query.twice
+  ROUTINE_READ_PAYLOAD_IN_A_LIST,            Query.listOf
+  ROUTINE_READ_RESULT_HOLDS_ONLY_KEYS,       WithScalar.count
+  ROUTINE_READ_RESULT_HOLDS_ONLY_KEYS,       WithPlainId.id
+  ROUTINE_READ_RESULT_HOLDS_ONLY_KEYS,       WithNodeId.filmId
+  NODE_ID_LANDS_ON_TABLE,                    WithNodeId.filmId
+  FIELD_WITHOUT_FETCHER,                     WithErrors.errors
+  MANY_KEYS_INTO_ONE,                        Single.film
+  MANY_KEYS_INTO_ONE,                        SingleNonNull.film
+  CONNECTION_UNDER_HANDED_RESULT,            Conn.films
+  ROUTINE_READ_RE_READ_PATH_UNSUPPORTED,     LangPayload.languages
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code IN ('ROUTINE_READ_SEVERAL_RE_READS_UNSUPPORTED', 'ROUTINE_READ_RE_READ_PATH_UNSUPPORTED')", rows: """
+  code,                                      detail
+  ROUTINE_READ_SEVERAL_RE_READS_UNSUPPORTED, 2
+  ROUTINE_READ_RE_READ_PATH_UNSUPPORTED,     language
+  """)
+
+# The call hands many keys under the query root, whatever the field declares, and as many as the
+# field declares under a write.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+    where: "coordinate IN ('Query.wrapped.films', 'Query.single.film', 'Query.singleNonNull.film', 'Mutation.rent.rental')", rows: """
+  coordinate,               arity
+  Query.wrapped.films,      MANY
+  Query.single.film,        MANY
+  Query.singleNonNull.film, MANY
+  Mutation.rent.rental,     ONE
+  """)

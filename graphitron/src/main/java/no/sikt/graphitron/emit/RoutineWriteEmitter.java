@@ -190,10 +190,22 @@ public final class RoutineWriteEmitter {
     private static CodeBlock captureTransaction(TypeName keysType, List<Column> capturedColumns,
             CodeBlock coerceTo, boolean isList, List<OrderKey> statedOrder,
             ClassName transactionProvider) {
+        return capture(keysType, capturedColumns, coerceTo, isList, statedOrder,
+            CodeBlock.of("$L$T.using(tx)", OwnedScope.transactionResult(transactionProvider, "dsl"), DSL), ")");
+    }
+
+    /**
+     * {@code <keysType> keys = <context>.select(...).from(source).coerce(...).fetch[One]()<close>;}: the
+     * capture of the routine's result columns {@link #captureTransaction} runs in the write's
+     * transaction, and a routine read on the query root returning a payload runs on the read's own
+     * connection, {@code context} being where the statement runs and {@code close} what closes it.
+     */
+    static CodeBlock capture(TypeName keysType, List<Column> capturedColumns,
+            CodeBlock coerceTo, boolean isList, List<OrderKey> statedOrder,
+            CodeBlock context, String close) {
         if (isList && !statedOrder.isEmpty()) {
             return CodeBlock.builder()
-                .add("$T keys = $L$T.using(tx)\n", keysType,
-                    OwnedScope.transactionResult(transactionProvider, "dsl"), DSL).indent()
+                .add("$T keys = $L\n", keysType, context).indent()
                 .add(".select($L)\n", CodeBlock.join(capturedColumns.stream()
                     .map(c -> CodeBlock.of("source.$L", c.javaName())).toList(), ", "))
                 .add(".from(source)\n")
@@ -202,7 +214,7 @@ public final class RoutineWriteEmitter {
                         k.descending() ? "desc" : "asc"))
                     .toList(), ", "))
                 .add(".coerce($L)\n", coerceTo)
-                .add(".fetch());\n").unindent().build();
+                .add(".fetch()$L;\n", close).unindent().build();
         }
         var b = CodeBlock.builder();
         String from = "source";
@@ -211,7 +223,7 @@ public final class RoutineWriteEmitter {
             b.addStatement("$T<$T> numbered = source.withOrdinality()", TABLE, RECORD);
             from = "numbered";
         }
-        b.add("$T keys = $L$T.using(tx)\n", keysType, OwnedScope.transactionResult(transactionProvider, "dsl"), DSL).indent()
+        b.add("$T keys = $L\n", keysType, context).indent()
             .add(".select($L)\n", CodeBlock.join(capturedColumns.stream()
                 .map(c -> isList
                     ? CodeBlock.of("numbered.field(source.$L)", c.javaName())
@@ -222,11 +234,11 @@ public final class RoutineWriteEmitter {
             b.add(".orderBy(numbered.field($S, $T.class))\n", "ordinal", Long.class);
         }
         b.add(".coerce($L)\n", coerceTo);
-        return b.add(isList ? ".fetch());\n" : ".fetchOne());\n").unindent().build();
+        return b.add(isList ? ".fetch()$L;\n" : ".fetchOne()$L;\n", close).unindent().build();
     }
 
     /** {@code <Tables>.<TABLE>.<COLUMN>, ...}: {@code table}'s own fields for {@code columns}. */
-    private static CodeBlock keyFields(Table table, List<Column> columns) {
+    static CodeBlock keyFields(Table table, List<Column> columns) {
         return CodeBlock.join(columns.stream()
             .map(c -> CodeBlock.of("$T.$L.$L", CatalogRefs.className(table.constantsClassName()),
                 table.javaFieldName(), c.javaName()))
@@ -241,12 +253,12 @@ public final class RoutineWriteEmitter {
         return isList ? CodeBlock.of("") : CodeBlock.of("if (keys == null) return null;\n");
     }
 
-    private static ClassName tableClass(Table table) {
+    static ClassName tableClass(Table table) {
         return CatalogRefs.className(table.tableClassName());
     }
 
     /** {@code Record<n><T1, ...>}: the type of a captured key tuple. */
-    private static TypeName keyRecordType(List<Column> columns) {
+    static TypeName keyRecordType(List<Column> columns) {
         return ParameterizedTypeName.get(ClassName.get("org.jooq", "Record" + columns.size()),
             columns.stream().map(c -> CatalogRefs.decodeBindingType(c.bindingType()))
                 .toArray(TypeName[]::new));

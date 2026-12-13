@@ -35,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * context keys and the classpath, and the classifier's condition filters, decided by reflection while
  * it builds the field. Over the whole sakila example schema, each condition is filled the same way,
  * one call per table its occurrence binds. A {@code @service} call is the store's alone, the walk
- * classifying no such field.
+ * classifying no such field, and so is a query root {@code @routine} read's condition.
  *
  * <p>The comparison is at the fill's kind, with the context key and the session member it names: what
  * an {@code ARGUMENT} lands on is the landing's own pin, and how a value converts is building's.
@@ -57,7 +57,14 @@ class CallParameterFillPinTest {
 
     @Test
     void theStoreFillsEachConditionAsTheClassifierBindsIt() throws Exception {
-        var walkedConditions = walkedConditions(SakilaExampleSchema.walked());
+        var walked = SakilaExampleSchema.walked();
+        var walkedConditions = walkedConditions(walked);
+        // A field the store owns whole, a query root @routine read among them, the walk builds no
+        // condition for: the store's is the only one.
+        var storeOwned = walked.fields().values().stream()
+            .filter(f -> f instanceof no.sikt.graphitron.rewrite.model.GraphitronField.StoreOwnedField)
+            .map(no.sikt.graphitron.rewrite.model.GraphitronField::qualifiedName)
+            .collect(java.util.stream.Collectors.toSet());
         var storedConditions = SakilaExampleSchema.read(
             graph -> storedConditions(graph.handle().dsl(), graph.handle().graphName()));
         assertThat(walkedConditions).as("the classifier builds this many fields with a @condition, so the pin"
@@ -72,7 +79,7 @@ class CallParameterFillPinTest {
             }
         });
         storedConditions.forEach((coordinate, at) -> {
-            if (!walkedConditions.containsKey(coordinate)) {
+            if (!walkedConditions.containsKey(coordinate) && !storeOwned.contains(coordinate)) {
                 conditionDisagreements.put(coordinate, "store " + at + ", classifier has no condition");
             }
         });

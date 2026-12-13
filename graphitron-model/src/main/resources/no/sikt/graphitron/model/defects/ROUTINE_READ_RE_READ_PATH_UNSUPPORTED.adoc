@@ -1,0 +1,5 @@
+Reported at the data field of the payload, the detail naming the table the path's second step arrives at.
+
+A `@routine` on the query root returning an object with no table of its own is a payload, and the read captures, out of the routine's rows, the keys of the table the data field's path first reaches, matched by name. A re-read walking on from that table along a further step is not generated yet.
+
+*Next step.* Re-read the table the routine's rows name, and reach the rest from its type's own fields. See xref:directives/routine.adoc#payload[Returning a payload].

@@ -12,7 +12,8 @@
 # rows, though a film lies below it; its film runs on the key that service hands down. A routine read on
 # the query root is routed by the argument or input field written @tenant, its arguments filling the
 # routine's parameters rather than film_id, and its body being opaque: so is one whose rows are the
-# routine's own result, which names no table film_id scopes.
+# routine's own result, which names no table film_id scopes, and so is one returning a payload, whose
+# film re-read runs on the connection that read routed: the keys came out of the tenant's rows.
 
 extend schema @withConfiguration(tenantColumn: "film_id")
 
@@ -44,6 +45,9 @@ input FilmsOfTenantInput {
   minLength: Int!
 }
 
+# The film keys films_for_actor's rows carry, re-read as film rows.
+type FilmsOfTenantPayload { films: [Film!]! }
+
 # Backed by the HandedFilm record the service returns, whose film() hands over a FilmRecord.
 type HandedFilm {
   name: String
@@ -71,6 +75,8 @@ type Query {
   filmRowsOfTenant(tenant: Int! @tenant, actorId: Int!, minLength: Int!): [ActorFilmRow!]!
     @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
     @defaultOrder(fields: [{name: "film_id"}])
+  wrappedFilmsOfTenant(tenant: Int! @tenant, actorId: Int!, minLength: Int!): FilmsOfTenantPayload
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
 }
 
 type Mutation {
@@ -92,6 +98,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_connection", rows: 
   Query.filmsOfTenant,       ROUTED
   Query.filmsOfTenantInput,  ROUTED
   Query.filmRowsOfTenant,    ROUTED
+  Query.wrappedFilmsOfTenant, ROUTED
+  Query.wrappedFilmsOfTenant.films, INHERIT
   Mutation.rentFilm,         UNSCOPED
   Film.servedBy,             INHERIT
   Language.servedBy,         UNSCOPED
@@ -108,6 +116,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_connection_part", r
   Query.filmsOfTenant,     TENANT, UNREACHABLE
   Query.filmsOfTenantInput, TENANT, UNREACHABLE
   Query.filmRowsOfTenant,  TENANT, UNREACHABLE
+  Query.wrappedFilmsOfTenant, TENANT, UNREACHABLE
   """)
 
 # A routine read is a tenant's read whatever its tables, its body being opaque, and its tenant is read
@@ -118,6 +127,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_read_scope",
   Query.filmsOfTenant,      TENANT
   Query.filmsOfTenantInput, TENANT
   Query.filmRowsOfTenant,   TENANT
+  Query.wrappedFilmsOfTenant, TENANT
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot",
@@ -126,6 +136,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot",
   Query.filmsOfTenant,      AUTHORED, Query.filmsOfTenant(tenant:),        TRUE
   Query.filmsOfTenantInput, AUTHORED, Query.filmsOfTenantInput(in.tenant:), TRUE
   Query.filmRowsOfTenant,   AUTHORED, Query.filmRowsOfTenant(tenant:),     TRUE
+  Query.wrappedFilmsOfTenant, AUTHORED, Query.wrappedFilmsOfTenant(tenant:), TRUE
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_empty",

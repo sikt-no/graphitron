@@ -598,41 +598,6 @@ class FieldBuilder {
         }
     }
 
-    /**
-     * Emits the order-uniqueness advisory for a single-table list or connection whose table has no
-     * key to append to its order, so whether the order identifies a row is the author's word alone:
-     * {@link LintRule#CONNECTION_ORDER_NOT_UNIQUE} on a connection, where a tie loses rows between
-     * pages, {@link LintRule#LIST_ORDER_NOT_UNIQUE} on a list, where it only leaves the tie order
-     * to the database. A warning rather than a rejection: the listed columns may be unique in
-     * fact, and the build has no way to be told so other than the rule being disabled.
-     */
-    private void warnOrderNotUnique(String parentTypeName, GraphQLFieldDefinition fieldDef,
-            TableRef table, String returnTypeName) {
-        boolean connection = ctx.buildWrapper(fieldDef) instanceof FieldWrapper.Connection;
-        String coordinate = parentTypeName + "." + fieldDef.getName();
-        String remedy = "Declare a primary key on the table (for a view, a synthetic one in jOOQ"
-            + " codegen), add @node(keyColumns: ...) on '" + returnTypeName + "', or, if the listed"
-            + " columns are unique in fact, add '";
-        if (connection) {
-            ctx.addWarning(BuildWarning.LintFinding.of(
-                "connection '" + coordinate + "' pages over '"
-                    + table.tableName() + "', which has no primary key, no non-null unique key and no"
-                    + " @node key, so graphitron cannot make its order identify a row: rows that tie on"
-                    + " every listed column can be skipped between pages. " + remedy
-                    + "connection-order-not-unique' to <disabledRules> in the <lint> block.",
-                locationOf(fieldDef), LintRule.CONNECTION_ORDER_NOT_UNIQUE));
-        } else {
-            ctx.addWarning(BuildWarning.LintFinding.of(
-                "list '" + coordinate + "' is ordered over '"
-                    + table.tableName() + "', which has no primary key, no non-null unique key and no"
-                    + " @node key, so graphitron cannot make its order identify a row: rows that tie on"
-                    + " every listed column come back in an order the database chooses, which can differ"
-                    + " between executions. " + remedy
-                    + "list-order-not-unique' to <disabledRules> in the <lint> block.",
-                locationOf(fieldDef), LintRule.LIST_ORDER_NOT_UNIQUE));
-        }
-    }
-
     /** Outcome of lowering {@code @field} filters across a multi-table polymorphic field's participants.*/
     private sealed interface ParticipantFiltersResult {
         record Ok(List<ParticipantFilters> participantFilters,
@@ -2740,11 +2705,7 @@ class FieldBuilder {
             errors.add(r.rejection());
             return new TableFieldComponents.Rejected(foldRejections(errors));
         }
-        var orderByOk = (OrderByResolver.Resolved.Ok) orderByResolved;
-        OrderBySpec orderBy = orderByOk.spec();
-        if (orderByOk.keyless()) {
-            warnOrderNotUnique(parentTypeName, fieldDef, rt, returnTypeName);
-        }
+        OrderBySpec orderBy = ((OrderByResolver.Resolved.Ok) orderByResolved).spec();
         var lookup = lookupMappingResolver.resolve(refs, rt);
         // Scalar NodeId @lookupKey args fold onto ColumnMapping carrying ScalarLookupArg
         // with NodeIdDecodeKeys.ThrowOnMismatch.
@@ -3765,6 +3726,14 @@ class FieldBuilder {
             return new StoreOwnedField(parentTypeName, name, location);
         }
 
+        // A query root @routine read is the store's whole in the same way: the store renders the read,
+        // what it returns and any payload's re-read, and refuses every shape it does not render.
+        if (isQueryRoot && fieldDef.hasAppliedDirective(DIR_ROUTINE)) {
+            return boundAsOperationRoot(parentTypeName)
+                ? new StoreOwnedField(parentTypeName, name, location)
+                : unboundRootField(parentTypeName, name, location);
+        }
+
         // Mutually exclusive claiming directives are no longer intercepted here: every claim is
         // a row in the store's authored claim views, and the conflict is that relation's
         // grouping rule, reported as a located ValidationError while the coordinate classifies
@@ -3772,9 +3741,8 @@ class FieldBuilder {
 
         // Order-significant @routine / @reference composition. The ordered field-level
         // applications compose the field's table chain, and this is the only pass that reads
-        // their order. Root chains land QueryTableField (the single-node shape via classifyRootField's
-        // @routine branch, routine-then-hops via classifyRootRoutineChain), the store rendering the read;
-        // child chains with a routine node land ChildField.TableField via the chain walker
+        // their order. A query root chain carrying @routine is the store's whole (above); a Mutation
+        // write chain lands MutationRoutineWriteField; child chains with a routine node land ChildField.TableField via the chain walker
         // (classifyChildRoutineChain — head, mid-chain, or terminus routine position); child
         // chains of repeated @reference applications carry no routine node and fall through to
         // the ordinary classification (parsePath concatenates their elements). Misorderings
@@ -3785,9 +3753,9 @@ class FieldBuilder {
         if (routineApplications > 0 || chainDirectives.size() > 1) {
             // A multi-node Mutation chain carrying @routine is the routine write arm (the
             // routine call commits before the follow-up query) and classifies for real via
-            // classifyMutationRoutineChain below, landing MutationRoutineWriteField. It shares the
-            // root-head and multi-routine rules with the Query chain: at root only a routine can
-            // supply the chain's head, on Mutation exactly as on Query.
+            // classifyMutationRoutineChain below, landing MutationRoutineWriteField. At root only a
+            // routine can supply the chain's head, which the store states for a Query chain of
+            // repeated @reference applications and the root-head rule here for a Mutation one.
             boolean isMutationWriteChain = isMutationRoot && routineApplications > 0 && chainDirectives.size() > 1;
             // The root-head rule (and the root chain classifiers below, whose leaves' source()
             // asserts the matching root) applies to Query chains and Mutation write chains alike;
@@ -3806,19 +3774,13 @@ class FieldBuilder {
                 return new UnclassifiedField(parentTypeName, name, location, Rejection.deferred(
                     "a table chain with more than one routine node classifies but does not emit yet"));
             }
-            if (isQueryRoot && chainDirectives.size() > 1) {
-                // Root-head rule above guarantees the chain starts with @routine here: the
-                // routine-then-hops chain.
-                return classifyRootRoutineChain(fieldDef, parentTypeName, name, location);
-            }
             if (isMutationWriteChain) {
                 return classifyMutationRoutineChain(fieldDef, parentTypeName, name, location);
             }
             if (!isRoot && routineApplications == 1) {
                 return classifyChildRoutineChain(fieldDef, parentTypeName, parentType, name, location);
             }
-            // Remaining shapes fall through: the Query single-node chain (classifyQueryField's
-            // @routine branch), the Mutation single-node @routine (classifyMutationField's top
+            // Remaining shapes fall through: the Mutation single-node @routine (classifyMutationField's top
             // check, a typed Deferred), Mutation/Subscription non-routine or Subscription
             // routine chains (their classifyRootField stories), and child chains of repeated
             // @reference applications with no routine node, whose concatenated path the ordinary
@@ -3866,57 +3828,6 @@ class FieldBuilder {
     }
 
     /**
-     * Classifies a root routine chain: {@code @routine} supplies the chain's head (the
-     * FROM source; the root-head rule upstream guarantees it is the first application), each
-     * subsequent {@code @reference} application contributes hops in authored order, and the
-     * terminus must be the field's {@code @table} type (the store's to refuse,
-     * {@link #requireRootRoutineChainLands}). The hop out of the routine
-     * result keys by the name-matched target key ({@code BuildContext
-     * .synthesizeNameMatchedJoin}, gated on the catalog's table-valued-function fact); later hops
-     * ride the ordinary FK / condition machinery. Lands {@link QueryField.QueryTableField}; the
-     * walk keeps the chain only for its refusals, the read itself being rendered from the store
-     * ({@link no.sikt.graphitron.emit.RootQuery}). The single-node shape is the degenerate chain
-     * with no {@code @reference} applications ({@code hops = []}).
-     *
-     * <p>Read surface: the chain resolves filters and ordering against its terminus through
-     * {@link #resolveTableFieldComponents}, the same call the ordinary root table arm makes, with
-     * the input elements the routine spends withheld ({@link #routineSpentInputs}). Spending is at
-     * leaf grain: an argument bound whole is withheld whole, and a leaf inside an argument is
-     * withheld alone, leaving its siblings to filter the terminus like any other input. A
-     * catalog terminus therefore falls back to that table's primary key; a routine terminus has
-     * none, so a list-shaped field there must carry {@code @defaultOrder(fields:)} and the
-     * deterministic-order validator says so. Filtering is terminus-only: {@code @condition}
-     * resolves against the chain's last node, matching where the ordering resolves, even though
-     * intermediate aliases are live in the emitted query.
-     */
-    private GraphitronField classifyRootRoutineChain(GraphQLFieldDefinition fieldDef,
-            String parentTypeName, String name, SourceLocation location) {
-        return switch (walkRoutineChain(fieldDef, parentTypeName, name, /*headTable=*/null,
-                RoutineDirectiveResolver.Seat.READ)) {
-            case ChainWalk.Rejected r ->
-                new UnclassifiedField(parentTypeName, name, location, r.rejection());
-            case ChainWalk.Ok walk -> {
-                requireRootRoutineChainLands(parentTypeName, name, walk, RoutineDirectiveResolver.Seat.READ);
-                if (hasLookupKeyAnywhere(fieldDef)) {
-                    if (!boundAsOperationRoot(parentTypeName)) {
-                        yield unboundRootField(parentTypeName, name, location);
-                    }
-                    throw new IllegalStateException("@lookupKey on the routine chain " + parentTypeName + "."
-                        + name + ", which the store refuses as ROUTINE_LOOKUP_DEFERRED before the walk reads it");
-                }
-                var components = routineChainComponents(parentTypeName, fieldDef, walk);
-                if (components instanceof TableFieldComponents.Rejected rj) {
-                    yield new UnclassifiedField(parentTypeName, name, location, rj.rejection());
-                }
-                var tfc = (TableFieldComponents.Ok) components;
-                yield new QueryField.QueryTableField(parentTypeName, name, location,
-                    walk.tb().returnType(),
-                    tfc.filters(), tfc.orderBy(), tfc.pagination(), LookupResolution.None.INSTANCE);
-            }
-        };
-    }
-
-    /**
      * The read surface of a landed {@code @routine} chain, resolved against the chain's terminus
      * (which the terminus rule has already pinned to the field's {@code @table} return). The one
      * routine-specific input is the exclusion set: the field's arguments serve two masters, the
@@ -3946,9 +3857,8 @@ class FieldBuilder {
     }
 
     /**
-     * Classifies a Mutation root routine chain: the same walk and chain-level verdicts as
-     * {@link #classifyRootRoutineChain} (the root-head rule upstream guarantees {@code @routine}
-     * supplies the head; {@link #walkRoutineChain} composes the hops;
+     * Classifies a Mutation root routine chain: the chain walk and its chain-level verdicts (the
+     * root-head rule upstream guarantees {@code @routine} supplies the head; {@link #walkRoutineChain} composes the hops;
      * {@link #requireRootRoutineChainLands} asserts the terminus rule the store applies), landing
      * {@link MutationField.MutationRoutineWriteField} — the routine call is the write and commits
      * before the follow-up query re-reads the terminus.
@@ -3995,7 +3905,7 @@ class FieldBuilder {
             case ChainWalk.Rejected r ->
                 new UnclassifiedField(parentTypeName, name, location, r.rejection());
             case ChainWalk.Ok walk -> {
-                requireRootRoutineChainLands(parentTypeName, name, walk, RoutineDirectiveResolver.Seat.WRITE);
+                requireRootRoutineChainLands(parentTypeName, name, walk);
                 boolean connection = walk.tb().returnType().wrapper() instanceof FieldWrapper.Connection;
                 boolean conditionOnHop0 = !walk.steps().isEmpty()
                     && walk.steps().get(0) instanceof JoinStep.Hop hop0
@@ -4366,18 +4276,17 @@ class FieldBuilder {
     }
 
     /**
-     * The terminus rule at a root seat, where the store judges it before the walk reads the field:
-     * a chain ending elsewhere than the field's {@code @table} type is NO_ROUTE_TO_TARGET, at the
-     * last {@code @reference} or, on a read with no step out of the routine, at the
-     * {@code @routine}; a write with no step out of the routine's result is
-     * ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED. The child seat keeps
-     * {@link #routineChainVerdict}.
+     * The terminus rule at the Mutation root, where the store judges it before the walk reads the
+     * field: a chain ending elsewhere than the field's {@code @table} type is NO_ROUTE_TO_TARGET, at
+     * the last {@code @reference}; a write with no step out of the routine's result is
+     * ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED. The child seat keeps {@link #routineChainVerdict};
+     * a query root routine read is the store's whole and never walked.
      */
     private static void requireRootRoutineChainLands(String parentTypeName, String fieldName,
-            ChainWalk.Ok walk, RoutineDirectiveResolver.Seat seat) {
+            ChainWalk.Ok walk) {
         if (routineChainVerdict(fieldName, walk.tb().returnType(), walk.terminusTable(),
                 walk.terminusIsRoutine()) != null) {
-            String code = walk.terminusIsRoutine() && seat == RoutineDirectiveResolver.Seat.WRITE
+            String code = walk.terminusIsRoutine()
                 ? "ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED" : "NO_ROUTE_TO_TARGET";
             throw new IllegalStateException("the @routine chain on '" + parentTypeName + "." + fieldName
                 + "' ends on '" + walk.terminusTable().tableName() + "' rather than its return's table, "
@@ -4976,12 +4885,6 @@ class FieldBuilder {
                     };
                 }
             };
-        }
-
-        if (fieldDef.hasAppliedDirective(DIR_ROUTINE)) {
-            // The single-node chain — the degenerate root chain with no @reference
-            // applications (hops empty, the routine result is the terminus).
-            return classifyRootRoutineChain(fieldDef, parentTypeName, name, location);
         }
 
         String rawTypeName = baseTypeName(fieldDef);

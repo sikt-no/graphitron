@@ -59,6 +59,14 @@ public final class FetchersPlanner {
                 continue;
             }
             if (NestingReach.ownsFetchers(reach.wiringFor(name), ownership)) {
+                hosting.add(name);
+                rows.add(new TypeUnitCommand.FetchersUnit(name, units.fetchers(name)));
+            }
+        }
+        // A payload a query root routine read returns hosts its re-reading field's fetcher, which the
+        // store renders, whatever the classified model made of the type.
+        for (var name : ownership.payloadFields().keySet()) {
+            if (hosting.add(name)) {
                 rows.add(new TypeUnitCommand.FetchersUnit(name, units.fetchers(name)));
             }
         }

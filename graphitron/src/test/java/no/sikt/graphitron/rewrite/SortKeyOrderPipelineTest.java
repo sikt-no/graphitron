@@ -223,25 +223,6 @@ class SortKeyOrderPipelineTest {
             .satisfies(e -> assertThat(e.message()).contains("multitable interface or union participant"));
     }
 
-    @Test
-    void aTableValuedFunctionResultIsRefused() {
-        var message = rejection(build("""
-            type Tilgang {
-                organisasjonskode: Int
-                rollekode: String
-            }
-            type Query {
-                tilganger(env: String!, serviceId: String!, feideId: String!): [Tilgang!]!
-                    @routine(
-                        name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr"
-                        argMapping: "pEnv: env, pServiceId: serviceId, pFeideId: feideId"
-                    )
-                    @defaultOrder(fields: [{method: {className: "%s", method: "anyTable"}}])
-            }
-            """.formatted(STUB)), "Query", "tilganger");
-        assertThat(message).contains("table-valued function result");
-    }
-
     // ===== method: resolution =====
 
     @Test

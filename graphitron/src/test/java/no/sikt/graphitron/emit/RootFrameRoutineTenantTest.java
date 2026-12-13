@@ -14,7 +14,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * The connection a routine read on the query root runs on in a database-per-tenant graph, as
  * {@link RootQuery} and {@link RootFrame.Rows#framed} read it off the store: routed by the argument or
  * input field written {@code @tenant}, whatever tables its rows are read off, the frame reading its
- * tenant from that value. Read over the {@code scenarios/tenant-routes} fact document. Over
+ * tenant from that value. Read over the {@code scenarios/tenant-routes} fact document. A read returning
+ * a payload is routed the same way, and its data field's re-read of film runs on the key the read
+ * handed down, {@link RoutinePayloadEmitter} reaching it off the environment. Over
  * {@code defects/unrouted-routine-read}, a routine read naming no tenant, which the store refuses, is
  * never emitted on a connection nothing chose: {@link RootQuery} fails rather than hold it back.
  */
@@ -62,6 +64,30 @@ class RootFrameRoutineTenantTest {
             assertThat(root.routine()).isNotNull();
             assertThat(root.connection()).isEqualTo(ConnectionQuery.Outcome.ROUTED);
         });
+    }
+
+    @Test
+    void aRoutineReadReturningAPayloadIsRouted_andItsReReadRunsOnTheKeyItHandsDown() {
+        var rows = FACTS.read("scenarios/tenant-routes", graph -> ServiceEmission.read(graph.handle()).routinePayloads());
+        var row = rows.readAt("Query", "wrappedFilmsOfTenant").orElseThrow();
+        var connection = rows.connectionFor(row).orElseThrow();
+        assertThat(connection.outcome()).isEqualTo(ConnectionQuery.Outcome.ROUTED);
+        assertThat(connection.slots()).extracting(ConnectionQuery.Slot::names).containsExactly(List.of("tenant"));
+        assertThat(rows.reReadConnectionFor(row)).get().extracting(ConnectionQuery.Row::outcome)
+            .isEqualTo(ConnectionQuery.Outcome.INHERIT);
+
+        var owned = com.palantir.javapoet.ClassName.get("p.schema", "OwnedConnections");
+        var reRead = RoutinePayloadEmitter.reRead(row, rows, com.palantir.javapoet.ClassName.get("p.fetchers",
+                "FilmsOfTenantPayloadFetchers"), com.palantir.javapoet.ClassName.get("p.types", "Film"),
+            com.palantir.javapoet.ClassName.get("p", "SelectionOccurrences"),
+            new FrameEmitter.Runtime(com.palantir.javapoet.ClassName.get("p.schema", "ErrorRouter"),
+                com.palantir.javapoet.ClassName.get("p.schema", "Outcome"),
+                com.palantir.javapoet.ClassName.get("p.schema", "ErrorMappings"), name -> name,
+                env -> com.palantir.javapoet.CodeBlock.of("requestDsl($L)", env)),
+            owned, com.palantir.javapoet.ClassName.get("p.schema", "ConnectionKey"));
+        assertThat(reRead.fetcher().toString())
+            .contains("DSLContext dsl = p.schema.OwnedConnections.dslHandedDown(env);")
+            .doesNotContain("requestDsl(");
     }
 
     @Test

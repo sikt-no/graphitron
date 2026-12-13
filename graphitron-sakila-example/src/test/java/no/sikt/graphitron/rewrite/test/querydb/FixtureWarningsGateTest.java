@@ -42,17 +42,19 @@ import no.sikt.graphitron.model.lint.LintRule;
  * carved out. The message format is pinned on minimal SDL by
  * {@code TableOnInputDeprecationWarningTest}.
  *
- * <p>The third is the {@link LintRule#CONNECTION_ORDER_NOT_UNIQUE} advisory on
+ * <p>The other four are the {@link LintRule#CONNECTION_ORDER_NOT_UNIQUE} advisory, first on
  * {@code Query.tilgangerConnection}, a connection over a table-valued function result: the result
  * has no key graphitron could append to make the order identify a row, so whether
  * {@code (organisasjonskode, rollekode)} is unique is the author's word. The fixture is the
  * end-to-end proof that a keyless connection still pages on its listed columns, so the warning is
- * pinned here. The message format is pinned on minimal SDL in {@code GraphitronSchemaBuilderTest}.
+ * pinned here, as it is on the three child connections over keyless results below. The rule is an
+ * engine statement, so unlike the first it is let through the engine filter by name; its message
+ * format is pinned on minimal SDL by the {@code order-not-unique} fact document in graphitron-model.
  *
  * <p>The same keyless tables also carry ordered lists, each of which raises
  * {@link LintRule#LIST_ORDER_NOT_UNIQUE}. That rule fires once per list, so the gate asserts it as a
  * set (present on the keyless routine list, absent from any keyed table) and does not count it
- * among the three.
+ * among the six.
  */
 @PipelineTier
 class FixtureWarningsGateTest {
@@ -104,13 +106,15 @@ class FixtureWarningsGateTest {
     void exampleSchemaEmitsExactlyTheExpectedWarningSet() {
         List<BuildWarning> allWarnings = buildAllWarnings();
 
-        // SDL lint findings (the engine's syntactic visitors) ride this same warning channel
-        // and are exercised by LintRuleCasesTest. This gate pins the classifier/generator advisory
-        // set specifically, so it filters the engine lint findings out; a CLASSIFIER advisory (the
-        // same-table @asConnection one below) is itself a LintFinding but stays in scope here.
+        // SDL lint findings (the engine's statements) ride this same warning channel and are
+        // exercised by LintRuleCasesTest. This gate pins the advisories the fixture carries on
+        // purpose, so it filters the engine lint findings out, all but the connection-order one,
+        // which the fixture's keyless connections are written to raise; a CLASSIFIER advisory (the
+        // same-table @asConnection one below) is itself a LintFinding and stays in scope here.
         List<BuildWarning> warnings = allWarnings.stream()
             .filter(w -> !(w instanceof BuildWarning.LintFinding lf
-                && lf.rule().source() == no.sikt.graphitron.model.lint.LintRule.Source.ENGINE))
+                && lf.rule().source() == no.sikt.graphitron.model.lint.LintRule.Source.ENGINE
+                && lf.rule() != LintRule.CONNECTION_ORDER_NOT_UNIQUE))
             // Codegen advisories (whole-build facts folded in at report assembly): the dependency
             // currency nudge, owned by DependencyVersionWarningsTest, so segregate it like the
             // ENGINE lint findings above.
@@ -151,7 +155,7 @@ class FixtureWarningsGateTest {
                     .contains("'ids'")
                     .contains("every page of @asConnection would equal the input set");
 
-                // The field sits at schema.graphqls line 923; fields added above it shift this
+                // The field sits at schema.graphqls line 933; fields added above it shift this
                 // line, and so does prose, a comment above it counting as much as a field.
                 // Update the expected line if the field moves.
                 assertThat(warning.location()).isNotNull();
@@ -160,7 +164,7 @@ class FixtureWarningsGateTest {
                     .endsWith("schema.graphqls");
                 assertThat(warning.location().getLine())
                     .as("warning is attributed to the filmsConnectionByRequiredIds field definition")
-                    .isEqualTo(926);
+                    .isEqualTo(933);
             });
 
         assertThat(warnings)

@@ -1,0 +1,5 @@
+Reported at the field of the payload.
+
+A `@routine` on the query root returning an object with no table of its own is a payload, and what the read hands it is the keys of the table its data field re-reads, captured out of the routine's rows. A field of the payload that re-reads nothing, a scalar, a nested object or an id, finds nothing there to read. An errors field is refused on its own terms, as `FIELD_WITHOUT_FETCHER`.
+
+*Next step.* Read the value through the data field's `@table` type, or leave it out of the payload. See xref:directives/routine.adoc#payload[Returning a payload].

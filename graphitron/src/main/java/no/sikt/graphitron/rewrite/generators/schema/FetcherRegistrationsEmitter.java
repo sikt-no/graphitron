@@ -94,7 +94,10 @@ public final class FetcherRegistrationsEmitter {
             String name = row.typeName();
             var type = schema.type(name);
             CodeBlock body;
-            if (type instanceof GraphitronType.PageInfoType pageInfo) {
+            var payloadFields = ownership.payloadFields().get(name);
+            if (payloadFields != null) {
+                body = payloadBody(name, payloadFields, fetchersClass(units, name));
+            } else if (type instanceof GraphitronType.PageInfoType pageInfo) {
                 body = pageInfoBody(pageInfo, units);
             } else if (type instanceof GraphitronType.FacetsType
                     || type instanceof GraphitronType.FacetValueType) {
@@ -185,6 +188,19 @@ public final class FetcherRegistrationsEmitter {
         }
         body.add(";\n").unindent();
         return Optional.of(body.build());
+    }
+
+    /**
+     * A payload a query root routine read returns: each re-reading field registered to the fetcher of
+     * its name the store renders into the type's fetchers class.
+     */
+    private static CodeBlock payloadBody(String typeName, List<String> fields, ClassName fetchersClass) {
+        var body = CodeBlock.builder().add("codeRegistry").indent();
+        for (String field : fields) {
+            body.add("\n.dataFetcher($T.coordinates($S, $S), $T::$L)", FIELD_COORDS, typeName, field,
+                fetchersClass, field);
+        }
+        return body.add(";\n").unindent().build();
     }
 
     /**

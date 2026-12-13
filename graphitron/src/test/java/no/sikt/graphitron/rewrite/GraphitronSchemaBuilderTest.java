@@ -5,7 +5,6 @@ import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.ParameterizedTypeName;
 import graphql.schema.idl.SchemaParser;
 import graphql.schema.idl.TypeDefinitionRegistry;
-import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.diagnostics.RejectionKind;
 import no.sikt.graphitron.rewrite.model.ParentCorrelation;
 import no.sikt.graphitron.model.diagnostics.Rejection;
@@ -1383,18 +1382,15 @@ class GraphitronSchemaBuilderTest {
                 .containsExactly("film_id ASC", "title ASC")),
 
         NOT_NULL_UNIQUE_KEY_COVERED_LEAVES_ORDER_UNCHANGED(
-            "an order covering an all-NOT NULL unique key on a keyless table is unchanged and not flagged",
+            "an order covering an all-NOT NULL unique key on a keyless table is unchanged",
             """
             type Stint @table(name: "stint") { personId: Int @field(name: "person_id") }
             type Query {
                 stints: [Stint!]! @asConnection @defaultOrder(fields: [{name: "valid_from"}, {name: "person_id"}])
             }
             """,
-            schema -> {
-                assertThat(orderedColumns(rootOrder(schema, "stints")))
-                    .containsExactly("valid_from ASC", "person_id ASC");
-                assertThat(notUniqueFindings(schema)).isEmpty();
-            }),
+            schema -> assertThat(orderedColumns(rootOrder(schema, "stints")))
+                .containsExactly("valid_from ASC", "person_id ASC")),
 
         KEYLESS_TABLE_GETS_UNIQUE_KEY(
             "a keyless table with a non-identifying order gets its all-NOT NULL unique key appended",
@@ -1419,30 +1415,18 @@ class GraphitronSchemaBuilderTest {
                 roles: [RoleAssignment!]! @asConnection @defaultOrder(fields: [{name: "role_name"}])
             }
             """,
-            schema -> {
-                assertThat(orderedColumns(rootOrder(schema, "roles")))
-                    .containsExactly("role_name ASC", "holder_id ASC", "role_code ASC");
-                assertThat(notUniqueFindings(schema)).isEmpty();
-            }),
+            schema -> assertThat(orderedColumns(rootOrder(schema, "roles")))
+                .containsExactly("role_name ASC", "holder_id ASC", "role_code ASC")),
 
-        KEYLESS_TABLE_WITHOUT_ANY_KEY_IS_FLAGGED(
-            "a keyless table with no unique key and no node key keeps its order and is flagged",
+        KEYLESS_TABLE_WITHOUT_ANY_KEY_KEEPS_ITS_ORDER(
+            "a keyless table with no unique key and no node key keeps its order",
             """
             type RoleAssignment @table(name: "role_assignment") { roleName: String @field(name: "role_name") }
             type Query {
                 roles: [RoleAssignment!]! @asConnection @defaultOrder(fields: [{name: "role_code"}])
             }
             """,
-            schema -> {
-                assertThat(orderedColumns(rootOrder(schema, "roles"))).containsExactly("role_code ASC");
-                assertThat(notUniqueFindings(schema))
-                    .singleElement()
-                    .satisfies(m -> assertThat(m)
-                        .contains("Query.roles")
-                        .contains("role_assignment")
-                        .contains("@node(keyColumns")
-                        .contains("connection-order-not-unique"));
-            }),
+            schema -> assertThat(orderedColumns(rootOrder(schema, "roles"))).containsExactly("role_code ASC")),
 
         PLAIN_LIST_IS_COMPLETED(
             "a plain list with the same @defaultOrder is completed with the key, as a connection is",
@@ -1471,15 +1455,12 @@ class GraphitronSchemaBuilderTest {
             schema -> assertThat(orderedColumns(rootOrder(schema, "films"))).containsExactly("film_id ASC")),
 
         KEYLESS_LIST_WITHOUT_DECLARED_ORDER_STAYS_UNORDERED(
-            "a keyless list with no declared order has nothing to complete and is not flagged",
+            "a keyless list with no declared order has nothing to complete",
             """
             type RoleAssignment @table(name: "role_assignment") { roleName: String @field(name: "role_name") }
             type Query { roles: [RoleAssignment!]! }
             """,
-            schema -> {
-                assertThat(rootOrder(schema, "roles")).isInstanceOf(OrderBySpec.None.class);
-                assertThat(listNotUniqueFindings(schema)).isEmpty();
-            }),
+            schema -> assertThat(rootOrder(schema, "roles")).isInstanceOf(OrderBySpec.None.class)),
 
         INLINE_CHILD_LIST_IS_COMPLETED(
             "an inline child list is completed with the key",
@@ -1507,34 +1488,13 @@ class GraphitronSchemaBuilderTest {
             schema -> assertThat(orderedColumns(((ChildField.BatchedTableField) schema.field("Language", "films")).orderBy()))
                 .containsExactly("rental_rate ASC", "film_id ASC")),
 
-        KEYLESS_LIST_IS_FLAGGED_BY_THE_LIST_RULE(
-            "a keyless list with a declared order keeps it and raises the list rule, not the connection rule",
+        KEYLESS_LIST_KEEPS_ITS_ORDER(
+            "a keyless list with a declared order keeps it, nothing being appended",
             """
             type RoleAssignment @table(name: "role_assignment") { roleName: String @field(name: "role_name") }
             type Query { roles: [RoleAssignment!]! @defaultOrder(fields: [{name: "role_code"}]) }
             """,
-            schema -> {
-                assertThat(orderedColumns(rootOrder(schema, "roles"))).containsExactly("role_code ASC");
-                assertThat(notUniqueFindings(schema)).isEmpty();
-                assertThat(listNotUniqueFindings(schema))
-                    .singleElement()
-                    .satisfies(m -> assertThat(m)
-                        .contains("list 'Query.roles'")
-                        .contains("role_assignment")
-                        .contains("@node(keyColumns")
-                        .contains("list-order-not-unique"));
-            }),
-
-        KEYED_LIST_IS_NOT_FLAGGED(
-            "a keyed list is completed and raises neither rule",
-            """
-            type Film @table(name: "film") { title: String }
-            type Query { films: [Film!]! @defaultOrder(fields: [{name: "rental_rate"}]) }
-            """,
-            schema -> {
-                assertThat(notUniqueFindings(schema)).isEmpty();
-                assertThat(listNotUniqueFindings(schema)).isEmpty();
-            }),
+            schema -> assertThat(orderedColumns(rootOrder(schema, "roles"))).containsExactly("role_code ASC")),
 
         SINGLE_ORDER_BY_COMPLETES_EACH_NAMED_ORDER_AND_BASE(
             "a single-valued @orderBy on a connection completes each named order and the base",
@@ -1697,22 +1657,6 @@ class GraphitronSchemaBuilderTest {
         assertThat(spec).isInstanceOf(OrderBySpec.Fixed.class);
         return ((OrderBySpec.Fixed) spec).entries().stream()
             .map(e -> ((OrderBySpec.ColumnOrderEntry) e).column().sqlName().toLowerCase(java.util.Locale.ROOT) + (e.nullable() ? " nullable" : " not null"))
-            .toList();
-    }
-
-    private static List<String> listNotUniqueFindings(GraphitronSchema schema) {
-        return schema.warnings().stream()
-            .filter(w -> w instanceof BuildWarning.LintFinding lf
-                && lf.rule() == no.sikt.graphitron.model.lint.LintRule.LIST_ORDER_NOT_UNIQUE)
-            .map(BuildWarning::message)
-            .toList();
-    }
-
-    private static List<String> notUniqueFindings(GraphitronSchema schema) {
-        return schema.warnings().stream()
-            .filter(w -> w instanceof BuildWarning.LintFinding lf
-                && lf.rule() == no.sikt.graphitron.model.lint.LintRule.CONNECTION_ORDER_NOT_UNIQUE)
-            .map(BuildWarning::message)
             .toList();
     }
 
@@ -6261,9 +6205,9 @@ class GraphitronSchemaBuilderTest {
 
     // ===== Order-significant @routine / @reference composition =====
     // The classifier reads the ordered field-level directive applications once, enforces the
-    // root-head rule, and validates the single-node chain (including a parameter bound to a
-    // column of the implicit head at child positions). Chain shapes beyond the shipped root single-node
-    // classify as typed Deferred until the chain build + emitters land.
+    // root-head rule, and validates the single-node chain, including a parameter bound to a
+    // column of the implicit head, at child positions. A Query-root @routine is the store's: the
+    // walk leaves it to the store, which reads it and states each refusal as a defect.
 
     private static final String TILGANG_TYPE = """
         type Tilgang {
@@ -6271,61 +6215,6 @@ class GraphitronSchemaBuilderTest {
           rollekode: String
         }
         """;
-
-    @Test
-    void rootRoutineThenHopsChainClassifiesOntoItsTerminus() {
-        // The routine-then-hops chain: @routine supplies the FROM source, the @reference
-        // hop lands the terminus. The walk keeps the chain for its refusals only; the hop's
-        // keying is the store's, which renders the read.
-        var schema = build("""
-            type Film @table(name: "film") { title: String }
-            type Query {
-              recentFilms(actorId: Int!, minLength: Int!): [Film!]!
-                @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
-                @reference(path: [{table: "film"}])
-            }
-            """);
-        var f = (QueryField.QueryTableField) schema.field("Query", "recentFilms");
-        assertThat(f.returnType().table().tableName()).isEqualTo("film");
-        // The catalog terminus takes the ordinary primary-key fallback, pinned rather than
-        // assumed: the source axis does not reach the ordering slot.
-        var ordering = (OrderBySpec.Fixed) f.orderBy();
-        assertThat(ordering.entries()).extracting(c -> ((OrderBySpec.ColumnOrderEntry) c).column().sqlName()).containsExactly("film_id");
-    }
-
-    @Test
-    void rootRoutineTerminusChainHasNoOrderingFallbackToTake() {
-        // The other terminus kind. A function result carries no primary key, so the fallback
-        // lands None and the deterministic-order validator (not the classifier) is what rejects
-        // the un-ordered list; the classifier itself resolves cleanly.
-        var schema = build(TILGANG_TYPE + """
-            type Query {
-              tilganger(env: String!, serviceId: String!, feideId: String!): [Tilgang!]!
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr", argMapping: "pEnv: env, pServiceId: serviceId, pFeideId: feideId")
-            }
-            """);
-        var f = (QueryField.QueryTableField) schema.field("Query", "tilganger");
-        assertThat(f.orderBy()).isInstanceOf(OrderBySpec.None.class);
-    }
-
-    @Test
-    void defaultOrderPrimaryKeyOnRoutineTerminusNamesTheAbsenceAndTheAlternative() {
-        // @defaultOrder(primaryKey: true) over a function result asks for a key that cannot
-        // exist. The message says so and names the columns the author can order by instead,
-        // rather than reporting an unresolved column list.
-        var schema = build(TILGANG_TYPE + """
-            type Query {
-              tilganger(env: String!, serviceId: String!, feideId: String!): [Tilgang!]!
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr", argMapping: "pEnv: env, pServiceId: serviceId, pFeideId: feideId")
-                @defaultOrder(primaryKey: true)
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Query", "tilganger");
-        assertThat(f.reason())
-            .contains("has no primary key")
-            .contains("@defaultOrder(fields:")
-            .contains("organisasjonskode");
-    }
 
     @Test
     void tableChildOfARoutineResultParentNeedsNoReference() {
@@ -6398,9 +6287,6 @@ class GraphitronSchemaBuilderTest {
                 @defaultOrder(fields: [{name: "organisasjonskode"}])
             }
             """);
-        var f = (QueryField.QueryTableField) schema.field("Query", "tilganger");
-        assertThat(f.returnType().table().tableName())
-            .isEqualToIgnoringCase("tilganger_for_feidebruker_med_fs_fiktivt_fnr");
         assertThat(schema.type("Tilgang"))
             .isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronType.TableType.class);
     }
@@ -6408,8 +6294,8 @@ class GraphitronSchemaBuilderTest {
     @Test
     void theDerivedBindingCarriesTheWholeReadSurface() {
         // Nothing downstream of the verdict changes, which is why the binding is a TableType and
-        // not a record-handed stand-in: the ordering, the filter and the child column all resolve
-        // against the same terminus they would have with the directive written.
+        // not a record-handed stand-in: the child column resolves against the same terminus it
+        // would have with the directive written.
         var schema = build(TILGANG_TYPE_UNBOUND + """
             type Query {
               tilganger(env: String!, serviceId: String!, feideId: String!): [Tilgang!]!
@@ -6417,8 +6303,6 @@ class GraphitronSchemaBuilderTest {
                 @defaultOrder(fields: [{name: "rollekode"}])
             }
             """);
-        var f = (QueryField.QueryTableField) schema.field("Query", "tilganger");
-        assertThat(f.orderBy()).isInstanceOf(OrderBySpec.Fixed.class);
         var column = (no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedField)
             schema.field("Tilgang", "organisasjonskode");
         assertThat(column.columns().getFirst().sqlName())
@@ -6444,61 +6328,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void aChainHoppingPastTheRoutineStillNamesItsLandingOnTheReturnType() {
-        // The boundary, and the message that states it. Where the chain hops after the routine
-        // the landing is a catalog table only the walk knows, so the return type names it; the
-        // rejection says that rather than repeating the removed demand.
-        var schema = build("""
-            type FilmRow { title: String }
-            type Query {
-              recentFilms(actorId: Int!, minLength: Int!): [FilmRow!]!
-                @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
-                @reference(path: [{table: "film"}])
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Query", "recentFilms");
-        assertThat(f.reason())
-            .contains("@routine with @reference requires a @table-annotated return type")
-            .contains("the return type must name it");
-    }
-
-    @Test
-    void aScalarReturnOnARoutineFieldSaysWhatCannotBeBound() {
-        // What is left to fail once the binding is derived: a return the binding cannot attach
-        // to. The message names the type and says no @table is needed, so an author does not add
-        // one to a scalar and try again.
-        var schema = build("""
-            type Query {
-              tilganger(env: String!, serviceId: String!, feideId: String!): [String!]!
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr", argMapping: "pEnv: env, pServiceId: serviceId, pFeideId: feideId")
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Query", "tilganger");
-        assertThat(f.reason())
-            .contains("could not bind the return type 'String'")
-            .contains("no @table is needed");
-    }
-
-    @Test
-    void aPayloadReturnOnAQueryRoutineFieldSaysWhatCannotBeBound() {
-        // The Query side of the carrier fork below: a payload object with no @table, wrapping the
-        // rows rather than being them, is no row of the routine's result, and the walk refuses it
-        // before any read is rendered, so the store's root read never meets the shape.
-        var schema = build("""
-            type Film @table(name: "film") { title: String }
-            type FilmsPayload { films: [Film] }
-            type Query {
-              wrapped(actorId: Int!, minLength: Int!): FilmsPayload
-                @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Query", "wrapped");
-        assertThat(f.reason())
-            .contains("could not bind the return type 'FilmsPayload'")
-            .contains("payload-carrier return has no binding to take");
-    }
-
-    @Test
     void aMutationCarrierReturnIsStillToldApartFromABoundReturn() {
         // The seat the derivation stays out of. The carrier fork separates the direct shape from
         // the carrier by the return not being table-bound, so binding a mutation root's hop-less
@@ -6516,39 +6345,6 @@ class GraphitronSchemaBuilderTest {
             .isInstanceOf(MutationField.MutationRoutineWriteRecordField.class);
         assertThat(schema.type("FilmsPayload"))
             .isNotInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronType.TableType.class);
-    }
-
-    @Test
-    void rootRoutineChainNameMatchKeyingFailureRejectsWithCandidates() {
-        // The name-match build check: the target's PK column must be exposed by SQL name on the
-        // routine result. actor's PK (actor_id) is not among films_for_actor's result columns.
-        var schema = build("""
-            type Actor @table(name: "actor") { firstName: String }
-            type Query {
-              recentActors(actorId: Int!, minLength: Int!): [Actor!]!
-                @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
-                @reference(path: [{table: "actor"}])
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Query", "recentActors");
-        assertThat(f.rejection()).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(f.reason())
-            .contains("'actor_id' is not exposed by name on 'films_for_actor'")
-            .contains("film_id"); // candidate hint lists the routine result's columns
-    }
-
-    @Test
-    void rootChainWithTwoRoutineNodesDefersUntilLateralHopEmitLands() {
-        var schema = build(TILGANG_TYPE + """
-            type Query {
-              tilganger(env: String!, serviceId: String!, feideId: String!): [Tilgang!]!
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr", argMapping: "pEnv: env, pServiceId: serviceId, pFeideId: feideId")
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr", argMapping: "pEnv: env, pServiceId: serviceId, pFeideId: feideId")
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Query", "tilganger");
-        assertThat(f.rejection()).isInstanceOf(Rejection.Deferred.class);
-        assertThat(f.reason()).contains("more than one routine node");
     }
 
     @Test
@@ -6802,7 +6598,9 @@ class GraphitronSchemaBuilderTest {
     // namespace is the same at every directive, so @routine resolves through ArgBindingMap.of
     // exactly as @service and @condition do. These pin the capability the routing lands
     // (dot-paths), the shared wording it inherits, and the three rejections that only exist
-    // because routing removed the side effect that used to surface a left-side typo.
+    // because routing removed the side effect that used to surface a left-side typo. They sit at a
+    // child position, the walk's; at a Query root the store states the same refusals as
+    // ARGMAPPING_PATH_UNRESOLVED and ARGMAPPING_PARAMETER_UNKNOWN.
 
     private static final String TILGANG_INPUT = """
         input TilgangInput {
@@ -6816,13 +6614,15 @@ class GraphitronSchemaBuilderTest {
         // The capability: a routine IN parameter binds to a field inside a wrapper input, which
         // the flat-slot membership check used to reject outright.
         var schema = build(TILGANG_TYPE + TILGANG_INPUT + """
-            type Query {
+            type Film @table(name: "film") {
+              title: String
               tilganger(input: TilgangInput!, feideId: String!): [Tilgang!]
                 @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
                          argMapping: "pEnv: input.env, pServiceId: input.serviceId, pFeideId: feideId")
             }
+            type Query { film: Film }
             """);
-        assertThat(schema.field("Query", "tilganger")).isInstanceOf(QueryField.QueryTableField.class);
+        assertThat(schema.field("Film", "tilganger")).isInstanceOf(ChildField.TableField.class);
         assertThat(TestSchemaHelper.diagnosticMessages(schema)).isEmpty();
     }
 
@@ -6832,13 +6632,15 @@ class GraphitronSchemaBuilderTest {
         // one every directive renders, listing the arguments actually in scope. The retired
         // routine-only rejection named no candidates at all.
         var schema = build(TILGANG_TYPE + TILGANG_INPUT + """
-            type Query {
+            type Film @table(name: "film") {
+              title: String
               tilganger(input: TilgangInput!, feideId: String!): [Tilgang!]
                 @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
                          argMapping: "pEnv: inputs.env, pServiceId: input.serviceId, pFeideId: feideId")
             }
+            type Query { film: Film }
             """);
-        var f = (UnclassifiedField) schema.field("Query", "tilganger");
+        var f = (UnclassifiedField) schema.field("Film", "tilganger");
         assertThat(f.reason())
             .contains("references GraphQL argument 'inputs'")
             .contains("available arguments are")
@@ -6851,13 +6653,15 @@ class GraphitronSchemaBuilderTest {
         // the head resolves, a tail segment does not, and the message names the input type plus
         // the near-miss candidate.
         var schema = build(TILGANG_TYPE + TILGANG_INPUT + """
-            type Query {
+            type Film @table(name: "film") {
+              title: String
               tilganger(input: TilgangInput!, feideId: String!): [Tilgang!]
                 @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
                          argMapping: "pEnv: input.envv, pServiceId: input.serviceId, pFeideId: feideId")
             }
+            type Query { film: Film }
             """);
-        var f = (UnclassifiedField) schema.field("Query", "tilganger");
+        var f = (UnclassifiedField) schema.field("Film", "tilganger");
         assertThat(f.reason())
             .contains("segment 'envv' does not exist on input type 'TilgangInput'")
             .contains("env");
@@ -6869,13 +6673,15 @@ class GraphitronSchemaBuilderTest {
         // target was silently dropped and the author was told something about the right-hand
         // side of an entry they did not write.
         var schema = build(TILGANG_TYPE + """
-            type Query {
+            type Film @table(name: "film") {
+              title: String
               tilganger(env: String!, serviceId: String!, feideId: String!): [Tilgang!]
                 @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
                          argMapping: "pEnvv: env, pServiceId: serviceId, pFeideId: feideId")
             }
+            type Query { film: Film }
             """);
-        var f = (UnclassifiedField) schema.field("Query", "tilganger");
+        var f = (UnclassifiedField) schema.field("Film", "tilganger");
         assertThat(f.reason())
             .contains("argMapping names parameter 'pEnvv'")
             .contains("is not an IN parameter")
@@ -6968,31 +6774,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void orderByArgumentOnRoutineFieldResolvesAgainstTheTerminus() {
-        // An @orderBy argument on a routine-backed field is an ordinary argument order over the
-        // chain's terminus: the sort enum's columns resolve against the routine result table,
-        // which is what the field projects. The input elements the routine's argMapping binds are
-        // spent on the call and never reach the read surface; every other input leaf does.
-        var schema = build(TILGANG_TYPE + """
-            enum TilgangOrderField { ROLLE @order(fields: [{name: "rollekode"}]) }
-            enum Direction { ASC DESC }
-            input TilgangOrder { sortField: TilgangOrderField! direction: Direction! }
-            type Query {
-              tilganger(env: String!, serviceId: String!, feideId: String!,
-                        orderBy: TilgangOrder @orderBy): [Tilgang!]!
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr", argMapping: "pEnv: env, pServiceId: serviceId, pFeideId: feideId")
-            }
-            """);
-        var f = (QueryField.QueryTableField) schema.field("Query", "tilganger");
-        assertThat(f.filters()).isEmpty();
-        var orderBy = (OrderBySpec.Argument) f.orderBy();
-        assertThat(orderBy.namedOrders()).hasSize(1);
-        assertThat(orderBy.namedOrders().get(0).order().entries())
-            .extracting(c -> ((OrderBySpec.ColumnOrderEntry) c).column().sqlName())
-            .containsExactly("rollekode");
-    }
-
-    @Test
     void repeatedReferenceOnArgumentRejectsAsDirectiveConflict() {
         var schema = build("""
             type Film @table(name: "film") { title: String }
@@ -7028,60 +6809,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void asConnectionOnRoutineTerminusChainPaginatesOnTheAuthoredOrder() {
-        // The refusal here used to be a DirectiveConflict resting on "the routine result carries
-        // no ordering contract", which conflated carrying no default ordering with being
-        // unorderable. With an authored order the shape is the ordinary paginated read.
-        var schema = build(TILGANG_TYPE + """
-            type Query {
-              tilganger(env: String!, serviceId: String!, feideId: String!): [Tilgang!]!
-                @asConnection
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr", argMapping: "pEnv: env, pServiceId: serviceId, pFeideId: feideId")
-                @defaultOrder(fields: [{name: "organisasjonskode"}, {name: "rollekode"}])
-            }
-            """);
-        var f = (QueryField.QueryTableField) schema.field("Query", "tilganger");
-        assertThat(f.returnType().wrapper()).isInstanceOf(FieldWrapper.Connection.class);
-        assertThat(f.pagination()).isNotNull();
-        assertThat(f.orderBy()).isInstanceOf(OrderBySpec.Fixed.class);
-    }
-
-    @Test
-    void asConnectionOnRoutineTerminusChainWithNoOrderIsTheOrdinaryPaginationRule() {
-        // What survives the removed conflict is the rule every paginated field lives under.
-        // The validator owns it, so the classifier resolves cleanly and leaves the slot empty.
-        var schema = build(TILGANG_TYPE + """
-            type Query {
-              tilganger(env: String!, serviceId: String!, feideId: String!): [Tilgang!]!
-                @asConnection
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr", argMapping: "pEnv: env, pServiceId: serviceId, pFeideId: feideId")
-            }
-            """);
-        var f = (QueryField.QueryTableField) schema.field("Query", "tilganger");
-        assertThat(f.pagination()).isNotNull();
-        assertThat(f.orderBy()).isInstanceOf(OrderBySpec.None.class);
-    }
-
-    @Test
-    void asConnectionOnCatalogTerminusRoutineChainPaginatesOnTheTerminusPrimaryKey() {
-        // The other terminus kind, and the one that needs no schema edit: the hop lands on an
-        // ordinary table, so the primary-key fallback supplies the cursor columns.
-        var schema = build("""
-            type Film @table(name: "film") { title: String }
-            type Query {
-              recentFilms(actorId: Int!, minLength: Int!): [Film!]!
-                @asConnection
-                @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
-                @reference(path: [{table: "film"}])
-            }
-            """);
-        var f = (QueryField.QueryTableField) schema.field("Query", "recentFilms");
-        assertThat(f.pagination()).isNotNull();
-        var ordering = (OrderBySpec.Fixed) f.orderBy();
-        assertThat(ordering.entries()).extracting(c -> ((OrderBySpec.ColumnOrderEntry) c).column().sqlName()).containsExactly("film_id");
-    }
-
-    @Test
     void asConnectionOnAChildRoutineChainTakesTheBatchedLeaf() {
         // A child connection is always fetched in a query of its own, so without @splitQuery the
         // routine chain takes the batched leaf, which pages it as it pages a table chain.
@@ -7098,24 +6825,6 @@ class GraphitronSchemaBuilderTest {
         var f = (BatchedTableField) schema.field("Actor", "films");
         assertThat(f.returnType().wrapper()).isInstanceOf(FieldWrapper.Connection.class);
         assertThat(f.pagination()).isNotNull();
-    }
-
-    @Test
-    void conditionOnRoutineFieldResolvesAgainstTheTerminus() {
-        // A developer @condition on a routine-backed field filters the chain's terminus, the
-        // same WHERE contribution it makes on any other table read. Nothing about a function in
-        // the FROM stops a WHERE from being written.
-        var schema = build(TILGANG_TYPE + """
-            type Query {
-              tilganger(env: String!, serviceId: String!, feideId: String!): [Tilgang!]!
-                @defaultOrder(fields: [{name: "rollekode"}])
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr", argMapping: "pEnv: env, pServiceId: serviceId, pFeideId: feideId")
-                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "lifterFieldCondition"})
-            }
-            """);
-        var f = (QueryField.QueryTableField) schema.field("Query", "tilganger");
-        assertThat(f.filters()).hasSize(1);
-        assertThat(f.orderBy()).isInstanceOf(OrderBySpec.Fixed.class);
     }
 
     @Test
@@ -7141,26 +6850,11 @@ class GraphitronSchemaBuilderTest {
     }
 
     // ===== Routine-chain classification edges (D1 root-position gate, D2 conflict table) =====
-    // D1 gates the root-chain interception on Query: @routine on Mutation is the routine-write arm (a
-    // capability gap), Subscription lands its generic Deferred, and a non-routine Mutation chain
-    // gets the Mutation story rather than the Query-oriented root-head rejection. D2 folds @routine
-    // into the conflict detectors via a pairwise verdict table (Conflict dominates Deferred). D3
-    // pins the single-node root desugar directly.
-
-    @Test
-    void rootSingleNodeRoutineClassifiesOntoItsResultTable() {
-        // D3: the single-node root @routine is the degenerate chain: no @reference
-        // application, the routine result is itself the terminus.
-        var schema = build(TILGANG_TYPE + """
-            type Query {
-              tilganger(env: String!, serviceId: String!, feideId: String!): [Tilgang!]!
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr", argMapping: "pEnv: env, pServiceId: serviceId, pFeideId: feideId")
-            }
-            """);
-        var f = (QueryField.QueryTableField) schema.field("Query", "tilganger");
-        assertThat(f.returnType().table().tableName())
-            .isEqualToIgnoringCase("tilganger_for_feidebruker_med_fs_fiktivt_fnr");
-    }
+    // A Query-root @routine is the store's to read and refuse, so the walk classifies it no
+    // further. @routine on Mutation is the routine-write arm, Subscription lands its generic
+    // Deferred, and a non-routine Mutation chain gets the Mutation story rather than a root-head
+    // rejection. D2 folds @routine into the conflict detectors via a pairwise verdict table
+    // (Conflict dominates Deferred).
 
     @Test
     void mutationMultiNodeRoutineChainClassifiesAsRoutineWrite() {

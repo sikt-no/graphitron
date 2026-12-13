@@ -75,7 +75,8 @@ import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
 
 /**
- * Each root {@code SELECT}, {@code LOOKUP} or query root's {@code ROUTINE} producer, and whether the store states its fetcher whole:
+ * Each root {@code SELECT}, {@code LOOKUP} or query root's {@code ROUTINE} producer, but a routine
+ * returning a payload, which {@link RoutinePayloadQuery} reads, and whether the store states its fetcher whole:
  * read off its occurrence, the table its records are rows of, the type whose projection selects them,
  * its default order and the condition method its table has.
  *
@@ -560,8 +561,10 @@ public final class RootQuery {
             .leftJoin(te).on(te.GRAPH_NAME.eq(ge.GRAPH_NAME), te.TYPE_NAME.eq(ge.ITEM_TYPE_NAME))
             .leftJoin(cc).on(cc.GRAPH_NAME.eq(f.GRAPH_NAME), cc.COORDINATE.eq(f.COORDINATE))
             .where(p.GRAPH_NAME.eq(graph), p.START.eq("ROOT"), p.KIND.in("SELECT", "LOOKUP")
-                // A query root's routine reads rows; a mutation root's writes, which another emitter states.
-                .or(p.KIND.eq("ROUTINE").and(exists(selectOne().from(GRAPHQL_ROOT_OPERATION).where(
+                // A query root's routine reads rows; a mutation root's writes, which another emitter states,
+                // and so does a query root's returning a payload, an object holding the keys its field re-reads.
+                .or(p.KIND.eq("ROUTINE").and(r.SHAPE.isNull().or(r.SHAPE.ne("OBJECT")))
+                    .and(exists(selectOne().from(GRAPHQL_ROOT_OPERATION).where(
                     GRAPHQL_ROOT_OPERATION.GRAPH_NAME.eq(f.GRAPH_NAME), GRAPHQL_ROOT_OPERATION.TYPE_NAME.eq(f.TYPE_NAME),
                     GRAPHQL_ROOT_OPERATION.OPERATION.eq("QUERY"))))))
             .orderBy(p.COORDINATE)

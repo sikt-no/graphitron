@@ -1,0 +1,70 @@
+# A written order over a table with no row key cannot be completed to identify a row, so the store
+# warns: connection-order-not-unique on a connection, where a tie skips rows between pages, and
+# list-order-not-unique on a list, where it leaves the tie order to the database. The row key is
+# sql_row_key, the primary key or a unique key none of whose columns admits NULL.
+#
+# Query.filmsForActor and Query.filmsForActorPage read a function's own result, which has no key, as
+# a list and as a connection; Actor.filmsPage pages it below the root. Query.roles orders a table with
+# no primary key and no unique key. Query.periodsPage pages a view the jOOQ codegen gives no key, and
+# the @node key its type declares does not count, being no key of the view. None of them draws a
+# defect: each states its order.
+#
+# Query.films orders film, which has a primary key, Query.stints stint_single, which has a unique key
+# over a NOT NULL column and no primary key, and Query.allRoles reads role_assignment in #tableKey,
+# the fallback every sorting column makes at the root, not an order the author wrote: none warns.
+
+interface Node { id: ID! }
+
+type ActorFilm { filmId: Int @field(name: "film_id"), title: String }
+type Film @table(name: "film") { title: String }
+type RoleAssignment @table(name: "role_assignment") { roleName: String @field(name: "role_name") }
+type StintSingle @table(name: "stint_single") { personId: Int @field(name: "person_id") }
+type ValidityPeriodView implements Node @table(name: "validity_period_view") @node(keyColumns: ["period_id"]) {
+  id: ID!
+  label: String
+}
+
+type Actor @table(name: "actor") {
+  filmsPage(minLength: Int!): [ActorFilm!] @asConnection
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+}
+
+type Query {
+  filmsForActor(actorId: Int!, minLength: Int!): [ActorFilm!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "title"}])
+  filmsForActorPage(actorId: Int!, minLength: Int!): [ActorFilm!]! @asConnection
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+  roles: [RoleAssignment!]! @defaultOrder(fields: [{name: "role_code"}])
+  periodsPage: [ValidityPeriodView!]! @asConnection @defaultOrder(fields: [{name: "label"}])
+  films: [Film!]! @defaultOrder(fields: [{name: "title"}])
+  stints: [StintSingle!]! @asConnection @defaultOrder(fields: [{name: "valid_from"}])
+  allRoles: [RoleAssignment!]!
+  actors: [Actor!]!
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect")
+
+# One finding per field, at the field.
+extend schema @expectEquals(relation: "lint_finding_entry",
+    where: "lint_rule IN ('connection-order-not-unique', 'list-order-not-unique')", rows: """
+  lint_rule,                   source_line, source_column
+  connection-order-not-unique, 28,          3
+  list-order-not-unique,       34,          3
+  connection-order-not-unique, 37,          3
+  list-order-not-unique,       40,          3
+  connection-order-not-unique, 41,          3
+  """)
+
+# Worded with the field and the table, and the two ways out: a key on the table, or the rule disabled.
+extend schema @expectEquals(relation: "lint_finding",
+    where: "lint_rule IN ('connection-order-not-unique', 'list-order-not-unique')", rows: """
+  kind,  message
+  ENTRY, "connection 'Actor.filmsPage' pages over 'films_for_actor', which has no primary key and no non-null unique key, so graphitron cannot make its order identify a row: rows that tie on every listed column can be skipped between pages. Declare a primary key on the table (for a view, a synthetic one in jOOQ codegen), or, if the listed columns are unique in fact, add 'connection-order-not-unique' to <disabledRules> in the <lint> block."
+  ENTRY, "connection 'Query.filmsForActorPage' pages over 'films_for_actor', which has no primary key and no non-null unique key, so graphitron cannot make its order identify a row: rows that tie on every listed column can be skipped between pages. Declare a primary key on the table (for a view, a synthetic one in jOOQ codegen), or, if the listed columns are unique in fact, add 'connection-order-not-unique' to <disabledRules> in the <lint> block."
+  ENTRY, "connection 'Query.periodsPage' pages over 'validity_period_view', which has no primary key and no non-null unique key, so graphitron cannot make its order identify a row: rows that tie on every listed column can be skipped between pages. Declare a primary key on the table (for a view, a synthetic one in jOOQ codegen), or, if the listed columns are unique in fact, add 'connection-order-not-unique' to <disabledRules> in the <lint> block."
+  ENTRY, "list 'Query.filmsForActor' is ordered over 'films_for_actor', which has no primary key and no non-null unique key, so graphitron cannot make its order identify a row: rows that tie on every listed column come back in an order the database chooses, which can differ between executions. Declare a primary key on the table (for a view, a synthetic one in jOOQ codegen), or, if the listed columns are unique in fact, add 'list-order-not-unique' to <disabledRules> in the <lint> block."
+  ENTRY, "list 'Query.roles' is ordered over 'role_assignment', which has no primary key and no non-null unique key, so graphitron cannot make its order identify a row: rows that tie on every listed column come back in an order the database chooses, which can differ between executions. Declare a primary key on the table (for a view, a synthetic one in jOOQ codegen), or, if the listed columns are unique in fact, add 'list-order-not-unique' to <disabledRules> in the <lint> block."
+  """)

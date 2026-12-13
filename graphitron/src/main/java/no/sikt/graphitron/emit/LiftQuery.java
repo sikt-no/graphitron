@@ -18,6 +18,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_TO_ONE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHQL_ROOT_OPERATION;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
@@ -41,7 +43,8 @@ import static org.jooq.impl.DSL.select;
  * keyed onto the path's first table, the anchor, by the anchor's primary key matched by name, and the
  * steps after the anchor are the lift's hops, each with how it joins, the condition it filters by and
  * whether it reaches one row. The table the target is read off is the last hop's, or the anchor's
- * where there is none.
+ * where there is none. A field under a routine read on the query root re-reads the keys the read
+ * captured into its payload, off the table its fill names, with no hops.
  */
 public final class LiftQuery {
 
@@ -150,7 +153,47 @@ public final class LiftQuery {
     public static List<Row> read(StoreHandle store) {
         var rows = new ArrayList<Row>(services(store));
         rows.addAll(routineWrites(store));
+        rows.addAll(routinePayloads(store));
         return List.copyOf(rows);
+    }
+
+    /**
+     * The fields re-reading the keys a routine read on the query root captured into the payload it
+     * returns ({@code graphitron_occurrence_producer_lift}, read {@code COLUMNS}, under such a read): the
+     * table the fill names, read off by its key, for the list of keys the call handed back. The read is
+     * a root's, so the list is lifted whole, in the order the routine returned its rows.
+     */
+    private static List<Row> routinePayloads(StoreHandle store) {
+        var p = GRAPHITRON_OCCURRENCE_PRODUCER;
+        var po = GRAPHITRON_OCCURRENCE.as("payload_read");
+        var pf = GRAPHITRON_FIELD.as("payload_read_field");
+        var ro = GRAPHQL_ROOT_OPERATION;
+        var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+        var o = GRAPHITRON_OCCURRENCE;
+        var f = GRAPHITRON_FIELD;
+        var ft = GRAPHITRON_FIELD_TARGET;
+        var t = SQL_TABLE;
+        var s = SQL_SCHEMA;
+        return store.dsl()
+            .select(o.COORDINATE, ft.TARGET_TYPE_NAME, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN,
+                t.JOOQ_NAME, t.RECORD_CLASS_FQN, key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME))
+            .from(p)
+            .join(po).on(po.GRAPH_NAME.eq(p.GRAPH_NAME), po.COORDINATE.eq(p.COORDINATE))
+            .join(pf).on(pf.GRAPH_NAME.eq(po.GRAPH_NAME), pf.COORDINATE.eq(po.ELEMENT_COORDINATE))
+            .join(ro).on(ro.GRAPH_NAME.eq(pf.GRAPH_NAME), ro.TYPE_NAME.eq(pf.TYPE_NAME), ro.OPERATION.eq("QUERY"))
+            .join(o).on(o.GRAPH_NAME.eq(p.GRAPH_NAME), o.PARENT_COORDINATE.eq(p.COORDINATE), o.KIND.eq("FIELD"))
+            .join(kr).on(kr.GRAPH_NAME.eq(o.GRAPH_NAME), kr.COORDINATE.eq(o.COORDINATE), kr.READ.eq("COLUMNS"))
+            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
+                ft.FIELD_NAME.eq(f.FIELD_NAME))
+            .join(t).on(t.SOURCE_NAME.eq(kr.KEY_SOURCE_NAME), t.TABLE_SCHEMA.eq(kr.KEY_SCHEMA),
+                t.TABLE_NAME.eq(kr.KEY_TABLE))
+            .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
+            .where(p.GRAPH_NAME.eq(store.graphName()), p.KIND.eq("ROUTINE"), p.START.eq("ROOT"))
+            .orderBy(o.COORDINATE)
+            .fetch(rec -> new Row(rec.value1(), rec.value2(), true, true,
+                new Table(rec.value3(), rec.value4(), rec.value5(), rec.value6(), rec.value7()),
+                rec.value8()));
     }
 
     /** The service producers lifting what their call hands back, by coordinate. */

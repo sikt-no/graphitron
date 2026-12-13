@@ -147,10 +147,33 @@ class LintRuleCasesTest {
             .filter(rule -> rule.source() == no.sikt.graphitron.model.lint.LintRule.Source.ENGINE)
             .map(no.sikt.graphitron.model.lint.LintRule::id)
             .toList();
-        assertThat(EXPECTED.keySet())
+        var reached = new TreeSet<>(EXPECTED.keySet());
+        reached.addAll(PINNED_BY_FACTS.keySet());
+        assertThat(reached)
             .as("engine rules with no case here, or cases for a rule the catalogue does not declare")
             .containsExactlyInAnyOrderElementsOf(declared);
     }
+
+    /**
+     * The rules this corpus cannot offend, each claimed by the fact document named beside it instead:
+     * they read the occurrences a schema over a catalog makes, and this corpus has no catalog. The
+     * document has to claim the rule's findings, or the rule is pinned by nothing.
+     */
+    @Test
+    @DisplayName("every rule pinned by a fact document is claimed there")
+    void theFactDocumentsClaimTheirRules() {
+        PINNED_BY_FACTS.forEach((rule, path) -> assertThat(
+                no.sikt.graphitron.model.test.FactDocuments.at(path))
+            .as("the fact document pinning %s", rule)
+            .hasValueSatisfying(document -> assertThat(document.sdl())
+                .contains("'" + rule + "'")
+                .contains("relation: \"lint_finding\"")));
+    }
+
+    /** The engine rules over a catalog's tables, and the fact document claiming each one's findings. */
+    private static final Map<String, String> PINNED_BY_FACTS = Map.of(
+        "connection-order-not-unique", "scenarios/order-not-unique",
+        "list-order-not-unique", "scenarios/order-not-unique");
 
     @Test
     @DisplayName("each rule draws exactly the findings its corpus offends it with")
