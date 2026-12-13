@@ -1,9 +1,8 @@
 -- Ordering key rule: the rows the occurrence-orderings stage writes into graphitron_occurrence_ordering_key.
 -- The keys each choice sorts by on each table the occurrence binds, one per participant, in order,
--- each in its written direction. #tableKey sorts by a key identifying the table's row, ascending: the
--- primary key, else a unique key none of whose columns admits NULL, the one with the fewest columns
--- and then the first by name, since a unique key admitting NULL lets its NULL rows tie. On a table
--- with neither it sorts by every column whose type sorts, ascending, in the table's column order, so
+-- each in its written direction. #tableKey sorts by the table's row key, sql_row_key, ascending: the
+-- primary key, else the first unique key none of whose columns admits NULL, since a unique key
+-- admitting NULL lets its NULL rows tie. On a table with neither it sorts by every column whose type sorts, ascending, in the table's column order, so
 -- no list is read in no order. A type PostgreSQL cannot sort, json or xml, as the catalog names the
 -- column's SQL type, is left out; a table no column of which sorts has no key, which
 -- LIST_ORDER_UNDETERMINED reports. A written application reading the primary key, primaryKey: true, reads its columns in the
@@ -12,41 +11,20 @@
 -- column or a column read through a path. What a key reads is its subtype's: a COLUMN key whose name
 -- reaches no column has no subtype row. An element of no legal shape, or naming a method, states no
 -- key.
--- #tableKey on a table with an identifying key: the columns of the one it picks, in its order.
+-- #tableKey on a table with a row key: its columns, in its order.
 SELECT c.graph_name, c.coordinate, c.choice, bt.bound, cc.position, 'COLUMN' AS kind, 'ASC' AS direction,
        CAST(NULL AS VARCHAR) AS collation
   FROM graphitron_occurrence_ordering_choice c
   JOIN graphitron_occurrence_binding_table bt ON bt.graph_name = c.graph_name AND bt.coordinate = c.coordinate
-  JOIN sql_constraint tk
-    ON tk.source_name = bt.table_source_name AND tk.table_schema = bt.table_schema
-   AND tk.table_name = bt.table_name AND tk.constraint_type IN ('PRIMARY KEY', 'UNIQUE') AND tk.identifies_row
+  JOIN sql_row_key rk
+    ON rk.source_name = bt.table_source_name AND rk.table_schema = bt.table_schema
+   AND rk.table_name = bt.table_name
   JOIN sql_constraint_column cc
-    ON cc.source_name = tk.source_name AND cc.table_schema = tk.table_schema
-   AND cc.table_name = tk.table_name AND cc.constraint_name = tk.constraint_name
+    ON cc.source_name = rk.source_name AND cc.table_schema = rk.table_schema
+   AND cc.table_name = rk.table_name AND cc.constraint_name = rk.constraint_name
  WHERE c.graph_name = ?1 AND c.kind = 'TABLE_KEY'
-   -- No identifying key placed before it: the primary key before any unique key, then the one with
-   -- fewer columns, then the first by name.
-   AND NOT EXISTS (SELECT 1 FROM sql_constraint bk
-                    WHERE bk.source_name = tk.source_name AND bk.table_schema = tk.table_schema
-                      AND bk.table_name = tk.table_name AND bk.constraint_type IN ('PRIMARY KEY', 'UNIQUE')
-                      AND bk.identifies_row AND bk.constraint_name <> tk.constraint_name
-                      AND ((bk.constraint_type = 'PRIMARY KEY' AND tk.constraint_type <> 'PRIMARY KEY')
-                        OR (bk.constraint_type = tk.constraint_type
-                            AND ((SELECT COUNT(*) FROM sql_constraint_column w
-                                   WHERE w.source_name = bk.source_name AND w.table_schema = bk.table_schema
-                                     AND w.table_name = bk.table_name AND w.constraint_name = bk.constraint_name)
-                                 < (SELECT COUNT(*) FROM sql_constraint_column w
-                                   WHERE w.source_name = tk.source_name AND w.table_schema = tk.table_schema
-                                     AND w.table_name = tk.table_name AND w.constraint_name = tk.constraint_name)
-                              OR ((SELECT COUNT(*) FROM sql_constraint_column w
-                                   WHERE w.source_name = bk.source_name AND w.table_schema = bk.table_schema
-                                     AND w.table_name = bk.table_name AND w.constraint_name = bk.constraint_name)
-                                  = (SELECT COUNT(*) FROM sql_constraint_column w
-                                   WHERE w.source_name = tk.source_name AND w.table_schema = tk.table_schema
-                                     AND w.table_name = tk.table_name AND w.constraint_name = tk.constraint_name)
-                                  AND bk.constraint_name < tk.constraint_name)))))
 UNION ALL
--- #tableKey on a table with no identifying key: every column whose type sorts, numbered in column order.
+-- #tableKey on a table with no row key: every column whose type sorts, numbered in column order.
 SELECT c.graph_name, c.coordinate, c.choice, bt.bound,
        (SELECT COUNT(*) FROM sql_column x
          WHERE x.source_name = sc.source_name AND x.table_schema = sc.table_schema
@@ -59,10 +37,9 @@ SELECT c.graph_name, c.coordinate, c.choice, bt.bound,
     ON sc.source_name = bt.table_source_name AND sc.table_schema = bt.table_schema
    AND sc.table_name = bt.table_name AND LOWER(sc.sql_type) NOT IN ('json', 'xml')
  WHERE c.graph_name = ?1 AND c.kind = 'TABLE_KEY'
-   AND NOT EXISTS (SELECT 1 FROM sql_constraint ik
-                    WHERE ik.source_name = bt.table_source_name AND ik.table_schema = bt.table_schema
-                      AND ik.table_name = bt.table_name AND ik.constraint_type IN ('PRIMARY KEY', 'UNIQUE')
-                      AND ik.identifies_row)
+   AND NOT EXISTS (SELECT 1 FROM sql_row_key rk
+                    WHERE rk.source_name = bt.table_source_name AND rk.table_schema = bt.table_schema
+                      AND rk.table_name = bt.table_name)
 UNION ALL
 -- A written application reading the primary key: its columns, in its order and the application's
 -- direction.

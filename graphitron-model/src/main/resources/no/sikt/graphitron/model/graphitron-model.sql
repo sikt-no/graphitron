@@ -4640,6 +4640,9 @@ CREATE TABLE sql_constraint (
   -- The key with its form beside it, which the primary key already makes unique; it is here so
   -- sql_primary_key can reference a constraint of one form and no other.
   UNIQUE (source_name, table_schema, table_name, constraint_name, constraint_type),
+  -- The key with whether it identifies a row beside it, for the same reason: so sql_row_key can
+  -- reference a key that identifies a row and no other.
+  UNIQUE (source_name, table_schema, table_name, constraint_name, identifies_row),
   FOREIGN KEY (source_name, table_schema, table_name) REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
   CHECK (constraint_type IN ('PRIMARY KEY', 'UNIQUE', 'FOREIGN KEY')),
   CHECK (constraint_type <> 'FOREIGN KEY' OR identifies_row IS NULL)
@@ -4702,6 +4705,24 @@ COMMENT ON COLUMN sql_primary_key.table_schema IS 'SQL schema the table lives in
 COMMENT ON COLUMN sql_primary_key.table_name IS 'SQL table name';
 COMMENT ON COLUMN sql_primary_key.constraint_name IS 'the name of the PRIMARY KEY constraint in sql_constraint';
 COMMENT ON COLUMN sql_primary_key.constraint_type IS 'always PRIMARY KEY, and here only so the foreign key into sql_constraint carries the form: a row naming a unique key or a foreign key as a table''s primary key is refused by the database rather than found by a query. Defaulted, so no writer names it';
+
+CREATE TABLE sql_row_key (
+  source_name     VARCHAR NOT NULL,
+  table_schema    VARCHAR NOT NULL,
+  table_name      VARCHAR NOT NULL,
+  constraint_name VARCHAR NOT NULL,
+  identifies_row  BOOLEAN NOT NULL DEFAULT TRUE,
+  PRIMARY KEY (source_name, table_schema, table_name),
+  FOREIGN KEY (source_name, table_schema, table_name, constraint_name, identifies_row)
+    REFERENCES sql_constraint (source_name, table_schema, table_name, constraint_name, identifies_row) ON DELETE CASCADE,
+  CHECK (identifies_row)
+);
+COMMENT ON TABLE sql_row_key IS 'One table''s row key, naming the key its rows are identified by: its primary key, else of its unique keys none of whose columns admits NULL the first in the generated model''s enumeration. For example public.stint, which has no primary key, is identified by its unique key over person_id and valid_from.';
+COMMENT ON COLUMN sql_row_key.source_name IS 'the owning partition''s catalog source, as on sql_table; the key''s leading dimension';
+COMMENT ON COLUMN sql_row_key.table_schema IS 'SQL schema the table lives in';
+COMMENT ON COLUMN sql_row_key.table_name IS 'SQL table name';
+COMMENT ON COLUMN sql_row_key.constraint_name IS 'the name of the key in sql_constraint, a primary key or a unique key; a reader wanting its columns joins on to sql_constraint_column';
+COMMENT ON COLUMN sql_row_key.identifies_row IS 'always TRUE, and here only so the foreign key into sql_constraint carries it: a row naming a key one of whose columns admits NULL is refused by the database rather than found by a query. Defaulted, so no writer names it';
 
 CREATE TABLE sql_name_matched_key_column (
   source_name    VARCHAR NOT NULL,
@@ -12680,7 +12701,7 @@ COMMENT ON TABLE graphitron_occurrence_ordering_choice IS 'One order a table-bou
 COMMENT ON COLUMN graphitron_occurrence_ordering_choice.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_ordering_choice.coordinate IS 'the list or connection field occurrence, inline, split or at the root alike; a field takes at most one @orderBy, so its choice set is keyed by the field. A field of the mutation type has no set: the order model covers reads';
 COMMENT ON COLUMN graphitron_occurrence_ordering_choice.choice IS 'the choice, spelled from what was written, completing the key: an enum value''s coordinate for a value of the sort enum, the field''s own declared coordinate for its @defaultOrder, and #tableKey, a spelling no GraphQL name can take, for the key of each table read, a member of every set. What a choice resolves to on each table read hangs under it';
-COMMENT ON COLUMN graphitron_occurrence_ordering_choice.kind IS 'what the choice is: ENUM_VALUE, a value of the sort enum, the one kind with data of its own, the value graphitron_occurrence_ordering_choice_value names; DEFAULT_ORDER, the field''s @defaultOrder; TABLE_KEY, a key identifying the table''s row, the primary key, else the unique key none of whose columns admits NULL with the fewest columns and then the first by name, or every column whose type sorts where it has neither';
+COMMENT ON COLUMN graphitron_occurrence_ordering_choice.kind IS 'what the choice is: ENUM_VALUE, a value of the sort enum, the one kind with data of its own, the value graphitron_occurrence_ordering_choice_value names; DEFAULT_ORDER, the field''s @defaultOrder; TABLE_KEY, the table''s row key, sql_row_key, or every column whose type sorts where it has none';
 
 CREATE TABLE graphitron_occurrence_ordering_choice_value (
   graph_name VARCHAR   NOT NULL,
@@ -17868,7 +17889,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_ordering_completion', 'occurrence-ordering-key', 'graphitron',
    'One row-key column a choice is completed with after its written keys on one table the occurrence binds, so it identifies a row: one row per occurrence, choice, bound table and position in the row key.',
    'For example FilmSort.TITLE offered by Query.films is completed on public.film with film_id, ascending as title is.',
-   'The keys a choice owes for identifying a row, stated beside the written ones rather than among them, so each relation is written by one rule: the key #tableKey picks, the table''s primary key, else the unique key sql_constraint.identifies_row marks with the fewest columns and then the first by name, and no node key. Written after the written keys'' columns it reads.'),
+   'The keys a choice owes for identifying a row, stated beside the written ones rather than among them, so each relation is written by one rule: the key #tableKey picks, the table''s row key, sql_row_key, and no node key. Written after the written keys'' columns it reads.'),
   ('graphitron_occurrence_input_order_key', 'occurrence-input-order-key', 'graphitron',
    'One key the default order written on a plural routine write sorts the routine''s result by: one row per WRITE_SHAPE input order and position of a written fields element that names a column of that result.',
    'For example Mutation.rentFilmsInOrder written @defaultOrder(fields: [{name: "input_index"}]) sorts rent_films_in_order by input_index at 0.',
@@ -18490,6 +18511,10 @@ INSERT INTO meta_relation VALUES
    'One table''s primary key, naming the constraint that is it.',
    'For example public.film, whose primary key is the constraint film_pkey.',
    'Keyed by the table rather than by the constraint, because a table has at most one primary key: stating it here makes that cardinality structural instead of a gate query over a type value on sql_constraint. A reader wanting the key''s columns joins on to sql_constraint_column.'),
+  ('sql_row_key', 'database-table', 'jooq',
+   'One table''s row key, naming the key its rows are identified by: its primary key, else of its unique keys none of whose columns admits NULL the first in the generated model''s enumeration.',
+   'For example public.stint, which has no primary key, is identified by its unique key over person_id and valid_from.',
+   'Which key identifies a table''s rows is a function of the catalog alone, and it was spelled inline at each rule that asked it: the #tableKey key and its columns, the completion of a written order, and whether a root connection reads its default all ranked a table''s keys again with correlated counts. Stated once here, they join on the table. Derived rather than transcribed, on sql_column_spelling''s terms: a closure the catalog gatherer computes over rows it has just written, with no graph partition. The ranking is the generator''s, sql_constraint.key_position after the primary key, so no rule invents a tiebreaker of its own. A table no key of which identifies a row has no row here.'),
   ('sql_name_matched_key_column', 'name-matched-key-column', 'jooq',
    'One column of the key that matches a table-valued function''s result to a table by column name.',
    'For example a function result exposing organisasjonskode, matched against the primary key of public.organisasjon, is one row at position 0.',

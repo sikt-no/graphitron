@@ -1,8 +1,6 @@
 -- Ordering key column rule: the rows the occurrence-orderings stage writes into
 -- graphitron_occurrence_ordering_key_column.
--- #tableKey on a table with an identifying key: the column at the key's position in the one it picks,
--- the primary key, else the unique key none of whose columns admits NULL with the fewest columns and
--- then the first by name.
+-- #tableKey on a table with a row key: the column at the key's position in it, sql_row_key's.
 SELECT k.graph_name, k.coordinate, k.choice, k.bound, k.position, k.kind,
        cc.source_name AS table_source_name, cc.table_schema, cc.table_name, cc.column_name
   FROM graphitron_occurrence_ordering_key k
@@ -10,35 +8,14 @@ SELECT k.graph_name, k.coordinate, k.choice, k.bound, k.position, k.kind,
     ON c.graph_name = k.graph_name AND c.coordinate = k.coordinate AND c.choice = k.choice
   JOIN graphitron_occurrence_binding_table bt
     ON bt.graph_name = k.graph_name AND bt.coordinate = k.coordinate AND bt.bound = k.bound
-  JOIN sql_constraint tk
-    ON tk.source_name = bt.table_source_name AND tk.table_schema = bt.table_schema
-   AND tk.table_name = bt.table_name AND tk.constraint_type IN ('PRIMARY KEY', 'UNIQUE') AND tk.identifies_row
+  JOIN sql_row_key rk
+    ON rk.source_name = bt.table_source_name AND rk.table_schema = bt.table_schema
+   AND rk.table_name = bt.table_name
   JOIN sql_constraint_column cc
-    ON cc.source_name = tk.source_name AND cc.table_schema = tk.table_schema
-   AND cc.table_name = tk.table_name AND cc.constraint_name = tk.constraint_name
+    ON cc.source_name = rk.source_name AND cc.table_schema = rk.table_schema
+   AND cc.table_name = rk.table_name AND cc.constraint_name = rk.constraint_name
    AND cc.position = k.position
  WHERE k.graph_name = ?1 AND k.kind = 'COLUMN' AND c.kind = 'TABLE_KEY'
-   -- No identifying key placed before it: the primary key before any unique key, then the one with
-   -- fewer columns, then the first by name.
-   AND NOT EXISTS (SELECT 1 FROM sql_constraint bk
-                    WHERE bk.source_name = tk.source_name AND bk.table_schema = tk.table_schema
-                      AND bk.table_name = tk.table_name AND bk.constraint_type IN ('PRIMARY KEY', 'UNIQUE')
-                      AND bk.identifies_row AND bk.constraint_name <> tk.constraint_name
-                      AND ((bk.constraint_type = 'PRIMARY KEY' AND tk.constraint_type <> 'PRIMARY KEY')
-                        OR (bk.constraint_type = tk.constraint_type
-                            AND ((SELECT COUNT(*) FROM sql_constraint_column w
-                                   WHERE w.source_name = bk.source_name AND w.table_schema = bk.table_schema
-                                     AND w.table_name = bk.table_name AND w.constraint_name = bk.constraint_name)
-                                 < (SELECT COUNT(*) FROM sql_constraint_column w
-                                   WHERE w.source_name = tk.source_name AND w.table_schema = tk.table_schema
-                                     AND w.table_name = tk.table_name AND w.constraint_name = tk.constraint_name)
-                              OR ((SELECT COUNT(*) FROM sql_constraint_column w
-                                   WHERE w.source_name = bk.source_name AND w.table_schema = bk.table_schema
-                                     AND w.table_name = bk.table_name AND w.constraint_name = bk.constraint_name)
-                                  = (SELECT COUNT(*) FROM sql_constraint_column w
-                                   WHERE w.source_name = tk.source_name AND w.table_schema = tk.table_schema
-                                     AND w.table_name = tk.table_name AND w.constraint_name = tk.constraint_name)
-                                  AND bk.constraint_name < tk.constraint_name)))))
 UNION ALL
 -- The bound table's primary key column at the key's position, for an application written
 -- primaryKey: true.
@@ -64,7 +41,7 @@ SELECT k.graph_name, k.coordinate, k.choice, k.bound, k.position, k.kind,
    AND cc.position = k.position
  WHERE k.graph_name = ?1 AND k.kind = 'COLUMN' AND c.kind <> 'TABLE_KEY' AND oe.surface = 'PRIMARY_KEY'
 UNION ALL
--- #tableKey on a table with no identifying key: the sortable column whose place among the table's
+-- #tableKey on a table with no row key: the sortable column whose place among the table's
 -- sortable columns, in column order, is the key's position.
 SELECT k.graph_name, k.coordinate, k.choice, k.bound, k.position, k.kind,
        sc.source_name, sc.table_schema, sc.table_name, sc.column_name
@@ -77,10 +54,9 @@ SELECT k.graph_name, k.coordinate, k.choice, k.bound, k.position, k.kind,
     ON sc.source_name = bt.table_source_name AND sc.table_schema = bt.table_schema
    AND sc.table_name = bt.table_name AND LOWER(sc.sql_type) NOT IN ('json', 'xml')
  WHERE k.graph_name = ?1 AND k.kind = 'COLUMN' AND c.kind = 'TABLE_KEY'
-   AND NOT EXISTS (SELECT 1 FROM sql_constraint ik
-                    WHERE ik.source_name = bt.table_source_name AND ik.table_schema = bt.table_schema
-                      AND ik.table_name = bt.table_name AND ik.constraint_type IN ('PRIMARY KEY', 'UNIQUE')
-                      AND ik.identifies_row)
+   AND NOT EXISTS (SELECT 1 FROM sql_row_key rk
+                    WHERE rk.source_name = bt.table_source_name AND rk.table_schema = bt.table_schema
+                      AND rk.table_name = bt.table_name)
    AND k.position = (SELECT COUNT(*) FROM sql_column x
                       WHERE x.source_name = sc.source_name AND x.table_schema = sc.table_schema
                         AND x.table_name = sc.table_name AND x.ordinal < sc.ordinal
