@@ -40,9 +40,9 @@ import static org.jooq.impl.DSL.selectOne;
  * <p>A method is stated once per choice and table, whichever occurrences offer it: a choice is spelled
  * by what was written, an enum value's or a field's coordinate, or {@code #tableKey}, so each
  * occurrence offering it on one table states the same keys, and the first occurrence in coordinate
- * order is read for them. The table's key is the {@code primaryKey} method, on a table with a primary
- * key; a table with none gets no method for it yet. The order model covers reads, so a mutation's list
- * has none.
+ * order is read for them. The table's key is the {@code tableKey} method, in the columns the store
+ * states for it, whether or not the table has a primary key. The order model covers reads, so a
+ * mutation's list has none.
  *
  * <p>A choice whose keys the store does not state whole, a column no name reaches or a path landing
  * on no column, is refused by its defects and has no method, so it is not here.
@@ -52,12 +52,11 @@ public final class OrderMethodQuery {
     private OrderMethodQuery() {}
 
     /**
-     * One order: its kind, {@code PRIMARY_KEY} for the table's key and {@code WRITTEN} for a choice
-     * written as an enum value or a field's {@code @defaultOrder}, and its name, the primary key's
-     * constraint or the coordinate it is written at; the table it is read against, its written keys,
-     * and the row-key columns completing it and their direction.
+     * One order: its choice as the store spells it, {@code #tableKey} for the table's key or the
+     * coordinate a choice is written at; the table it is read against, its keys, and the row-key
+     * columns completing it and their direction.
      */
-    public record Order(String kind, String choice, TableRef table, List<Key> keys, List<ColumnRef> completion,
+    public record Order(String choice, TableRef table, List<Key> keys, List<ColumnRef> completion,
                         String completionDirection) {
         public Order {
             keys = List.copyOf(keys);
@@ -89,12 +88,12 @@ public final class OrderMethodQuery {
     /** What the store states of one choice on one table: the table, its keys and its completion. */
     private record Stated(TableRef table, List<StatedKey> keys, List<Completing> completion) {}
 
-    /** The occurrence a choice is read at on one table, and the order's kind and name there. */
-    private record Offer(String coordinate, String choice, String bound, String kind, String name, String source,
-                         String schema, String table) {}
+    /** The occurrence a choice is read at on one table. */
+    private record Offer(String coordinate, String choice, String bound, String source, String schema,
+                         String table) {}
 
     /**
-     * Every order of the store's graph, in a stable order: by table, then kind and name. Two
+     * Every order of the store's graph, in a stable order: by table, then choice. Two
      * statements: the choices each table is offered, one occurrence read per choice and table; then
      * at that grain, one row per choice and table, its keys, each key's hops, each hop's column pairs
      * and its completion nested beneath it on their own keys.
@@ -132,7 +131,7 @@ public final class OrderMethodQuery {
                 continue;
             }
             var completion = row.completion();
-            out.add(new Order(offer.kind(), offer.name(), table, keys.stream().map(StatedKey::key).toList(),
+            out.add(new Order(offer.choice(), table, keys.stream().map(StatedKey::key).toList(),
                 completion.stream().map(Completing::column).toList(),
                 completion.isEmpty() ? null : completion.getLast().direction()));
         }
@@ -141,22 +140,17 @@ public final class OrderMethodQuery {
 
     /**
      * Each choice a table is offered, at the first occurrence offering it there in coordinate order,
-     * sorted by table, then kind and name: the table's key, named by its primary key's constraint, only
-     * on a table that has one.
+     * sorted by table, then choice.
      */
     private static List<Offer> offers(StoreHandle store) {
         var c = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
         var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
-        var pk = SQL_PRIMARY_KEY;
         var ordering = GRAPHITRON_OCCURRENCE_ORDERING;
         var first = new LinkedHashMap<List<String>, Offer>();
         store.dsl()
-            .select(c.COORDINATE, c.CHOICE, bt.BOUND, c.KIND, pk.CONSTRAINT_NAME, bt.TABLE_SOURCE_NAME,
-                bt.TABLE_SCHEMA, bt.TABLE_NAME)
+            .select(c.COORDINATE, c.CHOICE, bt.BOUND, bt.TABLE_SOURCE_NAME, bt.TABLE_SCHEMA, bt.TABLE_NAME)
             .from(c)
             .join(bt).on(bt.GRAPH_NAME.eq(c.GRAPH_NAME), bt.COORDINATE.eq(c.COORDINATE))
-            .leftJoin(pk).on(pk.SOURCE_NAME.eq(bt.TABLE_SOURCE_NAME), pk.TABLE_SCHEMA.eq(bt.TABLE_SCHEMA),
-                pk.TABLE_NAME.eq(bt.TABLE_NAME))
             .where(c.GRAPH_NAME.eq(store.graphName()))
             // The table's key no client can pick: it is read only where it is the list's default.
             .and(c.KIND.ne("TABLE_KEY").or(exists(selectOne().from(ordering).where(
@@ -164,18 +158,12 @@ public final class OrderMethodQuery {
                 ordering.DEFAULT_CHOICE.eq(c.CHOICE)))))
             .orderBy(c.COORDINATE, bt.BOUND)
             .forEach(r -> {
-                boolean tableKey = "TABLE_KEY".equals(r.value4());
-                if (tableKey && r.value5() == null) {
-                    return;
-                }
-                var offer = new Offer(r.value1(), r.value2(), r.value3(), tableKey ? "PRIMARY_KEY" : "WRITTEN",
-                    tableKey ? r.value5() : r.value2(), r.value6(), r.value7(), r.value8());
-                first.putIfAbsent(List.of(offer.kind(), offer.name(), offer.source(), offer.schema(), offer.table()),
-                    offer);
+                var offer = new Offer(r.value1(), r.value2(), r.value3(), r.value4(), r.value5(), r.value6());
+                first.putIfAbsent(List.of(offer.choice(), offer.source(), offer.schema(), offer.table()), offer);
             });
         return first.values().stream()
             .sorted(Comparator.comparing(Offer::source).thenComparing(Offer::schema).thenComparing(Offer::table)
-                .thenComparing(Offer::kind).thenComparing(Offer::name))
+                .thenComparing(Offer::choice))
             .toList();
     }
     /**

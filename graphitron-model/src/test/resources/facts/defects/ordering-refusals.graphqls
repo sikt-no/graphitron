@@ -88,25 +88,19 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   36,          ORDER_CHOICE_ON_INLINE_LIST
   47,          ORDER_VALUE_UNORDERED
   64,          ORDER_INPUT_SHAPE
-  65,          LIST_ORDER_UNDETERMINED
   66,          LIST_ORDER_UNDETERMINED
-  69,          LIST_ORDER_UNDETERMINED
   71,          LIST_ORDER_UNDETERMINED
   77,          LIST_ORDER_UNDETERMINED
   77,          PARTICIPANT_WITHOUT_PRIMARY_KEY
-  144,         LIST_ORDER_UNDETERMINED
-  145,         LIST_ORDER_UNDETERMINED
-  155,         LIST_ORDER_UNDETERMINED
-  171,         ORDER_FIELDS_EMPTY
-  191,         LIST_ORDER_UNDETERMINED
-  200,         LIST_ORDER_UNDETERMINED
-  207,         LIST_ORDER_UNDETERMINED
-  209,         ORDER_INPUT_LIST
-  217,         SORT_KEY_METHOD
-  243,         ORDER_INPUT_SHAPE
-  300,         LIST_ORDER_UNDETERMINED
-  357,         LIST_ORDER_UNDETERMINED
-  359,         LIST_ORDER_UNDETERMINED
+  138,         LIST_ORDER_UNDETERMINED
+  139,         LIST_ORDER_UNDETERMINED
+  149,         LIST_ORDER_UNDETERMINED
+  165,         ORDER_FIELDS_EMPTY
+  185,         LIST_ORDER_UNDETERMINED
+  194,         LIST_ORDER_UNDETERMINED
+  203,         ORDER_INPUT_LIST
+  211,         SORT_KEY_METHOD
+  237,         ORDER_INPUT_SHAPE
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_ordering_choice", where: "kind = 'ENUM_VALUE'", rows: """
@@ -128,12 +122,12 @@ input ActorUndirectedOrderBy {
     field: ActorFullSort!
 }
 
-# A list or connection whose rows a query of its own reads, at the root or split from its parent, or
-# a table-valued function's result, is held to the same rule: Query.roleAssignments and
-# roleAssignmentPage at the root, HolderSplit.rolesSplit and rolesPaged split from role_holder,
-# Query.stints over a table whose one unique key is no primary key, Query.filmRows and
-# ActorWithFilms.films over films_for_actor's result, and Query.search's keyless participant
-# film_list. The near misses draw nothing: the same reads ordered by a column, and
+# A list or connection whose rows a query of its own reads split from its parent, a connection at
+# the root over a table with no key identifying the row, or a table-valued function's result, is held
+# to the same rule: roleAssignmentPage at the root, HolderSplit.rolesSplit and rolesPaged split from
+# role_holder, Query.filmRows and ActorWithFilms.films over films_for_actor's result, and
+# Query.search's keyless participant film_list. The near misses draw nothing: the same reads ordered
+# by a column, Query.roleAssignments and Query.stints, lists read at the root in #tableKey, and
 # roleAssignmentsByCode, a lookup answering in its keys' order.
 
 type Stint @table(name: "stint") {
@@ -253,8 +247,8 @@ extend schema @expectEquals(relation: "graphitron_order_input",
 # Query.stints over stint by its unique key, NOT NULL over both its columns, and
 # Query.roleAssignments over role_assignment, keyless, by every column whose type sorts, in column
 # order. Nothing completes either: role_assignment has no key to complete with, and stint's unique
-# key is listed in full. Each is still refused above, LIST_ORDER_UNDETERMINED, until what is
-# generated reads that key.
+# key is listed in full. Each is a list read at the root, so it is read in that key and draws no
+# defect.
 extend schema @expectEquals(relation: "graphitron_occurrence_ordering",
     where: "coordinate IN ('Query.roleAssignments', 'Query.stints')", rows: """
   coordinate,            argument_coordinate, default_choice, default_direction
@@ -291,7 +285,7 @@ extend schema @assertAbsent(relation: "graphitron_occurrence_ordering_completion
 # #tableKey reads a key identifying the row before it falls back to every column, a unique key none
 # of whose columns admits NULL counting where the table has no primary key: Query.stintSingles over
 # stint_single, keyed by its unique key over person_id alone, valid_from left out, and complete as
-# keyed. It is still refused, LIST_ORDER_UNDETERMINED, until what is generated reads that key.
+# keyed. A list read at the root, it is read in that key and draws no defect.
 type StintSingle @table(name: "stint_single") {
     validFrom: String @field(name: "valid_from")
 }
@@ -339,8 +333,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_ordering",
 # first, and between the two one-column keys the first by name wins over the one declared first; its
 # order by valid_from is completed with badge_code. Query.stintsPkRanked over stint_pk_ranked is
 # keyed by its two-column primary key over the narrower unique key, which completes its order by
-# valid_from with person_id. The two lists with no written order over a table with no primary key
-# are still refused above, LIST_ORDER_UNDETERMINED.
+# valid_from with person_id. The two lists with no written order are read at the root in the key
+# #tableKey ranks first, and draw no defect.
 type StintLoose @table(name: "stint_loose") {
     validFrom: String @field(name: "valid_from")
 }
@@ -388,13 +382,9 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   ELEMENT_UNRESOLVED,              idx_no_such_index
   COLUMN_UNRESOLVED,               no_such_column
   ORDER_INPUT_SHAPE,               ActorUndirectedOrderBy
-  LIST_ORDER_UNDETERMINED,         public.stint
   LIST_ORDER_UNDETERMINED,         public.films_for_actor
   LIST_ORDER_UNDETERMINED,         public.film_list
   PARTICIPANT_WITHOUT_PRIMARY_KEY, FilmListEntry
   ORDER_INPUT_LIST,                RoleChoiceOrderBy
   ORDER_INPUT_SHAPE,               ActorNullableOrderBy
-  LIST_ORDER_UNDETERMINED,         public.stint_single
-  LIST_ORDER_UNDETERMINED,         public.stint_loose
-  LIST_ORDER_UNDETERMINED,         public.stint_ranked
   """)

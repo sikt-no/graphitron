@@ -69,7 +69,7 @@ public final class OrderedEmitter {
 
     /**
      * Every carrier's accessor of its sort fields in order as one list, for a caller that orders by
-     * them without naming the arity: {@code orderBy(FilmOrders.primaryKey(film).sortFields())}.
+     * them without naming the arity: {@code orderBy(FilmOrders.tableKey(film).sortFields())}.
      */
     public static final String SORT_FIELDS = "sortFields";
 

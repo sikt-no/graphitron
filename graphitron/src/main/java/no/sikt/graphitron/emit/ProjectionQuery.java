@@ -113,16 +113,15 @@ public final class ProjectionQuery {
 
     /**
      * One order a list can be read in, named as {@link OrderMethodQuery} names it rather than by its keys:
-     * the name of the sort enum's value a client picks it by, null for the default; its kind and name,
-     * which name its method ({@link OrderMethodEmitter#methodName}); and the table it is read against,
+     * the name of the sort enum's value a client picks it by, null for the default; its choice, which
+     * names its method ({@link OrderMethodEmitter#methodName}); and the table it is read against,
      * with that table's generated {@code Tables} class and table class, which name the unit holding the
      * method ({@link OrderMethodEmitter#className(String, com.palantir.javapoet.ClassName,
      * com.palantir.javapoet.ClassName)}).
      */
-    public record Order(String value, String kind, String choice, TableKey table, String constantsClassName,
+    public record Order(String value, String choice, TableKey table, String constantsClassName,
                         String tableClassName) {
         public Order {
-            Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(choice, "choice");
             Objects.requireNonNull(table, "table");
             Objects.requireNonNull(constantsClassName, "constantsClassName");
@@ -456,11 +455,9 @@ public final class ProjectionQuery {
     }
 
     /**
-     * Each list occurrence's orders, each named as {@link OrderMethodQuery} names its method, the table's
-     * key by its primary key's constraint and any other choice by its spelling, against the table it is
-     * read on: its default, the choices by the argument picking them, and whether an argument besides
-     * that one or a {@code @condition} narrows it. The table's key on a table with no primary key has no
-     * method yet, so a list it would order reads it in none. A list read inline takes no choice, which
+     * Each list occurrence's orders, each by its choice, as {@link OrderMethodQuery} names its method,
+     * against the table it is read on: its default, the choices by the argument picking them, and whether an argument besides
+     * that one or a {@code @condition} narrows it. A list read inline takes no choice, which
      * ORDER_CHOICE_ON_INLINE_LIST refuses, so its default is never an argument's default value, whose
      * direction would turn it.
      */
@@ -468,7 +465,6 @@ public final class ProjectionQuery {
         var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
         var og = GRAPHITRON_OCCURRENCE_ORDERING;
         var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
-        var pk = SQL_PRIMARY_KEY;
         var t = SQL_TABLE;
         var sch = SQL_SCHEMA;
         var ev = GRAPHITRON_ENUM_VALUE;
@@ -481,7 +477,7 @@ public final class ProjectionQuery {
         var picks = new LinkedHashMap<String, Map<String, Order>>();
         store.dsl()
             .select(ch.COORDINATE, bt.BOUND, ch.KIND, ev.VALUE_NAME, ao.NAME, oi.SORT_FIELD_NAME,
-                oi.DIRECTION_FIELD_NAME, ch.CHOICE, pk.CONSTRAINT_NAME, bt.TABLE_SOURCE_NAME, bt.TABLE_SCHEMA,
+                oi.DIRECTION_FIELD_NAME, ch.CHOICE, bt.TABLE_SOURCE_NAME, bt.TABLE_SCHEMA,
                 bt.TABLE_NAME, sch.TABLES_CLASS_FQN, t.CLASS_FQN, field(ch.CHOICE.eq(og.DEFAULT_CHOICE)))
             .from(ch)
             .join(og).on(og.GRAPH_NAME.eq(ch.GRAPH_NAME), og.COORDINATE.eq(ch.COORDINATE))
@@ -489,8 +485,6 @@ public final class ProjectionQuery {
             .join(t).on(t.SOURCE_NAME.eq(bt.TABLE_SOURCE_NAME), t.TABLE_SCHEMA.eq(bt.TABLE_SCHEMA),
                 t.TABLE_NAME.eq(bt.TABLE_NAME))
             .join(sch).on(sch.SOURCE_NAME.eq(t.SOURCE_NAME), sch.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
-            .leftJoin(pk).on(pk.SOURCE_NAME.eq(t.SOURCE_NAME), pk.TABLE_SCHEMA.eq(t.TABLE_SCHEMA),
-                pk.TABLE_NAME.eq(t.TABLE_NAME))
             .leftJoin(ev).on(ev.GRAPH_NAME.eq(ch.GRAPH_NAME), ev.COORDINATE.eq(ch.CHOICE), ch.KIND.eq("ENUM_VALUE"))
             .leftJoin(ao).on(ao.GRAPH_NAME.eq(og.GRAPH_NAME), ao.COORDINATE.eq(og.ARGUMENT_COORDINATE))
             .leftJoin(ga).on(ga.GRAPH_NAME.eq(ao.GRAPH_NAME), ga.COORDINATE.eq(ao.ELEMENT_COORDINATE))
@@ -500,22 +494,17 @@ public final class ProjectionQuery {
             .orderBy(ch.COORDINATE, bt.BOUND, ev.ORDINAL.nullsFirst())
             .forEach(row -> {
                 String coordinate = row.value1();
-                boolean tableKey = "TABLE_KEY".equals(row.value3());
-                if (tableKey && row.value9() == null) {
-                    return;
-                }
                 bounds.computeIfAbsent(coordinate, x -> new LinkedHashSet<>()).add(row.value2());
-                var table = new TableKey(row.value10(), row.value11(), row.value12());
-                String kind = tableKey ? "PRIMARY_KEY" : "WRITTEN";
-                String name = tableKey ? row.value9() : row.value8();
-                if (Boolean.TRUE.equals(row.value15())) {
-                    defaults.putIfAbsent(coordinate, new Order(null, kind, name, table, row.value13(), row.value14()));
+                var table = new TableKey(row.value9(), row.value10(), row.value11());
+                String name = row.value8();
+                if (Boolean.TRUE.equals(row.value14())) {
+                    defaults.putIfAbsent(coordinate, new Order(null, name, table, row.value12(), row.value13()));
                 }
                 if ("ENUM_VALUE".equals(row.value3())) {
                     arguments.putIfAbsent(coordinate, new Choice(row.value5(), row.value6(), row.value7(),
                         List.of()));
                     picks.computeIfAbsent(coordinate, x -> new LinkedHashMap<>()).putIfAbsent(row.value4(),
-                        new Order(row.value4(), kind, name, table, row.value13(), row.value14()));
+                        new Order(row.value4(), name, table, row.value12(), row.value13()));
                 }
             });
 

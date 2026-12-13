@@ -86,15 +86,15 @@ public final class OrderMethodEmitter {
     }
 
     /**
-     * An order's method name, a function of its kind and name alone: {@code primaryKey} for the table's
-     * own primary-key order, else the coordinate it is written at, its type's name lower-camel and its
+     * An order's method name, a function of its choice alone: {@code tableKey} for the table's key,
+     * {@code #tableKey}, else the coordinate it is written at, its type's name lower-camel and its
      * member's as written, joined by {@code $}, which no GraphQL name holds, so two coordinates never
-     * meet: {@code FilmSort.TITLE} is {@code filmSort$TITLE}, {@code Query.filmsPage} is
-     * {@code query$filmsPage}.
+     * meet and none meets {@code tableKey}: {@code FilmSort.TITLE} is {@code filmSort$TITLE},
+     * {@code Query.filmsPage} is {@code query$filmsPage}.
      */
-    public static String methodName(String kind, String choice) {
-        if ("PRIMARY_KEY".equals(kind)) {
-            return "primaryKey";
+    public static String methodName(String choice) {
+        if ("#tableKey".equals(choice)) {
+            return "tableKey";
         }
         int dot = choice.indexOf('.');
         if (dot <= 0 || dot == choice.length() - 1) {
@@ -172,7 +172,7 @@ public final class OrderMethodEmitter {
                 directed));
         }
         var carrier = OrderedEmitter.carrier(utilPackage, arity);
-        var method = MethodSpec.methodBuilder(methodName(order.kind(), order.choice()))
+        var method = MethodSpec.methodBuilder(methodName(order.choice()))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(returnType(utilPackage, columns))
             .addParameter(CatalogRefs.tableClass(order.table()), TABLE);

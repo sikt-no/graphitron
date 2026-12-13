@@ -10,8 +10,11 @@
 -- stacked here. An @orderBy argument a client may leave out states no default: where it is left out
 -- the rows are read in the default order, so only a non-null one stands in for it (Alf, 2026-11-25).
 -- A list-typed one is ORDER_INPUT_LIST's.
--- The default is the primary key of the table the rows are read on; a routine's result has none
--- unless its type is bound to a table by its own @table, so it needs a @defaultOrder.
+-- The default is the table's key, #tableKey: its primary key, or on a table with none the key the
+-- store states for it, an identifying unique key or every column whose type sorts. A root read of a
+-- single catalog table reads that key, but a connection only where the key
+-- identifies the row, since rows equal on every column would share a cursor; a read below the root
+-- reads the primary key alone so far. A routine's own result has no key, so it needs a @defaultOrder.
 SELECT DISTINCT t.graph_name, el.source_name, el.source_line, el.source_column, 'LIST_ORDER_UNDETERMINED' AS code,
        t.bound AS detail, 'occurrence-orderings' AS stage
   FROM graphitron_occurrence_binding_table t
@@ -30,6 +33,27 @@ SELECT DISTINCT t.graph_name, el.source_name, el.source_line, el.source_column, 
    AND NOT EXISTS (SELECT 1 FROM sql_primary_key pk
                     WHERE pk.source_name = t.table_source_name AND pk.table_schema = t.table_schema
                       AND pk.table_name = t.table_name)
+   -- Not a root read of one catalog table whose key the store states, a connection's identifying the
+   -- row; a keyless participant of a read over several tables has no key to line up with the others'.
+   AND NOT (p.start IS NOT DISTINCT FROM 'ROOT'
+            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_table ot
+                             WHERE ot.graph_name = t.graph_name AND ot.coordinate = t.coordinate
+                               AND ot.bound <> t.bound)
+            AND EXISTS (SELECT 1 FROM sql_table st
+                         WHERE st.source_name = t.table_source_name AND st.table_schema = t.table_schema
+                           AND st.table_name = t.table_name AND st.table_type <> 'FUNCTION')
+            AND EXISTS (SELECT 1 FROM graphitron_occurrence_ordering_choice tc
+                          JOIN graphitron_occurrence_ordering_key tk
+                            ON tk.graph_name = tc.graph_name AND tk.coordinate = tc.coordinate
+                           AND tk.choice = tc.choice AND tk.bound = t.bound
+                         WHERE tc.graph_name = o.graph_name AND tc.coordinate = o.coordinate
+                           AND tc.kind = 'TABLE_KEY')
+            AND (NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_connection pc
+                              WHERE pc.graph_name = o.graph_name AND pc.coordinate = o.coordinate)
+                 OR EXISTS (SELECT 1 FROM sql_constraint ik
+                             WHERE ik.source_name = t.table_source_name AND ik.table_schema = t.table_schema
+                               AND ik.table_name = t.table_name AND ik.constraint_type = 'UNIQUE'
+                               AND ik.identifies_row)))
    AND NOT EXISTS (SELECT 1 FROM graphql_directive_application d
                     WHERE d.graph_name = o.graph_name AND d.coordinate = o.element_coordinate
                       AND d.directive_name = 'defaultOrder')

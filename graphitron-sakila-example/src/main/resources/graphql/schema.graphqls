@@ -647,6 +647,9 @@ type Query {
     splitParents: [SplitParent!]! @defaultOrder(primaryKey: true)
     # Execution-tier root for the keyless-target @splitQuery ordering fixture below (RoleHolder).
     roleHolders: [RoleHolder!]! @defaultOrder(primaryKey: true)
+    # Execution-tier root over role_assignment, which has no primary key: with no order written it is
+    # read in #tableKey, every column whose type sorts, in column order.
+    roleAssignments: [RoleAssignment!]!
     # R450 execution-tier root for the hop-0-filter grain-proof fixture below. Returns both parents
     # in one list so their single-cardinality targetSplit fields batch through one DataLoader.
     splitFilterParents: [SplitFilterParent!]! @defaultOrder(primaryKey: true)

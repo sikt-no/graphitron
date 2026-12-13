@@ -3007,6 +3007,19 @@ class GraphQLQueryTest {
     }
 
     @Test
+    void rootList_overAKeylessTable_readsInTheTableKey() {
+        // role_assignment has no primary key, and Query.roleAssignments writes no order, so it is read
+        // in #tableKey: holder_id, role_code, role_name. The seed stores each holder's rows against
+        // role_code (holder 1 as ZETA, ALFA, MIKE), so an emission reading no order returns storage
+        // order and this expectation rejects it.
+        Map<String, Object> data = execute("{ roleAssignments { roleCode } }");
+
+        assertThat(data).extractingByKey("roleAssignments", as(list(Map.class)))
+            .extracting(r -> r.get("roleCode"))
+            .containsExactly("ALFA", "MIKE", "ZETA", "BRAVO", "YOTA");
+    }
+
+    @Test
     void splitTableFieldList_honoursDefaultOrder_underALookupKeyNarrowing() {
         // The @lookupKey arm of the same coordinate family. @lookupKey narrows which rows the
         // batch returns; it is not an axis on which a declared sort may turn, so the narrowed

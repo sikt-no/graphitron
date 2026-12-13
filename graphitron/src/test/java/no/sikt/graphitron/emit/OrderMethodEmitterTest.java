@@ -109,15 +109,16 @@ class OrderMethodEmitterTest {
     }
 
     @Test
-    void aKeylessTablesKeyHasNoMethodYet() {
+    void aKeylessTablesKeyIsReadInTheColumnsTheStoreStates() {
         // role_assignment has no primary key; RoleHolder.rolesUnordered reads it in #tableKey, its every
         // sortable column, and RoleHolder.rolesOrdered in its @defaultOrder.
         var orders = FACTS.read("defects/ordering-refusals", graph -> OrderMethodQuery.read(graph.handle()));
-        assertThat(orders)
-            .filteredOn(order -> order.table().tableName().equals("role_assignment"))
-            .extracting(order -> order.kind() + " " + order.choice())
-            .contains("WRITTEN RoleHolder.rolesOrdered")
-            .noneMatch(order -> order.startsWith("PRIMARY_KEY"));
+        var keyless = orders.stream().filter(order -> order.table().tableName().equals("role_assignment")).toList();
+        assertThat(keyless).extracting(OrderMethodQuery.Order::choice)
+            .contains("#tableKey", "RoleHolder.rolesOrdered");
+        assertThat(keyless).filteredOn(order -> order.choice().equals("#tableKey")).singleElement()
+            .satisfies(order -> assertThat(order.keys()).extracting(key -> key.column().sqlName())
+                .containsExactly("holder_id", "role_code", "role_name"));
     }
 
     /**
@@ -165,7 +166,7 @@ class OrderMethodEmitterTest {
 
             private static Ordered.Page filmOrder(String order, String dir) {
                 return switch (order) {
-                    case "primaryKey" -> FilmOrders.primaryKey(FILM);
+                    case "tableKey" -> FilmOrders.tableKey(FILM);
                     case "TITLE" -> dir == null ? FilmOrders.filmSort$TITLE(FILM)
                         : FilmOrders.filmSort$TITLE(FILM, SortOrder.valueOf(dir));
                     case "LENGTH_DESC" -> dir == null ? FilmOrders.filmSort$LENGTH_DESC(FILM)
@@ -192,9 +193,9 @@ class OrderMethodEmitterTest {
                 var b = no.sikt.graphitron.rewrite.test.jooq.multischema_b.Tables.EVENT;
                 return switch (schema) {
                     case "multischema_a" -> page(dsl, EVENT, EVENT.EVENT_ID,
-                        ordermethods.orders.multischema_a.EventOrders.primaryKey(EVENT), List.of(), null, false, size);
+                        ordermethods.orders.multischema_a.EventOrders.tableKey(EVENT), List.of(), null, false, size);
                     case "multischema_b" -> page(dsl, b, b.EVENT_ID,
-                        ordermethods.orders.multischema_b.EventOrders.primaryKey(b), List.of(), null, false, size);
+                        ordermethods.orders.multischema_b.EventOrders.tableKey(b), List.of(), null, false, size);
                     default -> throw new IllegalArgumentException(schema);
                 };
             }
@@ -329,7 +330,7 @@ class OrderMethodEmitterTest {
         assertThat(walk("TITLE", null)).isEqualTo(films(Tables.FILM.TITLE.asc(), Tables.FILM.FILM_ID.asc()));
         assertThat(walk("LENGTH_DESC", null))
             .isEqualTo(films(Tables.FILM.LENGTH.desc().nullsLast(), Tables.FILM.FILM_ID.desc()));
-        assertThat(walk("primaryKey", null)).isEqualTo(films(Tables.FILM.FILM_ID.asc()));
+        assertThat(walk("tableKey", null)).isEqualTo(films(Tables.FILM.FILM_ID.asc()));
     }
 
     @Test
@@ -388,7 +389,7 @@ class OrderMethodEmitterTest {
         assertThat(film("TITLE_C", null, academy, false).ids()).containsExactly(2, 3);
         assertThat(film("TITLE", null, null, false).first()).isEqualTo(academy);
         assertThat(film("TITLE_C", null, null, false).first()).isEqualTo(academy);
-        assertThat(film("primaryKey", null, writtenTheOldWay("[3]"), false).ids()).containsExactly(4, 5);
+        assertThat(film("tableKey", null, writtenTheOldWay("[3]"), false).ids()).containsExactly(4, 5);
 
         var noLanguage = writtenTheOldWay("[null,4]");
         assertThat(film("ORIGINAL_LANGUAGE", null, noLanguage, true).ids()).containsExactly(3, 1);

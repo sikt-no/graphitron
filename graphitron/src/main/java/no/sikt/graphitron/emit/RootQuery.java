@@ -385,12 +385,11 @@ public final class RootQuery {
 
     /**
      * The order a root list is read in where the client picks none, as {@link OrderMethodQuery} names
-     * it: its kind and name, which name its method, and the table it is read against, which names the
-     * unit holding the method ({@link OrderMethodEmitter#className}).
+     * it: its choice, which names its method, and the table it is read against, which names the unit
+     * holding the method ({@link OrderMethodEmitter#className}).
      */
-    public record DefaultOrder(String kind, String choice, TableRef table) {
+    public record DefaultOrder(String choice, TableRef table) {
         public DefaultOrder {
-            Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(choice, "choice");
             Objects.requireNonNull(table, "table");
         }
@@ -1744,8 +1743,8 @@ public final class RootQuery {
      * Each root list's default order, the choice it is read in where the client picks none: its written
      * keys in sequence, then the row-key columns the store completes it with, each turned where the
      * default is read descending. A completing column identifies the row, so it sorts no nulls apart.
-     * Into {@code defaults} goes each root's default order as {@link OrderMethodQuery} names its method:
-     * the table's key by its primary key's constraint, any other choice by how it is spelled.
+     * Into {@code defaults} goes each root's default order by its choice, as {@link OrderMethodQuery}
+     * names its method.
      */
     private static Map<String, List<Key>> orders(StoreHandle store, Map<String, DefaultOrder> defaults) {
         var o = GRAPHITRON_OCCURRENCE_ORDERING;
@@ -1754,7 +1753,6 @@ public final class RootQuery {
         var kc = GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
         var sc = GRAPHITRON_OCCURRENCE_ORDERING_COMPLETION;
         var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
-        var pk = SQL_PRIMARY_KEY;
         var c = SQL_COLUMN;
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var out = new LinkedHashMap<String, List<Key>>();
@@ -1762,15 +1760,13 @@ public final class RootQuery {
         var hops = sortKeyHops(store);
         store.dsl()
             .select(o.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE, c.NULLABLE,
-                k.DIRECTION, k.COLLATION, k.KIND, k.CHOICE, k.BOUND, k.POSITION, ch.KIND, pk.CONSTRAINT_NAME,
-                bt.TABLE_SOURCE_NAME, bt.TABLE_SCHEMA, bt.TABLE_NAME, o.DEFAULT_DIRECTION)
+                k.DIRECTION, k.COLLATION, k.KIND, k.CHOICE, k.BOUND, k.POSITION, bt.TABLE_SOURCE_NAME,
+                bt.TABLE_SCHEMA, bt.TABLE_NAME, o.DEFAULT_DIRECTION)
             .from(o)
             .join(p).on(p.GRAPH_NAME.eq(o.GRAPH_NAME), p.COORDINATE.eq(o.COORDINATE), p.START.eq("ROOT"))
             .join(ch).on(ch.GRAPH_NAME.eq(o.GRAPH_NAME), ch.COORDINATE.eq(o.COORDINATE), ch.CHOICE.eq(o.DEFAULT_CHOICE))
             .join(k).on(k.GRAPH_NAME.eq(ch.GRAPH_NAME), k.COORDINATE.eq(ch.COORDINATE), k.CHOICE.eq(ch.CHOICE))
             .join(bt).on(bt.GRAPH_NAME.eq(k.GRAPH_NAME), bt.COORDINATE.eq(k.COORDINATE), bt.BOUND.eq(k.BOUND))
-            .leftJoin(pk).on(pk.SOURCE_NAME.eq(bt.TABLE_SOURCE_NAME), pk.TABLE_SCHEMA.eq(bt.TABLE_SCHEMA),
-                pk.TABLE_NAME.eq(bt.TABLE_NAME))
             .leftJoin(kc).on(kc.GRAPH_NAME.eq(k.GRAPH_NAME), kc.COORDINATE.eq(k.COORDINATE), kc.CHOICE.eq(k.CHOICE),
                 kc.BOUND.eq(k.BOUND), kc.POSITION.eq(k.POSITION))
             .leftJoin(c).on(c.SOURCE_NAME.eq(kc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
@@ -1782,16 +1778,13 @@ public final class RootQuery {
                     row.value2() == null ? null : new ColumnRef(row.value2(), row.value3(), row.value4(), row.value5()),
                     Boolean.TRUE.equals(row.value6()), row.value7(), row.value8(), row.value9(),
                     List.of(row.value1(), row.value10(), row.value11(), row.value12()), hops));
-                if ("DESC".equals(row.value18())) {
+                if ("DESC".equals(row.value16())) {
                     descending.add(row.value1());
                 }
                 if (!defaults.containsKey(row.value1())) {
-                    var table = tableRef(store, row.value15(), row.value16(), row.value17());
-                    boolean tableKey = "TABLE_KEY".equals(row.value13());
-                    if (table != null && (!tableKey || row.value14() != null)) {
-                        defaults.put(row.value1(), tableKey
-                            ? new DefaultOrder("PRIMARY_KEY", row.value14(), table)
-                            : new DefaultOrder("WRITTEN", row.value10(), table));
+                    var table = tableRef(store, row.value13(), row.value14(), row.value15());
+                    if (table != null) {
+                        defaults.put(row.value1(), new DefaultOrder(row.value10(), table));
                     }
                 }
             });

@@ -603,7 +603,7 @@ public final class ProjectionEmitter {
     private static CodeBlock orderCall(ProjectionQuery.Order order, String table, String dir, String outputPackage) {
         var unit = OrderMethodEmitter.className(outputPackage, ClassName.bestGuess(order.constantsClassName()),
             ClassName.bestGuess(order.tableClassName()));
-        var method = OrderMethodEmitter.methodName(order.kind(), order.choice());
+        var method = OrderMethodEmitter.methodName(order.choice());
         return dir == null
             ? CodeBlock.of("$T.$L($L).$L()", unit, method, table, OrderedEmitter.SORT_FIELDS)
             : CodeBlock.of("$T.$L($L, $L).$L()", unit, method, table, dir, OrderedEmitter.SORT_FIELDS);

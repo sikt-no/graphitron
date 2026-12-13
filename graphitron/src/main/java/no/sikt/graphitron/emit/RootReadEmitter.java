@@ -290,7 +290,7 @@ public final class RootReadEmitter {
         return CodeBlock.builder()
             .addStatement("$T ordered = $T.$L($L)", carrier,
                 OrderMethodEmitter.className(names.outputPackage(), order.table()),
-                OrderMethodEmitter.methodName(order.kind(), order.choice()), table)
+                OrderMethodEmitter.methodName(order.choice()), table)
             .build();
     }
 
