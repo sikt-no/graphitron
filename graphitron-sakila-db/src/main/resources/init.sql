@@ -1312,6 +1312,21 @@ AS $$
     RETURNING film_endorsement.endorsement_id
 $$;
 
+-- Routine-read fixture for a generated scalar taken by its components at a query root: one row whose
+-- note records the four text values a path's components hand over, joined by bars, a null shown as
+-- <null>, as endorse_film_along_path writes them, so a test reads back what the function received.
+CREATE OR REPLACE FUNCTION public.note_along_path(
+    p_text  TEXT,
+    p_start TEXT,
+    p_path  TEXT,
+    p_end   TEXT
+) RETURNS TABLE(note TEXT)
+LANGUAGE sql STABLE
+AS $$
+    SELECT coalesce(p_text, '<null>') || '|' || coalesce(p_start, '<null>') || '|'
+           || coalesce(p_path, '<null>') || '|' || coalesce(p_end, '<null>')
+$$;
+
 -- R451 routine fixture: a scalar (non-table-valued) function pinning JooqCatalog's
 -- exists-but-not-table-valued resolution arm. jOOQ places it in the generated `routines`
 -- package (not `tables`), so @routine naming it must land the typed Deferred routed off

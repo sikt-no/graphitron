@@ -75,7 +75,7 @@ With `mottakersti: "Soknad.soker"` the function receives `'Soknad'` and `'Soker'
 [[where-a-value-is-checked]]
 == Where a value is checked
 
-A value is decoded where a call takes one of its components: a root or child xref:service.adoc[`@service`], and a xref:routine.adoc[`@routine`] writing on the mutation root. The decode runs before the call and any transaction, against the schema the service actually serves, so a type or field added or removed by a schema customizer counts as served, and the federation and introspection types, whose names start with `_`, are never a value. The argument's `@assertType` requirements run right after.
+A value is decoded where a call takes one of its components: a root or child xref:service.adoc[`@service`], and a xref:routine.adoc[`@routine`] on a root field, a read on the query root or a write on the mutation root. The decode runs before the call and any transaction, against the schema the service actually serves, so a type or field added or removed by a schema customizer counts as served, and the federation and introspection types, whose names start with `_`, are never a value. The argument's `@assertType` requirements run right after.
 
 *When a value is wrong*, the field answers a client error at the argument's path, as a malformed node id does, and nothing is called. The message names the argument and what is wrong:
 
@@ -97,7 +97,7 @@ A null or absent value is not checked and hands every component as null.
 * A name past the scalar that is none of its kind's components is xref:../defects.adoc#argmapping-path-unresolved[`ARGMAPPING_PATH_UNRESOLVED`].
 * A parameter takes the component's class, a `String` for every component today; another is xref:../defects.adoc#parameter-mismatch[`PARAMETER_MISMATCH`], at a routine judged against the function's parameter type.
 * A list of these scalars, or one read through a list of input objects, is not supported yet: xref:../defects.adoc#generated-scalar-list-unsupported[`GENERATED_SCALAR_LIST_UNSUPPORTED`].
-* A component bound at a xref:condition.adoc[`@condition`], at a `@routine` step of a field's path or at a `@routine` read on the query root is not supported yet: xref:../defects.adoc#generated-scalar-site-unsupported[`GENERATED_SCALAR_SITE_UNSUPPORTED`].
+* A component bound at a xref:condition.adoc[`@condition`] or at a `@routine` step of a field's path is not supported yet: xref:../defects.adoc#generated-scalar-site-unsupported[`GENERATED_SCALAR_SITE_UNSUPPORTED`].
 
 [[as-output]]
 == As output

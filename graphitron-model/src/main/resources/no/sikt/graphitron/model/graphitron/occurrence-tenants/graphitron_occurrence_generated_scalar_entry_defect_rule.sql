@@ -78,7 +78,7 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column, 'GENERAT
  GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL
 -- A generated scalar's component bound at a call the store does not emit yet, at the argMapping
--- string: a @condition's, or a @routine's that is no mutation root's write. The detail is the
+-- string: a @condition's, or a child @routine step's. The detail is the
 -- directive.
 SELECT pr.graph_name, pr.source_name, pr.source_line, pr.source_column, 'GENERATED_SCALAR_SITE_UNSUPPORTED',
        MIN(d.directive_name), 'occurrence-tenants'

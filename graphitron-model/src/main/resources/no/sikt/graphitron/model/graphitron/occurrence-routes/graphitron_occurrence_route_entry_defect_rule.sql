@@ -153,7 +153,7 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
  WHERE o.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step s
                     WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate AND s.is_list)
    -- Not a component landing where a call is still rendered without the store: a @condition's, and a
-   -- @routine's that is not a mutation root's write, as graphitron_argmapping_landing_deferral states.
+   -- child @routine step's, as graphitron_argmapping_landing_deferral states.
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
                      JOIN graphitron_argmapping_landing_deferral d
                        ON d.graph_name = l.graph_name AND d.coordinate = l.coordinate

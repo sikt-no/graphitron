@@ -4222,7 +4222,7 @@ CREATE TABLE graphitron_argmapping_landing_deferral (
     ON DELETE CASCADE,
   CHECK (directive_name IN ('condition', 'routine'))
 );
-COMMENT ON TABLE graphitron_argmapping_landing_deferral IS 'A generated scalar''s component an argMapping entry lands where its call is still rendered without the store: one row per landing receiving a component under a @condition, or under a @routine that is no mutation root''s. For example t: filter.sti.startType in the @condition on Query.filteredFilms(filter:) is one, and a pair of a mutation root''s @routine none.';
+COMMENT ON TABLE graphitron_argmapping_landing_deferral IS 'A generated scalar''s component an argMapping entry lands where its call is still rendered without the store: one row per landing receiving a component under a @condition, or under a @routine that is no root''s, a child routine''s step. For example t: filter.sti.startType in the @condition on Query.filteredFilms(filter:) is one, and a pair of a query or mutation root''s @routine none.';
 COMMENT ON COLUMN graphitron_argmapping_landing_deferral.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_argmapping_landing_deferral.coordinate IS 'the element the mapping''s application is on; with the next six columns, the landing';
 COMMENT ON COLUMN graphitron_argmapping_landing_deferral.directive_name IS 'the mapping''s directive, condition or routine';
@@ -16152,7 +16152,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('GENERATED_SCALAR_LIST_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_GENERATED_SCALAR_LIST_UNSUPPORTED',
    'An argument or input field of a @generatedScalar type is a list, or is read through one, and decoding a value per element is not supported yet: take one value.'),
   ('GENERATED_SCALAR_SITE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_GENERATED_SCALAR_SITE_UNSUPPORTED',
-   'A @generatedScalar component is bound at a call whose decode is not generated yet, a @condition or a @routine other than a mutation''s write: take the component at a @service or a mutation''s @routine.'),
+   'A @generatedScalar component is bound at a call whose decode is not generated yet, a @condition or a child @routine step: take the component at a @service or a root field''s @routine.'),
   ('GENERATED_SCALAR_COLUMN_NOT_TEXT', 'error', 'GRAPHITRON', 'GRAPHITRON_GENERATED_SCALAR_COLUMN_NOT_TEXT',
    'An output field of a @generatedScalar type reads a column that holds no string, and the field hands back the stored text as it is: read a text column, or give the field another type.'),
   ('WRITE_TABLES_DISAGREE', 'error', 'GRAPHITRON', 'GRAPHITRON_WRITE_TABLES_DISAGREE',
@@ -17543,9 +17543,9 @@ INSERT INTO meta_relation VALUES
    'For example input.ids on @service at Query.filmsByPath is taken under Query.filmsByPath, and so would a misspelt input.idz be.',
    'Stated once because two rules build on it, the step heads and the refusal of a path that lands nowhere, both of the argmapping-landings stage, which each spelled it in a common table expression the rule files no longer hold. The landings and steps cannot stand in for it: they hold only the paths that resolve, and the refusal is about the ones that do not. Written by argmapping-landings ahead of its steps: the stage runs right after the one writing the occurrences, the last of its inputs to be written, and holds both readers. Carries the key alone: the path and where it was written are read off the pair, the call''s name and kind off its occurrence.'),
   ('graphitron_argmapping_landing_deferral', 'graph-argmapping-pair-call', 'graphitron',
-   'A generated scalar''s component an argMapping entry lands where its call is still rendered without the store: one row per landing receiving a component under a @condition, or under a @routine that is no mutation root''s.',
-   'For example t: filter.sti.startType in the @condition on Query.filteredFilms(filter:) is one, and a pair of a mutation root''s @routine none.',
-   'Three readers in two stages asked which component landings are deferred: the generated scalar defects of occurrence-tenants, which raise GENERATED_SCALAR_SITE_UNSUPPORTED at them and let them win over a scalar bound whole, and the undecoded check of occurrence-routes, which stands aside for them. Each spelled the routine call and its mutation root again. Keyed by the landing, with a foreign key to it, so a landing the reading no longer states takes the row with it. Written by occurrence-producers, the first stage holding the routine calls, and staged.'),
+   'A generated scalar''s component an argMapping entry lands where its call is still rendered without the store: one row per landing receiving a component under a @condition, or under a @routine that is no root''s, a child routine''s step.',
+   'For example t: filter.sti.startType in the @condition on Query.filteredFilms(filter:) is one, and a pair of a query or mutation root''s @routine none.',
+   'Three readers in two stages asked which component landings are deferred: the generated scalar defects of occurrence-tenants, which raise GENERATED_SCALAR_SITE_UNSUPPORTED at them and let them win over a scalar bound whole, and the undecoded check of occurrence-routes, which stands aside for them. Each spelled the routine call and its root producer again. Keyed by the landing, with a foreign key to it, so a landing the reading no longer states takes the row with it. Written by occurrence-producers, the first stage holding the routine calls, and staged.'),
   ('graphitron_argmapping_landing', 'graph-argmapping-pair-call', 'graphitron',
    'Where one written argMapping entry''s argument path lands under one occurrence of its call: one row per entry and call occurrence whose path resolves.',
    'For example input.ids on @service at Query.filmsByPath lands on Query.filmsByPath(input.ids:).',

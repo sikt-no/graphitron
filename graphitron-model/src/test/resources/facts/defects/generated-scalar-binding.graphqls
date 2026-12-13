@@ -18,11 +18,10 @@
 #   per element, which is deferred, the detail the scalar; the positive rule does not judge them.
 #   Near miss Query.one takes a component of a single value.
 # - GENERATED_SCALAR_SITE_UNSUPPORTED: the decode is generated for @service calls and for a @routine
-#   writing on the mutation root, so a component bound at a @condition (Query.filteredFilms), at a
-#   child @routine step (Actor.filmsAlong) or at a @routine read on the query root
-#   (Query.filmsByRoutine) is deferred at the argMapping string, the detail the directive; the
-#   positive rule does not judge what such a site takes. Near miss Mutation.endorse binds a
-#   component at a mutation's @routine.
+#   on a root field, so a component bound at a @condition (Query.filteredFilms) or at a child
+#   @routine step (Actor.filmsAlong) is deferred at the argMapping string, the detail the directive;
+#   the positive rule does not judge what such a site takes. Near misses Mutation.endorse and
+#   Query.filmsByRoutine bind a component at a mutation's and at a query's @routine.
 
 extend schema @withConfiguration(outboxTable: "outbox")
 
@@ -107,7 +106,6 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   GENERATED_SCALAR_LIST_UNSUPPORTED, PathElement.sti
   GENERATED_SCALAR_SITE_UNSUPPORTED, Actor.filmsAlong
   GENERATED_SCALAR_SITE_UNSUPPORTED, Query.filteredFilms(filter:)
-  GENERATED_SCALAR_SITE_UNSUPPORTED, Query.filmsByRoutine
   """)
 
 # The deferrals' details: the scalar a list holds, the directive a site is.
@@ -118,7 +116,6 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   GENERATED_SCALAR_LIST_UNSUPPORTED, PathElement.sti
   GENERATED_SCALAR_SITE_UNSUPPORTED, Actor.filmsAlong
   GENERATED_SCALAR_SITE_UNSUPPORTED, Query.filteredFilms(filter:)
-  GENERATED_SCALAR_SITE_UNSUPPORTED, Query.filmsByRoutine
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('GENERATED_SCALAR_LIST_UNSUPPORTED', 'GENERATED_SCALAR_SITE_UNSUPPORTED')",
@@ -133,5 +130,5 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
 # for in, film.
 extend schema @expectEquals(relation: "graphitron_entry_defect_table", where: "code = 'COLUMN_UNRESOLVED'", rows: """
   source_line, table_name
-  66,          film
+  65,          film
   """)

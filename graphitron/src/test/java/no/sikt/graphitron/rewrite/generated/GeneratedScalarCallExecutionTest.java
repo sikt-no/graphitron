@@ -19,12 +19,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * A generated scalar taken at a call by its components, through the generated facade of the fact
  * scenario {@code generated-scalar-call.graphqls} against the shared database: what needs a request.
- * A root and a child {@code @service} and a routine write each receive the components their
- * argMapping names, decoded against the schema the facade serves, a null value as nulls, and a wrong
+ * A root and a child {@code @service}, a routine read on the query root and a routine write each
+ * receive the components their argMapping names, decoded against the schema the facade serves, a
+ * null value as nulls, and a wrong
  * value is answered as an error on the field it was given on with nothing called. A value read out of
  * an input object, as opptak's {@code input.mottakersti} is, is decoded, checked and refused at its
  * own path, one input object down as well as at the first. The services hand back what they were
- * given ({@link GeneratedScalarService}), and the routine writes it into an endorsement's note.
+ * given ({@link GeneratedScalarService}), the routine read hands it back as its row's note, and the
+ * routine write writes it into an endorsement's note.
  *
  * <p>What a decoder accepts and refuses, and what each {@code @assertType} operator holds for, is
  * {@link no.sikt.graphitron.emit.GeneratedScalarDecodeEmitterTest}'s, which runs the generated
@@ -100,6 +102,25 @@ class GeneratedScalarCallExecutionTest {
         assertThat(result.getErrors())
             .anySatisfy(error -> assertThat(error.getMessage()).contains("path: Film has no field nope"));
         assertThat(endorsements()).as("nothing was written").isEqualTo(before);
+    }
+
+    @Test
+    void aRoutineReadOnTheQueryRootReceivesTheComponents() {
+        assertThat((List<Map<String, Object>>) data("{ noteAlong(path: \"Film.title\") { note } }").get("noteAlong"))
+            .singleElement()
+            .satisfies(row -> assertThat(row.get("note")).isEqualTo("Film.title|Film|title|String"));
+    }
+
+    @Test
+    void aRoutineReadReceivesNullComponentsForANullPath() {
+        assertThat((List<Map<String, Object>>) data("{ noteAlong(path: null) { note } }").get("noteAlong"))
+            .singleElement()
+            .satisfies(row -> assertThat(row.get("note")).isEqualTo("<null>|<null>|<null>|<null>"));
+    }
+
+    @Test
+    void aRoutineReadIsRefusedAWrongPathAtItsField() {
+        assertRefused("{ noteAlong(path: \"Film.nope\") { note } }", "noteAlong", "path: Film has no field nope");
     }
 
     @Test

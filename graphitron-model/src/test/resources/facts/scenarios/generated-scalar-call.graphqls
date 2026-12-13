@@ -4,7 +4,8 @@
 # requirements its @assertType states, before anything is called. Query.along hands a path's four
 # components to a service, and each alongX field puts one kind of requirement in front of it;
 # Query.named takes a TYPE_NAME's name; Film.ends is a child service taking components, decoded in
-# its fetcher before it loads; Mutation.endorseAlong a routine write taking them. Query.occupants
+# its fetcher before it loads; Mutation.endorseAlong a routine write taking them, and Query.noteAlong
+# a routine read on the query root. Query.occupants
 # reaches a union, which a path cannot step past, and Query.node the Node interface, where a path may
 # end and which alongToNode requires its end to implement. Query.alongInput and
 # Mutation.endorseAlongInput take their components out of an input object, as opptak's
@@ -67,6 +68,12 @@ input InnerInput {
   p: Path
 }
 
+"What a routine read was handed, one row of its own result."
+type PathNote {
+  "The components the routine received, joined by bars."
+  note: String
+}
+
 "A film endorsement, read from the film_endorsement table."
 type FilmEndorsement @table(name: "film_endorsement") {
   "What the endorsement says, here what the routine was handed."
@@ -109,6 +116,10 @@ type Query {
   "The components of the path, the type name and the deeper path's end, all read out of the input."
   alongInput(input: PathInput): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.GeneratedScalarService", method: "alongInput", argMapping: "text: input.p.text, start: input.p.startType, steps: input.p.path, end: input.p.endType, name: input.t.name, innerEnd: input.inner.p.endType"})
+  "The components of the path it is given, as a routine read on the query root receives them."
+  noteAlong(path: Path): [PathNote!]
+    @routine(name: "note_along_path", argMapping: "pText: path.text, pStart: path.startType, pPath: path.path, pEnd: path.endType")
+    @defaultOrder(fields: [{name: "note"}])
   "The type name it is given, handed back by a service echoing its marker."
   named(type: TypeName): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "noDatabase", argMapping: "marker: type.name"})
@@ -132,6 +143,7 @@ extend schema @assertContains(relation: "graphitron_argmapping_landing", rows: "
   Query.named,           marker,      Query.named(type:),          name,          COMPONENT
   Film.ends,             end,         Film.ends(path:),            endType,       COMPONENT
   Mutation.endorseAlong, pEnd,        Mutation.endorseAlong(path:), endType,      COMPONENT
+  Query.noteAlong,       pStart,      Query.noteAlong(path:),      startType,     COMPONENT
   Query.alongInput,      start,       Query.alongInput(input.p:),  startType,     COMPONENT
   Query.alongInput,      name,        Query.alongInput(input.t:),  name,          COMPONENT
   Query.alongInput,      innerEnd,    Query.alongInput(input.inner.p:), endType,  COMPONENT
@@ -145,4 +157,5 @@ extend schema @assertContains(relation: "graphitron_occurrence_binding_extractio
   coordinate,                   extraction,       component
   Mutation.endorseAlong(film:), AS_SENT,
   Mutation.endorseAlong(path:), SCALAR_COMPONENT, endType
+  Query.noteAlong(path:),       SCALAR_COMPONENT, endType
   """)
