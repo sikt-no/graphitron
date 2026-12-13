@@ -152,6 +152,45 @@ public final class ProjectionEmitter {
         return "ABSENT$" + String.join("$", chain);
     }
 
+    /** What the name a construct occurrence's slot is projected under starts with. */
+    static final String SLOT_PREFIX = "__slot_";
+
+    /**
+     * The name the slot {@code slot} of the construct occurrence {@code chain} reaches in {@code type}'s
+     * unit is projected under: the prefix, the type and its delimiter, the field names down to it and the
+     * slot, each apart by the path delimiter. Two constructs of one type under one parent are apart by
+     * their chains.
+     */
+    static String slotAlias(String type, List<String> chain, String slot) {
+        return SLOT_PREFIX + type + "$" + String.join(PATH_DELIMITER, chain) + PATH_DELIMITER + slot;
+    }
+
+    /** The constant a unit's class declares {@link #slotAlias} under. */
+    static String slotConstant(List<String> chain, String slot) {
+        return identifier("SLOT$" + String.join("$", chain) + "$" + slot);
+    }
+
+    /** The subpackage of the output package the record a construct builds lands in. */
+    public static final String CONSTRUCTS = "constructs";
+
+    /** The record the type {@code type} a construct builds is, in the output package {@code outputPackage}. */
+    public static ClassName constructRecordClass(String outputPackage, String type) {
+        return ClassName.get(outputPackage + "." + CONSTRUCTS, type);
+    }
+
+    /** The record component and accessor the slot of {@code component} is held under. */
+    public static String componentName(ConstructEmission.Component component) {
+        return javax.lang.model.SourceVersion.isName(component.slot()) ? component.slot()
+            : "slot" + component.position();
+    }
+
+    /** {@code name} with every character no Java identifier may hold replaced by an underscore. */
+    private static String identifier(String name) {
+        var out = new StringBuilder();
+        name.codePoints().forEach(cp -> out.appendCodePoint(Character.isJavaIdentifierPart(cp) ? cp : '_'));
+        return out.toString();
+    }
+
     /** What a nesting level's result key is followed by in the names written beneath it. */
     static final String PATH_DELIMITER = "/";
 
@@ -225,6 +264,16 @@ public final class ProjectionEmitter {
                 .build());
             project.addStatement("fields.add($T.field($L).as($L))", DSL, absence(nesting), constant);
         }
+        // Each construct occurrence's slots, whatever the selection: its fetcher builds its record of them.
+        for (var construct : constructs(unit.arms())) {
+            for (var slot : construct.slots()) {
+                String constant = slotConstant(construct.chain(), slot.slot());
+                type.addField(FieldSpec.builder(String.class, constant, Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
+                    .initializer("$S", slotAlias(unit.type(), construct.chain(), slot.slot()))
+                    .build());
+                project.addStatement("fields.add(table.$L.as($L))", slot.column().javaName(), constant);
+            }
+        }
         type.addMethod(project
             .beginControlFlow("if (fields.isEmpty())")
             .addStatement("fields.add($T.inline(1).as($S))", DSL, ROW_PRESENT)
@@ -251,6 +300,98 @@ public final class ProjectionEmitter {
         return method.addStatement("return $T.TRUE.equals((($T) source).get($T.$L, $T.class)) ? null : source",
             Boolean.class, RECORD, unitClass(outputPackage, nesting.unitType()), absenceConstant(nesting.chain()),
             Boolean.class).build();
+    }
+
+    /**
+     * The fetcher of a {@code @construct} field whose unit the store emits, {@code public static Object
+     * <field>(Object source)}: null where its unit projects its absence and the row states it absent,
+     * else the record of {@code type}, its components read off the row under their slot aliases, in the
+     * record's order.
+     */
+    public static MethodSpec constructFetcher(String outputPackage, ProjectionFlip.Nesting nesting,
+                                              ConstructEmission.Type type, List<ProjectionQuery.Slot> slots) {
+        var unit = unitClass(outputPackage, nesting.unitType());
+        var method = MethodSpec.methodBuilder(nesting.field())
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(Object.class)
+            .addParameter(Object.class, "source")
+            .addStatement("$T row = ($T) source", RECORD, RECORD);
+        if (nesting.absent()) {
+            method.beginControlFlow("if ($T.TRUE.equals(row.get($T.$L, $T.class)))", Boolean.class, unit,
+                    absenceConstant(nesting.chain()), Boolean.class)
+                .addStatement("return null")
+                .endControlFlow();
+        }
+        var values = new ArrayList<CodeBlock>();
+        for (var component : type.components()) {
+            var slot = slots.stream().filter(sl -> sl.slot().equals(component.slot())).findFirst()
+                .orElseThrow(() -> new IllegalStateException("The store states no column filling the slot "
+                    + component.slot() + " of " + type.name() + " under " + nesting.coordinate()));
+            values.add(CodeBlock.of("row.get($T.$L, $T.class)", unit, slotConstant(nesting.chain(), slot.slot()),
+                CatalogRefs.decodeBindingType(component.javaType())));
+        }
+        return method.addStatement("return new $T($L)", constructRecordClass(outputPackage, type.name()),
+            CodeBlock.join(values, ", ")).build();
+    }
+
+    /**
+     * The record the type {@code type} a construct builds is: one component per slot its fields read,
+     * in the record's order, each of the Java type every fill agrees on. Graphitron's own; no code but
+     * the construct's fetcher and the type's field fetchers names it.
+     */
+    public static TypeSpec constructRecord(ConstructEmission.Type type) {
+        var constructor = MethodSpec.constructorBuilder();
+        for (var component : type.components()) {
+            constructor.addParameter(CatalogRefs.decodeBindingType(component.javaType()), componentName(component));
+        }
+        return TypeSpec.recordBuilder(type.name())
+            .addModifiers(Modifier.PUBLIC)
+            .addJavadoc("The values a {@code @construct} builds {@code $L} of, one per slot its fields read.\n",
+                type.name())
+            .recordConstructor(constructor.build())
+            .build();
+    }
+
+    /**
+     * The fetcher of the field {@code read} of a type a construct builds, {@code public static Object
+     * <field>(Object source)}, the source being the record: a column field the component its slot names,
+     * a foreign node id field its key components encoded, in key order, by the owner's foreign encoder,
+     * which answers null where any of them is null. Null where the record is.
+     */
+    public static MethodSpec componentFetcher(String outputPackage, ConstructEmission.Type type,
+                                              ConstructEmission.FieldRead read) {
+        var record = constructRecordClass(outputPackage, type.name());
+        var method = MethodSpec.methodBuilder(read.field())
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(Object.class)
+            .addParameter(Object.class, "source")
+            .beginControlFlow("if (source == null)")
+            .addStatement("return null")
+            .endControlFlow()
+            .addStatement("$T value = ($T) source", record, record);
+        return switch (read) {
+            case ConstructEmission.ComponentRead component -> method
+                .addStatement("return value.$L()", componentName(type.component(component.slot())))
+                .build();
+            case ConstructEmission.ForeignNodeIdRead id -> method
+                .addStatement("return $T.$L($L)", ClassName.get(outputPackage + ".util", "NodeIdEncoder"),
+                    NodeIdHelperNames.encodeForeign(id.typeId()),
+                    CodeBlock.join(id.slots().stream()
+                        .map(slot -> CodeBlock.of("value.$L()", componentName(type.component(slot)))).toList(), ", "))
+                .build();
+        };
+    }
+
+    /** The construct arms among {@code arms} and beneath them, each before those it nests. */
+    private static List<ProjectionQuery.Arm> constructs(List<ProjectionQuery.Arm> arms) {
+        var found = new ArrayList<ProjectionQuery.Arm>();
+        for (var arm : arms) {
+            if (nesting(arm)) {
+                if (arm.construct()) found.add(arm);
+                found.addAll(constructs(arm.nested()));
+            }
+        }
+        return found;
     }
 
     /** The nesting arms among {@code arms} and beneath them that can be absent, each before those it nests. */

@@ -52,6 +52,10 @@ import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_COMPONENT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT_SLOT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SLOT_FILL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.exists;
@@ -214,6 +218,18 @@ public final class ProjectionQuery {
     }
 
     /**
+     * One value a construct occurrence's record holds, and the column of the parent's row filling it
+     * there: the slot, its place in the record, its Java type and the column.
+     */
+    public record Slot(String slot, int position, String javaType, Column column) {
+        public Slot {
+            Objects.requireNonNull(slot, "slot");
+            Objects.requireNonNull(javaType, "javaType");
+            Objects.requireNonNull(column, "column");
+        }
+    }
+
+    /**
      * One occurrence of the unit: its coordinate, the field's name at each step from the unit's
      * type down to it, whether the field is non-null and how many lists wrap it, the columns it
      * binds, the key columns its node id packs in key order, the origin of each path that meets
@@ -227,7 +243,9 @@ public final class ProjectionQuery {
      * it states about reading it as a list, null where it states no order, what it states about
      * reading it as a single child, the occurrences nested beneath it in the order their fields
      * are declared, for a nesting field that can be absent, when it is, null where it never is, and
-     * the expressions an {@code @externalField} is computed by, one per table its values are rows of.
+     * the expressions an {@code @externalField} is computed by, one per table its values are rows of,
+     * and for a {@code @construct} occurrence the values its record holds, in the record's order,
+     * empty for every other.
      */
     public record Arm(String coordinate, List<String> chain, boolean nonNull, int listDepth,
                       List<Column> columns, List<Column> nodeKeys, List<String> pathOrigins, String side,
@@ -235,7 +253,7 @@ public final class ProjectionQuery {
                       boolean pivot, boolean nesting, List<Step> steps, String aliasOwner,
                       boolean participantOwned, List<Column> liftColumns,
                       ListRead list, SingleRead single, List<Arm> nested, Absence absence,
-                      List<Expression> expressions) {
+                      List<Expression> expressions, List<Slot> slots) {
         public Arm {
             Objects.requireNonNull(coordinate, "coordinate");
             chain = List.copyOf(chain);
@@ -246,6 +264,12 @@ public final class ProjectionQuery {
             liftColumns = List.copyOf(liftColumns);
             nested = List.copyOf(nested);
             expressions = List.copyOf(expressions);
+            slots = List.copyOf(slots);
+        }
+
+        /** Whether it is a {@code @construct} occurrence, whose fetcher builds a record of its slots. */
+        public boolean construct() {
+            return !slots.isEmpty();
         }
 
         /** The field's name, the last step of its chain. */
@@ -365,6 +389,7 @@ public final class ProjectionQuery {
         var lists = lists(store);
         var singles = singles(store);
         var absences = absences(store);
+        var slots = slots(store);
 
         // A chain starts at an occurrence with no parent; the type declaring its field is the unit
         // it belongs to.
@@ -381,7 +406,7 @@ public final class ProjectionQuery {
         for (var entry : tables.entrySet()) {
             String type = entry.getKey();
             units.put(type, new Unit(type, entry.getValue(), tableKeys.get(type),
-                arms(starts.getOrDefault(type, List.of()), List.of(), children, lists, singles, absences)));
+                arms(starts.getOrDefault(type, List.of()), List.of(), children, lists, singles, absences, slots)));
         }
         return units;
     }
@@ -436,7 +461,7 @@ public final class ProjectionQuery {
     /** The arms of {@code facts}, siblings in declaration order, each with its nested arms beneath. */
     private static List<Arm> arms(List<Fact> facts, List<String> above, Map<String, List<Fact>> children,
                                   Map<String, ListRead> lists, Map<String, SingleRead> singles,
-                                  Map<String, Absence> absences) {
+                                  Map<String, Absence> absences, Map<String, List<Slot>> slots) {
         return facts.stream()
             .sorted(Comparator.comparingInt(Fact::ordinal).thenComparing(Fact::coordinate))
             .map(fact -> {
@@ -448,8 +473,9 @@ public final class ProjectionQuery {
                     fact.participantOwned(), fact.liftColumns(), lists.get(fact.coordinate()),
                     singles.getOrDefault(fact.coordinate(), NOT_NARROWED),
                     arms(children.getOrDefault(fact.coordinate(), List.of()), chain, children, lists, singles,
-                        absences),
-                    absences.get(fact.coordinate()), fact.expressions());
+                        absences, slots),
+                    absences.get(fact.coordinate()), fact.expressions(),
+                    slots.getOrDefault(fact.coordinate(), List.of()));
             })
             .toList();
     }
@@ -750,6 +776,43 @@ public final class ProjectionQuery {
                 .where(l.GRAPH_NAME.eq(graph), l.COORDINATE.eq(coordinate), l.READ.eq("COLUMNS"))
                 .orderBy(kc.POSITION))
             .convertFrom(rs -> rs.map(Records.mapping(ProjectionQuery::column)));
+    }
+
+    /**
+     * Each construct occurrence's slots, by the occurrence: the components of the type it builds, each
+     * with the column of the parent's row its fields' fills name, in the record's order. Several fields
+     * reading one slot are filled by one column, so each slot is one row.
+     */
+    private static Map<String, List<Slot>> slots(StoreHandle store) {
+        var n = GRAPHITRON_OCCURRENCE_NESTING;
+        var no = GRAPHITRON_OCCURRENCE.as("construct_occurrence");
+        var bc = GRAPHITRON_BINDING_CLAIM;
+        var cc = GRAPHITRON_CONSTRUCT_COMPONENT;
+        var m = GRAPHITRON_OCCURRENCE.as("slot_occurrence");
+        var fc = GRAPHITRON_OCCURRENCE_SLOT_FILL_COLUMN;
+        var es = GRAPHITRON_ELEMENT_SLOT;
+        var c = SQL_COLUMN;
+        var slots = new LinkedHashMap<String, List<Slot>>();
+        store.dsl()
+            .selectDistinct(n.COORDINATE, cc.SLOT, cc.POSITION, cc.JAVA_TYPE, fc.TABLE_SOURCE_NAME, fc.TABLE_SCHEMA,
+                fc.TABLE_NAME, c.COLUMN_NAME, c.JOOQ_NAME)
+            .from(n)
+            .join(no).on(no.GRAPH_NAME.eq(n.GRAPH_NAME), no.COORDINATE.eq(n.COORDINATE))
+            .join(bc).on(bc.GRAPH_NAME.eq(no.GRAPH_NAME), bc.COORDINATE.eq(no.ELEMENT_COORDINATE),
+                bc.KIND.eq("CONSTRUCT"))
+            .join(cc).on(cc.GRAPH_NAME.eq(n.GRAPH_NAME), cc.TYPE_NAME.eq(n.TARGET_TYPE))
+            .join(m).on(m.GRAPH_NAME.eq(n.GRAPH_NAME), m.PARENT_COORDINATE.eq(n.COORDINATE))
+            .join(fc).on(fc.GRAPH_NAME.eq(m.GRAPH_NAME), fc.COORDINATE.eq(m.COORDINATE))
+            .join(es).on(es.GRAPH_NAME.eq(m.GRAPH_NAME), es.COORDINATE.eq(m.ELEMENT_COORDINATE),
+                es.POSITION.eq(fc.POSITION), es.SPELLING.eq(cc.SLOT))
+            .join(c).on(c.SOURCE_NAME.eq(fc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(fc.TABLE_SCHEMA),
+                c.TABLE_NAME.eq(fc.TABLE_NAME), c.COLUMN_NAME.eq(fc.COLUMN_NAME))
+            .where(n.GRAPH_NAME.eq(store.graphName()))
+            .orderBy(n.COORDINATE, cc.POSITION)
+            .forEach(r -> slots.computeIfAbsent(r.value1(), k -> new ArrayList<>())
+                .add(new Slot(r.value2(), r.value3(), r.value4(),
+                    column(r.value5(), r.value6(), r.value7(), r.value8(), r.value9()))));
+        return slots;
     }
 
     private static Column column(String source, String schema, String table, String column, String javaName) {
