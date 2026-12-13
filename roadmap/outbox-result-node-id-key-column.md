@@ -1,7 +1,7 @@
 ---
 id: R1263
 title: "An @outbox argMapping path on $result that ends on a node id may name a key column after it, carrying that column"
-status: Spec
+status: Ready
 bucket: feature
 priority: 3
 theme: runtime-connection
@@ -63,3 +63,7 @@ The `$result` half holds on both questions. A `$result` path already walks `grap
 2. **The list sentence conflicts with the source's own list rule (question 2).** "A list on the way yields an array, one deep per list, as the argument form does" takes the argument form's list behaviour. But `outbox.adoc`'s `$result` row refuses "a path through a list" on a `@service` field. The key rule's service arm and the misfit rule's "through a list, where a key holds one value" enforce that. As written, `$result.items.id.soker_id` would be accepted while `$result.items.id` stays refused. To satisfy: say whether the suffix follows each source's existing list rule (an array on an `@mutation` list result, refused through a list on a `@service`), or whether this item also opens `$result` lists, and if so for the bare id too.
 
 Ready once the plan says how an `$error` field is known to be a node id and where its key column resolves and is refused (or moves `$error` out), and which list rule the suffix follows.
+
+### Spec → Ready, round 2 (session_01WkW2JGh2pjeDoHm7WBQEhR), 2026-12-13: sign off
+
+Both findings are settled in the plan body. `$error` moved to R1264 on Alf's ruling. The suffix now follows `$result`'s existing list rule on each source, and the consolidation is filed as R1265. Non-blocking: the `@mutation` arm of `graphitron_outbox_key_rule` also admits only a one-segment `$result.` path (`POSITION('.' IN SUBSTRING(r.bound_to, 9)) = 0`), so `$result.id.soker_id` needs that guard widened beside the two joins the plan names.
