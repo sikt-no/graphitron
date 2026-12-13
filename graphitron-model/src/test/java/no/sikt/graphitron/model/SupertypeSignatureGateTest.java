@@ -182,7 +182,10 @@ class SupertypeSignatureGateTest {
         // The key a path element rides is one on the same terms: its payload is how the element comes
         // to ride the key, and an inferred and a matched key carry that kind alone beside the key their
         // foreign keys pin, what each says beyond it being a catalog row it references.
+        // What fills a nesting type's slot is one too: its payload is the kind of value filling it,
+        // the column or value each kind names its subtype's.
         Set.of("graphitron_occurrence_binding", "graphitron_occurrence_node_id_slot_member",
+            "graphitron_occurrence_slot_fill",
             "graphitron_payload_data_field", "graphitron_producer_candidate",
             "graphitron_ast_generated_scalar_entry", "graphitron_occurrence_ordering_choice",
             "graphitron_occurrence_ordering_choice_value", "graphitron_defect",
