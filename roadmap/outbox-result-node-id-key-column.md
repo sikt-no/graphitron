@@ -1,7 +1,7 @@
 ---
 id: R1263
 title: "An @outbox argMapping path on $result that ends on a node id may name a key column after it, carrying that column"
-status: In Review
+status: Ready
 bucket: feature
 priority: 3
 theme: runtime-connection
@@ -76,3 +76,11 @@ Ready once the plan says how an `$error` field is known to be a node id and wher
 ### Spec → Ready, round 2 (session_01WkW2JGh2pjeDoHm7WBQEhR), 2026-12-13: sign off
 
 Both findings are settled in the plan body. `$error` moved to R1264 on Alf's ruling. The suffix now follows `$result`'s existing list rule on each source, and the consolidation is filed as R1265. Non-blocking: the `@mutation` arm of `graphitron_outbox_key_rule` also admits only a one-segment `$result.` path (`POSITION('.' IN SUBSTRING(r.bound_to, 9)) = 0`), so `$result.id.soker_id` needs that guard widened beside the two joins the plan names.
+
+### In Review → Done, round 1 (session_01WkW2JGh2pjeDoHm7WBQEhR), 2026-12-13: request more work, question 4
+
+Question 3 holds on reading. The change is the one the spec approved: `graphitron_outbox_key_rule` opens its key-column projection to `$result.` paths in both arms, including the one-segment guard the Spec round flagged. The `CHECK` on `graphitron_outbox_key` admits `key_position` on a `NODE_ID` key. The misfit rule skips a landing whose key column did not resolve, so an unknown name is `ARGMAPPING_KEY_COLUMN_UNRESOLVED` alone. `OutboxEmitter.nodeIds` and `valueLeaf` read the column instead of encoding the id. `outbox.adoc`'s `$result` row states the new rule and leaks no roadmap markers.
+
+1. **The named evidence does not pass, and the rest of it never ran (question 4).** `OutboxResultKeyColumnEmitterExecutionTest` errors on both cases with `IllegalArgumentException: argument type mismatch` at its `card.invoke(...)`. It fails in CI's `build` job on `42a9bd628` and again in a local scoped build, so it is not a flake, and trunk is red from the feature commit on. The `graphitron` module failing also made CI skip `graphitron-sakila-example`. So the `OutboxExecutionTest` and `ServiceOutboxExecutionTest` cases the As built section names (`@mutation` single and list, `@service` record) have not run on any recorded build. A likely cause, unconfirmed: the test takes as the companion whichever declared method of `Fetchers` has three parameters. `getDeclaredMethods()` also returns synthetic `lambda$…` methods, in unspecified order. `OutboxArgumentEmitterExecutionTest` picks its companions by name. To satisfy: make the test pass, and show a verification build that covers `graphitron-sakila-example` green.
+
+Non-blocking: the `@mutation` arm still requires the written table's one node keyed by its primary key (`nt`) where a key column is named, while the `@service` arm drops that requirement for a key column. Nothing needs the `@mutation` case yet; say so in As built if it stays.
