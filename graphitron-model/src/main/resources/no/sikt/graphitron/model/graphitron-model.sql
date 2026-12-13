@@ -10260,6 +10260,75 @@ COMMENT ON COLUMN graphitron_occurrence_nesting.graph_name IS 'the owning graph'
 COMMENT ON COLUMN graphitron_occurrence_nesting.coordinate IS 'the nesting occurrence; with the graph, the key and a reference into graphitron_occurrence';
 COMMENT ON COLUMN graphitron_occurrence_nesting.target_type IS 'the object type it returns, which binds no table; with the coordinate a reference to the empty path meeting its need';
 
+-- What fills each slot a nesting type's field reads, under one nesting occurrence: what the fetchers
+-- of the type read the slot as, and what the fills of one slot must agree on. Each source of a fill
+-- is a subtype, written by the stage stating that source.
+CREATE TABLE graphitron_occurrence_slot_fill (
+  graph_name VARCHAR NOT NULL,
+  coordinate VARCHAR NOT NULL,
+  position   INT     NOT NULL,
+  kind       VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, position),
+  -- What a subtype references, so a subtype row can only hang under a fill of its own kind.
+  UNIQUE (graph_name, coordinate, position, kind),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
+  CHECK (position >= 0),
+  CHECK (kind IN ('COLUMN'))
+);
+COMMENT ON TABLE graphitron_occurrence_slot_fill IS 'One slot a field of a nesting type reads under one nesting occurrence, and what kind of value fills it there: one row per field occurrence and slot position. For example Film.originalLanguage.languageId, under a @construct mapping language_id to original_language_id, fills its slot at 0 with a column of the film row.';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill.coordinate IS 'the occurrence of the field reading the slot, at its nested coordinate, its parent a nesting occurrence';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill.position IS 'the slot''s position among the field''s slots, as graphitron_element_slot states it';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill.kind IS 'what fills it: COLUMN, a column of the parent''s row. The column identifying the fill''s subtype';
+
+CREATE TABLE graphitron_occurrence_slot_fill_column (
+  graph_name        VARCHAR NOT NULL,
+  coordinate        VARCHAR NOT NULL,
+  position          INT     NOT NULL,
+  kind              VARCHAR NOT NULL,
+  table_source_name VARCHAR NOT NULL,
+  table_schema      VARCHAR NOT NULL,
+  table_name        VARCHAR NOT NULL,
+  column_name       VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, position),
+  FOREIGN KEY (graph_name, coordinate, position, kind)
+    REFERENCES graphitron_occurrence_slot_fill (graph_name, coordinate, position, kind) ON DELETE CASCADE,
+  FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
+    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE,
+  CHECK (kind = 'COLUMN')
+);
+COMMENT ON TABLE graphitron_occurrence_slot_fill_column IS 'The column of the parent''s row filling a slot: one row per field occurrence and slot position a column fills. For example Film.originalLanguage.languageId fills its slot at 0 with public.film.original_language_id, and a foreign @nodeId field one row per key column it packs.';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_column.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_column.coordinate IS 'the occurrence of the field reading the slot; with the position the fill';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_column.position IS 'the slot''s position among the field''s slots, completing the key';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_column.kind IS 'always COLUMN, pinned so the foreign key holds the row to a fill of that kind';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_column.table_source_name IS 'the catalog source of the parent''s table';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_column.table_schema IS 'the parent table''s schema';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_column.table_name IS 'the parent''s table';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_column.column_name IS 'the column filling the slot, as the column or foreign node id binding of the occurrence resolved it, under a @construct the one its mapping names';
+
+-- The values a type a @construct builds holds, one per slot its fields read, each as the Java type
+-- every fill of the slot agrees on: what the record the construct builds is made of.
+CREATE TABLE graphitron_construct_component (
+  graph_name VARCHAR NOT NULL,
+  type_name  VARCHAR NOT NULL,
+  slot       VARCHAR NOT NULL,
+  position   INT     NOT NULL,
+  java_type  VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, type_name, slot),
+  UNIQUE (graph_name, type_name, position),
+  FOREIGN KEY (graph_name, type_name)
+    REFERENCES graphitron_type (graph_name, type_name) ON DELETE CASCADE,
+  CHECK (position >= 0)
+);
+COMMENT ON TABLE graphitron_construct_component IS 'One value a type a @construct builds holds, by the slot its fields read it under: one row per type and slot. For example a LanguageStub whose languageId reads language_id, filled from film.original_language_id under one parent and from language.language_id under another, holds language_id as a java.lang.Integer at 0.';
+COMMENT ON COLUMN graphitron_construct_component.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_construct_component.type_name IS 'the type a @construct field returns';
+COMMENT ON COLUMN graphitron_construct_component.slot IS 'the slot''s spelling, as graphitron_element_slot states it; one component however many of the type''s fields read it';
+COMMENT ON COLUMN graphitron_construct_component.position IS 'its place among the type''s components, from 0, in the order the type''s fields are declared and each field''s slots are read';
+COMMENT ON COLUMN graphitron_construct_component.java_type IS 'the Java type every fill of the slot gives, after any converter: the binding type of the columns filling it. A slot whose fills disagree has no component, and NESTING_SLOT_TYPES_DIFFER refuses it';
+
 -- The fields under a nesting field the query can decide absent from the parent's row, and how each
 -- is proved: the supertype of graphitron_occurrence_absence_column, which holds a COLUMNS member's
 -- columns. Keyed at the field's occurrence, since one nesting type's fields read its parent's row
@@ -14533,6 +14602,8 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_defect_detail'),
   ('occurrence-bindings', 'graphitron_occurrence_binding'),
   ('occurrence-bindings', 'graphitron_occurrence_column'),
+  ('occurrence-bindings', 'graphitron_occurrence_slot_fill'),
+  ('occurrence-bindings', 'graphitron_occurrence_slot_fill_column'),
   ('occurrence-bindings', 'graphitron_occurrence_column_conversion'),
   ('occurrence-bindings', 'graphitron_occurrence_nesting'),
   ('occurrence-bindings', 'graphitron_occurrence_provable_member'),
@@ -14630,6 +14701,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-depths', 'graphitron_path_need_table'),
   ('occurrence-values', 'graphitron_occurrence_binding'),
   ('occurrence-values', 'graphitron_occurrence_binding_value'),
+  ('occurrence-values', 'graphitron_construct_component'),
   ('occurrence-values', 'graphitron_entry_defect'),
   ('occurrence-values', 'graphitron_defect'),
   ('occurrence-values', 'graphitron_defect_detail'),
@@ -14990,6 +15062,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-tenants', 'table-types'),
   ('occurrence-tenants', 'tenant-columns'),
   ('occurrence-values', 'binding-claims'),
+  ('occurrence-values', 'macro-expansion'),
   ('occurrence-values', 'occurrence-bindings'),
   ('occurrence-values', 'occurrence-depths'),
   ('occurrence-values', 'occurrences'),
@@ -15775,6 +15848,12 @@ INSERT INTO meta_grain VALUES
   ('construct-slot',
    'one slot of the type one @construct builds, filled from its mapping, in one graph',
    'graph_name, coordinate, element_coordinate, position', 'sdl'),
+  ('occurrence-slot-fill',
+   'one slot one field of a nesting type reads under one nesting occurrence, in one graph',
+   'graph_name, coordinate, position', 'sdl'),
+  ('construct-component',
+   'one value one type a @construct builds holds, by its slot, in one graph',
+   'graph_name, type_name, slot', 'sdl'),
   ('occurrence-identifying-key',
    'one column of one key identifying a row of the one table a list or connection occurrence reads, in one graph',
    'graph_name, coordinate, bound, rank, position', 'sdl'),
@@ -18464,6 +18543,18 @@ INSERT INTO meta_relation VALUES
    'One value an element reads, at one position, by the spelling it reads it under: one row per element and position.',
    'For example Inventory.inventoryId with @field(name: "inventory_id") reads inventory_id at 0, Inventory.title with no @field reads title, and @nodeId(typeId: "20017", keyColumns: ["inventory_id", "film_id"]) reads inventory_id at 0 and film_id at 1.',
    'What a field reads by is a fact of its definition: the column binding, the foreign node id binding and their defects each spelled it inline, as the @field(name:) or the element''s own name, or the keyColumns element as written. Stated once here, at the element and not per occurrence, so those readers join one relation and a nesting type''s slot set is a query over it. Written by binding-claims beside the COLUMN claims it reads, cascading from the element.'),
+  ('graphitron_occurrence_slot_fill', 'occurrence-slot-fill', 'graphitron',
+   'One slot a field of a nesting type reads under one nesting occurrence, and what kind of value fills it there: one row per field occurrence and slot position.',
+   'For example Film.originalLanguage.languageId, under a @construct mapping language_id to original_language_id, fills its slot at 0 with a column of the film row.',
+   'The fields of a nesting type have one fetcher each, which reads each slot as one value whatever parent fills it, so what fills a slot under each nesting occurrence is what the construct''s record is built from and what the fills of a slot must agree on. Two readers need it, the components and the slot type defect, so it is stated once here, per occurrence and slot. A supertype, one subtype per source of a fill: a column of the parent''s row, written by occurrence-bindings beside the column and foreign node id bindings it reads.'),
+  ('graphitron_occurrence_slot_fill_column', 'occurrence-slot-fill', 'graphitron',
+   'The column of the parent''s row filling a slot: one row per field occurrence and slot position a column fills.',
+   'For example Film.originalLanguage.languageId fills its slot at 0 with public.film.original_language_id, and a foreign @nodeId field one row per key column it packs.',
+   'A slot filled from the parent''s row takes the column the occurrence''s column binding resolved, or for a foreign node id field each key column its binding packs, under a @construct the one its mapping names. Stated here so a reader of the fill finds the column without knowing which binding gave it. Written by occurrence-bindings with its supertype rows, cascading from the fill and from the column.'),
+  ('graphitron_construct_component', 'construct-component', 'graphitron',
+   'One value a type a @construct builds holds, by the slot its fields read it under: one row per type and slot.',
+   'For example a LanguageStub whose languageId reads language_id, filled from film.original_language_id under one parent and from language.language_id under another, holds language_id as a java.lang.Integer at 0.',
+   'The construct builds one record per type, whose components the type''s field fetchers read under every parent, so its components, their order and their Java types are decided once, from the fills of every nesting occurrence of the type. Written by occurrence-values, the first stage where every kind of fill is stated, beside the slot type defect, cascading from the type.'),
   ('graphitron_construct_slot', 'construct-slot', 'graphitron',
    'One slot of the type a @construct builds, and the pair of its mapping filling it: one row per construct field, slot element and position.',
    'For example Film.originalLanguage with @construct(argMapping: "language_id: original_language_id") fills the slot LanguageStub.languageId reads at 0, language_id, from the pair naming language_id.',

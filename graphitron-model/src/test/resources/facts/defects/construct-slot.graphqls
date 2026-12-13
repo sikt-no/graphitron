@@ -108,3 +108,24 @@ extend schema @expectEquals(relation: "graphitron_occurrence_nesting_absence", r
   Language.owner,        ANY
   Language.stub,         ALL
   """)
+
+# What fills each stub field's slot under each parent: the column the mapping names, and for the node id
+# its key column, at the slot's position.
+extend schema @expectEquals(relation: "graphitron_occurrence_slot_fill_column", rows: """
+  coordinate,                       position, table_name, column_name
+  Film.originalLanguage.label,      0,        film,       title
+  Film.originalLanguage.languageId, 0,        film,       original_language_id
+  Film.originalOwner.owner,         0,        film,       original_language_id
+  Language.stub.label,              0,        language,   name
+  Language.stub.languageId,         0,        language,   language_id
+  Language.owner.owner,             0,        language,   language_id
+  """)
+
+# Each stub holds one value per slot, in the order its fields are declared, as the Java type both
+# parents' columns agree on.
+extend schema @expectEquals(relation: "graphitron_construct_component", rows: """
+  type_name,    slot,        position, java_type
+  LanguageStub, language_id, 0,        java.lang.Integer
+  LanguageStub, label,       1,        java.lang.String
+  OwnerStub,    language_id, 0,        java.lang.Integer
+  """)

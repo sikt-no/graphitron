@@ -38,6 +38,8 @@ public final class OccurrenceValues {
                 v.SLOT_SOURCE_NAME, v.SLOT_CLASS_NAME, v.SLOT_METHOD_NAME, v.SLOT_DESCRIPTOR),
             noCondition(), GRAPHITRON_OCCURRENCE_BINDING.KIND.eq(VALUE),
             STAGE, "graphitron_occurrence_value_rule", graph);
+        // The values each constructed type holds, once every kind of fill is stated.
+        ConstructComponents.write(dsl, graph);
         // Last, the stage's defects: the fills of a nesting type's slots that disagree in type.
         EntryDefects.derive(dsl, graph, EntryDefects.NESTING_SLOTS);
     }

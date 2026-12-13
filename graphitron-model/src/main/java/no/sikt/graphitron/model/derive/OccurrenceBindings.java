@@ -51,6 +51,8 @@ public final class OccurrenceBindings {
         LandingKeyColumns.write(dsl, graph);
         OccurrenceColumns.write(dsl, graph);
         OccurrenceColumnConversions.write(dsl, graph);
+        // What fills each slot a nesting type's fields read, off the column and foreign node id bindings.
+        OccurrenceSlotFills.write(dsl, graph);
         OccurrenceVouchers.write(dsl, graph);
         OccurrenceExpressions.write(dsl, graph);
         OccurrenceTables.write(dsl, graph);
