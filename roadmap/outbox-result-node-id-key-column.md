@@ -1,6 +1,6 @@
 ---
 id: R1263
-title: "An @outbox argMapping path on $result or $error that ends on a node id may name a key column after it, carrying that column"
+title: "An @outbox argMapping path on $result that ends on a node id may name a key column after it, carrying that column"
 status: Spec
 bucket: feature
 priority: 3
@@ -10,11 +10,11 @@ created: 2026-12-13
 last-updated: 2026-12-13
 ---
 
-# An @outbox argMapping path on $result or $error that ends on a node id may name a key column after it, carrying that column
+# An @outbox argMapping path on $result that ends on a node id may name a key column after it, carrying that column
 
 ## Goal
 
-An `@outbox` message can carry one key column of a node id it already reads, decoded out of the id, whatever source the id comes from. Today the argument form does it (`customer: input.bookingId.customer_id`, `outbox.adoc` § Where a value comes from), but a path on `$result` or `$error` that ends on a node id cannot go on to a key column: it is refused with `ARGMAPPING_SOURCE_MISFIT`. When this lands, the same suffix works there too, with the argument form's rules: a name that is no key column of the node is `ARGMAPPING_KEY_COLUMN_UNRESOLVED`, and a list yields an array.
+An `@outbox` message can carry one key column of a node id it already reads, whether the id comes from an argument or from the field's result. Today the argument form does it (`customer: input.bookingId.customer_id`, `outbox.adoc` § Where a value comes from), but a `$result` path that ends on a node id cannot go on to a key column: it is refused with `ARGMAPPING_SOURCE_MISFIT`. When this lands, the same suffix works there too: a name that is no key column of the node is `ARGMAPPING_KEY_COLUMN_UNRESOLVED`, as on the argument form, and lists follow the rule `$result` already has.
 
 ```graphql
 type Soknad @node(typeId: "soknad", keyColumns: ["soker_id", "opptak_kode"]) @table(name: "soknad") {
@@ -36,19 +36,21 @@ The driver is FS opptak (MR !7617): `paVegneAvSoker` moves out of the session an
 ## Rulings
 
 * 2026-12-13, Alf: the item is filed at Spec from the R1256 session's request, and the `ERROR` message must be handled too ("Vi må også håndtere det her i on-error-melding").
+* 2026-12-13, Alf, after Spec review round 1: "The $error can be moved out." The `$error.<field>` form is its own item, R1264. The `ERROR` message is handled here by stating what it can carry today: a key column off an argument node id, which the argument form already supports, and on `opprettSoknadISoknadsbehandling` nothing (see Resolved).
 
 ## Plan
 
-* **Where it applies.** On a `SUCCESS` message: a `$result` path ending on a node id, on an `@mutation` field (the written type's node id) and on a `@service` field (a member's record, read through `$result.<member>...id`). On an `ERROR` message: an `$error.<field>` path ending on a node id. Not on a begin message, where `$result` and `$error` are refused already. A list on the way yields an array, one deep per list, as the argument form does.
-* **The value.** Read from the record's own key column where the source is a record (no encode and decode round trip). That includes a member whose GraphQL field carries `@splitQuery`, as `soknad: Soknad!` does in the example: the suffix reads the record member the service handed back, never the split query's fetch. Decoded out of the id where the source is an encoded id (`$error.<field>`), with the argument form's `null` for a value that is not an id of that node.
-* **The refusals.** A suffix naming no key column of the node is `ARGMAPPING_KEY_COLUMN_UNRESOLVED`, raised where the argument form raises it (`occurrence-bindings/graphitron_entry_defect_key_column_rule.sql`), not a second rule. A suffix after anything that is not a node id stays `ARGMAPPING_SOURCE_MISFIT`. The misfit rule (`outbox/graphitron_outbox_entry_defect_pair_rule.sql`) stops refusing a node-id path with a key-column suffix.
-* **Store and emission.** The argument form's key-column resolution is the precedent; the `$result` and `$error` paths reuse it rather than standing a parallel one. Emission lands in the outbox emitter beside the existing `$result` and `$error` leaves. Nothing new in the walk.
-* **Tests.** Fact documents for the accepted forms and for the refusal; unit-tier tests calling the emitted outbox writer; an execution test with a `@service` handing back a record and an `ERROR` message reading an `$error` node id.
-* **Docs.** `outbox.adoc` § Where a value comes from: the `$result` and `$error` rows gain the key-column suffix.
+* **Where it applies.** On a `SUCCESS` message, a `$result` path ending on a node id: on an `@mutation` field the written type's node id, on a `@service` field the node id of a record a member returns (`$result.<member>...id`). Not on a begin message, where `$result` is refused already. On an `ERROR` message `$result` stays refused (the write was rolled back); the key column there comes off an argument node id, which works today, or off `$error` once R1264 lands.
+* **Lists.** The suffix follows the list rule `$result` already has on each source: on an `@mutation` field with a list result it yields an array, one value per written row, as the bare id does; on a `@service` field a path through a list stays refused (`ARGMAPPING_SOURCE_MISFIT`, "through a list, where a key holds one value"), with or without the suffix. This item opens no list `$result` did not already admit.
+* **The value.** Read from the record's own key column (no encode and decode round trip). That includes a member whose GraphQL field carries `@splitQuery`, as `soknad: Soknad!` does in the example: the suffix reads the record member the service handed back, never the split query's fetch.
+* **The refusals.** A suffix naming no key column of the node is `ARGMAPPING_KEY_COLUMN_UNRESOLVED`, raised where the argument form raises it (`occurrence-bindings/graphitron_entry_defect_key_column_rule.sql`), not a second rule. That rule and `graphitron_argmapping_landing_key_column_rule` filter on neither directive nor sigil, so a `$result` path, which already walks `graphitron_argmapping_step` and lands as a `COLUMN` past a `NODE_ID` element, is resolved and refused by them today. A suffix after anything that is not a node id stays `ARGMAPPING_SOURCE_MISFIT`. The misfit rule (`outbox/graphitron_outbox_entry_defect_pair_rule.sql`) stops refusing a node-id path with a key-column suffix.
+* **Store and emission.** The `$result` path reuses the argument form's key-column resolution rather than standing a parallel one. What changes is `graphitron_outbox_key_rule` picking the projection up: today it joins the key-column landing only where `bound_to` has no `$` and the landing only where `trailing_name IS NULL`; both widen to a `$result` path with a trailing key column, and `graphitron_outbox_key`'s `CHECK (key_position IS NULL OR fill = 'ARGUMENT')` relaxes with them. Emission lands in the outbox emitter beside the existing `$result` leaf. Nothing new in the walk.
+* **Tests.** Fact documents for the accepted forms and for the refusal; unit-tier tests calling the emitted outbox writer; an execution test with a `@service` handing back a record, and one with an `@mutation` list result yielding an array; a fact document pinning the `@service` list refusal with the suffix.
+* **Docs.** `outbox.adoc` § Where a value comes from: the `$result` row gains the key-column suffix.
 
 ## Resolved
 
-* **What the `ERROR` message of `opprettSoknadISoknadsbehandling` carries for `paVegneAvSoker`: nothing.** Checked with the R1256 session against FS opptak, 2026-12-13. The field has no `@outbox(on: ERROR)` today; its error union (`OpprettSokerISoknadsbehandlingError`, the `SoknadFeil*` types, `IkkeAutorisertError`, `OpptakUgyldigInput`) carries only `message` and `path`, no node id; and the input names no søker either (an opptak id, a person id or new personalia), while a søker created inside the call is rolled back with it. So !7617 does not depend on the `$error.<field>` form. It stays in the item because the ruling above asks for the `ERROR` message to be handled, and the suffix should not work on one source and be refused on its sibling.
+* **What the `ERROR` message of `opprettSoknadISoknadsbehandling` carries for `paVegneAvSoker`: nothing.** Checked with the R1256 session against FS opptak, 2026-12-13. The field has no `@outbox(on: ERROR)` today; its error union (`OpprettSokerISoknadsbehandlingError`, the `SoknadFeil*` types, `IkkeAutorisertError`, `OpptakUgyldigInput`) carries only `message` and `path`, no node id; and the input names no søker either (an opptak id, a person id or new personalia), while a søker created inside the call is rolled back with it. So !7617 does not depend on the `$error.<field>` form, which moved to R1264.
 
 ## Reviewer findings
 
