@@ -2,7 +2,7 @@
 -- writes into graphitron_occurrence_tenant_slot_authored once their slots are written from
 -- graphitron_occurrence_tenant_slot_rule. For example the slot Mutation.rate(input.org:) of
 -- Mutation.rate's producer rests on the $tenant pair binding it.
--- A tenant binding is a root service's, so its call is its producer's.
+-- A tenant binding is a root service's or a query root routine's, so its call is its producer's.
 SELECT b.graph_name,
        b.call_coordinate AS producer_coordinate,
        b.coordinate || ' authored' AS slot,

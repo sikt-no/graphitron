@@ -814,11 +814,11 @@ class EmissionCensusTest {
             soft.assertThat(routed).as("the roots the store emits and routes by their tenant")
                 .containsExactly("Query.filmActorsByNodeId", "Query.filmActorsWhere", "Query.films",
                     "Query.filmsByKey", "Query.filmsByWireId", "Query.filmsConnectionScoped",
-                    "Query.filmsUnderOverride");
+                    "Query.filmsOfTenant", "Query.filmsUnderOverride");
             soft.assertThat(census.emitted()).as("the roots the store emits").containsExactly(
                 "Query.bookmarks", "Query.endorsements", "Query.filmActorsByNodeId", "Query.filmActorsWhere",
                 "Query.films", "Query.filmsByKey", "Query.filmsByWireId", "Query.filmsConnectionScoped",
-                "Query.filmsUnderOverride", "Query.languages", "Query.languagesConnection");
+                "Query.filmsOfTenant", "Query.filmsUnderOverride", "Query.languages", "Query.languagesConnection");
             soft.assertThat(census.held()).as("the roots the walk keeps").containsExactly(
                 Map.entry("TENANTED", List.of("Query.filmHoldings")),
                 Map.entry("TENANT_FAN_OUT", List.of("Query.filmsEverywhere", "Query.filmsEverywhereStrict",

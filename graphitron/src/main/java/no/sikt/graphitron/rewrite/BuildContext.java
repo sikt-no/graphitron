@@ -379,11 +379,12 @@ class BuildContext {
     java.util.Set<String> vouchedRoutes = java.util.Set.of();
 
     /**
-     * The connections the store states for each {@code @service} field, by schema coordinate, one
+     * The connections the store states for each {@code @service} field and each query root
+     * {@code @routine} read, the fields it routes whole, by schema coordinate, one
      * outcome per occurrence; the tenant fold reads what each such field hands its subtree off them.
      * Empty where the build was handed none.
      */
-    java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> serviceConnections =
+    java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> storeConnections =
         java.util.Map.of();
 
     /**

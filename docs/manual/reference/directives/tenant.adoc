@@ -1,8 +1,8 @@
 = @tenant
-:description: Mark the scalar argument or input field that carries the tenant of a root @service field.
+:description: Mark the scalar argument or input field that carries the tenant of a root @service field or a Query @routine field.
 :!toc:
 
-*`@tenant`* marks the argument or input field of a root xref:service.adoc[`@service`] field that carries the tenant, in a build with database-per-tenant routing (`<tenantColumn>`). The service runs on that tenant's connection, and the tenant-scoped fields under its result inherit it.
+*`@tenant`* marks the argument or input field of a root xref:service.adoc[`@service`] field, or of a xref:routine.adoc[`@routine`] field on `Query`, that carries the tenant, in a build with database-per-tenant routing (`<tenantColumn>`). The service or routine runs on that tenant's connection, and the tenant-scoped fields under its result inherit it.
 
 [source,graphql]
 ----
@@ -25,6 +25,21 @@ directive @tenant on ARGUMENT_DEFINITION | INPUT_FIELD_DEFINITION
 
 The directive carries no arguments. Put it on a scalar argument of the service field, or on a scalar field of an input object the service receives as a Java bean or record, at any depth and inside lists. It is the fix for a service that is handed a `DSLContext` or `$session` and has nothing else naming its tenant: a mutation that creates something has no row and no id yet, only the value that says where the row goes.
 
+[[routine]]
+== On a Query `@routine`
+
+A routine's body is opaque to graphitron, as a service's SQL is, and its arguments fill the routine's parameters, never the tenant column, so no argument names the tenant by binding a column the way a filter on a table read does. A `@routine` on `Query` therefore always runs on a tenant's connection, whatever tables its result or its `@reference` path names, and you say which tenant with `@tenant`:
+
+[source,graphql]
+----
+type Query {
+  filmsOfTenant(tenant: Int! @tenant, actorId: Int!, minLength: Int!): [Film!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+}
+----
+
+The marked value may be an argument or a field of an input object the routine reads, and it may also fill one of the routine's parameters. A Query `@routine` with no marked value is refused (`UNROUTED_ROUTINE_READ`), and one whose only marked value may be left out as `TENANT_SLOTS_OPTIONAL_ONLY`. A routine names its tenant with this marker only; `$tenant` is a `@service` `argMapping` entry. A `@routine` on `Mutation` names no tenant and is refused the marker (`TENANT_SITE_UNSUPPORTED`).
+
 == What the build checks
 
 The marker is your statement that the service uses the value as its tenant, which graphitron cannot see, since the service's own SQL is opaque. Everything around that statement is checked.
@@ -36,8 +51,8 @@ The value is read as the client sent it, so its GraphQL type must arrive as your
 The build rejects the marker where it decides nothing, naming each field that reaches it:
 
 * in a build without `<tenantColumn>`, where nothing routes by a tenant (`TENANT_ROUTES_NOTHING`);
-* on a root service whose result is a global `@table` type, which runs on the default source whatever its arguments name (`TENANT_ROUTES_NOTHING`, the detail naming the table);
-* anywhere the field it reaches is not a root `@service` (`TENANT_SITE_UNSUPPORTED`, the code `$tenant` draws written anywhere but a root `@service`'s `argMapping`): a query field binds the tenant through `@field(name:)` on the tenant column, and a child service inherits its parent's tenant;
+* on a root service whose result is a global `@table` type, which runs on the default source whatever its arguments name (`TENANT_ROUTES_NOTHING`, the detail naming the table); a Query `@routine` is not refused so, its body being opaque;
+* anywhere the field it reaches is not a root `@service` or a Query `@routine` (`TENANT_SITE_UNSUPPORTED`, the code `$tenant` draws written anywhere but a root `@service`'s `argMapping`): a query field binds the tenant through `@field(name:)` on the tenant column, a child service inherits its parent's tenant, and a `Mutation` routine names none;
 * on a field of an input object the service takes as a jOOQ record (`TENANT_MARKER_ON_RECORD_MEMBER`): the field bound to the tenant column with `@field(name:)` already names the call's tenant from the record, so remove the marker;
 * beside xref:nodeId.adoc[`@nodeId`], since the id already carries its tenant (`TENANT_MARKER_BESIDE_NODE_ID`);
 * on a field whose type is an input object, or a scalar not arriving as the tenant key's type (`TENANT_VALUE_TYPE_DISAGREES`).

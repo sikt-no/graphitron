@@ -72,12 +72,12 @@ public final class TestSchemaHelper {
 
     /**
      * {@link #buildSchema(String, RunContext, java.util.Map)} where the tenant fold also reads, below
-     * each {@code @service} field, what the connection {@code serviceConnections} states for it hands
+     * each {@code @service} field, what the connection {@code storeConnections} states for it hands
      * down, read off a fact document as {@code rowTenants} is.
      */
     public static GraphitronSchema buildSchema(String schemaText, RunContext ctx, java.util.Map<String, String> rowTenants,
-            java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> serviceConnections) {
-        return buildSchema(schemaText, ctx, rowTenants, serviceConnections, java.util.List.of());
+            java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> storeConnections) {
+        return buildSchema(schemaText, ctx, rowTenants, storeConnections, java.util.List.of());
     }
 
     /**
@@ -86,12 +86,12 @@ public final class TestSchemaHelper {
      * {@code @condition} calls read, read off a fact document as {@code rowTenants} is.
      */
     public static GraphitronSchema buildSchema(String schemaText, RunContext ctx, java.util.Map<String, String> rowTenants,
-            java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> serviceConnections,
+            java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> storeConnections,
             java.util.List<no.sikt.graphitron.emit.FillQuery.ContextKey> contextKeys) {
         TypeDefinitionRegistry registry = new SchemaParser().parse(prelude(schemaText) + schemaText);
         return GraphitronSchemaBuilder.buildBundle(AttributedRegistry.from(registry),
             GraphitronSchemaBuilder.assembleOrFail(no.sikt.graphitron.model.schema.SchemaAssembly.of(registry)),
-            ctx, java.util.Set.of(), rowTenants, serviceConnections, contextKeys).model();
+            ctx, java.util.Set.of(), rowTenants, storeConnections, contextKeys).model();
     }
 
     /**

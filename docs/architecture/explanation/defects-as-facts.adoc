@@ -166,7 +166,8 @@ stage's defects are staged together as its last statement, after the relations t
 relation's rule is where a subject is refused and the defect only reports the refusal.
 
 A root read with no connection draws `TENANT_READ_ACROSS_SCOPES`, `UNROUTED_ROOT_READ` or
-`TENANT_SLOTS_OPTIONAL_ONLY` from the same rule. A node fetcher and a read marked `@tenantFanOut` have
+`TENANT_SLOTS_OPTIONAL_ONLY` from the same rule, and a routine read on the query root
+`UNROUTED_ROUTINE_READ` or `TENANT_SLOTS_OPTIONAL_ONLY`. A node fetcher and a read marked `@tenantFanOut` have
 no stored route yet, and draw none of these until their routes are stated.
 
 Every graphitron code is raised so, by a stage's own rule file or Java writer; no stage runs after

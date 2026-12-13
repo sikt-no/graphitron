@@ -207,15 +207,16 @@ public class GraphitronSchemaBuilder {
      * {@link #buildBundle(AttributedRegistry, GraphQLSchema, RunContext)}, the tenant fold routing by
      * its parent row's tenant each field
      * {@code rowTenants} names, through the parent's column it names, and handing below each
-     * {@code @service} field what the connection {@code serviceConnections} states for it hands down.
+     * {@code @service} field and query root {@code @routine} read what the connection
+     * {@code storeConnections} states for it hands down.
      * {@code authoredTenants} is not read: the fold read the {@code $tenant} values only to refuse
      * them, which the store does before the walk runs.
      */
     public static Bundle buildBundle(AttributedRegistry attributed, GraphQLSchema assembled, RunContext ctx,
                                      java.util.Set<String> authoredTenants,
                                      java.util.Map<String, String> rowTenants,
-                                     java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> serviceConnections) {
-        return buildBundle(attributed, assembled, ctx, authoredTenants, rowTenants, serviceConnections,
+                                     java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> storeConnections) {
+        return buildBundle(attributed, assembled, ctx, authoredTenants, rowTenants, storeConnections,
             java.util.List.of());
     }
 
@@ -227,9 +228,9 @@ public class GraphitronSchemaBuilder {
     public static Bundle buildBundle(AttributedRegistry attributed, GraphQLSchema assembled, RunContext ctx,
                                      java.util.Set<String> authoredTenants,
                                      java.util.Map<String, String> rowTenants,
-                                     java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> serviceConnections,
+                                     java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> storeConnections,
                                      java.util.List<no.sikt.graphitron.emit.FillQuery.ContextKey> contextKeys) {
-        return buildBundle(attributed, assembled, ctx, authoredTenants, rowTenants, serviceConnections,
+        return buildBundle(attributed, assembled, ctx, authoredTenants, rowTenants, storeConnections,
             contextKeys, java.util.Set.of());
     }
 
@@ -241,10 +242,10 @@ public class GraphitronSchemaBuilder {
     public static Bundle buildBundle(AttributedRegistry attributed, GraphQLSchema assembled, RunContext ctx,
                                      java.util.Set<String> authoredTenants,
                                      java.util.Map<String, String> rowTenants,
-                                     java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> serviceConnections,
+                                     java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> storeConnections,
                                      java.util.List<no.sikt.graphitron.emit.FillQuery.ContextKey> contextKeys,
                                      java.util.Set<String> generatedScalars) {
-        return buildBundle(attributed, assembled, ctx, authoredTenants, rowTenants, serviceConnections,
+        return buildBundle(attributed, assembled, ctx, authoredTenants, rowTenants, storeConnections,
             contextKeys, generatedScalars, java.util.List.of());
     }
 
@@ -256,11 +257,11 @@ public class GraphitronSchemaBuilder {
     public static Bundle buildBundle(AttributedRegistry attributed, GraphQLSchema assembled, RunContext ctx,
                                      java.util.Set<String> authoredTenants,
                                      java.util.Map<String, String> rowTenants,
-                                     java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> serviceConnections,
+                                     java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> storeConnections,
                                      java.util.List<no.sikt.graphitron.emit.FillQuery.ContextKey> contextKeys,
                                      java.util.Set<String> generatedScalars,
                                      java.util.List<no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign> foreignNodeIds) {
-        return buildBundle(attributed, assembled, ctx, authoredTenants, rowTenants, serviceConnections,
+        return buildBundle(attributed, assembled, ctx, authoredTenants, rowTenants, storeConnections,
             contextKeys, generatedScalars, foreignNodeIds, java.util.Set.of());
     }
 
@@ -272,7 +273,7 @@ public class GraphitronSchemaBuilder {
     public static Bundle buildBundle(AttributedRegistry attributed, GraphQLSchema assembled, RunContext ctx,
                                      java.util.Set<String> authoredTenants,
                                      java.util.Map<String, String> rowTenants,
-                                     java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> serviceConnections,
+                                     java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> storeConnections,
                                      java.util.List<no.sikt.graphitron.emit.FillQuery.ContextKey> contextKeys,
                                      java.util.Set<String> generatedScalars,
                                      java.util.List<no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign> foreignNodeIds,
@@ -282,7 +283,7 @@ public class GraphitronSchemaBuilder {
         var bctx = new BuildContext(assembled, new JooqCatalog(ctx.jooqPackage(), ctx.codegenLoader()), ctx);
         bctx.rowTenants = java.util.Map.copyOf(rowTenants);
         bctx.vouchedRoutes = java.util.Set.copyOf(vouchedRoutes);
-        bctx.serviceConnections = java.util.Map.copyOf(serviceConnections);
+        bctx.storeConnections = java.util.Map.copyOf(storeConnections);
         bctx.contextKeys = java.util.List.copyOf(contextKeys);
         bctx.generatedScalars = java.util.Set.copyOf(generatedScalars);
         var foreign = new java.util.LinkedHashMap<String, no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign>();
@@ -464,7 +465,7 @@ public class GraphitronSchemaBuilder {
         var tenantBindings = TenantBindingIndex.compute(
             ctx.schema, SchemaReachability.reachableTypeNames(ctx.schema, ctx.nodeDeclaration),
             classifiedFields, entitiesByType, ctx.types, ctx.tenantScopes, operationMembers,
-            columnBindings, ctx.rowTenants, ctx.serviceConnections);
+            columnBindings, ctx.rowTenants, ctx.storeConnections);
         // The decode-coverage ledger's totality clause: every decoding @nodeId coordinate the walk
         // did not classify gets its NotReached row here, so an absent row downstream means one
         // thing only. Runs after the walk and writes only where a mint site left nothing.

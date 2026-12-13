@@ -1,0 +1,48 @@
+# A routine read on the query root, under a database-per-tenant build whose tenant column is film_id,
+# that names no tenant. Its arguments fill the routine's parameters, never film_id, and its body is
+# opaque to the store, so nothing says which tenant's database to call it on: Query.films, whose rows
+# are film's, is refused, and so is Query.filmRows, whose rows are the routine's own result, a table
+# film_id does not scope, which proves nothing about what the body reads. Query.filmsOptional names
+# its tenant only by a value a request may leave out, and is refused for that. The near misses name it
+# with @tenant, on an argument, Query.filmsMarked, and on one whose value also fills a parameter,
+# Query.filmRowsMarked, whose rows are the routine's own result: both are routed by the marker and draw
+# nothing, TENANT_ROUTES_NOTHING among it.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+type Film @table(name: "film") { title: String }
+
+type ActorFilmRow {
+  filmId: Int @field(name: "film_id")
+  title: String
+}
+
+type Query {
+  films(actorId: Int!, minLength: Int!): [Film!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  filmRows(actorId: Int!, minLength: Int!): [ActorFilmRow!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+  filmsOptional(org: Int @tenant, actorId: Int!, minLength: Int!): [Film!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  filmsMarked(org: Int! @tenant, actorId: Int!, minLength: Int!): [Film!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  filmRowsMarked(actorId: Int! @tenant, minLength: Int!): [ActorFilmRow!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code LIKE 'TENANT%' OR code LIKE 'UNROUTED%' OR code = 'ROUTINE_WRITE_TENANT_SCOPED'", rows: """
+  code,                       coordinate
+  UNROUTED_ROUTINE_READ,      Query.films
+  UNROUTED_ROUTINE_READ,      Query.filmRows
+  TENANT_SLOTS_OPTIONAL_ONLY, Query.filmsOptional
+  """)
+
+# The refused reads have no connection; the marked ones are routed by their marker.
+extend schema @expectEquals(relation: "graphitron_occurrence_connection", rows: """
+  coordinate,           outcome
+  Query.filmsMarked,    ROUTED
+  Query.filmRowsMarked, ROUTED
+  """)

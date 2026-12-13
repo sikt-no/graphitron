@@ -47,9 +47,10 @@ SELECT x.graph_name, x.source_name, x.source_line, x.source_column, 'TENANT_VALU
  WHERE x.value_class <> x.tenant_class
  GROUP BY x.graph_name, x.source_name, x.source_line, x.source_column
 UNION ALL
--- An argument or input field written @tenant and read by a field that is not a root @service, at the
--- @tenant: a child service runs on its parent's tenant, and a query binds it through @field(name:)
--- on the tenant column. The detail is the first such field, as declared.
+-- An argument or input field written @tenant and read by a field that is not a root @service or a
+-- @routine of the query root, at the @tenant: a child service runs on its parent's tenant, a query
+-- binds it through @field(name:) on the tenant column, and a mutation's routine names no tenant. The
+-- detail is the first such field, as declared.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column, 'TENANT_SITE_UNSUPPORTED',
        MIN(fo.element_coordinate), 'occurrence-tenants'
   FROM graphql_directive_application da
@@ -63,7 +64,14 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column, 'TENANT_
                        ON op.graph_name = c.graph_name AND op.coordinate = c.coordinate
                       AND op.start = 'ROOT'
                     WHERE c.graph_name = o.graph_name AND c.coordinate = o.field_coordinate
-                      AND c.call_kind = 'SERVICE')
+                      AND (c.call_kind = 'SERVICE'
+                           OR c.call_kind = 'ROUTINE'
+                              AND EXISTS (SELECT 1 FROM graphitron_field f
+                                            JOIN graphql_root_operation ro
+                                              ON ro.graph_name = f.graph_name AND ro.type_name = f.type_name
+                                             AND ro.operation = 'QUERY'
+                                           WHERE f.graph_name = fo.graph_name
+                                             AND f.coordinate = fo.element_coordinate)))
    -- With no tenant column nothing routes by it anywhere, which TENANT_ROUTES_NOTHING says.
    AND EXISTS (SELECT 1 FROM store_graph_tenant_column t WHERE t.graph_name = da.graph_name)
  GROUP BY da.graph_name, da.source_name, da.source_line, da.source_column

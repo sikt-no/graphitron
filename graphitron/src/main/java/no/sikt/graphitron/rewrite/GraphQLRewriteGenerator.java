@@ -540,7 +540,7 @@ public class GraphQLRewriteGenerator {
         var bundle = GraphitronSchemaBuilder.buildBundle(attributed, accepted, ctx,
             no.sikt.graphitron.emit.AuthoredTenantsQuery.read(store),
             no.sikt.graphitron.emit.RowTenantsQuery.read(store),
-            no.sikt.graphitron.emit.ConnectionQuery.serviceOutcomes(store),
+            no.sikt.graphitron.emit.ConnectionQuery.storeOwnedOutcomes(store),
             no.sikt.graphitron.emit.FillQuery.contextKeys(store),
             no.sikt.graphitron.emit.GeneratedScalarQuery.read(store).names(),
             no.sikt.graphitron.emit.NodeIdEncoderQuery.readForeign(store),

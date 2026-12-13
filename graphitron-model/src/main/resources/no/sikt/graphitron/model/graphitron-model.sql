@@ -11875,12 +11875,12 @@ CREATE TABLE graphitron_occurrence_tenant_named (
   CHECK (binds OR origin = 'DIRECTIVE'),
   CHECK (key_position IS NULL OR origin = 'ARGMAPPING')
 );
-COMMENT ON TABLE graphitron_occurrence_tenant_named IS 'An argument or input field an author names a @service call''s tenant by, in one spelling: one row per value occurrence, call and spelling. For example argMapping: "$tenant: input.org" on Mutation.rate names Mutation.rate(input.org:) for the producer call as ARGMAPPING, written at the pair, and input.org written @tenant names it as DIRECTIVE, written at the @tenant.';
+COMMENT ON TABLE graphitron_occurrence_tenant_named IS 'An argument or input field an author names a @service call''s or a query root @routine call''s tenant by, in one spelling: one row per value occurrence, call and spelling. For example argMapping: "$tenant: input.org" on Mutation.rate names Mutation.rate(input.org:) for the producer call as ARGMAPPING, written at the pair, and input.org written @tenant names it as DIRECTIVE, written at the @tenant.';
 COMMENT ON COLUMN graphitron_occurrence_tenant_named.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_tenant_named.coordinate IS 'the value occurrence named: where a $tenant path lands, or the occurrence of the argument or input field written @tenant';
-COMMENT ON COLUMN graphitron_occurrence_tenant_named.call_coordinate IS 'the @service call''s occurrence; with call, a reference into graphitron_occurrence_call';
-COMMENT ON COLUMN graphitron_occurrence_tenant_named.call IS 'the call, producer for a @service''s';
-COMMENT ON COLUMN graphitron_occurrence_tenant_named.origin IS 'the spelling: ARGMAPPING, a $tenant pair of the call''s argMapping; DIRECTIVE, @tenant on the argument or input field; completing the key, since one value may be named both ways';
+COMMENT ON COLUMN graphitron_occurrence_tenant_named.call_coordinate IS 'the @service or @routine call''s occurrence; with call, a reference into graphitron_occurrence_call';
+COMMENT ON COLUMN graphitron_occurrence_tenant_named.call IS 'the call, producer for a @service''s and a @routine''s';
+COMMENT ON COLUMN graphitron_occurrence_tenant_named.origin IS 'the spelling: ARGMAPPING, a $tenant pair of a @service call''s argMapping; DIRECTIVE, @tenant on the argument or input field; completing the key, since one value may be named both ways';
 COMMENT ON COLUMN graphitron_occurrence_tenant_named.binds IS 'whether the naming can bind the call''s tenant: always for a pair; for a @tenant, only under a root call and where the argument or input field is not also written @nodeId, whose decoded id names the tenant instead';
 COMMENT ON COLUMN graphitron_occurrence_tenant_named.key_position IS 'where a $tenant path ends past a node id, the least position in the node''s key the path names; NULL where the value itself is the tenant, and for every @tenant';
 COMMENT ON COLUMN graphitron_occurrence_tenant_named.source_name IS 'the document the pair or the @tenant is written in, where a defect about the naming is raised';
@@ -11954,7 +11954,7 @@ CREATE TABLE graphitron_occurrence_tenant_slot_authored (
   slot                VARCHAR   NOT NULL,
   kind            VARCHAR   NOT NULL,
   coordinate      VARCHAR   NOT NULL,
-  -- The binding's own spelling, its call being the producer's: a tenant binding is a root service's.
+  -- The binding's own spelling, its call being the producer's: a tenant binding is a root service's or a query root routine's.
   bound           VARCHAR GENERATED ALWAYS AS (producer_coordinate || ' producer tenant') NOT NULL,
   PRIMARY KEY (graph_name, producer_coordinate, slot),
   FOREIGN KEY (graph_name, producer_coordinate, slot, kind)
@@ -12383,10 +12383,10 @@ CREATE TABLE graphitron_occurrence_read_scope (
     REFERENCES graphitron_occurrence_producer (graph_name, coordinate) ON DELETE CASCADE,
   CHECK (scope IN ('TENANT', 'GLOBAL', 'ACROSS'))
 );
-COMMENT ON TABLE graphitron_occurrence_read_scope IS 'The scope of the tables a root read reads, in a graph with a tenant column: one row per root SELECT or LOOKUP, TENANT where every table it binds is a tenant''s, GLOBAL where none is, ACROSS where both are. For example Query.films over film is TENANT under the tenant column film_id, Query.languages over language GLOBAL, and Query.search over a union of Film and Language ACROSS.';
+COMMENT ON TABLE graphitron_occurrence_read_scope IS 'The scope of the tables a root read reads, in a graph with a tenant column: one row per root SELECT or LOOKUP and per query root @routine, TENANT where every table it binds is a tenant''s, GLOBAL where none is, ACROSS where both are. For example Query.films over film is TENANT under the tenant column film_id, Query.languages over language GLOBAL, Query.search over a union of Film and Language ACROSS, and Query.filmsOfTenant, a @routine whose body is opaque, TENANT whatever it binds.';
 COMMENT ON COLUMN graphitron_occurrence_read_scope.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_read_scope.coordinate IS 'the root read''s occurrence; with the graph, the grain';
-COMMENT ON COLUMN graphitron_occurrence_read_scope.scope IS 'TENANT, every table the read binds a tenant''s; GLOBAL, none, a read binding no table among them; ACROSS, both, which no one connection serves';
+COMMENT ON COLUMN graphitron_occurrence_read_scope.scope IS 'TENANT, every table the read binds a tenant''s, and always for a query root @routine; GLOBAL, none, a read binding no table among them; ACROSS, both, which no one connection serves';
 
 -- What a service answers to a call that names nothing, where it is an empty value the generated code
 -- can build without a connection.
@@ -16415,6 +16415,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A root field graphitron reads in a database-per-tenant build reads rows a tenant''s database holds, and no argument or input field binds the tenant column, so nothing says which tenant''s database to read: bind the tenant column with a required argument or input field, on the table read or one a @reference reaches, or take a node id whose key holds it. A node id of an interface or union over several node types names no one tenant, each member decoding it with its own key, so a read taking its tenant off one is refused so too, whatever else names it: name one node type with @nodeId(typeName:).'),
   ('ROUTINE_WRITE_TENANT_SCOPED', 'error', 'GRAPHITRON', 'GRAPHITRON_ROUTINE_WRITE_TENANT_SCOPED',
    'A @routine mutation in a database-per-tenant build re-reads rows a tenant''s database holds, and a routine write names no tenant, so it runs on the default source and cannot reach that tenant''s rows: return rows of a table no tenant column scopes, or write through a @service that names its tenant with $tenant.'),
+  ('UNROUTED_ROUTINE_READ', 'error', 'GRAPHITRON', 'GRAPHITRON_UNROUTED_ROUTINE_READ',
+   'A Query @routine in a database-per-tenant build names no tenant, and its arguments fill the routine''s parameters, not the tenant column, so nothing says which tenant''s database it runs on: mark the argument or input field carrying the tenant @tenant.'),
   ('TENANT_SLOTS_OPTIONAL_ONLY', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_SLOTS_OPTIONAL_ONLY',
    'Every value a root @service''s or a root read''s tenant is read from may be left out, and the field needs a tenant, reading or re-reading a tenant''s rows or handed a connection, so a request can name none and nothing says where it runs: make one of them required. A root field graphitron reads may instead be marked @tenantFanOut, to read every tenant the request may see when none is given.'),
   ('TENANT_NAMED_TWICE', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_NAMED_TWICE',
@@ -16498,7 +16500,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('SESSION_PROJECTION_PATH_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_SESSION_PROJECTION_PATH_UNSUPPORTED',
    'A table-bound type whose fields read the session through a @condition is selected by a node fetcher, the entity dispatch or the fetch of a multi-table or discriminated interface or union, and the generated read of a type whose projection reads the session does not hand it the connection yet on this path: reach the type through a field returning it, or read the session-reading field by a query of its own.'),
   ('TENANT_SITE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_SITE_UNSUPPORTED',
-   'An argMapping names $tenant, or @tenant marks an argument or input field, where nothing routes by it yet: the tenant is named for a root @service''s call, so write $tenant in that @service''s argMapping, or mark a value it reads. A child service runs on its parent''s tenant, and a query binds it through @field(name:) on the tenant column.'),
+   'An argMapping names $tenant, or @tenant marks an argument or input field, where nothing routes by it yet: the tenant is named for a root @service''s call, so write $tenant in that @service''s argMapping, or mark a value it or a Query @routine reads. A child service runs on its parent''s tenant, and a query binds it through @field(name:) on the tenant column.'),
   ('CONTEXT_SITE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_CONTEXT_SITE_UNSUPPORTED',
    'An argMapping binds a parameter to $context.<key> under @condition, @routine, @outbox, @construct, a @reference path step''s condition or @record, whose generated code does not read it yet: on @service write the pair; elsewhere name the key in contextArguments where the directive takes them, which fills the parameter of the same name.'),
   ('PARENT_KEYS_SITE_UNSUPPORTED', 'error', 'GRAPHITRON', 'GRAPHITRON_PARENT_KEYS_SITE_UNSUPPORTED',
@@ -17795,7 +17797,7 @@ INSERT INTO meta_relation VALUES
    'For example <outbox><function>outbox_emit</function></outbox> over a routine taking type and payload gives one row naming it and the two positions; a configuration that resolves to no one such routine has no row and is a defect at each @outbox.',
    'Stored by the outbox stage from graphitron_outbox_routine_target''s rule, one row per graph, as the table target is. Derived from the configuration and the catalog, as the table target is, and beside it: a graph configures one or the other. The routine resolves through the graph''s own sources and must be one the catalog has no table for, since it is called through its Configuration-first method; an unqualified name must be unambiguous. A role answers to the parameter whose name, underscores and case aside, the configuration binds it to, else to the role''s own name, and every parameter must answer to a role.'),
   ('graphitron_occurrence_tenant_named', 'occurrence-tenant-named', 'graphitron',
-   'An argument or input field an author names a @service call''s tenant by, in one spelling: one row per value occurrence, call and spelling.',
+   'An argument or input field an author names a @service call''s or a query root @routine call''s tenant by, in one spelling: one row per value occurrence, call and spelling.',
    'For example argMapping: "$tenant: input.org" on Mutation.rate names Mutation.rate(input.org:) for the producer call as ARGMAPPING, written at the pair, and input.org written @tenant names it as DIRECTIVE, written at the @tenant.',
    'What an author wrote to name a tenant, both spellings at the grain of the value and the call, with where each is written: the tenant binding rule decides from it which naming binds, the tenant defect rule raises a doubled naming or a mistyped value at the place written, and the route defect rule a naming that routes nothing. Each read it as a set of its own before; stored once, by the occurrence-tenants stage ahead of the bindings, staged on its key.'),
   ('graphitron_occurrence_binding_tenant', 'graph-occurrence-binding', 'graphitron',
@@ -17815,8 +17817,8 @@ INSERT INTO meta_relation VALUES
    'For example Mutation.rateFilmsAsRecords(input.film:), a Film id whose key is film_id, the tenant column.',
    'The supertype''s node id arm, with the reference to the key column it rests on.'),
   ('graphitron_occurrence_read_scope', 'graph-occurrence', 'graphitron',
-   'The scope of the tables a root read reads, in a graph with a tenant column: one row per root SELECT or LOOKUP, TENANT where every table it binds is a tenant''s, GLOBAL where none is, ACROSS where both are.',
-   'For example Query.films over film is TENANT under the tenant column film_id, Query.languages over language GLOBAL, and Query.search over a union of Film and Language ACROSS.',
+   'The scope of the tables a root read reads, in a graph with a tenant column: one row per root SELECT or LOOKUP and per query root @routine, TENANT where every table it binds is a tenant''s, GLOBAL where none is, ACROSS where both are.',
+   'For example Query.films over film is TENANT under the tenant column film_id, Query.languages over language GLOBAL, Query.search over a union of Film and Language ACROSS, and Query.filmsOfTenant, a @routine whose body is opaque, TENANT whatever it binds.',
    'Stated once, beside the table bindings it is read off, rather than worked out again by the connection rule, the route defect rule and the root query gate: a fact more than one rule builds on is stored by the stage that owns it. A joined detail table of a discriminated read counts, being read in the same statement.'),
   ('graphitron_occurrence_producer_empty', 'graph-occurrence', 'graphitron',
    'The empty answer a producer has for a call given nothing: one row per service or root lookup occurrence whose result is a collection the generated code can build empty.',

@@ -113,7 +113,8 @@ public record TenantBindingIndex(
     /**
      * {@link #compute} where {@code rowTenants} names the fields routed by their parent row's tenant, each to the parent's
      * column naming it, the store being the one decider of that routing; and where
-     * {@code serviceConnections} states the connection each {@code @service} field runs on, by
+     * {@code storeConnections} states the connection each {@code @service} field and each query root
+     * {@code @routine} read runs on, by
      * coordinate, one outcome per occurrence: the store owns those fields whole, so the fold reads
      * what each hands its subtree off them.
      */
@@ -127,7 +128,7 @@ public record TenantBindingIndex(
             OperationMemberRelation operationMembers,
             ColumnBindingLedger columnBindings,
             Map<String, String> rowTenants,
-            Map<String, Set<ConnectionQuery.Outcome>> serviceConnections) {
+            Map<String, Set<ConnectionQuery.Outcome>> storeConnections) {
         if (sdl == null) {
             return EMPTY;
         }
@@ -140,7 +141,7 @@ public record TenantBindingIndex(
                 : new TenantBindingIndex(Map.of(), Map.of(), markerRejections);
         }
         return new Fold(sdl, reachableTypes, fields, entitiesByType, types, configured,
-            operationMembers, columnBindings, rowTenants, serviceConnections).run();
+            operationMembers, columnBindings, rowTenants, storeConnections).run();
     }
 
     /**
@@ -419,11 +420,13 @@ public record TenantBindingIndex(
         /** The fields routed by their parent row's tenant, as the store states them, to the parent's column. */
         private final Map<String, String> rowTenants;
         /**
-         * The connections the store states for each {@code @service} field, by coordinate, one
-         * outcome per occurrence. The store owns those fields whole, so they have no {@link Site};
-         * {@link #serviceHandsDown} reads what their edges hand down off these.
+         * The connections the store states for each {@code @service} field and each query root
+         * {@code @routine} read, by coordinate, one outcome per occurrence. The store owns those
+         * fields' routing whole: a service has no {@link Site}, and a routine read's site gets no arm
+         * of the fold's ({@link #storeRouted}); {@link #storeHandsDown} reads what their edges hand
+         * down off these.
          */
-        private final Map<String, Set<ConnectionQuery.Outcome>> serviceConnections;
+        private final Map<String, Set<ConnectionQuery.Outcome>> storeConnections;
 
         Fold(GraphQLSchema sdl,
              Set<String> domain,
@@ -434,10 +437,10 @@ public record TenantBindingIndex(
              OperationMemberRelation operationMembers,
              ColumnBindingLedger columnBindings,
              Map<String, String> rowTenants,
-             Map<String, Set<ConnectionQuery.Outcome>> serviceConnections) {
+             Map<String, Set<ConnectionQuery.Outcome>> storeConnections) {
             this.sdl = sdl;
             this.rowTenants = rowTenants;
-            this.serviceConnections = serviceConnections;
+            this.storeConnections = storeConnections;
             this.domain = domain;
             this.fields = fields;
             this.entitiesByType = entitiesByType;
@@ -674,6 +677,12 @@ public record TenantBindingIndex(
                 recordMarkerVerdict(BuildContext.DIR_TENANT_FAN_OUT, coordinate);
                 return fanOutArmOf(site);
             }
+            // A query root @routine read the store states a connection for is routed by the store,
+            // by the @tenant its author wrote, its body being opaque to the tables it names: the fold
+            // gives it no arm and reads what it hands down off that connection.
+            if (storeRouted(site)) {
+                return Verdict.NoArm.INSTANCE;
+            }
             // Every table the field's own SQL touches, not just a Record-shaped return target:
             // multi-table polymorphic fields hit their participant tables and pivot fields their
             // attribute table, so a Plain domain return must not read as "touches nothing".
@@ -865,7 +874,7 @@ public record TenantBindingIndex(
          * {@link #checkedArmOf} throws if a counted site ends in a fourth verdict.
          */
         private boolean handsDownAsIfFixed(Site site) {
-            if (fanMarked(site.coord())) {
+            if (fanMarked(site.coord()) || storeRouted(site)) {
                 return false;
             }
             List<TableRef> reach = reachedTables(site.field());
@@ -1110,11 +1119,12 @@ public record TenantBindingIndex(
          * of the edge divines, since the fact it feeds is an any-path rejection fact. A
          * classification-rejected edge in {@link #countedRejectedEdges} divines too, so every type
          * with a context still lies below a divining edge, a fanned edge, or a routed entry; so does
-         * a {@code @service} edge whose connection {@link #serviceHandsDown hands a tenant down}.
+         * a {@code @service} edge or a routine read whose connection {@link #storeHandsDown hands a
+         * tenant down}.
          */
         private boolean edgeDivinesTenant(FieldCoordinates edge) {
             return countedRejectedEdges.contains(edge)
-                || serviceOutcomes(edge).stream().anyMatch(Fold::serviceHandsDown)
+                || storeOutcomes(edge).stream().anyMatch(Fold::storeHandsDown)
                 || sitesAt(edge).stream().anyMatch(this::siteDivinesTenant);
         }
 
@@ -1906,11 +1916,12 @@ public record TenantBindingIndex(
             if (countedRejectedEdges.contains(edge)) {
                 return true;
             }
-            // A @service field has no site, the store owning it whole: its connection decides, every
-            // occurrence's for the same reason as every site's below.
-            var outcomes = serviceOutcomes(edge);
+            // A @service field has no site, and a query root @routine read's site is the store's, the
+            // store routing both whole: its connection decides, every occurrence's for the same reason
+            // as every site's below.
+            var outcomes = storeOutcomes(edge);
             if (!outcomes.isEmpty()) {
-                return outcomes.stream().allMatch(Fold::serviceHandsDown);
+                return outcomes.stream().allMatch(Fold::storeHandsDown);
             }
             // Every site, since the fact it feeds is the every-path context fact: an edge one of
             // whose instances hands nothing down leaves that path without a tenant.
@@ -1918,9 +1929,21 @@ public record TenantBindingIndex(
             return !edgeSites.isEmpty() && edgeSites.stream().allMatch(this::siteEstablishesContext);
         }
 
-        /** The outcomes the store states for a {@code @service} edge's occurrences; empty for any other edge. */
-        private Set<ConnectionQuery.Outcome> serviceOutcomes(FieldCoordinates edge) {
-            return serviceConnections.getOrDefault(edge.getTypeName() + "." + edge.getFieldName(), Set.of());
+        /**
+         * The outcomes the store states for a {@code @service} edge's or a query root {@code @routine}
+         * read's occurrences; empty for any other edge.
+         */
+        private Set<ConnectionQuery.Outcome> storeOutcomes(FieldCoordinates edge) {
+            return storeConnections.getOrDefault(edge.getTypeName() + "." + edge.getFieldName(), Set.of());
+        }
+
+        /**
+         * Whether the store routes {@code site} whole: a site the store states a connection for in
+         * {@link #storeConnections}, which, a service having no site, is a query root
+         * {@code @routine} read.
+         */
+        private boolean storeRouted(Site site) {
+            return !site.nested() && !storeOutcomes(site.coord()).isEmpty();
         }
 
         /**
@@ -1928,7 +1951,7 @@ public record TenantBindingIndex(
          * store states for it: what the walk's own service site handed down when it judged the field.
          * An edge that hands none down passes its parent's context on.
          */
-        private static boolean serviceHandsDown(ConnectionQuery.Outcome outcome) {
+        private static boolean storeHandsDown(ConnectionQuery.Outcome outcome) {
             return switch (outcome) {
                 // Keyed by the tenant its arguments name, or its parent row's: the tenant the call
                 // runs on is the subtree's, as a guaranteed binding or a parent-row arm handed down.

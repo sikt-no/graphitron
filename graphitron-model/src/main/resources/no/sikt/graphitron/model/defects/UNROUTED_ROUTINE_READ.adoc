@@ -1,0 +1,5 @@
+Reported at the root field.
+
+In a database-per-tenant build each tenant's rows live in that tenant's database. A `@routine` on the query root is a call of a database function, whose body graphitron cannot see, so the tables its result names say nothing about where its rows are: it always runs on a tenant's connection. Its arguments fill the routine's parameters, never the tenant column, so none of them names the tenant by binding a column the way a filter on a table read does. With no argument or input field marked, nothing says which tenant's database to call it on.
+
+*Next step.* Mark the required argument or input field carrying the tenant with xref:directives/tenant.adoc[`@tenant`]. The value may also fill a parameter of the routine. See xref:directives/routine.adoc[`@routine`] and xref:../how-to/tenant-scoping.adoc[How-to: Tenant scoping].

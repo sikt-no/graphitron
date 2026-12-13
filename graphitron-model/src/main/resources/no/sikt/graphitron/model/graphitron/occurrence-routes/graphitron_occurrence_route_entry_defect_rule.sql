@@ -6,9 +6,10 @@
 -- for a child: by why, a slot read off a node id of several node types, which names no one tenant and
 -- routes nothing alone, no other slot routing the call either, tenant slots that may all be left out
 -- on a call that re-reads a tenant's rows or is handed a connection (one needing neither runs unscoped) or on a
--- read of a tenant's rows, a routine write onto a tenant's table, or else a field naming no tenant that
--- needs one. A root read across a tenant's tables and global ones is refused for that first, whatever
--- names its tenant: one statement runs on one connection, and none holds both. A node fetcher, which
+-- read of a tenant's rows, a routine write onto a tenant's table, a routine read of the query root
+-- naming no tenant, its arguments filling the routine's parameters rather than the tenant column, or
+-- else a field naming no tenant that needs one. A root read across a tenant's tables and global ones
+-- is refused for that first, whatever names its tenant: one statement runs on one connection, and none holds both. A node fetcher, which
 -- routes by the id it decodes, has no stored route yet and draws nothing here.
 SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
        CASE WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_read_scope rsc
@@ -24,6 +25,11 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
             WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot s
                           WHERE s.graph_name = p.graph_name AND s.producer_coordinate = p.coordinate)
             THEN 'TENANT_SLOTS_OPTIONAL_ONLY'
+            WHEN p.kind = 'ROUTINE'
+                 AND EXISTS (SELECT 1 FROM graphql_root_operation ro
+                              WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name
+                                AND ro.operation = 'QUERY')
+            THEN 'UNROUTED_ROUTINE_READ'
             WHEN p.kind = 'ROUTINE' THEN 'ROUTINE_WRITE_TENANT_SCOPED'
             WHEN p.kind IN ('SELECT', 'LOOKUP') THEN 'UNROUTED_ROOT_READ'
             ELSE 'UNROUTED_SERVICE_CALL' END AS code,
@@ -39,7 +45,7 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
          OR p.kind = 'ROUTINE'
             AND EXISTS (SELECT 1 FROM graphql_root_operation ro
                          WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name
-                           AND ro.operation = 'MUTATION'))
+                           AND ro.operation IN ('QUERY', 'MUTATION')))
         AND EXISTS (SELECT 1 FROM graphitron_occurrence_call c
                      WHERE c.graph_name = p.graph_name AND c.coordinate = p.coordinate
                        AND c.call = 'producer')

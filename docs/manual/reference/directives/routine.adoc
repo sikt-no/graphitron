@@ -287,6 +287,27 @@ a function whose parameter is not NULL-tolerant fails inside the database, which
 own declared contract. Only absence is affected: a malformed node id, and one encoded for another node
 type, still fail the request as client errors before the routine runs.
 
+[[tenant]]
+== In a database-per-tenant build
+
+With `<tenantColumn>` configured, each tenant's rows live in that tenant's database, and a routine is called on one connection. Its body is opaque to graphitron and its arguments fill its parameters, never the tenant column, so nothing in the call says which tenant's database to run it on. A `@routine` on `Query` therefore names its tenant with xref:tenant.adoc[`@tenant`], on the required argument or input field carrying it, and runs on that tenant's connection whatever tables its result or its `@reference` path names; the tenant-scoped fields under its rows inherit it:
+
+[source,graphql]
+----
+input FilmsOfTenantInput {
+    tenant:    Int! @tenant
+    actorId:   Int!
+    minLength: Int!
+}
+
+type Query {
+    filmsOfTenant(in: FilmsOfTenantInput!): [Film!]!
+        @routine(name: "films_for_actor", argMapping: "pActorId: in.actorId, pMinLength: in.minLength")
+}
+----
+
+The marked value is read as the tenant, and it may also fill a parameter of the routine. A Query `@routine` with no marked value is refused, `UNROUTED_ROUTINE_READ`, and one whose only marked value may be left out, `TENANT_SLOTS_OPTIONAL_ONLY`. A `@routine` on `Mutation` names no tenant: it runs on the default source, and the marker on one of its arguments is refused as `TENANT_SITE_UNSUPPORTED` (see <<write,Writes on Mutation>>).
+
 [[write]]
 == Writes on Mutation
 

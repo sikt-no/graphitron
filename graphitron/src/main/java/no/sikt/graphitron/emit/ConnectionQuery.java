@@ -19,6 +19,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SEVE
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_EMPTY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READ_SCOPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TENANT_COLUMN;
@@ -108,19 +109,24 @@ public final class ConnectionQuery {
     }
 
     /**
-     * The connections the graph's {@code @service} producers run on, by the schema coordinate the walk's
-     * tenant fold keys its edges by, one outcome per occurrence: the store owns those fields whole, and
-     * the fold reads what each hands its subtree off this.
+     * The connections the store routes whole, by the schema coordinate the walk's tenant fold keys its
+     * edges by, one outcome per occurrence: each {@code @service} producer's, and each query root
+     * {@code @routine} read's, the routine its read scope states, whose tenant only its {@code @tenant}
+     * names. The fold leaves those fields' routing to the store and reads what each hands its subtree
+     * off this.
      */
-    public static Map<String, Set<Outcome>> serviceOutcomes(StoreHandle store) {
+    public static Map<String, Set<Outcome>> storeOwnedOutcomes(StoreHandle store) {
         var c = GRAPHITRON_OCCURRENCE_CONNECTION;
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var o = GRAPHITRON_OCCURRENCE;
+        var rsc = GRAPHITRON_OCCURRENCE_READ_SCOPE;
         return Map.copyOf(store.dsl().selectDistinct(o.ELEMENT_COORDINATE, c.OUTCOME)
             .from(c)
             .join(p).on(p.GRAPH_NAME.eq(c.GRAPH_NAME), p.COORDINATE.eq(c.COORDINATE))
             .join(o).on(o.GRAPH_NAME.eq(c.GRAPH_NAME), o.COORDINATE.eq(c.COORDINATE))
-            .where(c.GRAPH_NAME.eq(store.graphName()), p.KIND.eq("SERVICE"))
+            .where(c.GRAPH_NAME.eq(store.graphName()), p.KIND.eq("SERVICE")
+                .or(p.KIND.eq("ROUTINE").and(exists(selectOne().from(rsc)
+                    .where(rsc.GRAPH_NAME.eq(p.GRAPH_NAME), rsc.COORDINATE.eq(p.COORDINATE))))))
             .fetch()
             .stream()
             .collect(Collectors.groupingBy(rec -> rec.value1(),

@@ -232,6 +232,10 @@ type Query {
     occupantBesideFilm(filmId: Int! @tenant, occupant: ID! @nodeId(typeName: "FilmOrActor")): String
         @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReviewService",
             method: "describeTenantOccupant"})
+    # A routine read: its arguments fill films_for_actor's parameters, never film_id, and its body is
+    # opaque to the build, so it names the tenant whose database it is called on with @tenant.
+    filmsOfTenant(tenant: Int! @tenant, actorId: Int!, minLength: Int!): [Film!]!
+        @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
     node(id: ID!): Node
     nodes(ids: [ID!]!): [Node]!
 }

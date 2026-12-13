@@ -1749,7 +1749,7 @@ class TenantBindingClassificationTest {
     private static final class ServiceConnections {
         static final java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> STATED = FACTS
             .read("scenarios/tenant-routes",
-                graph -> no.sikt.graphitron.emit.ConnectionQuery.serviceOutcomes(graph.handle()));
+                graph -> no.sikt.graphitron.emit.ConnectionQuery.storeOwnedOutcomes(graph.handle()));
     }
 
     /** {@link #build} handing down below each {@code @service} field what its stated connection does. */

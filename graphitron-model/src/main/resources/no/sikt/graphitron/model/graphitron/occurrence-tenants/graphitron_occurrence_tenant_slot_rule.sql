@@ -36,7 +36,7 @@ SELECT s.graph_name,
                            ON it.graph_name = o.graph_name AND it.coordinate = o.coordinate
                         WHERE o.graph_name = s.graph_name AND o.coordinate = s.coordinate
                           AND o.kind = 'INPUT_FIELD' AND it.is_list) AS own_argument
-  FROM (-- A tenant binding is a root service's, so its call is its producer's.
+  FROM (-- A tenant binding is a root service's or a query root routine's, so its call is its producer's.
         SELECT b.graph_name, b.call_coordinate, b.coordinate || ' authored', 'AUTHORED', b.coordinate,
                b.key_position
           FROM graphitron_occurrence_binding_tenant b

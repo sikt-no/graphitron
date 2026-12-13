@@ -13,7 +13,8 @@
 # alone, the payload's films under it running on the key it hands down; and the session handle alone
 # is a connection too, so a call taking only $session and naming no tenant is refused as one handed
 # the jOOQ context is. $tenant in a @construct's mapping, Film.languageStub, names a tenant nothing
-# routes by either.
+# routes by either, nor does @tenant on an argument of a routine write, Mutation.rentFilmMarked, whose
+# write names no tenant: only a routine on the query root is routed by the marker.
 
 extend schema @withConfiguration(tenantColumn: "film_id", sessionState: true,
   sessionHandle: "no.sikt.graphitron.rewrite.test.services.FilmKeySummary")
@@ -26,6 +27,8 @@ type Film @table(name: "film") @node {
 }
 
 type LanguageStub { languageId: Int @field(name: "language_id") }
+
+type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
 
 type FilmActor @table(name: "film_actor") @node { actorId: Int @field(name: "actor_id") }
 union FilmThing = Film | FilmActor
@@ -110,6 +113,9 @@ type Mutation {
   # Handed a connection, naming no tenant: refused at the root alone.
   rateByFilmId(ratings: [FilmIdRatingInput!]!): RateFilmsPayload @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService", method: "rateFilmsByFilmId"})
+  rentFilmMarked(inventoryId: Int! @tenant, customerId: Int!): [Rental!]!
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+    @reference(path: [{table: "rental"}])
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
@@ -131,6 +137,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   TENANT_SITE_UNSUPPORTED,      Film.rated(org:)
   TENANT_SITE_UNSUPPORTED,      Film.languageStub
   TENANT_SITE_UNSUPPORTED,      Query.filmsMarked(filmId:)
+  TENANT_SITE_UNSUPPORTED,      Mutation.rentFilmMarked(inventoryId:)
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('TENANT_NAMED_TWICE', 'TENANT_SITE_UNSUPPORTED', 'TENANT_VALUE_TYPE_DISAGREES')",
@@ -143,6 +150,7 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   TENANT_SITE_UNSUPPORTED,     construct
   TENANT_SITE_UNSUPPORTED,     Film.rated
   TENANT_SITE_UNSUPPORTED,     Query.filmsMarked
+  TENANT_SITE_UNSUPPORTED,     Mutation.rentFilmMarked
   """)
 
 # The call named twice has no binding, so nothing routes it on a guess: it is refused as unrouted
@@ -160,6 +168,9 @@ extend schema @assertEmpty(relation: "graphitron_occurrence_binding_tenant",
 # argument-unbound.graphqls claims. The root service's marker binds its call.
 extend schema @assertEmpty(relation: "graphitron_occurrence_binding_tenant",
     where: "coordinate LIKE '%.rated(org:)'")
+# Nor does the marker on a routine write's argument bind its call.
+extend schema @assertEmpty(relation: "graphitron_occurrence_binding_tenant",
+    where: "call_coordinate = 'Mutation.rentFilmMarked'")
 extend schema @assertContains(relation: "graphitron_occurrence_binding_tenant", rows: """
   coordinate,            origin
   Query.filmMarked(id:), DIRECTIVE

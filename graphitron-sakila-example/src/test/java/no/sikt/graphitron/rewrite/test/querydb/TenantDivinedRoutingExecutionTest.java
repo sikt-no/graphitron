@@ -116,6 +116,12 @@ class TenantDivinedRoutingExecutionTest {
                     + " film_id int not null, store_id int not null)");
                 tenant.execute("create table film_actor (actor_id int not null, film_id int not null,"
                     + " primary key (actor_id, film_id))");
+                // The routine Query.filmsOfTenant calls, over this database's own films: a tenant's
+                // database holds its own copy, as it holds its own tables.
+                tenant.execute("create function films_for_actor(p_actor_id integer, p_min_length integer)"
+                    + " returns table(film_id integer, title text) language sql stable as $$"
+                    + " select f.film_id, f.title from film f join film_actor fa on fa.film_id = f.film_id"
+                    + " where fa.actor_id = p_actor_id order by f.film_id $$");
                 tenant.execute("create table film_actor_note (actor_id int not null, film_id int not null,"
                     + " lang_code varchar(3) not null, note_txt varchar(255),"
                     + " primary key (actor_id, film_id, lang_code))");
@@ -276,6 +282,53 @@ class TenantDivinedRoutingExecutionTest {
             .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.list(Map.class))
             .extracting(m -> m.get("title"))
             .containsExactly("Tenant Two Film");
+    }
+
+    // ===== A Query routine: the argument written @tenant routes the call =====
+
+    @Test
+    void queryRoutine_routesByItsMarkedArgument_toEachTenantsDatabase() {
+        var one = execute("{ filmsOfTenant(tenant: 1, actorId: 10, minLength: 0) { title } }");
+        assertThat(data(one, "filmsOfTenant"))
+            .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.list(Map.class))
+            .extracting(m -> m.get("title"))
+            .containsExactly("Tenant One Film");
+        assertThat(TENANT_1_OPENED.get()).as("tenant 1's database is called").isPositive();
+        assertThat(TENANT_2_OPENED.get()).as("the other tenant's database is not").isZero();
+        assertThat(DEFAULT_OPENED.get()).as("nor is the default source").isZero();
+
+        resetCounters();
+        var two = execute("{ filmsOfTenant(tenant: 2, actorId: 20, minLength: 0) { title } }");
+        assertThat(data(two, "filmsOfTenant"))
+            .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.list(Map.class))
+            .extracting(m -> m.get("title"))
+            .containsExactly("Tenant Two Film");
+        assertThat(TENANT_2_OPENED.get()).isPositive();
+        assertThat(TENANT_1_OPENED.get()).isZero();
+    }
+
+    @Test
+    void queryRoutine_readsOnlyTheMarkedTenantsRows() {
+        // Actor 10 is tenant 1's: called on tenant 2's database, the routine finds no film of theirs.
+        var result = execute("{ filmsOfTenant(tenant: 2, actorId: 10, minLength: 0) { title } }");
+        assertThat(data(result, "filmsOfTenant"))
+            .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.list(Map.class))
+            .isEmpty();
+        assertThat(TENANT_1_OPENED.get()).isZero();
+    }
+
+    @Test
+    void queryRoutine_aTenantTheSourceRefusesFailsTheField() {
+        var result = execute("{ filmsOfTenant(tenant: 2, actorId: 20, minLength: 0) { title } }", List.of(1));
+        // The field is non-null, so its client error nulls the whole answer.
+        assertThat(result.getErrors())
+            .as("errors: " + result.getErrors())
+            .singleElement()
+            .satisfies(e -> {
+                assertThat(e.getMessage()).contains(Sources.notPermitted(2));
+                assertThat(e.getPath()).containsExactly("filmsOfTenant");
+            });
+        assertThat(TENANT_2_OPENED.get()).as("no connection to a refused tenant is taken").isZero();
     }
 
     @Test

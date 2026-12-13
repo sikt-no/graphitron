@@ -4,21 +4,23 @@
 -- raises a code at each root the stored connection lacks.
 -- Each root producer of a graph with a tenant column that a route is stated for, and what decides it:
 -- a service call; a routine write, a ROUTINE producer on the mutation root; and a root read, a SELECT
--- or LOOKUP. A routine write mints no tenant slot and is handed no connection, so its result's table
--- alone decides: a global table's runs on the key with an empty tenant part, and a tenant's table's has
--- no row, which the stage's defect rule refuses. A root read is routed by its slots as a service call
--- is, over the tables it reads, and a read marked @tenantFanOut runs once on each tenant the request
--- may see, each on that tenant's key, whatever it names; a node fetcher, which routes by the id it
--- decodes, is a route the connection does not state yet, and has no row.
+-- or LOOKUP, or a ROUTINE producer on the query root. A routine write mints no tenant slot and is
+-- handed no connection, so its result's table alone decides: a global table's runs on the key with an
+-- empty tenant part, and a tenant's table's has no row, which the stage's defect rule refuses. A root
+-- read is routed by its slots as a service call is, over the tables it reads, and a read marked
+-- @tenantFanOut runs once on each tenant the request may see, each on that tenant's key, whatever it
+-- names; a node fetcher, which routes by the id it decodes, is a route the connection does not state
+-- yet, and has no row. A routine read is a tenant's read whatever its tables (its read scope says so),
+-- so it is routed by the @tenant its author wrote, and one naming none has no row.
 SELECT v.graph_name, v.coordinate, v.outcome
   FROM (SELECT r.graph_name, r.coordinate,
                -- Global records are re-read on the key with an empty tenant part whatever the arguments
                -- name. A root no route reaches has none, and no row: a read across a tenant's tables and
                -- global ones; a call needing a tenant, reading or re-reading a tenant's records or handed
                -- a connection, whose tenant slots are all read off a node id of several node types, or
-               -- may all be left out, or that names no tenant at all; and a routine write onto a
-               -- tenant's table. A call needing none runs on the empty tenant part beside such slots,
-               -- which then route nothing.
+               -- may all be left out, or that names no tenant at all; a routine read naming none; and a
+               -- routine write onto a tenant's table. A call needing none runs on the empty tenant part
+               -- beside such slots, which then route nothing.
                CASE WHEN r.fanned = TRUE THEN 'SCATTER'
                     WHEN r.result_scope = 'GLOBAL' THEN 'UNSCOPED'
                     WHEN r.result_scope = 'ACROSS' THEN CAST(NULL AS VARCHAR)
@@ -31,10 +33,10 @@ SELECT v.graph_name, v.coordinate, v.outcome
                                   AND fo.directive_name = 'tenantFanOut'
                                   AND p.kind IN ('SELECT', 'LOOKUP')) AS fanned,
                        -- The tables the producer's rows are read from: a read's scope as the bindings
-                       -- state it, across both a read no one route reaches; a call's the table its
-                       -- records are re-read from, none, one a tenant's database holds, or one the
-                       -- default source holds.
-                       CASE WHEN p.kind IN ('SELECT', 'LOOKUP') THEN rsc.scope
+                       -- state it, a routine read's among them, across both a read no one route
+                       -- reaches; a call's the table its records are re-read from, none, one a tenant's
+                       -- database holds, or one the default source holds.
+                       CASE WHEN p.kind IN ('SELECT', 'LOOKUP') OR rsc.scope IS NOT NULL THEN rsc.scope
                             WHEN pr.table_name IS NULL THEN 'NONE'
                             WHEN rtc.table_name IS NOT NULL THEN 'TENANT' ELSE 'GLOBAL' END AS result_scope,
                        -- Handed a connection: a parameter of its call filled with the jOOQ context or the
@@ -79,7 +81,7 @@ SELECT v.graph_name, v.coordinate, v.outcome
                             AND EXISTS (SELECT 1 FROM graphitron_field f
                                           JOIN graphql_root_operation ro
                                             ON ro.graph_name = f.graph_name AND ro.type_name = f.type_name
-                                           AND ro.operation = 'MUTATION'
+                                           AND ro.operation IN ('QUERY', 'MUTATION')
                                          WHERE f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate))
                         AND EXISTS (SELECT 1 FROM graphitron_occurrence_call c
                                      WHERE c.graph_name = p.graph_name AND c.coordinate = p.coordinate

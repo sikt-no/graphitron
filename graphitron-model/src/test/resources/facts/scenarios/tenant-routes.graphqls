@@ -9,7 +9,10 @@
 # with an empty tenant part. A routine write re-reading rental rows, which no tenant column scopes,
 # runs on the key with an empty tenant part too: it names no tenant and needs none. So does a root
 # service that names no tenant, takes no connection and hands back a Java object rather than a table's
-# rows, though a film lies below it; its film runs on the key that service hands down.
+# rows, though a film lies below it; its film runs on the key that service hands down. A routine read on
+# the query root is routed by the argument or input field written @tenant, its arguments filling the
+# routine's parameters rather than film_id, and its body being opaque: so is one whose rows are the
+# routine's own result, which names no table film_id scopes.
 
 extend schema @withConfiguration(tenantColumn: "film_id")
 
@@ -28,6 +31,18 @@ type Language @table(name: "language") {
 type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
 
 type Inventory @table(name: "inventory") { inventoryId: Int! @field(name: "inventory_id") }
+
+# The rows of films_for_actor themselves, bound to no table.
+type ActorFilmRow {
+  filmId: Int @field(name: "film_id")
+  title: String
+}
+
+input FilmsOfTenantInput {
+  tenant: Int! @tenant
+  actorId: Int!
+  minLength: Int!
+}
 
 # Backed by the HandedFilm record the service returns, whose film() hands over a FilmRecord.
 type HandedFilm {
@@ -49,6 +64,13 @@ type Query {
       method: "filmsByIds", argMapping: "ids: ids, $tenant: ids"})
   handedFilm: HandedFilm
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.HandedFilmService", method: "make"})
+  filmsOfTenant(tenant: Int! @tenant, actorId: Int!, minLength: Int!): [Film!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  filmsOfTenantInput(in: FilmsOfTenantInput!): [Film!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: in.actorId, pMinLength: in.minLength")
+  filmRowsOfTenant(tenant: Int! @tenant, actorId: Int!, minLength: Int!): [ActorFilmRow!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
 }
 
 type Mutation {
@@ -67,6 +89,9 @@ extend schema @expectEquals(relation: "graphitron_occurrence_connection", rows: 
   Query.filmsByIds,          ROUTED
   Query.handedFilm,          UNSCOPED
   Query.handedFilm.film,     INHERIT
+  Query.filmsOfTenant,       ROUTED
+  Query.filmsOfTenantInput,  ROUTED
+  Query.filmRowsOfTenant,    ROUTED
   Mutation.rentFilm,         UNSCOPED
   Film.servedBy,             INHERIT
   Language.servedBy,         UNSCOPED
@@ -80,6 +105,27 @@ extend schema @expectEquals(relation: "graphitron_occurrence_connection_part", r
   Query.inventoriesOfFilm, TENANT, UNREACHABLE
   Query.filmByPair,        TENANT, UNREACHABLE
   Query.filmsByIds,        TENANT, EMPTY
+  Query.filmsOfTenant,     TENANT, UNREACHABLE
+  Query.filmsOfTenantInput, TENANT, UNREACHABLE
+  Query.filmRowsOfTenant,  TENANT, UNREACHABLE
+  """)
+
+# A routine read is a tenant's read whatever its tables, its body being opaque, and its tenant is read
+# from the value written @tenant, the one slot each has.
+extend schema @expectEquals(relation: "graphitron_occurrence_read_scope",
+    where: "coordinate LIKE '%OfTenant%'", rows: """
+  coordinate,               scope
+  Query.filmsOfTenant,      TENANT
+  Query.filmsOfTenantInput, TENANT
+  Query.filmRowsOfTenant,   TENANT
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot",
+    where: "producer_coordinate LIKE '%OfTenant%'", rows: """
+  producer_coordinate,      kind,     coordinate,                          guaranteed
+  Query.filmsOfTenant,      AUTHORED, Query.filmsOfTenant(tenant:),        TRUE
+  Query.filmsOfTenantInput, AUTHORED, Query.filmsOfTenantInput(in.tenant:), TRUE
+  Query.filmRowsOfTenant,   AUTHORED, Query.filmRowsOfTenant(tenant:),     TRUE
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_empty",
