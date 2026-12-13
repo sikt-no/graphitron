@@ -30,7 +30,7 @@ public final class OccurrenceDepthDefects {
         var key = List.of(t.GRAPH_NAME, t.COORDINATE, t.CODE);
         RuleText.stage(dsl, t, key, key, noCondition(),
             "graphitron", STAGE, "graphitron_occurrence_list_element_defect_rule", graph);
-        EntryDefects.derive(dsl, graph, EntryDefects.DEPTHS, EntryDefects.RESULT_SHAPES,
+        EntryDefects.derive(dsl, graph, EntryDefects.DEPTHS, EntryDefects.RESULT_SHAPES, EntryDefects.ROUTINE_RETURNS,
             EntryDefects.PARTICIPANT_DETAILS, EntryDefects.COLUMNS, EntryDefects.NEEDS, EntryDefects.FILTERS,
             EntryDefects.ROUTINE_WRITES, EntryDefects.ROUTINE_READ_PAYLOADS, EntryDefects.SPLIT_QUERIES, EntryDefects.FACET_CARRIERS,
             EntryDefects.FACET_REFERENCES);

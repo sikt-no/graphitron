@@ -1116,9 +1116,6 @@ classified records have no reader left and can go with the walk.
     member of a root write's payload bound to a table other than the written one is never produced.
 * **A `@mutation(table:)` that disagrees with its return's table is a defect** `open`, E's.
   `WRITE_TABLES_DISAGREE` raises it at the `@mutation`; what remains is its detail naming both tables.
-* **A child `@routine` or a write returning an interface or union is refused in the store** `open`. The walk
-  refuses both and the store does not where the participants' keys agree, so it owes the refusal before the walk's
-  goes, and before the participant codes may narrow to the producers that read participant keys.
 * **The producer's readers read the occurrence producer, and the field-keyed family goes, claimed by B** `open`.
   `graphitron_occurrence_producer` and its start and call subtypes state per occurrence what
   `graphitron_producer`, `_service`, `_routine`, `_write` and `graphitron_service_holder` state per

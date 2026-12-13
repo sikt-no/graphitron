@@ -1,0 +1,25 @@
+Reported at the field, the detail naming the interface or union it returns, a connection's node where it returns a connection. Valid: a field may return any output type the schema declares; graphitron does not generate this one yet.
+
+Graphitron reads a `@routine` field's rows off the function's result, and an `INSERT`, `UPDATE` or `DELETE` field's rows back by the keys the write hands back, all on one table. Returning an interface or a union, bare, in a list or as a connection's node, asks it to tell each row apart as one of several types there, which it does not do yet. This holds for:
+
+* a query field calling a `@routine`, whatever its path, a `@reference` path from the result included, even to an interface a `@table` binds;
+* a field under a parent calling a `@routine`, and a mutation field's routine write;
+* an `INSERT`, `UPDATE` or `DELETE`.
+
+In the last two, an interface a `@table` binds, its rows told apart by a discriminator on that one table, is one table's rows and generates. For example:
+
+[source,graphql]
+----
+union FilmOrActor = Film | Actor
+
+type Cast @table(name: "actor") {
+  either(minLength: Int!): [FilmOrActor!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+}
+
+type Mutation {
+  insertEither(in: FilmInput!): FilmOrActor @mutation(typeName: INSERT, table: "film")
+}
+----
+
+*Instead.* Return one object type: for a `@routine`, one whose fields name the result's columns or one a `@reference` path from the result reaches; for a write, the write-target table's own type, an `ID` encoding the written row, or a payload whose data field is that type. See xref:directives/routine.adoc[`@routine`] and xref:directives/mutation.adoc[`@mutation`].

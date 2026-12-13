@@ -601,11 +601,11 @@ public final class RootQuery {
             boolean routineRead = "ROUTINE".equals(at.kind());
             if (Boolean.TRUE.equals(row.value10()) && told == null) {
                 // A routine read's participants come of an interface or a union returned, which the
-                // store refuses as ROUTINE_RETURN_NOT_OBJECT.
+                // store defers as POLYMORPHIC_RETURN_UNSUPPORTED.
                 if (routineRead) {
                     throw new IllegalStateException("Graphitron generator bug (root routine read): the store states "
                         + at.coordinate() + " a routine read over participants told apart by their tables,"
-                        + " which ROUTINE_RETURN_NOT_OBJECT refuses");
+                        + " which POLYMORPHIC_RETURN_UNSUPPORTED defers");
                 }
                 Integer pageSize = !connection ? null
                     : row.value18() != null ? row.value18() : ConnectionDefaults.defaultPageSize(maxPageSize);
@@ -613,11 +613,11 @@ public final class RootQuery {
                 continue;
             }
             // Nor does a routine read reach participants a discriminator tells apart, of an interface
-            // returned, refused the same way.
+            // returned, deferred the same way.
             if (routineRead && told != null) {
                 throw new IllegalStateException("Graphitron generator bug (root routine read): the store states "
                     + at.coordinate() + " a routine read over participants a discriminator tells apart,"
-                    + " which ROUTINE_RETURN_NOT_OBJECT refuses");
+                    + " which POLYMORPHIC_RETURN_UNSUPPORTED defers");
             }
             RoutineRead routine = routineRead ? routine(store, at, routineArguments, nodeIdDecodes) : null;
             if (routine != null && routine.reason() != null) reason = routine.reason();

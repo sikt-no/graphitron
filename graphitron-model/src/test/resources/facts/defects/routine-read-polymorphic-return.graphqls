@@ -1,11 +1,12 @@
 # A routine read's rows are one table's, the routine's result or the table a @reference path from it
-# ends on, so a return naming several types has no binding to take, whether told apart by tables or by
-# a discriminator, with a path or without: each is ROUTINE_RETURN_NOT_OBJECT at the field. Query.named
+# ends on, and graphitron does not yet generate a return naming several types off them, whether told
+# apart by tables or by a discriminator, with a path or without: each is the deferral
+# POLYMORPHIC_RETURN_UNSUPPORTED at the field. Query.named
 # returns an interface with no table, its one implementation on film; Query.namedRef the same through a
 # step to film; Query.eitherRef a union of film and actor through that step; Query.contents a
 # single-table interface over content told apart by CONTENT_TYPE; Query.contentsRef that interface
 # through a step to content; Query.contentsViaFilm it through steps to film and on to content, a path
-# that lands, and Query.contentsPage that read as a connection, both refused for the return alone.
+# that lands, and Query.contentsPage that read as a connection, both deferred for the return alone.
 # A @reference toward a return no table binds is REFERENCE_WITHOUT_TARGET_TABLE, and content is reached
 # by no step from the result: NO_ROUTE_TO_TARGET at the @routine, NO_ROUTE_FROM_DEPARTURE at the step.
 
@@ -49,25 +50,25 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   source_line, code
-  29,          ROUTINE_RETURN_NOT_OBJECT
-  31,          REFERENCE_WITHOUT_TARGET_TABLE
-  31,          ROUTINE_RETURN_NOT_OBJECT
-  34,          REFERENCE_WITHOUT_TARGET_TABLE
-  34,          ROUTINE_RETURN_NOT_OBJECT
-  37,          ROUTINE_RETURN_NOT_OBJECT
-  38,          NO_ROUTE_TO_TARGET
-  39,          ROUTINE_RETURN_NOT_OBJECT
-  40,          NO_ROUTE_TO_TARGET
-  41,          NO_ROUTE_FROM_DEPARTURE
-  42,          ROUTINE_RETURN_NOT_OBJECT
-  45,          ROUTINE_RETURN_NOT_OBJECT
+  30,          POLYMORPHIC_RETURN_UNSUPPORTED
+  32,          REFERENCE_WITHOUT_TARGET_TABLE
+  32,          POLYMORPHIC_RETURN_UNSUPPORTED
+  35,          REFERENCE_WITHOUT_TARGET_TABLE
+  35,          POLYMORPHIC_RETURN_UNSUPPORTED
+  38,          POLYMORPHIC_RETURN_UNSUPPORTED
+  39,          NO_ROUTE_TO_TARGET
+  40,          POLYMORPHIC_RETURN_UNSUPPORTED
+  41,          NO_ROUTE_TO_TARGET
+  42,          NO_ROUTE_FROM_DEPARTURE
+  43,          POLYMORPHIC_RETURN_UNSUPPORTED
+  46,          POLYMORPHIC_RETURN_UNSUPPORTED
   """)
 
-# The refusal names the type returned, a connection's node where the read is a connection.
+# The deferral names the type returned, a connection's node where the read is a connection.
 extend schema @expectEquals(relation: "graphitron_defect_detail",
-    where: "code = 'ROUTINE_RETURN_NOT_OBJECT' AND place LIKE '%:45:%'", rows: """
+    where: "code = 'POLYMORPHIC_RETURN_UNSUPPORTED' AND place LIKE '%:46:%'", rows: """
   code,                      detail
-  ROUTINE_RETURN_NOT_OBJECT, Content
+  POLYMORPHIC_RETURN_UNSUPPORTED, Content
   """)
 
 # Each read's participants, each a Query-root routine producer's, a connection's at its nodes too:

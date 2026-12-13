@@ -59,6 +59,25 @@ SELECT DISTINCT pp.graph_name,
                    ON b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name
                 WHERE f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate)
 UNION ALL
+-- An insert, an update or a delete returning an interface or a union, bare, in a list or as a
+-- connection's node, at the field: the write hands back the keys of its rows on one table, and
+-- telling several types' rows apart off them is not generated yet, as off a routine's result. An
+-- interface bound to the write's table, told apart by a discriminator, is re-read off that table and
+-- is not this. The detail is the type returned.
+SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
+       'POLYMORPHIC_RETURN_UNSUPPORTED', ft.target_type_name, 'occurrence-producers'
+  FROM graphitron_occurrence_producer p
+  JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
+  JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+  JOIN graphitron_field_target ft
+    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
+  JOIN graphitron_type t
+    ON t.graph_name = ft.graph_name AND t.type_name = ft.target_type_name AND t.kind IN ('INTERFACE', 'UNION')
+  JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
+ WHERE p.graph_name = ?1 AND p.kind IN ('INSERT', 'UPDATE', 'DELETE')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
+                    WHERE b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name)
+UNION ALL
 -- An input object reached again inside itself under a class a call builds, at the input field that
 -- reaches it again: the occurrences stop there, so building the class would drop the nested value
 -- rather than build it. The detail is the input type.
