@@ -92,13 +92,13 @@ extend schema @expectEquals(relation: "graphitron_occurrence_foreign_node_id_col
 # Each stub field's parent-row columns: a column field's the column its pair names, and the node id's
 # its key column, as the mapping fills it under each parent.
 extend schema @expectEquals(relation: "graphitron_occurrence_absence_column", rows: """
-  coordinate,                        nesting_coordinate,    table_name, column_name
-  Film.originalLanguage.label,       Film.originalLanguage, film,       title
-  Film.originalLanguage.languageId,  Film.originalLanguage, film,       original_language_id
-  Film.originalOwner.owner,          Film.originalOwner,    film,       original_language_id
-  Language.stub.label,               Language.stub,         language,   name
-  Language.stub.languageId,          Language.stub,         language,   language_id
-  Language.owner.owner,              Language.owner,        language,   language_id
+  coordinate,                       table_name, column_name
+  Film.originalLanguage.label,      film,       title
+  Film.originalLanguage.languageId, film,       original_language_id
+  Film.originalOwner.owner,         film,       original_language_id
+  Language.stub.label,              language,   name
+  Language.stub.languageId,         language,   language_id
+  Language.owner.owner,             language,   language_id
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_nesting_absence", rows: """

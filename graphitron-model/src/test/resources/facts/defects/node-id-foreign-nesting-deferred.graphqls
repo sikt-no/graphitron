@@ -59,10 +59,10 @@ extend schema @expectEquals(relation: "graphitron_occurrence_foreign_node_id_col
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_absence_column", rows: """
-  coordinate,               nesting_coordinate, table_name, column_name
-  Film.key.film,            Film.key,           film,       film_id
-  Film.spoken.language,     Film.spoken,        film,       language_id
-  Language.spoken.language, Language.spoken,    language,   language_id
+  coordinate,               table_name, column_name
+  Film.key.film,            film,       film_id
+  Film.spoken.language,     film,       language_id
+  Language.spoken.language, language,   language_id
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_nesting_absence", rows: """
