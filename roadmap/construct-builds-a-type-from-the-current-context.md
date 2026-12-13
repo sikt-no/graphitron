@@ -292,6 +292,13 @@ Agreed with Alf on 2026-12-13 before step 2's code, after a survey of the emissi
 4. `ProjectionFlip` states why it holds a unit back, which the generator's refusal names (§ Refusals).
 5. The sakila fixture is two new `@table` types over `film` and `language` with root lists of their own, since `Film` and `Language` do not flip; the execution case for the fact document is the generated scenario's (§ Tests).
 
+After the principles architect's review of that model, agreed with Alf the same day:
+
+6. The record's name is the emitter's, declared once in `emit` beside `slotAlias`, not stored: the model names no class the generator emits (`fact-model.adoc`). `graphitron_constructed_type` is not built in step 2; `graphitron_construct_component` references `graphitron_type`. Where a type is stated constructed, early enough for step 4's node split and the narrowed `NODE_WITHOUT_TABLE` to read, is decided at step 4.
+7. What fills a slot is stored per occurrence and slot, `graphitron_occurrence_slot_fill`, a supertype with one subtype per source: `graphitron_occurrence_slot_fill_column` at `occurrence-bindings` (a column field's column, a foreign node id field's key columns), and the value subtype at `occurrence-values` in step 3. `graphitron_construct_component` and `NESTING_SLOT_TYPES_DIFFER` both read it, which also brings a foreign node id field's key columns into the type check.
+8. The generator's refusal of a construct under a unit `ProjectionFlip` holds back stays in Java, since the reason rests on the emitter's results; `defects-as-facts.adoc` states that exception, and the reason is a sealed type, one case carrying the emitter's `Refusal`.
+9. `FieldBuilder` reads the construct fields from `ConstructEmission`, the store's list, not from the directive.
+
 ### Rulings (2026-12-12, at Round 4's rework)
 
 1. The goal is Opptak's view going, not the groundwork: the item is done when Opptak reaches `Personbruker` with no `@table` (Alf: "Målet er ikke nådd før vi kan bruke uten @table"). Ruling 5 above stands as the first steps (§ Steps).
