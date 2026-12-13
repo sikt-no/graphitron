@@ -1,13 +1,13 @@
 ---
 id: R1263
 title: "An @outbox argMapping path on $result that ends on a node id may name a key column after it, carrying that column"
-status: Ready
+status: In Progress
 bucket: feature
 priority: 3
 theme: runtime-connection
 depends-on: []
 created: 2026-12-13
-last-updated: 2026-12-13
+last-updated: 2026-12-14
 ---
 
 # An @outbox argMapping path on $result that ends on a node id may name a key column after it, carrying that column
@@ -55,6 +55,8 @@ The driver is FS opptak (MR !7617): `paVegneAvSoker` moves out of the session an
 * **Refusals.** The misfit rule skips a `$result` entry whose landing projects a key column that did not resolve, so an unknown name is `ARGMAPPING_KEY_COLUMN_UNRESOLVED` alone. A `@service` path through a list stays a misfit with the suffix.
 * **Emission.** `OutboxEmitter.nodeIds` reads the column off the written rows (an array on a list result) and `valueLeaf` off the returned record, both by `keyPosition` from the row's node keys; `OutboxQuery.accessors` stops one step earlier for a key column.
 * **Tests.** `scenarios/outbox-result-key-column` (the three accepted forms) and `defects/outbox-result-key-column-refused` (an unknown name, a `@service` list); `OutboxResultKeyColumnEmitterExecutionTest` compiles and calls the `@service` companion; `OutboxExecutionTest` and `ServiceOutboxExecutionTest` carry the `@mutation` single and list and the `@service` record through the sakila example.
+* **Rework after the Done round.** The emitter test took whichever method of three parameters reflection listed last, sometimes the JSON helper's synthetic lambda; it now skips synthetic methods (`ad16f4c14d`). A verification build on a tree holding that fix, every module green, ran `graphitron-sakila-example`: `OutboxResultKeyColumnEmitterExecutionTest` 2, `OutboxExecutionTest` 16 and `ServiceOutboxExecutionTest` 10, none failing, the three new cases among them.
+* **The `@mutation` arm keeps the primary-key node.** Where a key column is named it still requires the written table's one node keyed by its primary key, as the encoded id does, while the `@service` arm reads the column off the record without it. Nothing needs the `@mutation` case widened yet.
 * **Architect, at pickup.** Raised: keep the change to removing gates in the key rule, no second relation (followed); reuse `NODE_ID` plus `key_position` rather than `COLUMN` or a new value (followed); avoid a double defect on an unresolved suffix (followed); no outbox test calls the writer at the unit tier, so name the test (the emitter test above is execution tier, the pattern its siblings use). It also flagged the rule's size as a sign a derivation is skipped upstream; not addressed here.
 
 ## Resolved
