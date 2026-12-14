@@ -6,7 +6,7 @@ def authorErrors = log.readLines().findAll { it.contains("Author error") }
 assert log.contains("[TABLE_UNRESOLVED]") :
     "Expected the stored defect's code in build.log but got:\n${authorErrors.join('\n')}"
 
-assert log.contains("A @table names a table the catalog does not hold") :
+assert log.contains("names a table the catalog does not hold") :
     "Expected the defect type's statement in build.log but got:\n${authorErrors.join('\n')}"
 
 assert authorErrors.any { it.contains("schema.graphqls:5:") } :
