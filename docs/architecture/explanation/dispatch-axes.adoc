@@ -80,7 +80,7 @@ The two axes are independent. The accessor-many projection lands at `POSITIONAL_
 
 == Cross-axis invariants
 
-Cross-axis pairings that are structurally illegal are unrepresentable or rejected at the leaf constructors. The pipeline-tier tests pin SDL → emitted-shape end-to-end, and the cross-module compile against `graphitron-sakila-example` is the structural backstop. Three examples:
+Cross-axis pairings that are structurally illegal are unrepresentable or rejected at the leaf constructors. The pipeline-tier tests pin the shape from SDL to emitted code, and the cross-module compile against `graphitron-sakila-example` is the structural backstop. Three examples:
 
 [cols="1,3"]
 |===

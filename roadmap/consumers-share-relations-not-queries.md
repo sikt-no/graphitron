@@ -106,7 +106,7 @@ rather than under the strangler frame's.
 ## The doc section
 
 One new `==` section in `fact-model.adoc`, titled "Consumers share relations, not queries", placed
-between "One base, many views" and "The back half: complete commands, a closed graph". The tail of
+between "One base, many views" and "The back half: emitters read the store, and the emitted graph is closed". The tail of
 "One base, many views" is already about reader shape, so the sharing discipline lands as continuous
 prose there; the alternative home inside "Derived reads are views, not stored facts" is rejected
 because that section owns the shape of a single derivation and already carries the missing-view

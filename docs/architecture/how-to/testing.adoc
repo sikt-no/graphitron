@@ -5,22 +5,23 @@
 
 This guide answers "which tier does my test belong to, where does the file go, and what should it assert?"
 Four tiers cover every test in the rewrite.
-For design principles (why pipeline is the primary behavioural tier, why code-string body matching and SQL-text assertions are banned), see xref:../principles/development-principles.adoc[Graphitron Development Principles].
+For design principles (why behaviour is pinned where it runs, why code-string body matching and SQL-text assertions are banned), see xref:../principles/development-principles.adoc[Graphitron Development Principles].
 For build commands and database setup, see `.claude/web-environment.md`.
 
+[#where-the-logic-runs]
 == Where the logic runs
 
 Before choosing a tier, split the behaviour by where each piece of it runs. A feature of generated code is rarely one thing: it is decisions taken while building, SQL that runs in the database, Java that runs on a request, and the agreements that join them. Each piece is tested where it runs, alone, with its edge cases and its failure paths, and the split is what tells you which tests to write.
 
 * *Decided while building, by the store or the generator.* Which column fills what, what a value's type is, which shapes are refused, which units the generator emits from the store. Nothing of it runs in a consumer's application, so nothing of it needs PostgreSQL: a fact document claims the rows, and where a reader computes a verdict from them, a test reads the document and asks the reader. A refusal is a defect the store states, pinned by a document under `defects/`.
-* *SQL that runs in PostgreSQL.* Each fragment the emitter writes into a statement, a selected column, a flag, a condition, an ordering, is run on its own against the database, over rows chosen to reach its cases: every combination of nulls it reads, a column whose database type differs from the Java type it is read as, padding, a converter. This is a unit test of the fragment that happens to need the database; it sends no GraphQL request and generates no project.
-* *Java that runs on a request.* Each method the emitter writes, a fetcher, a decoder, a record, a helper, is compiled and called with inputs the test makes: the null source, the absent value, each arm, the value that is refused and the message a client reads.
-* *The seams between them.* Where one piece writes something another reads, a name or alias the statement selects and a fetcher reads back, a type one hands over and another casts to, the agreement is tested where it is declared, both sides read from the one declaration and held equal. It is not left for an end-to-end run to find.
-* *End-to-end.* One request per feature through the generated facade, on the happy path, showing the pieces are wired together: binding, registration, routing, batching and the number of statements. It carries no edge case a piece above can carry.
+* *SQL that runs in PostgreSQL.* Each fragment the emitter writes into a statement, a selected column, a flag, a condition, an ordering, is run on its own against the database, over rows chosen to reach its cases: every combination of nulls it reads, a column whose database type differs from the Java type it is read as, padding, a converter. It sends no GraphQL request and generates no project. `ProjectionEmitterExecutionTest` is the nearest existing test: it runs a whole projection unit, and no test yet runs a single fragment.
+* *Java that runs on a request.* Each method the emitter writes, a fetcher, a decoder, a record, a helper, is compiled and called with inputs the test makes: the null source, the absent value, each arm, a value refused on a request and the message a client reads. `FillEmitterTest` is the model.
+* *The seams between them.* Where one piece writes something another reads, a name or alias the statement selects and a fetcher reads back, the agreement stands on a fact the store states, a slot or a component's place, which each emitter reads with its own query, never a query or a derivation two emitters share; a name formed from it is formed in one place and read on both ends (xref:../explanation/fact-model.adoc#the-back-half[The back half]). Where it is, the two sides agree by construction; a test is owed only for an agreement that cannot be formed once, and holds the two results equal. It is not left for an end-to-end run to find.
+* *End-to-end.* One request per feature through the generated facade, on the happy path, showing the pieces are wired together: binding, registration, routing, batching and the number of statements. It carries no edge case a piece above can carry. `ChildOutcomeExecutionTest` is the model. The edge-case tests already in `GraphQLQueryTest` and the scenario execution classes are not precedent: when the emitter of the piece they test is next changed, they move to a piece test, and an end-to-end test whose every assertion a piece test then holds is deleted, naming the piece test that holds each one. An edge case of code a walk-era generator writes stays where it is until its emitter moves to `emit`.
 
-An emitted piece that can only be run inside a larger unit, a fragment that exists only inside a whole query class, a method only reachable through a request, is a seam the emitter is missing. Split the emitter so the piece can be run alone, rather than test it through the unit around it: a test that reaches a piece through a larger one is slower, finds the cause of a failure later, and tempts its author to leave the piece's edge cases out.
+The line between a piece test and an end-to-end test is how the test reaches the code: one that calls one generated method, or runs one fragment, with inputs it makes is a piece test, whichever package holds the code and whether or not it needs the database (the Unit and integration note below); one that sends a request through a facade is end-to-end. A piece test lives beside its emitter in the `emit` package and carries the annotation for what it needs (<<Tier annotations>>): `@PipelineTier` when it reads a fact document, `@ExecutionTier` when it runs against PostgreSQL, and `@UnitTier` only for one compiled from a literal with no store origin that needs neither. A feature's one end-to-end request goes through its scenario's facade in `graphitron`; `graphitron-sakila-example` takes it where the wiring under test is the plugin path, the Java 17 compile, HTTP or federation (<<Execution tier>>).
 
-A plan's _Tests_ section is written from the same split: each piece, where it runs, and the test that holds it (`roadmap/workflow.adoc`, Item file conventions).
+A piece a store-fed emitter writes that can only be run inside a larger unit, a fragment that exists only inside a whole query class, a method only reachable through a request, is a seam the emitter is missing. The seam goes in the generator: the emitter renders the piece through a method of its own; the test calls that method, compiles what it renders in a harness and runs it alone; the generated code does not change for it. Split the emitter rather than test the piece through the unit around it: a test that reaches a piece through a larger one is slower, finds the cause of a failure later, and tempts its author to leave the piece's edge cases out. The rule is the `emit` package's; a piece only a walk-era generator writes is tested where it runs today, since that code is being retired, not split.
 
 == Choosing a tier
 
@@ -30,13 +31,13 @@ Choose for each piece <<Where the logic runs>> gives, not for the feature as a w
   No test class to write; the fixture-driven `mvn compile -pl :graphitron-sakila-example -Plocal-db` is the assertion.
   Add a fixture instead of an assertion.
 . *The behaviour is "the pieces of this feature are wired together: a request through the generated facade binds, routes, batches and fires the right number of statements"* → **Execution, end-to-end.**
-  New `@Test` in `GraphQLQueryTest` (or one of the federation-/scatter-named companions), one happy path per feature.
-  The behaviour of each piece, its rows, nulls and refusals, is not this rung's: an emitted SQL fragment or method is run alone at the unit tier, below, with the database where it needs one.
+  One happy path per feature, through its scenario's facade, or in `GraphQLQueryTest` (or one of the federation-/scatter-named companions) where the wiring is the plugin's (<<Where the logic runs>>).
+  The behaviour of each piece, its rows, its nulls and the values it refuses on a request, is not this rung's: an emitted SQL fragment or method is run alone, the last rung below, with the database where it needs one.
 . *The behaviour is what the model says an example means, or what a reader makes of what the store holds for it* → **Pipeline.**
   A fact document claiming the rows, and where the behaviour is a reader's, a test reading the document through `FactGraphs`; see <<What a test is built out of>>.
   The classification truth tables and the corpus they read retire with the walk and take no new cases.
-. *The behaviour is "this builder helper / writer primitive does X on input Y"* → **Unit.**
-  New case in a `*Test` next to the production class.
+. *The behaviour is what one emitted piece, or one builder helper or writer primitive, does on inputs the test makes* → **Unit.**
+  An emitted piece is compiled with `EmittedCodeHarness` and called, against `TestDatabase` where it needs PostgreSQL, in a test beside its emitter carrying the annotation for what it needs, not `@UnitTier` by default (<<Where the logic runs>>); any other case goes in a `*Test` next to the production class.
   A refusal is not a unit behaviour: it is a defect the store states, pinned by a document under `defects/`.
 
 Tier answers how far a test runs; whether the test should exist at all is the <<Authoritative tests>> question, asked before any tier is chosen.
@@ -44,10 +45,10 @@ Tier answers how far a test runs; whether the test should exist at all is the <<
 When two tiers could apply, prefer the one that captures the behaviour most directly.
 Pipeline beats unit: per-variant structural tests are bookkeeping; the primary signal is that a realistic example captures into the rows the model states for it.
 Pipeline also beats compilation and execution where the behaviour can be asserted on the store's rows, since pipeline runs without jOOQ codegen or Postgres.
-Execution beats compilation only when SQL behaviour or row content is the contract.
+Execution, end-to-end, beats compilation only when wiring is the contract; SQL behaviour and row content are a fragment's, run alone.
 
 *Unit and integration (Alf, 2026-11-12).* Graphitron generates SQL, so a unit test of generated code may use the database: a test that calls a generated method directly is a unit test of that method, database or not.
-A test that reaches generated code through a graphql-java operation is an integration test.
+A test that reaches generated code through a graphql-java operation is an integration test, called end-to-end in <<Where the logic runs>>.
 The tier annotations below say what a test needs to run, `@ExecutionTier` that it needs PostgreSQL, not which of the two it is, and they stay that way (Alf, 2026-11-13): a unit test of generated code that uses the database carries `@ExecutionTier`.
 
 *What each module tests (Alf, 2026-11-15).* The model carries the heaviest testing, since most of the business logic is there.
@@ -80,7 +81,7 @@ An enforcement test in each in-scope module (`graphitron`, `graphitron-sakila-ex
 
 == Unit tier
 
-Structural invariants on individual builders, writers and runtime helpers.
+Emitted pieces run alone, and structural invariants on individual builders, writers and runtime helpers.
 
 *Where:* `graphitron/src/test/java/...` next to the production class.
 
@@ -347,7 +348,7 @@ Generated code run against a real PostgreSQL: one generated fetcher or rows meth
 
 *Where:* two modules.
 
-* `graphitron`, for the code a fixture schema generates, tested where it is generated. Each fact scenario, a document under `graphitron-model/src/test/resources/facts/scenarios`, is run in `generate-test-sources` as a generating run would run it: a `RunContext` declaring the output coordinates, captured by `GraphitronStore.captured` and generated from what it captured, over the document text and classpath corpus `FactExpectationTest` checks (`FactDocuments`), by the `GenerateTestSchemas` launcher rather than the Maven plugin, into its own package under `target/generated-test-sources/graphitron` (`no.sikt.graphitron.generated.facts.<name>`, each hyphen an underscore), and plain JUnit tests call the generated classes, typed and checked by the compiler against what was emitted. A scenario is added by adding the document, and one stating a `@withConfiguration` is not generated; the classes it names must be on the test classpath before the test sources compile, so its services live in `graphitron-sakila-service`. Only `scenarios` generate (<<Where an example goes>>), so an execution test reads a scenario's generated package, the same document its pipeline claims are stated in. A scenario the generator rejects stops the module's test compilation, and is a defect the store does not record. Canonical class: `ChildOutcomeExecutionTest`. A scenario generates a whole project, so it is the end-to-end layer for the code it generates: it shows the pieces are wired together, and the edge cases of each piece are asserted where the piece runs alone (<<Where the logic runs>>).
+* `graphitron`, for the code a fixture schema generates, tested where it is generated. Each fact scenario, a document under `graphitron-model/src/test/resources/facts/scenarios`, is run in `generate-test-sources` as a generating run would run it: a `RunContext` declaring the output coordinates, captured by `GraphitronStore.captured` and generated from what it captured, over the document text and classpath corpus `FactExpectationTest` checks (`FactDocuments`), by the `GenerateTestSchemas` launcher rather than the Maven plugin, into its own package under `target/generated-test-sources/graphitron` (`no.sikt.graphitron.generated.facts.<name>`, each hyphen an underscore), and plain JUnit tests call the generated classes, typed and checked by the compiler against what was emitted. A scenario is added by adding the document, and one stating a `@withConfiguration` is not generated; the classes it names must be on the test classpath before the test sources compile, so its services live in `graphitron-sakila-service`. Only `scenarios` generate (<<Where an example goes>>), so an execution test reads a scenario's generated package, the same document its pipeline claims are stated in. A scenario the generator rejects stops the module's test compilation, and is a defect the store does not record. Canonical class: `ChildOutcomeExecutionTest`. Whether a test of a scenario's code is a piece test or end-to-end is how it reaches the code (<<Where the logic runs>>).
 * `graphitron-sakila-example`, for the plugin path, the Java 17 compile, the Quarkus and HTTP wiring and federation. Canonical classes: `GraphQLQueryTest` on the Sakila fixture; `FederationEntitiesDispatchTest` on the federated fixture.
 
 Run with `mvn test -pl <module> -Plocal-db` in the web sandbox, or without the profile where Docker runs Testcontainers.

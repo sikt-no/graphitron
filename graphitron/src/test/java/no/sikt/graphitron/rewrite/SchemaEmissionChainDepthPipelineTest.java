@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * cheaply, and the dev loop's single-file incremental compile pays those costs cold.
  *
  * <p><b>Carve-out vs. the "code-string assertions banned" principle.</b>
- * {@code development-principles.adoc} § "Behaviour is pinned at the pipeline tier and above"
+ * {@code development-principles.adoc} § "Behaviour is pinned where it runs"
  * bans code-string assertions on generated method bodies because they test implementation,
  * not behaviour, and break on every refactor. The defect this test guards is itself an
  * implementation-shape property: chain depth has no behavioural correlate, only a (fragile,

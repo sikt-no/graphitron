@@ -251,7 +251,7 @@ The reverse direction: a classifier acceptance lets an emitter assume narrower s
 code reads as tight as hand-written ; no defensive casts, no wildcard locals, no `instanceof`
 guards. The contract anchors on three layers: type-system narrowing at the producer (a record
 component, a return type, a sealed sub-variant ; once in the type, mechanically enforced),
-pipeline-tier tests pinning the end-to-end shape, and the `graphitron-sakila-example` compile as
+pipeline-tier tests pinning the SDL-to-output shape, and the `graphitron-sakila-example` compile as
 cross-module backstop. A defensive runtime cast or a `var`-typed local abandons the guarantee ;
 it fails on a real request, days after the build passed. Candidate type-system lifts that would
 carry current prose contracts structurally are method type-token
@@ -263,13 +263,13 @@ consumes the corresponding shape, in the same commit.
 *Enforced by:* the type system where the contract is lifted; the javadoc reference gate for
 the `{@link}` itself; the pipeline tier and the `graphitron-sakila-example` compile otherwise.
 
-=== Behaviour is pinned at the pipeline tier and above
+=== Behaviour is pinned where it runs
 
 Behaviour is asserted at the pipeline layer, a fact document and its reader, which new features earn
-first. Generated code is pinned per piece where it runs, end-to-end only for wiring; one unable to
-run alone is a missing emitter seam. Sakila's compile pins types. Generated Java or SQL text is never
-asserted: behaviour is rows and round trips; statements are counted, not read. Output is never held
-byte-identical; thin coverage comes first. Tiers and rubric: xref:../how-to/testing.adoc[Test-tier guide].
+first. Generated code is pinned piece by piece where it runs, a request only for wiring; a piece
+unable to run alone lacks an emitter seam. Generated text is never asserted, being implementation:
+behaviour is what a caller sees, values, rows, round trips; statements are counted, not read. Output
+is never held byte-identical; thin coverage comes before it changes. Tiers and rubric: xref:../how-to/testing.adoc[Test-tier guide].
 
 *Enforced by:* the tiers themselves, on every `-Plocal-db` build; the text ban is review-enforced.
 
