@@ -923,9 +923,11 @@ class EmissionCensusTest {
         EmittedCodeHarness.compileStrictly(units).close();
         assertThat(census.get(EMITTED)).as("the inserts the store emits").containsExactly(
             "Mutation.createContent", "Mutation.createContents",
-            "Mutation.createFilm", "Mutation.createFilmBookmarks", "Mutation.createFilmNested",
-            "Mutation.createFilmOutbox", "Mutation.createFilmPayload", "Mutation.createFilmPayloadRequired",
-            "Mutation.createFilmSessionOutbox", "Mutation.createFilmWithErrors", "Mutation.createFilms",
+            "Mutation.createFilm", "Mutation.createFilmActor", "Mutation.createFilmBookmarks",
+            "Mutation.createFilmErrorsPayload", "Mutation.createFilmIdPayload", "Mutation.createFilmListPayload",
+            "Mutation.createFilmNested", "Mutation.createFilmOutbox", "Mutation.createFilmPayload",
+            "Mutation.createFilmPayloadRequired", "Mutation.createFilmSessionOutbox", "Mutation.createFilmTwicePayload",
+            "Mutation.createFilmWithErrors", "Mutation.createFilms",
             "Mutation.createFilmsOutbox", "Mutation.createFilmsPayload", "Mutation.createFilmsPayloadOutbox",
             "Mutation.createFilmsReturnDerivedPayload", "Mutation.createFilmsWithErrors",
             "Mutation.createFilmsWithErrorsNonNull", "Mutation.createKeyedNode", "Mutation.createKeyedNodes",

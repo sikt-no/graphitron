@@ -8,9 +8,10 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
- * Which fields of the classified model get a fetcher, the store emitting the services and the query
- * root routine reads. A field {@link ServiceEmission#owns the store owns} or
- * {@link ServiceEmission#rendersRoutineRead renders a routine read through} gets one, whatever the classified model made of it,
+ * Which fields of the classified model get a fetcher, the store emitting the services, the query
+ * root routine reads and the mutation root inserts. A field {@link ServiceEmission#owns the store owns},
+ * {@link ServiceEmission#rendersRoutineRead renders a routine read through} or
+ * {@link ServiceEmission#rendersInsert renders an insert through} gets one, whatever the classified model made of it,
  * an {@link GraphitronField.UnclassifiedField} included: the store judged it, and the classified
  * model's refusal there is dropped. A {@link GraphitronField.StoreOwnedField} the store does not own
  * gets none, since nothing in the schema leads to it; one the store states a fetcher for all the
@@ -52,14 +53,18 @@ public final class FetcherOwnership {
      * fields of the types {@code constructs} builds, and which fields its store states a fetcher for.
      */
     public static FetcherOwnership of(ServiceEmission services, no.sikt.graphitron.emit.ConstructEmission constructs) {
-        return new FetcherOwnership(c -> services.owns(c) || services.rendersRoutineRead(c) || constructs.owns(c),
-            services::requireOwnedWhereFetched, services.routinePayloads().payloadFields());
+        var payloads = new java.util.TreeMap<String, java.util.List<String>>(services.routinePayloads().payloadFields());
+        services.inserts().payloadFields().forEach(payloads::putIfAbsent);
+        return new FetcherOwnership(c -> services.owns(c) || services.rendersRoutineRead(c)
+                || services.rendersInsert(c) || constructs.owns(c),
+            services::requireOwnedWhereFetched, payloads);
     }
 
     /**
-     * The payload types a query root routine read returns, each with its re-reading fields, whose
-     * fetchers the store renders: each such type gets a fetchers class and a registrations body
-     * registering those fields, whatever the classified model made of it.
+     * The payload types a query root routine read returns, each with its re-reading fields, and the
+     * payload types only inserts return, each with all its fields, whose fetchers the store renders:
+     * each such type gets a fetchers class and a registrations body registering those fields,
+     * whatever the classified model made of it.
      */
     public java.util.Map<String, java.util.List<String>> payloadFields() {
         return payloadFields;

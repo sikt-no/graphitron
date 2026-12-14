@@ -60,7 +60,8 @@ public final class LintFindingStage {
         "no_typename_prefix_rule",
         "splitquery_redundant_on_service_child_rule",
         "connection_order_not_unique_rule",
-        "list_order_not_unique_rule");
+        "list_order_not_unique_rule",
+        "dml_write_length_unrouted_rule");
 
     private static final Field<String> PLACE = field(name("PLACE"), SQLDataType.VARCHAR);
     private static final Field<String> MESSAGE = field(name("MESSAGE"), SQLDataType.VARCHAR);

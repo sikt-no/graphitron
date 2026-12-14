@@ -179,18 +179,19 @@ class TenantFanOutClassificationTest {
     void markerOnMutationFieldRejects() {
         var schema = build("""
             type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
-            input InventoryCreateInput {
+            input InventoryUpdateInput {
+                inventoryId: Int! @field(name: "inventory_id")
                 filmId: Int! @field(name: "film_id")
             }
             type Language @table(name: "language") { name: String }
             type Query { languages: [Language!]! }
             type Mutation {
-                createInventory(in: InventoryCreateInput!): Inventory
-                    @mutation(typeName: INSERT) @tenantFanOut
+                updateInventory(in: InventoryUpdateInput!): Inventory
+                    @mutation(typeName: UPDATE) @tenantFanOut
             }
             """);
 
-        assertFanOutRejection(schema, "Mutation.createInventory",
+        assertFanOutRejection(schema, "Mutation.updateInventory",
             "a write fanned across every claimed tenant is not supported", "tenantFanOut");
     }
 

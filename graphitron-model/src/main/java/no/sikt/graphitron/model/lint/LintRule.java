@@ -38,13 +38,13 @@ public enum LintRule {
     SPLITQUERY_REDUNDANT_ON_SERVICE_CHILD("splitquery-redundant-on-service-child", Source.ENGINE),
     CONNECTION_ORDER_NOT_UNIQUE("connection-order-not-unique", Source.ENGINE),
     LIST_ORDER_NOT_UNIQUE("list-order-not-unique", Source.ENGINE),
+    DML_WRITE_LENGTH_UNROUTED("dml-write-length-unrouted", Source.ENGINE),
 
     // Classifier-owned advisories (surfaced and tagged here, not re-derived; no engine visitor).
     SPLITQUERY_REDUNDANT_ON_DISCRIMINATED_INTERFACE_CHILD(
         "splitquery-redundant-on-discriminated-interface-child", Source.CLASSIFIER),
     REDUNDANT_RECORD_DIRECTIVE("redundant-record-directive", Source.CLASSIFIER),
     ASCONNECTION_SAME_TABLE_PK_IN("asconnection-same-table-pk-in", Source.CLASSIFIER),
-    DML_WRITE_LENGTH_UNROUTED("dml-write-length-unrouted", Source.CLASSIFIER),
 
     // Codegen advisories: facts the generator's own producers state, folded in at report assembly,
     // not derived from the AST and not from a per-field classifier verdict, so neither an engine

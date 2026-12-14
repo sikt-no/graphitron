@@ -37,7 +37,7 @@ class CarrierPayloadErrorChannelValidationTest {
 
     private static final String FILM = """
         type Film @table(name: "film") { title: String }
-        input FilmInput { title: String }
+        input FilmInput { filmId: Int! @field(name: "film_id") title: String }
         type Query { films: [Film] }
         """;
 
@@ -67,9 +67,9 @@ class CarrierPayloadErrorChannelValidationTest {
     void dmlPayloadWithErrors_nonNullSingleDataField_isRejected() {
         var schema = TestSchemaHelper.buildSchema(ERRORS + FILM + """
             type FilmPayload { film: Film! errors: [CarrierError] }
-            type Mutation { createFilm(in: FilmInput!): FilmPayload @mutation(typeName: INSERT, table: "film") }
+            type Mutation { updateFilm(in: FilmInput!): FilmPayload @mutation(typeName: UPDATE, table: "film") }
             """);
-        assertRejectedForNonNullData(schema, "createFilm", "FilmPayload", "film");
+        assertRejectedForNonNullData(schema, "updateFilm", "FilmPayload", "film");
     }
 
     @Test
@@ -77,9 +77,9 @@ class CarrierPayloadErrorChannelValidationTest {
         // A non-null plain list answers [] on the error arm, so it has a value to give there.
         var schema = TestSchemaHelper.buildSchema(ERRORS + FILM + """
             type FilmsPayload { films: [Film!]! errors: [CarrierError] }
-            type Mutation { createFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: INSERT, table: "film") }
+            type Mutation { updateFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film") }
             """);
-        assertThat(schema.field("Mutation", "createFilms"))
+        assertThat(schema.field("Mutation", "updateFilms"))
             .isInstanceOf(MutationField.MutationBulkDmlRecordField.class);
         assertThat(validate(schema)).isEmpty();
     }
@@ -88,9 +88,9 @@ class CarrierPayloadErrorChannelValidationTest {
     void dmlPayloadWithErrors_nonNullListOfNullableDataField_isAccepted() {
         var schema = TestSchemaHelper.buildSchema(ERRORS + FILM + """
             type FilmsPayload { films: [Film]! errors: [CarrierError] }
-            type Mutation { createFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: INSERT, table: "film") }
+            type Mutation { updateFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film") }
             """);
-        assertThat(schema.field("Mutation", "createFilms"))
+        assertThat(schema.field("Mutation", "updateFilms"))
             .isInstanceOf(MutationField.MutationBulkDmlRecordField.class);
         assertThat(validate(schema)).isEmpty();
     }
@@ -101,9 +101,9 @@ class CarrierPayloadErrorChannelValidationTest {
         // Outcome.Success through the parent-source binding seam.
         var schema = TestSchemaHelper.buildSchema(ERRORS + FILM + """
             type FilmsPayload { films: [Film!] errors: [CarrierError] }
-            type Mutation { createFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: INSERT, table: "film") }
+            type Mutation { updateFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film") }
             """);
-        assertThat(schema.field("Mutation", "createFilms"))
+        assertThat(schema.field("Mutation", "updateFilms"))
             .isInstanceOf(MutationField.MutationBulkDmlRecordField.class);
         assertThat(((ChildField.ErrorsField) schema.field("FilmsPayload", "errors"))).isInstanceOf(no.sikt.graphitron.rewrite.model.ChildField.ErrorsField.class);
         assertThat(validate(schema)).isEmpty();
@@ -179,7 +179,7 @@ class CarrierPayloadErrorChannelValidationTest {
     void errorsSigilOnACarrierErrorsField_buildsWithAWarning() {
         var schema = TestSchemaHelper.buildSchema(ERRORS + FILM + """
             type FilmsPayload { films: [Film!] errors: [CarrierError] @field(name: "$errors") }
-            type Mutation { createFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: INSERT, table: "film") }
+            type Mutation { updateFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film") }
             """);
         assertThat(((ChildField.ErrorsField) schema.field("FilmsPayload", "errors"))).isInstanceOf(no.sikt.graphitron.rewrite.model.ChildField.ErrorsField.class);
         assertThat(validate(schema)).isEmpty();

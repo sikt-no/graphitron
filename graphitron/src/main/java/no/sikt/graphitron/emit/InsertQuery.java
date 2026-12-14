@@ -73,6 +73,14 @@ public final class InsertQuery {
         public String name() {
             return fieldName;
         }
+
+        /**
+         * The name of the insert's body, the method its frame calls: the field's name and {@code Call},
+         * so it stands apart from the fetcher named after the field.
+         */
+        public String bodyName() {
+            return fieldName + "Call";
+        }
     }
 
     /**

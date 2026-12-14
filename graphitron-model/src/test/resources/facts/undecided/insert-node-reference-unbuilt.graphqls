@@ -1,0 +1,43 @@
+# Two inserts whose input carries a node id of another table that no column of the written table
+# holds: child_ref's foreign key points at a unique key of parent_node that is not the node's key,
+# and a film reaches a category only through a film_category row. The store states each insert and
+# the build of its argument as refused, the path not carrying the referenced node's key back to a
+# column of the written table; graphitron refuses to generate either insert.
+interface Node { id: ID! }
+
+type ParentNode implements Node @table(name: "parent_node") @node { id: ID! }
+
+type ChildRef implements Node @table(name: "child_ref") @node(keyColumns: ["child_id"]) {
+  id: ID! @nodeId
+  childId: String! @field(name: "child_id")
+}
+
+type Category implements Node @table(name: "category") @node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String!
+}
+
+input CreateChildRefInput {
+  childId: String! @field(name: "child_id")
+  parentRef: ID! @nodeId(typeName: "ParentNode")
+}
+
+input CreateFilmInput {
+  title: String!
+  categoryRef: ID! @nodeId(typeName: "Category") @reference(path: [
+    {key: "film_category_film_id_fkey"},
+    {key: "film_category_category_id_fkey"}
+  ])
+}
+
+type Query {
+  childRefs: [ChildRef]
+  films: [Film]
+}
+
+type Mutation {
+  createChildRef(in: CreateChildRefInput!): ID @mutation(typeName: INSERT, table: "child_ref")
+  createFilm(in: CreateFilmInput!): ID @mutation(typeName: INSERT, table: "film")
+}

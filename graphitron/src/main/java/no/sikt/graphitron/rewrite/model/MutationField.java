@@ -1,7 +1,6 @@
 package no.sikt.graphitron.rewrite.model;
 
 import graphql.language.SourceLocation;
-import no.sikt.graphitron.rewrite.ArgumentRef;
 
 import java.util.List;
 import java.util.Objects;
@@ -68,9 +67,7 @@ public sealed interface MutationField extends RootField, WithErrorChannel
      * The direct-return DML mutation: {@code @mutation(typeName:)} on a field returning the
      * {@code @table} type or an encoded ID. The write payload ({@link #write()}, the
      * {@link DmlWriteField} capability) carries the verb identity and the per-verb input
-     * surface in one sealed home: the Insert / Upsert arms the {@code @table}
-     * {@link ArgumentRef.InputTypeArg.TableInputArg} that drives the statement directly, the
-     * Update / Delete arms the slim {@link InputArgRef} arg surface plus their walker-produced
+     * surface in one sealed home: the Update / Delete arms carry the slim {@link InputArgRef} arg surface plus their walker-produced
      * carrier ({@link UpdateRows} / {@link DeleteRows}), because input fields have no
      * semantics independent of the consuming field, so the SET/WHERE partition lives on the
      * carrier. The pre-resolved {@link DmlReturnExpression} arm captures the entire
@@ -140,9 +137,8 @@ public sealed interface MutationField extends RootField, WithErrorChannel
 
         /**
          * The verb's typed dialect constraint, derived from the write arm and the input
-         * cardinality it carries, so the pairing has one home and cannot drift: UPSERT
-         * rejects Oracle (jOOQ silently mistranslates {@code ON CONFLICT} to
-         * {@code MERGE INTO} there), a bulk (list-input) UPDATE requires PostgreSQL (the
+         * cardinality it carries, so the pairing has one home and cannot drift: a bulk
+         * (list-input) UPDATE requires PostgreSQL (the
          * {@code UPDATE ... FROM (VALUES ...)} form is a Postgres extension), and every other
          * combination is unconstrained. The emitter renders the request-time guard from this
          * arm.
@@ -154,11 +150,6 @@ public sealed interface MutationField extends RootField, WithErrorChannel
                         "@mutation(typeName: UPDATE) with a listed @table input requires PostgreSQL; "
                             + "the UPDATE ... FROM (VALUES ...) form is a Postgres extension. "
                             + "Use a single-row input for portability.");
-                case OperationMember.Write.Upsert _ ->
-                    new DialectRequirement.RejectsFamily(SqlDialectFamily.ORACLE,
-                        "@mutation(typeName: UPSERT) is not supported on Oracle; jOOQ silently "
-                            + "mistranslates the ON CONFLICT upsert to MERGE INTO there. Use a "
-                            + "different dialect, or split the upsert into INSERT and UPDATE.");
                 default -> DialectRequirement.None.INSTANCE;
             };
         }
@@ -359,7 +350,7 @@ public sealed interface MutationField extends RootField, WithErrorChannel
 
     /**
      * A record-returning DML mutation: the schema field carries
-     * {@code @mutation(typeName: INSERT|UPSERT)}, takes a DML input, and
+     * {@code @mutation(typeName: UPDATE|DELETE)}, takes a DML input, and
      * returns a payload carrier (an SDL Object admitted by
      * {@code BuildContext.scanStructuralDmlPayload} as a single non-errors data field whose
      * element is an {@code @table}-bound type). Sibling to {@link DmlTableField}: the latter
@@ -369,12 +360,11 @@ public sealed interface MutationField extends RootField, WithErrorChannel
      *
      * <p>The write payload ({@link #write()}, the {@link DmlWriteField} capability) carries the
      * verb identity and the per-verb input surface in one sealed home; the emitter forks on
-     * the arm. The Insert and Upsert arms drive the statement off the {@code @table}
-     * {@link ArgumentRef.InputTypeArg.TableInputArg}; the Update and Delete arms source their
+     * the arm. The Update and Delete arms source their
      * SET/WHERE partition from the walker carrier ({@link UpdateRows} / {@link DeleteRows})
      * riding the arm, never from a {@code TableInputArg}. Every arm reads {@link #returning()} for
      * the {@code RETURNING} clause of the two-step DML: the primary key, widened to the node key on
-     * a DELETE whose payload ids need it (DELETE's echo is the whole post-image; the others follow
+     * a DELETE whose payload ids need it (DELETE's echo is the whole post-image; UPDATE follows
      * up with the data field's response SELECT).
      *
      * <p>{@link #returnType()} is the carrier's {@link ReturnTypeRef.ResultReturnType} with no
@@ -409,10 +399,8 @@ public sealed interface MutationField extends RootField, WithErrorChannel
      *
      * <p>The classifier admits
      * {@code (write.listInput() == true, dataField.wrapper().isList() == true)} and pairs the
-     * input cardinality to the data field's element type; the Insert, Update and Delete write
-     * arms are live, while UPSERT is structurally compatible with this leaf but refused at
-     * the classifier's verb dispatch under the cardinality-safety regime (the compact
-     * constructor backstops that refusal). The data table / input table agreement is structurally pinned by
+     * input cardinality to the data field's element type; the Update and Delete write arms are
+     * live. The data table / input table agreement is structurally pinned by
      * the {@link ProducerBinding.DmlEmitted} compact constructor's
      * {@code reflectedClass.getName().equals(CatalogRefs.recordClass(tableRef).reflectionName())}
      * invariant; disagreeing producers of the same SDL payload type are refused by the store as
@@ -433,8 +421,8 @@ public sealed interface MutationField extends RootField, WithErrorChannel
      * {@code buildMutationBulkDmlRecordFetcher}.
      *
      * <p>The write payload ({@link #write()}, the {@link DmlWriteField} capability) encodes
-     * the per-emit-shape dispatch: the Insert arm drives per-row statements off the
-     * {@code @table} input, the Update and Delete arms off their walker carriers.
+     * the per-emit-shape dispatch: the Update and Delete arms drive per-row statements off their
+     * walker carriers.
      *
      * @see no.sikt.graphitron.rewrite.generators.TypeFetcherGenerator
      */
@@ -451,12 +439,6 @@ public sealed interface MutationField extends RootField, WithErrorChannel
         public MutationBulkDmlRecordField {
             Objects.requireNonNull(write, "write");
             requireEchoMatchesReturning(write, returning);
-            if (write instanceof OperationMember.Write.Upsert) {
-                throw new IllegalArgumentException(
-                    "MutationBulkDmlRecordField cannot carry an Upsert write arm under the "
-                    + "cardinality-safety regime; UPSERT is refused at the classifier pending "
-                    + "a designed cardinality story.");
-            }
             if (!write.listInput()) {
                 throw new IllegalArgumentException(
                     "MutationBulkDmlRecordField requires a bulk (list) input surface "

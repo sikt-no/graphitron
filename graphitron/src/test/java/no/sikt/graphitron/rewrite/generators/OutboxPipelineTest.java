@@ -131,7 +131,8 @@ class OutboxPipelineTest {
     void everyDmlSiteCallsItsCompanionInsideTheWriteTransaction() {
         var types = fetchers();
         for (var field : new String[] {"createFilm", "createFilms", "deleteFilm", "deleteFilms"}) {
-            var fetcher = method(types, field);
+            // An insert's frame calls its body, which holds the transaction.
+            var fetcher = method(types, field.startsWith("create") ? field + "Call" : field);
             assertThat(fetcher)
                 .as(field)
                 .contains("inTransaction(dsl, tx ->")

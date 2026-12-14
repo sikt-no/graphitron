@@ -2142,6 +2142,31 @@ type FilmCreateCheckedPayload {
     errors: [FilmCreateError]
 }
 
+# Payloads only an insert returns, each a shape the store renders off the rows the insert wrote: the
+# written film's node id, a list data field under a single input, two data fields reading the same
+# row, and an errors field alone, which is null when the write succeeds.
+type FilmCreatedIdPayload {
+    id: ID
+}
+
+type FilmCreatedListPayload {
+    films: [Film!]
+}
+
+type FilmCreatedTwicePayload {
+    film: Film
+    again: Film
+}
+
+type FilmCreatedErrorsPayload {
+    errors: [FilmCreateError]
+}
+
+# The new film_actor row's own composite key, carried whole by the node id it is inserted under.
+input FilmActorCreateInput {
+    id: ID! @nodeId(typeName: "FilmActor")
+}
+
 # The bulk form: on the error arm this nullable list data field renders null, since the whole
 # batch rolled back; the non-null form below renders [] instead.
 type FilmsCreateCheckedPayload {
@@ -6061,8 +6086,8 @@ type Mutation {
         )
         @reference(path: [{table: "rental"}])
 
-    # R22 Phase 2: INSERT emitter with TableBoundReturnType return. The fetcher emits
-    # `dsl.insertInto(film, title, language_id).values(...).returningResult(<$project>).fetchOne(r -> r)`.
+    # An INSERT returning its table's type: the input is built into a film record, inserted with
+    # RETURNING, and the written row lifted onto Film.
     createFilm(in: FilmCreateInput!): Film @mutation(typeName: INSERT)
 
     # @outbox execution-tier fixtures: one message per directive, written into the outbox table in
@@ -6302,10 +6327,8 @@ type Mutation {
     deleteStorageBinByCodePayload(in: StorageBinDeleteByCodeInput!): DeletedStorageBinPayload
         @mutation(typeName: DELETE, table: "storage_bin", failOnMissing: true)
 
-    # R130 single-PK NodeId-decoded INSERT: client supplies the PK as an opaque NodeId.
-    # Drives buildInsertDecodeLocals (one decode local per NodeId-bearing carrier)
-    # and the INSERT cell's decode-value read
-    # (`insertKey_<fi>.value1()` put as the column's cell).
+    # Single-PK NodeId-decoded INSERT: client supplies the PK as an opaque NodeId, decoded into
+    # the record's key column before the statement.
     createKeyedNode(in: CreateKeyedNodeInput!): ID @mutation(typeName: INSERT, table: "keyed_node")
 
     # Bulk projected INSERT over a client-supplied (non-SERIAL) primary key. Because the
@@ -6316,12 +6339,10 @@ type Mutation {
     createKeyedNodes(in: [CreateKeyedNodeInput!]!): [KeyedNode!]! @mutation(typeName: INSERT)
 
     # Single-record DML carrier mutations (FilmPayload, plain SDL Object with no
-    # @record/@table). The structural DML-payload scan (BuildContext.scanStructuralDmlPayload)
-    # admits payload-returning DML, the @mutation classifier produces MutationDmlRecordField,
-    # and the data field classifies as a record-sourced ChildField.BatchedTableField keyed
-    # on the PK read off the produced records. The fetcher runs PK-only RETURNING
-    # inside a tight transaction; the data field's fetcher runs the response SELECT outside
-    # it, so read errors during graphql-java's traversal cannot undo the DML. R156 lifts
+    # @record/@table). FilmPayload is also returned by updateFilmPayload, so the insert hands its
+    # data field the written row's primary key, as the UPDATE does, and the data field's fetcher
+    # runs the response SELECT outside the write's transaction, so read errors during
+    # graphql-java's traversal cannot undo the DML. R156 lifts
     # DELETE-with-carrier via the ID-typed PK-echo element-shape arm; see deleteFilmsIdCarrier
     # below. (R287 removed the @table-element DELETE carrier: the row is gone after the
     # statement and RETURNING carries only the PK, so a full @table projection is impossible.)
@@ -6330,6 +6351,14 @@ type Mutation {
     # Non-null payload carrier with no errors field: an over-long title fails the column-length
     # check as a top-level error, which on a non-null root field nulls data.
     createFilmPayloadRequired(in: FilmCreateInput!): FilmPayload! @mutation(typeName: INSERT)
+    # The rest of the insert shapes: the written film's id in a payload, a list data field under a
+    # single input, two data fields, an errors field alone, and a row whose composite key a node id
+    # carries. Pinned by GraphQLQueryTest's insertShape_* cases.
+    createFilmIdPayload(in: FilmCreateInput!): FilmCreatedIdPayload @mutation(typeName: INSERT, table: "film")
+    createFilmListPayload(in: FilmCreateInput!): FilmCreatedListPayload @mutation(typeName: INSERT)
+    createFilmTwicePayload(in: FilmCreateInput!): FilmCreatedTwicePayload @mutation(typeName: INSERT)
+    createFilmErrorsPayload(in: FilmCreateInput!): FilmCreatedErrorsPayload @mutation(typeName: INSERT, table: "film")
+    createFilmActor(in: FilmActorCreateInput!): FilmActor @mutation(typeName: INSERT)
     # upsertFilmPayload retired under R144 (UPSERT lifts via R145).
 
     # R186: nested non-@table grouping inputs on @mutation fields, one per classifying verb plus

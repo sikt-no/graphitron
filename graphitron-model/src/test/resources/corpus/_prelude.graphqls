@@ -31,7 +31,7 @@ enum SourceWrapper { Query Mutation OnlyChild Child }
 enum Member {
   Select Join OnReturnTable OnParticipant OrderBy PolymorphicOrderBy Paginate Lookup
   NodeResolve EntityResolve Count Facet Pivot Reentry
-  Insert Upsert Update Delete UpdateMatching DeleteMatching RoutineWrite
+  Update Delete UpdateMatching DeleteMatching RoutineWrite
 }
 
 enum TargetWrapper { Single List }

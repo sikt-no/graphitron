@@ -112,8 +112,10 @@ class TenantDivinedRoutingExecutionTest {
                 // The empty-title check gives the errors-payload cases a database error to route.
                 tenant.execute("create table film (film_id int primary key,"
                     + " title text not null check (title <> ''))");
+                // An insert hands back every column of the row it wrote, so inventory carries each
+                // column its jOOQ table declares.
                 tenant.execute("create table inventory (inventory_id serial primary key,"
-                    + " film_id int not null, store_id int not null)");
+                    + " film_id int not null, store_id int not null, last_update timestamp not null default now())");
                 tenant.execute("create table film_actor (actor_id int not null, film_id int not null,"
                     + " primary key (actor_id, film_id))");
                 // The routine Query.filmsOfTenant calls, over this database's own films: a tenant's

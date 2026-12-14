@@ -77,32 +77,32 @@ class TableOnInputIgnoredNestingTest {
     void nestedTableGroupOnMutationInput_stillRejectsConditionOnItsFields() {
         // The fail-open site. @condition on a mutation input field is inadmissible; burying the
         // field inside a nested @table group must not smuggle it past the scan.
-        var reason = insertRejectionReason("""
+        var reason = updateRejectionReason("""
             type Film @table(name: "film") { filmId: Int! @field(name: "film_id") title: String }
             type Query { x: String }
-            input FilmInsertInput { nested: NestedTableGroup }
+            input FilmUpdateInput { filmId: Int! @field(name: "film_id") nested: NestedTableGroup }
             input NestedTableGroup @table(name: "language") {
                 title: String @field(name: "title")
                     @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "syntheticNameCondition"}, override: false)
             }
-            type Mutation { createFilm(in: FilmInsertInput!): Film @mutation(typeName: INSERT) }
+            type Mutation { updateFilm(in: FilmUpdateInput!): Film @mutation(typeName: UPDATE) }
             """);
 
         assertThat(reason)
             .as("the buried @condition is caught, as it is in a directiveless nested group")
             .contains("@condition")
-            .contains("mutations write values");
+            .contains("the filter would not be applied");
     }
 
     /**
-     * The rejection an INSERT on {@code createFilm} produces, as the consuming field's own reason
+     * The rejection an UPDATE on {@code updateFilm} produces, as the consuming field's own reason
      * plus every build-time diagnostic. Causes that the classifier mints at the input field carrying
      * them are reported there, not on the consuming field, so a caller asserting on the cause text
      * has to read both surfaces.
      */
-    private static String insertRejectionReason(String sdl) {
+    private static String updateRejectionReason(String sdl) {
         var schema = TestSchemaHelper.buildSchema(sdl);
-        var field = schema.field("Mutation", "createFilm");
+        var field = schema.field("Mutation", "updateFilm");
         assertThat(field)
             .as("the admission scan descends into the nested @table group and rejects")
             .isInstanceOf(UnclassifiedField.class);

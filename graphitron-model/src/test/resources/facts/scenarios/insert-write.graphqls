@@ -8,8 +8,7 @@
 #   (addFilmIdPayload), several data fields each reading the rows written (addFilmTwicePayload), and
 #   an errors field alone (addFilmErrorsPayload), the write running all the same.
 # - The new row's own composite key carried by its node id (addFilmActor).
-# The store states every shape and no defect; the document waits here while the classified model's
-# insert fetcher, which refuses the last five, is still the one generated.
+# The store states every shape and no defect, and graphitron generates each from the store.
 
 interface Node { id: ID! }
 

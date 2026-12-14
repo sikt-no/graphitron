@@ -1,6 +1,5 @@
 type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
-type FilmPayload { film: Film @classified(source: OnlyChild, operations: [Reentry, Select], target: Single, targetShape: Table, sourceShape: Record)
- }
+type FilmPayload { film: Film }
 input FilmKeyInput { filmId: Int! @field(name: "film_id") }
 input FilmUpdateInput { filmId: Int! @field(name: "film_id") title: String }
 input FilmTitleInput { title: String @field(name: "title") }
@@ -19,10 +18,9 @@ type Mutation {
   deleteFilmsBroadcast(in: FilmTitleInput!): ID
     @mutation(typeName: DELETE, multiRow: true, table: "film")
     @classified(source: Mutation, operations: [Delete], target: Single, targetShape: Column)
-  "The carrier form: a plain object wrapping one @table data field exposes the RETURNING rows as a record, so the carrier is the write and the follow-up projection is the data field's own concern."
+  "The carrier form of an INSERT. An INSERT and its payload are emitted from the store, so neither carries a classified claim."
   createFilmPayload(in: FilmCreateInput!): FilmPayload
     @mutation(typeName: INSERT)
-    @classified(source: Mutation, operations: [Insert], target: Single, targetShape: Record)
 }
 
 mutation {

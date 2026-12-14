@@ -58,9 +58,9 @@ class FetcherEdgeRelationTest {
           addresses: [Address!]!
         }
 
-        input FilmInput { title: String }
+        input FilmInput { filmId: Int! @field(name: "film_id") title: String }
         type Mutation {
-          createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+          updateFilm(in: FilmInput!): Film @mutation(typeName: UPDATE)
         }
         """;
 
@@ -178,8 +178,8 @@ class FetcherEdgeRelationTest {
      */
     @Test
     void dmlWriteCoordinateHasNoRow() {
-        assertThat(rowFor("Mutation", "createFilm")).isNull();
-        assertThat(plan.launchers().rowFor("Mutation", "createFilm")).isPresent();
+        assertThat(rowFor("Mutation", "updateFilm")).isNull();
+        assertThat(plan.launchers().rowFor("Mutation", "updateFilm")).isPresent();
     }
 
     private static FetcherEdgeCommand rowFor(String typeName, String fieldName) {

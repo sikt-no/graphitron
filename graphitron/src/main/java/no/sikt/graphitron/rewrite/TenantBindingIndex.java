@@ -14,15 +14,10 @@ import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.rewrite.model.DomainReturnType;
 import no.sikt.graphitron.rewrite.model.EntityResolution;
-import no.sikt.graphitron.rewrite.model.FilterBinding;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.InputColumnBinding;
-import no.sikt.graphitron.rewrite.model.InputField;
-import no.sikt.graphitron.rewrite.model.InputColumnBindingGroup;
-import no.sikt.graphitron.rewrite.model.KeyAlternative;
 import no.sikt.graphitron.rewrite.model.JoinSlot;
-import no.sikt.graphitron.rewrite.model.JoinStep;
 import no.sikt.graphitron.rewrite.model.LookupMapping;
 import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.OperationMember;
@@ -113,8 +108,8 @@ public record TenantBindingIndex(
     /**
      * {@link #compute} where {@code rowTenants} names the fields routed by their parent row's tenant, each to the parent's
      * column naming it, the store being the one decider of that routing; and where
-     * {@code storeConnections} states the connection each {@code @service} field and each query root
-     * {@code @routine} read runs on, by
+     * {@code storeConnections} states the connection each {@code @service} field, each insert and each
+     * query root {@code @routine} read runs on, by
      * coordinate, one outcome per occurrence: the store owns those fields whole, so the fold reads
      * what each hands its subtree off them.
      */
@@ -1385,7 +1380,7 @@ public record TenantBindingIndex(
          * authored {@code @condition} that suppresses a slot's predicate leaves its binding in
          * place (a polymorphic root carries one condition member per participant, so the
          * per-participant rows need no fallback), the lookup member's
-         * key mapping, an INSERT / UPSERT write member's {@code @table} input, and the WHERE
+         * key mapping, the WHERE
          * surface of the two verbs that have one, and a root service call's argument-sourced
          * parameters. Deduped by slot name across members (the same
          * argument typically binds on every polymorphic participant, and one slot per name
@@ -1400,8 +1395,6 @@ public record TenantBindingIndex(
                     case OperationMember.Condition c -> collectFromColumnBindings(
                         columnBindings.slotsAt(site.coord(), c.table()), collector);
                     case OperationMember.Lookup l -> collectFromLookup(l.lookupMapping(), collector);
-                    case OperationMember.Write.Insert i -> collectFromTableInput(i.input(), collector);
-                    case OperationMember.Write.Upsert u -> collectFromTableInput(u.input(), collector);
                     // The WHERE-keyed verbs (UPDATE, DELETE) share one body over
                     // Dml.whereKeyColumns(), so a third WHERE-bearing write arm is covered on
                     // arrival rather than falling silently to the no-op default below.
@@ -1581,77 +1574,6 @@ public record TenantBindingIndex(
                 if (matchesTenantColumn(columns.get(i))) return i;
             }
             return -1;
-        }
-
-        private void collectFromTableInput(ArgumentRef.InputTypeArg.TableInputArg input,
-                                           SlotCollector collector) {
-            for (InputColumnBindingGroup group : input.fieldBindings()) {
-                if (!(group instanceof InputColumnBindingGroup.MapGroup mg)) continue;
-                for (InputColumnBinding.MapBinding b : mg.bindings()) {
-                    if (matchesTenantColumn(b.targetColumn())) {
-                        collector.add(b.fieldName(), accessOf(b.extraction(),
-                            new TenantBinding.SlotRead.NestedInput(input.name(),
-                                List.of(b.fieldName())),
-                            b.decodeSlot()));
-                    }
-                }
-            }
-            // INSERT / UPSERT: fieldBindings is structurally empty (the VALUES emission walks
-            // fields() directly), so the divining slots come from the same envelope: an input
-            // field whose column mapping lands on the tenant column routes the mutation.
-            collectFromInputFields(input.fields(), new ArrayDeque<>(), input.name(), collector);
-        }
-
-        private void collectFromInputFields(List<InputField> fields,
-                                            ArrayDeque<String> path,
-                                            String argName,
-                                            SlotCollector collector) {
-            for (InputField field : fields) {
-                switch (field) {
-                    case InputField.ColumnBackedField cf ->
-                        collectFromCarrier(cf.name(), cf.columns(), cf.extraction(), path, argName,
-                            collector);
-                    case InputField.ColumnBackedReferenceField rf -> {
-                        switch (rf.binding()) {
-                            // The own-table tuple is positionally aligned with what the extraction
-                            // produces, so the FK columns a decoded key lifts onto this table are
-                            // read at the decode slot their position names.
-                            case FilterBinding.Local local ->
-                                collectFromCarrier(rf.name(), local.ownTableColumns(),
-                                    rf.extraction(), path, argName, collector);
-                            // Never reached: MutationInputResolver rejects a Remote-bound
-                            // carrier on every @mutation before the write classifies, since the
-                            // write has no own-table column to put the decoded key in.
-                            case FilterBinding.Remote ignored -> { }
-                        }
-                    }
-                    // A nested grouping input flattens onto the same table; descend with the
-                    // grouping's key on the read path.
-                    case InputField.NestingField nf -> {
-                        path.addLast(nf.name());
-                        collectFromInputFields(nf.fields(), path, argName, collector);
-                        path.removeLast();
-                    }
-                    default -> { }
-                }
-            }
-        }
-
-        /**
-         * One input-field carrier's contribution: the tenant column's position in the carrier's
-         * column tuple is both the column it binds and the decode slot its extraction projects,
-         * so an arity-1 {@code @nodeId} carrier and a composite one are the same line.
-         */
-        private void collectFromCarrier(String name, List<ColumnRef> columns,
-                                        CallSiteExtraction extraction, ArrayDeque<String> path,
-                                        String argName, SlotCollector collector) {
-            for (int i = 0; i < columns.size(); i++) {
-                if (!matchesTenantColumn(columns.get(i))) continue;
-                var keys = new ArrayList<>(path);
-                keys.add(name);
-                collector.add(name,
-                    accessOf(extraction, new TenantBinding.SlotRead.NestedInput(argName, keys), i));
-            }
         }
 
         // ===== Dispatch entries =====
@@ -1916,8 +1838,8 @@ public record TenantBindingIndex(
             if (countedRejectedEdges.contains(edge)) {
                 return true;
             }
-            // A @service field has no site, and a query root @routine read's site is the store's, the
-            // store routing both whole: its connection decides, every occurrence's for the same reason
+            // A @service field and an insert have no site, and a query root @routine read's site is the
+            // store's, the store routing each whole: its connection decides, every occurrence's for the same reason
             // as every site's below.
             var outcomes = storeOutcomes(edge);
             if (!outcomes.isEmpty()) {
@@ -1930,8 +1852,8 @@ public record TenantBindingIndex(
         }
 
         /**
-         * The outcomes the store states for a {@code @service} edge's or a query root {@code @routine}
-         * read's occurrences; empty for any other edge.
+         * The outcomes the store states for a {@code @service} edge's, an insert's or a query root
+         * {@code @routine} read's occurrences; empty for any other edge.
          */
         private Set<ConnectionQuery.Outcome> storeOutcomes(FieldCoordinates edge) {
             return storeConnections.getOrDefault(edge.getTypeName() + "." + edge.getFieldName(), Set.of());

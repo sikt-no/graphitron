@@ -196,11 +196,11 @@ class LauncherRelationClosureTest {
         // Projected DML: the reentry companion's name rides the row's UnitMethodRef (the one
         // minting locus), the source arm carries the correlation, and the delivery is the
         // ReturningKeyed biconditional partner.
-        OutputField createFilm = (OutputField) model.field("Mutation", "createFilm");
-        assertThat(createFilm.emitsKeyedReQuery()).isTrue();
-        assertThat(launchers.rowFor("Mutation", "createFilm"))
+        OutputField updateFilm = (OutputField) model.field("Mutation", "updateFilm");
+        assertThat(updateFilm.emitsKeyedReQuery()).isTrue();
+        assertThat(launchers.rowFor("Mutation", "updateFilm"))
             .hasValueSatisfying(row -> {
-                assertThat(row.unit().methodName()).isEqualTo("rowsCreateFilm");
+                assertThat(row.unit().methodName()).isEqualTo("rowsUpdateFilm");
                 assertThat(row.unit().owner().fqcn())
                     .isEqualTo(OUTPUT_PACKAGE + ".fetchers.MutationFetchers");
                 assertThat(row.source()).isInstanceOf(LaunchSource.ProjectedReentry.class);

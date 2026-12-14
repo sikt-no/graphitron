@@ -10,10 +10,9 @@ type FilmUpdateBulkPayload { films: [Film!] }
 input FilmCreateInput { title: String }
 input FilmUpdateInput { filmId: Int! @field(name: "film_id") title: String }
 type Mutation {
-  "The bulk INSERT carrier: the same claim as the single UPDATE carrier with a list-shaped data field, on distinct payload types so the per-kind carrier scans stay isolated."
+  "The bulk INSERT carrier, on its own payload type. An INSERT is emitted from the store, so it carries no classified claim."
   createFilmsPayload(in: [FilmCreateInput!]!): FilmInsertBulkPayload
     @mutation(typeName: INSERT)
-    @classified(source: Mutation, operations: [Insert], target: Single, targetShape: Record)
   updateFilmPayload(in: FilmUpdateInput!): FilmUpdatePayload
     @mutation(typeName: UPDATE)
     @classified(source: Mutation, operations: [Update], target: Single, targetShape: Record)

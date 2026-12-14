@@ -25,21 +25,6 @@ import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 class DmlDialectRequirementClassificationTest {
 
     @Test
-    void insert_carriesNone() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            input FilmInput {
-                title: String! @field(name: "title")
-                languageId: Int! @field(name: "language_id")
-            }
-            type Query { x: String }
-            type Mutation { createFilm(in: FilmInput!): Film @mutation(typeName: INSERT) }
-            """);
-        var f = (MutationField.DmlTableField) schema.field("Mutation", "createFilm");
-        assertThat(f.dialectRequirement()).isEqualTo(DialectRequirement.None.INSTANCE);
-    }
-
-    @Test
     void singleRowUpdate_carriesNone() {
         var schema = TestSchemaHelper.buildSchema("""
             type Film @table(name: "film") { title: String }

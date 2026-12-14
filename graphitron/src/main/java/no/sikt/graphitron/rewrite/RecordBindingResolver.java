@@ -578,7 +578,7 @@ final class RecordBindingResolver {
      * independent precedence copies would ground a {@code DmlEmitted} on the wrong table whenever
      * the two rungs disagree.
      *
-     * <p>Skipped cases: missing or malformed {@code @mutation(typeName:)}, no resolvable write
+     * <p>Skipped cases: missing or malformed {@code @mutation(typeName:)}, an INSERT, no resolvable write
      * target, an unresolvable {@code @mutation(table:)} name, zero or multiple input-object
      * arguments, {@code @table}-bound returns (already grounded by
      * {@link ProducerBinding.RootTable}), and unloadable record classes. Each skip is silent: the
@@ -588,7 +588,9 @@ final class RecordBindingResolver {
     private void groundDmlMutationField(GraphQLObjectType parent, GraphQLFieldDefinition field) {
         if (!field.hasAppliedDirective(DIR_MUTATION)) return;
         DmlKind kind = readDmlKind(field);
-        if (kind == null) return;
+        // An INSERT is the store's whole: its payload is rendered from the store and binds to nothing
+        // here, so a payload only inserts return stays unclassified, as a query root routine read's does.
+        if (kind == null || kind == DmlKind.INSERT) return;
 
         // Write target by the shared precedence (see javadoc). An unresolvable @mutation(table:)
         // name or an absent source is a silent skip here; the loud rejection is the classifier's.

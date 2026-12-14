@@ -1,0 +1,56 @@
+# An insert or an update writing a text column of a declared length (film.title, 255) checks the
+# value before the statement only when its payload's errors field has an @error type with a
+# VALIDATION handler to take the violation; with an errors field and no such type the value reaches
+# the database, and the store warns under dml-write-length-unrouted.
+# - addFilmUnrouted and editFilmUnrouted write title into a payload whose errors field only a DATABASE
+#   handler sits on: one finding each, at the field.
+# - addFilmChecked has a VALIDATION handler on its errors field, so it is checked and draws none.
+# - addFilm has no errors field, so its violations are its own errors and it draws none.
+# - editFilmUnrouted's film_id identifies the row; only the column it sets counts.
+
+type Film @table(name: "film") {
+  title: String
+}
+
+type DbAny @error(handlers: [{handler: DATABASE}]) { path: [String!]! message: String! }
+type TooLong @error(handlers: [{handler: VALIDATION}]) { path: [String!]! message: String! }
+
+union FilmCheckedError = DbAny | TooLong
+
+type FilmUnroutedPayload { film: Film errors: [DbAny] }
+type FilmCheckedPayload { film: Film errors: [FilmCheckedError] }
+
+input FilmInput {
+  title: String!
+  languageId: Int! @field(name: "language_id")
+}
+
+input FilmEditInput {
+  filmId: Int! @field(name: "film_id")
+  title: String
+}
+
+type Query { film: Film }
+
+type Mutation {
+  addFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+  addFilmUnrouted(in: FilmInput!): FilmUnroutedPayload @mutation(typeName: INSERT)
+  addFilmChecked(in: FilmInput!): FilmCheckedPayload @mutation(typeName: INSERT)
+  editFilmUnrouted(in: FilmEditInput!): FilmUnroutedPayload @mutation(typeName: UPDATE)
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect")
+
+# One finding per write, at its field.
+extend schema @expectEquals(relation: "lint_finding_entry", where: "lint_rule = 'dml-write-length-unrouted'", rows: """
+  lint_rule,                 source_line, source_column
+  dml-write-length-unrouted, 37,          3
+  dml-write-length-unrouted, 39,          3
+  """)
+
+# Worded with the field and the table it writes, and the way out.
+extend schema @expectEquals(relation: "lint_finding", where: "lint_rule = 'dml-write-length-unrouted'", rows: """
+  kind,  message
+  ENTRY, "Mutation.addFilmUnrouted writes length-bounded columns of 'film' but no @error type on its payload's errors field declares {handler: VALIDATION}, so an over-long value reaches the database. Add {handler: VALIDATION} to one @error type there to have it rejected before the statement. (Graphitron 9's <recordValidation><schemaErrorType> named that type.)"
+  ENTRY, "Mutation.editFilmUnrouted writes length-bounded columns of 'film' but no @error type on its payload's errors field declares {handler: VALIDATION}, so an over-long value reaches the database. Add {handler: VALIDATION} to one @error type there to have it rejected before the statement. (Graphitron 9's <recordValidation><schemaErrorType> named that type.)"
+  """)

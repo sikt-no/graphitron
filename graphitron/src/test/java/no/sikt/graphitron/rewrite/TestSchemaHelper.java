@@ -260,31 +260,34 @@ public final class TestSchemaHelper {
     /** A store-backed plan and the store's record accessors, read in the one capture window. */
     private record StoreBacked(no.sikt.graphitron.plan.EmitPlan plan,
                                no.sikt.graphitron.emit.RecordAccessorQuery.Rows recordAccessors,
-                               no.sikt.graphitron.emit.RootFrame.Rows rootFrames) {}
+                               no.sikt.graphitron.emit.RootFrame.Rows rootFrames,
+                               no.sikt.graphitron.emit.ServiceEmission services) {}
 
     private static StoreBacked storeBacked(java.nio.file.Path directory, String schemaText, RunContext ctx) {
         var bundle = walkBundle(schemaText, ctx);
-        // The run's outbox block, and the session handle its payload may read a member of, are the
-        // configuration this capture carries over; everything else a context holds stays as the plan
+        // The run's outbox block, the session handle its payload may read a member of, and the tenant
+        // column are the configuration this capture carries over; everything else a context holds stays as the plan
         // tests have always seen it.
-        var configuration = ctx.outboxConfig().isConfigured()
+        var configuration = ctx.outboxConfig().isConfigured() || ctx.tenantColumn() != null
             ? new no.sikt.graphitron.model.run.SubjectConfig(java.util.Optional.empty(),
                 java.util.Optional.empty(), java.util.Optional.empty(), java.util.Optional.empty(),
-                java.util.Optional.empty(), no.sikt.graphitron.model.lint.LintConfig.empty(),
+                java.util.Optional.ofNullable(ctx.tenantColumn()), no.sikt.graphitron.model.lint.LintConfig.empty(),
                 ctx.sessionStateConfig(), java.util.OptionalInt.empty(),
                 ctx.outboxConfig())
             : no.sikt.graphitron.model.run.SubjectConfig.none();
         return FactGraphs.inline().read(STEM, schemaText,
             no.sikt.graphitron.model.test.CatalogInput.of(ctx), testClasspath(), configuration,
             graph -> {
+                var services = no.sikt.graphitron.emit.ServiceEmission.read(graph.handle());
                 var plan = no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(),
                     bundle.federationLink(), bundle.usesOneOf(), ctx.outputPackage(),
-                    graph.handle());
+                    graph.handle(), no.sikt.graphitron.rewrite.FetcherOwnership.of(services));
                 return new StoreBacked(plan, no.sikt.graphitron.emit.RecordAccessorQuery.read(graph.handle()),
                     no.sikt.graphitron.emit.RootFrame.Rows.framed(plan.rootReads(),
                         no.sikt.graphitron.emit.FrameQuery.read(graph.handle()),
                         no.sikt.graphitron.emit.ConnectionQuery.read(graph.handle()),
-                        no.sikt.graphitron.emit.ConnectionQuery.tenantType(graph.handle())));
+                        no.sikt.graphitron.emit.ConnectionQuery.tenantType(graph.handle())),
+                    services);
             });
     }
 
@@ -313,7 +316,7 @@ public final class TestSchemaHelper {
             bundle.model(), bundle.assembled(), ctx.outputPackage(), plan.launchers(),
             plan.typeUnits().fetchers(), plan.typeUnits().errorFetchers(), plan.routineWrites(),
             backed.rootFrames(),
-            plan.errorChannels(), plan.outboxes(), backed.recordAccessors(), no.sikt.graphitron.emit.ServiceEmission.none(),
+            plan.errorChannels(), plan.outboxes(), backed.recordAccessors(), backed.services(),
             no.sikt.graphitron.emit.ConnectionKeyShape.none(), plan.projections().flip());
     }
 

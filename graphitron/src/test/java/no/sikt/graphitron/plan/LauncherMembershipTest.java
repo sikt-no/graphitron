@@ -47,8 +47,8 @@ class LauncherMembershipTest {
           contentId: Int! @field(name: "CONTENT_ID")
         }
         input ContentInput {
+          contentId: Int! @field(name: "CONTENT_ID")
           title: String! @field(name: "TITLE")
-          contentType: String! @field(name: "CONTENT_TYPE")
         }
         enum Sprak { nn @field(name: "nno") nb @field(name: "nob") }
         type TranslatedTexts { nn: String nb: String }
@@ -67,17 +67,17 @@ class LauncherMembershipTest {
           languages: [Language!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
           contents: [Content!]! @reference(path: [{key: "content_film_id_fkey"}])
         }
-        input FilmInput { title: String }
+        input FilmInput { filmId: Int! @field(name: "film_id") title: String }
         input FilmKeyInput { filmId: Int! @field(name: "film_id") }
         type Query {
           films: [Film!]!
           content: Content
         }
         type Mutation {
-          createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
-          createFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: INSERT)
-          createContent(in: ContentInput!): Content @mutation(typeName: INSERT, table: "content")
-          createContents(in: [ContentInput!]!): [Content!]! @mutation(typeName: INSERT, table: "content")
+          updateFilm(in: FilmInput!): Film @mutation(typeName: UPDATE)
+          updateFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: UPDATE)
+          updateContent(in: ContentInput!): Content @mutation(typeName: UPDATE, table: "content")
+          updateContents(in: [ContentInput!]!): [Content!]! @mutation(typeName: UPDATE, table: "content")
           deleteFilm(in: FilmKeyInput!): Boolean @mutation(typeName: DELETE, table: "film")
         }
         """;
@@ -86,8 +86,8 @@ class LauncherMembershipTest {
     private static final List<String> EXPECTED_COVERED = List.of(
         "Query.films", "Query.content",
         "Film.titleTextsSplit", "Film.actorsSplit", "Film.languages", "Film.contents",
-        "Mutation.createFilm", "Mutation.createFilms",
-        "Mutation.createContent", "Mutation.createContents");
+        "Mutation.updateFilm", "Mutation.updateFilms",
+        "Mutation.updateContent", "Mutation.updateContents");
 
     /** The fixture, walked once for the class. */
     private static final GraphitronSchema schema = TestSchemaHelper.buildSchema(SDL);

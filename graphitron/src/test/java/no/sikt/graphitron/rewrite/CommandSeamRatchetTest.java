@@ -125,7 +125,7 @@ class CommandSeamRatchetTest {
      * store: the type fetcher generator's and the registrations emitter's unclassified-field filters
      * went, a field the store owns being kept whatever the walk made of it.
      */
-    private static final int GENERATOR_LEAF_INSTANCEOF_SITES = 60;
+    private static final int GENERATOR_LEAF_INSTANCEOF_SITES = 58;
 
     /**
      * {@code case} patterns in {@code generators/} naming a leaf of the seven hierarchies.
@@ -170,7 +170,7 @@ class CommandSeamRatchetTest {
      * 45 when the walk's service leaves were deleted: the fetcher dispatch's ten service arms
      * went with them, the store emitting every {@code @service} field.
      */
-    private static final int GENERATOR_LEAF_CASE_PATTERNS = 45;
+    private static final int GENERATOR_LEAF_CASE_PATTERNS = 43;
 
     /**
      * Leaf references ({@code instanceof} plus {@code case}) inside {@code plan/}: the relocation

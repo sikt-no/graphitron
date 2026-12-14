@@ -9,10 +9,8 @@ import no.sikt.graphitron.model.diagnostics.RejectionKind;
 import no.sikt.graphitron.rewrite.model.ParentCorrelation;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.model.ChildField;
-import no.sikt.graphitron.rewrite.model.SourceShape;
 import no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedField;
 import no.sikt.graphitron.rewrite.model.ChildField.ErrorsField;
-import no.sikt.graphitron.rewrite.model.DmlKind;
 import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.QueryField;
 import no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedReferenceField;
@@ -76,11 +74,9 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import no.sikt.graphitron.common.configuration.TestConfiguration;
-import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_JOOQ_PACKAGE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static no.sikt.graphitron.rewrite.DmlWriteReads.deleteArgOf;
 import static no.sikt.graphitron.rewrite.DmlWriteReads.deleteRowsOf;
-import static no.sikt.graphitron.rewrite.DmlWriteReads.insertInputOf;
 import static no.sikt.graphitron.rewrite.DmlWriteReads.updateArgOf;
 import static no.sikt.graphitron.rewrite.DmlWriteReads.updateRowsOf;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -4291,29 +4287,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     /**
-     * #8 — Same shape on a INSERT mutation rejects. INSERT has no WHERE clause for the
-     * override condition to bind into.
-     */
-    @Test
-    void r215_mutationInsertConditionOverrideTrueRejects() {
-        var schema = build("""
-            input FilmInsert {
-              title: String
-              syntheticName: String
-                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "syntheticNameCondition"}, override: true)
-            }
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId filmId: Int! @field(name: "film_id") }
-            type Mutation {
-              insertFilm(in: FilmInsert!): ID @mutation(typeName: INSERT, table: "film")
-            }
-            type Query { x: String }
-            """);
-        var uf = (UnclassifiedField) schema.field("Mutation", "insertFilm");
-        assertThat(uf.reason()).contains("syntheticName");
-        assertThat(uf.reason()).contains("INSERT");
-    }
-
-    /**
      * #11 — Inner explicit {@code @condition} on an {@code UnboundField} fires under an
      * outer {@code @condition(override: true)} cascade. Per the cascade-divergence section of
      * {@code docs/manual/how-to/migrating-from-legacy.adoc}, {@code override: true} suppresses
@@ -6038,9 +6011,8 @@ class GraphitronSchemaBuilderTest {
         // `table-interface` example, Query.anyNamed in the `interface` example, Query.search in
         // the `union` example).
 
-        // The bare DML write-then-project verdicts live in the spec-by-example corpus: INSERT ->
-        // DmlTableField (`dml` example, createFilm) and UPDATE ->
-        // DmlTableField (`mutation-roots` example, updateFilm). This enum keeps the
+        // The bare DML write-then-project verdict lives in the spec-by-example corpus: UPDATE ->
+        // DmlTableField (`mutation-roots` example, updateFilm); an INSERT is the store's whole. This enum keeps the
         // slot-asserting DmlReturnExpression / payload cases.
 
         DELETE_MUTATION_FIELD(
@@ -6100,31 +6072,28 @@ class GraphitronSchemaBuilderTest {
             @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
         },
 
-        // The bare single-record DML payload verdict lives in the spec-by-example corpus
-        // (`mutation-roots` example, createFilmPayload: an INSERT returning a plain object carrier
-        // wrapping one @table data field; the carrier exposes the RETURNING rows as a record, the
-        // follow-up projection being the data field's own re-fetch). This enum keeps the bulk /
-        // cardinality-pairing cases (MUTATION_BULK_DML_RECORD_FIELD below) that assert slot detail.
+        // This enum keeps the bulk / cardinality-pairing cases (MUTATION_BULK_DML_RECORD_FIELD
+        // below) that assert slot detail.
 
         MUTATION_BULK_DML_RECORD_FIELD(
-            "R141: @mutation(typeName: INSERT) with bulk input and a single-record DML "
+            "@mutation(typeName: UPDATE) with bulk input and a single-record DML "
                 + "carrier whose data field is list-shaped → MutationBulkDmlRecordField. The "
-                + "carrier classifier routes the bulk-input + list-data-field cell to the new "
+                + "carrier classifier routes the bulk-input + list-data-field cell to the "
                 + "sealed leaf; the emitter batches per-row DML in input order and runs one "
                 + "follow-up response SELECT keyed by the PKs collected in input order.",
             """
             type Film @table(name: "film") { title: String }
             type FilmsPayload { films: [Film!] }
-            input FilmCreateInput { title: String }
+            input FilmUpdateInput { filmId: Int! @field(name: "film_id") title: String }
             type Query { x: String }
             type Mutation {
-                createFilmsPayload(in: [FilmCreateInput!]!): FilmsPayload @mutation(typeName: INSERT)
+                updateFilmsPayload(in: [FilmUpdateInput!]!): FilmsPayload @mutation(typeName: UPDATE)
             }
             """,
             schema -> {
                 var f = (MutationField.MutationBulkDmlRecordField)
-                    schema.field("Mutation", "createFilmsPayload");
-                assertThat(f.write()).isInstanceOf(no.sikt.graphitron.rewrite.model.OperationMember.Write.Insert.class);
+                    schema.field("Mutation", "updateFilmsPayload");
+                assertThat(f.write()).isInstanceOf(no.sikt.graphitron.rewrite.model.OperationMember.Write.Update.class);
                 assertThat(f.write().listInput()).isTrue();
                 assertThat(f.returnType().returnTypeName()).isEqualTo("FilmsPayload");
             }) {
@@ -7199,28 +7168,16 @@ class GraphitronSchemaBuilderTest {
     enum MutationDmlCase implements ClassificationCase {
 
         INSERT_HAPPY_PATH(
-            "INSERT returning a @table type → DmlTableField, tableInputArg.inputTable is the return-derived write target",
+            "INSERT → StoreOwnedField: the store owns an insert whole, its fetcher and its payload's, "
+                + "so the walk neither classifies nor judges it",
             """
             type Film @table(name: "film") { title: String }
             input FilmInput { title: String }
             type Query { x: String }
             type Mutation { createFilm(in: FilmInput!): Film @mutation(typeName: INSERT) }
             """,
-            schema -> {
-                var f = (MutationField.DmlTableField) schema.field("Mutation", "createFilm");
-                assertThat(insertInputOf(f).inputTable().tableName()).isEqualTo("film");
-                assertThat(insertInputOf(f).fieldBindings()).isEmpty();
-                var rex = (no.sikt.graphitron.rewrite.model.DmlReturnExpression.ProjectedSingle) f.returnExpression();
-                assertThat(rex.returnTypeName()).isEqualTo("Film");
-                // The classified reentry correlation: PK self-identity over the bound table's
-                // primary key, carried on the arm so the emit never re-derives the key set.
-                assertThat(rex.reentryCorrelation().targetTable().tableName()).isEqualTo("film");
-                assertThat(rex.reentryCorrelation().columns())
-                    .extracting(no.sikt.graphitron.model.jooq.ColumnRef::sqlName)
-                    .containsExactly("film_id");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(MutationField.DmlTableField.class); }
-        },
+            schema -> assertThat(schema.field("Mutation", "createFilm"))
+                .isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronField.StoreOwnedField.class)),
 
         UPDATE_LOOKUP_KEY_COVERS_SINGLE_PK(
             "R246: UPDATE input covering the single-column PK plus a non-key column → DmlTableField with the PK in keyColumns and the extra in setColumns",
@@ -7435,37 +7392,6 @@ class GraphitronSchemaBuilderTest {
             @Override public Set<Class<?>> variants() { return Set.of(MutationField.MutationBulkDmlRecordField.class); }
         },
 
-        DML_INSERT_NESTING_OK(
-            "R186 (flips DML_NESTING_FIELD_DEFERRED): INSERT with a nested non-@table grouping → "
-                + "DmlTableField; fields() retains the NestingField envelope and the nested "
-                + "leaf resolves against the outer @table. The flat leaf's wire access path is asserted "
-                + "by the compilation / execution tiers (the INSERT VALUES emit walks fields()); "
-                + "lookupKeyFields stays the top-level carrier filter (a NestingField is not one).",
-            """
-            type Film @table(name: "film") { title: String }
-            input FilmTitleInput { title: String }
-            input FilmInput { details: FilmTitleInput }
-            type Query { x: String }
-            type Mutation { createFilm(in: FilmInput!): Film @mutation(typeName: INSERT) }
-            """,
-            schema -> {
-                var f = (MutationField.DmlTableField) schema.field("Mutation", "createFilm");
-                // fields() retains the SDL grouping envelope, and its nested leaf resolved to the
-                // outer film.title column (proving admission + outer-table resolution context).
-                assertThat(insertInputOf(f).fields()).singleElement()
-                    .isInstanceOfSatisfying(no.sikt.graphitron.rewrite.model.InputField.NestingField.class,
-                        nf -> assertThat(nf.fields()).singleElement().satisfies(leaf -> {
-                            var cf = (no.sikt.graphitron.rewrite.model.InputField.ColumnBackedField) leaf;
-                            assertThat(cf.columns().get(0).sqlName()).isEqualTo("title");
-                        }));
-                // A NestingField is not a LookupKeyField, so the top-level carrier filter is empty;
-                // the nested wire access path lives on the walker carriers (UPDATE/DELETE) and is
-                // recomputed at emit from fields() for INSERT, never on this view.
-                assertThat(insertInputOf(f).lookupKeyFields()).isEmpty();
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(MutationField.DmlTableField.class); }
-        },
-
         DML_DELETE_NESTING_OK(
             "R186: DELETE with a nested grouping holding the PK column → DmlTableField; the "
                 + "nested leaf lands in DeleteRows.whereColumns with its access path and counts toward the "
@@ -7580,105 +7506,18 @@ class GraphitronSchemaBuilderTest {
                 assertThat(f.reason()).contains("list-typed nested input types");
             }),
 
-        DML_NESTING_LIST_REJECTED_INSERT(
-            "R186: a list-typed nested input on an INSERT field is rejected with a structural Rejection naming R186",
-            """
-            type Film @table(name: "film") { title: String }
-            input FilmTitleInput { title: String }
-            input FilmInput { details: [FilmTitleInput!] }
-            type Query { x: String }
-            type Mutation { createFilm(in: FilmInput!): Film @mutation(typeName: INSERT) }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilm");
-                assertThat(f.reason()).contains("list-typed nested input types");
-            }),
-
         DML_TWO_INPUT_ARGS_REJECTED(
             "DML mutation with two input arguments → UnclassifiedField (Invariant #1)",
             """
             type Film @table(name: "film") { title: String }
-            input FilmInputA { title: String }
+            input FilmInputA { filmId: Int! @field(name: "film_id") title: String }
             input FilmInputB { description: String }
             type Query { x: String }
-            type Mutation { createFilm(a: FilmInputA, b: FilmInputB): Film @mutation(typeName: INSERT) }
+            type Mutation { updateFilm(a: FilmInputA, b: FilmInputB): Film @mutation(typeName: UPDATE) }
             """,
             schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilm");
+                var f = (UnclassifiedField) schema.field("Mutation", "updateFilm");
                 assertThat(f.reason()).contains("more than one input argument");
-            }),
-
-        DML_PLAIN_INPUT_ARG_FIELD_DERIVED_UNBINDABLE_FIELD_REJECTED(
-            "INSERT with a plain (non-@table) input arg is admitted (write target derived from the @table "
-                + "return); the rejection is now the precise unbindable-field diagnostic on 'reason' "
-                + "(no film column), not the blanket 'only accept @table' refusal",
-            """
-            type Film @table(name: "film") { title: String }
-            input PlainOptions { reason: String }
-            type Query { x: String }
-            type Mutation { createFilm(opts: PlainOptions!): Film @mutation(typeName: INSERT) }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilm");
-                assertThat(f.reason())
-                    .contains("reason")
-                    .contains("has no column binding");
-            }),
-
-        DML_TABLE_RETURN_PKLESS_TABLE_REJECTED(
-            "R489: @table DML return backed by a PK-less table → UnclassifiedField. The reentry "
-                + "companion re-fetches the written rows by primary key (the carried correlation is "
-                + "PK self-identity), so a PK-less bound table has no key to correlate on; the "
-                + "rejection is the enforcer the DmlReturnExpression arms' non-null correlation "
-                + "javadoc leans on.",
-            """
-            type FilmList @table(name: "film_list") { title: String }
-            input FilmListInput { title: String }
-            type Query { x: String }
-            type Mutation { createFilmList(in: FilmListInput!): FilmList @mutation(typeName: INSERT) }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilmList");
-                assertThat(f.reason())
-                    .contains("table 'film_list'")
-                    .contains("no primary key")
-                    .contains("return ID");
-            }),
-
-        DML_TABLE_RETURN_PKLESS_TABLE_REJECTED_LIST(
-            "R489: the same PK-less rejection at list cardinality (both cardinalities pass the "
-                + "single buildDmlField chokepoint).",
-            """
-            type FilmList @table(name: "film_list") { title: String }
-            input FilmListInput { title: String }
-            type Query { x: String }
-            type Mutation { createFilmLists(in: [FilmListInput!]!): [FilmList!]! @mutation(typeName: INSERT) }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilmLists");
-                assertThat(f.reason())
-                    .contains("table 'film_list'")
-                    .contains("no primary key")
-                    .contains("return ID");
-            }),
-
-        DML_INSERT_LIST_LIST_OK(
-            "DML INSERT with listed input + listed @table return → DmlTableField with tia.list() == true",
-            """
-            type Film @table(name: "film") { title: String }
-            input FilmInput { title: String }
-            type Query { x: String }
-            type Mutation { createFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: INSERT) }
-            """,
-            schema -> {
-                var f = (MutationField.DmlTableField) schema.field("Mutation", "createFilms");
-                assertThat(insertInputOf(f).list()).isTrue();
-                var rex = (no.sikt.graphitron.rewrite.model.DmlReturnExpression.ProjectedList) f.returnExpression();
-                assertThat(rex.returnTypeName()).isEqualTo("Film");
-                assertThat(rex.reentryCorrelation().targetTable().tableName()).isEqualTo("film");
-                assertThat(rex.reentryCorrelation().columns())
-                    .extracting(no.sikt.graphitron.model.jooq.ColumnRef::sqlName)
-                    .containsExactly("film_id");
             }),
 
         DML_UPDATE_LIST_LIST_OK(
@@ -7702,48 +7541,6 @@ class GraphitronSchemaBuilderTest {
                     .extracting(no.sikt.graphitron.model.jooq.ColumnRef::sqlName)
                     .containsExactly("film_id");
             }),
-
-        DML_INSERT_DISCRIMINATED_INTERFACE_SINGLE(
-            "R406: INSERT returning a single-table discriminated interface → DmlTableField "
-                + "carrying DmlReturnExpression.DiscriminatedSingle with the discriminator column, known "
-                + "values, and participant set (not ProjectedSingle).",
-            """
-            interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
-              contentId: Int! @field(name: "CONTENT_ID")
-              title: String! @field(name: "TITLE")
-            }
-            type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
-              contentId: Int! @field(name: "CONTENT_ID")
-              title: String! @field(name: "TITLE")
-              rating: String @reference(path: [{key: "content_film_id_fkey"}]) @field(name: "RATING")
-            }
-            type ShortContent implements Content @table(name: "content") @discriminator(value: "SHORT") {
-              contentId: Int! @field(name: "CONTENT_ID")
-              title: String! @field(name: "TITLE")
-              description: String @field(name: "SHORT_DESCRIPTION")
-            }
-            input ContentInput {
-              title: String! @field(name: "TITLE")
-              contentType: String! @field(name: "CONTENT_TYPE")
-            }
-            type Query { content: Content }
-            type Mutation { createContent(in: ContentInput!): Content @mutation(typeName: INSERT, table: "content") }
-            """,
-            schema -> {
-                var f = (MutationField.DmlTableField) schema.field("Mutation", "createContent");
-                assertThat(f.returnExpression())
-                    .isInstanceOf(no.sikt.graphitron.rewrite.model.DmlReturnExpression.DiscriminatedSingle.class);
-                var ds = (no.sikt.graphitron.rewrite.model.DmlReturnExpression.DiscriminatedSingle) f.returnExpression();
-                assertThat(ds.interfaceName()).isEqualTo("Content");
-                assertThat(ds.discriminatorColumn().sqlName()).isEqualToIgnoringCase("CONTENT_TYPE");
-                assertThat(ds.knownDiscriminatorValues()).containsExactlyInAnyOrder("FILM", "SHORT");
-                assertThat(ds.participants()).hasSize(2);
-                // Regression pin: must not silently accept as ProjectedSingle.
-                assertThat(f.returnExpression())
-                    .isNotInstanceOf(no.sikt.graphitron.rewrite.model.DmlReturnExpression.ProjectedSingle.class);
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(MutationField.DmlTableField.class); }
-        },
 
         DML_UPDATE_DISCRIMINATED_INTERFACE_SINGLE(
             "R406: UPDATE returning a single-table discriminated interface → DmlTableField "
@@ -7778,50 +7575,6 @@ class GraphitronSchemaBuilderTest {
                 assertThat(ds.knownDiscriminatorValues()).containsExactlyInAnyOrder("FILM", "SHORT");
                 assertThat(f.returnExpression())
                     .isNotInstanceOf(no.sikt.graphitron.rewrite.model.DmlReturnExpression.ProjectedSingle.class);
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(MutationField.DmlTableField.class); }
-        },
-
-        DML_INSERT_DISCRIMINATED_INTERFACE_LIST(
-            "R406: INSERT with listed input returning a listed single-table discriminated interface "
-                + "([Content!]!) → DmlTableField carrying DmlReturnExpression.DiscriminatedList "
-                + "(not ProjectedList).",
-            """
-            interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
-              contentId: Int! @field(name: "CONTENT_ID")
-              title: String! @field(name: "TITLE")
-            }
-            type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
-              contentId: Int! @field(name: "CONTENT_ID")
-              title: String! @field(name: "TITLE")
-            }
-            type ShortContent implements Content @table(name: "content") @discriminator(value: "SHORT") {
-              contentId: Int! @field(name: "CONTENT_ID")
-              title: String! @field(name: "TITLE")
-            }
-            input ContentInput {
-              title: String! @field(name: "TITLE")
-              contentType: String! @field(name: "CONTENT_TYPE")
-            }
-            type Query { content: Content }
-            type Mutation { createContents(in: [ContentInput!]!): [Content!]! @mutation(typeName: INSERT, table: "content") }
-            """,
-            schema -> {
-                var f = (MutationField.DmlTableField) schema.field("Mutation", "createContents");
-                assertThat(insertInputOf(f).list()).isTrue();
-                assertThat(f.returnExpression())
-                    .isInstanceOf(no.sikt.graphitron.rewrite.model.DmlReturnExpression.DiscriminatedList.class);
-                var dl = (no.sikt.graphitron.rewrite.model.DmlReturnExpression.DiscriminatedList) f.returnExpression();
-                assertThat(dl.interfaceName()).isEqualTo("Content");
-                assertThat(dl.knownDiscriminatorValues()).containsExactlyInAnyOrder("FILM", "SHORT");
-                // The discriminated arms carry the same classified reentry correlation as the
-                // projected arms: PK self-identity over the shared table's primary key.
-                assertThat(dl.reentryCorrelation().targetTable().tableName()).isEqualTo("content");
-                assertThat(dl.reentryCorrelation().columns())
-                    .extracting(no.sikt.graphitron.model.jooq.ColumnRef::sqlName)
-                    .containsExactly("content_id");
-                assertThat(f.returnExpression())
-                    .isNotInstanceOf(no.sikt.graphitron.rewrite.model.DmlReturnExpression.ProjectedList.class);
             }) {
             @Override public Set<Class<?>> variants() { return Set.of(MutationField.DmlTableField.class); }
         },
@@ -7876,156 +7629,31 @@ class GraphitronSchemaBuilderTest {
                     "RETURNING carries only the primary key", "return ID");
             }),
 
-        DML_INSERT_LIST_SINGLE_T_REJECTED(
-            "DML INSERT with listed input + single @table return → UnclassifiedField (Invariant #15)",
-            """
-            type Film @table(name: "film") { title: String }
-            input FilmInput { title: String }
-            type Query { x: String }
-            type Mutation { createFilms(in: [FilmInput!]!): Film @mutation(typeName: INSERT) }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilms");
-                assertThat(f.reason())
-                    .contains("must return a list")
-                    .contains("Invariant #15");
-            }),
-
-        DML_INSERT_LIST_SINGLE_ID_REJECTED(
-            "DML INSERT with listed input + single ID return → UnclassifiedField (Invariant #15, encoded-single arm)",
-            """
-            type Film @table(name: "film") { title: String }
-            input FilmInput { title: String }
-            type Query { x: String }
-            type Mutation { createFilms(in: [FilmInput!]!): ID @mutation(typeName: INSERT, table: "film") }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilms");
-                assertThat(f.reason())
-                    .contains("must return a list")
-                    .contains("Invariant #15");
-            }),
-
-        DML_INSERT_LIST_PAYLOAD_REJECTED(
-            "DML INSERT with listed input + record-backed payload return → UnclassifiedField (Invariant #15)",
-            """
-            type Film @table(name: "film") { title: String }
-            type FilmPayload {
-                film: Film
-            }
-            input FilmInput { title: String }
-            type Query { x: String }
-            type Mutation { createFilms(in: [FilmInput!]!): FilmPayload @mutation(typeName: INSERT) }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilms");
-                assertThat(f.reason())
-                    .contains("must return a list")
-                    .contains("Invariant #15");
-            }),
-
-        DML_INSERT_LIST_PLAIN_PAYLOAD_REJECTED(
-            "DML INSERT with listed input + plain SDL Object payload return + singleton-shaped "
-                + "data field → UnclassifiedField (R138's lifted Invariant #15). R141 routes the "
-                + "complementary cell (bulk input + list-shaped data field) to "
-                + "MutationBulkDmlRecordField; this row covers the unchanged singleton-arm "
-                + "rejection.",
-            """
-            type Film @table(name: "film") { title: String }
-            type FilmPayload { film: Film }
-            input FilmInput { title: String }
-            type Query { x: String }
-            type Mutation { createFilmsPayload(in: [FilmInput!]!): FilmPayload @mutation(typeName: INSERT) }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilmsPayload");
-                assertThat(f.reason())
-                    .contains("must return a list")
-                    .contains("Invariant #15");
-            }),
-
-        DML_INSERT_SINGLE_LIST_DATA_REJECTED(
-            "R141: DML INSERT with single input + list-shaped data field on the carrier "
-                + "→ UnclassifiedField (Invariant #16). Complementary cell of the bulk-input + "
-                + "list-data-field admit; surfacing the cardinality mismatch as a typed rejection "
-                + "rather than letting the per-row DML emit a list against single input.",
-            """
-            type Film @table(name: "film") { title: String }
-            type FilmsPayload { films: [Film!] }
-            input FilmInput { title: String }
-            type Query { x: String }
-            type Mutation { createFilmPayload(in: FilmInput!): FilmsPayload @mutation(typeName: INSERT) }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilmPayload");
-                assertThat(f.reason())
-                    .contains("single @table input cannot")
-                    .contains("list-shaped data field")
-                    .contains("Invariant #16");
-            }),
-
-        DML_INSERT_LIST_PAYLOAD_UNRECOGNIZED_DATA_FIELD_REJECTED(
-            "R141: DML INSERT with bulk input + carrier carrying a sibling field that "
-                + "does not resolve to a recognized DML payload data-field shape → "
-                + "UnclassifiedField. The structural scan rejects with a descriptive reason "
-                + "naming the offending field and the extension point (file a roadmap item).",
-            """
-            type Film @table(name: "film") { title: String }
-            type FilmsPayload { films: [Film!] affectedRowCount: Int }
-            input FilmInput { title: String }
-            type Query { x: String }
-            type Mutation {
-                createFilmsPayload(in: [FilmInput!]!): FilmsPayload @mutation(typeName: INSERT, table: "film")
-            }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilmsPayload");
-                assertThat(f.reason())
-                    .contains("affectedRowCount")
-                    .contains("not a recognized DML payload data-field shape")
-                    .contains("file a roadmap item");
-            }),
-
         DML_NON_ID_RETURN_REJECTED(
             "DML mutation with non-ID/non-@table return → UnclassifiedField (Invariant #14)",
             """
-            input FilmInput { title: String }
+            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
             type Query { x: String }
-            type Mutation { createFilm(in: FilmInput!): Int @mutation(typeName: INSERT, table: "film") }
+            type Mutation { updateFilm(in: FilmInput!): Int @mutation(typeName: UPDATE, table: "film") }
             """,
             schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilm");
+                var f = (UnclassifiedField) schema.field("Mutation", "updateFilm");
                 assertThat(f.reason())
-                    .contains("@mutation(typeName: INSERT) return type 'Int' is not yet supported")
+                    .contains("@mutation(typeName: UPDATE) return type 'Int' is not yet supported")
                     .contains("use ID or a @table type");
             }),
 
         DML_BOOLEAN_RETURN_REJECTED(
             "DML mutation with Boolean return → UnclassifiedField (Invariant #14)",
             """
-            input FilmInput { title: String }
+            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
             type Query { x: String }
-            type Mutation { createFilm(in: FilmInput!): Boolean @mutation(typeName: INSERT, table: "film") }
+            type Mutation { updateFilm(in: FilmInput!): Boolean @mutation(typeName: UPDATE, table: "film") }
             """,
             schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilm");
+                var f = (UnclassifiedField) schema.field("Mutation", "updateFilm");
                 assertThat(f.reason())
                     .contains("'Boolean' is not yet supported");
-            }),
-
-        DML_TABLE_RETURN_NON_NODE_HAPPY(
-            "DML mutation returning a @table type on a non-@node table → classified successfully (encodeReturn empty)",
-            """
-            type Film @table(name: "film") { title: String }
-            input FilmInput { title: String }
-            type Query { x: String }
-            type Mutation { createFilm(in: FilmInput!): Film @mutation(typeName: INSERT) }
-            """,
-            schema -> {
-                var f = (MutationField.DmlTableField) schema.field("Mutation", "createFilm");
-                var rex = (no.sikt.graphitron.rewrite.model.DmlReturnExpression.ProjectedSingle) f.returnExpression();
-                assertThat(rex.returnTypeName()).isEqualTo("Film");
-                assertThat(rex.reentryCorrelation().targetTable().tableName()).isEqualTo("film");
             }),
 
         DML_LIST_LOOKUP_KEY_FIELD_REJECTED(
@@ -8090,19 +7718,6 @@ class GraphitronSchemaBuilderTest {
         // PK-covering filter input (deleteFilm) or an explicit multiRow: true broadcast over a
         // non-PK filter (deleteFilmsBroadcast). This enum keeps DELETE_MUTATION_FIELD, which
         // asserts the DeleteRows slot detail.
-
-        R144_INSERT_MULTIROW_REJECTED(
-            "R144: multiRow: true on @mutation(typeName: INSERT) → UnclassifiedField",
-            """
-            type Film @table(name: "film") { title: String }
-            input FilmInput { title: String }
-            type Query { x: String }
-            type Mutation { createFilm(in: FilmInput!): Film @mutation(typeName: INSERT, multiRow: true) }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilm");
-                assertThat(f.reason()).contains("INSERT", "does not accept multiRow: true");
-            }),
 
         // @value is not a declared directive (an unknown-directive parse error, not a classifier
         // rejection), so it has no coverage rows here; the @condition-on-input-field rejection is
@@ -8173,27 +7788,6 @@ class GraphitronSchemaBuilderTest {
                 var f = (UnclassifiedField) schema.field("Mutation", "updateFilmsPayload");
                 assertThat(f.reason())
                     .contains("films", "@splitQuery", "@service")
-                    .doesNotContain("use ID or a @table type");
-            }),
-
-        R310_INSERT_PAYLOAD_SPLIT_QUERY_FORBIDDEN_REJECTED(
-            "R310: the same forbidden-@splitQuery carrier under @mutation(typeName: INSERT), which "
-                + "reaches validateReturnType through the inline INSERT path rather than "
-                + "classifyUpdateTableField. Two DML kinds through two distinct routing paths pin the "
-                + "'one arm covers all DML kinds' invariant.",
-            """
-            type Film @table(name: "film") { title: String }
-            type FilmsPayload { films: [Film!] @splitQuery }
-            input FilmInput { title: String }
-            type Query { x: String }
-            type Mutation {
-                createFilmsPayload(in: [FilmInput!]!): FilmsPayload @mutation(typeName: INSERT, table: "film")
-            }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilmsPayload");
-                assertThat(f.reason())
-                    .contains("films", "@splitQuery")
                     .doesNotContain("use ID or a @table type");
             }),
 
@@ -8330,20 +7924,6 @@ class GraphitronSchemaBuilderTest {
                         assertThat(r.supportedVerbs()).containsExactly("DELETE");
                         assertThat(r.lspCode()).isEqualTo("graphitron.fail-on-missing.unsupported-verb");
                     });
-            }),
-
-        FAIL_ON_MISSING_ON_INSERT_REJECTED(
-            "failOnMissing: true on INSERT → UnclassifiedField carrying FailOnMissingError.UnsupportedVerb",
-            """
-            type Film @table(name: "film") { title: String }
-            input FilmInput { title: String }
-            type Query { x: String }
-            type Mutation { createFilm(in: FilmInput!): Film @mutation(typeName: INSERT, failOnMissing: true) }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilm");
-                assertThat(f.rejection())
-                    .isInstanceOf(no.sikt.graphitron.model.diagnostics.FailOnMissingError.UnsupportedVerb.class);
             }),
 
         DIRECT_RETURN_DELETE_IDEMPOTENT_BY_DEFAULT(
@@ -8536,14 +8116,14 @@ class GraphitronSchemaBuilderTest {
             """
             type Film @table(name: "film") { title: String }
             type FilmsPayload { films: [Film!] @splitQuery, moreFilms: [Film!] }
-            input FilmInput { title: String }
+            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
             type Query { x: String }
             type Mutation {
-                createFilmsPayload(in: [FilmInput!]!): FilmsPayload @mutation(typeName: INSERT, table: "film")
+                updateFilmsPayload(in: [FilmInput!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film")
             }
             """,
             schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilmsPayload");
+                var f = (UnclassifiedField) schema.field("Mutation", "updateFilmsPayload");
                 assertThat(f.reason())
                     .contains("use ID or a @table type")
                     .doesNotContain("@splitQuery");
@@ -8581,23 +8161,6 @@ class GraphitronSchemaBuilderTest {
      * different table.
      */
     enum MutationDeletePayloadCase implements ClassificationCase {
-
-        INSERT_ID_PAYLOAD_REJECTS(
-            "INSERT + [ID!] carrier → UnclassifiedField (the ID-typed PK-echo shape is admitted only on DELETE)",
-            """
-            type Film @table(name: "film") @node(typeId: "Film", keyColumns: ["film_id"]) { id: ID! @nodeId title: String }
-            input FilmInput { title: String }
-            type InsertedFilmsPayload { insertedIds: [ID!] }
-            type Query { x: String }
-            type Mutation { insertFilms(in: [FilmInput!]!): InsertedFilmsPayload @mutation(typeName: INSERT, table: "film") }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "insertFilms");
-                assertThat(f.reason()).contains("element type ID", "PK-echo permit", "DELETE",
-                    "INSERT");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
-        },
 
         DELETE_LIST_OF_NULLABLE_REJECTS(
             "DELETE + [ID] (list-of-nullable) carrier → UnclassifiedField at the structural scan (wrapper-shape reject)",

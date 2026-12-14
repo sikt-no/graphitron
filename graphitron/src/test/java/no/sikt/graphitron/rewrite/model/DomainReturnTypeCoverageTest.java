@@ -172,13 +172,22 @@ class DomainReturnTypeCoverageTest {
 
     private static MutationField.MutationDmlRecordField mutationDmlPermitFixture() {
         var tableRef = stubFilmTable();
-        var tableInputArg = new no.sikt.graphitron.rewrite.ArgumentRef.InputTypeArg.TableInputArg(
-            "in", "FilmInput", true, false, tableRef, List.of(), java.util.Optional.empty(),
-            List.of(), List.of(), List.of());
+        var filmId = new no.sikt.graphitron.model.jooq.ColumnRef("film_id", "FILM_ID", "java.lang.Integer");
+        var update = new OperationMember.Write.Update(
+            new no.sikt.graphitron.rewrite.model.InputArgRef("in", "FilmInput", tableRef, false),
+            new no.sikt.graphitron.rewrite.model.UpdateRows.Identified(
+                new no.sikt.graphitron.model.diagnostics.MatchedKey.PrimaryKey(List.of(filmId), "film_pkey"),
+                List.of(new no.sikt.graphitron.rewrite.model.SetColumn(
+                    "title", new no.sikt.graphitron.model.jooq.ColumnRef("title", "TITLE", "java.lang.String"),
+                    new no.sikt.graphitron.rewrite.model.CallSiteExtraction.Direct(), 0,
+                    no.sikt.graphitron.rewrite.model.ColumnWriteBound.Unbounded.INSTANCE)),
+                List.of(new no.sikt.graphitron.rewrite.model.KeyColumn(
+                    "filmId", filmId, new no.sikt.graphitron.rewrite.model.CallSiteExtraction.Direct(), 0)),
+                List.of(), List.of(), List.of()));
         return new MutationField.MutationDmlRecordField(
-            "Mutation", "createFilm", null,
+            "Mutation", "updateFilm", null,
             new ReturnTypeRef.ResultReturnType("FilmPayload", new FieldWrapper.Single(true), null, null),
-            new OperationMember.Write.Insert(tableInputArg),
+            update,
             no.sikt.graphitron.rewrite.model.Returning.primaryKeyOf(tableRef), java.util.Optional.empty());
     }
 

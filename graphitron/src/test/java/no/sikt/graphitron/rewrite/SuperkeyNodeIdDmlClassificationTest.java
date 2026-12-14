@@ -36,7 +36,6 @@ class SuperkeyNodeIdDmlClassificationTest {
             id: ID! @nodeId
         }
         input InventoryUnitUpdateInput { id: ID! @nodeId(typeName: "InventoryUnit") storeId: Int @field(name: "store_id") }
-        input InventoryUnitCreateInput { filmId: Int! @field(name: "film_id") storeId: Int! @field(name: "store_id") }
         input FilmCategoryNodeDeleteInput { id: ID! @nodeId(typeName: "FilmCategoryNode") }
         input FilmCategoryKeyInput { filmId: Int! @field(name: "film_id") categoryId: Int! @field(name: "category_id") }
         input FilmDeleteInput { filmId: Int! @field(name: "film_id") }
@@ -46,7 +45,6 @@ class SuperkeyNodeIdDmlClassificationTest {
         type Query { x: String }
         type Mutation {
             updateInventoryUnits(in: [InventoryUnitUpdateInput!]!): InventoryUnitsPayload @mutation(typeName: UPDATE)
-            createInventoryUnits(in: [InventoryUnitCreateInput!]!): InventoryUnitsPayload @mutation(typeName: INSERT)
             deleteFilmCategoryNodes(in: [FilmCategoryNodeDeleteInput!]!): DeletedFilmCategoryNodesPayload
                 @mutation(typeName: DELETE, table: "film_category")
             deleteFilmCategoriesByKey(in: [FilmCategoryKeyInput!]!): DeletedFilmCategoryNodesPayload
@@ -93,13 +91,12 @@ class SuperkeyNodeIdDmlClassificationTest {
     }
 
     @Test
-    void nonSuperkeyPayloadAndEveryInsertAndUpdate_captureThePrimaryKeyAlone() {
+    void nonSuperkeyPayloadAndEveryUpdate_captureThePrimaryKeyAlone() {
         assertThat(returningOf("deleteFilms").nodeKeyTail()).isEmpty();
         assertThat(sqlNames(returningOf("deleteFilms").primaryKey())).containsExactly("film_id");
-        // InventoryUnit's id needs store_id, but an INSERT or UPDATE payload re-reads its rows by
-        // primary key, so neither captures more.
+        // InventoryUnit's id needs store_id, but an UPDATE payload re-reads its rows by primary
+        // key, so it captures no more.
         assertThat(returningOf("updateInventoryUnits").nodeKeyTail()).isEmpty();
-        assertThat(returningOf("createInventoryUnits").nodeKeyTail()).isEmpty();
     }
 
     @Test

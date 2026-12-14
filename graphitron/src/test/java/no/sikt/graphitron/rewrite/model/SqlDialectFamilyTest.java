@@ -30,7 +30,7 @@ class SqlDialectFamilyTest {
     @ValueSource(strings = {"ORACLE", "ORACLE11G", "ORACLE12C", "ORACLE18C", "ORACLE19C", "ORACLE21C", "ORACLE23AI"})
     void oracleFamily_coversCommercialOnlyVersionedNames(String name) {
         // The OSS jOOQ distribution omits the versioned ORACLE* enum values; the name prefix covers
-        // them so the UPSERT RejectsFamily(ORACLE) guard fires on every Oracle spelling.
+        // them so every Oracle spelling maps to the one family.
         assertThat(SqlDialectFamily.fromDialectName(name)).isEqualTo(SqlDialectFamily.ORACLE);
     }
 

@@ -249,37 +249,8 @@ class FetcherPipelineTest {
     // structural invariants the emitter contracts: list-cast + empty-list short-circuit (both
     // centralised in buildDmlFetcher), verb-specific row-loop shape (row-tuple IN for DELETE,
     // VALUES-join for UPDATE), dynamic SET on UPDATE, and the bulk
-    // UPDATE guards (uniform-shape, duplicate-tuple) plus its Postgres dialect guard. The INSERT
-    // statement shape is left to the execution tier, which reads the rendered SQL.
-
-    @Test
-    void dmlInsertField_bulkInput_bindsListArgumentAndShortCircuitsEmptyList() {
-        // The INSERT statement itself (which columns it names, where a gap cell writes DEFAULT) is
-        // asserted at the execution tier: DmlBulkMutationsExecutionTest and
-        // DmlReprojectionExecutionTest.
-        var sdl = """
-            type Film @table(name: "film") { title: String }
-            input FilmInput {
-                title: String! @field(name: "title")
-                languageId: Int! @field(name: "language_id")
-            }
-            type Query { dummy: String }
-            type Mutation { createFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: INSERT) }
-            """;
-        var createFilms = method(findSpec("MutationFetchers", sdl), "createFilms");
-        var body = createFilms.code().toString();
-        // JavaPoet writes fully-qualified type names; assertions track the canonical FQN so a
-        // change in import resolution would surface here, not as a brittle short-name regex.
-        assertThat(body)
-            .as("bulk arm binds in as List<Map<?,?>> (getArgument inference, no cast)")
-            .contains("java.util.List<java.util.Map<?, ?>> in = env.getArgument")
-            .as("empty-list short-circuit returns typed empty without round-trip")
-            .contains("if (in.isEmpty())")
-            .contains("graphql.execution.DataFetcherResult.<java.util.List<org.jooq.Record>>newResult().data(java.util.List.of()).build()");
-        assertThat(createFilms.returnType().toString())
-            .as("DataFetcherResult parameter narrows from Object to List<Record> on the projected-list arm")
-            .isEqualTo("graphql.execution.DataFetcherResult<java.util.List<org.jooq.Record>>");
-    }
+    // UPDATE guards (uniform-shape, duplicate-tuple) plus its Postgres dialect guard. An INSERT is
+    // emitted from the store; its statement shape is left to the execution tier.
 
     @Test
     void dmlUpdateField_bulkInput_emitsValuesJoinWithUniformShapeAndDuplicateKeyAndDialectGuards() {
@@ -389,42 +360,6 @@ class FetcherPipelineTest {
         """;
 
     @Test
-    void dmlInsertField_discriminatedInterfaceReturn_reprojectsThroughDiscriminatorKeyedByReturningPk() {
-        var sdl = DISCRIMINATED_CONTENT_TYPES + """
-            input ContentInput {
-              title: String! @field(name: "TITLE")
-              contentType: String! @field(name: "CONTENT_TYPE")
-            }
-            type Mutation { createContent(in: ContentInput!): Content @mutation(typeName: INSERT, table: "content") }
-            """;
-        var mutationFetchers = findSpec("MutationFetchers", sdl);
-        var createContent = method(mutationFetchers, "createContent");
-        var body = createContent.code().toString();
-        assertThat(body)
-            .as("write half unchanged: PK-only RETURNING inside a transaction")
-            .contains(".inTransaction(dsl, tx ->")
-            .contains(".returningResult(")
-            .as("the fetcher calls the named reentry rows companion after the write (R314 slice 4)")
-            .contains("rowsCreateContent(keys, env)");
-        // The re-projection lives in the named reentry rows companion; the
-        // discriminator machinery is asserted there.
-        var rowsBody = method(mutationFetchers, "rowsCreateContent").code().toString();
-        assertThat(rowsBody)
-            .as("re-projection projects the synthetic __discriminator__ alias for the TypeResolver")
-            .contains("__discriminator__")
-            .as("each implementer's participant field set projected via its $project")
-            .contains("FilmContent.$project(")
-            .contains("ShortContent.$project(")
-            .as("discriminator-gated cross-table subselect for FilmContent.rating")
-            .contains("FilmContent_rating")
-            .as("follow-up SELECT keyed by the RETURNING PK (single-column .eq(keys.value1())), not a rescan")
-            .contains("keys.value1()");
-        assertThat(createContent.returnType().toString())
-            .as("Record return, as the projected-@table single arm")
-            .isEqualTo("graphql.execution.DataFetcherResult<org.jooq.Record>");
-    }
-
-    @Test
     void dmlUpdateField_discriminatedInterfaceReturn_reprojectsThroughDiscriminator() {
         var sdl = DISCRIMINATED_CONTENT_TYPES + """
             input ContentUpdateInput {
@@ -458,11 +393,11 @@ class FetcherPipelineTest {
     void dmlBulkProjectedReturn_companionRendersValuesJoinOrderedByIdx() {
         var sdl = """
             type Film @table(name: "film") { title: String }
-            input FilmInput { title: String }
+            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
             type Query { dummy: String }
-            type Mutation { createFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: INSERT) }
+            type Mutation { updateFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: UPDATE) }
             """;
-        var rowsBody = method(findSpec("MutationFetchers", sdl), "rowsCreateFilms").code().toString();
+        var rowsBody = method(findSpec("MutationFetchers", sdl), "rowsUpdateFilms").code().toString();
         assertThat(rowsBody)
             .as("keys become the VALUES (idx, key...) derived table")
             .contains(".values(keyRows)")
@@ -479,11 +414,11 @@ class FetcherPipelineTest {
     void dmlSingleProjectedReturn_companionKeepsPlainKeyEquality() {
         var sdl = """
             type Film @table(name: "film") { title: String }
-            input FilmInput { title: String }
+            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
             type Query { dummy: String }
-            type Mutation { createFilm(in: FilmInput!): Film @mutation(typeName: INSERT) }
+            type Mutation { updateFilm(in: FilmInput!): Film @mutation(typeName: UPDATE) }
             """;
-        var rowsBody = method(findSpec("MutationFetchers", sdl), "rowsCreateFilm").code().toString();
+        var rowsBody = method(findSpec("MutationFetchers", sdl), "rowsUpdateFilm").code().toString();
         assertThat(rowsBody)
             .as("single arm renders the degenerate: plain PK equality off the keys record")
             .contains(".eq(keys.value1())")

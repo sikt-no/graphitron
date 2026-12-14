@@ -17,12 +17,6 @@ public final class DmlWriteReads {
 
     private DmlWriteReads() {}
 
-    public static ArgumentRef.InputTypeArg.TableInputArg insertInputOf(DmlWriteField f) {
-        assertThat(f.write()).as("expected an Insert write arm")
-            .isInstanceOf(OperationMember.Write.Insert.class);
-        return ((OperationMember.Write.Insert) f.write()).input();
-    }
-
     public static UpdateRows updateRowsOf(DmlWriteField f) {
         assertThat(f.write()).as("expected an Update write arm")
             .isInstanceOf(OperationMember.Write.Update.class);

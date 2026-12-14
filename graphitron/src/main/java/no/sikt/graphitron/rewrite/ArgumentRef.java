@@ -288,8 +288,7 @@ public sealed interface ArgumentRef {
          * ({@code ColumnBackedField}) and the FK-target reference carrier
          * ({@code ColumnBackedReferenceField}). Admissibility of a reference carrier is per-instance
          * rather than per-type: only a {@link FilterBinding.Local} one has own-table columns to bind,
-         * and the rails gate on that ({@code MutationInputResolver.admitMutationInputFields} for
-         * INSERT, {@code FieldBuilder.classifyPlainLookupKeyArg} for the query-side lookup), because
+         * and the rails gate on that ({@code FieldBuilder.classifyPlainLookupKeyArg} for the query-side lookup), because
          * {@link #of} is a pure factory with no diagnostic channel and no verb to distinguish them.
          * Construct via {@link #of} so the partition has a single derivation path.
          *

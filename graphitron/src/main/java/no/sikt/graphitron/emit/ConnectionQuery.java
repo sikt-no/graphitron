@@ -110,7 +110,7 @@ public final class ConnectionQuery {
 
     /**
      * The connections the store routes whole, by the schema coordinate the walk's tenant fold keys its
-     * edges by, one outcome per occurrence: each {@code @service} producer's, and each query root
+     * edges by, one outcome per occurrence: each {@code @service} producer's, each insert's, and each query root
      * {@code @routine} read's, the routine its read scope states, whose tenant only its {@code @tenant}
      * names. The fold leaves those fields' routing to the store and reads what each hands its subtree
      * off this.
@@ -124,7 +124,7 @@ public final class ConnectionQuery {
             .from(c)
             .join(p).on(p.GRAPH_NAME.eq(c.GRAPH_NAME), p.COORDINATE.eq(c.COORDINATE))
             .join(o).on(o.GRAPH_NAME.eq(c.GRAPH_NAME), o.COORDINATE.eq(c.COORDINATE))
-            .where(c.GRAPH_NAME.eq(store.graphName()), p.KIND.eq("SERVICE")
+            .where(c.GRAPH_NAME.eq(store.graphName()), p.KIND.in("SERVICE", "INSERT")
                 .or(p.KIND.eq("ROUTINE").and(exists(selectOne().from(rsc)
                     .where(rsc.GRAPH_NAME.eq(p.GRAPH_NAME), rsc.COORDINATE.eq(p.COORDINATE))))))
             .fetch()

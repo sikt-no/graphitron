@@ -203,6 +203,7 @@ public final class PlanCompileGraph {
             addProjectionEdges();
             addLauncherEdges();
             addRootReadEdges();
+            addInsertEdges();
             addFetcherEdgeRows();
             addEncoderLeafEdges();
             addEnumHelperLeafEdges();
@@ -746,6 +747,51 @@ public final class PlanCompileGraph {
                 }
                 if (no.sikt.graphitron.emit.RootReadEmitter.decodesNodeId(root)) {
                     precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));
+                }
+            }
+        }
+
+        /**
+         * The inserts the store renders, which launch through no row: the parent's fetchers class
+         * projects the rows written through the projection unit of each type it lifts them onto, and
+         * encodes a node id through the encoder, which also decodes one an input carries; a payload only
+         * inserts return gets a fetchers class of its own, which calls the insert's parent class for
+         * every field it reads the rows written through. The selection occurrences are a frozen
+         * scaffold every fetchers class already reaches.
+         */
+        private void addInsertEdges() {
+            for (var row : no.sikt.graphitron.emit.InsertQuery.read(store)) {
+                UnitRef owner = fetchersByTypeName.get(row.typeName());
+                if (owner == null || !owner.packageName().endsWith("." + GeneratedUnits.SUB_FETCHERS)) {
+                    throw new IllegalStateException("the insert " + row.coordinate()
+                        + " has no fetchers class for its parent type " + row.typeName());
+                }
+                var units = new GeneratedUnits(owner.packageName().substring(0,
+                    owner.packageName().length() - GeneratedUnits.SUB_FETCHERS.length() - 1));
+                declared(owner, require(GlobalUnitKind.SELECTION_OCCURRENCES));
+                // A node id an input carries is decoded through the encoder: declared, not traced per member.
+                refOf(GlobalUnitKind.NODE_ID_ENCODER).ifPresent(encoder -> declared(owner, encoder));
+                switch (row.answer()) {
+                    case no.sikt.graphitron.emit.InsertQuery.Answer.Records records -> {
+                        precise(owner, units.typeClass(records.lift().targetType()));
+                        records.discriminated().ifPresent(d -> d.participants()
+                            .forEach(p -> precise(owner, units.typeClass(p.typeName()))));
+                    }
+                    case no.sikt.graphitron.emit.InsertQuery.Answer.Ids ids ->
+                        precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));
+                    case no.sikt.graphitron.emit.InsertQuery.Answer.Payload payload -> {
+                        if (!payload.keysOnly()) {
+                            payload.data().forEach(d -> precise(owner, units.typeClass(d.lift().targetType())));
+                            if (!payload.ids().isEmpty()) {
+                                precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));
+                            }
+                            UnitRef payloadFetchers = fetchersByTypeName.get(payload.typeName());
+                            if (payloadFetchers != null) {
+                                precise(payloadFetchers, owner);
+                            }
+                        }
+                    }
+                    case no.sikt.graphitron.emit.InsertQuery.Unanswered unanswered -> { }
                 }
             }
         }

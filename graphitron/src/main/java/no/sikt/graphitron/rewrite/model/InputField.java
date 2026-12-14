@@ -37,8 +37,8 @@ public sealed interface InputField extends GraphitronField
      * <p>Membership in this permits set is therefore necessary but no longer sufficient for a
      * reference carrier: a {@link FilterBinding.Remote} one reaches its value through a join and has
      * no own-table tuple, so the rail that admits it gates per instance
-     * ({@code FieldBuilder.classifyPlainLookupKeyArg} on the lookup side,
-     * {@code MutationInputResolver.admitMutationInputFields} on INSERT).
+     * ({@code FieldBuilder.classifyPlainLookupKeyArg} on the lookup side, the UPDATE and DELETE
+     * walkers on the write side).
      *
      * <p>{@link NestingField} stays outside the permits set: it never admits as a carrier itself.
      * A nested grouping flattens to its leaf carriers at the gate, each

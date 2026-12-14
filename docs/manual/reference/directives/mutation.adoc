@@ -2,7 +2,7 @@
 :description: Flip a mutation resolver into INSERT, UPDATE, DELETE, or UPSERT; the write target is named by the field's return type or @mutation(table:).
 :!toc:
 
-Marks a mutation field as fully generated and picks the SQL shape (`INSERT`, `UPDATE`, `DELETE`, `UPSERT`). The write runs inside a transaction graphitron opens, with a primary-key-only `RETURNING`; a `@table`-typed response is then read back by a follow-up SELECT keyed on those primary keys, so the response selection set never widens the write statement itself. On the owned-connection path that transaction is the field's own and covers the read-back too: the write, the follow-up SELECT and the payload's nested reads commit or roll back together (xref:../../../architecture/reference/runtime-extension-points.adoc#owned-path-transactions[Transactions on the owned-connection path]). The delegated alternative carries no boundary of its own on the escape-hatch path: see xref:service.adoc#transaction-demarcation[`@service`].
+Marks a mutation field as fully generated and picks the SQL shape (`INSERT`, `UPDATE`, `DELETE`, `UPSERT`). The write runs inside a transaction graphitron opens, with a primary-key-only `RETURNING` (an `INSERT` hands back the rows it wrote whole); a `@table`-typed response is then read back by a follow-up SELECT keyed on those primary keys, so the response selection set never widens the write statement itself. On the owned-connection path that transaction is the field's own and covers the read-back too: the write, the follow-up SELECT and the payload's nested reads commit or roll back together (xref:../../../architecture/reference/runtime-extension-points.adoc#owned-path-transactions[Transactions on the owned-connection path]). The delegated alternative carries no boundary of its own on the escape-hatch path: see xref:service.adoc#transaction-demarcation[`@service`].
 
 Every `INSERT`, `UPDATE` and `UPSERT` checks the strings it writes against their columns' declared lengths before the statement runs, and rejects an over-long value without writing anything; see xref:../../how-to/error-channel.adoc#column-length-check[the column-length check].
 
@@ -55,16 +55,16 @@ type Mutation {
 }
 ----
 
-The `INSERT` shape produces a two-step exchange. The write commits inside a transaction with a primary-key-only `RETURNING`:
+The `INSERT` shape produces a two-step exchange. The input is built into the table's jOOQ record, and the write commits inside a transaction, handing back the rows it wrote:
 
 [source,sql]
 ----
 INSERT INTO film (title, language_id)
      VALUES (?, ?)
-  RETURNING film.film_id
+  RETURNING film.film_id, film.title, ...
 ----
 
-and the response selection set is then read back by a follow-up SELECT keyed on the returned primary key:
+and the response selection set is then read back by a follow-up SELECT keyed on the written row's primary key:
 
 [source,sql]
 ----
@@ -76,6 +76,19 @@ SELECT film.film_id AS "filmId", film.title AS "title"
 The follow-up SELECT narrows to the response selection set: a mutation that asks for `{ filmId title }` retrieves only those columns. On the escape-hatch path the write has already committed when the read-back runs, so an error during the response SELECT surfaces as a field error and cannot undo the write. On the owned-connection path the read-back runs inside the field's transaction, so such an error fails the field and rolls the write back.
 
 For a bulk mutation (list input, `[Film!]!` return), the follow-up SELECT joins a `VALUES (idx, pk)` table over the returned keys and orders by `idx`. The payload list contains one entry per written row, in the order the rows were written, mirroring xref:lookupKey.adoc[`@lookupKey`]'s ordering contract ("returns a list of results in the same order").
+
+A bulk `INSERT` is one statement for every input row, never one per row. Its column list covers every input field some row supplies, and a row that leaves one of those out writes `DEFAULT` for that cell, so the database applies the column's default (see the last item under <<_constraints>>).
+
+[[insert-returns]]
+== What an INSERT returns
+
+Every return shape reads the rows the one statement wrote, so a return is never a second write. An `INSERT` may return:
+
+* The write-target table's `@table` type, or a list of it, read back by the written rows' keys.
+* `ID`, or a list of it, encoded from the written rows.
+* A payload object. Its data fields each read the written rows (`createFilmTwice(in: FilmInput!): FilmTwicePayload` with `FilmTwicePayload { film: Film again: Film }` gives both fields the same row), and a data field may be a list even under a single input, holding the one row written (`FilmListPayload { films: [Film!] }`). An `ID` field there is the written rows' node id, encoded as a bare `ID` return is. An errors field is `null` when the write succeeds, and a payload may carry the errors field alone (`FilmErrorsPayload { errors: [FilmError] }`): the write runs all the same, and the field reports only what went wrong.
+
+An input field carrying the new row's own key as a node id, a `@nodeId` whose type is keyed by several columns of the write-target table (`FilmActor`, `@node(keyColumns: ["actor_id", "film_id"])`, written `id: ID! @nodeId(typeName: "FilmActor")`), decodes into those key columns of the record written.
 
 `UPDATE` identifies the target row by which input columns cover a primary key or unique key of the write-target table (inferred from the jOOQ catalog, no directive needed): the matched key's columns become the `WHERE` clause and the remaining input fields populate the `SET` clause. `UPSERT` adds `ON CONFLICT` keyed on the matched key's columns.
 
@@ -217,6 +230,7 @@ public String unmatchedMessage(Throwable thrown, String reference, DataFetchingE
 
 `missedRowIndices()` gives the zero-based input positions, and `fieldCoordinate()` the field, as `Mutation.updateFilms`. A key that matches no row may be a row the caller is not allowed to see, so decide how much of this to show. A list-input `UPDATE` that returns the `@table` type or ids directly does not fail on a missed key: it returns the rows it wrote.
 
+[[_constraints]]
 == Constraints
 
 * `INSERT` and `UPDATE` derive their write target from the return (a `@table` return, or a payload's `@table`-element data field), falling back to `@mutation(table:)` for an encoded-`ID` / scalar return (see <<_naming_the_insert_and_update_write_target>>). `DELETE` names its write target with `@mutation(table: "…")` on the field (it cannot derive the table from its return type, since the row is gone after the statement). A field with no write-target source is rejected at build time, with the message naming the applicable fix. `@table` on the input type is a xref:table.adoc[deprecated location], ignored rather than consulted, so it is never a write-target source.

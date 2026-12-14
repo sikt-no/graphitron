@@ -1,11 +1,8 @@
 package no.sikt.graphitron.rewrite;
 
-import no.sikt.graphitron.model.diagnostics.BuildWarning;
-import no.sikt.graphitron.model.lint.LintRule;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
 import no.sikt.graphitron.rewrite.model.ColumnWriteBound;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
-import no.sikt.graphitron.rewrite.model.InputField;
 import no.sikt.graphitron.rewrite.model.LengthCheck;
 import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.OperationMember;
@@ -16,15 +13,16 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.entry;
 
 /**
  * Pipeline-tier coverage of the column-length check on DML carriers: which written cells
  * {@link ColumnWriteBound} marks {@link ColumnWriteBound.Length}, what
  * {@link OperationMember.Write.Dml#writtenCells()} reads off each write plan, how
  * {@link no.sikt.graphitron.rewrite.model.DmlWriteField#lengthCheck()} combines that with the error
- * channel (and its {@link LengthCheck.Sink}), and the {@link LintRule#DML_WRITE_LENGTH_UNROUTED}
- * advisory the {@link LengthCheck.Unrouted} arm raises. The generated check itself is exercised at the execution tier against PostgreSQL.
+ * channel (and its {@link LengthCheck.Sink}). The walk classifies UPDATE and DELETE; an INSERT is the
+ * store's whole, and so is the {@code dml-write-length-unrouted} advisory, which the
+ * {@code scenarios/write-length-unrouted} fact document pins for both verbs. The generated check
+ * itself is exercised at the execution tier against PostgreSQL.
  */
 @PipelineTier
 class DmlWriteLengthCheckClassificationTest {
@@ -38,34 +36,27 @@ class DmlWriteLengthCheckClassificationTest {
         union FilmError = FilmDbError
         """;
 
-    private static GraphitronSchema insertFilm(String errorTypes, String errorsField, String inputBody) {
+    private static GraphitronSchema updateFilm(String errorTypes, String errorsField, String inputBody) {
         return TestSchemaHelper.buildSchema(errorTypes + """
             type Film @table(name: "film") { title: String }
-            input FilmInput { %s }
+            input FilmUpdateInput { %s }
             type FilmPayload { film: Film %s }
             type Query { x: String }
-            type Mutation { createFilm(in: FilmInput!): FilmPayload @mutation(typeName: INSERT, table: "film") }
+            type Mutation { updateFilm(in: FilmUpdateInput!): FilmPayload @mutation(typeName: UPDATE, table: "film") }
             """.formatted(inputBody, errorsField));
     }
 
-    private static final String FILM_INSERT_INPUT =
-        "title: String! languageId: Int! @field(name: \"language_id\") description: String";
-
-    private static List<BuildWarning.LintFinding> lengthFindings(GraphitronSchema schema) {
-        return schema.warnings().stream()
-            .filter(w -> w instanceof BuildWarning.LintFinding lf && lf.rule() == LintRule.DML_WRITE_LENGTH_UNROUTED)
-            .map(w -> (BuildWarning.LintFinding) w)
-            .toList();
-    }
+    private static final String FILM_UPDATE_INPUT =
+        "filmId: Int! @field(name: \"film_id\") title: String languageId: Int @field(name: \"language_id\") description: String";
 
     private static List<String> paths(List<WrittenCell> cells) {
         return cells.stream().map(c -> String.join(".", c.inputPath())).toList();
     }
 
     @Test
-    void insertWithValidationMember_checksTheBoundedCell() {
-        var schema = insertFilm(VALIDATION_ERROR, "errors: [FilmError]", FILM_INSERT_INPUT);
-        var f = recordField(schema, "createFilm");
+    void updateWithValidationMember_checksTheBoundedCell() {
+        var schema = updateFilm(VALIDATION_ERROR, "errors: [FilmError]", FILM_UPDATE_INPUT);
+        var f = recordField(schema, "updateFilm");
 
         var title = f.write().writtenCells().stream()
             .filter(c -> c.inputPath().equals(List.of("title"))).findFirst().orElseThrow();
@@ -78,61 +69,49 @@ class DmlWriteLengthCheckClassificationTest {
             assertThat(c.bounded()).containsExactly(title);
             assertThat(c.sink()).isEqualTo(LengthCheck.Sink.CHANNEL);
         });
-        assertThat(lengthFindings(schema)).isEmpty();
     }
 
     @Test
-    void insertWithoutValidationMember_isUnroutedAndWarnsOnceAtTheField() {
-        var schema = insertFilm(DATABASE_ERROR, "errors: [FilmError]", FILM_INSERT_INPUT);
-        var f = recordField(schema, "createFilm");
+    void updateWithoutValidationMember_isUnrouted() {
+        var schema = updateFilm(DATABASE_ERROR, "errors: [FilmError]", FILM_UPDATE_INPUT);
+        var f = recordField(schema, "updateFilm");
 
         assertThat(f.lengthCheck()).isInstanceOfSatisfying(LengthCheck.Unrouted.class,
             u -> assertThat(paths(u.bounded())).containsExactly("title"));
-        assertThat(lengthFindings(schema)).singleElement().satisfies(lf -> {
-            assertThat(lf.location()).isEqualTo(f.location());
-            assertThat(lf.message())
-                .contains("Mutation.createFilm", "film.title 255", "{handler: VALIDATION}", "<recordValidation>");
-        });
     }
 
     @Test
-    void payloadWithoutErrorsField_isCheckedTopLevelAndSilent() {
-        var schema = insertFilm("", "", FILM_INSERT_INPUT);
-        var f = recordField(schema, "createFilm");
+    void payloadWithoutErrorsField_isCheckedTopLevel() {
+        var schema = updateFilm("", "", FILM_UPDATE_INPUT);
+        var f = recordField(schema, "updateFilm");
 
         assertThat(f.lengthCheck()).isInstanceOfSatisfying(LengthCheck.Checked.class, c -> {
             assertThat(paths(c.bounded())).containsExactly("title");
             assertThat(c.sink()).isEqualTo(LengthCheck.Sink.TOP_LEVEL);
         });
-        assertThat(lengthFindings(schema)).isEmpty();
     }
 
     @Test
-    void directReturnInsertAndUpdate_areCheckedTopLevel_directReturnDelete_isNone() {
+    void directReturnUpdate_isCheckedTopLevel_directReturnDelete_isNone() {
         var schema = TestSchemaHelper.buildSchema("""
             type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
-            input FilmInput { %s }
             input FilmUpdateInput { filmId: Int! @field(name: "film_id") title: String }
             input FilmDeleteInput { filmId: Int! @field(name: "film_id") }
             type Query { x: String }
             type Mutation {
-                createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
                 updateFilm(in: FilmUpdateInput!): Film @mutation(typeName: UPDATE)
                 deleteFilm(in: FilmDeleteInput!): ID @mutation(typeName: DELETE, table: "film")
             }
-            """.formatted(FILM_INSERT_INPUT));
+            """);
 
-        for (var name : List.of("createFilm", "updateFilm")) {
-            var f = (MutationField.DmlTableField) classified(schema, name);
-            assertThat(f.errorChannel()).as(name).isEmpty();
-            assertThat(f.lengthCheck()).as(name).isInstanceOfSatisfying(LengthCheck.Checked.class, c -> {
-                assertThat(paths(c.bounded())).containsExactly("title");
-                assertThat(c.sink()).isEqualTo(LengthCheck.Sink.TOP_LEVEL);
-            });
-        }
+        var f = (MutationField.DmlTableField) classified(schema, "updateFilm");
+        assertThat(f.errorChannel()).isEmpty();
+        assertThat(f.lengthCheck()).isInstanceOfSatisfying(LengthCheck.Checked.class, c -> {
+            assertThat(paths(c.bounded())).containsExactly("title");
+            assertThat(c.sink()).isEqualTo(LengthCheck.Sink.TOP_LEVEL);
+        });
         var delete = (MutationField.DmlTableField) classified(schema, "deleteFilm");
         assertThat(delete.lengthCheck()).isEqualTo(LengthCheck.None.INSTANCE);
-        assertThat(lengthFindings(schema)).isEmpty();
     }
 
     @Test
@@ -182,31 +161,25 @@ class DmlWriteLengthCheckClassificationTest {
 
         assertThat(f.write().writtenCells()).isEmpty();
         assertThat(f.lengthCheck()).isEqualTo(LengthCheck.None.INSTANCE);
-        assertThat(lengthFindings(schema)).isEmpty();
     }
 
     @Test
-    void nestedLeaf_keepsItsBoundAndItsPath_onInsertAndUpdate() {
+    void nestedLeaf_keepsItsBoundAndItsPath_onUpdate() {
         var schema = TestSchemaHelper.buildSchema(VALIDATION_ERROR + """
             type Film @table(name: "film") { title: String }
             input FilmNames { title: String }
-            input FilmInput { names: FilmNames languageId: Int! @field(name: "language_id") }
             input FilmUpdateInput { filmId: Int! @field(name: "film_id") names: FilmNames }
             type FilmPayload { film: Film errors: [FilmError] }
             type Query { x: String }
             type Mutation {
-                createFilm(in: FilmInput!): FilmPayload @mutation(typeName: INSERT, table: "film")
                 updateFilm(in: FilmUpdateInput!): FilmPayload @mutation(typeName: UPDATE, table: "film")
             }
             """);
-        for (var name : List.of("createFilm", "updateFilm")) {
-            var f = recordField(schema, name);
-            assertThat(f.lengthCheck()).as(name).isInstanceOfSatisfying(LengthCheck.Checked.class, c ->
-                assertThat(c.bounded()).singleElement().satisfies(cell -> {
-                    assertThat(cell.inputPath()).containsExactly("names", "title");
-                    assertThat(cell.bound()).isEqualTo(new ColumnWriteBound.Length(255));
-                }));
-        }
+        assertThat(recordField(schema, "updateFilm").lengthCheck()).isInstanceOfSatisfying(LengthCheck.Checked.class, c ->
+            assertThat(c.bounded()).singleElement().satisfies(cell -> {
+                assertThat(cell.inputPath()).containsExactly("names", "title");
+                assertThat(cell.bound()).isEqualTo(new ColumnWriteBound.Length(255));
+            }));
         var update = (OperationMember.Write.Update)
             (recordField(schema, "updateFilm")).write();
         assertThat(update.updateRows().setColumns()).singleElement()
@@ -217,85 +190,21 @@ class DmlWriteLengthCheckClassificationTest {
     void bulkCarrier_derivesTheSameCheckAsItsSingleRowTwin() {
         var schema = TestSchemaHelper.buildSchema(VALIDATION_ERROR + """
             type Film @table(name: "film") { title: String }
-            input FilmInput { %s }
+            input FilmUpdateInput { %s }
             type FilmPayload { film: Film errors: [FilmError] }
             type FilmsPayload { films: [Film!] errors: [FilmError] }
             type Query { x: String }
             type Mutation {
-                createFilm(in: FilmInput!): FilmPayload @mutation(typeName: INSERT, table: "film")
-                createFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: INSERT, table: "film")
+                updateFilm(in: FilmUpdateInput!): FilmPayload @mutation(typeName: UPDATE, table: "film")
+                updateFilms(in: [FilmUpdateInput!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film")
             }
-            """.formatted(FILM_INSERT_INPUT));
-        var single = recordField(schema, "createFilm");
-        var bulk = (MutationField.MutationBulkDmlRecordField) classified(schema, "createFilms");
+            """.formatted(FILM_UPDATE_INPUT));
+        var single = recordField(schema, "updateFilm");
+        var bulk = (MutationField.MutationBulkDmlRecordField) classified(schema, "updateFilms");
 
         assertThat(bulk.lengthCheck()).isInstanceOfSatisfying(LengthCheck.Checked.class,
                 c -> assertThat(c.sink()).isEqualTo(LengthCheck.Sink.CHANNEL))
             .isEqualTo(single.lengthCheck());
-    }
-
-    @Test
-    void enumAndNodeIdCells_areUnbounded_plainEmptyPathReference_isBounded() {
-        // Every written cell below lands on a varchar column; only the ones whose raw wire value is
-        // the column's own text may be length-checked.
-        var schema = TestSchemaHelper.buildSchema("""
-            enum TextRating { G PG }
-            type KeyedNode implements Node @table(name: "keyed_node") @node { id: ID! @nodeId label: String }
-            type XlatParent implements Node @table(name: "xlat_parent") @node { id: ID! @nodeId name: String }
-            type Rolle implements Node @table(name: "rolle") @node { id: ID! @nodeId }
-            type EmneLink @table(name: "emne_link") { code: String @field(name: "link_code") }
-            type Film @table(name: "film") { title: String }
-            input XlatParentInput { id: ID! altKey: String! @field(name: "alt_key") name: String! }
-            input KeyedSameTableInput { key: ID! @nodeId(typeName: "KeyedNode") label: String! }
-            input EmneLinkInput { rolle: ID! @nodeId(typeName: "Rolle") }
-            input FilmInput {
-                rating: TextRating @field(name: "text_rating")
-                title: String! @reference(path: [])
-                languageId: Int! @field(name: "language_id")
-            }
-            type Query { x: String }
-            type Mutation {
-                createImplicit(in: XlatParentInput!): XlatParent @mutation(typeName: INSERT)
-                createSameTable(in: KeyedSameTableInput!): KeyedNode @mutation(typeName: INSERT)
-                createLink(in: EmneLinkInput!): EmneLink @mutation(typeName: INSERT)
-                createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
-            }
-            """);
-
-        var unbounded = ColumnWriteBound.Unbounded.INSTANCE;
-        assertThat(boundsOf(schema, "createImplicit")).containsExactly(
-            entry(List.of("id"), unbounded),
-            entry(List.of("altKey"), new ColumnWriteBound.Length(50)),
-            entry(List.of("name"), new ColumnWriteBound.Length(50)));
-        assertThat(boundsOf(schema, "createSameTable")).containsExactly(
-            entry(List.of("key"), unbounded), entry(List.of("label"), new ColumnWriteBound.Length(64)));
-        assertThat(boundsOf(schema, "createLink")).containsExactly(entry(List.of("rolle"), unbounded));
-        assertThat(boundsOf(schema, "createFilm")).containsExactly(
-            entry(List.of("rating"), unbounded),
-            entry(List.of("title"), new ColumnWriteBound.Length(255)),
-            entry(List.of("languageId"), unbounded));
-
-        // Each case above is the arm it names: the decoded ones are NodeId extractions on a column
-        // carrier (implicit, same-table) and on a Local reference carrier (FK target), the enum is
-        // a Direct column carrier, and the bounded reference is the plain empty-path one.
-        assertThat(inputOf(schema, "createImplicit", "id")).isInstanceOfSatisfying(InputField.ColumnBackedField.class,
-            c -> assertThat(c.extraction()).isInstanceOf(CallSiteExtraction.ThrowOnMismatch.class));
-        assertThat(inputOf(schema, "createSameTable", "key")).isInstanceOfSatisfying(InputField.ColumnBackedField.class,
-            c -> assertThat(c.extraction()).isInstanceOf(CallSiteExtraction.ThrowOnMismatch.class));
-        assertThat(inputOf(schema, "createLink", "rolle")).isInstanceOfSatisfying(
-            InputField.ColumnBackedReferenceField.class, r -> {
-                assertThat(r.extraction()).isInstanceOf(CallSiteExtraction.ThrowOnMismatch.class);
-                assertThat(r.binding()).isInstanceOf(no.sikt.graphitron.rewrite.model.FilterBinding.Local.class);
-            });
-        assertThat(inputOf(schema, "createFilm", "rating")).isInstanceOfSatisfying(InputField.ColumnBackedField.class,
-            c -> assertThat(c.extraction()).isInstanceOf(CallSiteExtraction.Direct.class));
-        assertThat(inputOf(schema, "createFilm", "title")).isInstanceOfSatisfying(
-            InputField.ColumnBackedReferenceField.class, r -> assertThat(r.joinPath()).isEmpty());
-    }
-
-    private static InputField inputOf(GraphitronSchema schema, String mutation, String field) {
-        return ((OperationMember.Write.Insert) dmlWrite(schema, mutation)).input().fields().stream()
-            .filter(i -> i.name().equals(field)).findFirst().orElseThrow();
     }
 
     private static GraphitronField classified(GraphitronSchema schema, String field) {
@@ -308,17 +217,5 @@ class DmlWriteLengthCheckClassificationTest {
 
     private static MutationField.MutationDmlRecordField recordField(GraphitronSchema schema, String field) {
         return (MutationField.MutationDmlRecordField) classified(schema, field);
-    }
-
-    private static OperationMember.Write.Dml dmlWrite(GraphitronSchema schema, String field) {
-        return ((MutationField.DmlTableField) classified(schema, field)).write();
-    }
-
-    private static java.util.Map<List<String>, ColumnWriteBound> boundsOf(GraphitronSchema schema, String field) {
-        var out = new java.util.LinkedHashMap<List<String>, ColumnWriteBound>();
-        for (var cell : dmlWrite(schema, field).writtenCells()) {
-            out.put(cell.inputPath(), cell.bound());
-        }
-        return out;
     }
 }

@@ -1035,11 +1035,8 @@ class DmlBulkMutationsExecutionTest {
 
     @Test
     void createKeyedNode_singlePkNodeIdDecodedInsert_writesRow() {
-        // Single-PK INSERT keyed by a client-supplied NodeId. Drives
-        // buildInsertDecodeLocals (one preGuard decode local per NodeId-bearing
-        // carrier) plus the INSERT cell's decode-value read
-        // (`insertKey_<fi>.value1()` put as the column's cell). Classifies as
-        // ColumnField with NodeIdDecodeKeys extraction.
+        // Single-PK INSERT keyed by a client-supplied NodeId: the id decodes into the
+        // key column of the record the insert writes.
         String rowKey = "R130-INSERT-" + UUID.randomUUID();
         String nodeId = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("KeyedNode", rowKey);
         try {

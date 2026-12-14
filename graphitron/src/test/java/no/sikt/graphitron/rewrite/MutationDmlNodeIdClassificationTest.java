@@ -1,7 +1,6 @@
 package no.sikt.graphitron.rewrite;
 
 import no.sikt.graphitron.model.jooq.ColumnRef;
-import no.sikt.graphitron.rewrite.model.DmlReturnExpression;
 import no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField;
 import no.sikt.graphitron.rewrite.model.MutationField;
 import org.junit.jupiter.api.Test;
@@ -12,8 +11,6 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static no.sikt.graphitron.rewrite.DmlWriteReads.deleteRowsOf;
 import static no.sikt.graphitron.rewrite.DmlWriteReads.updateRowsOf;
-import static no.sikt.graphitron.rewrite.DmlWriteReads.insertInputOf;
-import static no.sikt.graphitron.rewrite.DmlWriteReads.deleteArgOf;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import no.sikt.graphitron.model.diagnostics.DeleteRowsError;
 import no.sikt.graphitron.model.diagnostics.MatchedKey;
@@ -38,51 +35,6 @@ class MutationDmlNodeIdClassificationTest {
         "fake.code.generated",
         DEFAULT_JOOQ_PACKAGE
     );
-
-    @Test
-    void idReturnOnNodeTable_populatesEncodeReturn() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Bar implements Node @table(name: "bar") @node { id: ID! @nodeId name: String }
-            input BarInput { name: String }
-            type Query { x: String }
-            type Mutation { createBar(in: BarInput!): ID @mutation(typeName: INSERT, table: "bar") }
-            """, NODEID_CTX);
-
-        var f = (MutationField.DmlTableField) schema.field("Mutation", "createBar");
-        var rex = (DmlReturnExpression.EncodedSingle) f.returnExpression();
-        assertThat(rex.encode().methodName()).isEqualTo("encodeBar");
-        assertThat(rex.encode().paramSignature())
-            .extracting(ColumnRef::sqlName)
-            .containsExactly("id_1", "id_2");
-    }
-
-    @Test
-    void twoPlainFieldsOnOneColumn_rejected() {
-        // Two plain @field leaves resolving to one column is a pure schema fact, so it rejects at
-        // validate time instead of crashing in Postgres with "column specified more than once". The
-        // ground is this path's own mechanism: the INSERT's SET map holds one value per column. An
-        // overlap involving a @nodeId decode is admitted instead. (Not a general "one column takes one
-        // field" rule: the @service jOOQ-record path admits a @deprecated-declared alias group, whose
-        // runtime is a presence-guarded per-column load rather than a SET map.)
-        var schema = TestSchemaHelper.buildSchema("""
-            type Bar implements Node @table(name: "bar") @node(typeId: "Bar", keyColumns: ["id_1", "id_2"]) {
-                id: ID! @nodeId
-                name: String
-            }
-            input BarCollisionInput {
-                name: String @field(name: "name")
-                alias: String @field(name: "name")
-            }
-            type Query { bar: Bar }
-            type Mutation { createBar(in: BarCollisionInput!): ID @mutation(typeName: INSERT, table: "bar") }
-            """, NODEID_CTX);
-
-        var f = (UnclassifiedField) schema.field("Mutation", "createBar");
-        assertThat(f.reason())
-            .contains("the INSERT's SET map holds one value per column")
-            .contains("column 'name'")
-            .contains("'alias'");
-    }
 
     @Test
     void twoPlainFieldsOnOneUpdateSetColumn_rejected() {
@@ -231,28 +183,6 @@ class MutationDmlNodeIdClassificationTest {
     }
 
     @Test
-    void compositePkNodeId_insert_rejected() {
-        // The same-table carve-out: a composite @nodeId column carrier on
-        // @mutation(typeName: INSERT) is not supported.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Bar implements Node @table(name: "bar") @node(keyColumns: ["id_1", "id_2"]) {
-                id: ID! @nodeId
-                name: String
-            }
-            input CreateBarInput {
-                id: ID! @nodeId
-                name: String
-            }
-            type Query { x: String }
-            type Mutation { createBar(in: CreateBarInput!): ID @mutation(typeName: INSERT, table: "bar") }
-            """, NODEID_CTX);
-
-        var f = (UnclassifiedField) schema.field("Mutation", "createBar");
-        assertThat(f.reason())
-            .contains("a composite-key (multi-column) @nodeId column carrier on @mutation(typeName: INSERT) is not supported");
-    }
-
-    @Test
     void singlePkNodeIdLookupKey_delete_admitted_extractionPropagates() {
         // Extraction-propagation: an arity-1 NodeId-decoded @lookupKey carrier keeps the
         // resolver-supplied NodeIdDecodeKeys extraction, not a re-derived generic one.
@@ -276,21 +206,6 @@ class MutationDmlNodeIdClassificationTest {
         // The column carries the carrier's NodeIdDecodeKeys extraction, not a re-derived JooqConvert.
         assertThat(keyColumn.extraction())
             .isInstanceOf(no.sikt.graphitron.rewrite.model.CallSiteExtraction.NodeIdDecodeKeys.class);
-    }
-
-    @Test
-    void tableReturnOnNonNodeTable_classifiedWithoutEncodeReturn() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Qux @table(name: "qux") { name: String }
-            input QuxInput { name: String }
-            type Query { x: String }
-            type Mutation { createQux(in: QuxInput!): Qux @mutation(typeName: INSERT) }
-            """, NODEID_CTX);
-
-        var f = (MutationField.DmlTableField) schema.field("Mutation", "createQux");
-        var rex = (DmlReturnExpression.ProjectedSingle) f.returnExpression();
-        assertThat(rex.returnTypeName()).isEqualTo("Qux");
-        assertThat(rex.reentryCorrelation().targetTable().tableName()).isEqualTo("qux");
     }
 
     // ===== DELETE-payload-carrier admission matrix (cardinality × element) =====
@@ -428,45 +343,14 @@ class MutationDmlNodeIdClassificationTest {
         assertThat(f.reason()).contains("@nodeId encoder pins to table", "baz", "does not match", "bar");
     }
 
-    // ===== FK-target @nodeId input fields on @mutation (INSERT / UPDATE / DELETE) =====
+    // ===== FK-target @nodeId input fields on @mutation (UPDATE / DELETE) =====
     //
-    // An ID input field carrying @nodeId(typeName:) for an FK-target NodeType is admitted
-    // across INSERT, UPDATE, DELETE; UPSERT is refused outright. The carrier classifies as
+    // An ID input field carrying @nodeId(typeName:) for an FK-target NodeType is admitted on
+    // UPDATE and DELETE (an INSERT is the store's whole); UPSERT is refused outright. The carrier classifies as
     // InputField.ColumnBackedReferenceField whose FilterBinding.Local tuple is the FK child columns
     // (arity matches the target NodeType's key arity). EnumMappingResolver.buildLookupBindings
     // emits MapGroup / DecodedRecordGroup over that tuple so PK-coverage counts the reference
     // contribution.
-
-    @Test
-    void fkTargetNodeIdRef_arity1_insert_admitted() {
-        // Arity-1 FK-target @nodeId on an INSERT input: bar.id_1 FKs to baz(id) and Baz is a
-        // single-PK NodeType, so the carrier lifts bar.id_1. INSERT needs no binding
-        // (tia.fieldBindings() is empty); the emitter walks tia.fields().
-        var schema = TestSchemaHelper.buildSchema("""
-            type Baz implements Node @table(name: "baz") @node(keyColumns: ["id"]) {
-                id: ID! @nodeId
-            }
-            type Bar implements Node @table(name: "bar") @node(keyColumns: ["id_1", "id_2"]) {
-                id: ID! @nodeId
-            }
-            input CreateBarInput {
-                bazRef: ID! @nodeId(typeName: "Baz")
-                id2: String! @field(name: "id_2")
-            }
-            type Query { x: String }
-            type Mutation { createBar(in: CreateBarInput!): ID @mutation(typeName: INSERT, table: "bar") }
-            """, NODEID_CTX);
-
-        var f = (MutationField.DmlTableField) schema.field("Mutation", "createBar");
-        var fields = insertInputOf(f).fields();
-        assertThat(fields).hasSize(2);
-        var ref = (no.sikt.graphitron.rewrite.model.InputField.ColumnBackedReferenceField)
-            fields.stream().filter(x -> x.name().equals("bazRef")).findFirst().orElseThrow();
-        assertThat(ownTableColumns(ref)).extracting(no.sikt.graphitron.model.jooq.ColumnRef::sqlName)
-            .containsExactly("id_1");
-        assertThat(ref.extraction())
-            .isInstanceOf(no.sikt.graphitron.rewrite.model.CallSiteExtraction.NodeIdDecodeKeys.class);
-    }
 
     @Test
     void fkTargetNodeIdRef_arity1_delete_admitted_pkCoverage() {
@@ -571,34 +455,6 @@ class MutationDmlNodeIdClassificationTest {
     }
 
     @Test
-    void fkTargetNodeIdRef_compositeKey_insert_admitted() {
-        // Composite-key INSERT through a composite ColumnBackedReferenceField: INSERT needs no
-        // PK coverage; fields flow through tia.fields(), not fieldBindings.
-        var schema = TestSchemaHelper.buildSchema("""
-            type ReorderedPkParent implements Node @table(name: "reordered_pk_parent") @node { id: ID! }
-            type ReorderedChild @table(name: "reordered_fk_child") {
-                childId: String! @field(name: "child_id")
-            }
-            input CreateReorderedChildInput {
-                childId: String! @field(name: "child_id")
-                parentRef: ID! @nodeId(typeName: "ReorderedPkParent")
-            }
-            type Query { x: String }
-            type Mutation {
-                createReorderedChild(in: CreateReorderedChildInput!): ReorderedChild @mutation(typeName: INSERT)
-            }
-            """, NODEID_CTX);
-
-        var f = (MutationField.DmlTableField) schema.field("Mutation", "createReorderedChild");
-        var ref = (no.sikt.graphitron.rewrite.model.InputField.ColumnBackedReferenceField)
-            insertInputOf(f).fields().stream()
-                .filter(x -> x.name().equals("parentRef"))
-                .findFirst().orElseThrow();
-        assertThat(ownTableColumns(ref)).extracting(no.sikt.graphitron.model.jooq.ColumnRef::sqlName)
-            .containsExactly("fk_a", "fk_b", "fk_c");
-    }
-
-    @Test
     void fkTargetNodeIdRef_pkCoverage_underCount_negativeRejectionFixture() {
         // Under-counting guard: bar's PK is (id_1, id_2); bazRef contributes id_1 via its Local
         // binding and id2 contributes id_2 directly. The schema is valid, so the
@@ -654,59 +510,11 @@ class MutationDmlNodeIdClassificationTest {
             .contains("id_2");
     }
 
-    // ===== self-FK @nodeId @reference on @mutation INSERT inputs =====
-
-    @Test
-    void selfFkNodeIdReference_insert_admitsAsCompositeColumnReference_surfacingSharedColumn() {
-        // Self-FK on an INSERT: `email` has composite PK (mailbox_id, message_no). `inReplyTo`
-        // is a same-table @nodeId @reference naming the self-FK email_in_reply_to_fk, admitted
-        // as a composite ColumnBackedReferenceField whose bound tuple is the self-FK's
-        // child columns (mailbox_id, in_reply_to_no), NOT the row's own PK. `mailboxRef`
-        // (cross-table FK to mailbox) also writes mailbox_id; the shared-column overlap is
-        // deduped and agreement-checked at runtime, not rejected at classify time, because both
-        // writers carry a @nodeId decode. The composite-carrier INSERT carve-out gates only the
-        // non-reference ColumnBackedField, never reference carriers.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Mailbox implements Node @table(name: "mailbox") @node { id: ID! @nodeId }
-            type Email implements Node @table(name: "email") @node { id: ID! @nodeId }
-            input InsertEmailReplyInput {
-                mailboxRef: ID! @nodeId(typeName: "Mailbox")
-                messageNo: Int! @field(name: "message_no")
-                inReplyTo: ID @nodeId(typeName: "Email") @reference(path: [{key: "email_in_reply_to_fk"}])
-            }
-            type Query { x: String }
-            type Mutation { insertEmailReply(in: InsertEmailReplyInput!): ID @mutation(typeName: INSERT, table: "email") }
-            """);
-
-        var f = (MutationField.DmlTableField) schema.field("Mutation", "insertEmailReply");
-        var fields = insertInputOf(f).fields();
-
-        var selfRef = (no.sikt.graphitron.rewrite.model.InputField.ColumnBackedReferenceField)
-            fields.stream().filter(x -> x.name().equals("inReplyTo")).findFirst().orElseThrow();
-        assertThat(ownTableColumns(selfRef))
-            .as("self-FK reference lifts the FK child columns on email's own table")
-            .extracting(ColumnRef::sqlName)
-            .containsExactly("mailbox_id", "in_reply_to_no");
-        assertThat(selfRef.extraction())
-            .isInstanceOf(no.sikt.graphitron.rewrite.model.CallSiteExtraction.NodeIdDecodeKeys.class);
-
-        var mailboxRef = (no.sikt.graphitron.rewrite.model.InputField.ColumnBackedReferenceField)
-            fields.stream().filter(x -> x.name().equals("mailboxRef")).findFirst().orElseThrow();
-        assertThat(ownTableColumns(mailboxRef))
-            .as("cross-table FK reference shares the mailbox_id child column with the self-FK")
-            .extracting(ColumnRef::sqlName)
-            .containsExactly("mailbox_id");
-        assertThat(selfRef.selfReference())
-            .as("the same-table @nodeId @reference is marked as a self-FK on the carrier")
-            .isTrue();
-        assertThat(mailboxRef.selfReference())
-            .as("the cross-table FK reference is NOT a self-FK")
-            .isFalse();
-    }
+    // ===== self-FK @nodeId @reference on @mutation UPDATE inputs =====
 
     @Test
     void selfFkNodeIdReference_update_routesSelfFkToSet_sharedColumnInBothPartitions() {
-        // The UPDATE sibling of the INSERT self-FK case: `id` (own @nodeId) identifies the row,
+        // A self-FK on an UPDATE: `id` (own @nodeId) identifies the row,
         // giving WHERE (mailbox_id, message_no). `inReplyTo`'s lifted child columns (mailbox_id,
         // in_reply_to_no) route wholly to SET: a self-FK writes "who this row points at", never
         // identity, so the shared mailbox_id stays a SET write. mailbox_id thus appears in BOTH

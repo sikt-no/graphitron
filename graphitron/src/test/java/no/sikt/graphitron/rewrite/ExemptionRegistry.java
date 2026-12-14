@@ -3,7 +3,6 @@ package no.sikt.graphitron.rewrite;
 import no.sikt.graphitron.rewrite.classifieddsl.CorpusCoverage;
 import no.sikt.graphitron.model.test.CorpusDocuments;
 import no.sikt.graphitron.rewrite.classifieddsl.ClassifiedHarness;
-import no.sikt.graphitron.model.test.CorpusExpectations;
 import no.sikt.graphitron.rewrite.generators.GeneratorCoverageTest;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
@@ -101,11 +100,6 @@ public final class ExemptionRegistry {
     // ===== Shared blocker facts (one declaration, referenced by every obligation it exempts) =====
 
     /** The UPSERT retirement; the blocker names the live rejection that would have to lift. */
-    private static final Exemption UPSERT_RETIRED = new Exemption.Unimplemented(
-        "lifting the MutationInputResolver UPSERT rejection (UPSERT generation is retired)",
-        "The classifier rejects every UPSERT mutation upstream, so no schema-reachable case can "
-        + "mint the Write.Upsert member arm.");
-
     private static final Exemption ERRORS_FIELD_PENDING = new Exemption.Unimplemented(
         "the error-handling parity item's C3 lifting the five PolymorphicReturnType rejection "
         + "sites in FieldBuilder",
@@ -171,8 +165,7 @@ public final class ExemptionRegistry {
         OperationMember.Write.DeleteMatching.class, new Exemption.Unimplemented(
             "condition-matched DELETE",
             "The condition-matched write verbs are declared ahead of implementation; the "
-            + "validator-mirror-gaps item owns the per-arm verdicts."),
-        OperationMember.Write.Upsert.class, UPSERT_RETIRED);
+            + "validator-mirror-gaps item owns the per-arm verdicts."));
 
     /**
      * Concrete {@link ChildField} leaves the corpus source-shape walk (top-level coordinates

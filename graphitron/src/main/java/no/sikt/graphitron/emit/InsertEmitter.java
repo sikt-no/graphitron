@@ -22,7 +22,7 @@ import java.util.function.Function;
 /**
  * Emits an {@code @mutation(typeName: INSERT)} field from {@link InsertQuery}'s rows.
  *
- * <p>The insert's body, {@code public static <V> <field>(DataFetchingEnvironment env, DSLContext dsl)},
+ * <p>The insert's body, {@code public static <V> <field>Call(DataFetchingEnvironment env, DSLContext dsl)},
  * builds each input object the argument holds into the written table's jOOQ record
  * ({@link BuildEmitter#recordHelper}), the columns the client sent marked changed and the rest left to
  * the table's defaults, then writes them all in one {@code INSERT ... VALUES ... RETURNING} statement,
@@ -36,7 +36,7 @@ import java.util.function.Function;
  * key, its defaults and every node key column, in the input's order. An empty list runs no statement.
  *
  * <pre>{@code
- * public static List<Record> addFilms(DataFetchingEnvironment env, DSLContext dsl) throws Exception {
+ * public static List<Record> addFilmsCall(DataFetchingEnvironment env, DSLContext dsl) throws Exception {
  *     Object argument = env.getArgument("in");
  *     List<FilmRecord> records = new ArrayList<>();
  *     for (Object in : argument == null ? List.of() : (List<?>) argument) records.add(addFilmsRecord((Map<String, ?>) in));
@@ -72,16 +72,27 @@ public final class InsertEmitter {
     private static final ClassName STRING = ClassName.get(String.class);
     private static final ClassName ENV = ClassName.get("graphql.schema", "DataFetchingEnvironment");
 
-    /** What the generated code around the insert supplies. */
+    /**
+     * What the generated code around the insert supplies, and which types' projections read the
+     * session, each taking the statement's connection after its environment.
+     */
     public record Runtime(String outputPackage, ClassName selectionOccurrences,
                           Function<String, ClassName> projectionOf, NodeIdDecodeEmitter.Runtime decode,
-                          OutboxEmitter.Runtime outbox) {
+                          OutboxEmitter.Runtime outbox, java.util.function.Predicate<String> projectsWithSession) {
         public Runtime {
             Objects.requireNonNull(outputPackage, "outputPackage");
             Objects.requireNonNull(selectionOccurrences, "selectionOccurrences");
             Objects.requireNonNull(projectionOf, "projectionOf");
             Objects.requireNonNull(decode, "decode");
             Objects.requireNonNull(outbox, "outbox");
+            Objects.requireNonNull(projectsWithSession, "projectsWithSession");
+        }
+
+        /** A runtime where no type's projection reads the session. */
+        public Runtime(String outputPackage, ClassName selectionOccurrences,
+                       Function<String, ClassName> projectionOf, NodeIdDecodeEmitter.Runtime decode,
+                       OutboxEmitter.Runtime outbox) {
+            this(outputPackage, selectionOccurrences, projectionOf, decode, outbox, type -> false);
         }
     }
 
@@ -102,12 +113,21 @@ public final class InsertEmitter {
         }
     }
 
+    /**
+     * The name of the method reading the payload field {@code fieldName} off what {@code row} wrote,
+     * {@code (DataFetchingEnvironment env, DSLContext dsl, List<? extends Record> written)}.
+     */
+    public static String payloadFieldMethod(InsertQuery.Row row, String fieldName) {
+        return row.name() + capitalized(fieldName);
+    }
+
     /** The type the body answers for {@code row}. */
     public static TypeName valueType(InsertQuery.Row row) {
         return switch (row.answer()) {
             case Answer.Records records -> records.lift().list() ? ParameterizedTypeName.get(LIST, RECORD) : RECORD;
             case Answer.Ids ids -> ids.list() ? ParameterizedTypeName.get(LIST, STRING) : STRING;
-            case Answer.Payload ignored -> ParameterizedTypeName.get(RESULT, recordClass(row));
+            case Answer.Payload payload -> handsOneRecord(row, payload) ? recordClass(row)
+                : ParameterizedTypeName.get(RESULT, recordClass(row));
             case InsertQuery.Unanswered unanswered -> throw unrendered(row, unanswered);
         };
     }
@@ -165,7 +185,7 @@ public final class InsertEmitter {
             row.key().stream().map(LiftQuery.KeyColumn::javaName).toList()));
         var transaction = OwnedTransactionBody.render(outbox, write, "dsl", runtime.outputPackage(), runtime.outbox());
 
-        var body = MethodSpec.methodBuilder(row.name())
+        var body = MethodSpec.methodBuilder(row.bodyName())
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(valueType(row))
             .addParameter(ENV, "env")
@@ -205,9 +225,10 @@ public final class InsertEmitter {
                 // discriminator column names.
                 helpers.add(records.discriminated().isPresent()
                     ? LiftEmitter.discriminatedLift(lift, records.discriminated().get(), liftName, source,
-                        runtime.projectionOf(), runtime.selectionOccurrences())
+                        runtime.projectionOf(), runtime.selectionOccurrences(), runtime.projectsWithSession())
                     : LiftEmitter.lift(lift, liftName, source, runtime.projectionOf().apply(lift.targetType()),
-                        runtime.selectionOccurrences()));
+                        runtime.selectionOccurrences(), Optional.empty(),
+                        runtime.projectsWithSession().test(lift.targetType())));
                 body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))", liftName);
             }
             case Answer.Ids ids -> body.addStatement(ids.list()
@@ -215,21 +236,29 @@ public final class InsertEmitter {
                 : CodeBlock.of("return $L", encode(ids.node(), "rows.get(0)", runtime)));
             case InsertQuery.Unanswered unanswered -> throw unrendered(row, unanswered);
             case Answer.Payload payload -> {
-                body.addStatement("$T out = $T.using(dsl.configuration()).newResult($L)", valueType(row), DSL, table)
-                    .addStatement("out.addAll(rows)")
-                    .addStatement("return out");
-                for (var data : payload.data()) {
+                if (handsOneRecord(row, payload)) {
+                    // A payload the classified model's fetchers also read, as the one record of a single write.
+                    body.addStatement("return rows.isEmpty() ? null : rows.get(0)");
+                } else {
+                    body.addStatement("$T out = $T.using(dsl.configuration()).newResult($L)", valueType(row), DSL, table)
+                        .addStatement("out.addAll(rows)")
+                        .addStatement("return out");
+                }
+                // A payload the classified model's fetchers read renders no field of its own here.
+                for (var data : payload.keysOnly() ? List.<InsertQuery.DataField>of() : payload.data()) {
                     var lift = data.lift();
                     var source = sourceTable(host, lift, sourceTables);
-                    String name = row.name() + capitalized(data.fieldName());
+                    String name = payloadFieldMethod(row, data.fieldName());
                     var projection = runtime.projectionOf().apply(lift.targetType());
+                    boolean session = runtime.projectsWithSession().test(lift.targetType());
                     if (lift.list()) {
                         payloadFields.put(data.fieldName(), LiftEmitter.lift(lift, name, source, projection,
-                            runtime.selectionOccurrences()));
+                            runtime.selectionOccurrences(), Optional.empty(), session));
                         continue;
                     }
                     // A field of one row reads the first the insert handed down.
-                    helpers.add(LiftEmitter.lift(lift, name + "Lift", source, projection, runtime.selectionOccurrences()));
+                    helpers.add(LiftEmitter.lift(lift, name + "Lift", source, projection, runtime.selectionOccurrences(),
+                        Optional.empty(), session));
                     payloadFields.put(data.fieldName(), MethodSpec.methodBuilder(name)
                         .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
                         .returns(RECORD)
@@ -239,8 +268,8 @@ public final class InsertEmitter {
                         .addStatement("return written.isEmpty() ? null : $L(env, dsl, written.get(0))", name + "Lift")
                         .build());
                 }
-                for (var id : payload.ids()) {
-                    String name = row.name() + capitalized(id.fieldName());
+                for (var id : payload.keysOnly() ? List.<InsertQuery.IdField>of() : payload.ids()) {
+                    String name = payloadFieldMethod(row, id.fieldName());
                     var method = MethodSpec.methodBuilder(name)
                         .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
                         .addParameter(ENV, "env")
@@ -259,6 +288,16 @@ public final class InsertEmitter {
         }
         return new Rendered(body.build(), helpers, payloadFields, List.copyOf(sourceTables.values()),
             transaction.companions(), transaction.readsJsonValue());
+    }
+
+    /**
+     * Whether the body hands {@code payload} the one record it wrote rather than a result of them: a
+     * payload whose fields the classified model's fetchers read ({@link Answer.Payload#keysOnly()}),
+     * holding no list, reads its parent as one record.
+     */
+    private static boolean handsOneRecord(InsertQuery.Row row, Answer.Payload payload) {
+        return payload.keysOnly() && !row.argumentList() && payload.data().stream().noneMatch(d -> d.lift().list())
+            && payload.ids().stream().noneMatch(InsertQuery.IdField::list);
     }
 
     /** What the body answers for an empty list argument, nothing written. */

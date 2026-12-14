@@ -45,6 +45,9 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_
 @PipelineTier
 class TranslatedFkTargetRailGatesPipelineTest {
 
+    @org.junit.jupiter.api.extension.RegisterExtension
+    static final no.sikt.graphitron.model.test.FactGraphs.Reader FACTS = no.sikt.graphitron.model.test.FactGraphs.reader();
+
     private static final RunContext NODEID_CTX = new RunContext(
         List.of(),
         Path.of(""), "TranslatedFkTargetRailGatesPipelineTest",
@@ -66,20 +69,11 @@ class TranslatedFkTargetRailGatesPipelineTest {
         """;
 
     @Test
-    void insertRail_rejectsWithTheSharedCause() {
-        var schema = TestSchemaHelper.buildSchema(PARENT_AND_CHILD + """
-            input CreateChildRefInput {
-                childId: String! @field(name: "child_id")
-                parentRef: ID! @nodeId(typeName: "ParentNode")
-            }
-            type Query { x: String }
-            type Mutation {
-                createChildRef(in: CreateChildRefInput!): ID @mutation(typeName: INSERT, table: "child_ref")
-            }
-            """, NODEID_CTX);
-
-        var f = (UnclassifiedField) schema.field("Mutation", "createChildRef");
-        assertThat(f.reason()).contains("parentRef").contains(SHARED_CAUSE);
+    void insertRail_isRefusedByTheGenerator() {
+        // The schema is the shared fact document: see its header.
+        assertThat(insertRefusals("Mutation.createChildRef"))
+            .singleElement(org.assertj.core.api.InstanceOfAssertFactories.STRING)
+            .contains("parentRef").contains("does not carry key column");
     }
 
     @Test
@@ -162,20 +156,11 @@ class TranslatedFkTargetRailGatesPipelineTest {
         """;
 
     @Test
-    void insertRail_rejectsAJunctionCarrierWithTheSharedCause() {
-        var schema = TestSchemaHelper.buildSchema(FILM_AND_CATEGORY + """
-            input CreateFilmInput {
-                title: String!
-            """ + JUNCTION_LEAF + """
-            }
-            type Query { x: String }
-            type Mutation {
-                createFilm(in: CreateFilmInput!): ID @mutation(typeName: INSERT, table: "film")
-            }
-            """);
-
-        var f = (UnclassifiedField) schema.field("Mutation", "createFilm");
-        assertThat(f.reason()).contains("categoryRef").contains(SHARED_CAUSE);
+    void insertRail_junctionCarrierIsRefusedByTheGenerator() {
+        // The schema is the shared fact document: see its header.
+        assertThat(insertRefusals("Mutation.createFilm"))
+            .singleElement(org.assertj.core.api.InstanceOfAssertFactories.STRING)
+            .contains("categoryRef").contains("does not carry key column");
     }
 
     @Test
@@ -249,5 +234,14 @@ class TranslatedFkTargetRailGatesPipelineTest {
         assertThat(schema.field("Mutation", "createReorderedChild"))
             .as("a Local-bound FK-target reference carrier is still writable")
             .isNotInstanceOf(UnclassifiedField.class);
+    }
+
+    /** The generator's refusals of the inserts the shared document states, at {@code coordinate}. */
+    private static java.util.List<String> insertRefusals(String coordinate) {
+        return FACTS.read("undecided/insert-node-reference-unbuilt", graph ->
+            GraphQLRewriteGenerator.refusedInserts(no.sikt.graphitron.emit.InsertQuery.read(graph.handle()), c -> null).stream()
+                .filter(error -> coordinate.equals(error.coordinate()))
+                .map(no.sikt.graphitron.model.diagnostics.ValidationError::message)
+                .toList());
     }
 }

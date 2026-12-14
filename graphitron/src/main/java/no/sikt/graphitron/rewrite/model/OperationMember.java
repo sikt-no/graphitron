@@ -1,6 +1,5 @@
 package no.sikt.graphitron.rewrite.model;
 
-import no.sikt.graphitron.rewrite.ArgumentRef;
 
 import java.util.List;
 import java.util.Map;
@@ -248,20 +247,19 @@ public sealed interface OperationMember {
 
     /**
      * The write verb, itself a sealed family so the per-verb payloads keep structural homes
-     * (a verb-as-component row would re-introduce single-table inheritance): INSERT / UPSERT
-     * carry the {@code @table} input arg that drives the statement, UPDATE / DELETE the slim
-     * arg surface plus their walker-produced carrier, and the routine write carries nothing
+     * (a verb-as-component row would re-introduce single-table inheritance): UPDATE / DELETE
+     * carry the slim arg surface plus their walker-produced carrier, and the routine write carries nothing
      * (its call surface stays the leaf's {@link RoutineChain}). The per-verb construction
      * invariants live where verb and return shape meet: the leaf constructors gate the
      * pairing ({@link MutationField.DmlTableField} rejects a Delete arm beside a table-bound
-     * return; the bulk carrier rejects Upsert and a single-shaped input), and the dialect
+     * return; the bulk carrier rejects a single-shaped input), and the dialect
      * requirement is derived on {@link MutationField.DmlTableField#dialectRequirement()} from
      * the arm and its input cardinality, never stored beside them.
      */
     sealed interface Write extends OperationMember {
 
         /**
-         * The four SQL DML statement verbs, an intermediate seal so a leaf carrying the write
+         * The SQL DML statement verbs the walk writes, an intermediate seal so a leaf carrying the write
          * payload can type it narrowly: the routine and condition-matched arms are
          * unrepresentable on a DML coordinate ({@link DmlWriteField} is the carrying
          * capability). The two facts every DML reader needs are exposed uniformly here, once,
@@ -269,13 +267,11 @@ public sealed interface OperationMember {
          * table and the input cardinality (the bulk-versus-single fork the emitter and the
          * bulk carrier's construction invariant both read).
          */
-        sealed interface Dml extends Write permits Insert, Upsert, Update, Delete {
+        sealed interface Dml extends Write permits Update, Delete {
 
             /** The resolved write-target table the statement runs against. */
             default TableRef table() {
                 return switch (this) {
-                    case Insert i -> i.input().inputTable();
-                    case Upsert u -> u.input().inputTable();
                     case Update u -> u.inputArg().table();
                     case Delete d -> d.inputArg().table();
                 };
@@ -284,8 +280,6 @@ public sealed interface OperationMember {
             /** Whether the input surface is list-shaped: the bulk per-row emit fork. */
             default boolean listInput() {
                 return switch (this) {
-                    case Insert i -> i.input().list();
-                    case Upsert u -> u.input().list();
                     case Update u -> u.inputArg().list();
                     case Delete d -> d.inputArg().list();
                 };
@@ -294,8 +288,6 @@ public sealed interface OperationMember {
             /** The SDL name of the argument the write's input arrives on. */
             default String outerArgName() {
                 return switch (this) {
-                    case Insert i -> i.input().name();
-                    case Upsert u -> u.input().name();
                     case Update u -> u.inputArg().name();
                     case Delete d -> d.inputArg().name();
                 };
@@ -308,13 +300,10 @@ public sealed interface OperationMember {
              * differently for reasons local to each carrier. A reader that only needs "what does
              * this statement filter on" reads it here once rather than re-deriving the two names,
              * and a third WHERE-bearing write arm answers it on arrival instead of falling
-             * silently to an empty default. INSERT and UPSERT have no WHERE clause and state that
-             * as the empty list.
+             * silently to an empty default.
              */
             default List<KeyColumn> whereKeyColumns() {
                 return switch (this) {
-                    case Insert ignored -> List.of();
-                    case Upsert ignored -> List.of();
                     case Update u -> u.updateRows().keyColumns();
                     case Delete d -> d.deleteRows().whereColumns();
                 };
@@ -326,13 +315,10 @@ public sealed interface OperationMember {
              * whose node key covers the whole matched key plus more, which
              * {@link UpdateRows#droppedColumns()} and {@link DeleteRows#droppedColumns()} each
              * record. Still decoded values the statement can read, for instance to route it to its
-             * tenant's database. INSERT and UPSERT have no WHERE clause and state that as the empty
-             * list.
+             * tenant's database.
              */
             default List<KeyColumn> droppedKeyColumns() {
                 return switch (this) {
-                    case Insert ignored -> List.of();
-                    case Upsert ignored -> List.of();
                     case Update u -> u.updateRows().droppedColumns();
                     case Delete d -> d.deleteRows().droppedColumns();
                 };
@@ -341,17 +327,12 @@ public sealed interface OperationMember {
             /**
              * The value cells the statement writes, one per input path, the sibling of
              * {@link #whereKeyColumns()}. Reads the partition the write plan already made rather
-             * than re-deciding it: INSERT and UPSERT write the {@link InputField.SetField} leaves of
-             * {@code fields()} (nested groupings recursed into, their path kept; a
-             * {@link FilterBinding.Remote} reference is never written, the write rails reject it),
-             * UPDATE writes its {@link UpdateRows#setColumns()} (a composite NodeId carrier's rows
+             * than re-deciding it: UPDATE writes its {@link UpdateRows#setColumns()} (a composite NodeId carrier's rows
              * collapse to one cell by path), and DELETE writes nothing. Key and WHERE cells are not
              * written cells.
              */
             default List<WrittenCell> writtenCells() {
                 return switch (this) {
-                    case Insert i -> insertCells(i.input().fields(), List.of());
-                    case Upsert u -> insertCells(u.input().fields(), List.of());
                     case Update u -> {
                         var byPath = new java.util.LinkedHashMap<List<String>, WrittenCell>();
                         for (var sc : u.updateRows().setColumns()) {
@@ -364,40 +345,6 @@ public sealed interface OperationMember {
                     }
                     case Delete ignored -> List.of();
                 };
-            }
-
-            private static List<WrittenCell> insertCells(List<InputField> fields, List<String> prefix) {
-                var out = new java.util.ArrayList<WrittenCell>();
-                for (var f : fields) {
-                    var path = new java.util.ArrayList<>(prefix);
-                    path.add(f.name());
-                    switch (f) {
-                        case InputField.NestingField n -> out.addAll(insertCells(n.fields(), path));
-                        case InputField.ColumnBackedField c ->
-                            out.add(new WrittenCell(path, c.columns().getFirst(), c.bound()));
-                        case InputField.ColumnBackedReferenceField r -> {
-                            if (r.binding() instanceof FilterBinding.Local(var ownTableColumns)) {
-                                out.add(new WrittenCell(path, ownTableColumns.getFirst(), r.bound()));
-                            }
-                        }
-                        default -> { }
-                    }
-                }
-                return out;
-            }
-        }
-
-        /** A DML INSERT write. */
-        record Insert(ArgumentRef.InputTypeArg.TableInputArg input) implements Dml {
-            public Insert {
-                Objects.requireNonNull(input, "input");
-            }
-        }
-
-        /** A DML UPSERT write. */
-        record Upsert(ArgumentRef.InputTypeArg.TableInputArg input) implements Dml {
-            public Upsert {
-                Objects.requireNonNull(input, "input");
             }
         }
 

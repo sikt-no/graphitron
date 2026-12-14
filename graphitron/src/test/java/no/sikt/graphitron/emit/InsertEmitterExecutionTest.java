@@ -38,7 +38,7 @@ import java.util.function.Function;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * {@link InsertEmitter} over every insert of the {@code undecided/insert-write} fact document, compiled
+ * {@link InsertEmitter} over every insert of the {@code scenarios/insert-write} fact document, compiled
  * beside the generated node id encoder and transaction provider and run against PostgreSQL. An insert
  * builds its input into the written table's record and inserts it, a column the client did not send
  * taking the table's default; a list of inputs writes one row per input in one statement, handed back
@@ -67,7 +67,7 @@ class InsertEmitterExecutionTest {
     @BeforeAll
     static void emit() throws Exception {
         record Read(List<InsertQuery.Row> inserts, List<NodeIdEncoderQuery.Node> nodes) {}
-        var read = FACTS.read("undecided/insert-write",
+        var read = FACTS.read("scenarios/insert-write",
             graph -> new Read(InsertQuery.read(graph.handle()), NodeIdEncoderQuery.read(graph.handle())));
         var outbox = new OutboxEmitter.Runtime(ClassName.get(OutboxFailureRuntime.class).nestedClass("EmitException"),
             (member, coordinate) -> {
@@ -174,7 +174,7 @@ class InsertEmitterExecutionTest {
                     }
                 };
                 DSLContext tx = DSL.using(configuration.derive(new org.jooq.impl.DefaultExecuteListenerProvider(counting)));
-                Object answered = invoke(field, env, tx);
+                Object answered = invoke(field + "Call", env, tx);
                 int written = inserts.get();
                 var fields = new LinkedHashMap<String, Object>();
                 for (var entry : payloadFields.get(field).entrySet()) {

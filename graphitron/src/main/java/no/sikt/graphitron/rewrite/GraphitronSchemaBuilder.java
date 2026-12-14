@@ -7,7 +7,6 @@ import graphql.schema.FieldCoordinates;
 import graphql.schema.GraphQLArgument;
 import graphql.schema.GraphQLDirective;
 import graphql.schema.GraphQLEnumType;
-import graphql.schema.GraphQLFieldDefinition;
 import graphql.schema.GraphQLFieldsContainer;
 import graphql.schema.GraphQLInputObjectType;
 import graphql.schema.GraphQLInterfaceType;
@@ -45,8 +44,6 @@ import no.sikt.graphitron.rewrite.model.DmlWriteField;
 import no.sikt.graphitron.rewrite.model.OperationMember;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.diagnostics.Rejection.InvalidSchema.CaseFoldCollision.Origin;
-import no.sikt.graphitron.rewrite.model.SourceKey;
-import no.sikt.graphitron.rewrite.model.ReturnTypeRef;
 import no.sikt.graphitron.rewrite.schema.federation.EntityResolutionBuilder;
 import no.sikt.graphitron.model.schema.federation.FederationSpec;
 import no.sikt.graphitron.model.schema.input.FederationLinkApplier;
@@ -1205,7 +1202,8 @@ public class GraphitronSchemaBuilder {
      * mechanism.
      *
      * <p>Reads the verb and its input off {@link OperationMember.Write.Dml} rather than off the
-     * field leaf, so the four arms are the sealed verb set and the compiler checks exhaustiveness.
+     * field leaf, so the arms are the sealed verb set and the compiler checks exhaustiveness; an
+     * INSERT, which the store owns whole, is read off its {@code @mutation} directive.
      * {@link MutationField.MutationRoutineWriteField} is deliberately absent: a routine write names
      * no input table, so an input consumed only by one falls through to the filter wording, which is
      * correct for it.
@@ -1215,14 +1213,27 @@ public class GraphitronSchemaBuilder {
         for (var field : ctx.fieldRegistry.entries().values()) {
             if (!(field instanceof DmlWriteField dml)) continue;
             switch (dml.write()) {
-                case OperationMember.Write.Insert w ->
-                    consumed.putIfAbsent(w.input().typeName(), DmlKind.INSERT);
-                case OperationMember.Write.Upsert w ->
-                    consumed.putIfAbsent(w.input().typeName(), DmlKind.UPSERT);
                 case OperationMember.Write.Update w ->
                     consumed.putIfAbsent(w.inputArg().inputTypeName(), DmlKind.UPDATE);
                 case OperationMember.Write.Delete w ->
                     consumed.putIfAbsent(w.inputArg().inputTypeName(), DmlKind.DELETE);
+            }
+        }
+        // An INSERT is the store's whole and no classified field: its input is read off the field's
+        // own @mutation and its one input-object argument.
+        var mutation = ctx.schema.getMutationType();
+        if (mutation != null) {
+            for (var fieldDef : mutation.getFieldDefinitions()) {
+                if (!(MutationInputResolver.parseDmlKind(fieldDef)
+                        instanceof MutationInputResolver.DmlKindResult.Kind(var kind)) || kind != DmlKind.INSERT) {
+                    continue;
+                }
+                for (var argument : fieldDef.getArguments()) {
+                    if (graphql.schema.GraphQLTypeUtil.unwrapAll(argument.getType())
+                            instanceof GraphQLInputObjectType input) {
+                        consumed.putIfAbsent(input.getName(), DmlKind.INSERT);
+                    }
+                }
             }
         }
         return consumed;

@@ -173,7 +173,8 @@ class LintRuleCasesTest {
     /** The engine rules over a catalog's tables, and the fact document claiming each one's findings. */
     private static final Map<String, String> PINNED_BY_FACTS = Map.of(
         "connection-order-not-unique", "scenarios/order-not-unique",
-        "list-order-not-unique", "scenarios/order-not-unique");
+        "list-order-not-unique", "scenarios/order-not-unique",
+        "dml-write-length-unrouted", "scenarios/write-length-unrouted");
 
     @Test
     @DisplayName("each rule draws exactly the findings its corpus offends it with")

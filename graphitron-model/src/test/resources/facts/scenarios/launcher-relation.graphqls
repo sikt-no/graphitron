@@ -1,5 +1,5 @@
 # Each launcher family once: plain roots the store reads whole, a root and a child @service, a
-# @splitQuery child, a record-sourced carrier under a @service payload, an inserting and a deleting
+# @splitQuery child, a record-sourced carrier under a @service payload, an updating and a deleting
 # DML write, and an interface-typed child list over a table-bound participant, the batched
 # polymorphic pair no launcher row is minted for.
 type Query {
@@ -33,11 +33,11 @@ type City @table(name: "city") {
 }
 
 type FilmPayload { film: Film }
-input FilmInput { title: String }
+input FilmInput { filmId: Int! @field(name: "film_id") title: String }
 input FilmKeyInput { filmId: Int! @field(name: "film_id") }
 
 type Mutation {
-  createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+  updateFilm(in: FilmInput!): Film @mutation(typeName: UPDATE)
   deleteFilm(in: FilmKeyInput!): ID @mutation(typeName: DELETE, table: "film")
   runFilm: FilmPayload
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "filmForPayload"})

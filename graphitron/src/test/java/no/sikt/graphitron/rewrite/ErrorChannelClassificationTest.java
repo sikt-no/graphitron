@@ -157,17 +157,17 @@ class ErrorChannelClassificationTest {
     void nonNullListSuccessProjectionField_isAccepted() {
         // A non-null plain list answers [] on the ErrorList arm, so it has a value to give there and
         // the carrier classifies; the list's element nullability does not matter. A list data field
-        // pairs with a bulk input, so the producer is a bulk DML INSERT.
+        // pairs with a bulk input, so the producer is a bulk DML UPDATE.
         for (var dataType : java.util.List.of("[Film!]!", "[Film]!")) {
             var schema = build(SAK_ERRORS_SDL + """
                 type Film @table(name: "film") { title: String }
-                input FilmInput { title: String }
+                input FilmInput { filmId: Int! @field(name: "film_id") title: String }
                 type SakPayload {
                     films: %s
                     errors: [SakError]
                 }
                 type Query { x: String }
-                type Mutation { sak(in: [FilmInput!]!): SakPayload @mutation(typeName: INSERT, table: "film") }
+                type Mutation { sak(in: [FilmInput!]!): SakPayload @mutation(typeName: UPDATE, table: "film") }
                 """.formatted(dataType));
 
             assertThat(schema.field("Mutation", "sak"))
@@ -472,15 +472,15 @@ class ErrorChannelClassificationTest {
         // DML mutations return @table or ID. @table-returning fetchers build no ErrorChannel:
         // the carrier helper is gated on ResultReturnType, and a jOOQ Record return has no
         // payload-factory shape to construct into. Verifies the WithErrorChannel slot is wired
-        // and the INSERT variant produces an empty channel rather than null.
+        // and the UPDATE variant produces an empty channel rather than null.
         var schema = build("""
             type Film @table(name: "film") { title: String }
-            input FilmInput { title: String }
+            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
             type Query { x: String }
-            type Mutation { createFilm(in: FilmInput!): Film @mutation(typeName: INSERT) }
+            type Mutation { updateFilm(in: FilmInput!): Film @mutation(typeName: UPDATE) }
             """);
 
-        var f = (MutationField.DmlTableField) schema.field("Mutation", "createFilm");
+        var f = (MutationField.DmlTableField) schema.field("Mutation", "updateFilm");
         assertThat(f.errorChannel()).isEqualTo(Optional.<ErrorChannel>empty());
     }
 
@@ -522,7 +522,7 @@ class ErrorChannelClassificationTest {
             }
             union CarrierError = SimpleErr
             type Film @table(name: "film") { title: String }
-            input FilmInput { title: String }
+            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
             """;
 
     @Test
@@ -536,7 +536,7 @@ class ErrorChannelClassificationTest {
         var schema = TestSchemaHelper.buildSchema(CARRIER_WALK_ERROR_SDL + """
             type FilmPayload { films: [Film!] errors: [CarrierError!] }
             type Query { x: String }
-            type Mutation { createFilm(in: [FilmInput!]!): FilmPayload @mutation(typeName: INSERT, table: "film") }
+            type Mutation { updateFilms(in: [FilmInput!]!): FilmPayload @mutation(typeName: UPDATE, table: "film") }
             """);
 
         var errorsField = schema.field("FilmPayload", "errors");
@@ -554,14 +554,14 @@ class ErrorChannelClassificationTest {
             type V1 @error(handlers: [{handler: VALIDATION}]) { path: [String!]! message: String! }
             type V2 @error(handlers: [{handler: VALIDATION}]) { path: [String!]! message: String! }
             type Film @table(name: "film") { title: String }
-            input FilmInput { title: String }
+            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
             union DoubleVal = V1 | V2
             type FilmPayload { films: [Film!] errors: [DoubleVal!] }
             type Query { x: String }
-            type Mutation { createFilm(in: [FilmInput!]!): FilmPayload @mutation(typeName: INSERT, table: "film") }
+            type Mutation { updateFilms(in: [FilmInput!]!): FilmPayload @mutation(typeName: UPDATE, table: "film") }
             """);
 
-        var mutField = schema.field("Mutation", "createFilm");
+        var mutField = schema.field("Mutation", "updateFilms");
         assertThat(mutField).isInstanceOf(UnclassifiedField.class);
         var reason = ((UnclassifiedField) mutField).rejection().message();
         assertThat(reason).contains("errors-shaped carrier field 'errors'", "more than one", "VALIDATION");

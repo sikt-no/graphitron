@@ -150,7 +150,7 @@ class TenantRoutedFetcherPipelineTest {
 
     @Test
     void insertMutationDivinesFromItsInputFieldAndRoutes() {
-        var schema = multiTenant("""
+        var sdl = """
             type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
             input InventoryCreateInput {
                 filmId: Int! @field(name: "film_id")
@@ -161,12 +161,13 @@ class TenantRoutedFetcherPipelineTest {
             type Mutation {
                 createInventory(in: InventoryCreateInput!): Inventory @mutation(typeName: INSERT)
             }
-            """);
+            """;
 
-        assertThat(render(schema, "MutationFetchers", "createInventory"))
+        assertThat(storeBackedMethod(tmp, sdl, "MutationFetchers", "createInventory").toString())
             .contains("divinedTenant(fake.code.generated.schema.OwnedConnections.tenantSlot(env.getArgument(\"in\"), \"filmId\"))")
-            .contains("dslFor(env, _divinedTenant)")
-            .contains(".localContext(fake.code.generated.schema.ConnectionKey.forTenant(_divinedTenant))")
+            .contains("ConnectionKey.forTenant(_tenant)")
+            .contains("dslFor(env, _key)")
+            .contains(".localContext(_key)")
             .doesNotContain("getDslContext(env)");
     }
 

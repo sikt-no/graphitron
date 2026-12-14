@@ -17,20 +17,14 @@ import no.sikt.graphitron.rewrite.generators.schema.ConstraintViolationsClassGen
 import no.sikt.graphitron.rewrite.generators.schema.ErrorMappingsClassGenerator;
 import no.sikt.graphitron.rewrite.generators.schema.ErrorRouterClassGenerator;
 import no.sikt.graphitron.rewrite.generators.schema.OutcomeClassGenerator;
-import no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.OrderByResultClassGenerator;
-import no.sikt.graphitron.render.ArgumentValueSource;
-import no.sikt.graphitron.render.PreviousNodeRef;
 import no.sikt.graphitron.render.ProjectionCall;
-import no.sikt.graphitron.render.RoutineCallEmitter;
-import no.sikt.graphitron.emit.ValuesJoinRowBuilder;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
 import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.model.BatchKeyField;
 import no.sikt.graphitron.rewrite.model.LoaderRegistration;
 import no.sikt.graphitron.rewrite.model.KeyLift;
 import no.sikt.graphitron.rewrite.model.SourceKey;
-import no.sikt.graphitron.rewrite.model.CallParam;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.ChildField.PivotSpecField;
@@ -158,6 +152,12 @@ public class TypeFetcherGenerator {
         var result = new ArrayList<TypeSpec>(rows.size() + errorRows.size());
         for (var row : rows) {
             var type = schema.type(row.typeName());
+            // A payload only inserts return hosts its fields, which the store renders, reading what
+            // the insert wrote, whatever the classified model made of the type.
+            if (services.inserts().payloadFields().containsKey(row.typeName())) {
+                result.add(generateInsertPayloadType(row.typeName(), services.inserts(), assembled, outputPackage));
+                continue;
+            }
             // A payload a query root routine read returns hosts only its re-reading fields, which the
             // store renders whatever the classified model made of the type.
             if (services.routinePayloads().payloadFields().containsKey(row.typeName())) {
@@ -763,6 +763,10 @@ public class TypeFetcherGenerator {
             }
             // A routine read on the query root returning a payload, rendered off the store's rows.
             if (emitRoutinePayloadRead(ctx, builder, field, outputPackage)) {
+                continue;
+            }
+            // A mutation root insert, rendered off the store's rows.
+            if (emitInsert(ctx, builder, field, outputPackage)) {
                 continue;
             }
             switch (field) {
@@ -1406,6 +1410,236 @@ public class TypeFetcherGenerator {
     }
 
     /**
+     * Renders the insert at {@code field}'s coordinate, where the store states one: the frame around a
+     * call to the body {@link no.sikt.graphitron.emit.InsertEmitter} renders, on the connection the store
+     * states for the insert; beside it the body, the record build and the lifts, the methods the payload's
+     * fields read the written rows through, the lifted tables' derived source tables, and the
+     * {@code @outbox} companions. Around reaching its connection the frame registers the field's failure
+     * companion first, and once it has the connection checks the strings the input writes against their
+     * columns' declared lengths. Whether it renders is the store's answer, so no leaf the walk gave the
+     * field is consulted.
+     */
+    private static boolean emitInsert(TypeFetcherEmissionContext ctx, TypeSpec.Builder builder,
+            GraphitronField field, String outputPackage) {
+        var rows = ctx.services().inserts();
+        var found = rows.at(field.parentTypeName(), field.name());
+        if (found.isEmpty()) {
+            return false;
+        }
+        var row = found.get();
+        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
+        var fetchers = className(units.fetchers(ctx.parentTypeName()));
+        var outbox = ctx.outboxFor(field.name())
+            .filter(r -> r.producer() instanceof no.sikt.graphitron.emit.OutboxQuery.Write);
+        var rendered = no.sikt.graphitron.emit.InsertEmitter.render(row, fetchers, outbox,
+            new no.sikt.graphitron.emit.InsertEmitter.Runtime(outputPackage, className(units.selectionOccurrences()),
+                type -> className(units.typeClass(type)),
+                new no.sikt.graphitron.emit.NodeIdDecodeEmitter.Runtime(
+                    no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage), outputPackage),
+                outboxRuntime(outputPackage), rows.sessionProjections()::contains));
+        rendered.companions().forEach(ctx::addCompanionMethod);
+        if (rendered.readsJsonValue()) {
+            ctx.requestOutboxJsonValue();
+        }
+        var frame = rows.frameFor(row);
+        var valueType = rendered.body().returnType();
+        var steps = new no.sikt.graphitron.emit.FrameEmitter.RootSteps(
+            failureRegistration(ctx, field.name(), outputPackage),
+            insertLengthCheck(row, frame, valueType, outputPackage));
+        builder.addMethod(no.sikt.graphitron.emit.FrameEmitter.render(frame,
+            units.fetcherEntryMethod(ctx.parentTypeName(), field.name()).methodName(), valueType,
+            new no.sikt.graphitron.emit.FrameEmitter.Body.Call(fetchers, rendered.body().name()),
+            frameRuntime(ctx, units), true, false,
+            no.sikt.graphitron.emit.FrameConnections.of(frame, rows.connectionFor(row.coordinate()), false,
+                rows.tenantType(), routing(outputPackage), field.parentTypeName() + "." + field.name()),
+            CodeBlock.of(""), steps));
+        builder.addMethod(rendered.body());
+        rendered.helpers().forEach(builder::addMethod);
+        rendered.payloadFields().values().forEach(builder::addMethod);
+        for (var nested : rendered.sourceTables()) {
+            if (ctx.claimNestedType(nested.name())) {
+                builder.addType(nested);
+            }
+        }
+        return true;
+    }
+
+    /**
+     * An insert's column-length check, run once its frame has its connection and before the body: every
+     * input field writing a column of the written table holding text of a declared length is tested on
+     * the raw argument, every input of a list before any is written, and any violation returns them all
+     * with nothing written. A value that is absent, null or not a string is not checked; a length counts
+     * code points, which is what a character-length column counts. Where the violations go is the
+     * payload's: as entries of its errors field where that field has a {@code VALIDATION} member, as the
+     * field's top-level errors where there is no errors field; a payload whose errors field has no such
+     * member is not checked, a {@code DATABASE} handler there perhaps already catching the overflow.
+     */
+    private static CodeBlock insertLengthCheck(no.sikt.graphitron.emit.InsertQuery.Row row,
+            no.sikt.graphitron.emit.FrameQuery.Row frame, TypeName valueType, String outputPackage) {
+        boolean channel = frame.outcome().isPresent();
+        if (channel && !row.validates()) {
+            return CodeBlock.of("");
+        }
+        if (!(row.build() instanceof no.sikt.graphitron.emit.BuildQuery.Result.Columns columns)) {
+            return CodeBlock.of("");
+        }
+        var declared = new java.util.HashMap<String, Integer>();
+        row.lengths().forEach(l -> declared.put(l.columnJavaName(), l.declaredLength()));
+        var cells = new ArrayList<Map.Entry<List<String>, Integer>>();
+        for (var column : columns.build().columns()) {
+            var max = declared.get(column.columnJavaName());
+            if (max != null) {
+                column.paths().forEach(path -> cells.add(Map.entry(path, max)));
+            }
+        }
+        if (cells.isEmpty()) {
+            return CodeBlock.of("");
+        }
+        var constraintViolations = ClassName.get(outputPackage + ".schema", ConstraintViolationsClassGenerator.CLASS_NAME);
+        // Outcome.ErrorList takes List<Object>; a DataFetcherResult's errors take List<GraphQLError>.
+        TypeName element = channel ? ClassName.get(Object.class) : ClassName.get("graphql", "GraphQLError");
+        var b = CodeBlock.builder();
+        b.addStatement("$T lengthArgument = env.getArgument($S)", Object.class, row.argumentName());
+        b.addStatement("$T<$T> violations = new $T<>()", LIST, element, ArrayList.class);
+        if (row.argumentList()) {
+            b.addStatement("$T<?> lengthRows = lengthArgument instanceof $T<?> l ? l : $T.of()", LIST, LIST, LIST);
+            b.beginControlFlow("for (int i = 0; i < lengthRows.size(); i++)");
+            b.beginControlFlow("if (lengthRows.get(i) instanceof $T<?, ?> lengthRow)", MAP);
+        } else {
+            b.beginControlFlow("if (lengthArgument instanceof $T<?, ?> lengthRow)", MAP);
+        }
+        for (var cell : cells) {
+            var argPath = CodeBlock.builder().add("$S", row.argumentName());
+            if (row.argumentList()) {
+                argPath.add(", i");
+            }
+            for (var segment : cell.getKey()) {
+                argPath.add(", $S", segment);
+            }
+            b.beginControlFlow("if ($L instanceof $T lengthValue && lengthValue.codePointCount(0, lengthValue.length()) > $L)",
+                ArgCallEmitter.nestedMapValueExpr("lengthRow", cell.getKey()), String.class, cell.getValue());
+            b.addStatement("violations.add($T.sizeExceeded(env, $T.of($L), $L))",
+                constraintViolations, LIST, argPath.build(), cell.getValue());
+            b.endControlFlow();
+        }
+        b.endControlFlow();
+        if (row.argumentList()) {
+            b.endControlFlow();
+        }
+        b.beginControlFlow("if (!violations.isEmpty())");
+        b.add(channel
+            ? ChannelEarlyReturnEmitter.emit(outcomeOf(valueType, outputPackage), "violations", outputPackage)
+            : no.sikt.graphitron.render.FetcherResult.errors(valueType, "violations"));
+        b.endControlFlow();
+        return b.build();
+    }
+
+    /**
+     * The fetchers class of a payload only inserts return: each field reads what the insert wrote, which
+     * its parent holds, through the method {@link no.sikt.graphitron.emit.InsertEmitter} renders beside the
+     * insert, or carries the insert's errors. Where the insert claims its errors into the payload the
+     * parent is the outcome: a data field reads the rows off its success, and answers nothing on its
+     * error arm, the empty list for a non-null list, which null would bubble past to the errors; the
+     * errors field answers the error list there and null on success. A payload several inserts return is
+     * read the same way under each, so the first insert's methods read it.
+     */
+    private static TypeSpec generateInsertPayloadType(String typeName, no.sikt.graphitron.emit.InsertQuery.Rows rows,
+            graphql.schema.GraphQLSchema assembled, String outputPackage) {
+        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
+        var fetchersRef = units.fetchers(typeName);
+        var builder = TypeSpec.classBuilder(fetchersRef.simpleName()).addModifiers(Modifier.PUBLIC);
+        var ctx = new TypeFetcherEmissionContext(typeName, null);
+        var frameRuntime = frameRuntime(ctx, units);
+        var row = rows.payloadRenderedBy(typeName).orElseThrow(() -> new IllegalStateException(
+            "Graphitron generator bug (insert payload): no insert renders the payload " + typeName));
+        var payload = (no.sikt.graphitron.emit.InsertQuery.Answer.Payload) row.answer();
+        var owner = className(units.fetchers(row.typeName()));
+        var outcome = className(units.outcome());
+        boolean held = rows.frameFor(row).outcome().isPresent();
+        var schemaType = assembled.getObjectType(typeName);
+        var written = ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD));
+        for (String fieldName : rows.payloadFields().get(typeName)) {
+            if (payload.errors().contains(fieldName)) {
+                builder.addMethod(MethodSpec.methodBuilder(fieldName)
+                    .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                    .returns(Object.class)
+                    .addParameter(ENV, "env")
+                    .addComment("The insert's errors where it claimed any, and null where it wrote.")
+                    .addStatement("return env.getSource() instanceof $T.ErrorList<?> errorList ? errorList.errors() : null",
+                        outcome)
+                    .build());
+                continue;
+            }
+            var data = payload.data().stream().filter(d -> d.fieldName().equals(fieldName)).findFirst();
+            boolean list = data.map(d -> d.lift().list()).orElseGet(() -> payload.ids().stream()
+                .filter(i -> i.fieldName().equals(fieldName)).findFirst().orElseThrow().list());
+            TypeName element = data.isPresent() ? RECORD : ClassName.get(String.class);
+            TypeName value = list ? ParameterizedTypeName.get(LIST, element) : element;
+            var definition = schemaType.getFieldDefinition(fieldName);
+            boolean nonNullList = definition.getType() instanceof graphql.schema.GraphQLNonNull nonNull
+                && nonNull.getWrappedType() instanceof graphql.schema.GraphQLList;
+            var nothing = nonNullList
+                ? CodeBlock.of("$T.<$T>newResult().data($T.of()).build()", DATA_FETCHER_RESULT, value, LIST)
+                : CodeBlock.of("null");
+            var method = MethodSpec.methodBuilder(fieldName)
+                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                .returns(ParameterizedTypeName.get(DATA_FETCHER_RESULT, value))
+                .addParameter(ENV, "env")
+                .addStatement("$T source = env.getSource()", Object.class);
+            if (held) {
+                method.addComment("The parent is the insert's outcome: the rows written on its success, nothing on its errors.")
+                    .beginControlFlow("if (source instanceof $T.ErrorList<?>)", outcome)
+                    .addStatement("return $L", nothing)
+                    .endControlFlow()
+                    .beginControlFlow("if (source instanceof $T.Success<?> success)", outcome)
+                    .addStatement("source = success.value()")
+                    .endControlFlow();
+            }
+            method.beginControlFlow("if (!(source instanceof $T<?> rows))", LIST)
+                .addStatement("return $L", nothing)
+                .endControlFlow()
+                .beginControlFlow("try")
+                .addStatement("@$T($S) $T writtenRows = ($T) rows", SuppressWarnings.class, "unchecked", written, written);
+            // An id is encoded off the rows written and reads no table, so it takes no connection.
+            var dsl = data.isPresent() ? insertPayloadConnection(row, rows, frameRuntime, outputPackage) : CodeBlock.of("null");
+            method.addStatement("$T value = $T.$L(env, $L, writtenRows)", value, owner,
+                    no.sikt.graphitron.emit.InsertEmitter.payloadFieldMethod(row, fieldName), dsl)
+                .addStatement("return $T.<$T>newResult().data(value).build()", DATA_FETCHER_RESULT, value)
+                .nextControlFlow("catch ($T thrown)", Exception.class)
+                .addStatement("return $T.surfaceClientErrorOrRedact(thrown, env)", frameRuntime.errorRouter())
+                .endControlFlow();
+            builder.addMethod(method.build());
+        }
+        if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.GRAPHITRON_CONTEXT)) {
+            builder.addMethod(buildGraphitronContextHelper(outputPackage));
+        }
+        return builder.build();
+    }
+
+    /**
+     * The connection a field of an insert's payload reads the written rows back on, off the one the store
+     * states for the insert: the key the insert handed down where it is routed, the key with an empty
+     * tenant part where its table lies in no tenant's scope, the request's own where the store states none.
+     */
+    private static CodeBlock insertPayloadConnection(no.sikt.graphitron.emit.InsertQuery.Row row,
+            no.sikt.graphitron.emit.InsertQuery.Rows rows, no.sikt.graphitron.emit.FrameEmitter.Runtime frame,
+            String outputPackage) {
+        var stated = rows.connectionFor(row.coordinate());
+        if (stated.isEmpty()) {
+            return frame.dslContext().apply("env");
+        }
+        var ownedConnections = TenantDslEmitter.ownedConnectionsClass(outputPackage);
+        return switch (stated.get().outcome()) {
+            case ROUTED -> CodeBlock.of("$T.dslHandedDown(env)", ownedConnections);
+            case UNSCOPED -> CodeBlock.of("$T.dslFor(env, $T.defaultSource())", ownedConnections,
+                no.sikt.graphitron.emit.ConnectionKeyShape.className(outputPackage));
+            case INHERIT, SCATTER -> throw new IllegalStateException("Graphitron generator bug (insert payload"
+                + " connection): the store states " + stated.get().outcome() + " for the insert " + row.coordinate()
+                + ", a root that inherits no key and is not fanned");
+        };
+    }
+
+    /**
      * The fetchers class of a payload a query root routine read returns: each re-reading field's
      * fetcher RoutinePayloadEmitter renders, its lift, and the lifted table's derived source table,
      * nested once. A payload several reads return is re-read the same way under each, off the keys its
@@ -1910,10 +2144,8 @@ public class TypeFetcherGenerator {
                                                    no.sikt.graphitron.command.LauncherCommand row,
                                                    no.sikt.graphitron.command.CarrierDsl carrierDsl) {
         return switch (f.write()) {
-            case OperationMember.Write.Insert w -> buildMutationInsertFetcher(ctx, f, w, outputPackage, row, carrierDsl);
             case OperationMember.Write.Update w -> buildMutationUpdateFetcher(ctx, f, w, outputPackage, row, carrierDsl);
             case OperationMember.Write.Delete w -> buildMutationDeleteFetcher(ctx, f, w, outputPackage, row, carrierDsl);
-            case OperationMember.Write.Upsert w -> buildMutationUpsertFetcher(ctx, f, w, outputPackage, row, carrierDsl);
         };
     }
 
@@ -2013,373 +2245,19 @@ public class TypeFetcherGenerator {
     /**
      * A single-row write's miss branch over its {@code payload} local, from the
      * {@link MissPolicy} its carrier arm reads as: {@link MissPolicy.Echo} assigns the echo,
-     * {@link MissPolicy.FailFast} throws {@link #singleRowMissThrow}. {@link MissPolicy.CannotMiss}
-     * and {@link MissPolicy.CountThenThrow} are bulk-loop readings with no single-row meaning.
+     * {@link MissPolicy.FailFast} throws {@link #singleRowMissThrow}. {@link MissPolicy.CountThenThrow}
+     * is a bulk-loop reading with no single-row meaning.
      */
     private static CodeBlock singleRowMissBranch(MissPolicy onMiss, String verb, String qualifiedName) {
         var b = CodeBlock.builder().beginControlFlow("if (payload == null)");
         switch (onMiss) {
             case MissPolicy.Echo echo -> b.addStatement("payload = $L", echo.echo());
             case MissPolicy.FailFast _ -> b.add(singleRowMissThrow(verb, qualifiedName));
-            case MissPolicy.CannotMiss _, MissPolicy.CountThenThrow _ -> throw new IllegalStateException(
+            case MissPolicy.CountThenThrow _ -> throw new IllegalStateException(
                 "single-row DML fetcher '" + qualifiedName + "' carries the bulk-only miss policy "
                 + onMiss.getClass().getSimpleName());
         }
         return b.endControlFlow().build();
-    }
-
-    /**
-     * Emits a fetcher for the Insert write arm: a synchronous static
-     * method that runs {@code dsl.insertInto(table, cols).values(cells)
-     * .returningResult(<keys or $project>).fetchOne(...)}, or {@code .valuesOfRows(rows)} on the
-     * bulk arm.
-     *
-     * <p>The columns are the ones the input supplies, each value bound via
-     * {@code DSL.val(<value>, Tables.T.COL.getDataType())} (the two-argument form delegates
-     * coercion to the column's registered jOOQ {@code Converter}); see
-     * {@link #buildSingleRowInsertValues} and {@link #buildBulkInsertValues}. Fields bound to the
-     * table's key are included verbatim; INSERT does not treat them specially.
-     */
-    private static MethodSpec buildMutationInsertFetcher(TypeFetcherEmissionContext ctx, MutationField.DmlTableField f,
-                                                          OperationMember.Write.Insert w,
-                                                          String outputPackage,
-                                                          no.sikt.graphitron.command.LauncherCommand row,
-                                                          no.sikt.graphitron.command.CarrierDsl carrierDsl) {
-        var tia = w.input();
-        var tableRef = tia.inputTable();
-        var tablesOnly = GeneratorUtils.ResolvedTableNames.ofTable(tableRef, outputPackage);
-        String tableLocal = tablesOnly.tableLocalName();
-
-        var values = tia.list()
-            ? buildBulkInsertValues(tia.fields(), tableLocal, tablesOnly, tableRef, clientExceptionClass(outputPackage))
-            : buildSingleRowInsertValues(tia.fields(), "in", tableLocal, tablesOnly, tableRef, clientExceptionClass(outputPackage));
-
-        return buildDmlFetcher(ctx, f, f.returnExpression(),
-            tia.name(), tableRef, tablesOnly, tableLocal,
-            outputPackage, new KeyStatement.Chain(values.chain()),
-            f.dialectRequirement(), values.prep(), tia.list(), row, carrierDsl);
-    }
-
-    /**
-     * The prep statements that build an INSERT's column list and its cells, and the chain fragment
-     * ({@code .insertInto(...)} plus its values step) that consumes them. Every INSERT-values site
-     * goes through {@link #buildSingleRowInsertValues} or {@link #buildBulkInsertValues}, both of
-     * which walk {@link #insertColumnPlan} once, so a column and its cell are paired by construction.
-     */
-    private record InsertValues(CodeBlock prep, CodeBlock chain) {}
-
-    /** The decode-local prefix the INSERT emitters share: {@code insertKey_<fi>} for a NodeId leaf's
-     *  decode local, {@code insertKeyAgree<ci>} / {@code insertKeyCell<ci>} for a shared column. */
-    private static final String INSERT_KEY_PREFIX = "insertKey";
-
-    /**
-     * The single-row INSERT: one presence-gated {@code put} per plan column into a
-     * {@code LinkedHashMap<Field<?>, Field<?>> insertCols}, read off {@code mapLocal} (the input map,
-     * or the per-row map of the bulk per-row record path). An absent field leaves its column out of
-     * the statement, so the database applies its own default without being asked for it by name; a
-     * present field (including an explicit null) binds its typed value. The chain is
-     * {@code .insertInto(t, insertCols.keySet()).values(insertCols.values())}, the map's key and value
-     * views being the column list and the cells; an all-absent input renders {@code default values}.
-     */
-    private static InsertValues buildSingleRowInsertValues(List<InputField> fields, String mapLocal,
-            String tableLocal, GeneratorUtils.ResolvedTableNames tablesOnly, TableRef tableRef,
-            ClassName clientException) {
-        var fieldCn = ClassName.get("org.jooq", "Field");
-        var plan = insertColumnPlan(fields);
-        var leaves = flattenInsertLeaves(fields, List.of());
-        var prep = CodeBlock.builder()
-            .add(buildInsertDecodeLocals(fields, mapLocal, false, tablesOnly, tableRef, clientException))
-            .addStatement("$T<$T<?>, $T<?>> insertCols = new $T<>()",
-                MAP, fieldCn, fieldCn, ClassName.get("java.util", "LinkedHashMap"));
-        for (int ci = 0; ci < plan.size(); ci++) {
-            var oc = plan.get(ci);
-            prep.beginControlFlow("if ($L)", insertColumnPresenceGate(oc, mapLocal, "ic" + ci))
-                .addStatement("insertCols.put($L, $L)", insertColumnRef(oc, tablesOnly, tableRef),
-                    insertPresentCell(oc, ci, leaves, mapLocal, tablesOnly, tableRef))
-                .endControlFlow();
-        }
-        var chain = CodeBlock.builder()
-            .add(".insertInto($L, insertCols.keySet())\n", tableLocal)
-            .add(".values(insertCols.values())\n")
-            .build();
-        return new InsertValues(prep.build(), chain);
-    }
-
-    /**
-     * The bulk INSERT over {@code in}: one statement, so one column list. It names the plan columns
-     * some row supplies ({@code insertInc}), in plan order. When several rows supply none, every plan
-     * column is named instead: jOOQ renders an empty column list as a single {@code default values}
-     * row whatever the row count. Each row's cells follow the included columns; a row that leaves an
-     * included column out takes a <em>gap cell</em>, {@code DSL.defaultValue(<column>.getDataType())},
-     * which renders {@code DEFAULT}. A batch whose rows all supply the same non-empty field set takes
-     * no gap cell. The chain is {@code .insertInto(t, insertCols).valuesOfRows(insertRows)}.
-     *
-     * <p>A gap is accepted here where bulk UPDATE rejects it ({@link #buildUniformShapeGuard}): a row
-     * leaving out an INSERT column has a per-row meaning (that row takes the column default), while
-     * bulk UPDATE shares one SET clause across its rows.
-     */
-    private static InsertValues buildBulkInsertValues(List<InputField> fields,
-            String tableLocal, GeneratorUtils.ResolvedTableNames tablesOnly, TableRef tableRef,
-            ClassName clientException) {
-        var fieldCn = ClassName.get("org.jooq", "Field");
-        var fieldList = ParameterizedTypeName.get(LIST,
-            ParameterizedTypeName.get(fieldCn, WildcardTypeName.subtypeOf(Object.class)));
-        var plan = insertColumnPlan(fields);
-        var leaves = flattenInsertLeaves(fields, List.of());
-        var prep = CodeBlock.builder();
-        prep.addStatement("boolean[] insertInc = new boolean[$L]", plan.size());
-        prep.beginControlFlow("for ($T<?, ?> row : in)", MAP);
-        for (int ci = 0; ci < plan.size(); ci++) {
-            prep.addStatement("insertInc[$L] |= $L", ci, insertColumnPresenceGate(plan.get(ci), "row", "ii" + ci));
-        }
-        prep.endControlFlow();
-        prep.addStatement("$T insertCols = new $T<>()", fieldList, ARRAY_LIST);
-        var allCols = CodeBlock.builder();
-        for (int ci = 0; ci < plan.size(); ci++) {
-            var colRef = insertColumnRef(plan.get(ci), tablesOnly, tableRef);
-            prep.beginControlFlow("if (insertInc[$L])", ci)
-                .addStatement("insertCols.add($L)", colRef)
-                .endControlFlow();
-            if (ci > 0) allCols.add(", ");
-            allCols.add(colRef);
-        }
-        // Several rows that supply no field: an empty column list would insert one row, so name
-        // every column and let each cell be a gap cell.
-        prep.beginControlFlow("if (insertCols.isEmpty() && in.size() > 1)")
-            .addStatement("$T.fill(insertInc, true)", ClassName.get("java.util", "Arrays"))
-            .addStatement("insertCols.addAll($T.of($L))", LIST, allCols.build())
-            .endControlFlow();
-        prep.addStatement("$T<$T> insertRows = new $T<>()", LIST, ClassName.get("org.jooq", "RowN"), ARRAY_LIST);
-        prep.beginControlFlow("for ($T<?, ?> row : in)", MAP);
-        prep.add(buildInsertDecodeLocals(fields, "row", true, tablesOnly, tableRef, clientException));
-        prep.addStatement("$T cells = new $T<>()", fieldList, ARRAY_LIST);
-        for (int ci = 0; ci < plan.size(); ci++) {
-            var oc = plan.get(ci);
-            CodeBlock cell = oc.shared()
-                // The agreement prep's coalesced local already carries the gap arm.
-                ? CodeBlock.of("$L", INSERT_KEY_PREFIX + "Cell" + ci)
-                : CodeBlock.of("$L ? $L : $T.defaultValue($L.getDataType())",
-                    insertColumnPresenceGate(oc, "row", "ib" + ci),
-                    insertPresentCell(oc, ci, leaves, "row", tablesOnly, tableRef),
-                    DSL, insertColumnRef(oc, tablesOnly, tableRef));
-            prep.beginControlFlow("if (insertInc[$L])", ci)
-                .addStatement("cells.add($L)", cell)
-                .endControlFlow();
-        }
-        prep.addStatement("insertRows.add($T.row(cells))", DSL);
-        prep.endControlFlow();
-        var chain = CodeBlock.builder()
-            .add(".insertInto($L, insertCols)\n", tableLocal)
-            .add(".valuesOfRows(insertRows)\n")
-            .build();
-        return new InsertValues(prep.build(), chain);
-    }
-
-    /** {@code Tables.T.COL} for a plan column. */
-    private static CodeBlock insertColumnRef(OverlapColumn oc,
-            GeneratorUtils.ResolvedTableNames tablesOnly, TableRef tableRef) {
-        return CodeBlock.of("$T.$L.$L", tablesOnly.tablesClass(), tableRef.javaFieldName(), oc.column().javaName());
-    }
-
-    /**
-     * Whether {@code mapLocal} supplies a plan column: its writer's key is present, through any
-     * nested grouping input, or for a shared column any of its writers' keys is.
-     */
-    private static CodeBlock insertColumnPresenceGate(OverlapColumn oc, String mapLocal, String saltPrefix) {
-        return columnPresenceDisjunction(oc, saltPrefix, (path, salt) -> nestedContainsKeyExpr(mapLocal, path, salt));
-    }
-
-    /**
-     * The typed bind for a plan column {@code mapLocal} supplies. A plain field reads the (possibly
-     * nested) map value, a NodeId-decoded or reference field reads its decode local's slot
-     * ({@code insertKey_<fi>.value<slot+1>()}), and a shared column reads the first present writer's
-     * value, which {@link #emitInsertAgreementPrep} has checked the other present writers against.
-     *
-     * <p>A nullable ({@code ID}) decode sent as an explicit {@code null} leaves its local null, so
-     * its slot read is guarded and binds a typed {@code NULL}; the nullability is read off the
-     * flattened leaf the writer's index names, in {@code leaves}. A shared column whose present
-     * writers are all such nulls has nothing to agree on and binds {@code NULL} too.
-     */
-    private static CodeBlock insertPresentCell(OverlapColumn oc, int ci, List<InsertLeaf> leaves,
-            String mapLocal, GeneratorUtils.ResolvedTableNames tablesOnly, TableRef tableRef) {
-        var dataType = CodeBlock.of("$L.getDataType()", insertColumnRef(oc, tablesOnly, tableRef));
-        CodeBlock value;
-        if (oc.shared()) {
-            // The agreement list may hold a plain writer's wire value.
-            String listName = INSERT_KEY_PREFIX + "Agree" + ci;
-            value = tablesOnly.fromWire(CodeBlock.of("$L.isEmpty() ? null : $L.get(0)", listName, listName), dataType);
-        } else {
-            var c = oc.contributors().get(0);
-            var v = (SetGroupWriter) c.writer();
-            String recLocal = INSERT_KEY_PREFIX + "_" + v.index();
-            if (!c.writer().decode()) {
-                value = tablesOnly.fromWire(ArgCallEmitter.nestedMapValueExpr(mapLocal, v.group().accessPath()), dataType);
-            } else if (insertLeafNonNull(leaves.get(v.index()).field())) {
-                value = CodeBlock.of("$L.value$L()", recLocal, c.slot() + 1);
-            } else {
-                value = CodeBlock.of("$L == null ? null : $L.value$L()", recLocal, recLocal, c.slot() + 1);
-            }
-        }
-        return CodeBlock.of("$T.val($L, $L)", DSL, value, dataType);
-    }
-
-    /**
-     * Builds the per-record NodeId decode locals for an INSERT/UPSERT INSERT-arm. For each
-     * NodeId-bearing carrier ({@link InputField.ColumnBackedField} /
-     * {@link InputField.ColumnBackedReferenceField} with {@link CallSiteExtraction.NodeIdDecodeKeys}),
-     * emits one {@code Record<N> insertKey_<fi> = ...} local reading from {@code mapLocal}, through
-     * {@link #appendSetDecodeLocal} with the leaf's presence expression, so an absent key (an omitted
-     * column on a single-row INSERT, a gap cell on a bulk one) never throws. The explicit-null rule
-     * is the leaf's SDL nullability: an {@code ID!} leaf cannot carry a null, so a null local on a
-     * present key is a wrong-type id and throws; an {@code ID} leaf sent as {@code null} leaves the
-     * local null (a missing reference, see {@link #insertPresentCell} and
-     * {@link #emitInsertAgreementPrep}), and only a value that fails to decode throws. There is no
-     * third answer: {@link OnExplicitNull.RefusedAsIdentity} guards a matched key, which an INSERT
-     * does not have.
-     * {@code bulk} selects the shared-column prep's shape (see {@link #emitInsertAgreementPrep}).
-     */
-    private static CodeBlock buildInsertDecodeLocals(
-            List<InputField> fields,
-            String mapLocal,
-            boolean bulk,
-            GeneratorUtils.ResolvedTableNames tablesOnly, TableRef tableRef,
-            ClassName clientException) {
-        String localPrefix = INSERT_KEY_PREFIX;
-        var locals = CodeBlock.builder();
-        // Flat leaf order matches insertSetGroupWriters so the decode-local index lines up with the
-        // plan's writer index; a nested NodeId leaf reads its wire value via the null-safe descent
-        // over its access path.
-        var leaves = flattenInsertLeaves(fields, List.of());
-        for (int fi = 0; fi < leaves.size(); fi++) {
-            var f = leaves.get(fi).field();
-            var path = leaves.get(fi).path();
-            CallSiteExtraction.NodeIdDecodeKeys nidk = switch (f) {
-                case InputField.ColumnBackedField cf when cf.extraction() instanceof CallSiteExtraction.NodeIdDecodeKeys n -> n;
-                case InputField.ColumnBackedReferenceField crf when crf.extraction() instanceof CallSiteExtraction.NodeIdDecodeKeys n -> n;
-                default -> null;
-            };
-            if (nidk == null) continue;
-            OnExplicitNull rule = insertLeafNonNull(f)
-                ? new OnExplicitNull.CannotArrive()
-                : new OnExplicitNull.Clears();
-            appendSetDecodeLocal(locals, localPrefix + "_" + fi, nidk,
-                ArgCallEmitter.nestedMapValueExpr(mapLocal, path), f.name(), rule,
-                nestedContainsKeyExpr(mapLocal, path, "id" + fi), clientException);
-        }
-        // For any column written by more than one carrier, emit the value-agreement prep here (in
-        // the same scope as the decode locals, before the VALUES cells read them). Empty when there is no
-        // overlap, so a non-overlapping INSERT's prep is byte-identical to the decode-locals-only form.
-        emitInsertAgreementPrep(locals, fields, mapLocal, localPrefix, bulk, tablesOnly, tableRef);
-        return locals.build();
-    }
-
-    /**
-     * The per-column overlap plan for an INSERT. Adapts each {@code SetField} leaf
-     * (descending {@link InputField.NestingField} via {@link #flattenInsertLeaves}) into a
-     * {@link SetGroupWriter} carrying its leaf index (the decode-local suffix {@link #buildInsertDecodeLocals}
-     * emits, {@code <prefix>_<fi>}) and feeds them to the shared {@link ColumnOverlap#groupByColumn}. The
-     * INSERT emitters ({@link #buildSingleRowInsertValues}, {@link #buildBulkInsertValues}) and the agreement
-     * prep all derive from this one deterministic plan, so each column, its cell, and its per-column locals
-     * stay paired by construction.
-     */
-    private static List<SetGroupWriter> insertSetGroupWriters(List<InputField> fields) {
-        var leaves = flattenInsertLeaves(fields, List.of());
-        var out = new ArrayList<SetGroupWriter>();
-        for (int fi = 0; fi < leaves.size(); fi++) {
-            var f = leaves.get(fi).field();
-            var path = leaves.get(fi).path();
-            if (!(f instanceof InputField.SetField sf)) {
-                continue;
-            }
-            out.add(new SetGroupWriter(fi,
-                new SetGroup(sf.name(), ColumnOverlap.SlotColumn.contiguous(setFieldColumns(sf)),
-                    setFieldNodeIdExtraction(sf), path)));
-        }
-        return out;
-    }
-
-    private static List<OverlapColumn> insertColumnPlan(List<InputField> fields) {
-        return ColumnOverlap.groupByColumn(insertSetGroupWriters(fields));
-    }
-
-    /**
-     * Emits the agreement prep for every shared column on the INSERT plan. For each, a
-     * {@code List<Object>} gathers the present writers' values (presence-guarded, so an omitted writer
-     * cannot conflict), {@code requireColumnAgreement} pairwise-checks them against the first present
-     * (coerced through the column's {@code DataType}).
-     *
-     * <p>A nullable decode sent as an explicit {@code null} is a missing reference: it contributes
-     * nothing to the list, so the column takes the value of the writers that carry one. A plain
-     * writer's explicit {@code null} names the column and still enters the list. A present column can
-     * therefore have an empty list, when every present writer is a cleared reference, and then binds
-     * {@code NULL}.
-     *
-     * <p>On the single-row path that is all: the column is put only when some writer is present, and its
-     * cell reads the first present value, or {@code NULL} on an empty list ({@link #insertPresentCell}).
-     * On the bulk path ({@code bulk}) a {@code Field<?> <prefix>Cell<ci>} local also coalesces to
-     * {@code DSL.val} of the first present value; on an empty list, to a typed {@code NULL} when some
-     * writer is present and to a gap cell ({@code DSL.defaultValue}) when none is; and
-     * {@link #buildBulkInsertValues} emits that one local as the column's cell. An overlap reaching here
-     * always has at least one decode (the all-plain overlap is the validate-time reject), so a
-     * {@code NodeIdEncoder} class is always available.
-     */
-    private static void emitInsertAgreementPrep(CodeBlock.Builder locals, List<InputField> fields,
-            String mapLocal, String localPrefix, boolean bulk,
-            GeneratorUtils.ResolvedTableNames tablesOnly, TableRef tableRef) {
-        var fieldCn = ClassName.get("org.jooq", "Field");
-        var plan = insertColumnPlan(fields);
-        for (int ci = 0; ci < plan.size(); ci++) {
-            var oc = plan.get(ci);
-            if (!oc.shared()) {
-                continue;
-            }
-            var col = oc.column();
-            String listName = localPrefix + "Agree" + ci;
-            String cellName = localPrefix + "Cell" + ci;
-            String label = "input fields " + oc.contributors().stream()
-                .map(c -> "'" + c.writer().label() + "'")
-                .distinct()
-                .collect(java.util.stream.Collectors.joining(", "));
-            ClassName encoderClass = oc.contributors().stream()
-                .map(c -> ((SetGroupWriter) c.writer()).group())
-                .filter(g -> g.nidk() != null)
-                .map(g -> g.nidk().decodeMethod().encoderClass())
-                .findFirst().orElseThrow();
-            locals.addStatement("$T<$T> $L = new $T<>()",
-                ClassName.get(List.class), Object.class, listName, ClassName.get(ArrayList.class));
-            int wi = 0;
-            // The present-writer gather flows through the shared value-read seam
-            // (appendAgreementValue). A present INSERT decode local <prefix>_<fi> is null only for a
-            // cleared nullable reference (buildInsertDecodeLocals has already thrown on a wrong-type id),
-            // and the seam's `&& decodeLocal != null` guard drops exactly that writer out of the list.
-            for (var c : oc.contributors()) {
-                var v = (SetGroupWriter) c.writer();
-                appendAgreementValue(locals, v.group(), c.slot(), mapLocal,
-                    localPrefix + "_" + v.index(), listName, "ag" + ci + "w" + (wi++));
-            }
-            String idx = listName + "Idx";
-            locals.beginControlFlow("for (int $L = 1; $L < $L.size(); $L++)", idx, idx, listName, idx)
-                .addStatement("$T.requireColumnAgreement($S, $T.$L.$L.getDataType(), $L.get(0), $L.get($L))",
-                    encoderClass, label, tablesOnly.tablesClass(), tableRef.javaFieldName(), col.javaName(),
-                    listName, listName, idx)
-                .endControlFlow();
-            if (!bulk) {
-                continue;
-            }
-            locals.addStatement("$T<?> $L", fieldCn, cellName);
-            locals.beginControlFlow("if ($L.isEmpty())", listName)
-                .addStatement("$L = $L ? $T.val(null, $T.$L.$L.getDataType()) : $T.defaultValue($T.$L.$L.getDataType())",
-                    cellName, insertColumnPresenceGate(oc, mapLocal, "ig" + ci),
-                    DSL, tablesOnly.tablesClass(), tableRef.javaFieldName(), col.javaName(),
-                    DSL, tablesOnly.tablesClass(), tableRef.javaFieldName(), col.javaName())
-                .nextControlFlow("else")
-                .addStatement("$L = $T.val($L, $T.$L.$L.getDataType())",
-                    cellName, DSL,
-                    tablesOnly.fromWire(CodeBlock.of("$L.get(0)", listName), CodeBlock.of("$T.$L.$L.getDataType()",
-                        tablesOnly.tablesClass(), tableRef.javaFieldName(), col.javaName())),
-                    tablesOnly.tablesClass(), tableRef.javaFieldName(), col.javaName())
-                .endControlFlow();
-        }
     }
 
     /**
@@ -2398,8 +2276,7 @@ public class TypeFetcherGenerator {
      * The own-table column tuple a reference carrier writes to. Every write-side emitter reads its
      * columns through here, so the {@link FilterBinding.Remote} case has exactly one place to fail:
      * a remote-bound carrier identifies its target through a join and owns no column on this table,
-     * which the write rails' gates ({@code MutationInputResolver.admitMutationInputFields},
-     * {@code UpdateRowsWalker.classifyInto}, {@code DeleteRowsWalker.classifyInto}) reject before any
+     * which the write rails' gates ({@code UpdateRowsWalker.classifyInto}, {@code DeleteRowsWalker.classifyInto}) reject before any
      * emitter runs. Reaching here means a gate was bypassed, so it throws rather than inventing a
      * tuple and emitting a silently wrong statement.
      */
@@ -2447,7 +2324,7 @@ public class TypeFetcherGenerator {
 
     /**
      * Adapts a {@link SetGroup} (with its stable {@code index}, used to name the per-group decode
-     * local) into the shared {@link ColumnOverlap.ColumnWriter} view. The INSERT plan, the two
+     * local) into the shared {@link ColumnOverlap.ColumnWriter} view. The two
      * UPDATE-SET plan sites, and the cross-partition preamble build these and feed them to
      * {@link ColumnOverlap#groupByColumn} / the value-read seam. The emission downcasts
      * {@code Contributor.writer()} back to this view to reach the wrapped {@link SetGroup} (for the
@@ -2576,41 +2453,6 @@ public class TypeFetcherGenerator {
             block.endControlFlow();
         }
         block.endControlFlow();
-    }
-
-    /** A leaf carrier flattened out of (possibly) a {@link InputField.NestingField}, paired
-     *  with its wire access path. Produced by {@link #flattenInsertLeaves} so the INSERT emitters
-     *  walk a flat leaf list (never a {@code NestingField}) with a per-leaf descent path. */
-    private record InsertLeaf(InputField field, List<String> path) {}
-
-    /**
-     * Flatten {@code fields} into leaf carriers in declaration order, descending into any
- * {@link InputField.NestingField} grouping input and accumulating the SDL access path.
-     * A top-level leaf gets path {@code [name]}; a nested leaf gets the full key chain. The INSERT
-     * column-list / VALUES / decode-local emitters all walk this one flat list so a leaf's index
-     * (used to name its decode local) is consistent across them.
-     */
-    private static List<InsertLeaf> flattenInsertLeaves(List<InputField> fields, List<String> prefix) {
-        var out = new ArrayList<InsertLeaf>();
-        for (var f : fields) {
-            if (f instanceof InputField.NestingField nf) {
-                var child = new ArrayList<>(prefix);
-                child.add(nf.name());
-                out.addAll(flattenInsertLeaves(nf.fields(), child));
-            } else {
-                var path = new ArrayList<>(prefix);
-                path.add(f.name());
-                out.add(new InsertLeaf(f, path));
-            }
-        }
-        return out;
-    }
-
-    /** Whether an INSERT leaf that carries a decode local is spelled non-null ({@code ID!}) in the
-     *  SDL, so GraphQL rejects an explicit {@code null} for it before the fetcher runs. Only a
-     *  {@link InputField.SetField} carries a decode local, so every caller holds one. */
-    private static boolean insertLeafNonNull(InputField leaf) {
-        return ((InputField.SetField) leaf).nonNull();
     }
 
     /**
@@ -2846,8 +2688,7 @@ public class TypeFetcherGenerator {
      * </ul>
      *
      * <p>{@code presenceExpr} gates the throws where the local is declared unconditionally outside
-     * any presence guard: the bulk UPDATE SET arm ({@link #emitBulkSetDecodeLocals}) and the INSERT
-     * arms ({@link #buildInsertDecodeLocals}), single-row and bulk alike. There an omitted field, or a
+     * any presence guard: the bulk UPDATE SET arm ({@link #emitBulkSetDecodeLocals}). There an omitted field, or a
      * non-null leaf inside an omitted nullable grouping input, reads as a null wire value and must stay
      * an omission rather than becoming a refused clear or a mismatch. The single-row UPDATE SET arm
      * declares its local inside the presence guard and passes {@code null}.
@@ -3019,8 +2860,7 @@ public class TypeFetcherGenerator {
      * (presence-guarded; a present-but-mismatched id decodes to {@code null} and is skipped here, the
      * WHERE/SET decode locals surfacing the throw), the present values gathered into a {@code List}
      * and pairwise-checked through {@code requireColumnAgreement} (coerced via the column
-     * {@code DataType}). The throw names both contributing input fields, mirroring
-     * {@link #emitInsertAgreementPrep}'s label. Emits nothing when there are no obligations, so an
+     * {@code DataType}). The throw names both contributing input fields. Emits nothing when there are no obligations, so an
      * UPDATE with no overlap is untouched.
      */
     private static void emitKeySetAgreementPreamble(
@@ -3168,37 +3008,7 @@ public class TypeFetcherGenerator {
     }
 
     /**
- * Emits the UPSERT DO-UPDATE {@code setsUpdate.put(t.col, DSL.excluded(t.col))} statements
-     * for each {@code SetField}, guarded by a presence check on the SDL field name. Walks
-     * {@link #setFieldColumns} so composite and reference carriers emit one entry per target
-     * column.
-     */
-    private static void emitSetExcludedPuts(
-            CodeBlock.Builder block,
-            List<InputField.SetField> setFields,
-            String setsLocal,
-            String presenceLocal,
-            String presenceCall,
-            GeneratorUtils.ResolvedTableNames tablesOnly,
-            TableRef tableRef) {
-        for (var sf : setFields) {
-            var cols = setFieldColumns(sf);
-            block.beginControlFlow("if ($L.$L($S))", presenceLocal, presenceCall, sf.name());
-            for (var col : cols) {
-                block.addStatement(
-                    "$L.put($T.$L.$L, $T.excluded($T.$L.$L))",
-                    setsLocal,
-                    tablesOnly.tablesClass(), tableRef.javaFieldName(), col.javaName(),
-                    DSL,
-                    tablesOnly.tablesClass(), tableRef.javaFieldName(), col.javaName());
-            }
-            block.endControlFlow();
-        }
-    }
-
-    /**
-     * The per-column plan for the bulk UPDATE SET clause, the SET analogue of
-     * {@link #insertColumnPlan}: the shared {@link ColumnOverlap#groupByColumn} over {@link SetGroupWriter}
+     * The per-column plan for the bulk UPDATE SET clause: the shared {@link ColumnOverlap#groupByColumn} over {@link SetGroupWriter}
      * views (each carrying its source {@link SetGroup} index, the decode-local suffix). The three bulk SET
      * emitters ({@link #emitSetVColNameAdds}, {@link #emitSetBulkCellAdds}, {@link #emitSetVFieldPuts}) all
      * walk this one deterministic plan, so the {@code v(…)} column-name list, the per-row cells, and the
@@ -3225,8 +3035,7 @@ public class TypeFetcherGenerator {
     /**
      * A plan column's presence gate built from a per-writer gate over the writer's access path: the
      * single writer's gate for a disjoint column, the disjunction of its writers' gates for a shared
-     * one. The bulk-SET gate ({@link #setColumnPresenceGate}) and the INSERT gate
-     * ({@link #insertColumnPresenceGate}) differ only in the per-writer gate. {@code saltPrefix}
+     * one. The bulk-SET gate ({@link #setColumnPresenceGate}) supplies the per-writer gate. {@code saltPrefix}
      * uniquifies the nested pattern variables, suffixed per writer for a shared column.
      */
     private static CodeBlock columnPresenceDisjunction(OverlapColumn oc, String saltPrefix,
@@ -3291,7 +3100,7 @@ public class TypeFetcherGenerator {
      *
      * <ol>
      *   <li><b>Decode locals</b> ({@link #emitBulkSetDecodeLocals}) — one {@code Record<N>} per
-     *       NodeId-bearing {@link SetGroup}, declared once per row (INSERT-style: instanceof guard,
+     *       NodeId-bearing {@link SetGroup}, declared once per row (instanceof guard,
      *       presence-gated throw), so a composite group's columns and any shared-column gather all read the
      *       same decode, never re-decoding per writer.</li>
      *   <li><b>Cells</b> — one {@code cells.add} per plan column: a <b>disjoint</b> column reproduces the
@@ -3299,8 +3108,7 @@ public class TypeFetcherGenerator {
      *       per-row value); a <b>within-SET shared</b> column gathers the present writers' values (reusing
      *       {@link #appendAgreementValue}), pairwise-checks them through
      *       {@code NodeIdEncoder.requireColumnAgreement}, and adds the single coalesced
-     *       {@code DSL.val(firstPresent, col.getDataType())} cell — {@link #emitInsertAgreementPrep}'s
-     *       coalesced-cell shape transplanted into the row loop. There is no {@code DSL.defaultValue}
+     *       {@code DSL.val(firstPresent, col.getDataType())} cell. There is no {@code DSL.defaultValue}
      *       branch, since the conditional gate guarantees a present writer, but not a value: a cleared
      *       reference contributes none, so when every present writer is one the cell is {@code NULL}.</li>
      * </ol>
@@ -3392,8 +3200,7 @@ public class TypeFetcherGenerator {
 
     /**
      * Emits the per-row decode locals for the bulk SET clause: one {@code Record<N>} per
-     * {@link SetGroup} carrying a {@code @nodeId}, declared once per row. Like
-     * {@link #buildInsertDecodeLocals}, the local is declared unconditionally and goes through
+     * {@link SetGroup} carrying a {@code @nodeId}, declared once per row. The local is declared unconditionally and goes through
      * {@link #appendSetDecodeLocal} with the leaf's presence expression, so its throws are
      * presence-gated (a present-but-mismatched id surfaces the same client error as
      * the single-row path).
@@ -3773,108 +3580,11 @@ public class TypeFetcherGenerator {
     }
 
     /**
-     * Emits a fetcher for the Upsert write arm: a synchronous static
-     * method that runs {@code dsl.insertInto(table, cols...).values(vals...).onConflict(<keys>)
-     * .doUpdate().set(col, val)... .returningResult(<keys or $project>).fetchOne(...)}.
-     *
-     * <p>Column/values lists are identical to INSERT (every {@code InputField.ColumnBackedField} in
-     * declaration order, the fields bound to the conflict key included so the user-supplied key lands
-     * on the insert branch). Conflict keys come from {@code tia.fieldBindings()}. Conflict action: when
-     * {@code tia.setFields()} is non-empty, emit {@code .doUpdate().set(...)} over those fields;
-     * otherwise emit {@code .doNothing()} (jOOQ rejects {@code .doUpdate()} with an empty SET).
-     *
-     * <p>PostgreSQL-only: {@code ON CONFLICT} is a Postgres extension.
-     */
-    private static MethodSpec buildMutationUpsertFetcher(TypeFetcherEmissionContext ctx, MutationField.DmlTableField f,
-                                                          OperationMember.Write.Upsert w,
-                                                          String outputPackage,
-                                                          no.sikt.graphitron.command.LauncherCommand row,
-                                                          no.sikt.graphitron.command.CarrierDsl carrierDsl) {
-        var tia = w.input();
-        var tableRef = tia.inputTable();
-        var tablesOnly = GeneratorUtils.ResolvedTableNames.ofTable(tableRef, outputPackage);
-        String tableLocal = tablesOnly.tableLocalName();
-
-        // When the .doUpdate() branch fires, build the SET map dynamically from
-        // the present-key set and bind each value to DSL.excluded(col) (the just-attempted
-        // INSERT cell). An omitted field leaves its column out of the INSERT branch (it takes the
-        // column default) *and* drops out of DO UPDATE SET on the conflict branch, so the existing
-        // row's value survives a conflict (PATCH semantics on the update branch). A naive
-        // `c = EXCLUDED.c` for every setFields() column would resolve EXCLUDED.c to the table
-        // default for an omitted column, overwriting the existing row's value with the default;
-        // dynamic SET avoids that silent-data-loss footgun. The .doNothing() mode (setFields() empty
-        // at codegen) skips the walk entirely. On the bulk arm, the present-key set is
-        // captured once from the first row (firstKeys) after a uniformity guard ensures
-        // every row's keySet matches; one shared SET clause is correct because every
-        // conflicting INSERT row uses the same EXCLUDED column set.
-        var fieldClass = ClassName.get("org.jooq", "Field");
-        var linkedHashMap = ClassName.get("java.util", "LinkedHashMap");
-        var postInGuard = CodeBlock.builder();
-        if (!tia.setFields().isEmpty()) {
-            String presentKeysLocal;
-            if (tia.list()) {
-                postInGuard.addStatement("$T<?> firstKeys = in.get(0).keySet()", SET);
-                postInGuard.add(buildUniformShapeGuard("UPSERT"));
-                presentKeysLocal = "firstKeys";
-            } else {
-                presentKeysLocal = "in.keySet()";
-            }
-            postInGuard.addStatement("$T<$T<?>, Object> setsUpdate = new $T<>()", MAP, fieldClass, linkedHashMap);
-            emitSetExcludedPuts(postInGuard, tia.setFields(), "setsUpdate",
-                presentKeysLocal.equals("in.keySet()") ? "in" : presentKeysLocal,
-                presentKeysLocal.equals("in.keySet()") ? "containsKey" : "contains",
-                tablesOnly, tableRef);
-            postInGuard.beginControlFlow("if (setsUpdate.isEmpty())")
-                .addStatement("throw new $T($S)", IllegalArgumentException.class,
-                    "@mutation(typeName: UPSERT) call has no settable fields present; "
-                        + "only the fields bound to the conflict key were provided")
-                .endControlFlow();
-        }
-
-        var conflictCols = CodeBlock.builder();
-        var conflictTargetColumns = new ArrayList<no.sikt.graphitron.model.jooq.ColumnRef>();
-        for (var g : tia.fieldBindings()) conflictTargetColumns.addAll(g.targetColumns());
-        for (int i = 0; i < conflictTargetColumns.size(); i++) {
-            if (i > 0) conflictCols.add(", ");
-            conflictCols.add("$T.$L.$L",
-                tablesOnly.tablesClass(), tableRef.javaFieldName(),
-                conflictTargetColumns.get(i).javaName());
-        }
-
-        // The INSERT prep follows the setsUpdate-side guards, keeping the statement order
-        // (uniform-shape guard → setsUpdate construction → INSERT columns and cells).
-        var values = tia.list()
-            ? buildBulkInsertValues(tia.fields(), tableLocal, tablesOnly, tableRef, clientExceptionClass(outputPackage))
-            : buildSingleRowInsertValues(tia.fields(), "in", tableLocal, tablesOnly, tableRef, clientExceptionClass(outputPackage));
-        postInGuard.add(values.prep());
-        var dmlChain = CodeBlock.builder().add(values.chain());
-        dmlChain.add(".onConflict(").add(conflictCols.build()).add(")\n");
-        if (!tia.setFields().isEmpty()) {
-            dmlChain.add(".doUpdate()\n").add(".set(setsUpdate)\n");
-        } else {
-            dmlChain.add(".doNothing()\n");
-        }
-
-        // JOOQ silently translates `.onConflict(...).doUpdate()` (and `.doNothing()`) to an
-        // Oracle `MERGE INTO ...` statement whose concurrency, conflict-key matching, and
-        // `RETURNING` semantics differ from PostgreSQL `ON CONFLICT`, and it exposes no setting to
-        // disable the emulation. The Oracle rejection is a typed
-        // DialectRequirement.RejectsFamily(ORACLE) on the model, rendered by emitDialectGuard
-        // (jOOQ's family() folds every commercial ORACLE* version to ORACLE, so the guard gates
-        // them all).
-        return buildDmlFetcher(ctx, f, f.returnExpression(),
-            tia.name(), tableRef, tablesOnly, tableLocal,
-            outputPackage, new KeyStatement.Chain(dmlChain.build()), f.dialectRequirement(), postInGuard.build(), tia.list(),
-            row, carrierDsl);
-    }
-
-    /**
      * Bulk-arm uniform-shape guard: emits a runtime walk across {@code in} that throws
      * {@link IllegalArgumentException} when any row's {@code keySet()} diverges from
      * {@code firstKeys}. Caller must have bound {@code firstKeys} immediately above (the
-     * code-block reads from that local). Used by bulk UPDATE (always when set-side fields
-     * are present) and bulk UPSERT (only when {@code tia.setFields()} is non-empty,
-     * i.e. {@code .doUpdate()} mode).
+     * code-block reads from that local). Used by bulk UPDATE (when set-side fields
+     * are present).
      */
     private static CodeBlock buildUniformShapeGuard(String verb) {
         return CodeBlock.builder()
@@ -3898,9 +3608,7 @@ public class TypeFetcherGenerator {
      *
      * <p>Only the {@code UPDATE … FROM (VALUES …)} bulk shape needs this: it is the one bulk DML form
      * whose column list must mean the same thing in every row. Bulk DELETE (per-row WHERE) reads each
-     * {@code row} independently, and bulk INSERT ({@link #buildBulkInsertValues}) builds its column
-     * list from every row and fills a row's gaps with gap cells, so neither needs cross-row
-     * nested-shape agreement.
+     * {@code row} independently, so it needs no cross-row nested-shape agreement.
      */
     private static CodeBlock buildNestedShapeGuards(List<SetGroup> setGroups) {
         var prefixes = new LinkedHashSet<List<String>>();
@@ -4409,9 +4117,7 @@ public class TypeFetcherGenerator {
      *   <li>{@code dialectRequirement} — the verb's typed dialect constraint, always present
      *       from the model ({@link DialectRequirement.None} when unconstrained). Rendered by
      *       {@link #emitDialectGuard} immediately after the {@code dsl} local is bound, before the
-     *       {@code in} cast. UPSERT carries {@link DialectRequirement.RejectsFamily}({@code ORACLE})
-     *       (jOOQ silently translates {@code .onConflict(...)} to {@code MERGE INTO} on Oracle, with
-     *       semantics drift) and bulk UPDATE carries {@link DialectRequirement.RequiresFamily}
+     *       {@code in} cast. Bulk UPDATE carries {@link DialectRequirement.RequiresFamily}
      *       ({@code POSTGRES}) (the {@code UPDATE ... FROM (VALUES ...)} form is a Postgres
      *       extension); INSERT / DELETE / single-row UPDATE carry {@code None} and emit nothing.</li>
      *   <li>{@code postInGuard} — emitted after the {@code in} cast and the column-length
@@ -4419,7 +4125,7 @@ public class TypeFetcherGenerator {
      *       {@link no.sikt.graphitron.rewrite.model.DmlWriteField#lengthCheck()} is
      *       {@link no.sikt.graphitron.rewrite.model.LengthCheck.Checked}), and before
      *       {@code tableLocal} is bound (and after the empty-list short-circuit when
-     *       {@code listInput}). Used by UPDATE / UPSERT to build the dynamic SET map from the
+     *       {@code listInput}). Used by UPDATE to build the dynamic SET map from the
      *       present-key set (UPDATE reads an empty map as an empty patch, see
      *       {@link KeyStatement}), and by bulk UPDATE to run the uniform-shape and
      *       duplicate-lookup-key guards before chain construction.</li>
@@ -4534,7 +4240,7 @@ public class TypeFetcherGenerator {
 
     /**
      * Renders the request-time dialect guard from the model's typed {@link DialectRequirement}.
-     * Both the {@code RequiresFamily} and {@code RejectsFamily} arms compare
+     * The {@code RequiresFamily} arm compares
      * {@code dsl.dialect().family().name()} against the family's {@link SqlDialectFamily#jooqFamilyName()}
      * and throw an {@link UnsupportedOperationException} carrying the model's {@code reason()}.
      *
@@ -4553,11 +4259,6 @@ public class TypeFetcherGenerator {
             case DialectRequirement.None ignored -> { /* no dialect constraint */ }
             case DialectRequirement.RequiresFamily r ->
                 b.beginControlFlow("if (!$S.equals(dsl.dialect().family().name()))",
-                        r.family().jooqFamilyName())
-                 .addStatement("throw new $T($S)", UnsupportedOperationException.class, r.reason())
-                 .endControlFlow();
-            case DialectRequirement.RejectsFamily r ->
-                b.beginControlFlow("if ($S.equals(dsl.dialect().family().name()))",
                         r.family().jooqFamilyName())
                  .addStatement("throw new $T($S)", UnsupportedOperationException.class, r.reason())
                  .endControlFlow();
@@ -5024,8 +4725,7 @@ public class TypeFetcherGenerator {
      * errors during traversal cannot undo the DML.
      *
      * <p>DML chain construction reuses the existing per-kind helpers
-     * ({@link #buildSingleRowInsertValues}, {@link #buildLookupWhereSingleRow}) so the SET / WHERE /
-     * ON CONFLICT logic stays in lock-step with the direct-{@code @table} fetcher. DELETE is
+     * ({@link #buildLookupWhereSingleRow}) so the SET / WHERE logic stays in lock-step with the direct-{@code @table} fetcher. DELETE is
      * not handled here because the mutation classifier rejects DELETE-with-carrier; the row
      * is gone before the response SELECT can read it. Bulk-input + single-payload combinations
      * are rejected upstream by {@code MutationInputResolver.validateReturnType} (Invariant
@@ -5044,17 +4744,9 @@ public class TypeFetcherGenerator {
      */
     private static MethodSpec buildMutationDmlRecordFetcher(
             TypeFetcherEmissionContext ctx, MutationField.MutationDmlRecordField f, String outputPackage) {
-        // One fetcher skeleton, per-write-arm chain: the Insert / Upsert arms drive the
-        // statement off the @table input arg, the Update / Delete arms off their walker
-        // carriers (the same sources the direct-return bodies read).
+        // One fetcher skeleton, per-write-arm chain: the Update / Delete arms drive the
+        // statement off their walker carriers (the same sources the direct-return bodies read).
         return switch (f.write()) {
-            case OperationMember.Write.Insert _, OperationMember.Write.Upsert _ -> {
-                var input = recordCarrierInput(f.write());
-                yield buildSingleRecordTwoStepFetcher(
-                    ctx, f, input.name(), input.inputTable(), f.returning(), f.errorChannel(), f.lengthCheck(), f.qualifiedName(),
-                    (tablesOnly, tableLocal) -> buildDmlChainForRecord(f.write(), input.inputTable(), tablesOnly, tableLocal, clientExceptionClass(outputPackage)),
-                    outputPackage);
-            }
             case OperationMember.Write.Update w -> {
                 var setGroups = setGroupsOf(w.updateRows().setColumns());
                 var keyGroups = keyGroupsOf(w.updateRows().keyColumns());
@@ -5080,26 +4772,9 @@ public class TypeFetcherGenerator {
     }
 
     /**
-     * The record carriers' {@code @table} input surface: the Insert / Upsert arms carry it; an
-     * Update or Delete arm on a record carrier is rejected by the leaf's compact constructor,
-     * so those arms are drift guards, not dispatch.
-     */
-    private static no.sikt.graphitron.rewrite.ArgumentRef.InputTypeArg.TableInputArg recordCarrierInput(
-            OperationMember.Write.Dml write) {
-        return switch (write) {
-            case OperationMember.Write.Insert i -> i.input();
-            case OperationMember.Write.Upsert u -> u.input();
-            case OperationMember.Write.Update _, OperationMember.Write.Delete _ ->
-                throw new IllegalStateException(
-                    "record-backed DML carrier holds a write arm its constructor rejects: "
-                    + write.getClass().getSimpleName());
-        };
-    }
-
-    /**
  * The two-step single-record DML emit skeleton shared by
-     * {@link #buildMutationDmlRecordFetcher} (record-carrier INSERT/UPSERT/DELETE, SET/WHERE off the
-     * {@code TableInputArg}) and {@link #buildMutationUpdatePayloadFetcher} (payload-returning
+     * {@link #buildMutationDmlRecordFetcher} (record-carrier UPDATE/DELETE, SET/WHERE off their walker
+     * carriers) and {@link #buildMutationUpdatePayloadFetcher} (payload-returning
      * UPDATE, SET/WHERE off the {@link UpdateRows} carrier). The shape is invariant across both: a
      * {@code .returningResult(<returning>).fetchOne()} inside {@code dsl.transactionResult(...)},
      * a success return, and a catch arm. The captured columns are the leaf's
@@ -5310,7 +4985,7 @@ public class TypeFetcherGenerator {
      */
     private sealed interface KeyStatement {
 
-        /** A verb with no empty-patch read (INSERT, DELETE, UPSERT): the chain plus {@code .returningResult(K)}. */
+        /** A verb with no empty-patch read (DELETE): the chain plus {@code .returningResult(K)}. */
         record Chain(CodeBlock chain) implements KeyStatement {}
 
         /** Keyed UPDATE: {@code update(t).set(sets).where(W)}, read as {@code select(K).from(t).where(W)}. */
@@ -5493,24 +5168,6 @@ public class TypeFetcherGenerator {
             .build();
     }
 
-    private static DmlChainAndGuards buildDmlChainForRecord(
-            OperationMember.Write.Dml write,
-            TableRef tableRef,
-            GeneratorUtils.ResolvedTableNames tablesOnly,
-            String tableLocal,
-            ClassName clientException) {
-        return switch (write) {
-            case OperationMember.Write.Insert i -> buildRecordInsertChain(i.input(), tableRef, tablesOnly, tableLocal, clientException);
-            case OperationMember.Write.Upsert u -> buildRecordUpsertChain(u.input(), tableRef, tablesOnly, tableLocal, clientException);
-            // Unreachable: MutationDmlRecordField's compact constructor rejects these arms; the
-            // payload-returning UPDATE / DELETE ride their walker-carrier leaves.
-            case OperationMember.Write.Update _, OperationMember.Write.Delete _ ->
-                throw new IllegalStateException(
-                    "record-backed DML carrier holds a write arm its constructor rejects: "
-                    + write.getClass().getSimpleName());
-        };
-    }
-
     /**
      * Single-row DELETE chain for the payload-returning Delete write arm on the record
      * carrier. Mirrors the direct-return DELETE chain ({@link #buildMutationDeleteFetcher}): same
@@ -5542,60 +5199,6 @@ public class TypeFetcherGenerator {
         return new DmlChainAndGuards(new KeyStatement.Chain(chain), preGuard.build(), onMiss);
     }
 
-    private static DmlChainAndGuards buildRecordInsertChain(
-            no.sikt.graphitron.rewrite.ArgumentRef.InputTypeArg.TableInputArg tia,
-            TableRef tableRef, GeneratorUtils.ResolvedTableNames tablesOnly, String tableLocal,
-            ClassName clientException) {
-        var values = tia.list()
-            ? buildBulkInsertValues(tia.fields(), tableLocal, tablesOnly, tableRef, clientException)
-            : buildSingleRowInsertValues(tia.fields(), "in", tableLocal, tablesOnly, tableRef, clientException);
-        return new DmlChainAndGuards(new KeyStatement.Chain(values.chain()), values.prep());
-    }
-
-    private static DmlChainAndGuards buildRecordUpsertChain(
-            no.sikt.graphitron.rewrite.ArgumentRef.InputTypeArg.TableInputArg tia,
-            TableRef tableRef, GeneratorUtils.ResolvedTableNames tablesOnly, String tableLocal,
-            ClassName clientException) {
-        if (tia.list()) {
-            throw new UnsupportedOperationException(
-                "Bulk UPSERT on MutationDmlRecordField is not yet implemented; use single-input "
-                    + "UPSERT or open a follow-up for the bulk-conflict shape");
-        }
-        var fieldClass = ClassName.get("org.jooq", "Field");
-        var linkedHashMap = ClassName.get("java.util", "LinkedHashMap");
-        var preGuard = CodeBlock.builder();
-        if (!tia.setFields().isEmpty()) {
-            preGuard.addStatement("$T<$T<?>, Object> setsUpdate = new $T<>()", MAP, fieldClass, linkedHashMap);
-            emitSetExcludedPuts(preGuard, tia.setFields(), "setsUpdate", "in", "containsKey",
-                tablesOnly, tableRef);
-            preGuard.beginControlFlow("if (setsUpdate.isEmpty())")
-                .addStatement("throw new $T($S)", IllegalArgumentException.class,
-                    "@mutation(typeName: UPSERT) call has no settable fields present; "
-                        + "only the fields bound to the conflict key were provided")
-                .endControlFlow();
-        }
-        var values = buildSingleRowInsertValues(tia.fields(), "in", tableLocal, tablesOnly, tableRef, clientException);
-        preGuard.add(values.prep());
-        var conflictCols = CodeBlock.builder();
-        var conflictTargetColumns = new ArrayList<no.sikt.graphitron.model.jooq.ColumnRef>();
-        for (var g : tia.fieldBindings()) conflictTargetColumns.addAll(g.targetColumns());
-        for (int i = 0; i < conflictTargetColumns.size(); i++) {
-            if (i > 0) conflictCols.add(", ");
-            conflictCols.add("$T.$L.$L",
-                tablesOnly.tablesClass(), tableRef.javaFieldName(),
-                conflictTargetColumns.get(i).javaName());
-        }
-        var chain = CodeBlock.builder()
-            .add(values.chain())
-            .add(".onConflict(").add(conflictCols.build()).add(")\n");
-        if (!tia.setFields().isEmpty()) {
-            chain.add(".doUpdate()\n").add(".set(setsUpdate)\n");
-        } else {
-            chain.add(".doNothing()\n");
-        }
-        return new DmlChainAndGuards(new KeyStatement.Chain(chain.build()), preGuard.build());
-    }
-
     /**
      * Emits the fetcher for a {@link MutationField.MutationBulkDmlRecordField}: a record-
      * returning DML mutation with bulk DML input and a list-shaped data field on the
@@ -5622,8 +5225,7 @@ public class TypeFetcherGenerator {
      * bulk arms).
      *
      * <p>DELETE-with-payload-return is rejected at the compact-constructor on
-     * {@link MutationField.MutationBulkDmlRecordField}; UPSERT is deferred under the
-     * cardinality-safety regime, also rejected at the compact-constructor.
+     * {@link MutationField.MutationBulkDmlRecordField}.
      *
      * <p><b>Design decision: per-row {@code .returningResult(pkCols)} not {@code .returning(*)}.</b>
      * Same rationale as {@link #buildMutationDmlRecordFetcher}: minimise the transaction window
@@ -5636,18 +5238,8 @@ public class TypeFetcherGenerator {
      */
     private static MethodSpec buildMutationBulkDmlRecordFetcher(
             TypeFetcherEmissionContext ctx, MutationField.MutationBulkDmlRecordField f, String outputPackage) {
-        // One bulk skeleton, per-write-arm per-row body; the Upsert arm is rejected at the
-        // leaf's compact constructor under the cardinality-safety regime.
+        // One bulk skeleton, per-write-arm per-row body.
         return switch (f.write()) {
-            case OperationMember.Write.Insert _ -> {
-                var input = recordCarrierInput(f.write());
-                yield buildBulkRecordTwoStepFetcher(
-                    ctx, f, input.name(), input.inputTable(), f.returning(), f.errorChannel(), f.lengthCheck(), f.qualifiedName(),
-                    "INSERT",
-                    (tablesOnly, tableLocal, pkCols, recordRowType) ->
-                        buildBulkRecordPerRowBody(f.write(), input.inputTable(), tablesOnly, tableLocal, pkCols, recordRowType, clientExceptionClass(outputPackage)),
-                    outputPackage);
-            }
             case OperationMember.Write.Update w -> {
                 var setGroups = setGroupsOf(w.updateRows().setColumns());
                 var keyGroups = keyGroupsOf(w.updateRows().keyColumns());
@@ -5671,8 +5263,6 @@ public class TypeFetcherGenerator {
                         recordRowType, clientExceptionClass(outputPackage)),
                     outputPackage);
             }
-            case OperationMember.Write.Upsert _ -> throw new IllegalStateException(
-                "bulk record-backed DML carrier holds an Upsert write arm its constructor rejects");
         };
     }
 
@@ -5697,8 +5287,6 @@ public class TypeFetcherGenerator {
      * ({@link #singleRowMissBranch}).
      */
     private sealed interface MissPolicy {
-        /** The statement always yields a row ({@code INSERT … RETURNING}); a plain append. */
-        record CannotMiss() implements MissPolicy {}
         /** A miss aborts the call at that row. */
         record FailFast() implements MissPolicy {}
         /** A miss takes {@code echo}, built from the row's own input, in place of the record. */
@@ -5709,7 +5297,7 @@ public class TypeFetcherGenerator {
 
     /**
      * The bulk two-step DML emit skeleton behind {@link #buildMutationBulkDmlRecordFetcher}
-     * (payload-returning bulk INSERT, UPDATE and DELETE). The shape is invariant: an empty-list
+     * (payload-returning bulk UPDATE and DELETE). The shape is invariant: an empty-list
      * short-circuit, then a per-row N+1 accumulator collecting the leaf's
      * {@link no.sikt.graphitron.rewrite.model.Returning} columns (the primary key, widened to the
      * node key on a DELETE whose payload ids need it) into a {@code Result<RecordN>} in input order
@@ -5839,7 +5427,6 @@ public class TypeFetcherGenerator {
             .addStatement("$T<?, ?> row = in.get(rowIndex)", MAP)
             .add(perRow.statement());
         switch (perRow.onMiss()) {
-            case MissPolicy.CannotMiss _ -> tx.addStatement("$L.add(rec)", into);
             case MissPolicy.FailFast _ -> tx
                 .beginControlFlow("if (rec == null)")
                 .addStatement("throw new $T($S + rowIndex + $S)", IllegalStateException.class,
@@ -5911,35 +5498,6 @@ public class TypeFetcherGenerator {
     }
 
     /**
-     * Builds the per-row DML body for {@link #buildMutationBulkDmlRecordFetcher}, the code that
-     * runs once per input row inside the transactionResult loop, dispatching on the carried
-     * write arm. The live arm is Insert: per-row
-     * {@code insertInto(table, cols).values(perCell).returningResult(PK).fetchOne()}. The other
-     * arms are rejected at the leaf's compact constructor and never reach this dispatch; they
-     * throw to guard against a future widening accident.
-     */
-    private static PerRow buildBulkRecordPerRowBody(
-            OperationMember.Write.Dml write,
-            TableRef tableRef, GeneratorUtils.ResolvedTableNames tablesOnly,
-            String tableLocal,
-            List<no.sikt.graphitron.model.jooq.ColumnRef> pkCols,
-            TypeName recordRowType,
-            ClassName clientException) {
-        return switch (write) {
-            case OperationMember.Write.Insert i -> buildBulkRecordPerRowInsertBody(
-                i.input(), tableRef, tablesOnly, tableLocal, pkCols, recordRowType, clientException);
-            // Unreachable: MutationBulkDmlRecordField's compact constructor rejects these arms
-            // (UPSERT under the cardinality-safety regime; UPDATE / DELETE ride their
-            // walker-carrier leaves). Drift guards, not dispatch.
-            case OperationMember.Write.Upsert _, OperationMember.Write.Update _,
-                 OperationMember.Write.Delete _ ->
-                throw new IllegalStateException(
-                    "bulk record-backed DML carrier holds a write arm its constructor rejects: "
-                    + write.getClass().getSimpleName());
-        };
-    }
-
-    /**
      * Per-row DELETE body for the key-identified bulk DELETE, payload-returning (driven from
      * {@link #buildMutationBulkDmlRecordFetcher}) or direct-return {@code [ID!]} (driven from
      * {@link #buildMutationDeleteFetcher}). Each input row builds a
@@ -5976,24 +5534,6 @@ public class TypeFetcherGenerator {
                 idem -> missingRowEcho(idem, whereChunk, "txd", tablesOnly, tableRef))
             .orElse(new MissPolicy.FailFast());
         return new PerRow(body.build(), onMiss);
-    }
-
-    private static PerRow buildBulkRecordPerRowInsertBody(
-            no.sikt.graphitron.rewrite.ArgumentRef.InputTypeArg.TableInputArg tia,
-            TableRef tableRef, GeneratorUtils.ResolvedTableNames tablesOnly,
-            String tableLocal,
-            List<no.sikt.graphitron.model.jooq.ColumnRef> pkCols,
-            TypeName recordRowType,
-            ClassName clientException) {
-        // One statement per row, so each row takes the single-row shape: its omitted fields leave
-        // their columns out, and no DEFAULT is written even when the rows differ.
-        var values = buildSingleRowInsertValues(tia.fields(), "row", tableLocal, tablesOnly, tableRef, clientException);
-        var body = CodeBlock.builder();
-        body.add(values.prep());
-        body.add("$T rec = txd", recordRowType).indent().indent().add(values.chain()).unindent().unindent()
-            .add("    .returningResult(").add(buildPkFieldList(pkCols, tablesOnly, tableRef)).add(")\n")
-            .add("    .fetchOne();\n");
-        return new PerRow(body.build(), new MissPolicy.CannotMiss());
     }
 
     /**

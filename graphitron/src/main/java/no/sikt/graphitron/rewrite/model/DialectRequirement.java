@@ -8,21 +8,16 @@ package no.sikt.graphitron.rewrite.model;
  * validate time once the consumer's target dialect is known at codegen time.
  *
  * <p>Sealed with an explicit {@link None} arm rather than {@code Optional<DialectRequirement>}: the
- * principle "sealed hierarchies over presence-or-absence" prefers named arms, and the two live
- * guards have genuinely different semantics. UPSERT <em>rejects</em> Oracle (jOOQ silently
- * mistranslates {@code ON CONFLICT} to {@code MERGE INTO} there; other dialects throw their own
- * error rather than mistranslate, so only Oracle needs gating), while bulk UPDATE <em>requires</em>
- * Postgres (the {@code UPDATE ... FROM (VALUES ...)} form is a Postgres extension). Collapsing both
- * into one {@code RequiresFamily(POSTGRES)} arm would silently widen UPSERT's reach from "reject
- * Oracle" to "reject every non-Postgres dialect", which is a behaviour change, not a refactor.
+ * principle "sealed hierarchies over presence-or-absence" prefers named arms. The one live guard is
+ * bulk UPDATE, which <em>requires</em> Postgres (the {@code UPDATE ... FROM (VALUES ...)} form is a
+ * Postgres extension).
  *
  * <p>Further arms (e.g. {@code RequiresAnyOf(Set<SqlDialectFamily>)}) can land later without
  * touching every consumer.
  */
 public sealed interface DialectRequirement
         permits DialectRequirement.None,
-                DialectRequirement.RequiresFamily,
-                DialectRequirement.RejectsFamily {
+                DialectRequirement.RequiresFamily {
 
     /** No dialect constraint; the verb emits valid SQL on every dialect graphitron targets. */
     record None() implements DialectRequirement {
@@ -31,7 +26,4 @@ public sealed interface DialectRequirement
 
     /** Throw at request time unless the dialect is {@code family}; {@code reason} is the message. */
     record RequiresFamily(SqlDialectFamily family, String reason) implements DialectRequirement {}
-
-    /** Throw at request time when the dialect is {@code family}; {@code reason} is the message. */
-    record RejectsFamily(SqlDialectFamily family, String reason) implements DialectRequirement {}
 }

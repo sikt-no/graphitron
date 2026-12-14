@@ -38,8 +38,7 @@ class LintRuleCatalogueTest {
         assertThat(classifier).containsExactlyInAnyOrder(
             "splitquery-redundant-on-discriminated-interface-child",
             "redundant-record-directive",
-            "asconnection-same-table-pk-in",
-            "dml-write-length-unrouted");
+            "asconnection-same-table-pk-in");
     }
 
     @Test

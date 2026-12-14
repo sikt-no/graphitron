@@ -12290,4 +12290,118 @@ class GraphQLQueryTest {
         assertThat(grace.get("displayName")).as("inherited field resolved via the parent reference join to party").isEqualTo("Grace Hopper");
         assertThat(grace.get("birthDate")).asString().startsWith("1906");
     }
+    // ===== The insert shapes the store renders off the rows an insert wrote =====
+
+    /** Removes the films the test inserted under {@code title}, so the seeded set stays as it was. */
+    private void deleteFilmsTitled(String title) {
+        dsl.deleteFrom(DSL.table("film")).where(DSL.field("title", String.class).eq(title)).execute();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void insertShape_idPayloadField_encodesTheWrittenFilmsNodeId() {
+        String title = "INSERT-ID-PAYLOAD-" + java.util.UUID.randomUUID();
+        try {
+            var result = executeRaw("""
+                mutation { createFilmIdPayload(in: { title: "%s", languageId: 1 }) { id } }
+                """.formatted(title));
+            assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+            Map<String, Object> data = result.getData();
+            String id = (String) ((Map<String, Object>) data.get("createFilmIdPayload")).get("id");
+            Integer filmId = dsl.select(DSL.field("film_id", Integer.class)).from(DSL.table("film"))
+                .where(DSL.field("title", String.class).eq(title)).fetchOne(0, Integer.class);
+            assertThat(id).isEqualTo(no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", filmId));
+        } finally {
+            deleteFilmsTitled(title);
+        }
+    }
+
+    @Test
+    void insertShape_listDataFieldUnderASingleInput_holdsTheOneWrittenRow() {
+        String title = "INSERT-LIST-PAYLOAD-" + java.util.UUID.randomUUID();
+        try {
+            Map<String, Object> data = execute("""
+                mutation { createFilmListPayload(in: { title: "%s", languageId: 1 }) { films { title languageId } } }
+                """.formatted(title));
+            assertThat(data).extractingByKey("createFilmListPayload", as(MAP))
+                .extractingByKey("films", as(list(Map.class)))
+                .singleElement(as(MAP))
+                .containsEntry("title", title)
+                .containsEntry("languageId", 1);
+        } finally {
+            deleteFilmsTitled(title);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void insertShape_twoDataFields_eachReadTheWrittenRow() {
+        String title = "INSERT-TWICE-PAYLOAD-" + java.util.UUID.randomUUID();
+        try {
+            Map<String, Object> data = execute("""
+                mutation { createFilmTwicePayload(in: { title: "%s", languageId: 1 }) { film { filmId title } again { filmId title } } }
+                """.formatted(title));
+            var payload = (Map<String, Object>) data.get("createFilmTwicePayload");
+            assertThat((Map<String, Object>) payload.get("film")).containsEntry("title", title);
+            assertThat(payload.get("again")).as("both fields read the one row written").isEqualTo(payload.get("film"));
+            assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("title", String.class).eq(title)))
+                .as("one statement, one row").isEqualTo(1);
+        } finally {
+            deleteFilmsTitled(title);
+        }
+    }
+
+    @Test
+    void insertShape_errorsOnlyPayload_writesAndAnswersNullErrors() {
+        String title = "INSERT-ERRORS-PAYLOAD-" + java.util.UUID.randomUUID();
+        try {
+            var result = executeRaw("""
+                mutation { createFilmErrorsPayload(in: { title: "%s", languageId: 1 }) { errors { __typename } } }
+                """.formatted(title));
+            assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+            Map<String, Object> data = result.getData();
+            assertThat(data).extractingByKey("createFilmErrorsPayload", as(MAP)).containsEntry("errors", null);
+            assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("title", String.class).eq(title)))
+                .as("the write runs though the payload reads none of it").isEqualTo(1);
+        } finally {
+            deleteFilmsTitled(title);
+        }
+    }
+
+    @Test
+    void insertShape_errorsOnlyPayload_routesADatabaseFailureIntoItsErrors() {
+        var result = executeRaw("""
+            mutation { createFilmErrorsPayload(in: { title: "INSERT-ERRORS-FK", languageId: 99999 }) { errors { __typename } } }
+            """);
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        Map<String, Object> data = result.getData();
+        assertThat(data).extractingByKey("createFilmErrorsPayload", as(MAP))
+            .extractingByKey("errors", as(list(Map.class)))
+            .singleElement(as(MAP))
+            .containsEntry("__typename", "FilmCreateConstraintViolation");
+    }
+
+    @Test
+    void insertShape_compositeNodeIdCarrier_writesTheRowItsIdNames() {
+        int actorId = 1;
+        Integer filmId = dsl.select(DSL.field("film_id", Integer.class)).from(DSL.table("film"))
+            .where(DSL.field("film_id", Integer.class).notIn(DSL.select(DSL.field("film_id", Integer.class))
+                .from(DSL.table("film_actor")).where(DSL.field("actor_id", Integer.class).eq(actorId))))
+            .orderBy(DSL.field("film_id")).limit(1).fetchOne(0, Integer.class);
+        String id = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("FilmActor", actorId, filmId);
+        try {
+            Map<String, Object> data = execute("""
+                mutation { createFilmActor(in: { id: "%s" }) { id actorId filmId } }
+                """.formatted(id));
+            assertThat(data).extractingByKey("createFilmActor", as(MAP))
+                .containsEntry("id", id)
+                .containsEntry("actorId", actorId)
+                .containsEntry("filmId", filmId);
+        } finally {
+            dsl.deleteFrom(DSL.table("film_actor"))
+                .where(DSL.field("actor_id", Integer.class).eq(actorId))
+                .and(DSL.field("film_id", Integer.class).eq(filmId))
+                .execute();
+        }
+    }
 }

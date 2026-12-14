@@ -1,34 +1,22 @@
 package no.sikt.graphitron.rewrite;
 
 import graphql.language.EnumValue;
-import graphql.schema.GraphQLArgument;
 import graphql.schema.GraphQLFieldDefinition;
-import graphql.schema.GraphQLInputObjectType;
 import graphql.schema.GraphQLObjectType;
 import graphql.schema.GraphQLTypeUtil;
-import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
-import no.sikt.graphitron.rewrite.model.ColumnOverlap;
-import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.rewrite.model.DmlKind;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
-import no.sikt.graphitron.rewrite.model.FilterBinding;
-import no.sikt.graphitron.rewrite.model.InputField;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.model.ReturnTypeRef;
 import no.sikt.graphitron.model.jooq.TableRef;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_FAIL_ON_MISSING;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_MULTI_ROW;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_NAME;
-import static no.sikt.graphitron.rewrite.BuildContext.ARG_OVERRIDE;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_TABLE_REF;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_TYPE_NAME;
-import static no.sikt.graphitron.rewrite.BuildContext.DIR_CONDITION;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_MUTATION;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_TABLE;
 import static no.sikt.graphitron.rewrite.BuildContext.argString;
@@ -37,9 +25,7 @@ import static no.sikt.graphitron.rewrite.BuildContext.argString;
  * Resolves the DML {@code @mutation} concern's shared, phase-portable facts: the
  * {@code @mutation(typeName:)} discriminator ({@link #parseDmlKind}), the return-type constraints
  * ({@link #validateReturnType}, Invariants #14 / #15), the write-target precedence
- * ({@link #resolveDmlWriteTableRef}), and the per-input-field admission rules
- * ({@link #admitMutationInputFields} / {@link #rejectPlainColumnCollision} /
- * {@link #rejectInputFieldDirectives}). An all-static utility; the classify-phase entry points
+ * ({@link #resolveDmlWriteTableRef}). An all-static utility; the classify-phase entry points
  * live on {@link FieldBuilder}, the binding grounder on {@code RecordBindingResolver}. Sibling to
  * {@link OrderByResolver}, {@link LookupMappingResolver}, {@link PaginationResolver},
  * {@link ConditionResolver}, and {@link InputFieldResolver}.
@@ -138,20 +124,20 @@ final class MutationInputResolver {
     /**
      * The {@code @mutation} verbs whose {@code @mutation(table:)} argument names a field-relative
      * write target: DELETE (which cannot carry its table on the return, per Invariant #14), plus
-     * the encoded-ID / scalar-return INSERT and UPDATE shapes (whose return names no table).
-     * Read by {@link #resolveDmlWriteTableRef}'s verb gate; the one verb outside it, UPSERT, the
-     * store refuses whatever its arguments.
+     * the encoded-ID / scalar-return UPDATE shape (whose return names no table). Read by
+     * {@link #resolveDmlWriteTableRef}'s verb gate. INSERT is the store's whole and never reaches it;
+     * UPSERT the store refuses whatever its arguments.
      */
-    static final Set<DmlKind> TABLE_ARG_SUPPORTED_VERBS = Set.of(DmlKind.DELETE, DmlKind.INSERT, DmlKind.UPDATE);
+    static final Set<DmlKind> TABLE_ARG_SUPPORTED_VERBS = Set.of(DmlKind.DELETE, DmlKind.UPDATE);
 
     /**
      * The {@code @mutation} verbs whose write target derives from the return type (a direct
      * {@code @table} return, or a carrier payload's single {@code @table}-element data field):
-     * INSERT and UPDATE. DELETE is deliberately absent: a DELETE cannot return the deleted row's
+     * UPDATE. DELETE is deliberately absent: a DELETE cannot return the deleted row's
      * {@code @table} type (Invariant #14), so no DELETE return names a table. Where this rung sits
      * in the write-target precedence is {@link #resolveDmlWriteTableRef}'s to state.
      */
-    static final Set<DmlKind> RETURN_DERIVED_TABLE_VERBS = Set.of(DmlKind.INSERT, DmlKind.UPDATE);
+    static final Set<DmlKind> RETURN_DERIVED_TABLE_VERBS = Set.of(DmlKind.UPDATE);
 
     /**
      * Outcome of {@link #resolveDmlWriteTableRef}: the resolved write-target table, an
@@ -464,231 +450,5 @@ final class MutationInputResolver {
             dataField = f;
         }
         return dataField;
-    }
-
-    /**
-     * Rejects non-override {@code @condition} (a filter shape that competes with the verb's
-     * WHERE) on any mutation input field, recursing into nested
-     * non-{@code @table} grouping inputs so a buried leaf is held to the same rule. The
-     * {@code @condition(override: true)} case is left to {@link #admitMutationInputFields}.
-     * Returns the first rejection, or {@code null}. Called from
-     * {@code FieldBuilder.resolveInsertWriteTarget}.
-     */
-    static Rejection rejectInputFieldDirectives(
-            graphql.schema.GraphQLInputObjectType iot, String argTypeName) {
-        for (var sdlField : iot.getFieldDefinitions()) {
-            if (sdlField.hasAppliedDirective(DIR_CONDITION)) {
-                var condDir = sdlField.getAppliedDirective(DIR_CONDITION);
-                var overrideArg = condDir != null ? condDir.getArgument(ARG_OVERRIDE) : null;
-                boolean override = overrideArg != null && Boolean.TRUE.equals(overrideArg.getValue());
-                if (!override) {
-                    return Rejection.directiveConflict(List.of(DIR_CONDITION),
-                        "@mutation input '" + argTypeName + "' field '" + sdlField.getName()
-                        + "': @condition on a mutation input field is not supported "
-                        + "(mutations write values; only @condition(override: true) is admitted)");
-                }
-            }
-            // Descends into every nested input. @table on one is deprecated and inert, so it does
-            // not gate the scan: without this a @condition buried inside a nested
-            // @table grouping input would escape the admission rules its directiveless twin is
-            // held to, failing open.
-            var base = GraphQLTypeUtil.unwrapAll(sdlField.getType());
-            if (base instanceof graphql.schema.GraphQLInputObjectType nested) {
-                var nestedRejection = rejectInputFieldDirectives(nested, argTypeName);
-                if (nestedRejection != null) {
-                    return nestedRejection;
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Per-field admission for the INSERT path (UPDATE / DELETE are intercepted upstream by their
-     * walkers; UPSERT is refused at the {@code @mutation} classifier dispatch). Recurses into
-     * {@link InputField.NestingField} grouping inputs: a nested leaf is admitted under the
-     * same rules as a root leaf, so a buried composite {@link InputField.ColumnBackedField} still
-     * trips the INSERT carve-out. A list-typed nesting or a nested group carrying
-     * {@code @condition} rejects. Returns the first inadmissible field's rejection, or {@code null}.
-     * Called from {@code FieldBuilder.resolveInsertWriteTarget}.
-     */
-    static Rejection admitMutationInputFields(List<InputField> fields, String typeName, DmlKind kind) {
-        for (var f : fields) {
-            // ColumnBackedField admits with Direct extraction (canonical mutation-input shape)
-            // and with NodeIdDecodeKeys (NodeId-decoded column write). The INSERT carve-out is
-            // arity-gated on the carrier's isComposite() (the composite-PK INSERT shape is
-            // architecturally rare) and fires for nested leaves too, since the recursion reaches
-            // them. Composite carriers admit on every other non-UPSERT verb.
-            if (f instanceof InputField.ColumnBackedField cbf) {
-                if (cbf.isComposite() && kind == DmlKind.INSERT) {
-                    return Rejection.deferred(
-                        "@mutation input '" + typeName + "' field '" + f.name()
-                        + "': a composite-key (multi-column) @nodeId column carrier on"
-                        + " @mutation(typeName: INSERT) is not supported; the composite-PK"
-                        + " INSERT shape is structurally valid but architecturally rare."
-                        + " Route through individual @field columns if you really need it.");
-                }
-                continue;
-            }
-            // FK-target reference carriers (@nodeId(typeName: T) pointing at another @table's
-            // NodeType) are writable exactly when their binding is Local: the decoded keys then
-            // land on FK-child columns of the input's own table, which is what the emitters put in
-            // the column list and the VALUES cells. A Remote binding has no such column, so the
-            // write would need a subquery translating the target's key back to an FK-column value.
-            //
-            // The switch is exhaustive on purpose. This arm reads no binding-sensitive slot, so
-            // retiring an accessor would not have surfaced it as a compile error; the gate has to be
-            // written by hand, and an exhaustive switch is what makes a future third binding arm
-            // break it loudly instead of failing open into the emitter.
-            if (f instanceof InputField.ColumnBackedReferenceField crf) {
-                switch (crf.binding()) {
-                    case FilterBinding.Local ignored -> { }
-                    case FilterBinding.Remote ignored -> {
-                        return Rejection.deferred("@mutation input '" + typeName + "' "
-                            + FilterBinding.remoteBindingUnsupported(crf.name(), "written by a @mutation"));
-                    }
-                }
-                continue;
-            }
-            // ConditionOwnedField admits on UPDATE / DELETE; the developer takes over the WHERE
-            // half via the explicit condition method. INSERT has no WHERE clause for the
-            // override to bind into, so the carrier rejects there.
-            if (f instanceof InputField.ConditionOwnedField cof) {
-                if (kind == DmlKind.INSERT) {
-                    return Rejection.structural(
-                        "@mutation input '" + typeName + "' field '" + cof.name()
-                        + "': @condition(override: true) on a @mutation(typeName: INSERT) "
-                        + "input field is not supported; INSERT has no WHERE clause for the "
-                        + "override condition to bind into");
-                }
-                continue;
-            }
-            // UnboundField (the genuine column miss, with or without an override:false
-            // @condition) is never a valid mutation input shape: the field has nothing to
-            // write and no filter slot.
-            if (f instanceof InputField.UnboundField uf) {
-                return Rejection.structural(
-                    "@mutation input '" + typeName + "' field '" + uf.name()
-                    + "': field has no column binding and no @condition(override: true); "
-                    + "mutation input fields must bind a column or carry an override condition");
-            }
-            // A non-@table nested grouping input flattens onto the outer table's columns.
-            // Admit it by recursing on its leaves under the same rules; reject a list-typed nesting
-            // (no meaning when flattening onto one outer row) and a group-level @condition.
-            if (f instanceof InputField.NestingField nf) {
-                if (nf.list()) {
-                    return Rejection.structural(
-                        "@mutation input '" + typeName + "' field '" + nf.name()
-                        + "': list-typed nested input types (e.g. '" + nf.name() + ": ["
-                        + nf.typeName() + "!]') are not yet supported; a list grouping has no "
-                        + "obvious meaning when flattening onto one outer row.");
-                }
-                if (nf.condition().isPresent()) {
-                    return Rejection.structural(
-                        "@mutation input '" + typeName + "' field '" + nf.name()
-                        + "': @condition on a nested grouping input is not supported.");
-                }
-                var nestedRejection = admitMutationInputFields(nf.fields(), typeName, kind);
-                if (nestedRejection != null) {
-                    return nestedRejection;
-                }
-                continue;
-            }
-            // The arms above cover every record InputField permits.
-            throw new IllegalStateException("@mutation input '" + typeName + "' field '" + f.name()
-                + "': input field shape " + f.getClass().getSimpleName()
-                + " is not a record InputField permits");
-        }
-        return null;
-    }
-
-    /**
-     * Rejects a column written by two or more plain {@code @field} writers (no {@code @nodeId}
-     * decode among them), recursing into nested grouping inputs. Such an overlap is a pure schema
-     * fact, so it is an author error caught at build time. The ground is this path's own mechanism:
-     * the INSERT routes its writes through a SET map that holds one value per column, so a second
-     * {@code put} silently clobbers the first. An overlap involving at least one decode is admitted
-     * here and left to the runtime value-agreement check (FK topology can legitimately force a column
-     * to be written by two references). Returns the first offending column's rejection, or
-     * {@code null}. Called from {@code FieldBuilder.resolveInsertWriteTarget}.
-     *
-     * <p>Not a general "one column takes one field" rule: on the {@code @service} jOOQ-record
-     * parameter path, whose runtime is a presence-guarded per-column load rather than a SET map,
-     * {@code InputBeanResolver} admits a shared write column when the superseded fields carry
-     * {@code @deprecated}. Relaxing this path the same way needs its own analysis of the SET map's
-     * semantics and is not what this guard defers.
-     */
-    static Rejection rejectPlainColumnCollision(List<InputField> fields, String typeName) {
-        var writers = new ArrayList<ColumnOverlap.ColumnWriter>();
-        collectSetColumns(fields, List.of(), writers);
-        for (var oc : ColumnOverlap.groupByColumn(writers)) {
-            if (oc.shared() && oc.allPlain()) {
-                return Rejection.structural(
-                    "@mutation input '" + typeName + "' fields '" + oc.contributors().get(0).writer().label()
-                    + "' and '" + oc.contributors().get(1).writer().label()
-                    + "' both resolve to column '" + oc.column().sqlName() + "'; the INSERT's SET map holds"
-                    + " one value per column, so the second write would silently clobber the first. Remove"
-                    + " one, or point its @field(name:) at a different column. (Declaring a shared write"
-                    + " column through a @deprecated alias is supported on @service jOOQ-record parameters,"
-                    + " not on this path.)");
-            }
-        }
-        return null;
-    }
-
-    /**
-     * One SET-side carrier as a {@link ColumnOverlap.ColumnWriter}; the dotted access path is the
-     * reject-message label. The same grouping the emitters trigger value-agreement on yields the
-     * all-plain collision the validator rejects on, so reject and agreement read one fold.
-     */
-    private record InputFieldWriter(List<ColumnOverlap.SlotColumn> targetColumns, boolean decode, String label)
-            implements ColumnOverlap.ColumnWriter {}
-
-    /**
-     * Accumulates the SET-side carriers writing the input's own columns as
-     * {@link ColumnOverlap.ColumnWriter}s, recursing into {@link InputField.NestingField} grouping
-     * inputs and threading the access-path prefix. Value carriers source columns from
-     * {@code columns()}, FK-reference carriers from their {@link FilterBinding.Local} tuple; a
-     * {@link InputField.ColumnBackedField} carries a decode only when its extraction is a
-     * {@link CallSiteExtraction.NodeIdDecodeKeys}.
-     */
-    private static void collectSetColumns(List<InputField> fields, List<String> prefix,
-            List<ColumnOverlap.ColumnWriter> writers) {
-        for (var f : fields) {
-            if (f instanceof InputField.NestingField nf) {
-                var child = new ArrayList<>(prefix);
-                child.add(nf.name());
-                collectSetColumns(nf.fields(), child, writers);
-                continue;
-            }
-            List<ColumnRef> columns;
-            boolean decode;
-            switch (f) {
-                case InputField.ColumnBackedField cf -> {
-                    columns = cf.columns();
-                    decode = cf.extraction() instanceof CallSiteExtraction.NodeIdDecodeKeys;
-                }
-                case InputField.ColumnBackedReferenceField crf -> {
-                    if (!(crf.binding() instanceof FilterBinding.Local(var ownTableColumns))) {
-                        // Unreachable: admitMutationInputFields refuses a Remote-bound reference
-                        // carrier before any collision check runs. Throwing rather than skipping
-                        // keeps the gate the single place that decides, so a reordering that moved
-                        // this walk ahead of it fails loudly instead of under-reporting collisions.
-                        throw new IllegalStateException("SET-side walk reached a remote-bound"
-                            + " reference carrier '" + f.name() + "'; the write gate should have"
-                            + " rejected it");
-                    }
-                    columns = ownTableColumns;
-                    decode = crf.extraction() instanceof CallSiteExtraction.NodeIdDecodeKeys;
-                }
-                default -> { continue; } // UnboundField and other non-column carriers contribute nothing
-            }
-            var dotted = new ArrayList<>(prefix);
-            dotted.add(f.name());
-            // An INSERT-side carrier hands its whole decode record to one consumer, so its slots
-            // are the column positions; only the UPDATE partition splits a record across sides.
-            writers.add(new InputFieldWriter(
-                ColumnOverlap.SlotColumn.contiguous(columns), decode, String.join(".", dotted)));
-        }
     }
 }

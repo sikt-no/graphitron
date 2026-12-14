@@ -173,14 +173,14 @@ class OperationMemberMintPinTest {
               language: Language
                 @service(service: {className: "no.sikt.graphitron.rewrite.TestServiceStub", method: "getLanguageByKey"})
             }
-            input FilmInput { title: String }
+            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
             type Query {
               film: Film
               externalFilm: Film
                 @service(service: {className: "no.sikt.graphitron.rewrite.TestServiceStub", method: "getFilm"})
             }
             type Mutation {
-              createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+              updateFilm(in: FilmInput!): Film @mutation(typeName: UPDATE)
             }
             """);
         var schema = bundle.model();

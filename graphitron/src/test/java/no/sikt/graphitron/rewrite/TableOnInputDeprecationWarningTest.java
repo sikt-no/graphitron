@@ -97,9 +97,9 @@ class TableOnInputDeprecationWarningTest {
             type Mutation { createBar(in: BarInput!): ID @mutation(typeName: INSERT, table: "bar") }
             """, NODEID_CTX);
 
-        assertThat(writeArmOf(schema, "createBar"))
-            .as("sanity: the encoded-ID INSERT still classifies as a DML insert write")
-            .isInstanceOf(OperationMember.Write.Insert.class);
+        assertThat(schema.field("Mutation", "createBar"))
+            .as("sanity: the encoded-ID INSERT is the store's whole")
+            .isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronField.StoreOwnedField.class);
         assertThat(schema.warnings())
             .filteredOn(w -> w.message().contains("BarInput") && w.message().contains(IGNORED_FRAGMENT))
             .as("encoded-ID INSERT input warns, naming @mutation(table:)")

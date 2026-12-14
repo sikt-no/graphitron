@@ -4,11 +4,9 @@ import no.sikt.graphitron.rewrite.generators.TypeFetcherGenerator;
 import no.sikt.graphitron.rewrite.model.DmlKind;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
-import no.sikt.graphitron.rewrite.model.JoinStep;
 import no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.MutationField;
-import no.sikt.graphitron.rewrite.model.OperationMember;
 import no.sikt.graphitron.rewrite.model.ReturnTypeRef;
 import no.sikt.graphitron.model.diagnostics.Arity;
 import no.sikt.graphitron.rewrite.model.KeyLift;
@@ -31,8 +29,8 @@ import static no.sikt.graphitron.rewrite.DmlWriteReads.updateArgOf;
  * Pipeline-tier coverage for single-record DML payloads: plain SDL Object payload types whose
  * single {@code @table}-element data field admits without an authored Java carrier.
  *
- * <p>Per-{@link DmlKind} admission cases run parameterised over INSERT / UPDATE / UPSERT so
- * per-kind divergence shows up immediately. DELETE-with-carrier is rejected at classify time
+ * <p>The walk classifies UPDATE and DELETE; an INSERT is the store's whole, so the per-kind
+ * admission cases run over UPDATE. DELETE-with-carrier is rejected at classify time
  * (the row is gone before the response SELECT can read it). Rejection paths share one
  * fixture per case. Cross-path cases verify the trigger is consumer-agnostic and that a
  * {@code @mutation(table:)} naming a different table than the payload's return-derived write
@@ -42,7 +40,7 @@ import static no.sikt.graphitron.rewrite.DmlWriteReads.updateArgOf;
 @PipelineTier
 class SingleRecordPayloadPipelineTest {
 
-    // ===== Trigger admission, parameterised over DmlKind (INSERT / UPDATE / UPSERT) =====
+    // ===== Trigger admission =====
 
     // Single-input + list-data-field admission is not covered here: the cardinality dispatch in
     // validateReturnType routes that cell to Invariant #16 and the bulk-input + list-data-field
@@ -51,32 +49,19 @@ class SingleRecordPayloadPipelineTest {
     // admission for MutationDmlRecordField only.
 
     @ParameterizedTest
-    @EnumSource(value = DmlKind.class, names = {"INSERT", "UPDATE"})
+    @EnumSource(value = DmlKind.class, names = {"UPDATE"})
     void payload_bulkInput_listDataField_classifiesAsBulkLeaf(DmlKind kind) {
-        // UPSERT is excluded: it is not supported under the cardinality-safety regime, and the
-        // classifier surfaces a deferred rejection rather than constructing the leaf. The UPDATE
-        // arm diverges: the payload-returning bulk UPDATE routes onto
-        // a Write.Update arm sourced from the walker carrier, while INSERT stays on the
-        // record-carrier MutationBulkDmlRecordField.
+        // The payload-returning bulk UPDATE routes onto a Write.Update arm sourced from the walker
+        // carrier, on the record-carrier MutationBulkDmlRecordField.
         var schema = TestSchemaHelper.buildSchema(payloadDml(kind, "type FilmPayload { films: [Film!] }"));
 
         var mutField = schema.field("Mutation", mutationName(kind));
-        if (kind == DmlKind.UPDATE) {
-            assertThat(mutField).isInstanceOf(MutationField.MutationBulkDmlRecordField.class);
-            var upd = (MutationField.MutationBulkDmlRecordField) mutField;
-            assertThat(upd.returnType()).isInstanceOf(ReturnTypeRef.ResultReturnType.class);
-            assertThat(upd.returnType().returnTypeName()).isEqualTo("FilmPayload");
-            assertThat(updateArgOf(upd).table().tableName()).isEqualTo("film");
-            assertThat(upd.write().listInput()).isTrue();
-        } else {
-            assertThat(mutField).isInstanceOf(MutationField.MutationBulkDmlRecordField.class);
-            var dmlField = (MutationField.MutationBulkDmlRecordField) mutField;
-            assertThat(dmlField.write()).isInstanceOf(OperationMember.Write.Insert.class);
-            assertThat(dmlField.returnType()).isInstanceOf(ReturnTypeRef.ResultReturnType.class);
-            assertThat(dmlField.returnType().returnTypeName()).isEqualTo("FilmPayload");
-            assertThat(dmlField.write().table().tableName()).isEqualTo("film");
-            assertThat(dmlField.write().listInput()).isTrue();
-        }
+        assertThat(mutField).isInstanceOf(MutationField.MutationBulkDmlRecordField.class);
+        var upd = (MutationField.MutationBulkDmlRecordField) mutField;
+        assertThat(upd.returnType()).isInstanceOf(ReturnTypeRef.ResultReturnType.class);
+        assertThat(upd.returnType().returnTypeName()).isEqualTo("FilmPayload");
+        assertThat(updateArgOf(upd).table().tableName()).isEqualTo("film");
+        assertThat(upd.write().listInput()).isTrue();
     }
 
     @Test
@@ -85,8 +70,8 @@ class SingleRecordPayloadPipelineTest {
         // payload rides no Outcome wrapper, so a non-null single data field (no answer at all)
         // is legal and its fetcher is emitted through the plain null-source guard.
         var schema = TestSchemaHelper.buildSchema(
-            payloadDmlSingleInput(DmlKind.INSERT, "type FilmPayload { film: Film! }"));
-        assertThat(schema.field("Mutation", mutationName(DmlKind.INSERT)))
+            payloadDmlSingleInput(DmlKind.UPDATE, "type FilmPayload { film: Film! }"));
+        assertThat(schema.field("Mutation", mutationName(DmlKind.UPDATE)))
             .isInstanceOf(MutationField.MutationDmlRecordField.class);
         assertThat(schema.field("FilmPayload", "film"))
             .isInstanceOfSatisfying(ChildField.BatchedTableField.class,
@@ -99,7 +84,7 @@ class SingleRecordPayloadPipelineTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = DmlKind.class, names = {"INSERT", "UPDATE"})
+    @EnumSource(value = DmlKind.class, names = {"UPDATE"})
     void payload_bulkInput_listDataField_dataFieldClassifiesAsBatchedTableField(DmlKind kind) {
         var schema = TestSchemaHelper.buildSchema(payloadDml(kind, "type FilmPayload { films: [Film!] }"));
 
@@ -124,11 +109,11 @@ class SingleRecordPayloadPipelineTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = DmlKind.class, names = {"INSERT", "UPDATE"})
+    @EnumSource(value = DmlKind.class, names = {"UPDATE"})
     void payload_singleDataField_dataFieldClassifiesWithCardinalityOne(DmlKind kind) {
         var schema = TestSchemaHelper.buildSchema(payloadDmlSingleInput(kind, "type FilmPayload { film: Film }"));
 
-        // UPDATE folds in with a Write.Update arm; INSERT carries Write.Insert.
+        // UPDATE folds in with a Write.Update arm.
         // The data field classifies as BatchedTableField (per-key cardinality ONE) for both.
         var mutField = schema.field("Mutation", mutationName(kind));
         assertThat(mutField).isInstanceOf(expectedSingleLeaf(kind));
@@ -149,10 +134,10 @@ class SingleRecordPayloadPipelineTest {
         // rejects with "declares N data-channel-shaped fields; require exactly one". The broken
         // carrier shape return-derives nothing, so the fixture grounds the write target with
         // @mutation(table:) to reach the payload-shape rejection.
-        var schema = TestSchemaHelper.buildSchema(payloadDml(DmlKind.INSERT,
+        var schema = TestSchemaHelper.buildSchema(payloadDml(DmlKind.UPDATE,
             "type FilmPayload { films: [Film!] alsoFilms: [Film!] }", true));
 
-        var mutField = schema.field("Mutation", mutationName(DmlKind.INSERT));
+        var mutField = schema.field("Mutation", mutationName(DmlKind.UPDATE));
         assertThat(mutField).isInstanceOf(UnclassifiedField.class);
         var reason = ((UnclassifiedField) mutField).rejection().message();
         assertThat(reason).contains("2 data-channel-shaped fields", "require exactly one");
@@ -164,10 +149,10 @@ class SingleRecordPayloadPipelineTest {
         // shape; the scan rejects naming the offending field and pointing at the extension
         // point. The broken carrier shape return-derives nothing, so the fixture grounds the
         // write target with @mutation(table:) to reach the payload-shape rejection.
-        var schema = TestSchemaHelper.buildSchema(payloadDml(DmlKind.INSERT,
+        var schema = TestSchemaHelper.buildSchema(payloadDml(DmlKind.UPDATE,
             "type FilmPayload { films: [Film!] description: String }", true));
 
-        var mutField = schema.field("Mutation", mutationName(DmlKind.INSERT));
+        var mutField = schema.field("Mutation", mutationName(DmlKind.UPDATE));
         assertThat(mutField).isInstanceOf(UnclassifiedField.class);
         var reason = ((UnclassifiedField) mutField).rejection().message();
         assertThat(reason).contains("description", "not a recognized DML payload data-field shape", "file a roadmap item");
@@ -184,12 +169,12 @@ class SingleRecordPayloadPipelineTest {
             type Film @table(name: "film") { title: String }
             interface Searchable { id: ID! }
             type FilmPayload { films: [Film!] hits: [Searchable!] }
-            input FilmInput { title: String }
+            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
             type Query { x: String }
-            type Mutation { createFilm(in: [FilmInput!]!): FilmPayload @mutation(typeName: INSERT, table: "film") }
+            type Mutation { updateFilm(in: [FilmInput!]!): FilmPayload @mutation(typeName: UPDATE, table: "film") }
             """);
 
-        var mutField = schema.field("Mutation", "createFilm");
+        var mutField = schema.field("Mutation", "updateFilm");
         assertThat(mutField).isInstanceOf(UnclassifiedField.class);
         var reason = ((UnclassifiedField) mutField).rejection().message();
         assertThat(reason).contains("hits", "not a recognized DML payload data-field shape", "file a roadmap item");
@@ -202,12 +187,12 @@ class SingleRecordPayloadPipelineTest {
         // the direct-return DmlTableField; no payload-carrier BatchedTableField is registered.
         var schema = TestSchemaHelper.buildSchema("""
             type Film @table(name: "film") { title: String }
-            input FilmInput { title: String }
+            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
             type Query { x: String }
-            type Mutation { createFilm(in: FilmInput!): Film @mutation(typeName: INSERT) }
+            type Mutation { updateFilm(in: FilmInput!): Film @mutation(typeName: UPDATE) }
             """);
 
-        var mutField = schema.field("Mutation", "createFilm");
+        var mutField = schema.field("Mutation", "updateFilm");
         assertThat(mutField).isInstanceOf(MutationField.DmlTableField.class);
         // Film.title classifies through the existing TableBackedType arm, not the carrier arm.
         assertThat(schema.field("Film", "title")).isNotInstanceOf(ChildField.BatchedTableField.class);
@@ -242,13 +227,13 @@ class SingleRecordPayloadPipelineTest {
         // identically.
         var schema = TestSchemaHelper.buildSchema("""
             type Film @table(name: "film") { title: String }
-            input FilmInput { title: String }
+            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
             type FilmPayload { films: [Film!] @field(name: "films_alias") }
             type Query { x: String }
-            type Mutation { createFilm(in: [FilmInput!]!): FilmPayload @mutation(typeName: INSERT) }
+            type Mutation { updateFilm(in: [FilmInput!]!): FilmPayload @mutation(typeName: UPDATE) }
             """);
 
-        var mutField = schema.field("Mutation", "createFilm");
+        var mutField = schema.field("Mutation", "updateFilm");
         assertThat(mutField).isInstanceOf(MutationField.MutationBulkDmlRecordField.class);
     }
 
@@ -258,15 +243,15 @@ class SingleRecordPayloadPipelineTest {
         // on the data field is pure SDL metadata, not on the carrier's forbidden-directive list.
         var schema = TestSchemaHelper.buildSchema("""
             type Film @table(name: "film") { title: String }
-            input FilmInput { title: String }
+            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
             type FilmPayload { films: [Film!] @deprecated(reason: "use createFilms instead") }
             type Query { x: String }
-            type Mutation { createFilm(in: [FilmInput!]!): FilmPayload @mutation(typeName: INSERT) }
+            type Mutation { updateFilm(in: [FilmInput!]!): FilmPayload @mutation(typeName: UPDATE) }
             """);
 
         var dataField = schema.field("FilmPayload", "films");
         assertThat(dataField).isInstanceOf(ChildField.BatchedTableField.class);
-        var mutField = schema.field("Mutation", "createFilm");
+        var mutField = schema.field("Mutation", "updateFilm");
         assertThat(mutField).isInstanceOf(MutationField.MutationBulkDmlRecordField.class);
     }
 
@@ -274,7 +259,7 @@ class SingleRecordPayloadPipelineTest {
 
     @Test
     void payload_plainSdlObject_bindsToJooqTableRecordType() {
-        var schema = TestSchemaHelper.buildSchema(payloadDml(DmlKind.INSERT,
+        var schema = TestSchemaHelper.buildSchema(payloadDml(DmlKind.UPDATE,
             "type FilmPayload { films: [Film!] }"));
         var carrierType = schema.type("FilmPayload");
         // A DML carrier binds to its RETURNING table's record.
@@ -282,43 +267,43 @@ class SingleRecordPayloadPipelineTest {
     }
 
     @Test
-    void payloadInsert_groundedCarrierTableEqualsClassifiedWriteTarget_returnDerived() {
-        // The divergence enforcer: with @table dropped from the input, the INSERT write target is
+    void payloadUpdate_groundedCarrierTableEqualsClassifiedWriteTarget_returnDerived() {
+        // The divergence enforcer: with @table dropped from the input, the UPDATE write target is
         // derived from the payload's @table-element data field (rung 1). The binding grounder and the
         // classifier read that single fact through resolveDmlWriteTableRef, so the grounded carrier
         // table must equal the classified leaf's write target — the drift the shared helper forecloses.
         var schema = TestSchemaHelper.buildSchema("""
             type Film @table(name: "film") { title: String }
             type FilmsPayload { films: [Film!] }
-            input FilmInput { title: String }
+            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
             type Query { x: String }
-            type Mutation { createFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: INSERT) }
+            type Mutation { updateFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: UPDATE) }
             """);
         var carrierType = schema.type("FilmsPayload");
         assertThat(carrierType)
-            .as("the return-derived payload INSERT still grounds a producer-backed carrier")
+            .as("the return-derived payload UPDATE still grounds a producer-backed carrier")
             .isInstanceOf(GraphitronType.JooqTableRecordType.class);
-        var leaf = (MutationField.MutationBulkDmlRecordField) schema.field("Mutation", "createFilms");
+        var leaf = (MutationField.MutationBulkDmlRecordField) schema.field("Mutation", "updateFilms");
         assertThat(((GraphitronType.JooqTableRecordType) carrierType).table())
             .as("the grounded carrier table equals the classified leaf's write target (no divergence)")
             .isEqualTo(leaf.write().table());
     }
 
     @Test
-    void payloadInsert_groundedCarrierTableEqualsClassifiedWriteTarget_mutationTableArgAgrees() {
+    void payloadUpdate_groundedCarrierTableEqualsClassifiedWriteTarget_mutationTableArgAgrees() {
         // The same equality holds when @mutation(table:) (rung 2) names the same table the
         // return derives (rung 1): resolving through either rung yields the identical write
         // target, and the grounded carrier table equals it.
         var schema = TestSchemaHelper.buildSchema("""
             type Film @table(name: "film") { title: String }
             type FilmsPayload { films: [Film!] }
-            input FilmInput { title: String }
+            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
             type Query { x: String }
-            type Mutation { createFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: INSERT, table: "film") }
+            type Mutation { updateFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film") }
             """);
         var carrierType = schema.type("FilmsPayload");
         assertThat(carrierType).isInstanceOf(GraphitronType.JooqTableRecordType.class);
-        var leaf = (MutationField.MutationBulkDmlRecordField) schema.field("Mutation", "createFilms");
+        var leaf = (MutationField.MutationBulkDmlRecordField) schema.field("Mutation", "updateFilms");
         assertThat(((GraphitronType.JooqTableRecordType) carrierType).table())
             .isEqualTo(leaf.write().table());
     }
@@ -364,7 +349,7 @@ class SingleRecordPayloadPipelineTest {
     // ===== Direct-@table two-step emit pin =====
 
     @ParameterizedTest
-    @EnumSource(value = DmlKind.class, names = {"INSERT", "UPDATE"})
+    @EnumSource(value = DmlKind.class, names = {"UPDATE"})
     void directReturn_dmlFetcher_emitsTwoStepShape(DmlKind kind) {
         // Direct-@table-return DML mutations emit the two-step shape uniformly with the
         // carrier path: PK-only RETURNING inside Provider.inTransaction(dsl, ...), follow-up SELECT
@@ -498,7 +483,7 @@ class SingleRecordPayloadPipelineTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = DmlKind.class, names = {"INSERT", "UPDATE"})
+    @EnumSource(value = DmlKind.class, names = {"UPDATE"})
     void payload_recordElement_dmlMutationRejectsAtClassifier(DmlKind kind) {
         // @mutation (DML) is restricted to @table-element data. A record-element carrier on a
         // DML mutation would require a "DML row → domain record" conversion step at the
@@ -553,7 +538,7 @@ class SingleRecordPayloadPipelineTest {
             """;
 
     @ParameterizedTest
-    @EnumSource(value = DmlKind.class, names = {"INSERT", "UPDATE"})
+    @EnumSource(value = DmlKind.class, names = {"UPDATE"})
     void payload_singleInput_withErrorsField_classifiesAsMutationDmlRecordFieldWithMappedChannel(DmlKind kind) {
         // The consumer shape from the field report: an errors-as-data channel beside the data
         // field, with no @mutation(table:). The errors field is skipped by the carrier scan, so the
@@ -565,7 +550,7 @@ class SingleRecordPayloadPipelineTest {
             CARRIER_WALK_ERRORS
             + "type FilmPayload { film: Film errors: [CarrierError!] }"));
 
-        // UPDATE folds in with a Write.Update arm; INSERT carries Write.Insert.
+        // UPDATE folds in with a Write.Update arm.
         // The error channel is carried on the common WithErrorChannel supertype either way.
         var mutField = schema.field("Mutation", mutationName(kind));
         assertThat(mutField).isInstanceOf(expectedSingleLeaf(kind));
@@ -592,7 +577,7 @@ class SingleRecordPayloadPipelineTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = DmlKind.class, names = {"INSERT", "UPDATE"})
+    @EnumSource(value = DmlKind.class, names = {"UPDATE"})
     void payload_bulkInput_withErrorsField_classifiesAsMutationBulkDmlRecordFieldWithMappedChannel(DmlKind kind) {
         // The bulk-input half of the same regression pin: an errors channel does not stop the
         // payload from return-deriving its write target, so no @mutation(table:) is needed.
@@ -600,7 +585,7 @@ class SingleRecordPayloadPipelineTest {
             CARRIER_WALK_ERRORS
             + "type FilmPayload { films: [Film!] errors: [CarrierError!] }"));
 
-        // UPDATE folds in with a Write.Update arm; INSERT carries Write.Insert.
+        // UPDATE folds in with a Write.Update arm.
         // The error channel is carried on the common WithErrorChannel supertype either way.
         var mutField = schema.field("Mutation", mutationName(kind));
         assertThat(mutField).isInstanceOf(expectedBulkLeaf(kind));
@@ -636,11 +621,11 @@ class SingleRecordPayloadPipelineTest {
         // diverged, the value did not). A disagreeing fixture cannot pin it either, since the
         // classify-phase cross-check rejects one. The flipped fixtures above carry this item's
         // regression weight.
-        var schema = TestSchemaHelper.buildSchema(payloadDmlSingleInput(DmlKind.INSERT,
+        var schema = TestSchemaHelper.buildSchema(payloadDmlSingleInput(DmlKind.UPDATE,
             CARRIER_WALK_ERRORS
             + "type FilmPayload { film: Film errors: [CarrierError!] }", true));
 
-        var mutField = schema.field("Mutation", mutationName(DmlKind.INSERT));
+        var mutField = schema.field("Mutation", mutationName(DmlKind.UPDATE));
         assertThat(mutField).isInstanceOf(MutationField.MutationDmlRecordField.class);
         var leaf = (MutationField.MutationDmlRecordField) mutField;
         assertThat(leaf.errorChannel()).isPresent();
@@ -668,7 +653,7 @@ class SingleRecordPayloadPipelineTest {
     // classifies rather than reaching that seat at all.
 
     @ParameterizedTest
-    @EnumSource(value = DmlKind.class, names = {"INSERT", "UPDATE"})
+    @EnumSource(value = DmlKind.class, names = {"UPDATE"})
     void payload_recordElementCarrier_withoutTableArg_steersAtServiceProducer(DmlKind kind) {
         // A record-element carrier's rows come from a producer, so neither of the generic message's
         // two fixes (return the row's @table type, name the table) helps. Naming a table with
@@ -696,7 +681,7 @@ class SingleRecordPayloadPipelineTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = DmlKind.class, names = {"INSERT", "UPDATE"})
+    @EnumSource(value = DmlKind.class, names = {"UPDATE"})
     void payload_idElementCarrier_withoutTableArg_steersAtDeleteOnlyPermit(DmlKind kind) {
         // The ID-element data field is the DELETE PK-echo permit. On INSERT / UPDATE a table name
         // does not unlock it, so the steer points at the return shape instead.
@@ -718,7 +703,7 @@ class SingleRecordPayloadPipelineTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = DmlKind.class, names = {"INSERT", "UPDATE"})
+    @EnumSource(value = DmlKind.class, names = {"UPDATE"})
     void payload_idElementCarrier_withTableArg_stillGroundsAndHitsPerVerbRejection(DmlKind kind) {
         // The counterpart that keeps the per-verb rejection from reading as dead code: naming the
         // table grounds the payload, so it classifies as a ResultReturnType and reaches the

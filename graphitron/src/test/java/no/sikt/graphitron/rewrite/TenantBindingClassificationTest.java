@@ -202,25 +202,16 @@ class TenantBindingClassificationTest {
     }
 
     @Test
-    void aMutationOrAConnectionWithOptionalOnlySlotsRejectsWithoutTheFanOutHint() {
+    void aConnectionWithOptionalOnlySlotsRejectsWithoutTheFanOutHint() {
         var schema = build("""
             type Film @table(name: "film") { title: String }
-            type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
-            input InventoryCreateInput {
-                filmId: Int @field(name: "film_id")
-                storeId: Int! @field(name: "store_id")
-            }
             type Query {
                 filmsPage(filmId: Int @field(name: "film_id")): [Film!]! @asConnection
                     @defaultOrder(primaryKey: true)
             }
-            type Mutation {
-                createInventory(in: InventoryCreateInput!): Inventory @mutation(typeName: INSERT)
-            }
             """);
 
         assertRejectsOptionalOnly(schema, "Query.filmsPage", "filmId", false);
-        assertRejectsOptionalOnly(schema, "Mutation.createInventory", "filmId", false);
     }
 
     @Test
@@ -531,31 +522,6 @@ class TenantBindingClassificationTest {
         assertThat(schema.tenantBindings().rejections()).isEmpty();
     }
 
-    @Test
-    void insertInputFieldMappingToTenantColumnYieldsArgumentBound() {
-        // INSERT's TableInputArg carries a structurally empty fieldBindings (VALUES emission
-        // walks fields() directly), so the divining slot must come from the fields() envelope.
-        var schema = build("""
-            type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
-            input InventoryCreateInput {
-                filmId: Int! @field(name: "film_id")
-                storeId: Int! @field(name: "store_id")
-            }
-            type Language @table(name: "language") { name: String }
-            type Query { languages: [Language!]! }
-            type Mutation {
-                createInventory(in: InventoryCreateInput!): Inventory @mutation(typeName: INSERT)
-            }
-            """);
-
-        var binding = schema.tenantBindingOf("Mutation", "createInventory");
-        assertThat(binding).isInstanceOf(TenantBinding.ArgumentBound.class);
-        var bound = (TenantBinding.ArgumentBound) binding;
-        assertThat(bound.bindings()).hasSize(1);
-        assertThat(bound.primary().slotName()).isEqualTo("filmId");
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
-    }
-
     // ===== Non-Record-backed shapes: the reach covers every table the SQL touches =====
 
     @Test
@@ -633,14 +599,14 @@ class TenantBindingClassificationTest {
     void aDmlWriteToAGlobalTableKeepsTheDefaultSource() {
         var schema = build("""
             type Language @table(name: "language") { name: String }
-            input LanguageCreateInput { name: String! @field(name: "name") }
+            input LanguageUpdateInput { languageId: Int! @field(name: "language_id") name: String! @field(name: "name") }
             type Query { languages: [Language!]! }
             type Mutation {
-                createLanguage(in: LanguageCreateInput!): Language @mutation(typeName: INSERT)
+                updateLanguage(in: LanguageUpdateInput!): Language @mutation(typeName: UPDATE)
             }
             """);
 
-        assertThat(schema.tenantBindingOf("Mutation", "createLanguage"))
+        assertThat(schema.tenantBindingOf("Mutation", "updateLanguage"))
             .isEqualTo(TenantBinding.Untenanted.DefaultSource.INSTANCE);
         assertThat(schema.tenantBindingOf("Query", "languages"))
             .isEqualTo(TenantBinding.Untenanted.GlobalRead.INSTANCE);
@@ -1024,35 +990,6 @@ class TenantBindingClassificationTest {
     }
 
     @Test
-    void insertWithFkTargetNodeIdReferenceDivinesTheLiftedColumn() {
-        // The decoded Film key lifts onto inventory.film_id through inventory_film_id_fkey, and
-        // that lifted own-table column is the tenant column; the INSERT never names film_id.
-        var schema = build("""
-            type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
-                id: ID! @nodeId
-            }
-            type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
-            type Language @table(name: "language") { name: String }
-            type Query { languages: [Language!]! }
-            type Mutation {
-                createInventory(in: InventoryCreateByRefInput!): Inventory
-                    @mutation(typeName: INSERT, table: "inventory")
-            }
-            input InventoryCreateByRefInput {
-                filmRef: ID! @nodeId(typeName: "Film")
-                storeId: Int! @field(name: "store_id")
-            }
-            """);
-
-        var bound = (TenantBinding.ArgumentBound) schema.tenantBindingOf("Mutation", "createInventory");
-        assertThat(bound.primary().slotName()).isEqualTo("filmRef");
-        assertThat(bound.primary().projection())
-            .isInstanceOfSatisfying(TenantBinding.SlotProjection.DecodedKeySlot.class,
-                decoded -> assertThat(decoded.slot()).isZero());
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
-    }
-
-    @Test
     void sameTableNodeIdFilterDivinesTheDecodedSlot() {
         // The read-side half of the same omission: before the projection axis this minted a slot
         // that handed the encoded ids to the tenant lookup and blew up at request time.
@@ -1255,65 +1192,6 @@ class TenantBindingClassificationTest {
             .anyMatch(e -> e.rejection() instanceof Rejection.AuthorError.NoTenantBinding r
                 && r.coordinate().equals("Mutation.deleteInventory")
                 && r.detail().contains("no argument or input field maps to tenant column"));
-    }
-
-    @Test
-    void insertWithArityOneNodeIdCarrierDivinesTheDecodedSlot() {
-        // The transform-blind site: an INSERT input field whose @nodeId decodes to a key that is
-        // the tenant column alone. Before the projection axis the input-field walk read the
-        // column off the carrier and minted a raw read of the base64 id as the tenant value.
-        var schema = build("""
-            type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
-                id: ID! @nodeId
-            }
-            type Language @table(name: "language") { name: String }
-            type Query { languages: [Language!]! }
-            type Mutation {
-                createFilm(in: CreateKeyedFilmInput!): ID @mutation(typeName: INSERT, table: "film")
-            }
-            input CreateKeyedFilmInput {
-                id: ID! @nodeId(typeName: "Film")
-                title: String! @field(name: "title")
-            }
-            """);
-
-        var bound = (TenantBinding.ArgumentBound) schema.tenantBindingOf("Mutation", "createFilm");
-        assertThat(bound.primary().slotName()).isEqualTo("id");
-        assertThat(bound.primary().read())
-            .isEqualTo(new TenantBinding.SlotRead.NestedInput("in", List.of("id")));
-        assertThat(bound.primary().projection())
-            .isInstanceOfSatisfying(TenantBinding.SlotProjection.DecodedKeySlot.class,
-                decoded -> assertThat(decoded.slot()).isZero());
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
-    }
-
-    @Test
-    void insertReferenceCarrierReachingTheTenantThroughAJoinNeverReachesTheFold() {
-        // A Remote-bound reference carrier names the tenant column on the joined table, so the
-        // INSERT's own table has no column to route on. The fold has no decline for it because
-        // the mutation input gate refuses every Remote carrier first: the write never classifies,
-        // so the coordinate carries no tenant verdict and no tenant rejection of its own.
-        var schema = build("""
-            type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
-            type Language @table(name: "language") { name: String }
-            type Query { languages: [Language!]! }
-            type Mutation {
-                createInventory(in: InventoryCreateThroughJoinInput!): Inventory
-                    @mutation(typeName: INSERT, table: "inventory")
-            }
-            input InventoryCreateThroughJoinInput {
-                filmId: Int! @field(name: "film_id") @reference(path: [{key: "inventory_film_id_fkey"}])
-                storeId: Int! @field(name: "store_id")
-            }
-            """);
-
-        assertThat(schema.field("Mutation", "createInventory"))
-            .isInstanceOfSatisfying(GraphitronField.UnclassifiedField.class,
-                field -> assertThat(field.reason()).contains("written by a @mutation"));
-        assertThat(schema.tenantBindingOf("Mutation", "createInventory")).isNull();
-        assertThat(schema.tenantBindings().rejections())
-            .noneMatch(e -> e.rejection() instanceof Rejection.AuthorError.NoTenantBinding r
-                && r.coordinate().equals("Mutation.createInventory"));
     }
 
     @Test
