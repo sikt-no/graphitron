@@ -791,7 +791,6 @@ public final class PlanCompileGraph {
                             }
                         }
                     }
-                    case no.sikt.graphitron.emit.InsertQuery.Unanswered unanswered -> { }
                 }
             }
         }

@@ -205,7 +205,7 @@ public final class ServiceEmission {
         var insertFields = insertFields(inserts);
         var callers = new HashSet<String>(services);
         callers.addAll(rootRoutines(store));
-        inserts.rows().forEach(row -> callers.add(row.coordinate()));
+        callers.addAll(inserts.fields());
         var silencedFields = new HashSet<String>(owned);
         silencedFields.addAll(routineReads);
         silencedFields.addAll(insertFields);
@@ -318,7 +318,7 @@ public final class ServiceEmission {
      */
     private static Set<String> insertFields(InsertQuery.Rows inserts) {
         var out = new HashSet<String>();
-        inserts.rows().forEach(row -> out.add(row.typeName() + "." + row.fieldName()));
+        out.addAll(inserts.fields());
         inserts.payloadFields().forEach((type, fields) -> fields.forEach(field -> out.add(type + "." + field)));
         return Set.copyOf(out);
     }

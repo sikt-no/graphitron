@@ -19,6 +19,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILT_CLASS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RETURNING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_OUTCOME;
@@ -52,19 +53,21 @@ public final class InsertQuery {
 
     /**
      * One insert: its coordinate and field, the argument built into the written table's record and
-     * whether it is a list, how the record is built, the written table and its primary key, how many
+     * whether it is a list, how the record is built, the written table and its primary key, the
+     * columns its RETURNING carries ({@code graphitron_occurrence_producer_write_returning}), how many
      * rows it hands its answer, and the answer.
      */
     public record Row(String coordinate, String typeName, String fieldName, String argumentName,
-                      boolean argumentList, BuildQuery.Result build, LiftQuery.Table table,
-                      List<LiftQuery.KeyColumn> key, boolean handsMany, Answer answer,
-                      List<Length> lengths, boolean validates) {
+                      boolean argumentList, BuildQuery.Result.Columns build, LiftQuery.Table table,
+                      List<LiftQuery.KeyColumn> key, List<LiftQuery.KeyColumn> returning, boolean handsMany,
+                      Answer answer, List<Length> lengths, boolean validates) {
         public Row {
             Objects.requireNonNull(coordinate, "coordinate");
             Objects.requireNonNull(argumentName, "argumentName");
             Objects.requireNonNull(build, "build");
             Objects.requireNonNull(table, "table");
             key = List.copyOf(key);
+            returning = List.copyOf(returning);
             Objects.requireNonNull(answer, "answer");
             lengths = List.copyOf(lengths);
         }
@@ -134,13 +137,6 @@ public final class InsertQuery {
         }
     }
 
-    /**
-     * An insert this query states no answer for yet, with the reason: the facts it reads stop short of
-     * the field's result, as for an insert returning an interface or union, whose rows the store does
-     * not state lifted onto one table-bound type.
-     */
-    public record Unanswered(String reason) implements Answer {}
-
     /** A payload field reading the rows written by their keys. */
     public record DataField(String fieldName, LiftQuery.Row lift) {}
 
@@ -158,11 +154,15 @@ public final class InsertQuery {
     /**
      * Every insert with what its fetchers are rendered from beside it: the frames, the connections
      * the store states, the tenant column's Java type, and the types whose projection reads the session.
+     * {@code fields} is every insert's field by its coordinate, those the store refuses among them, which
+     * state no row: whatever the store states about an insert, its field is the store's to judge.
      */
-    public record Rows(List<Row> rows, Map<String, FrameQuery.Row> frames, Map<String, ConnectionQuery.Row> connections,
-                       Optional<String> tenantType, Set<String> sessionProjections) {
+    public record Rows(List<Row> rows, Set<String> fields, Map<String, FrameQuery.Row> frames,
+                       Map<String, ConnectionQuery.Row> connections, Optional<String> tenantType,
+                       Set<String> sessionProjections) {
         public Rows {
             rows = List.copyOf(rows);
+            fields = Set.copyOf(fields);
             frames = Map.copyOf(frames);
             connections = Map.copyOf(connections);
             Objects.requireNonNull(tenantType, "tenantType");
@@ -171,7 +171,7 @@ public final class InsertQuery {
 
         /** No insert, for a caller with no store. */
         public static Rows empty() {
-            return new Rows(List.of(), Map.of(), Map.of(), Optional.empty(), Set.of());
+            return new Rows(List.of(), Set.of(), Map.of(), Map.of(), Optional.empty(), Set.of());
         }
 
         /** The insert at {@code typeName.fieldName}, where there is one. */
@@ -221,11 +221,18 @@ public final class InsertQuery {
     public static Rows framed(StoreHandle store) {
         var frames = new HashMap<String, FrameQuery.Row>();
         FrameQuery.read(store).forEach(f -> frames.put(f.coordinate(), f));
-        return new Rows(read(store), frames, ConnectionQuery.read(store), ConnectionQuery.tenantType(store),
+        var fields = new java.util.HashSet<String>();
+        inserts(store).forEach(i -> fields.add(i.coordinate()));
+        return new Rows(read(store), fields, frames, ConnectionQuery.read(store), ConnectionQuery.tenantType(store),
             ProjectionSessionQuery.read(store));
     }
 
-    /** Every insert, in coordinate order. */
+    /**
+     * Every insert the store states whole, in coordinate order: its argument built into the written
+     * table's record, the columns its RETURNING carries and its answer. An insert the store stops short
+     * of, its argument not built or its answer not read off the rows written, states no row: the store
+     * refuses it, by the defect of the stage owning the relation it lacks, before anything is emitted.
+     */
     public static List<Row> read(StoreHandle store) {
         var builds = BuildQuery.writes(store);
         var lifts = new HashMap<String, LiftQuery.Row>();
@@ -239,6 +246,7 @@ public final class InsertQuery {
         var lengths = lengths(store);
         var validating = validating(store);
         var sharedPayloads = sharedPayloads(store);
+        var returning = returning(store);
         var targets = new HashMap<String, String>();
         lifts.forEach((coordinate, lift) -> targets.put(coordinate, lift.targetType()));
         var discriminated = DiscriminatedQuery.read(store, targets);
@@ -249,24 +257,26 @@ public final class InsertQuery {
                 throw new IllegalStateException("Graphitron generator bug (insert): " + insert.coordinate()
                     + " builds its argument " + insert.argumentName() + " into a record the build reader does not state");
             }
+            var returned = returning.get(insert.coordinate());
+            if (!(build instanceof BuildQuery.Result.Columns columns) || returned == null) {
+                continue;
+            }
             var shape = insert.shape();
             boolean polymorphic = insert.typeKind().equals("INTERFACE") || insert.typeKind().equals("UNION");
             Answer answer = switch (shape) {
                 case "SINGLE_RECORD", "RECORD_LIST" -> !lifts.containsKey(insert.coordinate())
-                    ? new Unanswered("the store states no lift of the rows written onto " + insert.namedType())
-                    : polymorphic && !discriminated.containsKey(insert.coordinate())
-                    ? new Unanswered("the store states no column of " + insert.table().sqlName()
-                        + " telling the participants of " + insert.namedType() + " apart")
+                        || polymorphic && !discriminated.containsKey(insert.coordinate())
+                    ? null
                     : new Answer.Records(lifts.get(insert.coordinate()),
                         Optional.ofNullable(polymorphic ? discriminated.get(insert.coordinate()) : null));
                 case "SCALAR" -> nodes.containsKey(insert.coordinate())
                     ? new Answer.Ids(node(nodes, nodesByName, insert.coordinate()), insert.list())
-                    : new Unanswered("the store states no node type for the ID " + insert.namedType() + " returns");
+                    : null;
                 case "OBJECT" -> {
                     var data = new ArrayList<DataField>();
                     var ids = new ArrayList<IdField>();
                     var errors = new ArrayList<String>();
-                    var unread = new ArrayList<String>();
+                    boolean unread = false;
                     for (var field : fields.getOrDefault(insert.coordinate(), List.of())) {
                         if (field.errors()) {
                             errors.add(field.fieldName());
@@ -276,20 +286,20 @@ public final class InsertQuery {
                             ids.add(new IdField(field.fieldName(), node(nodes, nodesByName, field.coordinate()),
                                 field.list()));
                         } else {
-                            unread.add(field.fieldName());
+                            unread = true;
                         }
                     }
-                    yield unread.isEmpty()
-                        ? new Answer.Payload(insert.namedType(), data, ids, errors,
-                            sharedPayloads.contains(insert.namedType()))
-                        : new Unanswered("the store states no read of the rows written for " + insert.namedType()
-                            + "'s fields " + unread);
+                    yield unread ? null : new Answer.Payload(insert.namedType(), data, ids, errors,
+                        sharedPayloads.contains(insert.namedType()));
                 }
                 default -> throw new IllegalStateException("Graphitron generator bug (insert): " + insert.coordinate()
                     + " states the result " + shape + ", which an insert does not hand back");
             };
+            if (answer == null) {
+                continue;
+            }
             out.add(new Row(insert.coordinate(), insert.typeName(), insert.fieldName(), insert.argumentName(),
-                insert.argumentList(), build, insert.table(), insert.key(), insert.handsMany(), answer,
+                insert.argumentList(), columns, insert.table(), insert.key(), returned, insert.handsMany(), answer,
                 lengths.getOrDefault(insert.coordinate(), List.of()), validating.contains(insert.coordinate())));
         }
         return List.copyOf(out);
@@ -346,6 +356,27 @@ public final class InsertQuery {
                 rec.value6(), rec.value7(), rec.value8(), rec.value9(), "MANY".equals(rec.value10()),
                 new LiftQuery.Table(rec.value11(), rec.value12(), rec.value13(), rec.value14(), rec.value15()),
                 rec.value16(), rec.value17()));
+    }
+
+    /**
+     * The columns each insert's RETURNING carries, by the insert, in the written table's column order:
+     * the primary key, and the key of a node whose id is encoded off the written row.
+     */
+    private static Map<String, List<LiftQuery.KeyColumn>> returning(StoreHandle store) {
+        var wr = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RETURNING;
+        var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
+        var c = SQL_COLUMN;
+        var out = new HashMap<String, List<LiftQuery.KeyColumn>>();
+        store.dsl().select(wr.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE)
+            .from(wr)
+            .join(w).on(w.GRAPH_NAME.eq(wr.GRAPH_NAME), w.COORDINATE.eq(wr.COORDINATE), w.KIND.eq("INSERT"))
+            .join(c).on(c.SOURCE_NAME.eq(wr.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(wr.TABLE_SCHEMA),
+                c.TABLE_NAME.eq(wr.TABLE_NAME), c.COLUMN_NAME.eq(wr.COLUMN_NAME))
+            .where(wr.GRAPH_NAME.eq(store.graphName()))
+            .orderBy(wr.COORDINATE, c.ORDINAL)
+            .forEach(r -> out.computeIfAbsent(r.value1(), k -> new ArrayList<>())
+                .add(new LiftQuery.KeyColumn(r.value2(), r.value3(), r.value4())));
+        return out;
     }
 
     /** The node grain: the node type each occurrence's id names, by coordinate. */

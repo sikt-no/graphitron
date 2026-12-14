@@ -158,6 +158,15 @@ class InsertEmitterExecutionTest {
      * each of its payload's fields on what it answered, and reads the films titled {@code title}.
      */
     private static Ran run(String field, Map<String, Object> arguments, String title) {
+        return run(field, arguments, tx -> tx.select(Tables.FILM.fields()).from(Tables.FILM)
+            .where(Tables.FILM.TITLE.eq(title)).orderBy(Tables.FILM.FILM_ID).fetch());
+    }
+
+    /**
+     * Calls the insert {@code field} with {@code arguments} in a transaction that is rolled back, then
+     * each of its payload's fields on what it answered, and reads what {@code read} selects.
+     */
+    private static Ran run(String field, Map<String, Object> arguments, Function<DSLContext, Result<Record>> read) {
         DataFetchingEnvironment env = DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
             .graphQLContext(GraphQLContext.newContext().build())
             .arguments(() -> graphql.collect.ImmutableMapWithNullValues.copyOf(arguments))
@@ -180,8 +189,7 @@ class InsertEmitterExecutionTest {
                 for (var entry : payloadFields.get(field).entrySet()) {
                     fields.put(entry.getKey(), invoke(entry.getValue(), env, tx, answered));
                 }
-                var films = tx.select(Tables.FILM.fields()).from(Tables.FILM).where(Tables.FILM.TITLE.eq(title))
-                    .orderBy(Tables.FILM.FILM_ID).fetch();
+                var films = read.apply(tx);
                 throw new RolledBack(new Ran(answered, fields, films, written));
             });
         } catch (RuntimeException e) {
@@ -332,5 +340,48 @@ class InsertEmitterExecutionTest {
         var ran = run("addFilmErrorsPayload", Map.of("in", film(title)), title);
         assertThat(ran.films()).hasSize(1);
         assertThat(ran.fields()).isEmpty();
+    }
+
+    /**
+     * An inventory row of film 1 in store 2, under a key no seeded row holds: the seed writes its keys
+     * itself, so the table's sequence would hand out one already taken.
+     */
+    private static Map<String, Object> inventory() {
+        return Map.of("inventoryId", 1_000_000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(1_000_000),
+            "filmId", 1, "storeId", 2);
+    }
+
+    /** The inventory rows of the film and store the insert wrote, newest last. */
+    private static Function<DSLContext, Result<Record>> inventoryOf(int film, int store) {
+        return tx -> tx.select(Tables.INVENTORY.fields()).from(Tables.INVENTORY)
+            .where(Tables.INVENTORY.FILM_ID.eq(film), Tables.INVENTORY.STORE_ID.eq(store))
+            .orderBy(Tables.INVENTORY.INVENTORY_ID).fetch();
+    }
+
+    @Test
+    void aNodeIdKeyedOnMoreThanThePrimaryKeyIsEncodedFromTheKeyColumnsTheWriteReturned() throws Exception {
+        var ran = run("addInventoryId", Map.of("in", inventory()), inventoryOf(1, 2));
+        var written = ran.films().get(ran.films().size() - 1);
+        assertThat(ran.answered()).isEqualTo(encode.invoke(null, "InventoryUnit",
+            new Object[] {written.get(Tables.INVENTORY.INVENTORY_ID), written.get(Tables.INVENTORY.STORE_ID)}));
+    }
+
+    @Test
+    void aPayloadIdNamingANodeKeyedOnMoreThanThePrimaryKeyIsEncodedFromTheKeyColumnsTheWriteReturned()
+            throws Exception {
+        var ran = run("addInventoryIdPayload", Map.of("in", inventory()), inventoryOf(1, 2));
+        var written = ran.films().get(ran.films().size() - 1);
+        assertThat(ran.fields().get("id")).isEqualTo(encode.invoke(null, "InventoryUnit",
+            new Object[] {written.get(Tables.INVENTORY.INVENTORY_ID), written.get(Tables.INVENTORY.STORE_ID)}));
+    }
+
+    @Test
+    void aRowLiftedByItsKeyReadsTheColumnsTheWriteDidNotReturn() {
+        var ran = run("addInventoryRow", Map.of("in", inventory()), inventoryOf(1, 2));
+        var written = ran.films().get(ran.films().size() - 1);
+        var lifted = (Record) ran.answered();
+        assertThat(lifted.get(Tables.INVENTORY.INVENTORY_ID.getName()))
+            .isEqualTo(written.get(Tables.INVENTORY.INVENTORY_ID));
+        assertThat(lifted.get(Tables.INVENTORY.FILM_ID.getName())).as("a column only the lift reads").isEqualTo(1);
     }
 }

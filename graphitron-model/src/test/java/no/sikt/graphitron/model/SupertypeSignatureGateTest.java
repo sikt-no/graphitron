@@ -216,6 +216,11 @@ class SupertypeSignatureGateTest {
         // answers a name-matched step itself, so the step's relation is derived from the key's, not a
         // copy of it a supertype would fold.
         Set.of("graphitron_join_path_step_to_one", "sql_referential_constraint_reach"),
+        // A table named at two grains: the one an outbox block configures, one per graph, and the
+        // table a write's RETURNING column belongs to, one per write and column. The write's copy is
+        // the written table its write states, carried so the column can reference the catalog's, not
+        // a fact of its own; nothing either says is the other's, so no supertype is owed.
+        Set.of("graphitron_occurrence_producer_write_returning", "graphitron_outbox_named_table"),
         // Two members where there were six. The five that left were the argument relations of the
         // five application sites, and they shared a payload because they were one fact keyed five
         // ways; they are one relation now, keyed at the coordinate, so the sharing they were

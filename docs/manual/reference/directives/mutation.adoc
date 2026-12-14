@@ -55,14 +55,16 @@ type Mutation {
 }
 ----
 
-The `INSERT` shape produces a two-step exchange. The input is built into the table's jOOQ record, and the write commits inside a transaction, handing back the rows it wrote:
+The `INSERT` shape produces a two-step exchange. The input is built into the table's jOOQ record, and the write commits inside a transaction, handing back the keys of the rows it wrote and nothing more:
 
 [source,sql]
 ----
 INSERT INTO film (title, language_id)
      VALUES (?, ?)
-  RETURNING film.film_id, film.title, ...
+  RETURNING film.film_id
 ----
+
+The statement returns the write-target table's primary key. Where the field, or a field of the payload it returns, encodes a node id off the written row and the node's key holds more columns than the primary key (`@node(keyColumns: ["inventory_id", "store_id"])` over `inventory`, whose primary key is `inventory_id`), it returns those columns too, so the id is encoded from what the write returned. Every other column the response asks for is read by the follow-up SELECT.
 
 and the response selection set is then read back by a follow-up SELECT keyed on the written row's primary key:
 

@@ -1,0 +1,28 @@
+# @tenantFanOut on an insert, under a database-per-tenant build whose tenant column is film_id: the
+# marker reads every tenant the request may see with a statement graphitron writes once per tenant,
+# and an insert is one statement on the one tenant's connection its input names, so the marked insert
+# is refused at its marker, under the code a marked service draws.
+#
+# The near miss draws nothing: Mutation.stockInventory is the same insert with no marker, routed by
+# its required film id.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+type Inventory @table(name: "inventory") { storeId: Int @field(name: "store_id") }
+
+input InventoryInput {
+  filmId: Int! @field(name: "film_id")
+  storeId: Int! @field(name: "store_id")
+}
+
+type Query { inventories(filmId: Int! @field(name: "film_id")): [Inventory!]! }
+
+type Mutation {
+  stockInventory(in: InventoryInput!): Inventory @mutation(typeName: INSERT)
+  stockInventoryEverywhere(in: InventoryInput!): [Inventory!]! @mutation(typeName: INSERT) @tenantFanOut
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                      coordinate
+  TENANT_FAN_OUT_ON_SERVICE, Mutation.stockInventoryEverywhere
+  """)

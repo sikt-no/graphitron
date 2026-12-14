@@ -529,6 +529,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_reader", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_routine", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_write", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_producer_write_returning", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_result", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_connection", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_facet", Arm.DERIVED);

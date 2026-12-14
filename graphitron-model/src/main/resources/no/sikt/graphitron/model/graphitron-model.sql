@@ -11402,6 +11402,8 @@ CREATE TABLE graphitron_occurrence_producer_write (
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
+  -- The write with the table it writes, so a column the write returns is held to that table.
+  UNIQUE (graph_name, coordinate, table_source_name, table_schema, table_name),
   FOREIGN KEY (graph_name, coordinate, kind)
     REFERENCES graphitron_occurrence_producer (graph_name, coordinate, kind) ON DELETE CASCADE,
   FOREIGN KEY (table_source_name, table_schema, table_name)
@@ -11420,6 +11422,29 @@ COMMENT ON COLUMN graphitron_occurrence_producer_write.hands IS 'ONE or MANY row
 COMMENT ON COLUMN graphitron_occurrence_producer_write.table_source_name IS 'the catalog entry of the table it writes; with the schema and the name a sql_table key';
 COMMENT ON COLUMN graphitron_occurrence_producer_write.table_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_producer_write.table_name IS 'the table it writes';
+
+CREATE TABLE graphitron_occurrence_producer_write_returning (
+  graph_name        VARCHAR NOT NULL,
+  coordinate        VARCHAR NOT NULL,
+  column_name       VARCHAR NOT NULL,
+  table_source_name VARCHAR NOT NULL,
+  table_schema      VARCHAR NOT NULL,
+  table_name        VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, column_name),
+  -- The write and the table it writes, so the column is one of that table's.
+  FOREIGN KEY (graph_name, coordinate, table_source_name, table_schema, table_name)
+    REFERENCES graphitron_occurrence_producer_write (graph_name, coordinate, table_source_name, table_schema,
+      table_name) ON DELETE CASCADE,
+  FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
+    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_producer_write_returning IS 'One column of the written table a write''s RETURNING carries: one row per write and column of the written table its RETURNING carries. For example Mutation.addFilm @mutation(typeName: INSERT) returning Film returns film_id, film''s primary key, and an insert into a table whose node is keyed on another column returns that column beside the primary key where an ID is encoded off the written row.';
+COMMENT ON COLUMN graphitron_occurrence_producer_write_returning.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_producer_write_returning.coordinate IS 'the write''s producing occurrence';
+COMMENT ON COLUMN graphitron_occurrence_producer_write_returning.column_name IS 'the column returned, as the catalog spells it: a column of the written table''s primary key, or of the key of the node whose id the write''s field or a field of the object it returns encodes off the written row';
+COMMENT ON COLUMN graphitron_occurrence_producer_write_returning.table_source_name IS 'the catalog entry of the written table, carried from the write so the column is held to that table';
+COMMENT ON COLUMN graphitron_occurrence_producer_write_returning.table_schema IS 'that table''s schema';
+COMMENT ON COLUMN graphitron_occurrence_producer_write_returning.table_name IS 'the written table';
 
 -- Each key of each @outbox message's payload as written, with the entry that writes it, read by the
 -- three arms of the key rule, which resolve what fills it.
@@ -14681,6 +14706,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-producers', 'graphitron_occurrence_producer_routine'),
   ('occurrence-producers', 'graphitron_occurrence_producer_service'),
   ('occurrence-producers', 'graphitron_occurrence_producer_write'),
+  ('occurrence-producers', 'graphitron_occurrence_producer_write_returning'),
   ('occurrence-source-claims', 'graphitron_field_handed_class'),
   ('occurrence-source-claims', 'graphitron_field_handed_record'),
   ('occurrence-source-claims', 'graphitron_occurrence_source_claim'),
@@ -15012,6 +15038,8 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-producers', 'fetchers'),
   ('occurrence-producers', 'field-targets'),
   ('occurrence-producers', 'macro-expansion'),
+  ('occurrence-producers', 'node-key-columns'),
+  ('occurrence-producers', 'nodes'),
   ('occurrence-producers', 'occurrence-lists'),
   ('occurrence-producers', 'occurrence-participants'),
   ('occurrence-producers', 'occurrences'),
@@ -15810,6 +15838,9 @@ INSERT INTO meta_grain VALUES
   ('occurrence-projection',
    'one field occurrence read in a table-bound type''s projection, in one graph',
    'graph_name, coordinate', 'sdl'),
+  ('occurrence-write-returning',
+   'one column of the written table one write''s RETURNING carries, in one graph',
+   'graph_name, coordinate, column_name', 'sdl'),
   ('occurrence-absence-column',
    'one parent-row column whose null makes one field occurrence under a nesting field absent, in one graph',
    'graph_name, coordinate, table_source_name, table_schema, table_name, column_name', 'sdl'),
@@ -16351,7 +16382,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('CONDITION_ON_WRITE_RESULT', 'error', 'GRAPHITRON', 'GRAPHITRON_CONDITION_ON_WRITE_RESULT',
    'A condition on the step out of a @routine write''s result: the write''s statement holds its locks and joins nothing onward, so its result is re-read by its key in a statement of its own, which the function''s result is not part of for a condition to join from. Leave the result by a table or a key, and put the condition on a later step.'),
   ('READ_SURFACE_ON_WRITE', 'error', 'GRAPHITRON', 'GRAPHITRON_READ_SURFACE_ON_WRITE',
-   'A mutation field carrying @routine writes, and neither write shape has a filter or an ordering to resolve a @condition or an @orderBy against, so the generator emits nothing for one written here; a mutation field carrying @mutation writes too, answering in the order its statement hands its rows back in, so an @orderBy on it is refused as well, as is a @condition on the field itself, whose statement is the write, on its argument, which holds the rows it writes or the keys it matches them by, and on any input field an insert writes, an insert matching no row.'),
+   'A mutation field carrying @routine writes, and neither write shape has a filter or an ordering to resolve a @condition or an @orderBy against, so the generator emits nothing for one written here; a mutation field carrying @mutation writes too, answering in the order its statement hands its rows back in, so an @orderBy on it is refused as well, as is a @condition on the field itself, whose statement is the write, on its argument, which holds the rows it writes or the keys it matches them by, and on any input field of an input object a write takes, whether or not a read takes it too, its fields being the values written and the keys matched, never a filter.'),
   ('DEFAULT_ORDER_ON_MUTATION', 'error', 'GRAPHITRON', 'GRAPHITRON_DEFAULT_ORDER_ON_MUTATION',
    'A mutation answers in the order of its input or in the order its write hands its rows back, so @defaultOrder states no order on one; the one exception is a plural write behind a @routine returning a table, whose @defaultOrder names the routine''s result columns that keep the input''s order: remove the @defaultOrder.'),
   ('MULTIPLE_ROUTINE_NODES', 'error', 'GRAPHITRON', 'GRAPHITRON_MULTIPLE_ROUTINE_NODES',
@@ -16605,7 +16636,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('SERVICE_TENANT_FAN_OUT_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_SERVICE_TENANT_FAN_OUT_UNSUPPORTED',
    'A child @service under a global table reads a tenant''s rows by a key landing on the tenant column, so its parents would be grouped by the tenant each names, which is not generated for a service yet: read the rows with a field graphitron fetches, or move the service under a type whose rows a tenant holds.'),
   ('TENANT_FAN_OUT_ON_SERVICE', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_ON_SERVICE',
-   'A @tenantFanOut marks a field a @service answers: the marker reads every tenant the request may see with a statement graphitron writes, and a service is called once, on one connection, which is not generated once per tenant yet. Remove the marker, or read the rows with a field graphitron fetches and mark that.'),
+   'A @tenantFanOut marks a field a @service answers or a @mutation(typeName: INSERT) writes: the marker reads every tenant the request may see with a statement graphitron writes, and a service is called once and an insert runs once, each on one connection, which is not generated once per tenant. Remove the marker, or read the rows with a field graphitron fetches and mark that.'),
   ('TENANT_FAN_OUT_ON_LOOKUP', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_FAN_OUT_ON_LOOKUP',
    'A @tenantFanOut marks a field with a @lookupKey argument: a lookup answers one row per key it is given, and read once per tenant the request may see it answers up to one row per tenant per key. Remove the marker, or drop @lookupKey and filter the rows by the argument instead.'),
   ('SESSION_PROJECTION_PATH_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_SESSION_PROJECTION_PATH_UNSUPPORTED',
@@ -17202,6 +17233,10 @@ INSERT INTO meta_relation VALUES
    'The statement a write producer runs: the table it mutates, how many rows one input may match and how many it hands its payload; one row per write producer whose table resolved.',
    'For example Mutation.dropFilms @mutation(typeName: DELETE, multiRow: true, table: "film") deletes from film, MANY a key.',
    'Stated per occurrence rather than per declared field, since a field reached under two parents can start differently under each; read today off the field-keyed producer relations through the occurrence''s field, so the two agree until the rule reads the occurrence''s source, and written by occurrence-producers ahead of the source''s loop, whose sources read it.'),
+  ('graphitron_occurrence_producer_write_returning', 'occurrence-write-returning', 'graphitron',
+   'One column of the written table a write''s RETURNING carries: one row per write and column of the written table its RETURNING carries.',
+   'For example Mutation.addFilm @mutation(typeName: INSERT) returning Film returns film_id, film''s primary key, and an insert into a table whose node is keyed on another column returns that column beside the primary key where an ID is encoded off the written row.',
+   'A write''s transaction returns the keys of what it wrote and nothing more: every further read of the written rows is a lift by key after the write commits. The key is the written table''s primary key, which the lift, a payload''s re-read and an @outbox message read the rows back by, and where the write''s field or a field of the object it returns encodes a node id off the written row, the node key''s other columns too. Stated once per write, so the RETURNING list, the outbox key and the id encoding read one column set rather than each deriving its own; derived where the write is stated, from the node''s key and the binding claims, which run upstream of it.'),
   ('graphitron_field_handed_class', 'expanded-field', 'graphitron',
    'The class a field''s service or external field hands back: one row per field one of them names a class for.',
    'For example a field whose @service returns a List of FilmRecord hands back FilmRecord, and one whose @externalField''s Field carries a FilmBlurbHolder hands back that class.',

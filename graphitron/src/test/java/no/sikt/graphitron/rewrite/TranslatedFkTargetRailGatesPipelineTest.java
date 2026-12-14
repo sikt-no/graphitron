@@ -36,6 +36,11 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_
  * {@code pk_id}. A decoded {@code ParentNode} id therefore yields a {@code pk_id} value that no
  * {@code child_ref} column holds.
  *
+ * <p>The INSERT rail is the store's: an id inside an input object built into the written table's
+ * record whose columns take no whole key is {@code NODE_ID_LANDS_ON_TABLE}, which the fact document
+ * {@code defects/insert-node-reference-unbuilt} pins on both shapes below; the other rails are pinned
+ * here.
+ *
  * <p>Each rail is pinned twice, once on that single-hop carrier and once on a junction chain
  * through sakila's {@code film_category}. The two arrive at the remote binding for different
  * reasons, an FK pointing at the wrong unique key versus a pairing that exists only in a junction
@@ -44,9 +49,6 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_
  */
 @PipelineTier
 class TranslatedFkTargetRailGatesPipelineTest {
-
-    @org.junit.jupiter.api.extension.RegisterExtension
-    static final no.sikt.graphitron.model.test.FactGraphs.Reader FACTS = no.sikt.graphitron.model.test.FactGraphs.reader();
 
     private static final RunContext NODEID_CTX = new RunContext(
         List.of(),
@@ -67,14 +69,6 @@ class TranslatedFkTargetRailGatesPipelineTest {
             childId: String! @field(name: "child_id")
         }
         """;
-
-    @Test
-    void insertRail_isRefusedByTheGenerator() {
-        // The schema is the shared fact document: see its header.
-        assertThat(insertRefusals("Mutation.createChildRef"))
-            .singleElement(org.assertj.core.api.InstanceOfAssertFactories.STRING)
-            .contains("parentRef").contains("does not carry key column");
-    }
 
     @Test
     void updateRail_rejectsWithTheSharedCause() {
@@ -156,14 +150,6 @@ class TranslatedFkTargetRailGatesPipelineTest {
         """;
 
     @Test
-    void insertRail_junctionCarrierIsRefusedByTheGenerator() {
-        // The schema is the shared fact document: see its header.
-        assertThat(insertRefusals("Mutation.createFilm"))
-            .singleElement(org.assertj.core.api.InstanceOfAssertFactories.STRING)
-            .contains("categoryRef").contains("does not carry key column");
-    }
-
-    @Test
     void updateRail_rejectsAJunctionCarrierWithTheSharedCause() {
         var schema = TestSchemaHelper.buildSchema(FILM_AND_CATEGORY + """
             input UpdateFilmInput {
@@ -234,14 +220,5 @@ class TranslatedFkTargetRailGatesPipelineTest {
         assertThat(schema.field("Mutation", "createReorderedChild"))
             .as("a Local-bound FK-target reference carrier is still writable")
             .isNotInstanceOf(UnclassifiedField.class);
-    }
-
-    /** The generator's refusals of the inserts the shared document states, at {@code coordinate}. */
-    private static java.util.List<String> insertRefusals(String coordinate) {
-        return FACTS.read("undecided/insert-node-reference-unbuilt", graph ->
-            GraphQLRewriteGenerator.refusedInserts(no.sikt.graphitron.emit.InsertQuery.read(graph.handle()), c -> null).stream()
-                .filter(error -> coordinate.equals(error.coordinate()))
-                .map(no.sikt.graphitron.model.diagnostics.ValidationError::message)
-                .toList());
     }
 }

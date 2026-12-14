@@ -18,9 +18,11 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
                     WHERE r.graph_name = w.graph_name AND r.coordinate = w.coordinate
                       AND r.shape = 'OBJECT')
 UNION ALL
--- A @condition on an input field an insert writes, at any depth under its argument, at the @condition:
--- an insert matches no row, so a condition, overriding or not, has no statement to narrow. One row per
--- @condition however many inserts write the field.
+-- A @condition on an input field of an input object a write takes, at any depth under its argument, at
+-- the @condition: the input holds the values an insert or an update writes and the keys an update or a
+-- delete matches its rows by, never a filter, and an insert matches no row at all, so a condition,
+-- overriding or not, has no statement to narrow. The input type is the write's whether or not a read
+-- takes it too: one row per @condition however many writes and reads take the field.
 SELECT DISTINCT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
        'READ_SURFACE_ON_WRITE', 'condition', 'occurrence-depth-defects'
   FROM graphitron_occurrence_producer_write w
@@ -29,4 +31,4 @@ SELECT DISTINCT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
   JOIN graphql_directive_application dc
     ON dc.graph_name = o.graph_name AND dc.coordinate = o.element_coordinate
    AND dc.directive_name = 'condition'
- WHERE w.graph_name = ?1 AND w.kind = 'INSERT'
+ WHERE w.graph_name = ?1

@@ -395,11 +395,6 @@ public class GraphQLRewriteGenerator {
                 storeFacts.nodeIdDecodeCoverage(), bundle.decodeLedger()).stream()
             .filter(error -> !silenced.contains(error.coordinate()))
             .toList());
-        fused.addAll(refusedInserts(services.inserts().rows(), coordinate -> {
-            int dot = coordinate.indexOf('.');
-            var field = schema.field(coordinate.substring(0, dot), coordinate.substring(dot + 1));
-            return field == null ? null : field.location();
-        }));
         var errors = List.copyOf(fused);
         if (!errors.isEmpty() || !projection.emit()) {
             return new Captured(walkErrors, errors, null, warnings);
@@ -438,31 +433,6 @@ public class GraphQLRewriteGenerator {
                 "Graphitron does not generate a field reaching " + type + ", which a @construct builds, where the store "
                     + "does not emit the projection unit of " + nesting.parentTypeName() + ": " + reason),
                 nesting.location()));
-        }
-        return List.copyOf(refused);
-    }
-
-    /**
-     * The generator's refusal of an insert the store states but whose argument it cannot build into the
-     * written table's record, or whose answer it cannot read off the rows written: the store states each
-     * insert and how far it got, and the reason it is not generated is decided here, off what the store
-     * states, not stored (see "Defects as facts" in the architecture docs).
-     */
-    static List<ValidationError> refusedInserts(List<no.sikt.graphitron.emit.InsertQuery.Row> inserts,
-            java.util.function.Function<String, graphql.language.SourceLocation> locationOf) {
-        var refused = new ArrayList<ValidationError>();
-        for (var row : inserts) {
-            String reason = row.build() instanceof no.sikt.graphitron.emit.BuildQuery.Result.Refused r ? r.reason()
-                : row.build() instanceof no.sikt.graphitron.emit.BuildQuery.Result.Columns ? null
-                : "its argument " + row.argumentName() + " is not built into the written table's record";
-            if (reason == null && row.answer() instanceof no.sikt.graphitron.emit.InsertQuery.Unanswered u) {
-                reason = u.reason();
-            }
-            if (reason != null) {
-                refused.add(ValidationError.forField(row.coordinate(), Rejection.deferred(
-                    "Graphitron does not generate the insert " + row.coordinate() + ": " + reason),
-                    locationOf.apply(row.coordinate())));
-            }
         }
         return List.copyOf(refused);
     }

@@ -669,7 +669,9 @@ Each producer becomes a data fetcher, and each producer kind decides what that f
 | A count or a facet aggregation over the same rows and arguments as the connection that carries it.
 
 | `INSERT`, `UPDATE`, `DELETE`
-| The write on its table, then a re-read of the written rows by key for whatever the client selected.
+| The write on its table, returning the key columns `graphitron_occurrence_producer_write_returning`
+  states for it and nothing more, then a re-read of the written rows by key for whatever the client
+  selected.
 
 | `ROUTINE`
 | A call to the database routine, its rows read as the routine's derived table.

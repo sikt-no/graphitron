@@ -5,8 +5,10 @@
 #   delete it draws nothing (dropFilm).
 # - A write taking a scalar argument (at the argument), two input objects or none (at the
 #   @mutation, the detail counting them): WRITE_INPUT_NOT_ONE_OBJECT.
-# - A @condition on a write's argument, and on any input field an insert writes, at every depth and
-#   overriding or not: READ_SURFACE_ON_WRITE, at the @condition.
+# - A @condition on a write's argument, and on any input field of an input object a write takes,
+#   an insert's, an update's or a delete's, at every depth and overriding or not: READ_SURFACE_ON_WRITE,
+#   at the @condition. ConditionedInput is taken by a query too (filmsConditioned) and is refused all
+#   the same, once; ReadConditionInput, which only a query takes, draws nothing.
 # - A write read on no table, an ID returned with no @mutation(table:), an insert's or a delete's:
 #   WRITE_WITHOUT_TABLE. addFilmId names its table and draws nothing.
 # - A write returning a scalar other than ID: WRITE_RETURN_UNSUPPORTED; a union of tables is
@@ -61,6 +63,16 @@ input Sizes {
   length: Int @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"})
 }
 input NestedConditionInput { title: String sizes: Sizes }
+input ConditionedKeyInput {
+  filmId: Int! @field(name: "film_id")
+  title: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"})
+}
+input ConditionedPkInput {
+  filmId: Int! @field(name: "film_id") @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"})
+}
+input ReadConditionInput {
+  title: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"})
+}
 input Details { description: String }
 input GroupConditionInput {
   title: String
@@ -69,6 +81,8 @@ input GroupConditionInput {
 
 type Query {
   node(id: ID!): Node
+  filmsConditioned(in: ConditionedInput): [Film!]!
+  filmsReadConditioned(in: ReadConditionInput): [Film!]!
   lookupTwice(id: Int!): ServiceTwicePayload
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmLookupService", method: "lookup"})
 }
@@ -93,6 +107,8 @@ type Mutation {
   overridingField(in: OverridingInput!): Film @mutation(typeName: INSERT)
   nestedCondition(in: NestedConditionInput!): Film @mutation(typeName: INSERT)
   groupCondition(in: GroupConditionInput!): Film @mutation(typeName: INSERT)
+  updateConditioned(in: ConditionedKeyInput!): Film @mutation(typeName: UPDATE)
+  dropConditioned(in: ConditionedPkInput!): ID @mutation(typeName: DELETE, table: "film")
   noTable(in: FilmInput!): ID @mutation(typeName: INSERT)
   dropNoTable(in: FilmPkInput!): ID @mutation(typeName: DELETE)
   stringReturn(in: FilmInput!): String @mutation(typeName: INSERT, table: "film")
@@ -119,6 +135,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   READ_SURFACE_ON_WRITE,          OverridingInput.title
   READ_SURFACE_ON_WRITE,          Sizes.length
   READ_SURFACE_ON_WRITE,          GroupConditionInput.details
+  READ_SURFACE_ON_WRITE,          ConditionedKeyInput.title
+  READ_SURFACE_ON_WRITE,          ConditionedPkInput.filmId
   WRITE_WITHOUT_TABLE,            Mutation.noTable
   WRITE_WITHOUT_TABLE,            Mutation.dropNoTable
   WRITE_RETURN_UNSUPPORTED,       Mutation.stringReturn

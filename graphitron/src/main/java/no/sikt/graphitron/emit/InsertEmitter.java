@@ -32,8 +32,11 @@ import java.util.function.Function;
  * every column is written as {@code DEFAULT}. jOOQ's own multi-record insert pads an unset cell with
  * {@code NULL} ({@code FieldMapsForInsert} fills it with a {@code LazyVal}), so the padding is
  * {@link org.jooq.impl.DSL#defaultValue(org.jooq.DataType)}, which jOOQ renders as the dialect allows.
- * The statement returns every column, so each row comes back as the database wrote it: its generated
- * key, its defaults and every node key column, in the input's order. An empty list runs no statement.
+ * The statement returns the key columns and nothing more, those
+ * {@code graphitron_occurrence_producer_write_returning} states for the write: the written table's
+ * primary key, and where the field or its payload encodes a node id off the written row, that node's
+ * key columns too, each row in the input's order. Every further read of the rows written is a lift by
+ * that key. An empty list runs no statement.
  *
  * <pre>{@code
  * public static List<Record> addFilmsCall(DataFetchingEnvironment env, DSLContext dsl) throws Exception {
@@ -44,7 +47,7 @@ import java.util.function.Function;
  *     Result<FilmRecord> inserted = GraphitronTransactionProvider.inTransaction(dsl, tx -> {
  *         List<Field<?>> columns = ...; // the columns any record touched
  *         List<RowN> rows = ...;        // each record's value, or DEFAULT where it left the column unset
- *         return DSL.using(tx).insertInto(Tables.FILM, columns).valuesOfRows(rows).returning().fetch();
+ *         return DSL.using(tx).insertInto(Tables.FILM, columns).valuesOfRows(rows).returning(Tables.FILM.FILM_ID).fetch();
  *     });
  *     return addFilmsLift(env, dsl, inserted);
  * }
@@ -128,7 +131,6 @@ public final class InsertEmitter {
             case Answer.Ids ids -> ids.list() ? ParameterizedTypeName.get(LIST, STRING) : STRING;
             case Answer.Payload payload -> handsOneRecord(row, payload) ? recordClass(row)
                 : ParameterizedTypeName.get(RESULT, recordClass(row));
-            case InsertQuery.Unanswered unanswered -> throw unrendered(row, unanswered);
         };
     }
 
@@ -138,14 +140,7 @@ public final class InsertEmitter {
      */
     public static Rendered render(InsertQuery.Row row, ClassName host, Optional<OutboxQuery.Row> outbox,
                                   Runtime runtime) {
-        if (row.answer() instanceof InsertQuery.Unanswered unanswered) {
-            throw unrendered(row, unanswered);
-        }
-        if (!(row.build() instanceof BuildQuery.Result.Columns columns)) {
-            throw new IllegalStateException("Graphitron generator bug (insert): " + row.coordinate()
-                + " builds its argument " + row.argumentName() + " as " + row.build()
-                + ", where the store states it built into the written table's record");
-        }
+        var columns = row.build();
         var helpers = new ArrayList<MethodSpec>();
         var sourceTables = new LinkedHashMap<String, TypeSpec>();
         var payloadFields = new LinkedHashMap<String, MethodSpec>();
@@ -156,6 +151,9 @@ public final class InsertEmitter {
         var table = CodeBlock.of("$T.$L", CatalogRefs.className(row.table().constantsClassName()),
             row.table().javaFieldName());
         TypeName writtenType = row.argumentList() ? ParameterizedTypeName.get(RESULT, record) : record;
+        // The key columns the store states the write returns, and nothing more.
+        var returned = CodeBlock.join(row.returning().stream()
+            .map(c -> CodeBlock.of("$L.$L", table, c.javaName())).toList(), ", ");
         var write = new OwnedTransactionBody.Statements(into -> {
             // One statement for every record: the columns any record sets, each record's cell the value it
             // set or the column's DEFAULT. jOOQ pads a column a row leaves unset with NULL rather than
@@ -173,8 +171,8 @@ public final class InsertEmitter {
                     FIELD, DSL, DSL)
                 .addStatement("rows.add($T.row(cells))", DSL)
                 .endControlFlow()
-                .addStatement("$T<$T> fetched = $T.using(tx).insertInto($L, columns).valuesOfRows(rows).returning().fetch()",
-                    RESULT, record, DSL, table);
+                .addStatement("$T<$T> fetched = $T.using(tx).insertInto($L, columns).valuesOfRows(rows).returning($L).fetch()",
+                    RESULT, record, DSL, table, returned);
             if (row.argumentList()) {
                 b.addStatement("$T $L = fetched", writtenType, into);
             } else {
@@ -182,7 +180,7 @@ public final class InsertEmitter {
             }
             return b.build();
         }, OwnedTransactionBody.Written.rows(writtenType, row.argumentList(),
-            row.key().stream().map(LiftQuery.KeyColumn::javaName).toList()));
+            row.returning().stream().map(LiftQuery.KeyColumn::javaName).toList()));
         var transaction = OwnedTransactionBody.render(outbox, write, "dsl", runtime.outputPackage(), runtime.outbox());
 
         var body = MethodSpec.methodBuilder(row.bodyName())
@@ -232,9 +230,8 @@ public final class InsertEmitter {
                 body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))", liftName);
             }
             case Answer.Ids ids -> body.addStatement(ids.list()
-                ? CodeBlock.of("return rows.stream().map(r -> $L).toList()", encode(ids.node(), "r", runtime))
-                : CodeBlock.of("return $L", encode(ids.node(), "rows.get(0)", runtime)));
-            case InsertQuery.Unanswered unanswered -> throw unrendered(row, unanswered);
+                ? CodeBlock.of("return rows.stream().map(r -> $L).toList()", encode(row, ids.node(), "r", runtime))
+                : CodeBlock.of("return $L", encode(row, ids.node(), "rows.get(0)", runtime)));
             case Answer.Payload payload -> {
                 if (handsOneRecord(row, payload)) {
                     // A payload the classified model's fetchers also read, as the one record of a single write.
@@ -277,10 +274,10 @@ public final class InsertEmitter {
                         .addParameter(ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD)), "written");
                     if (id.list()) {
                         method.returns(ParameterizedTypeName.get(LIST, STRING))
-                            .addStatement("return written.stream().map(r -> $L).toList()", encode(id.node(), "r", runtime));
+                            .addStatement("return written.stream().map(r -> $L).toList()", encode(row, id.node(), "r", runtime));
                     } else {
                         method.returns(STRING)
-                            .addStatement("return written.isEmpty() ? null : $L", encode(id.node(), "written.get(0)", runtime));
+                            .addStatement("return written.isEmpty() ? null : $L", encode(row, id.node(), "written.get(0)", runtime));
                     }
                     payloadFields.put(id.fieldName(), method.build());
                 }
@@ -308,10 +305,6 @@ public final class InsertEmitter {
         };
     }
 
-    private static IllegalArgumentException unrendered(InsertQuery.Row row, InsertQuery.Unanswered unanswered) {
-        return new IllegalArgumentException(row.coordinate() + " is no insert this renders: " + unanswered.reason());
-    }
-
     private static final TypeName ANY_MAP = ParameterizedTypeName.get(MAP, STRING, WildcardTypeName.subtypeOf(Object.class));
 
     /** The written table's generated record class. */
@@ -332,8 +325,18 @@ public final class InsertEmitter {
         return source;
     }
 
-    /** {@code NodeIdEncoder.encode<Type>(<r>.get(<key column>), ...)}: the node id of the row {@code r}. */
-    private static CodeBlock encode(NodeIdEncoderQuery.Node node, String r, Runtime runtime) {
+    /**
+     * {@code NodeIdEncoder.encode<Type>(<r>.get(<key column>), ...)}: the node id of the row {@code r},
+     * read off the columns the write returned, which the store states hold the node's key.
+     */
+    private static CodeBlock encode(InsertQuery.Row row, NodeIdEncoderQuery.Node node, String r, Runtime runtime) {
+        var returned = row.returning().stream().map(LiftQuery.KeyColumn::javaName).toList();
+        var missing = node.keyColumns().stream().map(c -> c.javaName()).filter(c -> !returned.contains(c)).toList();
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException("Graphitron generator bug (insert): " + row.coordinate()
+                + " encodes a " + node.typeName() + " id off the written row, and the store states its RETURNING"
+                + " carries no " + missing);
+        }
         var tables = CatalogRefs.className(node.tablesClass());
         var values = node.keyColumns().stream()
             .map(c -> CodeBlock.of("$L.get($T.$L.$L)", r, tables, node.tableField(), c.javaName()))

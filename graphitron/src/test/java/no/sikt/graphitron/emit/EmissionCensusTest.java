@@ -880,14 +880,6 @@ class EmissionCensusTest {
             new NodeIdDecodeEmitter.Runtime(ClassName.get("census.util", NodeIdEncoderClassGenerator.CLASS_NAME), "census"),
             outbox);
         for (var row : inserts) {
-            if (row.answer() instanceof InsertQuery.Unanswered unanswered) {
-                census.computeIfAbsent(unanswered.reason(), k -> new ArrayList<>()).add(row.coordinate());
-                continue;
-            }
-            if (row.build() instanceof BuildQuery.Result.Refused refused) {
-                census.computeIfAbsent(refused.reason(), k -> new ArrayList<>()).add(row.coordinate());
-                continue;
-            }
             // Without its @outbox companions, which the outbox emitters' own censuses cover.
             var rendered = InsertEmitter.render(row, host, java.util.Optional.empty(), runtime);
             census.computeIfAbsent(EMITTED, k -> new ArrayList<>()).add(row.coordinate());

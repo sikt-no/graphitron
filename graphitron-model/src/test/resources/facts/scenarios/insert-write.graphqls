@@ -8,6 +8,10 @@
 #   (addFilmIdPayload), several data fields each reading the rows written (addFilmTwicePayload), and
 #   an errors field alone (addFilmErrorsPayload), the write running all the same.
 # - The new row's own composite key carried by its node id (addFilmActor).
+# - A node whose key is more than the written table's primary key: inventory's node is keyed on
+#   inventory_id and store_id, so an ID returned off the written row (addInventoryId) or encoded by
+#   a payload field naming the node (addInventoryIdPayload) needs store_id back from the write too.
+#   A write encoding no id returns the primary key alone (addFilm, addInventoryRow).
 # The store states every shape and no defect, and graphitron generates each from the store.
 
 interface Node { id: ID! }
@@ -21,6 +25,10 @@ type FilmActor implements Node @node(keyColumns: ["actor_id", "film_id"]) @table
   id: ID!
 }
 
+type InventoryUnit implements Node @node(keyColumns: ["inventory_id", "store_id"]) @table(name: "inventory") {
+  id: ID!
+}
+
 type DbAny @error(handlers: [{handler: DATABASE}]) { path: [String!]! message: String! }
 
 type FilmPayload { film: Film }
@@ -28,11 +36,18 @@ type FilmListPayload { films: [Film!] }
 type FilmIdPayload { id: ID }
 type FilmTwicePayload { film: Film again: Film }
 type FilmErrorsPayload { errors: [DbAny] }
+type InventoryIdPayload { id: ID @nodeId(typeName: "InventoryUnit") }
 
 input FilmInput {
   title: String!
   languageId: Int! @field(name: "language_id")
   rentalDuration: Int @field(name: "rental_duration")
+}
+
+input InventoryInput {
+  inventoryId: Int @field(name: "inventory_id")
+  filmId: Int! @field(name: "film_id")
+  storeId: Int! @field(name: "store_id")
 }
 
 input FilmActorInput { id: ID! @nodeId(typeName: "FilmActor") }
@@ -50,6 +65,9 @@ type Mutation {
   addFilmTwicePayload(in: FilmInput!): FilmTwicePayload @mutation(typeName: INSERT)
   addFilmErrorsPayload(in: FilmInput!): FilmErrorsPayload @mutation(typeName: INSERT, table: "film")
   addFilmActor(in: FilmActorInput!): FilmActor @mutation(typeName: INSERT)
+  addInventoryId(in: InventoryInput!): ID @mutation(typeName: INSERT, table: "inventory")
+  addInventoryIdPayload(in: InventoryInput!): InventoryIdPayload @mutation(typeName: INSERT, table: "inventory")
+  addInventoryRow(in: InventoryInput!): InventoryUnit @mutation(typeName: INSERT)
 }
 
 # The rows an insert hands back are lifted from the table it writes, one or a list as its field
@@ -59,6 +77,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_lift", rows: """
   Mutation.addFilm,      SINGLE_RECORD, film
   Mutation.addFilmActor, SINGLE_RECORD, film_actor
   Mutation.addFilms,     RECORD_LIST,   film
+  Mutation.addInventoryRow, SINGLE_RECORD, inventory
   """)
 
 # An ID the insert returns, or an ID field of the payload it returns, with neither @nodeId nor @field,
@@ -68,4 +87,29 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type", wher
   Mutation.addFilmId,          Film
   Mutation.addFilmIdPayload.id, Film
   Mutation.addFilmIds,         Film
+  Mutation.addInventoryId,     InventoryUnit
+  """)
+
+# What each insert's RETURNING carries: the written table's primary key, and where an id is encoded
+# off the written row, the node key's other columns. film's node is keyed on its primary key, so its
+# ids add nothing; inventory's adds store_id, but only where an id is encoded, not for the row lifted
+# by its key (addInventoryRow).
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_write_returning", rows: """
+  coordinate,                     column_name
+  Mutation.addFilm,               film_id
+  Mutation.addFilmActor,          actor_id
+  Mutation.addFilmActor,          film_id
+  Mutation.addFilmErrorsPayload,  film_id
+  Mutation.addFilmId,             film_id
+  Mutation.addFilmIdPayload,      film_id
+  Mutation.addFilmIds,            film_id
+  Mutation.addFilmListPayload,    film_id
+  Mutation.addFilmPayload,        film_id
+  Mutation.addFilms,              film_id
+  Mutation.addFilmTwicePayload,   film_id
+  Mutation.addInventoryId,        inventory_id
+  Mutation.addInventoryId,        store_id
+  Mutation.addInventoryIdPayload, inventory_id
+  Mutation.addInventoryIdPayload, store_id
+  Mutation.addInventoryRow,       inventory_id
   """)
