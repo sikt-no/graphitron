@@ -1,13 +1,13 @@
 ---
 id: R1255
 title: "A cold capture costs close to what a warm one does"
-status: In Review
+status: Ready
 bucket: dx
 priority: 4
 theme: dev-loop
 depends-on: []
 created: 2026-12-10
-last-updated: 2026-12-11
+last-updated: 2026-12-14
 ---
 
 # A cold capture costs close to what a warm one does
@@ -459,3 +459,54 @@ on an unchanged reading and `GraphPartition`'s declaration all stay.
 13. **File the throwable-ancestry quirk and say so in the goal.** *Adopted:* R1260, and the goal
     names it. `FirstReadingInsertTest`'s new-beside-held case compares inserting against staging,
     so the quirk is not pinned as expected.
+
+## Reviewer findings
+
+### Round 1: In Review → Done, rework (session_01FY5Uvuaqjff2w57LS6sx8Y, 2026-12-14)
+
+1. **Question 2 fails: the goal's own completion test is not met, and the body says so.** The Goal
+   ends "the item is done when R1248's subjects 2 and 3, re-measured cold in memory, show no
+   regression outside the spread against the file store". The acceptance result has subject 2 at
+   +8.5 s and subject 3 at +4.7 s in memory, both outside the spread, under the heading "The goal is
+   not reached." A Done verdict on that goal paragraph would record an outcome the paragraph says
+   did not happen, which is the revive test in `roadmap/workflow.adoc` met on the day it lands. The
+   plan's fallback ("this item does not grow a third part on its own", the open fork to Alf and
+   Filip) limits what the implementer may do next. It does not make the unmet goal met. R1248 still
+   depends on this item, and its body records only the 2026-12-10 decision to make cold capture
+   cheaper first, with nothing on the numbers this delivery produced.
+   *What would satisfy it:* Alf and Filip decide the open fork "If both parts land and subject 2
+   still regresses", with the numbers above, and the decision is recorded here or in R1248. Then
+   either (a) they accept the residual, and the goal is restated as what the two parts deliver: both
+   regressions more than halved, the three misplanned statement families at the warm store's figures
+   cold, and the first-write insert over source and classpath parents, held by
+   `FirstReadingInsertTest` and `RulePlanGateTest`; or (b) they ask for more work under this item.
+   Both are changes to the goal or plan, so the item reopens to Spec (Ready → Spec, which needs no
+   reviewer) and gets a fresh sign-off before it comes back to In Review. This finding asks for no
+   new code.
+2. **Question 1, a design change the body does not record.** The plan says "No third flag beside the
+   graph's: one decision ... carried for the reading as `RuleText.firstReading` carries the graph's
+   today (run-scoped configuration data ...). The graph's existing decision becomes one case of
+   it." What shipped is two mechanisms. The graph's decision is still `RuleText.firstReading`, held
+   in configuration data. The source and classpath decisions are sets of inserted parents that each
+   writer gets back from its own parent insert and passes as arguments (`RuleText.insertable`, the
+   `inserted` overload of `RuleText.merge`, `Staged.replace`'s new parameter, `GraphClasses.derive`'s
+   flag). The only thing the two share is the `ALWAYS_STAGE` switch. This can be the better design:
+   the decision stays next to the insert that makes it, and `CodeCapture` re-checks it in its own
+   transaction. But it is a different design from the approved one, so the plan body should state it
+   and say why, instead of keeping the original sentence.
+3. **Precondition: the body does not yet show what shipped.** Both Implementation subsections still
+   read as plans for future work ("Name the statements", "Compare executed plans", "Re-measure the
+   arm"). In the same revision as finding 1, reduce each to a one-line "shipped at" note (part 1:
+   `d35be32`, `2999cc1`; part 2: `9f182f6`, `f961f3a`, `76c59d1`), name its residual (`member_fill`;
+   the code family's row count), and keep only the work still to do as plan.
+
+Checked and passing, so the next pass need not repeat it: the full verification build
+(`mvn install -Plocal-db -T 1C`) on trunk at `c6748e6`. The delivered code otherwise matches the
+spec. `classpath_id` is declared in `GraphPartition` on a bound the model's shape gives (at most
+one classpath per graph), which passes the spec's own test for a declaration. Each parent's insert
+decision comes from the outcome of that insert, and `CodeCapture` confirms it inside its own
+transaction. Dropping the catalog's mixed branch (architect point 9) is recorded above. The
+`RulePlanGateTest` cold-classpath case and the three new `FirstReadingInsertTest` cases are the
+evidence the Tests section named. No delivered test asserts generated method bodies as strings. The
+`docs/` changes are contributor-facing and contain no roadmap markers. The item declares no retired
+vocabulary.
