@@ -10,7 +10,8 @@
 -- read is routed by its slots as a service call is, over the tables it reads, and a read marked
 -- @tenantFanOut runs once on each tenant the request may see, each on that tenant's key, whatever it
 -- names; a node fetcher, which routes by the id it decodes, is a route the connection does not state
--- yet, and has no row. A routine read is a tenant's read whatever its tables (its read scope says so),
+-- yet, and has no row. An insert is routed by the values written into its table's tenant column, as a
+-- root read is by its slots; one into a global table runs on the key with an empty tenant part. A routine read is a tenant's read whatever its tables (its read scope says so),
 -- so it is routed by the @tenant its author wrote, and one naming none has no row.
 SELECT v.graph_name, v.coordinate, v.outcome
   FROM (SELECT r.graph_name, r.coordinate,
@@ -36,7 +37,9 @@ SELECT v.graph_name, v.coordinate, v.outcome
                        -- state it, a routine read's among them, across both a read no one route
                        -- reaches; a call's the table its records are re-read from, none, one a tenant's
                        -- database holds, or one the default source holds.
-                       CASE WHEN p.kind IN ('SELECT', 'LOOKUP') OR rsc.scope IS NOT NULL THEN rsc.scope
+                       CASE WHEN p.kind = 'INSERT' THEN CASE WHEN wtc.table_name IS NOT NULL THEN 'TENANT'
+                                                             ELSE 'GLOBAL' END
+                            WHEN p.kind IN ('SELECT', 'LOOKUP') OR rsc.scope IS NOT NULL THEN rsc.scope
                             WHEN pr.table_name IS NULL THEN 'NONE'
                             WHEN rtc.table_name IS NOT NULL THEN 'TENANT' ELSE 'GLOBAL' END AS result_scope,
                        -- Handed a connection: a parameter of its call filled with the jOOQ context or the
@@ -75,6 +78,12 @@ SELECT v.graph_name, v.coordinate, v.outcome
                    AND rtc.table_schema = pr.table_schema AND rtc.table_name = pr.table_name
                   LEFT JOIN graphitron_occurrence_read_scope rsc
                     ON rsc.graph_name = p.graph_name AND rsc.coordinate = p.coordinate
+                  -- An insert's rows lie in the table it writes, a tenant's or a global one.
+                  LEFT JOIN graphitron_occurrence_producer_write w
+                    ON w.graph_name = p.graph_name AND w.coordinate = p.coordinate AND w.kind = 'INSERT'
+                  LEFT JOIN graphitron_tenant_column wtc
+                    ON wtc.graph_name = w.graph_name AND wtc.source_name = w.table_source_name
+                   AND wtc.table_schema = w.table_schema AND wtc.table_name = w.table_name
                  WHERE p.graph_name = ?1 AND p.start = 'ROOT'
                    AND ((p.kind = 'SERVICE'
                          OR p.kind = 'ROUTINE'
@@ -88,7 +97,8 @@ SELECT v.graph_name, v.coordinate, v.outcome
                                        AND c.call = 'producer')
                         OR p.kind IN ('SELECT', 'LOOKUP')
                            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_node pn
-                                            WHERE pn.graph_name = p.graph_name AND pn.coordinate = p.coordinate))) r
+                                            WHERE pn.graph_name = p.graph_name AND pn.coordinate = p.coordinate)
+                        OR w.coordinate IS NOT NULL)) r
          WHERE r.graph_name = ?1) v
  WHERE v.graph_name = ?1 AND v.outcome IS NOT NULL
 UNION ALL

@@ -1,6 +1,8 @@
 package no.sikt.graphitron.emit;
 
 import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.ParameterizedTypeName;
+import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.rewrite.generators.schema.GraphitronClientExceptionClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.ColumnValuesClassGenerator;
@@ -24,11 +26,11 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.testCont
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Which of the sakila example's connections, conditions, projection units, nesting types and order
- * methods the store emits, which root reads call an order method, and why each of the rest stays with the classified
+ * Which of the sakila example's connections, conditions, projection units, nesting types, order
+ * methods and inserts the store emits, which root reads call an order method, and why each of the rest stays with the classified
  * model's emitters: censuses the flips move through,
- * one exclusion at a time, over one capture of the example's schema. Every condition emitted
- * compiles. The services have no census: the store emits every one it accepts, and
+ * one exclusion at a time, over one capture of the example's schema. Every condition and every
+ * insert emitted compiles. The services have no census: the store emits every one it accepts, and
  * {@link ServiceEmission#emit} throws as a generator bug on one it cannot.
  */
 @PipelineTier
@@ -53,6 +55,8 @@ class EmissionCensusTest {
     private static Map<String, List<String>> reaches;
     private static Map<String, RootQuery.Result> roots;
     private static List<OrderMethodQuery.Order> orders;
+    private static List<InsertQuery.Row> inserts;
+    private static List<NodeIdEncoderQuery.Node> nodes;
     /** The multi-tenant example's root reads, under the tenant column its build configures. */
     private static Map<String, RootQuery.Result> tenantRoots;
     /** The connection the store states for each of the multi-tenant example's producers. */
@@ -71,6 +75,8 @@ class EmissionCensusTest {
                 reaches = ProjectionQuery.reaches(handle);
                 roots = RootQuery.read(handle);
                 orders = OrderMethodQuery.read(handle);
+                inserts = InsertQuery.read(handle);
+                nodes = NodeIdEncoderQuery.read(handle);
                 return null;
             });
         // Under the tenant column the example's multi-tenant build sets in its pom.
@@ -846,5 +852,111 @@ class EmissionCensusTest {
             census.held().values().forEach(java.util.Collections::sort);
             return census;
         }
+    }
+
+    @Test
+    void theCensusOfTheExampleSchemasInserts() {
+        var census = new TreeMap<String, List<String>>();
+        var host = ClassName.get("census", "Inserts");
+        var type = TypeSpec.classBuilder(host).addModifiers(Modifier.PUBLIC);
+        var units = new java.util.HashMap<String, TypeSpec>();
+        var sourceTables = new java.util.LinkedHashMap<String, TypeSpec>();
+        var outbox = new OutboxEmitter.Runtime(ClassName.get("census", "EmitException"),
+            (member, coordinate) -> com.palantir.javapoet.CodeBlock.of("null"),
+            new OutboxEmitter.ErrorReads() {
+                @Override
+                public com.palantir.javapoet.CodeBlock typeChoice(String containerName, String sourceLocal, String envLocal) {
+                    return com.palantir.javapoet.CodeBlock.of("null");
+                }
+
+                @Override
+                public com.palantir.javapoet.CodeBlock fieldRead(String memberType, String field, String sourceLocal,
+                                                                 String envLocal) {
+                    return com.palantir.javapoet.CodeBlock.of("null");
+                }
+            });
+        var runtime = new InsertEmitter.Runtime("census", ClassName.get("census", "SelectionOccurrences"),
+            target -> ClassName.get("census", target),
+            new NodeIdDecodeEmitter.Runtime(ClassName.get("census.util", NodeIdEncoderClassGenerator.CLASS_NAME), "census"),
+            outbox);
+        for (var row : inserts) {
+            if (row.answer() instanceof InsertQuery.Unanswered unanswered) {
+                census.computeIfAbsent(unanswered.reason(), k -> new ArrayList<>()).add(row.coordinate());
+                continue;
+            }
+            if (row.build() instanceof BuildQuery.Result.Refused refused) {
+                census.computeIfAbsent(refused.reason(), k -> new ArrayList<>()).add(row.coordinate());
+                continue;
+            }
+            // Without its @outbox companions, which the outbox emitters' own censuses cover.
+            var rendered = InsertEmitter.render(row, host, java.util.Optional.empty(), runtime);
+            census.computeIfAbsent(EMITTED, k -> new ArrayList<>()).add(row.coordinate());
+            type.addMethod(rendered.body());
+            rendered.helpers().forEach(type::addMethod);
+            rendered.payloadFields().values().forEach(type::addMethod);
+            rendered.sourceTables().forEach(t -> sourceTables.putIfAbsent(t.name(), t));
+            var targets = new ArrayList<String>();
+            if (row.answer() instanceof InsertQuery.Answer.Records records) {
+                targets.add(records.lift().targetType());
+                records.discriminated().ifPresent(d -> d.participants().forEach(p -> targets.add(p.typeName())));
+            }
+            if (row.answer() instanceof InsertQuery.Answer.Payload payload) {
+                payload.data().forEach(d -> targets.add(d.lift().targetType()));
+            }
+            targets.forEach(t -> units.putIfAbsent("census." + t, LiftEmitterPipelineTest.projectionStub(t)));
+        }
+        sourceTables.values().forEach(type::addType);
+        units.put(host.canonicalName(), type.build());
+        units.put("census.SelectionOccurrences", discriminatingSelectionStub());
+        for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(nodes, "census", List.of())) {
+            units.put("census.util." + spec.name(), spec);
+        }
+        for (TypeSpec spec : ColumnValuesClassGenerator.generate()) {
+            units.put("census.util." + spec.name(), spec);
+        }
+        for (TypeSpec spec : GraphitronClientExceptionClassGenerator.generate()) {
+            units.put("census.schema." + spec.name(), spec);
+        }
+        for (TypeSpec spec : no.sikt.graphitron.rewrite.generators.util.GraphitronTransactionProviderGenerator.generate("census")) {
+            units.put("census.schema." + spec.name(), spec);
+        }
+        EmittedCodeHarness.compileStrictly(units).close();
+        assertThat(census.get(EMITTED)).as("the inserts the store emits").containsExactly(
+            "Mutation.createContent", "Mutation.createContents",
+            "Mutation.createFilm", "Mutation.createFilmBookmarks", "Mutation.createFilmNested",
+            "Mutation.createFilmOutbox", "Mutation.createFilmPayload", "Mutation.createFilmPayloadRequired",
+            "Mutation.createFilmSessionOutbox", "Mutation.createFilmWithErrors", "Mutation.createFilms",
+            "Mutation.createFilmsOutbox", "Mutation.createFilmsPayload", "Mutation.createFilmsPayloadOutbox",
+            "Mutation.createFilmsReturnDerivedPayload", "Mutation.createFilmsWithErrors",
+            "Mutation.createFilmsWithErrorsNonNull", "Mutation.createKeyedNode", "Mutation.createKeyedNodes",
+            "Mutation.insertBookmarkOverlap", "Mutation.insertBookmarkOverlaps", "Mutation.insertEmailReplies",
+            "Mutation.insertEmailReply", "Mutation.insertEndorsementNestedOverlap",
+            "Mutation.insertEndorsementOverlap", "Mutation.insertEndorsementsNestedOverlap",
+            "Mutation.insertFilmReportingFailure");
+        assertThat(census).as("every insert of the example schema is emitted").containsOnlyKeys(EMITTED);
+    }
+
+    /**
+     * The selection helper a discriminated lift calls as well as a plain one: {@code ownFields} grouping
+     * the selection by type, and {@code restrictTo} narrowing it to a participant.
+     */
+    private static TypeSpec discriminatingSelectionStub() {
+        TypeName grouped = ParameterizedTypeName.get(ClassName.get(Map.class), ClassName.get(String.class),
+            ParameterizedTypeName.get(ClassName.get(List.class), ClassName.get("graphql.schema", "SelectedField")));
+        return TypeSpec.classBuilder("SelectionOccurrences").addModifiers(javax.lang.model.element.Modifier.PUBLIC)
+            .addMethod(com.palantir.javapoet.MethodSpec.methodBuilder("ownFields")
+                .addModifiers(javax.lang.model.element.Modifier.PUBLIC, javax.lang.model.element.Modifier.STATIC)
+                .returns(grouped)
+                .addParameter(ClassName.get("graphql.schema", "DataFetchingFieldSelectionSet"), "set")
+                .addStatement("return $T.of()", Map.class).build())
+            .addMethod(com.palantir.javapoet.MethodSpec.methodBuilder("restrictTo")
+                .addModifiers(javax.lang.model.element.Modifier.PUBLIC, javax.lang.model.element.Modifier.STATIC)
+                .returns(grouped)
+                .addParameter(grouped, "selection")
+                .addParameter(String.class, "type")
+                .addParameter(ParameterizedTypeName.get(ClassName.get(java.util.Set.class), ClassName.get(String.class)),
+                    "shared")
+                .addStatement("return selection").build())
+            .build();
     }
 }

@@ -6,7 +6,8 @@
 -- for a child: by why, a slot read off a node id of several node types, which names no one tenant and
 -- routes nothing alone, no other slot routing the call either, tenant slots that may all be left out
 -- on a call that re-reads a tenant's rows or is handed a connection (one needing neither runs unscoped) or on a
--- read of a tenant's rows, a routine write onto a tenant's table, a routine read of the query root
+-- read of a tenant's rows, an insert into a tenant's table that writes no required value into its tenant
+-- column, a routine write onto a tenant's table, a routine read of the query root
 -- naming no tenant, its arguments filling the routine's parameters rather than the tenant column, or
 -- else a field naming no tenant that needs one. A root read across a tenant's tables and global ones
 -- is refused for that first, whatever names its tenant: one statement runs on one connection, and none holds both. A node fetcher, which
@@ -21,7 +22,9 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
                              ON st.graph_name = s.graph_name AND st.coordinate = s.coordinate
                           WHERE s.graph_name = p.graph_name AND s.producer_coordinate = p.coordinate)
             THEN CASE WHEN p.kind IN ('SELECT', 'LOOKUP') THEN 'UNROUTED_ROOT_READ'
+                      WHEN p.kind = 'INSERT' THEN 'UNROUTED_INSERT'
                       ELSE 'UNROUTED_SERVICE_CALL' END
+            WHEN p.kind = 'INSERT' THEN 'UNROUTED_INSERT'
             WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot s
                           WHERE s.graph_name = p.graph_name AND s.producer_coordinate = p.coordinate)
             THEN 'TENANT_SLOTS_OPTIONAL_ONLY'
@@ -32,6 +35,7 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
             THEN 'UNROUTED_ROUTINE_READ'
             WHEN p.kind = 'ROUTINE' THEN 'ROUTINE_WRITE_TENANT_SCOPED'
             WHEN p.kind IN ('SELECT', 'LOOKUP') THEN 'UNROUTED_ROOT_READ'
+            WHEN p.kind = 'INSERT' THEN 'UNROUTED_INSERT'
             ELSE 'UNROUTED_SERVICE_CALL' END AS code,
        CAST(NULL AS VARCHAR) AS detail, 'occurrence-routes' AS stage
   FROM graphitron_occurrence_producer p
@@ -51,7 +55,9 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
                        AND c.call = 'producer')
         OR p.kind IN ('SELECT', 'LOOKUP')
            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_node pn
-                            WHERE pn.graph_name = p.graph_name AND pn.coordinate = p.coordinate))
+                            WHERE pn.graph_name = p.graph_name AND pn.coordinate = p.coordinate)
+        OR EXISTS (SELECT 1 FROM graphitron_occurrence_producer_write w
+                    WHERE w.graph_name = p.graph_name AND w.coordinate = p.coordinate AND w.kind = 'INSERT'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_connection oc
                     WHERE oc.graph_name = p.graph_name AND oc.coordinate = p.coordinate)
 UNION ALL

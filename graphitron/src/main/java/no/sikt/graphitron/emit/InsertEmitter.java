@@ -1,0 +1,309 @@
+package no.sikt.graphitron.emit;
+
+import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.CodeBlock;
+import com.palantir.javapoet.MethodSpec;
+import com.palantir.javapoet.ParameterizedTypeName;
+import com.palantir.javapoet.TypeName;
+import com.palantir.javapoet.TypeSpec;
+import com.palantir.javapoet.WildcardTypeName;
+import no.sikt.graphitron.emit.InsertQuery.Answer;
+import no.sikt.graphitron.render.CatalogRefs;
+
+import javax.lang.model.element.Modifier;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Function;
+
+/**
+ * Emits an {@code @mutation(typeName: INSERT)} field from {@link InsertQuery}'s rows.
+ *
+ * <p>The insert's body, {@code public static <V> <field>(DataFetchingEnvironment env, DSLContext dsl)},
+ * builds each input object the argument holds into the written table's jOOQ record
+ * ({@link BuildEmitter#recordHelper}), the columns the client sent marked changed and the rest left to
+ * the table's defaults, then writes them all in one {@code INSERT ... VALUES ... RETURNING} statement,
+ * inside the transaction graphitron owns ({@link OwnedTransactionBody}), with the {@code @outbox}
+ * companions the store states for the field. The statement's columns are those any record sets; a
+ * record that leaves one of them unset writes {@code DEFAULT} there, and where no record sets any column
+ * every column is written as {@code DEFAULT}. jOOQ's own multi-record insert pads an unset cell with
+ * {@code NULL} ({@code FieldMapsForInsert} fills it with a {@code LazyVal}), so the padding is
+ * {@link org.jooq.impl.DSL#defaultValue(org.jooq.DataType)}, which jOOQ renders as the dialect allows.
+ * The statement returns every column, so each row comes back as the database wrote it: its generated
+ * key, its defaults and every node key column, in the input's order. An empty list runs no statement.
+ *
+ * <pre>{@code
+ * public static List<Record> addFilms(DataFetchingEnvironment env, DSLContext dsl) throws Exception {
+ *     Object argument = env.getArgument("in");
+ *     List<FilmRecord> records = new ArrayList<>();
+ *     for (Object in : argument == null ? List.of() : (List<?>) argument) records.add(addFilmsRecord((Map<String, ?>) in));
+ *     if (records.isEmpty()) return List.of();
+ *     Result<FilmRecord> inserted = GraphitronTransactionProvider.inTransaction(dsl, tx -> {
+ *         List<Field<?>> columns = ...; // the columns any record touched
+ *         List<RowN> rows = ...;        // each record's value, or DEFAULT where it left the column unset
+ *         return DSL.using(tx).insertInto(Tables.FILM, columns).valuesOfRows(rows).returning().fetch();
+ *     });
+ *     return addFilmsLift(env, dsl, inserted);
+ * }
+ * }</pre>
+ *
+ * <p>What the body hands back is the field's: the rows written, lifted by their keys onto the field's
+ * type ({@link LiftEmitter#lift}); their node ids; or, for a payload, the written records themselves,
+ * which the payload's fields read: a field reading the rows by their keys is the lift of them all, and
+ * a field encoding their node ids encodes each.
+ */
+public final class InsertEmitter {
+
+    private InsertEmitter() {}
+
+    private static final ClassName DSL = ClassName.get("org.jooq.impl", "DSL");
+    private static final ClassName DSL_CONTEXT = ClassName.get("org.jooq", "DSLContext");
+    private static final ClassName FIELD = ClassName.get("org.jooq", "Field");
+    private static final ClassName ROW_N = ClassName.get("org.jooq", "RowN");
+    private static final ClassName ARRAYS = ClassName.get("java.util", "Arrays");
+    private static final ClassName RECORD = ClassName.get("org.jooq", "Record");
+    private static final ClassName RESULT = ClassName.get("org.jooq", "Result");
+    private static final ClassName LIST = ClassName.get("java.util", "List");
+    private static final ClassName MAP = ClassName.get("java.util", "Map");
+    private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
+    private static final ClassName STRING = ClassName.get(String.class);
+    private static final ClassName ENV = ClassName.get("graphql.schema", "DataFetchingEnvironment");
+
+    /** What the generated code around the insert supplies. */
+    public record Runtime(String outputPackage, ClassName selectionOccurrences,
+                          Function<String, ClassName> projectionOf, NodeIdDecodeEmitter.Runtime decode,
+                          OutboxEmitter.Runtime outbox) {
+        public Runtime {
+            Objects.requireNonNull(outputPackage, "outputPackage");
+            Objects.requireNonNull(selectionOccurrences, "selectionOccurrences");
+            Objects.requireNonNull(projectionOf, "projectionOf");
+            Objects.requireNonNull(decode, "decode");
+            Objects.requireNonNull(outbox, "outbox");
+        }
+    }
+
+    /**
+     * The insert rendered, into the class {@code host}: its body; the methods the body and the payload's
+     * fields call, the record build and the lifts; each payload field's method by the field's name,
+     * {@code (DataFetchingEnvironment env, DSLContext dsl, List<? extends Record> written)}; the derived
+     * source tables the lifts select off, as nested classes of {@code host}; the outbox companions; and
+     * whether they read {@link OutboxEmitter#JSON_VALUE_HELPER}.
+     */
+    public record Rendered(MethodSpec body, List<MethodSpec> helpers, Map<String, MethodSpec> payloadFields,
+                           List<TypeSpec> sourceTables, List<MethodSpec> companions, boolean readsJsonValue) {
+        public Rendered {
+            helpers = List.copyOf(helpers);
+            payloadFields = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(payloadFields));
+            sourceTables = List.copyOf(sourceTables);
+            companions = List.copyOf(companions);
+        }
+    }
+
+    /** The type the body answers for {@code row}. */
+    public static TypeName valueType(InsertQuery.Row row) {
+        return switch (row.answer()) {
+            case Answer.Records records -> records.lift().list() ? ParameterizedTypeName.get(LIST, RECORD) : RECORD;
+            case Answer.Ids ids -> ids.list() ? ParameterizedTypeName.get(LIST, STRING) : STRING;
+            case Answer.Payload ignored -> ParameterizedTypeName.get(RESULT, recordClass(row));
+            case InsertQuery.Unanswered unanswered -> throw unrendered(row, unanswered);
+        };
+    }
+
+    /**
+     * Renders {@code row} into {@code host}, with {@code outbox} the store's {@code @outbox} row for the
+     * field, empty where it has none.
+     */
+    public static Rendered render(InsertQuery.Row row, ClassName host, Optional<OutboxQuery.Row> outbox,
+                                  Runtime runtime) {
+        if (row.answer() instanceof InsertQuery.Unanswered unanswered) {
+            throw unrendered(row, unanswered);
+        }
+        if (!(row.build() instanceof BuildQuery.Result.Columns columns)) {
+            throw new IllegalStateException("Graphitron generator bug (insert): " + row.coordinate()
+                + " builds its argument " + row.argumentName() + " as " + row.build()
+                + ", where the store states it built into the written table's record");
+        }
+        var helpers = new ArrayList<MethodSpec>();
+        var sourceTables = new LinkedHashMap<String, TypeSpec>();
+        var payloadFields = new LinkedHashMap<String, MethodSpec>();
+        String recordHelper = row.name() + "Record";
+        helpers.add(BuildEmitter.recordHelper(columns.build(), recordHelper, runtime.decode()));
+
+        var record = recordClass(row);
+        var table = CodeBlock.of("$T.$L", CatalogRefs.className(row.table().constantsClassName()),
+            row.table().javaFieldName());
+        TypeName writtenType = row.argumentList() ? ParameterizedTypeName.get(RESULT, record) : record;
+        var write = new OwnedTransactionBody.Statements(into -> {
+            // One statement for every record: the columns any record sets, each record's cell the value it
+            // set or the column's DEFAULT. jOOQ pads a column a row leaves unset with NULL rather than
+            // DEFAULT when rows are added by set(record).newRecord(), so the padding is explicit here.
+            var b = CodeBlock.builder()
+                .addStatement("$T<$T<?>> columns = new $T<>()", LIST, FIELD, ARRAY_LIST)
+                .beginControlFlow("for ($T<?> f : $L.fields())", FIELD, table)
+                .addStatement("if (records.stream().anyMatch(r -> r.touched(f))) columns.add(f)")
+                .endControlFlow()
+                .addStatement("if (columns.isEmpty()) columns.addAll($T.asList($L.fields()))", ARRAYS, table)
+                .addStatement("$T<$T> rows = new $T<>()", LIST, ROW_N, ARRAY_LIST)
+                .beginControlFlow("for ($T r : records)", record)
+                .addStatement("$T<$T<?>> cells = new $T<>()", LIST, FIELD, ARRAY_LIST)
+                .addStatement("for ($T<?> f : columns) cells.add(r.touched(f) ? $T.val(r.get(f), f) : $T.defaultValue(f.getDataType()))",
+                    FIELD, DSL, DSL)
+                .addStatement("rows.add($T.row(cells))", DSL)
+                .endControlFlow()
+                .addStatement("$T<$T> fetched = $T.using(tx).insertInto($L, columns).valuesOfRows(rows).returning().fetch()",
+                    RESULT, record, DSL, table);
+            if (row.argumentList()) {
+                b.addStatement("$T $L = fetched", writtenType, into);
+            } else {
+                b.addStatement("$T $L = fetched.get(0)", record, into);
+            }
+            return b.build();
+        }, OwnedTransactionBody.Written.rows(writtenType, row.argumentList(),
+            row.key().stream().map(LiftQuery.KeyColumn::javaName).toList()));
+        var transaction = OwnedTransactionBody.render(outbox, write, "dsl", runtime.outputPackage(), runtime.outbox());
+
+        var body = MethodSpec.methodBuilder(row.name())
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(valueType(row))
+            .addParameter(ENV, "env")
+            .addParameter(DSL_CONTEXT, "dsl")
+            .addException(Exception.class)
+            .addStatement("$T argument = env.getArgument($S)", Object.class, row.argumentName());
+        // Every input object is built before anything is written: a malformed node id is a client
+        // error about the argument, raised before the transaction opens.
+        body.addStatement("$T<$T> records = new $T<>()", LIST, record, ARRAY_LIST);
+        if (row.argumentList()) {
+            body.beginControlFlow("for ($T in : argument == null ? $T.of() : ($T<?>) argument)", Object.class, LIST, LIST);
+        } else {
+            body.addStatement("if (argument == null) return null")
+                .beginControlFlow("for ($T in : $T.of(argument))", Object.class, LIST);
+        }
+        body.addStatement("@$T($S) $T map = ($T) in", SuppressWarnings.class, "unchecked", ANY_MAP, ANY_MAP)
+            .addStatement("records.add($L(map))", recordHelper)
+            .endControlFlow();
+        if (row.argumentList()) {
+            // An empty list writes nothing: no statement runs, and the answer is empty.
+            body.beginControlFlow("if (records.isEmpty())")
+                .addStatement("return $L", emptyAnswer(row, table))
+                .endControlFlow();
+        }
+        body.addCode(CodeBlock.builder().add("$T inserted = ", writtenType).add(transaction.transaction()).add(";\n")
+            .build());
+        // The rows written, in the input's order, whether the argument took one input or a list.
+        body.addStatement("$T<$T> rows = $L", LIST, record,
+            row.argumentList() ? CodeBlock.of("inserted") : CodeBlock.of("$T.of(inserted)", LIST));
+
+        switch (row.answer()) {
+            case Answer.Records records -> {
+                var lift = records.lift();
+                var source = sourceTable(host, lift, sourceTables);
+                String liftName = row.name() + "Lift";
+                // An interface or union over the written table lifts each row onto the member its
+                // discriminator column names.
+                helpers.add(records.discriminated().isPresent()
+                    ? LiftEmitter.discriminatedLift(lift, records.discriminated().get(), liftName, source,
+                        runtime.projectionOf(), runtime.selectionOccurrences())
+                    : LiftEmitter.lift(lift, liftName, source, runtime.projectionOf().apply(lift.targetType()),
+                        runtime.selectionOccurrences()));
+                body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))", liftName);
+            }
+            case Answer.Ids ids -> body.addStatement(ids.list()
+                ? CodeBlock.of("return rows.stream().map(r -> $L).toList()", encode(ids.node(), "r", runtime))
+                : CodeBlock.of("return $L", encode(ids.node(), "rows.get(0)", runtime)));
+            case InsertQuery.Unanswered unanswered -> throw unrendered(row, unanswered);
+            case Answer.Payload payload -> {
+                body.addStatement("$T out = $T.using(dsl.configuration()).newResult($L)", valueType(row), DSL, table)
+                    .addStatement("out.addAll(rows)")
+                    .addStatement("return out");
+                for (var data : payload.data()) {
+                    var lift = data.lift();
+                    var source = sourceTable(host, lift, sourceTables);
+                    String name = row.name() + capitalized(data.fieldName());
+                    var projection = runtime.projectionOf().apply(lift.targetType());
+                    if (lift.list()) {
+                        payloadFields.put(data.fieldName(), LiftEmitter.lift(lift, name, source, projection,
+                            runtime.selectionOccurrences()));
+                        continue;
+                    }
+                    // A field of one row reads the first the insert handed down.
+                    helpers.add(LiftEmitter.lift(lift, name + "Lift", source, projection, runtime.selectionOccurrences()));
+                    payloadFields.put(data.fieldName(), MethodSpec.methodBuilder(name)
+                        .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                        .returns(RECORD)
+                        .addParameter(ENV, "env")
+                        .addParameter(DSL_CONTEXT, "dsl")
+                        .addParameter(ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD)), "written")
+                        .addStatement("return written.isEmpty() ? null : $L(env, dsl, written.get(0))", name + "Lift")
+                        .build());
+                }
+                for (var id : payload.ids()) {
+                    String name = row.name() + capitalized(id.fieldName());
+                    var method = MethodSpec.methodBuilder(name)
+                        .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                        .addParameter(ENV, "env")
+                        .addParameter(DSL_CONTEXT, "dsl")
+                        .addParameter(ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD)), "written");
+                    if (id.list()) {
+                        method.returns(ParameterizedTypeName.get(LIST, STRING))
+                            .addStatement("return written.stream().map(r -> $L).toList()", encode(id.node(), "r", runtime));
+                    } else {
+                        method.returns(STRING)
+                            .addStatement("return written.isEmpty() ? null : $L", encode(id.node(), "written.get(0)", runtime));
+                    }
+                    payloadFields.put(id.fieldName(), method.build());
+                }
+            }
+        }
+        return new Rendered(body.build(), helpers, payloadFields, List.copyOf(sourceTables.values()),
+            transaction.companions(), transaction.readsJsonValue());
+    }
+
+    /** What the body answers for an empty list argument, nothing written. */
+    private static CodeBlock emptyAnswer(InsertQuery.Row row, CodeBlock table) {
+        return switch (row.answer()) {
+            case Answer.Payload ignored -> CodeBlock.of("$T.using(dsl.configuration()).newResult($L)", DSL, table);
+            default -> CodeBlock.of("$T.of()", LIST);
+        };
+    }
+
+    private static IllegalArgumentException unrendered(InsertQuery.Row row, InsertQuery.Unanswered unanswered) {
+        return new IllegalArgumentException(row.coordinate() + " is no insert this renders: " + unanswered.reason());
+    }
+
+    private static final TypeName ANY_MAP = ParameterizedTypeName.get(MAP, STRING, WildcardTypeName.subtypeOf(Object.class));
+
+    /** The written table's generated record class. */
+    private static ClassName recordClass(InsertQuery.Row row) {
+        if (row.table().recordClassName() == null) {
+            throw new IllegalStateException("Graphitron generator bug (insert): " + row.coordinate()
+                + " writes " + row.table().sqlName() + ", which the catalog gives no record class");
+        }
+        return CatalogRefs.className(row.table().recordClassName());
+    }
+
+    /** The derived source table a lift selects off, one per lifted table in {@code host}. */
+    private static ClassName sourceTable(ClassName host, LiftQuery.Row lift, Map<String, TypeSpec> tables) {
+        var name = LiftEmitter.sourceTableName(lift.table());
+        var source = host.nestedClass(name);
+        tables.computeIfAbsent(name, k -> LiftEmitter.sourceTable(source, lift.table(), lift.key()).toBuilder()
+            .addModifiers(Modifier.STATIC).build());
+        return source;
+    }
+
+    /** {@code NodeIdEncoder.encode<Type>(<r>.get(<key column>), ...)}: the node id of the row {@code r}. */
+    private static CodeBlock encode(NodeIdEncoderQuery.Node node, String r, Runtime runtime) {
+        var tables = CatalogRefs.className(node.tablesClass());
+        var values = node.keyColumns().stream()
+            .map(c -> CodeBlock.of("$L.get($T.$L.$L)", r, tables, node.tableField(), c.javaName()))
+            .toList();
+        return CodeBlock.of("$T.$L($L)", runtime.decode().nodeIdEncoder(),
+            NodeIdHelperNames.encode(node.typeName()), CodeBlock.join(values, ", "));
+    }
+
+    private static String capitalized(String name) {
+        return Character.toUpperCase(name.charAt(0)) + name.substring(1);
+    }
+}

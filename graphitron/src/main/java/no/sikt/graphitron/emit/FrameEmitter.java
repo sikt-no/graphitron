@@ -227,6 +227,37 @@ public final class FrameEmitter {
         if (row.root() && !beforeLoad.isEmpty()) {
             throw new IllegalArgumentException(row.coordinate() + ": only a child frame runs statements before it loads");
         }
+        return render(row, methodName, valueType, body, runtime, needsContext, bodyAnswersOutcome, connection,
+            beforeLoad, RootSteps.NONE);
+    }
+
+    /**
+     * What a root frame runs around reaching its connection, inside its {@code try} so a throw is routed
+     * as one in the body is: {@code beforeConnection} first, such as registering a failure companion, and
+     * {@code beforeBody} once the connection is reached, which may return the fetcher's result early,
+     * typed by what the frame declares (the value, or its outcome).
+     */
+    public record RootSteps(CodeBlock beforeConnection, CodeBlock beforeBody) {
+        /** No step around the connection. */
+        public static final RootSteps NONE = new RootSteps(CodeBlock.of(""), CodeBlock.of(""));
+
+        public RootSteps {
+            Objects.requireNonNull(beforeConnection, "beforeConnection");
+            Objects.requireNonNull(beforeBody, "beforeBody");
+        }
+    }
+
+    /** {@link #render}, a root frame running {@code steps} around reaching its connection. */
+    public static MethodSpec render(FrameQuery.Row row, String methodName, TypeName valueType,
+                                    Body body, Runtime runtime, boolean needsContext,
+                                    boolean bodyAnswersOutcome, Connection connection, CodeBlock beforeLoad,
+                                    RootSteps steps) {
+        if (row.root() && !beforeLoad.isEmpty()) {
+            throw new IllegalArgumentException(row.coordinate() + ": only a child frame runs statements before it loads");
+        }
+        if (!row.root() && steps != RootSteps.NONE) {
+            throw new IllegalArgumentException(row.coordinate() + ": only a root frame runs steps around its connection");
+        }
         if (row.root() && connection instanceof Connection.Inherited
                 || !row.root() && connection instanceof Connection.Routed) {
             throw new IllegalArgumentException(row.coordinate() + ": a root frame is routed and a child's"
@@ -237,20 +268,21 @@ public final class FrameEmitter {
                 + " from its body");
         }
         return row.root()
-            ? root(row, methodName, valueType, body, runtime, needsContext, bodyAnswersOutcome, connection)
+            ? root(row, methodName, valueType, body, runtime, needsContext, bodyAnswersOutcome, connection, steps)
             : child(row, methodName, valueType, body, runtime, connection, beforeLoad);
     }
 
     private static MethodSpec root(FrameQuery.Row row, String methodName, TypeName valueType,
                                    Body body, Runtime runtime, boolean needsContext,
-                                   boolean bodyAnswersOutcome, Connection connection) {
+                                   boolean bodyAnswersOutcome, Connection connection, RootSteps steps) {
         var declared = declared(row, valueType, runtime);
         var held = bodyAnswersOutcome ? declared : valueType;
         var method = MethodSpec.methodBuilder(methodName)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(ParameterizedTypeName.get(RESULT, declared))
             .addParameter(ENV, "env")
-            .beginControlFlow("try");
+            .beginControlFlow("try")
+            .addCode(steps.beforeConnection());
         CodeBlock handDown = switch (connection) {
             case Connection.Request ignored -> {
                 if (needsContext) {
@@ -276,6 +308,7 @@ public final class FrameEmitter {
                 yield no.sikt.graphitron.render.ConnectionKeyHandDown.ofKey(KEY_LOCAL).builderTail();
             }
         };
+        method.addCode(steps.beforeBody());
         var dsl = needsContext ? "dsl" : "null";
         method.addStatement("$T value = $L", held, switch (body) {
             case Body.Call call -> CodeBlock.of("$T.$L(env, $L)", call.owner(), call.method(), dsl);

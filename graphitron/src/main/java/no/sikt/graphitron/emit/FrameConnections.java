@@ -41,8 +41,8 @@ public final class FrameConnections {
      * its producer: a service's any of the four, the request's own where the store states it none by
      * design ({@code unkeyed}) and a generator bug where it states none otherwise, the store refusing
      * such a service; a routine write's the request's own or the key with an empty tenant part, since it
-     * mints no tenant slot and inherits no key; a read's the request's own, the empty tenant part or the
-     * routed key.
+     * mints no tenant slot and inherits no key; a read's, and an insert's like it, the request's own, the
+     * empty tenant part or the routed key.
      *
      * @param tenantType the Java type the graph's tenant columns agree on, where a routed key is built
      */
@@ -52,7 +52,7 @@ public final class FrameConnections {
         return switch (frame.bodyKind()) {
             case SERVICE -> service(frame, row, unkeyed, tenantType, routing, fieldCoordinate);
             case ROUTINE_WRITE -> routineWrite(row, fieldCoordinate, routing);
-            case READ -> read(frame, row, tenantType, routing, fieldCoordinate);
+            case READ, WRITE -> read(frame, row, tenantType, routing, fieldCoordinate);
         };
     }
 

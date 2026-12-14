@@ -19,6 +19,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ROOT_OPERATION;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT;
@@ -155,6 +157,73 @@ public final class LiftQuery {
         rows.addAll(routineWrites(store));
         rows.addAll(routinePayloads(store));
         return List.copyOf(rows);
+    }
+
+    /**
+     * The inserts on the mutation root whose rows the store states lifted ({@code graphitron_occurrence_lift}):
+     * the rows the insert wrote, read off the written table by its key, one or a list as the field
+     * returns them. Apart from {@link #read}, whose rows stay the services' and the routine writes'.
+     */
+    public static List<Row> inserts(StoreHandle store) {
+        var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
+        var l = GRAPHITRON_OCCURRENCE_LIFT;
+        var o = GRAPHITRON_OCCURRENCE;
+        var f = GRAPHITRON_FIELD;
+        var ft = GRAPHITRON_FIELD_TARGET;
+        var t = SQL_TABLE;
+        var s = SQL_SCHEMA;
+        return store.dsl()
+            .select(w.COORDINATE, ft.TARGET_TYPE_NAME, l.SHAPE, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN,
+                t.JOOQ_NAME, t.RECORD_CLASS_FQN, key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME))
+            .from(w)
+            .join(l).on(l.GRAPH_NAME.eq(w.GRAPH_NAME), l.COORDINATE.eq(w.COORDINATE))
+            .join(o).on(o.GRAPH_NAME.eq(w.GRAPH_NAME), o.COORDINATE.eq(w.COORDINATE))
+            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
+                ft.FIELD_NAME.eq(f.FIELD_NAME))
+            .join(t).on(t.SOURCE_NAME.eq(l.ANCHOR_SOURCE_NAME), t.TABLE_SCHEMA.eq(l.ANCHOR_SCHEMA),
+                t.TABLE_NAME.eq(l.ANCHOR_TABLE))
+            .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
+            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq("INSERT"))
+            .orderBy(w.COORDINATE)
+            .fetch(rec -> new Row(rec.value1(), rec.value2(), "RECORD_LIST".equals(rec.value3()), true,
+                new Table(rec.value4(), rec.value5(), rec.value6(), rec.value7(), rec.value8()),
+                rec.value9()));
+    }
+
+    /**
+     * The fields of an insert's payload reading the rows the insert wrote by their keys
+     * ({@code graphitron_occurrence_producer_lift}, read {@code COLUMNS}, under an insert): the table
+     * the keys name, read off for every key the insert hands its payload, one or a list as the field
+     * returns them. A payload under the mutation root is one, so the keys are lifted whole.
+     */
+    public static List<Row> insertPayloads(StoreHandle store) {
+        var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
+        var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+        var r = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
+        var o = GRAPHITRON_OCCURRENCE;
+        var f = GRAPHITRON_FIELD;
+        var ft = GRAPHITRON_FIELD_TARGET;
+        var t = SQL_TABLE;
+        var s = SQL_SCHEMA;
+        return store.dsl()
+            .select(o.COORDINATE, ft.TARGET_TYPE_NAME, r.SHAPE, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN,
+                t.JOOQ_NAME, t.RECORD_CLASS_FQN, key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME))
+            .from(w)
+            .join(o).on(o.GRAPH_NAME.eq(w.GRAPH_NAME), o.PARENT_COORDINATE.eq(w.COORDINATE), o.KIND.eq("FIELD"))
+            .join(kr).on(kr.GRAPH_NAME.eq(o.GRAPH_NAME), kr.COORDINATE.eq(o.COORDINATE), kr.READ.eq("COLUMNS"))
+            .join(r).on(r.GRAPH_NAME.eq(o.GRAPH_NAME), r.COORDINATE.eq(o.COORDINATE))
+            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
+                ft.FIELD_NAME.eq(f.FIELD_NAME))
+            .join(t).on(t.SOURCE_NAME.eq(kr.KEY_SOURCE_NAME), t.TABLE_SCHEMA.eq(kr.KEY_SCHEMA),
+                t.TABLE_NAME.eq(kr.KEY_TABLE))
+            .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
+            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq("INSERT"))
+            .orderBy(o.COORDINATE)
+            .fetch(rec -> new Row(rec.value1(), rec.value2(), "RECORD_LIST".equals(rec.value3()), true,
+                new Table(rec.value4(), rec.value5(), rec.value6(), rec.value7(), rec.value8()),
+                rec.value9()));
     }
 
     /**

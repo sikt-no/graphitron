@@ -1,6 +1,7 @@
 -- Empty answer rule: the rows the occurrence-producers stage writes into graphitron_occurrence_producer_empty.
 -- A list of table-bound records answers an empty list: a service's whatever the method returns them
--- in, and a root lookup's, keyed by its own list of keys, given none of which it finds no row. A node
+-- in, a root lookup's, keyed by its own list of keys, given none of which it finds no row, and an
+-- insert's, which writes no row for an empty list of inputs. A node
 -- fetcher decodes its ids rather than keying a table, and a filter's empty list filters nothing, so
 -- neither answers empty.
 SELECT r.graph_name,
@@ -11,6 +12,7 @@ SELECT r.graph_name,
     ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate
  WHERE r.graph_name = ?1 AND r.table_name IS NOT NULL AND r.shape = 'RECORD_LIST'
    AND (p.kind = 'SERVICE'
+        OR p.kind = 'INSERT' AND p.start = 'ROOT'
         OR p.kind = 'LOOKUP' AND p.start = 'ROOT'
            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_node pn
                             WHERE pn.graph_name = p.graph_name AND pn.coordinate = p.coordinate))

@@ -37,9 +37,9 @@ import static org.jooq.impl.DSL.selectOne;
  * key, in key order. The parent's table is the declaring type's and not the occurrence's source: a
  * service under an object reads off its own result, and its parent is what it was reached from.
  *
- * <p>Service producers, and routine, select and lookup producers at a root: a routine write's
- * fetcher is a frame around the body {@link RoutineWriteEmitter} renders, and a root read's around its
- * launcher. Under an object whose declaring type binds
+ * <p>Service producers, and routine, select, lookup and insert producers at a root: a routine write's
+ * fetcher is a frame around the body {@link RoutineWriteEmitter} renders, an insert's around the body
+ * {@link InsertEmitter} renders, and a root read's around its launcher. Under an object whose declaring type binds
  * no table the parent holds an object, and the key is its fill's: the records of the table the
  * call's source parameter collects, read off the parent where it is such a record, or off what the
  * one member of its class returning one hands back. A producer with no fill has no frame here.
@@ -95,9 +95,10 @@ public final class FrameQuery {
      * How the frame calls its body and what connection it can run it on, whatever produces it: a
      * service call, on any connection the store states; a routine write, on the request's own or the
      * key with an empty tenant part; a read, a statement or a routine called as one, on the request's
-     * own, the empty tenant part or the routed key.
+     * own, the empty tenant part or the routed key; a write, a statement graphitron writes that inserts
+     * rows, on the same three a read runs on.
      */
-    public enum BodyKind { SERVICE, ROUTINE_WRITE, READ }
+    public enum BodyKind { SERVICE, ROUTINE_WRITE, READ, WRITE }
 
     /** The outcome a producer's errors are claimed into: its type, and the field they arrive at. */
     public record Outcome(String typeName, String errorsFieldName) {
@@ -177,11 +178,12 @@ public final class FrameQuery {
                 t.TABLE_NAME.eq(coalesce(tt.TABLE_NAME, kr.KEY_TABLE)))
             .leftJoin(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
             .where(p.GRAPH_NAME.eq(store.graphName()),
-                p.KIND.eq("SERVICE").or(p.START.eq("ROOT").and(p.KIND.in("ROUTINE", "SELECT", "LOOKUP"))),
+                p.KIND.eq("SERVICE").or(p.START.eq("ROOT").and(p.KIND.in("ROUTINE", "SELECT", "LOOKUP", "INSERT"))),
                 p.START.eq("ROOT").or(t.TABLE_NAME.isNotNull()))
             .orderBy(p.COORDINATE)
             .fetch(rec -> new Row(rec.value1(),
                 "SERVICE".equals(rec.value16()) ? BodyKind.SERVICE
+                    : "INSERT".equals(rec.value16()) ? BodyKind.WRITE
                     : Boolean.TRUE.equals(rec.value17()) ? BodyKind.ROUTINE_WRITE : BodyKind.READ,
                 rec.value2(),
                 Optional.ofNullable(rec.value4()).map(type -> new Outcome(type, rec.value5())),

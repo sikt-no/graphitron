@@ -1,0 +1,72 @@
+# Every shape of an insert the store renders: the input built into the written table's record, one
+# statement for every input row, handed back in input order, the rows written handed to what the
+# field returns.
+# - A table-bound return, one row or a list, lifted by the rows' keys (addFilm, addFilms).
+# - An ID return, one or a list, encoded from the rows written (addFilmId, addFilmIds).
+# - A payload: a data field reading the written row (addFilmPayload), a list of the one written row
+#   under a single input (addFilmListPayload), an ID field encoded from the rows written
+#   (addFilmIdPayload), several data fields each reading the rows written (addFilmTwicePayload), and
+#   an errors field alone (addFilmErrorsPayload), the write running all the same.
+# - The new row's own composite key carried by its node id (addFilmActor).
+# The store states every shape and no defect; the document waits here while the classified model's
+# insert fetcher, which refuses the last five, is still the one generated.
+
+interface Node { id: ID! }
+
+type Film implements Node @node @table(name: "film") {
+  id: ID!
+  title: String
+}
+
+type FilmActor implements Node @node(keyColumns: ["actor_id", "film_id"]) @table(name: "film_actor") {
+  id: ID!
+}
+
+type DbAny @error(handlers: [{handler: DATABASE}]) { path: [String!]! message: String! }
+
+type FilmPayload { film: Film }
+type FilmListPayload { films: [Film!] }
+type FilmIdPayload { id: ID }
+type FilmTwicePayload { film: Film again: Film }
+type FilmErrorsPayload { errors: [DbAny] }
+
+input FilmInput {
+  title: String!
+  languageId: Int! @field(name: "language_id")
+  rentalDuration: Int @field(name: "rental_duration")
+}
+
+input FilmActorInput { id: ID! @nodeId(typeName: "FilmActor") }
+
+type Query { node(id: ID!): Node }
+
+type Mutation {
+  addFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+  addFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: INSERT)
+  addFilmId(in: FilmInput!): ID @mutation(typeName: INSERT, table: "film")
+  addFilmIds(in: [FilmInput!]!): [ID!]! @mutation(typeName: INSERT, table: "film")
+  addFilmPayload(in: FilmInput!): FilmPayload @mutation(typeName: INSERT)
+  addFilmListPayload(in: FilmInput!): FilmListPayload @mutation(typeName: INSERT)
+  addFilmIdPayload(in: FilmInput!): FilmIdPayload @mutation(typeName: INSERT, table: "film")
+  addFilmTwicePayload(in: FilmInput!): FilmTwicePayload @mutation(typeName: INSERT)
+  addFilmErrorsPayload(in: FilmInput!): FilmErrorsPayload @mutation(typeName: INSERT, table: "film")
+  addFilmActor(in: FilmActorInput!): FilmActor @mutation(typeName: INSERT)
+}
+
+# The rows an insert hands back are lifted from the table it writes, one or a list as its field
+# returns them; a payload, an ID and a type no table binds lift nothing here.
+extend schema @expectEquals(relation: "graphitron_occurrence_lift", rows: """
+  coordinate,           shape,         anchor_table
+  Mutation.addFilm,      SINGLE_RECORD, film
+  Mutation.addFilmActor, SINGLE_RECORD, film_actor
+  Mutation.addFilms,     RECORD_LIST,   film
+  """)
+
+# An ID the insert returns, or an ID field of the payload it returns, with neither @nodeId nor @field,
+# is the id of the one node over the table it writes.
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type", where: "basis = 'WRITTEN_TABLE_NODE_TYPE'", rows: """
+  coordinate,                  node_type_name
+  Mutation.addFilmId,          Film
+  Mutation.addFilmIdPayload.id, Film
+  Mutation.addFilmIds,         Film
+  """)

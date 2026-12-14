@@ -1,7 +1,7 @@
 -- One rule's node id decisions in graphitron_occurrence_node_id_type, which its stage writes from
 -- each of the decision files in turn; no two of them decide the same occurrence and table.
--- A write's ID return with neither @nodeId nor @field: the id of the one node over the table the
--- write mutates, which is what the write hands back.
+-- A write's ID return with neither @nodeId nor @field, or such an ID field of the payload it returns:
+-- the id of the one node over the table the write mutates, which is what the write hands back.
 SELECT o.graph_name,
        o.coordinate,
        nt.table_schema || '.' || nt.table_name AS bound,
@@ -10,9 +10,13 @@ SELECT o.graph_name,
        nt.table_source_name,
        nt.table_schema,
        nt.table_name
-  FROM graphitron_occurrence o
+  FROM (SELECT graph_name, coordinate, element_coordinate, kind, coordinate AS write_coordinate
+          FROM graphitron_occurrence WHERE graph_name = ?1
+        UNION ALL
+        SELECT graph_name, coordinate, element_coordinate, kind, parent_coordinate
+          FROM graphitron_occurrence WHERE graph_name = ?1 AND parent_coordinate IS NOT NULL) o
   JOIN graphitron_occurrence_producer_write w
-    ON w.graph_name = o.graph_name AND w.coordinate = o.coordinate
+    ON w.graph_name = o.graph_name AND w.coordinate = o.write_coordinate
   JOIN graphitron_field f
     ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate AND f.named_type = 'ID'
   JOIN graphitron_node_table nt

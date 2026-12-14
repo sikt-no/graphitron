@@ -1,7 +1,8 @@
 -- Tenant slot rule, the supertype's rows: every value a producer's tenant is read from, written into
 -- graphitron_occurrence_tenant_slot ahead of the subtypes from the queries of the authored, column and
 -- node id key slot rules with the select list cut to the slot's columns, and how the value is present.
--- For example Mutation.rateFilms reads its tenant from Mutation.rateFilms(input.filmId:).
+-- For example Mutation.rateFilms reads its tenant from Mutation.rateFilms(input.filmId:), and an insert
+-- into a tenant's table from the input field writing its tenant column.
 -- How each slot's value is present, a fact of its occurrence and the same for every slot the
 -- occurrence is: whether it may be left out, whether it is read under a list or is one, and whether
 -- a list it is read through is other than its own argument or is an input field's own. Guaranteed
@@ -63,6 +64,22 @@ SELECT s.graph_name,
            AND c.call = 'producer'
          WHERE oc.graph_name = ?1
         UNION ALL
+        -- Under an insert, an input field written into the table the insert writes, as the walk of the
+        -- input object builds the row it inserts.
+        SELECT DISTINCT oc.graph_name, w.coordinate, oc.coordinate || ' ' || oc.bound || ' column', 'COLUMN',
+               oc.coordinate, CAST(NULL AS INT)
+          FROM graphitron_occurrence_column oc
+          JOIN graphitron_tenant_column tc
+            ON tc.graph_name = oc.graph_name AND tc.source_name = oc.table_source_name
+           AND tc.table_schema = oc.table_schema AND tc.table_name = oc.table_name AND tc.column_name = oc.column_name
+          JOIN graphitron_occurrence o
+            ON o.graph_name = oc.graph_name AND o.coordinate = oc.coordinate AND o.kind = 'INPUT_FIELD'
+          JOIN graphitron_occurrence_producer_write w
+            ON w.graph_name = o.graph_name AND w.coordinate = o.field_coordinate AND w.kind = 'INSERT'
+           AND w.table_source_name = oc.table_source_name AND w.table_schema = oc.table_schema
+           AND w.table_name = oc.table_name
+         WHERE oc.graph_name = ?1
+        UNION ALL
         SELECT oc.graph_name, p.coordinate, oc.coordinate || ' ' || oc.bound || ' column', 'COLUMN', oc.coordinate,
                CAST(NULL AS INT)
           FROM graphitron_occurrence_column oc
@@ -78,7 +95,7 @@ SELECT s.graph_name,
          WHERE oc.graph_name = ?1
         UNION ALL
         -- A node id argument or input field whose node's key holds the tenant column, under the @service
-        -- call or the root read of the field it is read by.
+        -- call, the root read or the insert of the field it is read by.
         SELECT n.graph_name, p.coordinate, n.coordinate || ' ' || n.bound || ' ' || n.position,
                'NODE_ID_KEY', n.coordinate, n.position
           FROM graphitron_occurrence_node_id n
@@ -93,6 +110,6 @@ SELECT s.graph_name,
            AND (EXISTS (SELECT 1 FROM graphitron_occurrence_call c
                          WHERE c.graph_name = p.graph_name AND c.coordinate = p.coordinate AND c.call_kind = 'SERVICE'
                            AND c.call = 'producer')
-                OR p.start = 'ROOT' AND p.kind IN ('SELECT', 'LOOKUP'))
+                OR p.start = 'ROOT' AND p.kind IN ('SELECT', 'LOOKUP', 'INSERT'))
        ) s (graph_name, producer_coordinate, slot, kind, coordinate, key_position)
  WHERE s.graph_name = ?1

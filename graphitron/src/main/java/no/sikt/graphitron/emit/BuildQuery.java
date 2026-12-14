@@ -32,6 +32,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILT_CLASS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
@@ -232,6 +233,29 @@ public final class BuildQuery {
                 new ArrayList<>())));
         nodeIdRoots(store).forEach((root, shapes) -> out.put(root,
             decodeSlot(root.landingCoordinate(), shapes, catalog)));
+        return out;
+    }
+
+    /**
+     * Every argument an insert builds into the table's jOOQ record, by the argument's occurrence: the
+     * record {@code graphitron_occurrence_built_class} states for it, made on the column axis.
+     */
+    public static Map<String, Result> writes(StoreHandle store) {
+        var children = inputFields(store);
+        var constructions = constructions(store);
+        var catalog = Catalog.read(store);
+        var builds = Builds.read(store);
+        var c = GRAPHITRON_OCCURRENCE_BUILT_CLASS;
+        var a = GRAPHITRON_OCCURRENCE;
+        var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
+        var out = new HashMap<String, Result>();
+        store.dsl().select(c.COORDINATE, c.CLASS_NAME)
+            .from(c)
+            .join(a).on(a.GRAPH_NAME.eq(c.GRAPH_NAME), a.COORDINATE.eq(c.COORDINATE), a.KIND.eq("FIELD_ARGUMENT"))
+            .join(w).on(w.GRAPH_NAME.eq(a.GRAPH_NAME), w.COORDINATE.eq(a.PARENT_COORDINATE), w.KIND.eq("INSERT"))
+            .where(c.GRAPH_NAME.eq(store.graphName()), c.RECORD_TABLE.isNotNull())
+            .forEach(r -> out.put(r.value1(),
+                build(r.value1(), r.value2(), children, constructions, catalog, builds, new ArrayList<>())));
         return out;
     }
 
