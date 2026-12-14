@@ -29,7 +29,6 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import javax.lang.model.element.Modifier;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -94,8 +93,7 @@ class FillEmitterTest {
         var dir = Files.createTempDirectory("fill");
         harness = EmittedCodeHarness.compileFilesStrictly(
             List.of(JavaFile.builder(PACKAGE, host).build().writeToPath(dir)));
-        probes = new HashMap<>();
-        for (var m : harness.load(PACKAGE + ".Probes").getDeclaredMethods()) probes.put(m.getName(), m);
+        probes = harness.methods(PACKAGE + ".Probes");
     }
 
     /**

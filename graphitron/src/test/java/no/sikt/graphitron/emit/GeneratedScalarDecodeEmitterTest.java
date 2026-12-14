@@ -26,7 +26,6 @@ import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -118,8 +117,7 @@ class GeneratedScalarDecodeEmitterTest {
             files.add(JavaFile.builder(SCALARS.packageName(), spec).build().writeToPath(dir));
         }
         harness = EmittedCodeHarness.compileFilesStrictly(files);
-        probes = new HashMap<>();
-        for (var m : harness.load(PACKAGE + ".Probes").getDeclaredMethods()) probes.put(m.getName(), m);
+        probes = harness.methods(PACKAGE + ".Probes");
     }
 
     /** A method running the decode and its requirement checks off the fetch, handing back the record. */

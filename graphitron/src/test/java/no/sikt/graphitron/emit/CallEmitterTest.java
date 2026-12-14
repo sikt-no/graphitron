@@ -25,7 +25,6 @@ import javax.lang.model.element.Modifier;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -102,8 +101,7 @@ class CallEmitterTest {
         var dir = Files.createTempDirectory("call");
         harness = EmittedCodeHarness.compileFilesStrictly(
             List.of(JavaFile.builder(PACKAGE, host.build()).build().writeToPath(dir)));
-        bodies = new HashMap<>();
-        for (var m : harness.load(PACKAGE + ".Bodies").getDeclaredMethods()) bodies.put(m.getName(), m);
+        bodies = harness.methods(PACKAGE + ".Bodies");
     }
 
     @AfterAll

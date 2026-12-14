@@ -146,8 +146,7 @@ class NodeIdFillEmitterTest {
             units.put(PACKAGE + ".util." + spec.name(), spec);
         }
         harness = EmittedCodeHarness.compileStrictly(units);
-        probes = new HashMap<>();
-        for (var m : harness.load(PACKAGE + ".Probes").getDeclaredMethods()) probes.put(m.getName(), m);
+        probes = harness.methods(PACKAGE + ".Probes");
         encode = harness.load(ENCODER.reflectionName()).getMethod("encode", String.class, Object[].class);
     }
 

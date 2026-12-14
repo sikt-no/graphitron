@@ -96,8 +96,7 @@ class CallLiftExecutionTest {
         units.put(PACKAGE + ".Bodies", bodyType.build());
         units.put(selection.canonicalName(), LiftEmitterPipelineTest.selectionStub());
         harness = EmittedCodeHarness.compileStrictly(units);
-        bodies = new HashMap<>();
-        for (var m : harness.load(PACKAGE + ".Bodies").getDeclaredMethods()) bodies.put(m.getName(), m);
+        bodies = harness.methods(PACKAGE + ".Bodies");
     }
 
     @AfterAll

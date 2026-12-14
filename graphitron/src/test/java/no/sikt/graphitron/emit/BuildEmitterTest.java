@@ -67,8 +67,7 @@ class BuildEmitterTest {
         var dir = Files.createTempDirectory("build");
         harness = EmittedCodeHarness.compileFilesStrictly(
             List.of(JavaFile.builder(PACKAGE, host.build()).build().writeToPath(dir)));
-        probes = new HashMap<>();
-        for (var m : harness.load(PACKAGE + ".Probes").getDeclaredMethods()) probes.put(m.getName(), m);
+        probes = harness.methods(PACKAGE + ".Probes");
     }
 
     /** What the document states: each call's fills, and what each argument is built into. */

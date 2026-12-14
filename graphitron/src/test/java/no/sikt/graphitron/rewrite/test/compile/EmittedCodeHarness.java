@@ -13,11 +13,13 @@ import javax.tools.ToolProvider;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -157,6 +159,40 @@ public final class EmittedCodeHarness implements AutoCloseable {
         } catch (ClassNotFoundException e) {
             throw new IllegalStateException("Emitted class not found after compile: " + fqcn, e);
         }
+    }
+
+    /**
+     * The methods an emitted class declares, by name, each made accessible: a test picks the one it
+     * drives by the name the emitter gave it.
+     *
+     * <p>Reflection hands declared methods back in no specified order, and in practice the order
+     * shifts with whatever the JVM did before the class loaded, down to the size of its environment.
+     * A pick that two methods could satisfy, such as one by parameter count that also matches the
+     * synthetic method behind a lambda, then passes in one run and fails in the next with nothing in
+     * the source changed. Synthetic methods are left out, since no emitter names them, and so is a
+     * name the class declares more than once, which no name alone picks; {@link #method} says so.
+     */
+    public Map<String, Method> methods(String fqcn) {
+        var out = new LinkedHashMap<String, Method>();
+        var overloaded = new java.util.HashSet<String>();
+        for (Method m : load(fqcn).getDeclaredMethods()) {
+            if (m.isSynthetic()) continue;
+            m.setAccessible(true);
+            if (out.putIfAbsent(m.getName(), m) != null) overloaded.add(m.getName());
+        }
+        out.keySet().removeAll(overloaded);
+        return java.util.Collections.unmodifiableMap(out);
+    }
+
+    /** The one method named {@code name} that {@code fqcn} declares, on {@link #methods}' terms. */
+    public Method method(String fqcn, String name) {
+        Method m = methods(fqcn).get(name);
+        if (m != null) return m;
+        long declared = java.util.Arrays.stream(load(fqcn).getDeclaredMethods())
+            .filter(d -> !d.isSynthetic() && d.getName().equals(name)).count();
+        throw new IllegalStateException(declared == 0
+            ? fqcn + " declares no method " + name
+            : fqcn + " declares " + declared + " methods named " + name + "; a name alone picks none of them");
     }
 
     /** The loader over the compiled emitted bytecode, parented to the test's own loader. */

@@ -100,10 +100,7 @@ class OutboxBeginEmitterExecutionTest {
         harness = EmittedCodeHarness.compile(units);
         methods = new HashMap<>();
         for (var className : List.of("Fetchers", "RoutineFetchers")) {
-            for (var m : harness.load(PACKAGE + "." + className).getDeclaredMethods()) {
-                m.setAccessible(true);
-                methods.put(className + "." + m.getName(), m);
-            }
+            harness.methods(PACKAGE + "." + className).forEach((name, m) -> methods.put(className + "." + name, m));
         }
     }
 

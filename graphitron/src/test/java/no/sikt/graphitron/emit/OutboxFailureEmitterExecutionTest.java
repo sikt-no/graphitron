@@ -98,8 +98,7 @@ class OutboxFailureEmitterExecutionTest {
             .build();
         harness = EmittedCodeHarness.compile(Map.of(PACKAGE + ".Fetchers", host.build(),
             PACKAGE + ".schema.GraphitronTransactionProvider", provider));
-        methods = new java.util.HashMap<>();
-        for (var m : harness.load(PACKAGE + ".Fetchers").getDeclaredMethods()) methods.put(m.getName(), m);
+        methods = harness.methods(PACKAGE + ".Fetchers");
     }
 
     @AfterAll

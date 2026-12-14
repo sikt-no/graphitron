@@ -88,13 +88,7 @@ class OutboxResultKeyColumnEmitterExecutionTest {
         }
         harness = EmittedCodeHarness.compile(units);
         // The companion is package-private, as the fetchers' package calls it.
-        for (var m : harness.load(PACKAGE + ".Fetchers").getDeclaredMethods()) {
-            if (m.getParameterCount() == 3 && !m.isSynthetic()) {
-                m.setAccessible(true);
-                card = m;
-            }
-        }
-        assertThat(card).as("the companion of Mutation.card").isNotNull();
+        card = harness.method(PACKAGE + ".Fetchers", OutboxEmitter.methodName(read.row()));
     }
 
     @AfterAll

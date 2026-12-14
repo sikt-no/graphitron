@@ -74,11 +74,7 @@ class OrderByHelperEmitterTest {
             files.add(JavaFile.builder(PACKAGE, unit).build().writeToPath(dir));
         }
         harness = EmittedCodeHarness.compileFilesStrictly(files);
-        helpers = new HashMap<>();
-        for (var m : harness.load(PACKAGE + ".Helpers").getDeclaredMethods()) {
-            m.setAccessible(true);
-            helpers.put(m.getName(), m);
-        }
+        helpers = harness.methods(PACKAGE + ".Helpers");
     }
 
     @AfterAll

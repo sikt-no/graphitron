@@ -33,7 +33,6 @@ import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -147,11 +146,7 @@ class OwnedTransactionBodyExecutionTest {
             files.add(JavaFile.builder(PACKAGE + ".schema", spec).build().writeToPath(dir));
         }
         harness = EmittedCodeHarness.compileFilesStrictly(files);
-        methods = new HashMap<>();
-        for (var m : harness.load(PACKAGE + ".Fetchers").getDeclaredMethods()) {
-            m.setAccessible(true);
-            methods.put(m.getName(), m);
-        }
+        methods = harness.methods(PACKAGE + ".Fetchers");
     }
 
     /**

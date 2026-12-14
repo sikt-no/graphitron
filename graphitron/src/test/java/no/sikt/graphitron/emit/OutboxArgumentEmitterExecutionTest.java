@@ -97,12 +97,8 @@ class OutboxArgumentEmitterExecutionTest {
             units.put(PACKAGE + ".schema." + spec.name(), spec);
         }
         harness = EmittedCodeHarness.compile(units);
-        methods = new HashMap<>();
         // The companions are package-private, as the fetchers' package calls them.
-        for (var m : harness.load(PACKAGE + ".Fetchers").getDeclaredMethods()) {
-            m.setAccessible(true);
-            methods.put(m.getName(), m);
-        }
+        methods = harness.methods(PACKAGE + ".Fetchers");
         encode = harness.load(PACKAGE + ".util." + NodeIdEncoderClassGenerator.CLASS_NAME)
             .getMethod("encode", String.class, Object[].class);
     }

@@ -110,8 +110,7 @@ class CallPolymorphicExecutionTest {
             units.put(PACKAGE + ".schema." + spec.name(), spec);
         }
         harness = EmittedCodeHarness.compileStrictly(units);
-        bodies = new HashMap<>();
-        for (var m : harness.load(PACKAGE + ".Bodies").getDeclaredMethods()) bodies.put(m.getName(), m);
+        bodies = harness.methods(PACKAGE + ".Bodies");
     }
 
     @AfterAll
