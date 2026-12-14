@@ -96,24 +96,30 @@
                          compiled twice, with -parameters and without, which is the one difference
                          between the two roots. src/fixture/record-shadow declares a non-record
                          class under the name of jOOQ's updatable record base. Each compiles into a directory of its own and the
-                         package-classes execution below carries it in this module's output as one
+                         package-classpath-fixtures execution below carries it in this module's output as one
                          jar resource, which a classpath walk skips: the corpus is every classfile
                          under the output, and a fixture's classfiles are not the corpus's. The
                          fixture harness in graphitron-model's tests reads the resource and arranges
-                         the roots. -->
+                         the roots.
+                         They run the testCompile goal, not compile: compile repoints the module's
+                         artifact file at whatever directory it wrote, so a reactor sibling resolved
+                         before package (mvn test -am) would read the last fixture directory instead
+                         of target/classes. testCompile leaves the artifact alone. skip is pinned
+                         false so maven.test.skip (-Pquick) still builds the jars this module ships. -->
                     <execution>
                         <id>compile-library-named</id>
                         <phase>compile</phase>
                         <goals>
-                            <goal>compile</goal>
+                            <goal>testCompile</goal>
                         </goals>
                         <configuration>
+                            <skip>false</skip>
                             <parameters>true</parameters>
                             <compileSourceRoots>
                                 <compileSourceRoot>${project.basedir}/src/fixture/library/java</compileSourceRoot>
                             </compileSourceRoots>
                             <outputDirectory>${project.build.directory}/fixture-classes/library-named</outputDirectory>
-                            <generatedSourcesDirectory>${project.build.directory}/generated-sources/fixture-library-named</generatedSourcesDirectory>
+                            <generatedTestSourcesDirectory>${project.build.directory}/generated-sources/fixture-library-named</generatedTestSourcesDirectory>
                             <proc>none</proc>
                         </configuration>
                     </execution>
@@ -121,15 +127,16 @@
                         <id>compile-library-nameless</id>
                         <phase>compile</phase>
                         <goals>
-                            <goal>compile</goal>
+                            <goal>testCompile</goal>
                         </goals>
                         <configuration>
+                            <skip>false</skip>
                             <parameters>false</parameters>
                             <compileSourceRoots>
                                 <compileSourceRoot>${project.basedir}/src/fixture/library/java</compileSourceRoot>
                             </compileSourceRoots>
                             <outputDirectory>${project.build.directory}/fixture-classes/library-nameless</outputDirectory>
-                            <generatedSourcesDirectory>${project.build.directory}/generated-sources/fixture-library-nameless</generatedSourcesDirectory>
+                            <generatedTestSourcesDirectory>${project.build.directory}/generated-sources/fixture-library-nameless</generatedTestSourcesDirectory>
                             <proc>none</proc>
                         </configuration>
                     </execution>
@@ -137,14 +144,15 @@
                         <id>compile-record-shadow</id>
                         <phase>compile</phase>
                         <goals>
-                            <goal>compile</goal>
+                            <goal>testCompile</goal>
                         </goals>
                         <configuration>
+                            <skip>false</skip>
                             <compileSourceRoots>
                                 <compileSourceRoot>${project.basedir}/src/fixture/record-shadow/java</compileSourceRoot>
                             </compileSourceRoots>
                             <outputDirectory>${project.build.directory}/fixture-classes/record-shadow</outputDirectory>
-                            <generatedSourcesDirectory>${project.build.directory}/generated-sources/fixture-record-shadow</generatedSourcesDirectory>
+                            <generatedTestSourcesDirectory>${project.build.directory}/generated-sources/fixture-record-shadow</generatedTestSourcesDirectory>
                             <proc>none</proc>
                         </configuration>
                     </execution>
