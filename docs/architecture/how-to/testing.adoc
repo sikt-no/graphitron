@@ -20,7 +20,7 @@ Before choosing a tier, split the behaviour by where each piece of it runs. A fe
 
 An emitted piece that can only be run inside a larger unit, a fragment that exists only inside a whole query class, a method only reachable through a request, is a seam the emitter is missing. Split the emitter so the piece can be run alone, rather than test it through the unit around it: a test that reaches a piece through a larger one is slower, finds the cause of a failure later, and tempts its author to leave the piece's edge cases out.
 
-A plan's `Tests` section is written from the same split: each piece, where it runs, and the test that holds it (`roadmap/workflow.adoc`, Item file conventions).
+A plan's _Tests_ section is written from the same split: each piece, where it runs, and the test that holds it (`roadmap/workflow.adoc`, Item file conventions).
 
 == Choosing a tier
 
