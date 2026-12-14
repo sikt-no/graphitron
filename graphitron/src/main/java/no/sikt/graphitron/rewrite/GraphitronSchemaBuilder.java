@@ -278,6 +278,23 @@ public class GraphitronSchemaBuilder {
                                      java.util.Set<String> generatedScalars,
                                      java.util.List<no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign> foreignNodeIds,
                                      java.util.Set<String> vouchedRoutes) {
+        return buildBundle(attributed, assembled, ctx, authoredTenants, rowTenants, storeConnections,
+            contextKeys, generatedScalars, foreignNodeIds, vouchedRoutes, no.sikt.graphitron.emit.ConstructEmission.none());
+    }
+
+    /**
+     * {@link #buildBundle(AttributedRegistry, GraphQLSchema, RunContext, java.util.Set, java.util.Map, java.util.Map, java.util.List, java.util.Set, java.util.List, java.util.Set)},
+     * leaving to the store the fields of every type {@code constructs} says a {@code @construct} builds.
+     */
+    public static Bundle buildBundle(AttributedRegistry attributed, GraphQLSchema assembled, RunContext ctx,
+                                     java.util.Set<String> authoredTenants,
+                                     java.util.Map<String, String> rowTenants,
+                                     java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> storeConnections,
+                                     java.util.List<no.sikt.graphitron.emit.FillQuery.ContextKey> contextKeys,
+                                     java.util.Set<String> generatedScalars,
+                                     java.util.List<no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign> foreignNodeIds,
+                                     java.util.Set<String> vouchedRoutes,
+                                     no.sikt.graphitron.emit.ConstructEmission constructs) {
         var registry = attributed.registry();
         boolean federationLink = attributed.federationLink();
         var bctx = new BuildContext(assembled, new JooqCatalog(ctx.jooqPackage(), ctx.codegenLoader()), ctx);
@@ -286,6 +303,9 @@ public class GraphitronSchemaBuilder {
         bctx.storeConnections = java.util.Map.copyOf(storeConnections);
         bctx.contextKeys = java.util.List.copyOf(contextKeys);
         bctx.generatedScalars = java.util.Set.copyOf(generatedScalars);
+        bctx.constructOwned = constructs.types().values().stream()
+            .flatMap(t -> t.fields().stream().map(f -> t.name() + "." + f.field()))
+            .collect(java.util.stream.Collectors.toUnmodifiableSet());
         var foreign = new java.util.LinkedHashMap<String, no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign>();
         foreignNodeIds.forEach(id -> foreign.put(id.coordinate(), id));
         bctx.foreignNodeIds = java.util.Map.copyOf(foreign);

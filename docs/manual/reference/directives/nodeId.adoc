@@ -401,7 +401,7 @@ The build refuses:
 
 A foreign `typeId:` does not count towards the uniqueness of this subgraph's own typeIds, being the owner's.
 
-On a nesting type, an object with no table of its own read off its parent's row, the field reads its key slots, one per key column, named as written, and the parent's row fills them: from the columns of those names, or under xref:construct.adoc[`@construct`] from the columns the mapping names. So one stub type serves several parents whose columns are named differently, and the nesting object is `null` where a column filling the key is. Graphitron does not generate such a field yet: it is refused at the `@nodeId` with xref:../defects.adoc#node-id-foreign-nesting-deferred[`NODE_ID_FOREIGN_NESTING_DEFERRED`] until it does, so keep the field on the `@table` parent for now.
+On a nesting type, an object with no table of its own read off its parent's row, the field reads its key slots, one per key column, named as written, and the parent's row fills them: from the columns of those names, or under xref:construct.adoc[`@construct`] from the columns the mapping names. So one stub type serves several parents whose columns are named differently, and the nesting object is `null` where a column filling the key is. Graphitron generates such a field on a type a `@construct` builds; on any other nesting type it does not yet, and the field is refused at the `@nodeId` with xref:../defects.adoc#node-id-foreign-nesting-deferred[`NODE_ID_FOREIGN_NESTING_DEFERRED`], so reach the type through `@construct` or keep the field on the `@table` parent.
 
 == Editor support
 

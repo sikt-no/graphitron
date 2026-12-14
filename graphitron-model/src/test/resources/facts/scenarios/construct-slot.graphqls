@@ -5,14 +5,13 @@
 # pair names in the parent's row, in place of its slot's spelling: under Film the language from
 # original_language_id though film has a language_id of the slot's name, and the label from title,
 # though film has no label; under Language from its language_id and its name. Neither parent is
-# asked for a column named label, so nothing is unresolved. Each construct is still deferred until
-# graphitron generates it.
+# asked for a column named label, so nothing is unresolved.
 #
 # OwnerStub's one field encodes another subgraph's id from its key slot, language_id, and the foreign
 # node id rules read the translation the same way: under Film its key column is original_language_id,
 # under Language language_id. Each occurrence reads its parent's row, a table row, so
-# NODE_ID_FOREIGN_NOT_ROW_FIELD admits it; graphitron does not generate a foreign @nodeId under a
-# nesting occurrence yet, so it draws NODE_ID_FOREIGN_NESTING_DEFERRED instead.
+# NODE_ID_FOREIGN_NOT_ROW_FIELD admits it, and OwnerStub being a type a @construct builds,
+# NODE_ID_FOREIGN_NESTING_DEFERRED does not hold it back. The graph draws no defect, and generates.
 #
 # Each stub is absent where the columns filling its slots say so. LanguageStub's fields are nullable,
 # so it is absent where all of its columns are null. OwnerStub's one field is a non-null node id,
@@ -47,14 +46,7 @@ type Query {
   languages: [Language!]!
 }
 
-extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
-  coordinate,            code
-  Film.originalLanguage, CONSTRUCT_EMISSION_DEFERRED
-  Film.originalOwner,    CONSTRUCT_EMISSION_DEFERRED
-  Language.owner,        CONSTRUCT_EMISSION_DEFERRED
-  Language.stub,         CONSTRUCT_EMISSION_DEFERRED
-  OwnerStub.owner,       NODE_ID_FOREIGN_NESTING_DEFERRED
-  """)
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
 
 extend schema @expectEquals(relation: "graphitron_element_slot", where: "coordinate LIKE '%Stub.%'", rows: """
   coordinate,              position, spelling

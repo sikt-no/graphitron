@@ -154,7 +154,7 @@ public class TypeFetcherGenerator {
         // nesting/pivot-reached type whose content comes from the reach fold's one representative
         // wiring. The @error rows are their own arm, rendered from the row's own refs below.
         var reach = schema.nestingReach();
-        var ownership = no.sikt.graphitron.rewrite.FetcherOwnership.of(services);
+        var ownership = no.sikt.graphitron.rewrite.FetcherOwnership.of(services, projectionFlip.constructs());
         var result = new ArrayList<TypeSpec>(rows.size() + errorRows.size());
         for (var row : rows) {
             var type = schema.type(row.typeName());
@@ -414,7 +414,7 @@ public class TypeFetcherGenerator {
         // A field the store owns is kept whatever the classified model made of it, an unclassified
         // one included, so it is emitted from the store rather than left to graphql-java's default
         // fetcher; a classified service nothing in the schema leads to is left out.
-        var ownership = no.sikt.graphitron.rewrite.FetcherOwnership.of(services);
+        var ownership = no.sikt.graphitron.rewrite.FetcherOwnership.of(services, projectionFlip.constructs());
         var fields = schema.fieldsOf(typeName).stream()
             .filter(ownership::hasFetcher)
             .sorted(Comparator.comparing(GraphitronField::name))
@@ -1064,8 +1064,14 @@ public class TypeFetcherGenerator {
             // emits its fetcher, under the name the registration refers to. The store says which, so no
             // variant is named here.
             var storeNesting = ctx.projectionFlip().nesting(field.qualifiedName());
+            // A nesting field reaching a type a construct builds hands its children the record, built from
+            // the slots its unit selects; the generator refused one whose unit the store holds back.
             if (storeNesting.isPresent()) {
-                builder.addMethod(no.sikt.graphitron.emit.ProjectionEmitter.nestingFetcher(outputPackage, storeNesting.get()));
+                var nesting = storeNesting.get();
+                builder.addMethod(ctx.projectionFlip().builds(field.qualifiedName())
+                    .map(built -> no.sikt.graphitron.emit.ProjectionEmitter.constructFetcher(outputPackage, nesting,
+                        built, nesting.slots()))
+                    .orElseGet(() -> no.sikt.graphitron.emit.ProjectionEmitter.nestingFetcher(outputPackage, nesting)));
                 continue;
             }
             var binding = dualShapeBinding(graphitronSchema, typeName, field, reifiedFetchersClass,
@@ -1805,6 +1811,16 @@ public class TypeFetcherGenerator {
      */
     private static boolean emitFromStore(TypeFetcherEmissionContext ctx, TypeSpec.Builder builder,
                                          GraphitronField field, String outputPackage) {
+        // A field of a type a construct builds reads the record the construct's fetcher made.
+        var constructs = ctx.projectionFlip().constructs();
+        if (constructs.owns(field.qualifiedName())) {
+            var type = constructs.types().get(field.parentTypeName());
+            var read = type.fields().stream().filter(r -> r.field().equals(field.name())).findFirst()
+                .orElseThrow(() -> new IllegalStateException("Graphitron generator bug (construct): the store "
+                    + "states no read of " + field.qualifiedName() + " off the record of " + type.name()));
+            builder.addMethod(no.sikt.graphitron.emit.ProjectionEmitter.componentFetcher(outputPackage, type, read));
+            return true;
+        }
         var outbox = ctx.outboxFor(field.name())
             .filter(row -> row.producer() instanceof no.sikt.graphitron.emit.OutboxQuery.Service)
             .map(row -> {

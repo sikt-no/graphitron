@@ -135,6 +135,8 @@ A type this subgraph only decodes ids of goes further: xref:../reference/directi
 
 Where even a stub is too much, because this subgraph holds no table for the entity and only has to name it, a field can hand out the owner's id from key columns on its own row with xref:../reference/directives/nodeId.adoc#foreign-node-id[`@nodeId(typeId:, keyColumns:)`]: no type, no table and no resolution through the owner, so the id still stands after the owner has deleted the entity.
 
+Where the entity should still be an object, say so that several tables can name it as one type, xref:../reference/directives/construct.adoc[`@construct`] builds that object from the referring row itself, with no view or table behind the type and no xref:../reference/directives/reference.adoc[`@reference`] to reach it. The type has no `@table`; its foreign `@nodeId(typeId:, keyColumns:)` field reads key slots, and each parent's `@construct` names the columns of its own row filling them, so one stub type serves parents whose columns are named differently, and the object is `null` where a column filling the key is.
+
 [[what-entities-answers]]
 == What `_entities` answers
 

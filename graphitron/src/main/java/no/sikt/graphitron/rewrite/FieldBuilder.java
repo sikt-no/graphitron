@@ -1734,7 +1734,10 @@ class FieldBuilder {
             for (var nestedDef : graphQLObjectType.getFieldDefinitions()) {
                 // A nested @service is the store's whole, as at any other depth; it rides beside the
                 // projected children rather than among them, being no projection off the parent row.
-                if (nestedDef.hasAppliedDirective(DIR_SERVICE)) {
+                // So does a field of a type a @construct builds, which reads the record the construct's
+                // fetcher builds under every parent, not a column of this one's row.
+                if (nestedDef.hasAppliedDirective(DIR_SERVICE)
+                        || ctx.constructOwned.contains(elementTypeName + "." + nestedDef.getName())) {
                     storeOwned.add(new StoreOwnedField(elementTypeName, nestedDef.getName(), locationOf(nestedDef)));
                     continue;
                 }

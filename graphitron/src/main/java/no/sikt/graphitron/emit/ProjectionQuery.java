@@ -267,7 +267,7 @@ public final class ProjectionQuery {
             slots = List.copyOf(slots);
         }
 
-        /** Whether it is a {@code @construct} occurrence, whose fetcher builds a record of its slots. */
+        /** Whether it reaches a type a {@code @construct} builds, so its fetcher builds the type's record of its slots. */
         public boolean construct() {
             return !slots.isEmpty();
         }
@@ -779,14 +779,13 @@ public final class ProjectionQuery {
     }
 
     /**
-     * Each construct occurrence's slots, by the occurrence: the components of the type it builds, each
-     * with the column of the parent's row its fields' fills name, in the record's order. Several fields
-     * reading one slot are filled by one column, so each slot is one row.
+     * The slots of each nesting occurrence of a type a construct builds, by the occurrence, a construct's
+     * own or a plain nesting field's: the components of the type's record, each with the column of the
+     * parent's row its fields' fills name, in the record's order. Several fields reading one slot are
+     * filled by one column, so each slot is one row.
      */
     private static Map<String, List<Slot>> slots(StoreHandle store) {
         var n = GRAPHITRON_OCCURRENCE_NESTING;
-        var no = GRAPHITRON_OCCURRENCE.as("construct_occurrence");
-        var bc = GRAPHITRON_BINDING_CLAIM;
         var cc = GRAPHITRON_CONSTRUCT_COMPONENT;
         var m = GRAPHITRON_OCCURRENCE.as("slot_occurrence");
         var fc = GRAPHITRON_OCCURRENCE_SLOT_FILL_COLUMN;
@@ -797,9 +796,6 @@ public final class ProjectionQuery {
             .selectDistinct(n.COORDINATE, cc.SLOT, cc.POSITION, cc.JAVA_TYPE, fc.TABLE_SOURCE_NAME, fc.TABLE_SCHEMA,
                 fc.TABLE_NAME, c.COLUMN_NAME, c.JOOQ_NAME)
             .from(n)
-            .join(no).on(no.GRAPH_NAME.eq(n.GRAPH_NAME), no.COORDINATE.eq(n.COORDINATE))
-            .join(bc).on(bc.GRAPH_NAME.eq(no.GRAPH_NAME), bc.COORDINATE.eq(no.ELEMENT_COORDINATE),
-                bc.KIND.eq("CONSTRUCT"))
             .join(cc).on(cc.GRAPH_NAME.eq(n.GRAPH_NAME), cc.TYPE_NAME.eq(n.TARGET_TYPE))
             .join(m).on(m.GRAPH_NAME.eq(n.GRAPH_NAME), m.PARENT_COORDINATE.eq(n.COORDINATE))
             .join(fc).on(fc.GRAPH_NAME.eq(m.GRAPH_NAME), fc.COORDINATE.eq(m.COORDINATE))

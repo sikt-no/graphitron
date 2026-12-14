@@ -3602,6 +3602,38 @@ class GraphQLQueryTest {
 
     @SuppressWarnings("unchecked")
     @Test
+    void construct_oneStubUnderTwoParents_readsTheColumnEachMappingNames_inOneStatementEach() {
+        // LanguageStub's language_id slot is filled from film.original_language_id under
+        // ConstructFilm and from language.language_id under ConstructLanguage; film 4 has no
+        // original language, so its stub is null. The owner id is the foreign encoder's encoding
+        // of the same key.
+        QUERY_COUNT.set(0);
+        Map<String, Object> films = execute("{ constructFilms { title originalLanguage { languageId owner } } }");
+        assertThat(QUERY_COUNT.get()).as("the stubs are read off the films' own rows").isEqualTo(1);
+        assertThat(films).extractingByKey("constructFilms", as(list(Map.class)))
+            .extracting(f -> f.get("title"), f -> f.get("originalLanguage"))
+            .containsExactly(
+                tuple("ACADEMY DINOSAUR", Map.of("languageId", 3, "owner", ownerId(3))),
+                tuple("ACE GOLDFINGER", Map.of("languageId", 2, "owner", ownerId(2))),
+                tuple("ADAPTATION HOLES", Map.of("languageId", 2, "owner", ownerId(2))),
+                tuple("AFFAIR PREJUDICE", null),
+                tuple("AGENT TRUMAN", Map.of("languageId", 1, "owner", ownerId(1))));
+
+        Map<String, Object> languages = execute("{ constructLanguages { name stub { languageId owner } } }");
+        assertThat(languages).extractingByKey("constructLanguages", as(list(Map.class)))
+            .extracting(l -> ((String) l.get("name")).trim(), l -> l.get("stub"))
+            .containsExactly(
+                tuple("English", Map.of("languageId", 1, "owner", ownerId(1))),
+                tuple("Italian", Map.of("languageId", 2, "owner", ownerId(2))),
+                tuple("Japanese", Map.of("languageId", 3, "owner", ownerId(3))));
+    }
+
+    private static String ownerId(int languageId) {
+        return no.sikt.graphitron.generated.util.NodeIdEncoder.encode("LangOwner", languageId);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
     void multiParentSharedNesting_inlineTableField_returnsAddressPerParent() {
         // OccupantLocation is a plain-object nested type shared across two @table parents,
         // Customer and Store, both of which FK to address. Its `address` field carries no

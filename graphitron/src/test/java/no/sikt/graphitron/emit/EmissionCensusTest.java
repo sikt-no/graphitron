@@ -329,7 +329,7 @@ class EmissionCensusTest {
         refused.values().forEach(java.util.Collections::sort);
         assertThat(emitted).as("the units the store emits").containsExactly("ActorCategoryFilmCount", "ActorCondMember", "ActorMember",
             "ActorNode", "Address", "AppAccount", "Catalogue", "CatalogueItem", "CatalogueShelf", "Category",
-            "CategoryLabel", "CategoryNode", "City", "Company", "ComputedTitleFilm", "Content", "ConverterCampus",
+            "CategoryLabel", "CategoryNode", "City", "Company", "ComputedTitleFilm", "ConstructFilm", "ConstructLanguage", "Content", "ConverterCampus",
             "ConverterCampusTerm", "ConverterIdChange", "ConverterOrg", "ConverterSite", "DisplayAccount",
             "DisplayPerson", "DivergedCampusRef", "DivergedChildRef", "DivergedLabelSide", "DivergedOrgSide",
             "DivergedRefChild", "DivergedRefOrg", "Email", "FanDetail", "FanLabelled", "FanLabelledAlpha",
@@ -389,7 +389,7 @@ class EmissionCensusTest {
             .containsEntry("ANY", List.of("Film.filmDetails", "Film.info", "Film.inlineBundle",
                 "PresenceHost.holdings", "PresenceHost.holdingsSplit"))
             // Only nullable ones, each provable: columns, keyed references and scalars down a keyed path.
-            .containsEntry("ALL", List.of("FanAlpha.alphaPlacement",
+            .containsEntry("ALL", List.of("ConstructFilm.originalLanguage", "ConstructLanguage.stub", "FanAlpha.alphaPlacement",
                 "FanBeta.betaPlacement", "Film.blurb", "Film.detailsForMethod", "Film.info.meta",
                 "Film.original", "Film.sameRowNested",
                 "Film.spoken", "Film.summary", "PivotNestingHost.labels",
@@ -412,10 +412,10 @@ class EmissionCensusTest {
     @Test
     void theCensusOfTheExampleSchemasNestingTypes() {
         var flip = ProjectionFlip.of(projections, ProjectionEmitter.emitAll(projections, "census"), roots,
-            sessionTypes, reaches);
-        assertThat(flip.nestingTypes()).as("the nesting types the store emits").containsExactly("CityNames");
+            sessionTypes, reaches, ConstructEmission.none());
+        assertThat(flip.nestingTypes()).as("the nesting types the store emits").containsExactly("CityNames", "LanguageStub");
         assertThat(flip.units().keySet()).as("the units the store emits in place of the walk's")
-            .containsExactly("NamedCity");
+            .containsExactly("ConstructFilm", "ConstructLanguage", "NamedCity");
         var held = new TreeMap<String, List<String>>();
         flip.held().forEach((type, reason) -> held.computeIfAbsent(reason.name(), k -> new ArrayList<>()).add(type));
         // Each line goes as the units reaching its types flip; a type moving between lines is a change
@@ -481,7 +481,7 @@ class EmissionCensusTest {
                 "Query.allContentConnectionByFilmTitle", "Query.allContentFaceted", "Query.allFanItems", "Query.allFanLabelled",
                 "Query.allFanOwners", "Query.allIndividuals", "Query.allParties", "Query.allPartiesConnection",
                 "Query.allSubjects", "Query.categoryById", "Query.citiesByCountryFilter",
-                "Query.citiesByCountryName", "Query.citiesFaceted", "Query.computedTitleFilm",
+                "Query.citiesByCountryName", "Query.citiesFaceted", "Query.computedTitleFilm", "Query.constructFilms", "Query.constructLanguages",
                 "Query.converterCampusTermByNodeId", "Query.converterCampusTerms",
                 "Query.converterCampusTermsByNodeIds", "Query.converterCampuses",
                 "Query.converterCampusesByOrgCode", "Query.converterCampusesByOrgCodes",
@@ -716,7 +716,7 @@ class EmissionCensusTest {
                 "Query.actorsByFilmIds tableKey", "Query.addressesByCountryName tableKey",
                 "Query.addressesByCustomerIds tableKey", "Query.addressesByCustomerIdsInferred tableKey",
                 "Query.allActors tableKey", "Query.allFanOwners tableKey", "Query.allIndividuals tableKey",
-                "Query.citiesByCountryFilter tableKey", "Query.citiesByCountryName tableKey",
+                "Query.citiesByCountryFilter tableKey", "Query.citiesByCountryName tableKey", "Query.constructFilms tableKey", "Query.constructLanguages tableKey",
                 "Query.converterCampusTermByNodeId tableKey",
                 "Query.converterCampusTerms query$converterCampusTerms",
                 "Query.converterCampusTermsByNodeIds tableKey", "Query.converterCampuses query$converterCampuses",

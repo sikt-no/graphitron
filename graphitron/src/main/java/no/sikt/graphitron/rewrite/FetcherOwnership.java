@@ -44,7 +44,15 @@ public final class FetcherOwnership {
      * fields its store states a fetcher for.
      */
     public static FetcherOwnership of(ServiceEmission services) {
-        return new FetcherOwnership(c -> services.owns(c) || services.rendersRoutineRead(c),
+        return of(services, no.sikt.graphitron.emit.ConstructEmission.none());
+    }
+
+    /**
+     * What {@code services} owns, with the fields a query root routine read renders through and the
+     * fields of the types {@code constructs} builds, and which fields its store states a fetcher for.
+     */
+    public static FetcherOwnership of(ServiceEmission services, no.sikt.graphitron.emit.ConstructEmission constructs) {
+        return new FetcherOwnership(c -> services.owns(c) || services.rendersRoutineRead(c) || constructs.owns(c),
             services::requireOwnedWhereFetched, services.routinePayloads().payloadFields());
     }
 

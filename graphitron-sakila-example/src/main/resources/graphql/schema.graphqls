@@ -1575,6 +1575,10 @@ type Query {
     namedCitiesByCountryName(
         countryName: String @reference(path: [{table: "country"}]) @field(name: "country")
     ): [NamedCity!]!
+    # One type a @construct builds under two @table parents whose columns filling it are named
+    # differently, each parent's unit emitted from the store.
+    constructFilms: [ConstructFilm!]!
+    constructLanguages: [ConstructLanguage!]!
 
     # Condition-join hops in filter paths. The reach EXISTS dispatches per hop on the join's
     # kind, so a developer-supplied predicate becomes the hop's ON exactly where an FK hop's
@@ -1680,6 +1684,26 @@ type City @table(name: "city") {
 type NamedCity @table(name: "city") {
     cityName: String! @field(name: "CITY")
     names: CityNames
+}
+
+# A film whose original language is built from its own row: the stub's language_id slot is filled
+# from original_language_id, which is null for film 4, whose stub is then null.
+type ConstructFilm @table(name: "film") {
+    title: String
+    originalLanguage: LanguageStub @construct(argMapping: "language_id: original_language_id")
+}
+
+# A language built into the same stub from its own key, language_id.
+type ConstructLanguage @table(name: "language") {
+    name: String
+    stub: LanguageStub @construct(argMapping: "language_id: language_id")
+}
+
+# Bound to no table: its fields read the language_id slot each @construct reaching it fills, the
+# plain value and another subgraph's id encoding it.
+type LanguageStub {
+    languageId: Int @field(name: "language_id")
+    owner: ID @nodeId(typeId: "LangOwner", keyColumns: ["language_id"])
 }
 
 # Nested in NamedCity's row: each service batches over the outer cities' keys, a Row1 and a
@@ -3680,8 +3704,8 @@ type FilmSpokenLanguage {
     language: Language @reference(path: [{key: "film_language_id_fkey"}])
 }
 
-# Every seeded film's original_language_id is NULL, so this side reads null where its sibling
-# reads English.
+# Film 4's original_language_id is NULL, so this side reads null there where its sibling reads
+# English.
 type FilmOriginalLanguage {
     language: Language @reference(path: [{key: "film_original_language_id_fkey"}])
 }

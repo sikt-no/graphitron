@@ -253,6 +253,11 @@ public final class GeneratedUnits {
         return new UnitMethodRef(owner, fieldName + "InputRows");
     }
 
+    /** {@code <pkg>.constructs.<Type>}: the record a {@code @construct} builds the type {@code typeName} of. */
+    public UnitRef constructRecord(String typeName) {
+        return unit(no.sikt.graphitron.emit.ProjectionEmitter.CONSTRUCTS, typeName);
+    }
+
     /** {@code <pkg>.inputs.<Input>} — the per-input-type record class. */
     public UnitRef inputRecord(String inputTypeName) {
         return unit(SUB_INPUTS, inputTypeName);

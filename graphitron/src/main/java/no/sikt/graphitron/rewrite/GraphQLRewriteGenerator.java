@@ -74,7 +74,9 @@ import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.jooq.JooqCatalog;
 import no.sikt.graphitron.model.grammar.NodeDeclaration;
 import no.sikt.graphitron.model.config.RunContext;
+import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
+import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.model.diagnostics.ValidationFailedException;
 import no.sikt.graphitron.model.schema.AttributedRegistry;
 
@@ -366,7 +368,8 @@ public class GraphQLRewriteGenerator {
                                   boolean federationLink, String outputPackage,
                                   StoreDetections storeFacts,
                                   List<EmittedRegistry.TagNarrowing> narrowings,
-                                  no.sikt.graphitron.emit.ServiceEmission services) {
+                                  no.sikt.graphitron.emit.ServiceEmission services,
+                                  no.sikt.graphitron.emit.ConstructEmission constructs) {
         var warnings = withLintFindings(schema, attributed, store, narrowings);
         // The store owns validation, the walk's verdict being retired: on the voucher field Graphitron
         // mints, which the store owns whole, the walk's verdict is not asked, the store's defects being
@@ -396,9 +399,51 @@ public class GraphQLRewriteGenerator {
         if (!errors.isEmpty() || !projection.emit()) {
             return new Captured(walkErrors, errors, null, warnings);
         }
-        return new Captured(walkErrors, errors,
-            EmitPlan.produce(schema, federationLink, bundle.usesOneOf(), outputPackage,
-                store, FetcherOwnership.of(services)), warnings);
+        var plan = EmitPlan.produce(schema, federationLink, bundle.usesOneOf(), outputPackage,
+            store, FetcherOwnership.of(services, constructs));
+        var heldConstructs = heldConstructs(schema, plan.projections().flip());
+        if (!heldConstructs.isEmpty()) {
+            return new Captured(walkErrors, heldConstructs, null, warnings);
+        }
+        return new Captured(walkErrors, errors, plan, warnings);
+    }
+
+    /**
+     * The generator's one refusal of {@code @construct}: a nesting field reaching a type a construct
+     * builds whose parent's unit the store does not emit. The record is built from slot columns only the
+     * store's unit selects, and the reason the store holds the unit back is decided here, off the
+     * emitter's results, not stored (see "Defects as facts" in the architecture docs).
+     */
+    private static List<ValidationError> heldConstructs(GraphitronSchema schema, no.sikt.graphitron.emit.ProjectionFlip flip) {
+        var built = flip.constructs().types();
+        if (built.isEmpty()) {
+            return List.of();
+        }
+        var refused = new ArrayList<ValidationError>();
+        var nestings = new ArrayList<no.sikt.graphitron.rewrite.model.ChildField.NestingField>();
+        schema.fields().values().forEach(field -> collectNestings(field, nestings));
+        for (var nesting : nestings) {
+            String type = nesting.returnType().returnTypeName();
+            if (!built.containsKey(type) || flip.nesting(nesting.qualifiedName()).isPresent()) {
+                continue;
+            }
+            String reason = flip.hold(nesting.parentTypeName()).map(no.sikt.graphitron.emit.ProjectionFlip::describe)
+                .orElse("it has none");
+            refused.add(ValidationError.forField(nesting.qualifiedName(), Rejection.deferred(
+                "Graphitron does not generate a field reaching " + type + ", which a @construct builds, where the store "
+                    + "does not emit the projection unit of " + nesting.parentTypeName() + ": " + reason),
+                nesting.location()));
+        }
+        return List.copyOf(refused);
+    }
+
+    /** {@code field} and every nesting field beneath it that is a nesting field, into {@code into}. */
+    private static void collectNestings(GraphitronField field,
+                                        List<no.sikt.graphitron.rewrite.model.ChildField.NestingField> into) {
+        if (field instanceof no.sikt.graphitron.rewrite.model.ChildField.NestingField nesting) {
+            into.add(nesting);
+            nesting.nestedFields().forEach(child -> collectNestings(child, into));
+        }
     }
 
     private GraphIdentity graphIdentity() {
@@ -536,6 +581,8 @@ public class GraphQLRewriteGenerator {
         // The @service fetchers the store emits, read once on a graph it accepts: the walk leaves the
         // fields it owns to it, and the fetcher generator emits them in the classified ones' place.
         var services = no.sikt.graphitron.emit.ServiceEmission.read(store);
+        // The @construct fields and the types they build: the walk leaves the built types' fields to the store.
+        var constructs = no.sikt.graphitron.emit.ConstructEmission.read(store);
 
         var bundle = GraphitronSchemaBuilder.buildBundle(attributed, accepted, ctx,
             no.sikt.graphitron.emit.AuthoredTenantsQuery.read(store),
@@ -544,7 +591,8 @@ public class GraphQLRewriteGenerator {
             no.sikt.graphitron.emit.FillQuery.contextKeys(store),
             no.sikt.graphitron.emit.GeneratedScalarQuery.read(store).names(),
             no.sikt.graphitron.emit.NodeIdEncoderQuery.readForeign(store),
-            no.sikt.graphitron.emit.VoucherRouteQuery.read(store));
+            no.sikt.graphitron.emit.VoucherRouteQuery.read(store),
+            constructs);
         var schema = bundle.model();
         boolean federationLink = bundle.federationLink();
         var assembled = emittedSchema();
@@ -560,7 +608,7 @@ public class GraphQLRewriteGenerator {
         // The record getters the VALIDATION pre-step checks a jOOQ record's columns through.
         var recordAccessors = no.sikt.graphitron.emit.RecordAccessorQuery.read(store);
         var captured = capturedFrom(projection, schema, attributed, bundle, federationLink,
-            outputPackage, storeFacts, schemas.narrowings(), services);
+            outputPackage, storeFacts, schemas.narrowings(), services, constructs);
 
         var warnings = captured.warnings();
         if (captured.plan() == null) {
@@ -598,7 +646,7 @@ public class GraphQLRewriteGenerator {
         // registerFetchers bodies render from the schema-shape rows' registersFetchers flag,
         // the same fact the per-type emitter and the schema-class assembler read.
         var fetcherBodies  = FetcherRegistrationsEmitter.emit(schema, outputPackage, plan.typeUnits().schemaShapes(),
-            FetcherOwnership.of(services));
+            FetcherOwnership.of(services, constructs));
 
         EmissionLog emittedThisRun = new EmissionLog(written.sources());
         // The representative tenant column, rendered beside the key type: its DataType and
@@ -691,6 +739,12 @@ public class GraphQLRewriteGenerator {
         writeUnits("store projection units",
             storeUnits.keySet().stream().map(addresses::typeClass).toList(),
             List.copyOf(storeUnits.values()),
+            emittedThisRun);
+        // The record each type a construct builds is, which its construct fetchers build and its fields read.
+        var constructRecords = plan.projections().flip().constructRecords();
+        writeUnits("construct records",
+            constructRecords.keySet().stream().map(addresses::constructRecord).toList(),
+            List.copyOf(constructRecords.values()),
             emittedThisRun);
 
         // The type-unit relation's input-record rows: membership (the argument-reachability

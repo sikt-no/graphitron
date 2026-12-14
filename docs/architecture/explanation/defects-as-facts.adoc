@@ -100,7 +100,12 @@ document declares.
 A schema graphitron cannot generate yet, though it is valid, is a deferral: a defect whose code has
 `basis` `UNSUPPORTED`, stored and reported like any other, so the editor shows what the build refuses.
 That holds for the generator's own gaps too: "the generator cannot emit this yet" is a deferral in the
-store, never a refusal the generator raises in Java at generate time (Alf, 2026-11-13). A deferral is
+store, never a refusal the generator raises in Java at generate time (Alf, 2026-11-13). One refusal is
+the generator's all the same, because the verdict it rests on is not stored: a `@construct` under a
+parent whose projection unit `ProjectionFlip` holds back. Which units the store emits is decided in
+the generator from the emitter's own results, and the construct's record is built from slot columns
+only such a unit selects, so the refusal names the reason the unit is held. It can stop only a schema
+that has just taken up `@construct`, never one that generated before. A deferral is
 shed when the generator learns the shape, its code going with it. A deferral is not owed to a shape
 the walk merely never supported: where stating the gap costs about as much as supporting the shape,
 writing the deferral is a choice made against supporting it, not a default (Alf, 2026-11-18).

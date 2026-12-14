@@ -1,7 +1,8 @@
-# A foreign @nodeId on a nesting type, read off its parent's row: each occurrence reads a table row,
-# so NODE_ID_FOREIGN_NOT_ROW_FIELD admits it, and it binds the key column of its parent's table. The
-# encoder reads one table per declaration, so graphitron does not generate it yet:
-# NODE_ID_FOREIGN_NESTING_DEFERRED at the @nodeId, once for both parents. The same id on the @table
+# A foreign @nodeId on a nesting type no @construct builds, read off its parent's row: each occurrence
+# reads a table row, so NODE_ID_FOREIGN_NOT_ROW_FIELD admits it, and it binds the key column of its
+# parent's table. The walk's encoder reads one table per declaration, so graphitron does not generate
+# it yet: NODE_ID_FOREIGN_NESTING_DEFERRED at the @nodeId, once for both parents. On a type a
+# @construct builds it is admitted (scenarios/construct-slot). The same id on the @table
 # type itself is the near miss, drawing nothing.
 #
 # The nesting field is absent where the node id's key column is null, the id being its one field and

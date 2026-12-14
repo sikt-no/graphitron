@@ -402,6 +402,13 @@ class BuildContext {
     java.util.Set<String> generatedScalars = java.util.Set.of();
 
     /**
+     * The fields of the types a {@code @construct} builds, by coordinate, as the store states them
+     * ({@link no.sikt.graphitron.emit.ConstructEmission#owns}): the store emits their fetchers under every
+     * parent reaching the type, so a nesting field leaves them beside its projected children.
+     */
+    java.util.Set<String> constructOwned = java.util.Set.of();
+
+    /**
      * The fields the store binds to the id of a node another subgraph owns, by schema coordinate,
      * each with the owner's typeId and the parent table's key columns. Empty where the build was
      * handed none.

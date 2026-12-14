@@ -256,6 +256,11 @@ public final class PlanCompileGraph {
                 var units = units();
                 plan.projections().flip().units().keySet().forEach(type -> graph.addNode(units.typeClass(type)));
             }
+            if (!plan.projections().flip().constructRecords().isEmpty()) {
+                var units = units();
+                plan.projections().flip().constructRecords().keySet()
+                    .forEach(type -> graph.addNode(units.constructRecord(type)));
+            }
             plan.typeUnits().inputRecordUnits().forEach(graph::addNode);
             plan.typeUnits().fetchersUnits().forEach(graph::addNode);
             plan.typeUnits().schemaShapeUnits().forEach(graph::addNode);

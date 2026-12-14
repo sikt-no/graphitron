@@ -43,15 +43,66 @@ public final class ProjectionFlip {
         INNER_NESTING
     }
 
+    /** Why the store holds a unit back, so the walk renders it. */
+    public sealed interface Hold permits NotEmitted, ReadsSession, NestsNothing, NestsInner, InlineChildHeld,
+            ReachedOutsideStore, NestingTypeHeld {}
+
+    /** The emitter refuses the unit, for these of its occurrences. */
+    public record NotEmitted(List<ProjectionEmitter.Refusal> refusals) implements Hold {
+        public NotEmitted {
+            refusals = List.copyOf(refusals);
+        }
+    }
+
+    /** The unit's projection reads the session. */
+    public record ReadsSession() implements Hold {}
+
+    /** The unit nests nothing, so the walk's rendering of it is the same. */
+    public record NestsNothing() implements Hold {}
+
+    /** A nesting field of the unit nests another. */
+    public record NestsInner() implements Hold {}
+
+    /** A child the unit reads inline is of a unit the store holds back. */
+    public record InlineChildHeld() implements Hold {}
+
+    /** Something hands the unit its rows other than a store root read or a flipped unit. */
+    public record ReachedOutsideStore() implements Hold {}
+
+    /** A nesting type the unit nests is reached by a unit the store holds back. */
+    public record NestingTypeHeld() implements Hold {}
+
+    /** {@code hold} as the author reads it, completing "the store does not emit the unit, since". */
+    public static String describe(Hold hold) {
+        return switch (hold) {
+            case NotEmitted n -> "the emitter refuses " + String.join(", ", n.refusals().stream()
+                .map(r -> r.coordinate() + " (" + r.reason() + ")").toList());
+            case ReadsSession r -> "its projection reads the session";
+            case NestsNothing n -> "it nests nothing";
+            case NestsInner n -> "a nesting field of it nests another";
+            case InlineChildHeld i -> "a child it reads inline is of a unit the store does not emit";
+            case ReachedOutsideStore r -> "something other than a store root read or a unit the store emits hands it its rows";
+            case NestingTypeHeld n -> "a nesting type it nests is reached by a unit the store does not emit";
+        };
+    }
+
     /**
      * A nesting field of a flipped unit, whose fetcher the store emits: its coordinate, the type whose
-     * unit projects it and the field names down to it, and whether the unit projects its absence.
+     * unit projects it and the field names down to it, whether the unit projects its absence, and for a
+     * {@code @construct} the slots the unit selects for its record, empty for every other.
      */
-    public record Nesting(String coordinate, String unitType, List<String> chain, boolean absent) {
+    public record Nesting(String coordinate, String unitType, List<String> chain, boolean absent,
+                          List<ProjectionQuery.Slot> slots) {
         public Nesting {
             Objects.requireNonNull(coordinate, "coordinate");
             Objects.requireNonNull(unitType, "unitType");
             chain = List.copyOf(chain);
+            slots = List.copyOf(slots);
+        }
+
+        /** A nesting field that is no construct. */
+        public Nesting(String coordinate, String unitType, List<String> chain, boolean absent) {
+            this(coordinate, unitType, chain, absent, List.of());
         }
 
         /** The field's name, the last of its chain. */
@@ -61,7 +112,7 @@ public final class ProjectionFlip {
     }
 
     private static final ProjectionFlip NONE = new ProjectionFlip(Map.of(), Map.of(), Map.of(), Map.of(), List.of(),
-        Map.of());
+        Map.of(), Map.of(), ConstructEmission.none(), Map.of());
 
     private final Map<String, TypeSpec> units;
     private final Map<String, List<String>> calls;
@@ -69,16 +120,23 @@ public final class ProjectionFlip {
     private final Map<String, Nesting> nestings;
     private final List<String> nestingTypes;
     private final Map<String, Reason> held;
+    private final Map<String, Hold> heldUnits;
+    private final ConstructEmission constructs;
+    private final Map<String, String> built;
 
     private ProjectionFlip(Map<String, TypeSpec> units, Map<String, List<String>> calls,
                            Map<String, List<ProjectionQuery.Order>> orders, Map<String, Nesting> nestings,
-                           List<String> nestingTypes, Map<String, Reason> held) {
+                           List<String> nestingTypes, Map<String, Reason> held, Map<String, Hold> heldUnits,
+                           ConstructEmission constructs, Map<String, String> built) {
         this.units = units;
         this.calls = calls;
         this.orders = orders;
         this.nestings = nestings;
         this.nestingTypes = nestingTypes;
         this.held = held;
+        this.heldUnits = heldUnits;
+        this.constructs = Objects.requireNonNull(constructs, "constructs");
+        this.built = built;
     }
 
     /** Nothing flipped: the walk renders every unit, as for a run with no store. */
@@ -90,12 +148,13 @@ public final class ProjectionFlip {
      * The verdict over the graph's {@code units} as {@link ProjectionQuery#read} states them,
      * {@code results} what {@link ProjectionEmitter#emitAll} made of them, {@code roots} the store's
      * root reads, {@code sessionTypes} the types whose projection reads the session
-     * ({@link ProjectionSessionQuery}) and {@code reaches} what hands each type's rows to its
-     * {@code $project} ({@link ProjectionQuery#reaches}).
+     * ({@link ProjectionSessionQuery}), {@code reaches} what hands each type's rows to its
+     * {@code $project} ({@link ProjectionQuery#reaches}) and {@code constructs} the graph's construct
+     * fields and the types they build ({@link ConstructEmission#read}).
      */
     public static ProjectionFlip of(Map<String, ProjectionQuery.Unit> units, Map<String, ProjectionEmitter.Result> results,
                                     Map<String, RootQuery.Result> roots, Set<String> sessionTypes,
-                                    Map<String, List<String>> reaches) {
+                                    Map<String, List<String>> reaches, ConstructEmission constructs) {
         // The units reaching each nesting type, and whether any reaches it nested in another.
         var reachedBy = new TreeMap<String, Set<String>>();
         var inner = new LinkedHashSet<String>();
@@ -115,32 +174,48 @@ public final class ProjectionFlip {
         }
 
         var flipped = new LinkedHashSet<String>();
+        var heldUnits = new TreeMap<String, Hold>();
         for (var unit : units.values()) {
-            if (results.get(unit.type()) instanceof ProjectionEmitter.Result.Emitted
-                    && !sessionTypes.contains(unit.type())
-                    && unit.arms().stream().anyMatch(ProjectionQuery.Arm::nesting)
-                    && !nestsInner(unit.arms())) {
+            if (results.get(unit.type()) instanceof ProjectionEmitter.Result.NotYet notYet) {
+                heldUnits.put(unit.type(), new NotEmitted(notYet.refusals()));
+            } else if (sessionTypes.contains(unit.type())) {
+                heldUnits.put(unit.type(), new ReadsSession());
+            } else if (unit.arms().stream().noneMatch(ProjectionQuery.Arm::nesting)) {
+                heldUnits.put(unit.type(), new NestsNothing());
+            } else if (nestsInner(unit.arms())) {
+                heldUnits.put(unit.type(), new NestsInner());
+            } else {
                 flipped.add(unit.type());
             }
         }
         boolean struck = true;
         while (struck) {
-            struck = flipped.removeIf(type -> !callsFlipped(units.get(type), flipped)
-                || !reachedByStore(type, reaches.getOrDefault(type, List.of()), roots, inlineReader, flipped)
-                || !nestsFlipped(units.get(type), reachedBy, inner, flipped));
+            struck = flipped.removeIf(type -> {
+                Hold hold = !callsFlipped(units.get(type), flipped) ? new InlineChildHeld()
+                    : !reachedByStore(type, reaches.getOrDefault(type, List.of()), roots, inlineReader, flipped)
+                        ? new ReachedOutsideStore()
+                    : !nestsFlipped(units.get(type), reachedBy, inner, flipped) ? new NestingTypeHeld() : null;
+                if (hold != null) heldUnits.put(type, hold);
+                return hold != null;
+            });
         }
 
         var emitted = new LinkedHashMap<String, TypeSpec>();
         var calls = new LinkedHashMap<String, List<String>>();
         var orders = new LinkedHashMap<String, List<ProjectionQuery.Order>>();
         var nestings = new LinkedHashMap<String, Nesting>();
+        var built = new LinkedHashMap<String, String>();
         for (String type : flipped) {
             emitted.put(type, ((ProjectionEmitter.Result.Emitted) results.get(type)).unit());
             calls.put(type, callees(units.get(type)));
             orders.put(type, orderMethods(units.get(type)));
             for (var arm : units.get(type).arms()) {
                 if (arm.nesting()) {
-                    nestings.put(arm.coordinate(), new Nesting(arm.coordinate(), type, arm.chain(), arm.absence() != null));
+                    nestings.put(arm.coordinate(), new Nesting(arm.coordinate(), type, arm.chain(), arm.absence() != null,
+                        arm.slots()));
+                    if (constructs.types().containsKey(arm.targetType())) {
+                        built.put(arm.coordinate(), arm.targetType());
+                    }
                 }
             }
         }
@@ -161,7 +236,34 @@ public final class ProjectionFlip {
         return new ProjectionFlip(java.util.Collections.unmodifiableMap(emitted),
             java.util.Collections.unmodifiableMap(calls), java.util.Collections.unmodifiableMap(orders),
             java.util.Collections.unmodifiableMap(nestings), List.copyOf(nestingTypes),
-            java.util.Collections.unmodifiableMap(held));
+            java.util.Collections.unmodifiableMap(held), java.util.Collections.unmodifiableMap(heldUnits), constructs,
+            java.util.Collections.unmodifiableMap(built));
+    }
+
+    /** The graph's construct fields and the types they build. */
+    public ConstructEmission constructs() {
+        return constructs;
+    }
+
+    /**
+     * The type a construct builds that the nesting field at {@code coordinate} of a flipped unit reaches,
+     * a construct's own or a plain nesting field's, so its fetcher builds the type's record; empty for
+     * any other field.
+     */
+    public Optional<ConstructEmission.Type> builds(String coordinate) {
+        return Optional.ofNullable(built.get(coordinate)).map(constructs.types()::get);
+    }
+
+    /** The record each type a construct builds is, by type, each as {@link ProjectionEmitter#constructRecord} renders it. */
+    public Map<String, TypeSpec> constructRecords() {
+        var records = new java.util.TreeMap<String, TypeSpec>();
+        constructs.types().forEach((name, type) -> records.put(name, ProjectionEmitter.constructRecord(type)));
+        return records;
+    }
+
+    /** Why the store holds {@code type}'s unit back, or empty where it flips or has no unit. */
+    public Optional<Hold> hold(String type) {
+        return Optional.ofNullable(heldUnits.get(type));
     }
 
     /** The flipped types' units, by type, each as {@link ProjectionEmitter} renders it. */

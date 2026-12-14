@@ -9,6 +9,8 @@ import no.sikt.graphitron.rewrite.generators.util.SelectionOccurrencesClassGener
 import no.sikt.graphitron.rewrite.generators.util.TableAliasesClassGenerator;
 import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
 import no.sikt.graphitron.rewrite.test.tier.UnitTier;
+import graphql.schema.DataFetchingEnvironment;
+import graphql.schema.DataFetchingEnvironmentImpl;
 import org.jooq.Field;
 import org.jooq.Record;
 import org.jooq.SQLDialect;
@@ -35,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@link ProjectionEmitter#slotAlias} declares, the record {@link ProjectionEmitter#constructRecord}
  * renders in the order the store states, the construct fetcher building it or answering null where
  * the row states the occurrence absent, and the type's field fetchers reading it back, the foreign
- * node id through the owner's encoder. Read from the {@code defects/construct-slot} fact document's
+ * node id through the owner's encoder. Read from the {@code scenarios/construct-slot} fact document's
  * Film, whose originalLanguage and originalOwner are filled from original_language_id and title.
  */
 @UnitTier
@@ -60,7 +62,7 @@ class ProjectionConstructFetcherTest {
 
     @BeforeAll
     static void emit() throws Exception {
-        var read = FACTS.read("defects/construct-slot", graph -> new Read(ProjectionQuery.read(graph.handle()),
+        var read = FACTS.read("scenarios/construct-slot", graph -> new Read(ProjectionQuery.read(graph.handle()),
             ConstructEmission.read(graph.handle()), NodeIdEncoderQuery.read(graph.handle()),
             NodeIdEncoderQuery.readForeignShapes(graph.handle())));
         var result = ProjectionEmitter.emitAll(read.units(), PACKAGE).get("Film");
@@ -107,9 +109,9 @@ class ProjectionConstructFetcherTest {
         originalLanguage = fetchers.getMethod("originalLanguage", Object.class);
         originalOwner = fetchers.getMethod("originalOwner", Object.class);
         var languageFetchers = harness.load(PACKAGE + ".fetchers.LanguageStubFetchers");
-        languageId = languageFetchers.getMethod("languageId", Object.class);
-        label = languageFetchers.getMethod("label", Object.class);
-        owner = harness.load(PACKAGE + ".fetchers.OwnerStubFetchers").getMethod("owner", Object.class);
+        languageId = languageFetchers.getMethod("languageId", DataFetchingEnvironment.class);
+        label = languageFetchers.getMethod("label", DataFetchingEnvironment.class);
+        owner = harness.load(PACKAGE + ".fetchers.OwnerStubFetchers").getMethod("owner", DataFetchingEnvironment.class);
         encode = Arrays.stream(harness.load(PACKAGE + ".util." + NodeIdEncoderClassGenerator.CLASS_NAME).getMethods())
             .filter(m -> m.getName().equals(NodeIdHelperNames.encodeForeign("70001"))).findFirst().orElseThrow();
     }
@@ -142,8 +144,8 @@ class ProjectionConstructFetcherTest {
     @DisplayName("present: the construct builds its record off the row, and the fields read it back")
     void present() throws Exception {
         var stub = originalLanguage.invoke(null, row(3, "Title"));
-        assertThat(languageId.invoke(null, stub)).isEqualTo(3);
-        assertThat(label.invoke(null, stub)).isEqualTo("Title");
+        assertThat(languageId.invoke(null, env(stub))).isEqualTo(3);
+        assertThat(label.invoke(null, env(stub))).isEqualTo("Title");
     }
 
     @Test
@@ -151,14 +153,14 @@ class ProjectionConstructFetcherTest {
     void absent() throws Exception {
         var stub = originalOwner.invoke(null, row(null, "Title"));
         assertThat(stub).isNull();
-        assertThat(owner.invoke(null, stub)).isNull();
+        assertThat(owner.invoke(null, env(stub))).isNull();
     }
 
     @Test
     @DisplayName("a foreign node id field encodes its key components with the owner's encoder")
     void foreignNodeId() throws Exception {
         var stub = originalOwner.invoke(null, row(3, "Title"));
-        assertThat(owner.invoke(null, stub)).isEqualTo(encode.invoke(null, 3));
+        assertThat(owner.invoke(null, env(stub))).isEqualTo(encode.invoke(null, 3));
     }
 
     /**
@@ -175,6 +177,11 @@ class ProjectionConstructFetcherTest {
         var record = DSL.using(SQLDialect.POSTGRES).newRecord(values.keySet().toArray(Field[]::new));
         values.forEach((f, v) -> set(record, f, v));
         return record;
+    }
+
+    /** What graphql-java hands a field of the record: the record as the source. */
+    private static DataFetchingEnvironment env(Object source) {
+        return DataFetchingEnvironmentImpl.newDataFetchingEnvironment().source(source).build();
     }
 
     private static <T> Field<T> field(String constant, Class<T> type) throws Exception {

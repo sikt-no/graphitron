@@ -1,5 +1,0 @@
-Reported at the `@construct`, once for its field wherever the field is reached. Valid: a field may build its object from its parent's row with `@construct`.
-
-Graphitron captures a `@construct` and judges its mapping and its target, but does not generate the object it builds yet, so a build applying one stops here rather than generating a field that reads the wrong columns.
-
-*Instead.* Until it is generated, keep a view or table behind the type, give the type `@table`, and reach it with xref:directives/reference.adoc[`@reference`]. See xref:directives/construct.adoc[`@construct`].

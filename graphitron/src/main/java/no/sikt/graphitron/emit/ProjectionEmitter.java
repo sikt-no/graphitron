@@ -354,7 +354,7 @@ public final class ProjectionEmitter {
 
     /**
      * The fetcher of the field {@code read} of a type a construct builds, {@code public static Object
-     * <field>(Object source)}, the source being the record: a column field the component its slot names,
+     * <field>(DataFetchingEnvironment env)}, as a store-owned field is registered, its source the record: a column field the component its slot names,
      * a foreign node id field its key components encoded, in key order, by the owner's foreign encoder,
      * which answers null where any of them is null. Null where the record is.
      */
@@ -364,7 +364,8 @@ public final class ProjectionEmitter {
         var method = MethodSpec.methodBuilder(read.field())
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(Object.class)
-            .addParameter(Object.class, "source")
+            .addParameter(ENV, "env")
+            .addStatement("$T source = env.getSource()", Object.class)
             .beginControlFlow("if (source == null)")
             .addStatement("return null")
             .endControlFlow()

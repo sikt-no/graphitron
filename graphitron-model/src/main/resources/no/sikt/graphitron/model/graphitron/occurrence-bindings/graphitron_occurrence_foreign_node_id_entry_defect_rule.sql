@@ -23,11 +23,13 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st
                     WHERE st.graph_name = o.graph_name AND st.coordinate = o.coordinate))
 UNION ALL
--- A foreign typeId: on a field an occurrence of which is under a nesting occurrence: the encoder's
--- query reads one parent table per declaration, which holds for a field of a @table type and not for
--- a nesting type's field, whose parents may be several. Graphitron does not generate it yet, and the
--- generator stops on the stored refusal before it reads the shape. Reported at the @nodeId, once
--- however many such occurrences, with no detail.
+-- A foreign typeId: on a field an occurrence of which is under a nesting occurrence of a type no
+-- @construct builds: the walk's encoder query reads one parent table per declaration, which holds for a
+-- field of a @table type and not for a nesting type's field, whose parents may be several. The fields
+-- of a type a @construct builds read the record its fetcher builds, its key slots filled under every
+-- parent, so they are admitted. Graphitron does not generate the rest yet, and the generator stops on
+-- the stored refusal before it reads the shape. Reported at the @nodeId, once however many such
+-- occurrences, with no detail.
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_FOREIGN_NESTING_DEFERRED', CAST(NULL AS VARCHAR), 'occurrence-bindings'
   FROM graphitron_binding_claim cl
@@ -41,4 +43,8 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
  WHERE cl.graph_name = ?1 AND (cl.kind = 'FOREIGN_NODE_ID' AND da.source_line IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application r
                     WHERE r.graph_name = cl.graph_name AND r.coordinate = cl.coordinate
-                      AND r.directive_name = 'reference'))
+                      AND r.directive_name = 'reference')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim bc
+                     JOIN graphitron_field rf ON rf.graph_name = bc.graph_name AND rf.coordinate = bc.coordinate
+                    WHERE bc.graph_name = n.graph_name AND bc.kind = 'CONSTRUCT'
+                      AND rf.named_type = n.target_type))

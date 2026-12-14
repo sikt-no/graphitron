@@ -1,7 +1,7 @@
 # A @construct builds one object of a type bound to no table. On a field returning a list, a @table
 # type, an interface, a union, a scalar or an enum it is CONSTRUCT_TARGET_INVALID at the @construct,
 # the detail what the field returns. Film.stub, a single object type without @table, is the near
-# miss: it draws only the deferral every reached @construct draws.
+# miss: it draws none.
 
 type Film @table(name: "film") {
   "A list has no one object to build."
@@ -45,18 +45,11 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'CONSTRUCT_%'", rows: """
   coordinate,    code
-  Film.either,   CONSTRUCT_EMISSION_DEFERRED
   Film.either,   CONSTRUCT_TARGET_INVALID
-  Film.kind,     CONSTRUCT_EMISSION_DEFERRED
   Film.kind,     CONSTRUCT_TARGET_INVALID
-  Film.language, CONSTRUCT_EMISSION_DEFERRED
   Film.language, CONSTRUCT_TARGET_INVALID
-  Film.named,    CONSTRUCT_EMISSION_DEFERRED
   Film.named,    CONSTRUCT_TARGET_INVALID
-  Film.rating,   CONSTRUCT_EMISSION_DEFERRED
   Film.rating,   CONSTRUCT_TARGET_INVALID
-  Film.stub,     CONSTRUCT_EMISSION_DEFERRED
-  Film.stubs,    CONSTRUCT_EMISSION_DEFERRED
   Film.stubs,    CONSTRUCT_TARGET_INVALID
   """)
 
