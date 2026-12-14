@@ -3620,7 +3620,10 @@ class GraphQLQueryTest {
                 tuple("AGENT TRUMAN", Map.of("languageId", 1, "owner", ownerId(1))));
 
         Map<String, Object> languages = execute("{ constructLanguages { name stub { languageId owner } } }");
+        // Read the base fixture's languages only: a test class running alongside seeds its own
+        // language rows (TenantFanOutExecutionTest's 901 to 903) into the shared table.
         assertThat(languages).extractingByKey("constructLanguages", as(list(Map.class)))
+            .filteredOn(l -> (Integer) ((Map<?, ?>) l.get("stub")).get("languageId") < 900)
             .extracting(l -> ((String) l.get("name")).trim(), l -> l.get("stub"))
             .containsExactly(
                 tuple("English", Map.of("languageId", 1, "owner", ownerId(1))),
