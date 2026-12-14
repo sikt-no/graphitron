@@ -7,7 +7,7 @@ priority: 4
 theme: dev-loop
 depends-on: [cold-capture-near-warm]
 created: 2026-12-10
-last-updated: 2026-12-10
+last-updated: 2026-12-14
 ---
 
 # graphitron:generate and graphitron:validate hold their fact store in memory
@@ -137,8 +137,16 @@ no longer regress, the plan below ships as written. The numbers the decision was
 verification build (`graphitron-sakila-example`) and would cost it about 21 s; subject 3 is a local
 rerun without `clean`; subject 1 is a CI build of a one-execution module, the reporter's case.
 
+**Decided (Filip, 2026-12-14): accept the regression R1255 leaves.** R1255 more than halved both
+gaps without closing them. Measured on its 4-core sandbox, cold in memory against the file store,
+subject 2 now costs +8.5 s across the module's twelve executions (75.4 s against 66.9 s, from 95.5 s
+against 72.5 s) and subject 3 +4.7 s (24.1 s against 19.4 s, from 29.3 s against 17.9 s), while
+subject 1's saving grew to 7.4 s. What is left is the code gatherer writing about 120,000 classpath
+rows into every fresh store, which no plan or statement shape reaches, so this item takes the second
+option under Open forks: accept the regression for this repository's twelve-execution fixture.
+
 The implementation below was written at take-up and held back, not committed. Its shape (and the
-take-up consultation recorded at the end) stands if the decision is to accept the regression.
+take-up consultation recorded at the end) stands, the decision being to accept the regression.
 
 ## Implementation
 
@@ -258,12 +266,15 @@ For the Done gate's retirement sweep, over javadoc, comments, `.adoc` and roadma
 The pricing above, re-run on the implementing branch against trunk for all three subjects and the
 `-T 1C` heap reading, quoted in the In Review handover with medians, spreads, CPU-seconds, peak heap
 and the generated-sources hashes. Subject 1 shows a saving outside the spread; subjects 2 and 3 show
-no regression outside it. The reporter's own figure is the consumer evidence and is not
+no regression outside it beyond what the decision of 2026-12-14 accepts: subjects 2 and 3 may
+regress by as much as R1255's acceptance result measured (+8.5 s and +4.7 s on its machine, or the
+same share of the file store's figure on another), and not by more outside the spread. The reporter's own figure is the consumer evidence and is not
 reproducible here; the issue reply asks them to re-measure on the release that carries this.
 
 ## Open forks
 
-**If subject 2 or 3 regresses (decided 2026-12-10: the first option, as R1255).** The options are to make per-source capture
+**If subject 2 or 3 regresses (decided 2026-12-10: the first option, as R1255; decided 2026-12-14,
+on what R1255 left: the second, accept it).** The options are to make per-source capture
 cheaper, so a cold classpath and catalog reading costs less than the file I/O it replaces (the
 direction R1131 already takes), or to accept the regression for our eleven-graph fixture, whose
 shape few consumers share. Reading Maven's plan to keep a file when a later execution will reopen

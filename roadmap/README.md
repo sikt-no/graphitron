@@ -36,12 +36,12 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1167` | Error-channel dispatch routes every throw where Graphitron 9 routed it | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](error-dispatch-matches-graphitron-9.md) |
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-12-07 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
-| `R1255` | A cold capture costs close to what a warm one does | Spec | 2026-12-14 <sub>created 2026-12-10</sub> | [plan](cold-capture-near-warm.md) |
+| `R1255` | A cold capture plans as a warm one does and inserts what it reads first | Spec | 2026-12-14 <sub>created 2026-12-10</sub> | [plan](cold-capture-near-warm.md) |
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
 | `R623` | Redirect Maven output to a log file in web sessions via .mvn/maven.config | Spec | 2026-08-11 <sub>created 2026-08-10</sub> | [plan](web-session-maven-build-log.md) |
 | `R842` | Refused patterns gather in one section instead of a residue in every table | Spec | 2026-08-26 | [plan](refused-patterns-gather-in-one-section.md) |
 | `R736` | The classifier trace goes silent mid-fork: resetForTesting(null) in @AfterEach truncates leaf-coverage by test ordering | Spec | 2026-08-19 | [plan](trace-writer-disabled-for-rest-of-fork.md) |
-| `R1248` | graphitron:generate and graphitron:validate hold their fact store in memory <sub>blocked by: [cold-capture-near-warm](cold-capture-near-warm.md)</sub> | Spec | 2026-12-10 | [plan](generate-cold-run-store-in-memory.md) |
+| `R1248` | graphitron:generate and graphitron:validate hold their fact store in memory <sub>blocked by: [cold-capture-near-warm](cold-capture-near-warm.md)</sub> | Spec | 2026-12-14 <sub>created 2026-12-10</sub> | [plan](generate-cold-run-store-in-memory.md) |
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
 | `R1252` | On owned connections a consumer can run an action after a real commit, never after a rollback <sub>blocked by: [mutation-transaction-hook](mutation-transaction-hook.md)</sub> | Ready | 2026-12-11 <sub>created 2026-12-10</sub> | [plan](owned-connection-after-commit-actions.md) |
 | `R1232` | @construct builds a type from the current context through argMapping <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | In Progress | 2026-12-12 <sub>created 2026-12-02</sub> | [plan](construct-builds-a-type-from-the-current-context.md) |
@@ -715,7 +715,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R522` [**Reconcile the emitted-code seam-pin assertion convention with the testing doc**](emitted-seam-pin-assertion-convention.md) — Backlog, tech-debt
 - `R924` [**What must re-run is a walk of the keys the schema already declares**](stale-rows-follow-the-declared-keys.md) — Backlog, architecture
 - `R637` [**graphitron:dev reports schema-load failures as infrastructure**](dev-schema-load-failure-classification.md) — Backlog, bug
-- `R1255` [**A cold capture costs close to what a warm one does**](cold-capture-near-warm.md) — Spec, dx
+- `R1255` [**A cold capture plans as a warm one does and inserts what it reads first**](cold-capture-near-warm.md) — Spec, dx
 - `R757` [**A hard-killed dev session leaves a store file that never warms again**](hard-killed-holder-poisons-warm-start.md) — Backlog, cleanup
 - `R919` [**Two processes in one checkout both keep a warm store**](two-processes-one-checkout-keep-warm.md) — Backlog, dx
 - `R1248` [**graphitron:generate and graphitron:validate hold their fact store in memory**](generate-cold-run-store-in-memory.md) — Spec, dx, blocked by [cold-capture-near-warm](cold-capture-near-warm.md)
