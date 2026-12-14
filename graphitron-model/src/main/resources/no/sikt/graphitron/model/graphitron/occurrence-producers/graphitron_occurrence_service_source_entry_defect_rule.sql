@@ -63,9 +63,9 @@ SELECT DISTINCT p.graph_name,
             AND kt.table_name = tt.table_name)
 UNION ALL
 -- A @service handing back records of a table with no primary key, at the field, at a root or under an
--- object: the records it answers are read back from their table by its primary key, so there is
--- nothing to read them back by. The detail is the table. A child's key table lacking one is the depth
--- defects stage's arm of the same rule.
+-- object, or an insert or an update returning such a table's type: the records it answers are read
+-- back from their table by its primary key, so there is nothing to read them back by. The detail is
+-- the table. A child's key table lacking one is the depth defects stage's arm of the same rule.
 SELECT DISTINCT p.graph_name,
        el.source_name,
        el.source_line,
@@ -77,7 +77,7 @@ SELECT DISTINCT p.graph_name,
   JOIN graphitron_occurrence_producer_result r ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
- WHERE p.graph_name = ?1 AND p.kind = 'SERVICE' AND r.table_name IS NOT NULL
+ WHERE p.graph_name = ?1 AND p.kind IN ('SERVICE', 'INSERT', 'UPDATE') AND r.table_name IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM sql_primary_key pk
                     WHERE pk.source_name = r.table_source_name AND pk.table_schema = r.table_schema
                       AND pk.table_name = r.table_name)

@@ -1,0 +1,5 @@
+Reported at an argument that is no input object, the detail naming it, or at the `@mutation` when the field takes no argument or more than one input object argument, the detail counting them.
+
+A `@mutation` write takes the rows it writes, or for an `UPDATE` and a `DELETE` the keys it matches them by, from one argument: an input object, or a list of them for several rows. With no such argument there is nothing to write, with two nothing says which holds the row, and a scalar or an enum argument binds no row at all.
+
+*Next step.* Give the field one input object argument, and move any other value onto a field of that input. See xref:directives/mutation.adoc[`@mutation`].

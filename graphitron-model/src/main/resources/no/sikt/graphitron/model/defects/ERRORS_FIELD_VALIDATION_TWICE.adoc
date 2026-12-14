@@ -1,0 +1,5 @@
+Reported at the errors field, the payload a `@mutation` write, a `@routine` write or a `@service` returns alike, the detail counting the `@error` types handling `VALIDATION`.
+
+Validation failures fan out into one place in a payload: every failed column becomes one error of the one `@error` type handling `VALIDATION`. Two such types in one errors field would compete for those failures, and nothing says which gets them.
+
+*Next step.* Keep one `@error` type handling `VALIDATION` in the field. See xref:directives/mutation.adoc#payload-with-an-errors-field[Payload with an errors field].

@@ -1,0 +1,5 @@
+Reported at the `@mutation`.
+
+A `@mutation` writes one table, and graphitron takes it from the places the write is read on: the `@table` type it returns, the `@table` type of the field of its payload re-reading the written rows, and `@mutation(table:)`. This write names none of them: it returns an ID or a type with no table and no field re-reading the rows, and names no table itself. A `DELETE` takes its table from `@mutation(table:)` alone.
+
+*Next step.* Return the row's `@table` type, or an object whose field returns it, or name the table with `@mutation(table: "<table>")`. See xref:directives/mutation.adoc#_naming_the_insert_and_update_write_target[Naming the INSERT and UPDATE write target].

@@ -1,0 +1,154 @@
+# The shapes of a @mutation write the store refuses, each beside a near miss that draws nothing.
+# - An insert written multiRow: INSERT_MULTI_ROW at its @mutation. A delete written multiRow matches
+#   many rows by one input and draws nothing (dropFilms).
+# - failOnMissing on an insert or an update: FAIL_ON_MISSING_OFF_DELETE, the detail the verb. On a
+#   delete it draws nothing (dropFilm).
+# - A write taking a scalar argument (at the argument), two input objects or none (at the
+#   @mutation, the detail counting them): WRITE_INPUT_NOT_ONE_OBJECT.
+# - A @condition on a write's argument, and on any input field an insert writes, at every depth and
+#   overriding or not: READ_SURFACE_ON_WRITE, at the @condition.
+# - A write read on no table, an ID returned with no @mutation(table:), an insert's or a delete's:
+#   WRITE_WITHOUT_TABLE. addFilmId names its table and draws nothing.
+# - A write returning a scalar other than ID: WRITE_RETURN_UNSUPPORTED; a union of tables is
+#   POLYMORPHIC_RETURN_UNSUPPORTED's.
+# - An insert taking a list and returning one row: MANY_KEYS_INTO_ONE at the field; addFilms returns
+#   a list.
+# - An insert returning a table with no primary key, re-read by a key it lacks:
+#   KEY_TABLE_WITHOUT_PRIMARY_KEY, the detail the table.
+# - A write payload's errors field with two types handling VALIDATION (ERRORS_FIELD_VALIDATION_TWICE,
+#   the detail the count), or two DATABASE handlers matching the same failures
+#   (ERRORS_FIELD_HANDLERS_REPEATED, the detail the handler kind). addFilmPayload's channel tells its
+#   handlers apart and draws nothing. The two rules bind every errors field, a @service's too
+#   (lookupTwice).
+# - A @condition on a write's own field: READ_SURFACE_ON_WRITE at the @condition.
+# - A read directive on a field of the payload a write returns: WRITE_DATA_FIELD_DIRECTIVE at the
+#   directive, the detail naming it.
+
+interface Node { id: ID! }
+type Film implements Node @node @table(name: "film") { id: ID! title: String }
+type Language @table(name: "language") { name: String }
+type FilmList @table(name: "film_list") { title: String }
+union Thing = Film | Language
+
+type DbAny @error(handlers: [{handler: DATABASE}]) { path: [String!]! message: String! }
+type DbAnyAgain @error(handlers: [{handler: DATABASE}]) { path: [String!]! message: String! }
+type DbFk @error(handlers: [{handler: DATABASE, sqlState: "23503"}]) { path: [String!]! message: String! }
+type Invalid @error(handlers: [{handler: VALIDATION}]) { path: [String!]! message: String! }
+type InvalidAgain @error(handlers: [{handler: VALIDATION}]) { path: [String!]! message: String! }
+union AddError = DbAny | DbFk | Invalid
+union TwiceValidated = Invalid | InvalidAgain
+union TwiceHandled = DbAny | DbAnyAgain
+
+type FilmPayload { film: Film errors: [AddError] }
+type ValidatedTwicePayload { film: Film errors: [TwiceValidated] }
+type HandledTwicePayload { film: Film errors: [TwiceHandled] }
+type ServiceTwicePayload { title: String errors: [TwiceValidated] }
+type ConditionedArgPayload { film(title: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"})): Film }
+type ConditionedDataPayload { film: Film @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"}) errors: [AddError] }
+
+input FilmInput { title: String }
+input FilmPkInput { filmId: Int! @field(name: "film_id") }
+input FilmKeyInput { filmId: Int! @field(name: "film_id") title: String }
+input FilmTitleFilter { title: String }
+input FilmListInput { title: String }
+input ConditionedInput {
+  title: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"})
+}
+input OverridingInput {
+  title: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"}, override: true)
+}
+input Sizes {
+  length: Int @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"})
+}
+input NestedConditionInput { title: String sizes: Sizes }
+input Details { description: String }
+input GroupConditionInput {
+  title: String
+  details: Details @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"})
+}
+
+type Query {
+  node(id: ID!): Node
+  lookupTwice(id: Int!): ServiceTwicePayload
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmLookupService", method: "lookup"})
+}
+
+type Mutation {
+  addFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+  addFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: INSERT)
+  addFilmId(in: FilmInput!): ID @mutation(typeName: INSERT, table: "film")
+  addFilmPayload(in: FilmInput!): FilmPayload @mutation(typeName: INSERT)
+  dropFilm(in: FilmPkInput!): ID @mutation(typeName: DELETE, table: "film", failOnMissing: true)
+  dropFilms(in: FilmTitleFilter!): ID @mutation(typeName: DELETE, multiRow: true, table: "film")
+  insertMultiRow(in: FilmInput!): Film @mutation(typeName: INSERT, multiRow: true)
+  insertFailOnMissing(in: FilmInput!): Film @mutation(typeName: INSERT, failOnMissing: true)
+  updateFailOnMissing(in: FilmKeyInput!): Film @mutation(typeName: UPDATE, failOnMissing: true)
+  scalarArg(title: String): Film @mutation(typeName: INSERT)
+  twoArgs(a: FilmInput!, b: FilmInput!): Film @mutation(typeName: INSERT)
+  noArg: Film @mutation(typeName: INSERT)
+  conditionArg(in: FilmInput!
+      @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"})): Film
+    @mutation(typeName: INSERT)
+  conditionedField(in: ConditionedInput!): Film @mutation(typeName: INSERT)
+  overridingField(in: OverridingInput!): Film @mutation(typeName: INSERT)
+  nestedCondition(in: NestedConditionInput!): Film @mutation(typeName: INSERT)
+  groupCondition(in: GroupConditionInput!): Film @mutation(typeName: INSERT)
+  noTable(in: FilmInput!): ID @mutation(typeName: INSERT)
+  dropNoTable(in: FilmPkInput!): ID @mutation(typeName: DELETE)
+  stringReturn(in: FilmInput!): String @mutation(typeName: INSERT, table: "film")
+  unionReturn(in: FilmInput!): Thing @mutation(typeName: INSERT, table: "film")
+  listInSingleReturn(in: [FilmInput!]!): Film @mutation(typeName: INSERT)
+  noPrimaryKey(in: FilmListInput!): FilmList @mutation(typeName: INSERT)
+  validatedTwice(in: FilmInput!): ValidatedTwicePayload @mutation(typeName: INSERT)
+  handledTwice(in: FilmInput!): HandledTwicePayload @mutation(typeName: INSERT)
+  conditionOnField(in: FilmInput!): Film @mutation(typeName: INSERT) @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"})
+  conditionedData(in: FilmInput!): ConditionedDataPayload @mutation(typeName: INSERT)
+  conditionedArg(in: FilmInput!): ConditionedArgPayload @mutation(typeName: INSERT)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                           coordinate
+  INSERT_MULTI_ROW,               Mutation.insertMultiRow
+  FAIL_ON_MISSING_OFF_DELETE,     Mutation.insertFailOnMissing
+  FAIL_ON_MISSING_OFF_DELETE,     Mutation.updateFailOnMissing
+  WRITE_INPUT_NOT_ONE_OBJECT,     Mutation.scalarArg(title:)
+  WRITE_INPUT_NOT_ONE_OBJECT,     Mutation.twoArgs
+  WRITE_INPUT_NOT_ONE_OBJECT,     Mutation.noArg
+  READ_SURFACE_ON_WRITE,          Mutation.conditionArg(in:)
+  READ_SURFACE_ON_WRITE,          ConditionedInput.title
+  READ_SURFACE_ON_WRITE,          OverridingInput.title
+  READ_SURFACE_ON_WRITE,          Sizes.length
+  READ_SURFACE_ON_WRITE,          GroupConditionInput.details
+  WRITE_WITHOUT_TABLE,            Mutation.noTable
+  WRITE_WITHOUT_TABLE,            Mutation.dropNoTable
+  WRITE_RETURN_UNSUPPORTED,       Mutation.stringReturn
+  POLYMORPHIC_RETURN_UNSUPPORTED, Mutation.unionReturn
+  MANY_KEYS_INTO_ONE,             Mutation.listInSingleReturn
+  KEY_TABLE_WITHOUT_PRIMARY_KEY,  Mutation.noPrimaryKey
+  ERRORS_FIELD_VALIDATION_TWICE,  ValidatedTwicePayload.errors
+  ERRORS_FIELD_HANDLERS_REPEATED, HandledTwicePayload.errors
+  ERRORS_FIELD_VALIDATION_TWICE,  ServiceTwicePayload.errors
+  READ_SURFACE_ON_WRITE,          Mutation.conditionOnField
+  WRITE_DATA_FIELD_DIRECTIVE,     ConditionedDataPayload.film
+  WRITE_DATA_FIELD_DIRECTIVE,     ConditionedArgPayload.film(title:)
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
+  code IN ('FAIL_ON_MISSING_OFF_DELETE', 'WRITE_INPUT_NOT_ONE_OBJECT', 'WRITE_RETURN_UNSUPPORTED',
+           'KEY_TABLE_WITHOUT_PRIMARY_KEY', 'ERRORS_FIELD_VALIDATION_TWICE', 'ERRORS_FIELD_HANDLERS_REPEATED',
+           'WRITE_DATA_FIELD_DIRECTIVE')
+  """, rows: """
+  code,                           detail
+  FAIL_ON_MISSING_OFF_DELETE,     INSERT
+  FAIL_ON_MISSING_OFF_DELETE,     UPDATE
+  WRITE_INPUT_NOT_ONE_OBJECT,     title
+  WRITE_INPUT_NOT_ONE_OBJECT,     2
+  WRITE_INPUT_NOT_ONE_OBJECT,     0
+  WRITE_RETURN_UNSUPPORTED,       String
+  KEY_TABLE_WITHOUT_PRIMARY_KEY,  film_list
+  ERRORS_FIELD_VALIDATION_TWICE,  2
+  ERRORS_FIELD_VALIDATION_TWICE,  2
+  ERRORS_FIELD_HANDLERS_REPEATED, DATABASE
+  WRITE_DATA_FIELD_DIRECTIVE,     condition
+  WRITE_DATA_FIELD_DIRECTIVE,     condition
+  """)

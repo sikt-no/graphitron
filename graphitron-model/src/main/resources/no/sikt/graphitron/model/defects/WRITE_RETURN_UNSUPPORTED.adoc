@@ -1,0 +1,5 @@
+Reported at the field, the detail naming the returned type.
+
+A `@mutation` write answers with the keys of the rows it wrote, which it can hand back three ways: as the node id they encode (`ID`), as the `@table` type re-read by them, or as an object type whose field re-reads them, beside an errors field. A scalar other than `ID` or an enum is none of these, and graphitron does not generate a write answering with one. An interface or a union is xref:#polymorphic-return-unsupported[`POLYMORPHIC_RETURN_UNSUPPORTED`]'s.
+
+*Next step.* Return `ID`, the written table's `@table` type, or a payload object whose data field is that type. To answer with something else, write the mutation as a xref:directives/service.adoc[`@service`]. See xref:directives/mutation.adoc[`@mutation`].

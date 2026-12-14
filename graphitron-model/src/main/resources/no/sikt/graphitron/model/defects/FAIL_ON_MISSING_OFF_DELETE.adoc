@@ -1,0 +1,5 @@
+Reported at the `@mutation`, the detail naming the write kind.
+
+`failOnMissing: true` says what a `DELETE` does with a key that matches no row: fail the call rather than answer with the id it was given. Graphitron reads it on a `DELETE` only; an `INSERT` matches no row, and an `UPDATE` whose key matches none answers as xref:directives/mutation.adoc#update-key-matches-no-row[When an UPDATE key matches no row] states, so on either the flag would be accepted and do nothing.
+
+*Next step.* Remove `failOnMissing`. See xref:directives/mutation.adoc#when-a-key-matches-no-row[When a DELETE key matches no row].

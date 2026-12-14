@@ -1,0 +1,5 @@
+Reported at the directive, on a field of the object a `@mutation` write returns or on an argument of one; the detail names the directive.
+
+A field of a write's payload either re-reads the rows the write handed back, by their keys, or carries the write's errors. A `@condition`, `@defaultOrder`, `@orderBy`, `@lookupKey`, `@externalField` or `@service` there states a read of its own, a filter, an order, a lookup or a call, that the payload does not make, so it would be accepted and do nothing. A `@splitQuery` there is only redundant, and warned of rather than refused.
+
+*Next step.* Remove the directive. A client wanting the written rows narrowed or ordered reads them back through a query field; a payload computed by code of your own is a xref:directives/service.adoc[`@service`] write. See xref:directives/mutation.adoc#payload-with-an-errors-field[`@mutation`].

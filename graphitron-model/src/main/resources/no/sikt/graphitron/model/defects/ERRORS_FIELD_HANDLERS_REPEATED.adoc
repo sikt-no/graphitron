@@ -1,0 +1,5 @@
+Reported at the errors field, the payload a `@mutation` write, a `@routine` write or a `@service` returns alike, the detail naming the handler kind.
+
+A failure is mapped to the first handler of the errors field that matches it, in the order the field's members and their handlers are written. Two `GENERIC` handlers naming one exception class, or two `DATABASE` handlers naming one `sqlState`, one `code` or neither, each with the same `matches` (a `matches` left out differing from any written), match the same failures, so the second is never reached.
+
+*Next step.* Remove one of the two handlers, or tell them apart with `matches`, a `sqlState` or a `code`. See xref:directives/mutation.adoc#payload-with-an-errors-field[Payload with an errors field].

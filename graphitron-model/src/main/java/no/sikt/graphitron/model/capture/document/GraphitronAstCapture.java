@@ -141,7 +141,7 @@ public final class GraphitronAstCapture {
             GraphitronAnchor.write(dsl, graph);
             GraphitronSessionHandles.write(dsl, graph);
             GraphitronRootRoutineHeads.write(dsl, graph);
-            EntryDefects.derive(dsl, graph, EntryDefects.ANCHOR, EntryDefects.ROOT_FIELDS, EntryDefects.DISCRIMINATORS);
+            EntryDefects.derive(dsl, graph, EntryDefects.ANCHOR, EntryDefects.ROOT_FIELDS, EntryDefects.MUTATIONS, EntryDefects.DISCRIMINATORS);
         }),
         // The voucher field each voucher marker mints, from the transcription alone, ahead of the
         // expansion that unions it into the minted field set.

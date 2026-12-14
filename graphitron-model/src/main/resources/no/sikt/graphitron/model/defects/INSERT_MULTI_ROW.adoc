@@ -1,0 +1,5 @@
+Reported at the `@mutation`.
+
+`multiRow: true` lets one input of an `UPDATE` or a `DELETE` match several rows. An `INSERT` matches no row: it writes one row for each input, or for each element of a list of inputs, so the flag has nothing to say there.
+
+*Next step.* Remove `multiRow`. To write several rows, take a list of inputs. See xref:directives/mutation.adoc[`@mutation`].

@@ -80,11 +80,12 @@ public final class ScaledSchemaFixture {
             input FilmInput { title: String }
             input FilmKeyInput { filmId: Int! @field(name: "film_id") }
             type Rental @table(name: "rental") { rentalId: Int @field(name: "rental_id") }
+            type DeletedFilm { deletedId: ID }
             """);
         sdl.append("type Mutation {\n").append("""
               createFilm(in: FilmInput!): Film0 @mutation(typeName: INSERT)
               createFilms(in: [FilmInput!]!): [Film0!]! @mutation(typeName: INSERT)
-              deleteFilm(in: FilmKeyInput!): Boolean @mutation(typeName: DELETE, table: "film")
+              deleteFilm(in: FilmKeyInput!): DeletedFilm @mutation(typeName: DELETE, table: "film")
             """);
         IntStream.range(0, units).forEach(i -> sdl.append("""
               rentFilm%1$d(inventoryId: Int!, customerId: Int!): RentFilmPayload%1$d

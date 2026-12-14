@@ -1,7 +1,9 @@
 # A @table spelling the catalog cannot settle, reported at the @table with the spelling written: a
 # name no table carries is unresolved, and a name two schemas declare is ambiguous until it is
 # qualified. A spelling is folded as the catalog folds it, so FILM is film's. A discriminated
-# interface's @table is judged as a type's, and so is each implementation's.
+# interface's @table is judged as a type's, and so is each implementation's. A @mutation(table:) is
+# judged as a @table is, at the @mutation, whether or not the write's return names a table of its own;
+# one the catalog settles draws nothing.
 
 type Missing @table(name: "no_such_table") { title: String }
 
@@ -24,14 +26,26 @@ type Query {
   missingMedia: MissingMedia
 }
 
+input FilmInput { title: String }
+
+type Mutation {
+  addUnwritten(in: FilmInput!): ID @mutation(typeName: INSERT, table: "no_such_written_table")
+  addUpperFilm(in: FilmInput!): UpperFilm @mutation(typeName: INSERT, table: "no_such_upper_table")
+  dropEvent(in: FilmInput!): ID @mutation(typeName: DELETE, table: "event")
+  addFilm(in: FilmInput!): ID @mutation(typeName: INSERT, table: "FILM")
+}
+
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code IN ('TABLE_UNRESOLVED', 'TABLE_AMBIGUOUS')
   """, rows: """
-  code,             type_name
+  code,             coordinate
   TABLE_UNRESOLVED, Missing
   TABLE_UNRESOLVED, MissingMedia
   TABLE_UNRESOLVED, MissingShort
   TABLE_AMBIGUOUS,  Event
+  TABLE_UNRESOLVED, Mutation.addUnwritten
+  TABLE_UNRESOLVED, Mutation.addUpperFilm
+  TABLE_AMBIGUOUS,  Mutation.dropEvent
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('TABLE_AMBIGUOUS', 'TABLE_UNRESOLVED')",
@@ -39,6 +53,9 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   code,             detail
   TABLE_UNRESOLVED, no_such_table
   TABLE_UNRESOLVED, no_such_media
+  TABLE_AMBIGUOUS,  event
+  TABLE_UNRESOLVED, no_such_written_table
+  TABLE_UNRESOLVED, no_such_upper_table
   TABLE_AMBIGUOUS,  event
   """)
 

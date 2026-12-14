@@ -296,7 +296,7 @@ public final class EntryDefects {
     /**
      * The keys and lift defects' rule, {@link OccurrenceDepthDefects}. The stage raises its other
      * families from rules of their own beside it, {@link #RESULT_SHAPES}, {@link #ROUTINE_RETURNS}, {@link #PARTICIPANT_DETAILS}, {@link #COLUMNS},
-     * {@link #NEEDS}, {@link #FILTERS}, {@link #ROUTINE_WRITES}, {@link #ROUTINE_READ_PAYLOADS}, {@link #SPLIT_QUERIES}, {@link #FACET_CARRIERS} and {@link #FACET_REFERENCES}: H2 keeps a parsed copy of a union
+     * {@link #NEEDS}, {@link #FILTERS}, {@link #ROUTINE_WRITES}, {@link #ROUTINE_READ_PAYLOADS}, {@link #DML_WRITES}, {@link #SPLIT_QUERIES}, {@link #FACET_CARRIERS} and {@link #FACET_REFERENCES}: H2 keeps a parsed copy of a union
      * at every level of its nesting, so no rule nests one deeper than seven.
      */
     public static final Rule DEPTHS = Rule.file("graphitron", "occurrence-depth-defects",
@@ -335,6 +335,11 @@ public final class EntryDefects {
     public static final Rule ROUTINE_WRITES =
         Rule.file("graphitron", "occurrence-depth-defects",
             "graphitron_occurrence_routine_write_entry_defect_rule");
+
+    /** The {@code @mutation} writes read against the statement the store states for each. */
+    public static final Rule DML_WRITES =
+        Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_dml_write_entry_defect_rule");
 
     /** The routine reads on the query root returning a payload that are refused or not generated yet. */
     public static final Rule ROUTINE_READ_PAYLOADS =
@@ -411,7 +416,7 @@ public final class EntryDefects {
 
     /**
      * The anchor stage's rule, {@link no.sikt.graphitron.model.capture.document.GraphitronAnchor}: what the
-     * documents and the gatherers ahead of this one decide alone. The stage raises its root field and
+     * documents and the gatherers ahead of this one decide alone. The stage raises its root field, mutation and
      * discriminator families from rules of their own beside it, so no rule nests a union deeper than
      * seven.
      */
@@ -420,6 +425,10 @@ public final class EntryDefects {
     /** What a root field's directives state that it cannot be. */
     public static final Rule ROOT_FIELDS =
         Rule.file("graphitron", "anchor", "graphitron_root_field_entry_defect_rule");
+
+    /** What a {@code @mutation} application states that a write cannot be. */
+    public static final Rule MUTATIONS =
+        Rule.file("graphitron", "anchor", "graphitron_mutation_entry_defect_rule");
 
     /** A @discriminator no container reads or two members share. */
     public static final Rule DISCRIMINATORS =
@@ -488,6 +497,10 @@ public final class EntryDefects {
     /** What a write and the fields reading what it hands back cannot do. */
     public static final Rule WRITES =
         Rule.file("graphitron", "fetchers", "graphitron_write_entry_defect_rule");
+
+    /** What a {@code @mutation} write's arguments and return state that the write cannot be. */
+    public static final Rule WRITE_SHAPES =
+        Rule.file("graphitron", "fetchers", "graphitron_write_shape_entry_defect_rule");
 
     /** An outcome's errors fields and the checked exceptions no handler catches. */
     public static final Rule OUTCOMES =
