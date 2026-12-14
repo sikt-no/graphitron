@@ -44,9 +44,9 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1255` | A cold capture costs close to what a warm one does | Ready | 2026-12-14 <sub>created 2026-12-10</sub> | [plan](cold-capture-near-warm.md) |
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
 | `R1252` | On owned connections a consumer can run an action after a real commit, never after a rollback <sub>blocked by: [mutation-transaction-hook](mutation-transaction-hook.md)</sub> | Ready | 2026-12-11 <sub>created 2026-12-10</sub> | [plan](owned-connection-after-commit-actions.md) |
-| `R1246` | @asFacet on batched child connections and table-interface connections | In Progress | 2026-12-14 <sub>created 2026-12-10</sub> | [plan](faceted-child-and-table-interface-connections.md) |
 | `R1232` | @construct builds a type from the current context through argMapping <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | In Progress | 2026-12-12 <sub>created 2026-12-02</sub> | [plan](construct-builds-a-type-from-the-current-context.md) |
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
+| `R1246` | @asFacet on batched child connections and table-interface connections | In Review | 2026-12-14 <sub>created 2026-12-10</sub> | [plan](faceted-child-and-table-interface-connections.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
 | `R1266` | An @error type carries a localized, user-facing name that clients and @outbox(on: ERROR) can read | Spec | 2026-12-14 | [plan](error-type-localized-name.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
@@ -652,7 +652,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 ### pagination
 
-- `R1246` [**@asFacet on batched child connections and table-interface connections**](faceted-child-and-table-interface-connections.md) — In Progress, feature
+- `R1246` [**@asFacet on batched child connections and table-interface connections**](faceted-child-and-table-interface-connections.md) — In Review, feature
 - `R1251` [**A facet value can carry the row its key references**](facet-value-carries-referenced-row.md) — Ready, feature, blocked by [emitters-read-the-store](emitters-read-the-store.md)
 - `R1267` [**The faceted connections graphitron admits and refuses are a stored fact**](faceted-connection-sets-are-stored.md) — Backlog, architecture
 - `R297` [**Collapse the shareable boolean on ConnectionType/EdgeType/PageInfoType; read federation flags off schemaType()**](collapse-connection-shareable-boolean.md) — Backlog, tech-debt
