@@ -1,8 +1,8 @@
-# Roadmap staleness audit: 2026-12-11
+# Roadmap staleness audit: 2026-12-14
 
 A point-in-time review of every active roadmap item under [`roadmap/`](../) against the **current**
-state of the codebase on `claude/graphitron-rewrite` (HEAD `e7c9486`, committed 2026-12-11 01:17 UTC,
-audited 2026-12-11). The goal is to find items whose premise no longer holds: work already shipped,
+state of the codebase on `claude/graphitron-rewrite` (HEAD `f6b45b7`, committed 2026-12-13 23:20 UTC,
+audited 2026-12-14). The goal is to find items whose premise no longer holds: work already shipped,
 constructs renamed or removed, dependencies that have since landed or been discarded, or specs grown
 stale enough to mislead an implementer. Every flagged item carries a recommended action and the reason
 for it.
@@ -11,128 +11,139 @@ This file is an analysis artifact, not a roadmap item: it lives in a subdirector
 (which scans `roadmap/*.md` non-recursively and requires `id:` front-matter on each) ignores it, and it
 is Markdown so the `check-adoc-tables` build step (which scans `.adoc` only) leaves it alone.
 
-This audit supersedes the `2026-12-10` staleness audit, which has been renamed into this file; only the
+This audit supersedes the `2026-12-11` staleness audit, which has been renamed into this file; only the
 latest **staleness** audit is retained. The other files in this directory are provenance (spikes,
 censuses, measurements, lineage notes) that shipped and active items cite by path; they are not staleness
 audits and are left in place.
 
-**Trunk's history was rewritten in this window, so read every hash below with that in mind.** Trunk
-now starts at a parentless commit, `0747eaa` (Alf, 2026-12-10 16:23 +0100, subject
-`refactor(R876): ten subtypes nothing read are gone ...`), whose tree is the whole repository; 49
-commits sit on top of it, and nothing older is reachable from `claude/graphitron-rewrite`. The prior
-audit's baseline `8448fcc` and every hash the prior audits, the changelog and the item bodies cite from
-before that point no longer resolve on trunk. They still resolve on side branches that were not
-rewritten (`8448fcc` on `c-capture-cost2`; the prior-but-one audit `23261c5` on
-`claude/focused-darwin-a8ryc1`; the last eighteen hours before the cut on `c-per-site`, whose tree
-differs from `0747eaa` only by the ten-subtype refactor and its roadmap lines). Hashes in this audit
-that predate `0747eaa` are those side-branch hashes. See §D.
+**Trunk's history was rewritten again in this window, so read every hash below with that in mind.**
+The 2026-12-11 audit recorded the first cut (a parentless `0747eaa`, 2026-12-10). Trunk now starts at a
+second parentless commit, **`1e95a7d`** (2026-12-12 14:02 UTC, subject `chore(R1256): In Review -> Done`,
+`Claude-Session` `session_01WkW2JExgrSNLGEmwfwiri7`), whose tree is the whole repository; **49 commits**
+sit on top of it, and nothing older is reachable from `claude/graphitron-rewrite` (`main` points at the
+same tip). The prior audit's baseline `e7c9486`, its own commit `2e9bcb4`, `0747eaa` itself and every
+hash cited from before 2026-12-12 14:02 UTC no longer resolve on trunk. The pre-cut history of this
+window is intact on the side branch **`a/r1232-plan`** (tip `197c727`, 2026-12-12 13:11 UTC), whose
+tree differs from `1e95a7d` only by R1256's Done transition (its item file, `README.md` and one
+changelog line); `e7c9486` is its ancestor. Hashes in this audit that predate `1e95a7d` are hashes on
+that branch (or, for older ones, on the side branches the 2026-12-11 audit named). See §D.
 
-**Baseline and method.** The prior audit measured trunk at `8448fcc` (`next-id: R1246`, 398 files,
-396 items). This audit measures at `e7c9486` (`next-id: R1259`, **406** files, 404 items, max id on the
-board R1258): a window of **about one day and roughly 109 commits**, compared tree to tree because
-there is no common history. 59 of them are on `c-per-site` after `8448fcc` (one is the prior audit,
-`0b5d84b`), one is the squash root `0747eaa`, and 49 follow it: R1256 15, R1257 13, R1228 11, R876 9,
-R1129 1. No `wip`, `draft` or `spike` subject reached trunk. The delta below is a real tree diff:
+**Baseline and method.** The prior audit measured trunk at `e7c9486` (`next-id: R1259`, 406 files,
+404 items). This audit measures at `f6b45b7` (`next-id: R1266`, **412** files, 410 items, max id on the
+board R1265): a window of **about three days and 100 commits**: 49 on `a/r1232-plan` after `e7c9486`
+(one of them the prior audit, `2e9bcb4`), the squash root `1e95a7d`, and 49 after it. By scope: R1232
+24, R1228 21, R1256 17, R1263 12, R1255 8, `roadmap` 7, R1246 4, R876 3, R1252 2, R1259 2. No `wip`,
+`draft` or `spike` subject reached trunk; one `!` commit did (R1232's `6e2def3`), with its `Breaking:`
+changelog line. The delta below is a real tree diff, attributed through `a/r1232-plan`:
 
 1. Parse every `roadmap/*.md` front-matter (id, status, slug) at both trees and diff the two tables.
-   **Thirteen ids were allocated (R1246 to R1258); five of them reached Done inside the window**
-   (R1247, R1249, R1250, R1257, each filed and shipped within it, and R1237, which was Spec), all five
-   with changelog lines; eight are on the board (R1246 and R1251 Ready; R1248, R1252 and R1255 Spec;
-   R1256 In Review; R1253, R1254 and R1258 Backlog). **One older item moved: R1107 Ready -> In Progress**
-   (`c756ddd`). No item was discarded. `next-id` reads **R1259**, one past the highest id allocated.
-2. Diff `8448fcc..e7c9486`: the set of code-shaped identifiers present in the non-roadmap tree at
-   `8448fcc` and absent at `e7c9486` (**131** names), plus the eight files deleted outside `roadmap/`.
-   Each of the 404 item bodies was tested against that set. Outside the bodies of R876, R1228 and R1256
-   (which record their own progress or their own retired vocabulary), **three active items cite a name
-   that went this window**: **R653** (`schema-extension-ordinal-is-iteration-order`), whose whole subject,
-   `store_graph_schema_extension`, R876's `34e5d3b` dropped as a relation nothing read; **R872**, which
-   cites `store_graph_schema_input` (same commit) and `KIND_NAMED`; and **R1129**
-   (`mutation-transaction-hook`), whose plan is built on the provider's `preCommit` slot and the
-   `pg_current_xact_id_if_assigned()` write probe that R1256's `7979ad7` deleted. A topical sweep over
-   the window's delivered behaviour (request-body bounds, `unmatchedMessage`, the consumer's jOOQ
-   `Configuration`, argMapping through lists, participant row gates, condition overloads, `$session`
-   members, begin messages) found one more: **R1252**, which builds on R1129's step model.
-3. Reviewer rule. Nine Spec -> Ready moves (R1237, R1246, R1247, R1248, R1249, R1250, R1251, R1256,
-   R1257) and five In Review -> Done moves (R1237, R1247, R1249, R1250, R1257) happened. Each was made
-   by a session other than the last committer on the spec, or the implementer, by the
-   `Claude-Session` trailers. **The rule held throughout.** R1248 went back Ready -> In Progress ->
-   Spec the same morning (`5b05c41`: "the pricing regresses on two of three subjects") and now
-   depends on R1255.
-4. Recheck the prior audit's flags. All 129 items with a row in §A to §C.5 are still on the board at the
-   status the prior audit gave them, and none of their bodies changed. **None of the §A discards, the
-   three Ready-to-Spec recommendations (R555, R730, R1168), R427's open question, R1232's one-line
-   repoint, R1217's step 4 or the §D backfills was actioned.** The one flagged item touched, **R1129**,
-   gained an open question pointing at R1256 (`eec5625`) and a round-1 Spec review asking for revisions
-   (`e083800`), but R1256 then deleted the two mechanisms its plan extends, so the flag moves from a cite
-   fix (§C.1) to a re-spec (§B.3).
+   **Seven ids were allocated (R1259 to R1265); none shipped inside the window.** One older item reached
+   Done (**R1256**, with its changelog and `Breaking:` lines). Moves: **R1232** Ready -> Spec -> Ready
+   -> In Progress; **R1252** Spec -> Ready; **R1255** Spec -> Ready -> In Progress -> In Review;
+   **R1246** Ready -> In Progress -> In Review -> Ready (Done review asked for rework, `83d085b`). New on
+   the board: **R1259** (Spec), **R1263** (filed at Spec, now In Review), R1260, R1261, R1262, R1264 and
+   R1265 (Backlog). No item was discarded. `next-id` reads **R1266**, one past the highest id allocated.
+2. Diff `e7c9486..f6b45b7`: the set of code-shaped identifiers present in the non-roadmap tree at
+   `e7c9486` and absent at `f6b45b7` (**218** names), plus the 23 files deleted outside `roadmap/`
+   (among them `ArgmappingProjectionDefects`, `NodeIdMessages`, `ResolvedKeyProjections`, `KeyProjection*`,
+   `ProjectedKey*`, `RoutineResolution`, eight `occurrence-orderings/graphitron_order*_rule.sql` files
+   and the `OUTBOX_BEGIN_ON_DML_UNSUPPORTED` defect). Each of the 410 item bodies was tested against that
+   set. Outside R876 and R1228 (which record their own progress) and the items already flagged on the
+   retired `intent_` names (R733, R899, R901, R942, R1099, B.2 and §A), **eight active items cite a
+   name that went this window**: **R812** (its whole subject, `NodeIdMessages.keyColumnsOf` and
+   `ArgmappingProjectionDefects.authorDefects`, deleted by `0150330`), **R813** (two of the three
+   jobs' examples), **R454** (`ArgmappingProjectionDefects.unemittableProjections`), **R66**
+   (`Rejection.unknownNodeIdKeyColumn`), **R662** (`RootLauncherRenderer.routineBody`, `00e4468`),
+   **R720** (`RoutineResolution.java` and `GraphitronSchemaBuilder.unsupportedFacetCarrierReason`),
+   and **R881** and **R1113** (`outboxHook`, which R1228's `f6d5374` replaced with a store-emitted DML
+   transaction body). R1246 and R1252 also name gone symbols, both deliberately (R1246's plan deletes
+   them; R1252 records what R1256 removed).
+3. Reviewer rule. Four Spec -> Ready moves (R1232 `2d71e9d`, R1252 `722c711`, R1255 `12f9a67`, R1263
+   `a8ea94b`) and one In Review -> Done move (R1256, `1e95a7d`) happened. Each was made by a session
+   other than the last committer on the spec, or the implementer, by the `Claude-Session` trailers
+   (R1256's Done reviewer, `session_01WkW2JExgrSNLGEmwfwiri7`, is neither of the two sessions that
+   implemented it).
+   **The rule held throughout.** Two Done reviews asked for rework (R1246 `83d085b`, R1263 `0894a38`)
+   and R1263 was handed back the same evening.
+4. Recheck the prior audit's flags. Of the items with a row in §A to §C.5, **six changed this window**:
+   R1129 (body edited, `e690394`, flag unchanged), R1252 (**resolved**, revised against R1256 and promoted),
+   R1232 (**resolved**, its `StageOrderGateTest` cite repointed to `StageRosterGateTest`), and R876,
+   R1228 and R1255, which record their own progress. **None of the §A discards, the three Ready-to-Spec
+   recommendations (R555, R730, R1168), R427's open question, R1217's step 4, R1234's missing changelog
+   line or the §D backfills was actioned.**
 5. Read the window's `feat`/`fix`/`refactor` commits for work that delivers or undercuts a filed item.
-   R876 dropped fifteen relations nothing read (`34e5d3b` five, `0747eaa` ten subtypes, then
-   `graphitron_type_minted` `bea5f4a`, `graphitron_path_element_method` `8f91ddc` and
-   `graphitron_ast_reference_condition_step_entry` `ac100fd`), made a `@condition` overload set the
-   store's alone to refuse (`77c9ebf`) and gave path elements and `$session` members their own messages
-   (`b73747c` `CONDITION_WITHOUT_METHOD`, `97aed79`, `879d8ab`). R1228 moved order reading onto the
-   occurrence ordering relations (`0c76563`, `9d2dd73`, `8920efd`), refused `@defaultOrder` outside a
-   plural routine write (`d18de58`), closed S3 and filed the node for a store-emitted DML transaction
-   body (`4eae6ee`). R1256 placed begin messages and replaced the provider's pre-commit step
-   (`7979ad7`, `feat!`). Results: **R653 is delivered by deletion** (§A, new); **R1140 was delivered by
-   the store before this window and missed by every prior audit** (§A, new: `CONDITION_NO_OVERLOAD_FOR_PAIR`
-   is R1140's goal, multitable participant case included); **R1129 and R1252** need re-spec against
-   R1256's step interface (§B.3); **R872's** discard firms again (§B.3, a note).
+   R1228 **dissolved the last of the `intent_` family** (`0150330`: the five node-key views and the two
+   Java readers over them, `meta_family` no longer rosters `intent_`), deleted the old order relations
+   (`a54ebfe`), emitted a DML write's transaction body from the store (`f6d5374`, which lifted R1256's
+   DML deferral), took the generator's key-projection route out (`db60858`, `a8b26a3`), and moved several
+   Query-root routine shapes to the store (`00e4468`, `a56dac5`, `47826d2`, `7e96ee5`, `f2ab66c`,
+   `d1ea240`). R1232 started (`@construct` captured and emitted, `@experimental_constructType`
+   undeclared). R876 deferred a child routine or write returning an interface or union in the store
+   (`e2012fd`) and fixed issue 600's accessor edge (`aae4080`). R1246's delivery (`c5ae1a8`) and R1255's
+   (`d35be32`, `9f182f6`) landed and wait on review. Results: **R812 is delivered by deletion** (§A,
+   new); **R813** sharpens (§B.2); **R1129** is now the one thing between a Ready item and its plan
+   (§B.3); the other six are cite repairs (§C, 2026-12-14). No filed Backlog item was delivered outright
+   by another item's commit.
 
 As before, the carried flags are **symbol-evidence-backed, not a full prose read of every body**; the
 recommended action for most is a re-derive that will confirm or dissolve the flag.
 
-## What changed since the 2026-12-10 audit
+## What changed since the 2026-12-11 audit
 
-- **Done (five):** **R1237** (`discriminated-participant-subqueries-gated-by-row`, a discriminated
-  participant's own correlated reads run only for its rows, `c9ff8d9`; its phase 2 split off as
-  **R1253**, Backlog, store-first), **R1247** (`feat!`, the notice on an unclaimed failure of a SERVICE
-  field is `FetcherErrorResponse.unmatchedMessage`'s default, `9cdc141`; it filed **R1254** for the
-  ruling on where such a predicate lives), **R1249** (an `@outbox` argMapping path through a list of
-  input objects carries one value per element, `e6294d2`), **R1250** (owned connections derive every
-  context from the consumer's jOOQ `Configuration`, `68dc536`) and **R1257** (`feat!`,
-  `graphitron-jakarta-rest` admits exactly one JSON object and bounds the POST body, `7c7afdb`). R1246
-  to R1250 were filed from GitHub issues 597, 596, 589, 588 and 586 (`5653920`).
-- **In Review (one new): R1256** (`outbox-begin-message`): filed, specified through three review
-  rounds, implemented and handed over inside the window (`7979ad7`, `feat!`). It deletes the provider's
-  `PreCommit` step and the `transactionWrote` probe, and defers `@outbox` on a DML write under
-  `<begin>` (`OUTBOX_BEGIN_ON_DML_UNSUPPORTED`) until R1228's store-emitted DML transaction body lands.
-- **In Progress (one new): R1107** (`fk-ambiguity-resolved-by-node-key-columns`): moved on 2026-12-10
-  with a docs commit only (`8795d21`, Filip confirming the inference rule). The prior audit's direction
-  note stands (§ Status snapshot).
-- **R876** (still In Progress): fifteen relations nothing read are gone (listed in method step 5), the
-  per-site copies of a code reference with `@enum`'s decode (`688219a`), a `@condition` override is one
-  relation for every site (`0c40808`), and the walk's overload refusals that restated a store defect
-  went (`77c9ebf`). No active body outside R876 and R1228 names any dropped relation except R653 and
-  R872.
-- **R1228** (still In Progress, its busiest window again): L2 split and L2a done (`b60d29f`, `ca509c7`),
-  S3 done (`cef8c04`), the order methods and inline list orders read from the occurrence ordering
-  relations, a routine read ordered by a path key (`539a23d`), a nesting occurrence absent only where the
-  query can prove it (`2d7824c`), and a new node, "A DML write's transaction body is emitted from the
-  store" (`4eae6ee`), which R1256's DML deferral waits on.
-- **Spec (35):** **R1248** (back from In Progress), **R1252** and **R1255** joined; R1237 left for Done.
-  **R1129** took a round-1 review asking for revisions (`e083800`) and is now behind R1256 (§B.3).
-- **Ready (15):** **R1246** and **R1251** joined (both facet items from issue 597); R1107 left for In
-  Progress.
-- **New Backlog (three):** R1253, R1254, R1258 (`discriminated-root-default-order-lists-each-key-once`).
-  All three read clean against the tree.
-- **R1160**, **R1119**, **R454**, **R1131**, **R1235** (In Progress), **R1113** and **R534** (In Review):
-  no commit of their own. R1113 (22 days) and R534 (18) still wait at In Review.
-- **Effect on flags.** **New:** R653 and R1140 (§A), R1252 (§B.3). **Moved:** R1129 from §C.1 to §B.3
-  (re-spec). **Sharpened:** R872 (§B.3, a note). **Resolved:** none.
+- **Done (one): R1256** (`outbox-begin-message`, `feat!`): a `<begin>` in the plugin's `<outbox>` block
+  writes a begin message ahead of every `@outbox` mutation's writes, `$scope.responseKey` names one
+  execution of a field, and `@mutation` DML writes get begin messages too, since R1228's `f6d5374`
+  emitted a DML transaction body from the store and lifted the `OUTBOX_BEGIN_ON_DML_UNSUPPORTED`
+  deferral. Three Done-review rounds in the window (`726299d`, `d48ce18`, then approval in `1e95a7d`,
+  the commit that became trunk's new root). Changelog and `Breaking:` lines present.
+- **In Review (two new): R1255** (`cold-capture-near-warm`, since `8c4e638` on 2026-12-11, three days;
+  its delivery `d35be32`, `9f182f6`, `f961f3a`, `2999cc1` and the new Backlog item **R1260** it filed,
+  `fba5a2a`) and **R1263** (`outbox-result-node-id-key-column`, filed at Spec on 2026-12-13, reviewed,
+  built, sent back once by its Done review, `0894a38`, and handed over again at `f6b45b7`; its `$error`
+  half and the list rule were split off as **R1264** and **R1265**).
+- **In Progress (one new): R1232** (`construct-builds-a-type-from-the-current-context`): back to Spec on
+  2026-12-12 (`d5122d6`) for Alf's rulings (`5c1a6ba`), two more review rounds (`a02c45e`, `f516f78`),
+  Ready (`2d71e9d`), then steps 1 and 2 (`6e2def3` `feat!`, `@experimental_constructType` undeclared;
+  `607e524`, `90eea87`, `66492fe`, `f30e72f` `@construct` captured and bound as a `CONSTRUCT` claim;
+  `a487562`, `4711a0f` the store's emitters build a construct's record).
+- **R1228** (still In Progress): **the `intent_` family is gone** (`0150330`, `feat`, relaxing one
+  refusal by Alf's ruling of 2026-12-12), the old order relations are deleted (`a54ebfe`), a DML write's
+  transaction body is emitted from the store (`f6d5374`), the key-projection route is gone (`db60858`,
+  `a8b26a3`), a nesting's provable members are stated once (`1db0230`), `sql_row_key` states a table's
+  row key (`d1ea240`), and Query-root routine reads moved to the store one shape at a time (generated
+  scalar components `a56dac5`, tenant routing by `@tenant` with `UNROUTED_ROUTINE_READ` `47826d2`,
+  payloads `7e96ee5`, interface or union returns refused `7f20a67`, a keyless table's `#tableKey` order
+  `f2ab66c`). Two new nodes from Opptak's census (`197c727`).
+- **R876** (still In Progress): issue 600's accessor-edge fix (`aae4080`), and a child routine or write
+  returning an interface or union deferred in the store (`c2b0729`, `e2012fd`).
+- **Ready (15):** **R1252** joined (revised in rounds 2 and 3 against R1256's `OutermostStep`, then
+  signed off, `722c711`), **R1246** came back from In Review for rework (`83d085b`: the delivery ships
+  two rule files where the spec approved one; no commit since); R1232 left for In Progress.
+- **Spec (34):** **R1259** (`simplifying-the-capture-model`, filed straight to Spec by Alf's session,
+  `df38ee0`, `78c87dc`) joined; R1252 and R1255 left, R1232 passed through. **R1129** took one body edit
+  (`e690394`, R1252's runtime-hook passage moved into it) and is otherwise unrevised.
+- **New Backlog (five):** R1260, R1261 (`faceted-count-test-isolated-from-dml-inserts`), R1262
+  (`tenant-marker-names-a-calls-tenant`, Alf's ruling that `$tenant` in an argMapping retires), R1264 and
+  R1265. All five read clean against the tree.
+- **R1107**, **R1160**, **R1119**, **R454**, **R1131**, **R1235** (In Progress), **R1113** and **R534**
+  (In Review): no commit of their own. R1113 (25 days) and R534 (21) still wait at In Review.
+- **Effect on flags.** **New:** R812 (§A, moved from §B.2); cite repairs for R66, R454, R662, R720, R881
+  and R1113 (§C, 2026-12-14). **Sharpened:** R813 (§B.2), R1129 (§B.3, now blocking a Ready item).
+  **Resolved:** R1252 (§B.3) and R1232 (§C.5).
 
-**Flag totals.** Prior ~185; three added (R653, R1140, R1252), none removed:
-**~188 flagged items: 19 §A (+R901 structural) / ~80 §B / ~89 §C**, plus six board-level structural
-flags (one new: trunk's rewritten history, §D). **None of the prior audit's per-item recommendations was
-actioned this window**; the one flagged item that changed (R1129) was overtaken by R1256 before its
-review round could be answered.
+**Flag totals.** Prior ~188; one added (R662, previously unflagged), two resolved (R1252, R1232):
+**~187 flagged items: 20 §A (+R901 structural) / ~78 §B / ~89 §C**, plus seven board-level structural
+flags (one new: trunk's history rewritten a second time, §D). **None of the prior audit's discard or
+demotion recommendations was actioned this window**; the two flags that cleared did so because their
+own items were revised for review.
 
-## Standing headline (unchanged): R876's dissolution of the `intent_` family and the materialization register stales about 40 Backlog and Spec items at once
+## Standing headline: the `intent_` family is now wholly gone, and with it the materialization register; about 40 Backlog and Spec items still plan against it
 
 - **R682 was discarded, absorbed by R876** (`planners-read-facts-emitters-read-commands`, changelog
   "Discarded"). R876 (`derived-read-cost-is-a-shape-problem`, still **In Progress**) is the single large
-  model-level item. It has retired the `intent_` relation family (5 `intent_*` names remain in
-  `graphitron-model.sql`, all of them the node-key chain R1228 took over on 2026-12-09, against the 100+ the board cites), `meta_materialize` and its `_live`
+  model-level item. It has retired the `intent_` relation family (**no `intent_` relation remains** since R1228's `0150330`
+  of 2026-12-12 dropped the last five, the node-key chain, and `meta_family` stopped rostering the
+  family; the board still cites 100+ `intent_*` names), `meta_materialize` and its `_live`
   registration views (R955: the register is gone, `meta_materialize` is `grep`=0),
   `MaterializeDependencies`, `MaterializeRegistryGateTest`, `CompletionData`, the `@sourceRow` directive
   (`SourceRowDirectiveResolver`, `LifterRef`, `BatchKeyLifterDirectiveResolver` are `grep`=0), and the
@@ -196,45 +207,57 @@ review round could be answered.
   in an item already marked for discard (R872). The window's other staleness came from outside R876:
   R1256 replaced the transaction provider's pre-commit step under two Spec items that plan to extend it
   (R1129, R1252).
+- **The 2026-12-11 to 2026-12-14 window finished the family.** R1228's `0150330` dropped the last
+  five `intent_` views with `ArgmappingProjectionDefects` and `NodeIdMessages`, which read them, so
+  every flag in §B.2 that says "re-spec against the `graphitron_` family" now has no `intent_`
+  counterpart left to compare with. Deletion reached one filed item's whole subject (R812, §A) and
+  drifted cites in six more (§C, 2026-12-14). The window's other staleness was a second history
+  rewrite on trunk (§D), not item content.
 - **R1163 is Done** and its changelog entry states the direction: the strata account is the
   gatherers' capture and anchor phases. Items that cite "stratum" or the `intent_` names as live
   mechanisms are the stale set.
 
-## Status snapshot (406 files, 404 items)
+## Status snapshot (412 files, 410 items)
 
-[`roadmap/README.md`](../README.md) is the roll-up. By `status:` front-matter: Backlog 342, Spec 35,
-Ready 15, In Progress 8, In Review 3, Done 1 (the Done one is a tombstone, §D).
+[`roadmap/README.md`](../README.md) is the roll-up. By `status:` front-matter: Backlog 347, Spec 34,
+Ready 15, In Progress 9, In Review 4, Done 1 (the Done one is a tombstone, §D).
 
-- **In Progress (eight):** R876 (`derived-read-cost-is-a-shape-problem`, fifteen unread relations
-  dropped, the store owning the `@condition` overload refusal, new path-element and `$session` messages),
-  **R1228** (`emitters-read-the-store`, about twenty commits across the window: order reading moved onto
-  the occurrence ordering relations, S3 and L2a done, a DML transaction body node filed),
-  **R1107 joined** (`fk-ambiguity-resolved-by-node-key-columns`, docs commit only), R454
-  (`routine-write-result-shapes`, no commit; §C.5), R1119 (`signed-reference-entities-across-subgraphs`,
-  no commit; §C.5), R1131 (`clean-build-under-five-minutes`, no commit this window; R1255 and R1248 now
-  carry capture-cost work beside it), R1160 (`tests-read-shared-fact-stores`, no commit for a thirteenth
-  window; §C.5) and R1235 (`fact-model-page-explains-the-store`, no commit).
-- **In Review (three):** **R1113** (`transactional-outbox-directive`), since `fcbceef2` on 2026-11-19,
-  **22 days with no review commit**, and its handover describes a carrier R1192 rewrote and cites a
-  deleted test (§C.5); R1249 and R1256 have since shipped or staged outbox work on top of it, so its
-  review now judges a delivery that later items have already built on. **R534**
-  (`record-key-decode-null-write-erasure`), since `e140bfa` on 2026-11-23, eighteen days (§C.5).
-  **R1256** (`outbox-begin-message`), since `e7c9486` on 2026-12-11, clean.
-- **Spec (35):** **R1248, R1252 and R1255 joined**; R1237 left for Done. **R1129** took a round-1
-  review and is now flagged for re-spec (§B.3), as is R1252, which depends on it.
-- **Ready (15):** R427, R467, R555, R684, R730, R838, R1137, R1167, R1168, R1184, R1206, R1217, R1232,
-  and **R1246** and **R1251** (new, clean). **Twelve of the fifteen carry flags** (§B.3, §C.5): R427,
-  R555, R684, R730, R838, R1137, R1167, R1168, R1184, R1206, R1232 (one line: `StageOrderGateTest`, still
-  unfixed) and R1217 (step 4 still plans its two refusals into the relation `811f045` deleted). R467,
-  R1246 and R1251 are clean. Three should go back to Spec before anyone picks them up: R555, R730 and
-  R1168 (R1168's decision 1 is contradicted outright by `<disabledRules>` silencing defect codes); R1137
-  needs its plan read against Alf's 2026-12-01 ruling on a second defect for one mistake first.
-- **R1107's direction note, now that it is In Progress:** its plan is an interim fix inside the walk's
+- **In Progress (nine):** R876 (`derived-read-cost-is-a-shape-problem`, issue 600's fix and the
+  interface-or-union deferral), **R1228** (`emitters-read-the-store`, the window's busiest item after
+  R1232: the `intent_` family's end, the old order relations deleted, the DML transaction body and five
+  Query-root routine shapes moved to the store), **R1232 joined** (`construct-builds-a-type-from-the-
+  current-context`, steps 1 and 2 landed), R1107 (`fk-ambiguity-resolved-by-node-key-columns`, no commit
+  since its docs commit of 2026-12-10), R454 (`routine-write-result-shapes`, no commit; §C.5), R1119
+  (`signed-reference-entities-across-subgraphs`, no commit; §C.5), R1131 (`clean-build-under-five-minutes`,
+  no commit; R1255 now in review beside it), R1160 (`tests-read-shared-fact-stores`, no commit for a
+  fourteenth window; §C.5) and R1235 (`fact-model-page-explains-the-store`, no commit).
+- **In Review (four):** **R1113** (`transactional-outbox-directive`), since `fcbceef2` on 2026-11-19,
+  **25 days with no review commit**; its handover describes a carrier R1192 rewrote, cites a deleted
+  test, and now names `outboxHook`, which R1228 replaced this window (§C.5). R1249, R1256 and R1263 have
+  since shipped or staged outbox work on top of it, so its review judges a delivery that three later
+  items already build on. **R534** (`record-key-decode-null-write-erasure`), since `e140bfa` on
+  2026-11-23, 21 days (§C.5). **R1255** (`cold-capture-near-warm`, since `8c4e638` on 2026-12-11) and
+  **R1263** (`outbox-result-node-id-key-column`, since `f6b45b7` on 2026-12-13), both clean.
+- **Spec (34):** **R1259 joined**; R1252 and R1255 left. **R1129** is still flagged for re-spec
+  (§B.3), and it is now the dependency of a Ready item (R1252).
+- **Ready (15):** R427, R467, R555, R684, R730, R838, R1137, R1167, R1168, R1184, R1206, R1217, and
+  **R1246** (back from In Review), **R1251** and **R1252** (new, clean). **Eleven of the fifteen carry
+  flags** (§B.3, §C.5): R427, R555, R684, R730, R838, R1137, R1167, R1168, R1184, R1206 and R1217 (step 4
+  still plans its two refusals into the relation `811f045` deleted). R467, R1246, R1251 and R1252 are
+  clean. Three should go back to Spec before anyone picks them up: R555, R730 and R1168 (R1168's
+  decision 1 is contradicted outright by `<disabledRules>` silencing defect codes); R1137 needs its plan
+  read against Alf's 2026-12-01 ruling on a second defect for one mistake first. Two Ready items need
+  something other than a body fix: **R1246**'s implementation is on trunk (`c5ae1a8`) and only the
+  rework its Done review asked for (one rule file or a recorded split) stands between it and Done, so
+  it should not be picked up as fresh work; **R1252** `depends-on` R1129, which is in Spec and flagged
+  for re-spec, so it cannot start until R1129 is revised, reviewed and landed (§B.3).
+- **R1107's direction note (carried):** its plan is an interim fix inside the walk's
   `resolveFkJoinPath`, and `1d995ad` records the walk's classifier as no longer invested in. Its body
   already calls itself "interim by construction", and its first commit (`8795d21`) states the inference
   rule in `code-generation-triggers.adoc`, which binds the store's path rules as much as the walk. The
   implementer should land the rule where the store infers the hop (`graphitron_join_path_step_rule`),
-  or say in the item why the walk fix is worth landing before R1228's node deletes it.
+  or say in the item why the walk fix is worth landing before R1228's node deletes it. No commit in this
+  window.
 
 ## A. Obsolete: should leave the active roadmap
 
@@ -261,6 +284,7 @@ Ready 15, In Progress 8, In Review 3, Done 1 (the Done one is a tombstone, §D).
 | **R532** single-producer-rejection-seed | Backlog | **New, 2026-12-10: delivered by deletion.** Wants `TypeBuilder.surfaceMultiProducerRejections` to call `bindingRejectionVerdict` instead of mirroring its demotion, pinned by `R96RecordBindingPipelineTest.multiProducerInput_reachableThroughTheWalk_keepsTypedRejection`. R876's `1354769` deleted both methods, the look-ahead and participant guards that consumed the verdict, and the test case: the walk no longer refuses a type its producers back with different classes, because the store now refuses it at the type's definition as `TYPE_BACKING_CONTESTED` or `TYPE_BACKING_TABLE_DISAGREES` (`ccb2f43`) and that verdict stops the build before the walk classifies anything. There is no duplicated construction left to route. One residue remains and belongs to R876, not here: `Rejection.AuthorError.RecordBindingMultiProducer` is still declared, kept (per `1354769`) only because `RejectionSeverityCoverageTest` constructed it, and `f35bcf5` moved that test to `RejectionResidueCoverageTest` the same day (cross-cutting 19). | **Discard, recording `1354769` and `ccb2f43`.** |
 | **R653** schema-extension-ordinal-is-iteration-order | Backlog | **New, 2026-12-11: delivered by deletion.** Goal: `store_graph_schema_extension.ordinal` stops promising a "stable position in the resolved set" it does not have, either by sorting the extensions where the recipe is minted or by dropping the ordinal and keying the relation on `(graph_name, extension)`. R876's `34e5d3b` dropped the relation itself, with `store_graph_schema_input` and `StoreEntries.schemaInputs`/`schemaExtensions`, as nothing read either ("written for a currency check that would re-expand the globs ... no such check exists, and the run reads its recipe off its configuration"). `store_graph_schema_extension` is `grep`=0 outside `roadmap/`. The `Set.of(...)` iteration order it worried about now reaches no stored column. | **Discard, recording `34e5d3b`.** |
 | **R1140** path-condition-not-checked-against-table-pair | Backlog | **New, 2026-12-11: delivered by the store before this window and missed by every prior audit.** Goal: a path-step `{condition: ...}` method is checked against the (source table, target table) pair it will be called with, so a missing overload of a multitable `@referenceFor` child is an author error at the schema coordinate rather than `no suitable method found` in generated code. The store's `CONDITION_NO_OVERLOAD_FOR_PAIR` is that refusal ("a chain link's condition method is called with the table the link departs and the table it arrives at, and no declaration of it takes both, so the generated call does not compile"), beside `CONDITION_OVERLOAD_TIE`; `facts/defects/path-rule-defects.graphqls` pins it on an inherited interface path at `Person.filteredAddress` with the detail `staff to address`, which is the per-participant pair the item asks for. This window R876's `8f91ddc` moved the step's candidates onto the code reference's overloads and `77c9ebf` made the overload-set refusal the store's alone. | **Discard, recording the store's `CONDITION_NO_OVERLOAD_FOR_PAIR`**, after one check that the kreg shape (nine overloads, one per parent and participant pair, one removed) reports at the field naming the pair; if the single-participant `@reference` case the item's Direction asks the Spec to confirm is not pinned, add that as a fact-document claim rather than keeping the item. |
+| **R812** key-column-read-per-refused-row | Backlog | **New, 2026-12-14: delivered by deletion (moved from §B.2).** Goal: stop `NodeIdMessages.keyColumnsOf` issuing one statement per refused projection from `ArgmappingProjectionDefects.authorDefects`, each re-evaluating the window function in `intent_resolved_node_key_column`. R1228's `0150330` deleted both classes and the last five `intent_` views: an argMapping binding that opens a node id is now refused by the store's entry defects alone (`NODE_ID_COLUMN_UNNAMED`, `ARGMAPPING_KEY_COLUMN_UNRESOLVED`, `NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT`, `NODE_ID_TARGET_UNRESOLVED`, `NODE_WITHOUT_KEY`), whose messages are rendered by the shared defect path, not a per-row helper. The call site, the helper and the view are all `grep`=0. | **Discard**, recording `0150330` as what removed the subject. If anyone wants the doctrine it argued (never correlate a window-function view per driving row) kept, it already lives in the fact model page, which the body cites. |
 | **R901** trailing-segments-is-a-boolean | Done | Structural: see §D. | **Finish the Done transition**: record the changelog entry and delete the file (or hold deliberately and say why). |
 
 R520 (`table-on-input-removal-housekeeping`) stays a coherent deliberately-deferred docs tail. R846
@@ -315,13 +339,12 @@ body and `graphitron-model.sql` as the source of current names; several may then
 | **R963** one-resolution-tail-for-the-graphitron-gatherer | Backlog | Lists `FieldEndpoints`, `MacroCapture`, `AuthoredClaimRejectionRows`, `intent_*` tail relations (20 of 30 names gone). **Sharpened 2026-12-03:** its one stated boundary ("does not move the decode or touch `GraphitronFactCapture`") names a class `f3a62169d` deleted with the registry decode; no decode is left to resolve a tail for. Firms toward **discard**. **Firmed 2026-12-04:** `4a8a433` deleted `ClassificationDomainCapture` and `intent_type_domain`, and edited this body with a dated note that "the second tail this item would fold holds nothing"; `DerivationStratum` lists no step. With the decode gone (`f3a62169d`) and the classification tail empty, neither of the two tails it would fold into one exists. The deleting commit left the item open (observation 8). **2026-12-07:** `6da16dc` deleted `DerivationStratum` itself with the derivation gatherer, so the name its second tail stood on is `grep`=0 outside the roadmap; the discard is now plainly overdue. | **Discard, recording `f3a62169d` and `4a8a433`.** |
 | **R898** candidate-tree-reaches-the-key-column | Backlog | `intent_resolved_node_key_column` and `intent_resolved_type_binding` gone. `431e604` (2026-11-10) states the key column an argMapping path projects out of a node id at its landing (`graphitron_argmapping_landing_key_column`, `LandingKeyColumns`) and refuses a projection that resolves to no column, which is this item's goal; the `trailing_segments = 1` hand-off it describes no longer exists. **2026-12-07:** its claim that `CatalogFactCapture` flushes before `ArgMappingCandidates.derive` names a class deleted on 2026-09-20 (`d2a2e4d`). | **Close as absorbed by R876** (Discard, recording `431e604`) once the owner confirms no reader still re-derives the projection; drop its `depends-on` edge with it. |
 | **R902** node-default-key-columns-are-a-grain | Backlog | Same `intent_resolved_node_key_column` premise; a stored `graphitron_node_keycolumn` table now exists. | **Re-derive**: check whether that table holds the primary-key default rows; if so close as absorbed by R876. |
-| **R812** key-column-read-per-refused-row | Backlog | `AuthoredClaimConflicts`, `intent_resolved_*` gone. | **Re-derive.** |
 | **R718** column-scope-admits-the-chain-terminus | Backlog | Seven of seven cited names gone (`intent_field_path_terminus`, `intent_field_column_scope`, ...); the `PATH_TERMINAL` arm it wants guarded left the tree in an earlier window, with `PARENT_BINDING` (R915, R852). | **Re-derive against R876's per-depth table bindings; likely subsumed.** |
 | **R915** producer-result-is-a-field-grain-fact | Backlog | Ten of eleven names gone. | **Re-derive; likely subsumed.** |
 | **R929** store-reads-no-referencefor-step | Backlog | Names `intent_*_reference_step_target`, `intent_node_id_decode_*`; reference-step relations reshaped. | **Re-derive.** |
 | **R717** / **R719** / **R660** / **R816** / **R979** routine-write and carrier items | Backlog / Spec | Cite `intent_carrier_routine_hop`, `intent_mutation_routine_seat`, `RoutineWriteFacts`, `UnlowerableOrderings`; R876 retired the routine seat model (R876 body: routine call is a row of `graphitron_occurrence_call`). | **Re-spec each against the call-supertype model**; R979 (`mikado-graph-replaces-the-phase-plan`) also names `RoutineWriteFacts`. For R816, the test its plan says "already" pins the behaviour, `MutationRoutineSeatTest.anAuthoredConditionOnTheFirstHopLeavesTheReReadUnanchored`, was deleted by `e446f4c`; name the fact document that replaced it. **2026-12-08:** R816's other pinning test, `GraphitronSchemaBuilderTest`'s `mutationRoutineChainWithConditionJoinedHopZeroDefers`, went too (`e30290d`, the walk no longer restates the store's routine and write refusals), so neither test its plan leans on exists. |
 | **R852** field-walk-declared-target-condition-rung | Backlog | `intent_condition_method_route`, `intent_field_column_scope` gone; R876 states "a `@condition` is a call per table its occurrence binds", and R876 stored it on 2026-11-10 (`ff123e8`, `3227e55`: `graphitron_occurrence_condition`, parameters filled per depth). | **Re-derive against `graphitron_occurrence_condition`; likely subsumed.** |
-| **R813** derive-package-names-three-jobs | Backlog | `TypeBackingClasses`, `InputOccurrencePaths`, `DemandResidue` gone. | **Re-spec.** |
+| **R813** derive-package-names-three-jobs | Backlog | `TypeBackingClasses`, `InputOccurrencePaths`, `DemandResidue` gone. **Sharpened 2026-12-14:** `0150330` deleted `ArgmappingProjectionDefects` and `NodeIdMessages` and `db60858` `ResolvedKeyProjections`, so the body's "Verdict to prose" and "Store read to value" rows now name three files that are gone; the package it describes (`no.sikt.graphitron.rewrite.derive`) is also not where the store's readers live (`no.sikt.graphitron.model.derive`, 98 files). | **Re-spec** from a fresh census of the package as it is, or discard if the naming problem no longer applies to the current package. |
 | **R917** store-too-large-to-service | Backlog | `intent_column_match_claim`, `intent_resolved_field_claim` gone. | **Re-measure on the `graphitron_` family.** |
 | **R698** views-carry-keys-not-payloads | Backlog | Cites `intent_resolved_field_claim`; the claim relations were reshaped. **Sharpened 2026-12-08: the doctrine it says is "written down nowhere" is now half written, and one half is reversed.** Alf's two rulings this window put into `modeling-discipline.adoc` and `fact-model.adoc` that a view unioning one relation's sources states a missing supertype (`8e99937`, also in `CLAUDE.md` via `d1b9703`) and that columns null because of a row's kind are a subtype at the same key (`13e5250`). The second is the "nothing goes nullable by kind" discipline R698 quotes. The first contradicts R698's opening rule that "a view merges same-grain sources": merging sources is now a supertype's job, not a view's. What is left unwritten is the payload half (a view carries keys and its own products, a computed column earns its place only across relations). | **Re-spec down to the payload half**, stated against the two new passages and with the same-grain-merge sentence dropped; discard if the architecture pages already state that half on reading. |
 | **R912** model-owns-every-gatherer | Backlog | `RewriteContext` gone. | **Re-spec.** |
@@ -334,8 +357,7 @@ body and `graphitron-model.sql` as the source of current names; several may then
 
 | Item | Status | What changed | Recommended action |
 |---|---|---|---|
-| **R1129** mutation-transaction-hook | Spec | **Moved from §C.1, 2026-12-11: R1256 deleted the mechanisms its plan extends.** Goal: a consumer hook runs once in every outermost mutation transaction that writes, before the first write, else before commit. Its plan has the provider keep "one ordered list of steps in place of its single `preCommit` slot" (`FIRST_WRITE_OR_COMMIT`, `BEFORE_COMMIT`) and decides "else before commit" with the `pg_current_xact_id_if_assigned()` probe. R1256's `7979ad7` (`feat!`) deleted `PreCommit`, `beforeOutermostCommit`, `OwnedScope.preCommit`, the `transactionWrote` probe and `requireOutboxDialect`, and put one step interface on the provider instead, `outermostBegun(DSLContext tx)` and `outermostClosed(boolean committed)`, installed around a service call; begin messages are now the first statement of every transaction the provider opens for a service that owns its transactions, written or not. `eec5625` added an open question pointing at that conclusion; the round-1 review (`e083800`) asked for a decision on routines as writes, which the probe it would fall back on no longer exists to answer. The carried cite flag also still holds: the registration example reads `Graphitron.runtime(dataSource, SQLDialect.POSTGRES)`, the mount-era signature (now `Graphitron.runtime(dialect)` with a `ConnectionSource` per request). | **Re-spec against R1256's step interface** once R1256 reaches Done: say whether the hook is a second `outermostBegun` implementation or a new timing, how "wrote" is decided without the deleted probe, answer the round-1 finding in those terms, and fix the registration example in the same revision. |
-| **R1252** owned-connection-after-commit-actions | Spec | **New, 2026-12-11: its design leans on R1129's step model, which R1256 just changed.** Goal: `Graphitron.afterCommit(ctx, action)` runs a registered action after a real commit on owned connections, never after a rollback. Its plan shares "one per-scope state" with R1129, orders work as "R1129's unrun `FIRST_WRITE_OR_COMMIT` steps ..., then its `BEFORE_COMMIT` steps, then the JDBC commit", and says "R1129's steps ... apply to every outermost scope". R1256 replaced the pre-commit step with `outermostBegun`/`outermostClosed`, which already tells a step whether the outermost scope committed, the very signal this item needs. Round 2 of its Spec review (`c8c29e6`) asked for revisions before that landed. | **Revise against R1256's provider before the next review round**: state the after-commit list in terms of the current step contract (it may be an `outermostClosed(true)` consumer rather than a new scope list), and keep the `depends-on` edge to R1129 only if R1129's re-spec still introduces the shared state. |
+| **R1129** mutation-transaction-hook | Spec | **Moved from §C.1, 2026-12-11: R1256 deleted the mechanisms its plan extends.** Goal: a consumer hook runs once in every outermost mutation transaction that writes, before the first write, else before commit. Its plan has the provider keep "one ordered list of steps in place of its single `preCommit` slot" (`FIRST_WRITE_OR_COMMIT`, `BEFORE_COMMIT`) and decides "else before commit" with the `pg_current_xact_id_if_assigned()` probe. R1256's `7979ad7` (`feat!`) deleted `PreCommit`, `beforeOutermostCommit`, `OwnedScope.preCommit`, the `transactionWrote` probe and `requireOutboxDialect`, and put one step interface on the provider instead, `outermostBegun(DSLContext tx)` and `outermostClosed(boolean committed)`, installed around a service call; begin messages are now the first statement of every transaction the provider opens for a service that owns its transactions, written or not. `eec5625` added an open question pointing at that conclusion; the round-1 review (`e083800`) asked for a decision on routines as writes, which the probe it would fall back on no longer exists to answer. The carried cite flag also still holds: the registration example reads `Graphitron.runtime(dataSource, SQLDialect.POSTGRES)`, the mount-era signature (now `Graphitron.runtime(dialect)` with a `ConnectionSource` per request). **2026-12-14: R1256 is Done (`1e95a7d`), and R1129 now blocks a Ready item.** Its one edit this window (`e690394`) took over R1252's runtime-hook passage (the `runtime-api.adoc` rule "a hook that throws never fails the request" and the `ErrorRouter` javadoc), but lines 66, 89 to 90, 140 and 142 to 147 still plan the `preCommit` slot, the `transactionWrote` probe and `pg_current_xact_id_if_assigned()`. R1252, now Ready, `depends-on` this item and deliberately orders only against the tree's `OutermostStep` and R1129's `FIRST_WRITE_OR_COMMIT` fallback; its architect note 1 says whichever item is revised first moves the step recording onto the scope at `begin`, and R1252 has already stated that move. | **Re-spec against R1256's step interface now that R1256 is Done** (R1252 is waiting on it), and read R1252's "One scope state" first so the two plans agree on who records the outermost step: say whether the hook is a second `outermostBegun` implementation or a new timing, how "wrote" is decided without the deleted probe, answer the round-1 finding in those terms, and fix the registration example in the same revision. |
 | **R1175** rewritten-file-duplicates-directive-application | Backlog | **New, 2026-12-09: its mechanism moved under it.** Goal: a directive written once is one `graphql_directive_application` row however the file got to its text; `defects/defect-sweep`'s final reading stored the `@table` on `Language` twice because an earlier reading's row was re-marked instead of swept. R876 rewrote both halves this window: `24fcd52` makes the next reading prune every schema row whose entry or declaration reference was emptied (unless the reading states it again), and `97ad6b2` restages the applications as a supertype with a subtype per source, of a non-repeating directive only the first written application resolving. Its landing condition, that the count check "joins the other graph-wide checks" in `CapturedGraphInvariantsTest`, names a class `184444f` deleted. | **Re-run the reproduction on `defects/defect-sweep`.** If the duplicate is gone, close it with a changelog line naming `24fcd52`/`97ad6b2` and move `GraphQLAnchorTest`'s per-coordinate count check where it belongs; if not, restate it against the subtype that now holds authored applications. |
 | **R774** discriminator-bind-render-tier-code-string-pins | Backlog | **New, 2026-12-09: half delivered by deletion.** It wants the redundant render-tier code-string pins of the enum-discriminator bind decided and mostly deleted. Of the four it names, `042585d` (graphitron tests stop restating what javac, execution or the model pins) deleted `discriminatedSource_joinedDetailOnClause_comparesAgainstAColumnTypedBind` and `discriminatedSource_crossTableGate_comparesAgainstAColumnTypedBind`; one `discriminatedSource_*` case remains in `RootLauncherRendererTest` and one in `TypeFetcherGeneratorTest`. The three SQL baseline classes it calls authoritative (`RootLauncherSqlBaselineTest`, `DmlSqlBaselineTest`, `BatchedChildSqlBaselineTest`) are all absent (C.4). | **Shrink to the two surviving pins or discard into `042585d`**; whichever stays should name the execution-tier coverage that replaced the baselines. |
 | **R599** remove-stray-directive-declarations | Backlog | **New, 2026-12-08: half delivered by R876 without a close.** It removes two foreign declarations from `directives.graphqls`, `@notGenerated` and `@experimental_constructType`, with `@notGenerated`'s reject sites, forbidden-carrier entries and `DIR_NOT_GENERATED`, and asks for a migration story (a recipe message or the plain undeclared-directive error). R876's `3dfdf27` did the `@notGenerated` half and chose the plain error: the declaration, the walk's three refusal sites, `DIR_NOT_GENERATED` and the `DirectiveSupportReport` "Removed / rejected" section are gone, and `defects/legacy-directive-undeclared` pins the `DirectiveUndeclaredError` an author now meets. It also undeclared `@multitableReference`, which R599 had said stays. `@experimental_constructType` is still declared (`directives.graphqls:752`), still listed in `DeclaredDirectivesTest`, and still named in `apollo-federation.adoc`, `GraphQLSelectionParser`, `ParsedEntry` and `DirectiveSupportReport`'s javadoc; `shapes/entry-family/core.graphqls` says it "stays declared so a consumer's existing" schemas keep building. | **Re-scope to `@experimental_constructType` alone**, recording `3dfdf27` for the `@notGenerated` half and its migration decision; the open question left is whether that directive goes the same way, given the fixture comment that keeps it declared on purpose. |
@@ -444,14 +466,13 @@ subsumed), `RootLauncherSqlBaselineTest` / `DmlSqlBaselineTest` / `BatchedChildS
 | **R684** consumers-share-relations-not-queries | Ready | `CatalogFacts`, `LspSchemaSnapshot`, `CompletionData`. | Refresh cites; part of its premise (CatalogFacts retirement) shipped. |
 | **R730** capture-api-residue-after-nodehood-move | Ready | `CompletionData` retired by R876; more importantly the gate it extends moved into javac and its seventh site was deleted. | See §B.3: **back to Spec**. |
 | **R427** (addendum) | Ready | **Carried, still undecided:** `28c66dd` (2026-11-12) added an open question raised from R876's connection thread, "Does a hit being an edge reopen decision 1?", marked not decided. | A Ready item carrying an undecided question that may reopen a spec decision should **go back to Spec until it is answered**, or the question be ruled out of scope in the body. |
-| **R1113** transactional-outbox-directive | **In Review** | **Carried, twelve days at the gate with no review commit** (none in the 2026-11-27 to 2026-11-30 window or the 2026-11-30 to 2026-12-01 window either). Moved In Progress -> In Review on 2026-11-19 (`fcbceef2`) with phase 4's shipped commits and a handover. The three stale cites the prior audit listed were not touched and now sit in a body a reviewer reads as the record of what shipped: the Rejections bullet cites the `DefaultPageSizeDefects` precedent (`grep`=0 since the defect rules moved to the store); Phase 4, marked shipped, places the classification "in the emitted runtime, beside `isMountFailure`", renamed `isAcquisitionFailure` by R1119's `e3a3ecf68`; and the same section says "`acquire` calls the `DataSource`", where a request's connections come from the `ConnectionSource` it is given. Phase 1b's "mounted handle" describes the retired plugin `<mount>`. The 2026-11-20 window's `edb8b21` also made the outbox's JSON helper take any `Iterable`, and R1201 was filed against this item's `event` default and flat payload. This window R876 added two refusals on its surface: a pom `<outbox>` payload mapping that does not parse fails the build as the configuration is read (`3740eb4`), and a `$context` pair at `@outbox` is `CONTEXT_SITE_UNSUPPORTED` (`ebee5e9`), which agrees with its decision 7 ("`$context`. Not offered"). **2026-12-02: thirteen days, and what it delivered is now being changed under it.** Its one edit this window repointed a routine-write node from R876 to R1228 and left the three cites. Meanwhile **R1224** (Ready) was filed, ruled (Filip, `cb2cbfe`, `c229d35`) and promoted to replace the after-the-field success write for a `transactionControl: SERVICE` field, which is R1113's shipped behaviour; R1224 does not name R1113, and R1113's body does not know R1224. **Sharpened 2026-12-03:** R1224 is Done, so the prior conflict is settled in R1224's favour, and R1233's `90a4483d3` edited this body (savepoints, no joined scope). Still stale: line 327 says phase 3 "starts once R1101 phase 2 (nested scopes join the field transaction) is on trunk", a phase Filip's ruling `aadeb3090` withdrew; the body names neither R1224 nor R1233; and line 269's `@outbox` entries "with the same `touched_at` mark and sweep" describe a refresh R876 has since staged. The Done reviewer should read the delivery against R1224's and R1233's changes to the same settle path. **2026-12-04:** fifteen days at the gate; no commit touched it this window, so the withdrawn-join-phase cite and the `touched_at` mark in its shipped `@outbox` description (now on no relation, `fb8172b`) both stand. **2026-12-07, eighteen days, and the tree moved under the handover:** R1192's `25dc3c3` (`feat!`) retired the carrier's `timedOutTenants` quarantine set that the body's settle description and its Finding 6 rest on (a timed-out entry is now parked as a straggler its worker aborts, and the mutation field scope reads that mark), and edited `OutboxFailureSettleTest`; `d51c1df` stored the outbox keys so the `error_member` CTE its review note counts as one of four places is gone; and `duplicatePinsDoNotGrow` went with R1131's `2715b00`. **2026-12-08, nineteen days at the gate:** its Rejections bullet also leans on `DefaultPageSizeDefectsTest` as the precedent for pinning each stored refusal, and `2322504` deleted that test (a stored refusal reaching `validate()` is no longer restated once per defect code); the precedent its outbox refusals were pinned to is now the fact document alone. | **Fix the three cites as part of the In Review -> Done review** (the reviewer should check Phase 4's description against `ConnectionRuntimeClassGenerator` as it is, not as the plan names it), and have the Done entry say that **R1201** replaces the coordinate-default event name and **R1224** the `SERVICE` success timing, so the changelog does not present either as settled. Give R1224 a sentence naming R1113 as the delivery it amends. |
+| **R1113** transactional-outbox-directive | **In Review** | **Carried, twelve days at the gate with no review commit** (none in the 2026-11-27 to 2026-11-30 window or the 2026-11-30 to 2026-12-01 window either). Moved In Progress -> In Review on 2026-11-19 (`fcbceef2`) with phase 4's shipped commits and a handover. The three stale cites the prior audit listed were not touched and now sit in a body a reviewer reads as the record of what shipped: the Rejections bullet cites the `DefaultPageSizeDefects` precedent (`grep`=0 since the defect rules moved to the store); Phase 4, marked shipped, places the classification "in the emitted runtime, beside `isMountFailure`", renamed `isAcquisitionFailure` by R1119's `e3a3ecf68`; and the same section says "`acquire` calls the `DataSource`", where a request's connections come from the `ConnectionSource` it is given. Phase 1b's "mounted handle" describes the retired plugin `<mount>`. The 2026-11-20 window's `edb8b21` also made the outbox's JSON helper take any `Iterable`, and R1201 was filed against this item's `event` default and flat payload. This window R876 added two refusals on its surface: a pom `<outbox>` payload mapping that does not parse fails the build as the configuration is read (`3740eb4`), and a `$context` pair at `@outbox` is `CONTEXT_SITE_UNSUPPORTED` (`ebee5e9`), which agrees with its decision 7 ("`$context`. Not offered"). **2026-12-02: thirteen days, and what it delivered is now being changed under it.** Its one edit this window repointed a routine-write node from R876 to R1228 and left the three cites. Meanwhile **R1224** (Ready) was filed, ruled (Filip, `cb2cbfe`, `c229d35`) and promoted to replace the after-the-field success write for a `transactionControl: SERVICE` field, which is R1113's shipped behaviour; R1224 does not name R1113, and R1113's body does not know R1224. **Sharpened 2026-12-03:** R1224 is Done, so the prior conflict is settled in R1224's favour, and R1233's `90a4483d3` edited this body (savepoints, no joined scope). Still stale: line 327 says phase 3 "starts once R1101 phase 2 (nested scopes join the field transaction) is on trunk", a phase Filip's ruling `aadeb3090` withdrew; the body names neither R1224 nor R1233; and line 269's `@outbox` entries "with the same `touched_at` mark and sweep" describe a refresh R876 has since staged. The Done reviewer should read the delivery against R1224's and R1233's changes to the same settle path. **2026-12-04:** fifteen days at the gate; no commit touched it this window, so the withdrawn-join-phase cite and the `touched_at` mark in its shipped `@outbox` description (now on no relation, `fb8172b`) both stand. **2026-12-07, eighteen days, and the tree moved under the handover:** R1192's `25dc3c3` (`feat!`) retired the carrier's `timedOutTenants` quarantine set that the body's settle description and its Finding 6 rest on (a timed-out entry is now parked as a straggler its worker aborts, and the mutation field scope reads that mark), and edited `OutboxFailureSettleTest`; `d51c1df` stored the outbox keys so the `error_member` CTE its review note counts as one of four places is gone; and `duplicatePinsDoNotGrow` went with R1131's `2715b00`. **2026-12-08, nineteen days at the gate:** its Rejections bullet also leans on `DefaultPageSizeDefectsTest` as the precedent for pinning each stored refusal, and `2322504` deleted that test (a stored refusal reaching `validate()` is no longer restated once per defect code); the precedent its outbox refusals were pinned to is now the fact document alone. **2026-12-14, 25 days at the gate:** lines 325 and 345 describe the DML sites calling the companion "through `outboxHook`" and plan the `ERROR` registration "through the same `outboxHook` seam"; R1228's `f6d5374` replaced that hook with a transaction body the store emits, so the seam the shipped description rests on is gone, and R1256 (Done) and R1263 (In Review) now build further outbox behaviour on the store-emitted body. | **Fix the three cites as part of the In Review -> Done review**, plus the `outboxHook` seam (describe the store-emitted DML transaction body instead), (the reviewer should check Phase 4's description against `ConnectionRuntimeClassGenerator` as it is, not as the plan names it), and have the Done entry say that **R1201** replaces the coordinate-default event name and **R1224** the `SERVICE` success timing, so the changelog does not present either as settled. Give R1224 a sentence naming R1113 as the delivery it amends. |
 | **R1160** tests-read-shared-fact-stores | In Progress | **Sharpened 2026-12-10:** three more `test(R876)` commits (`0358c00`, `f35bcf5`, `15c79ea`) moved graphitron-model's and graphitron-lsp's tests onto fact documents and lent stores, a twelfth window with no R1160 commit; and its body still names `intent_type_backing_conflict`, which `ccb2f43` dropped for the stored `TYPE_BACKING_CONTESTED` / `TYPE_BACKING_TABLE_DISAGREES`. **2026-12-09: its migration is being done under R876's scope.** Fifteen `test(R876)` commits this window moved the LSP (`0344d83`, `7d1dd1c`, `9e8c442`), MCP (`0ead519`, `bc81aff`, `f363212`), plugin (`e9bf36e`), sakila-example (`86bf037`, with an inline-capture gate at its count) and graphitron (`042585d`) tests onto fact documents, which is R1160's batch work and `InlineCaptureGateTest` ceilings, while R1160 had no commit of its own for an eleventh window. Its plan still names `CapturedGraphInvariantsTest` as the per-graph population check; `184444f` deleted it, its last check now a key. **Record the delivered batches in R1160's body (or re-scope it to what is left), so the two items stop planning the same migration.** Earlier: **Carried, sharpened.** `ServiceEmissionCensusTest` absent; its `@capability` / `@exemplifies` header vocabulary is not in the tree while the body still uses it. Its plan still lists `GraphCountGrowthGateTest` as a store holding chosen graphs; R1131's `64090f7d8` replaced that test with a plan-reading gate on 2026-11-17. **Sharpened 2026-11-27:** R876 filed the node "No test stands a store up through `GraphitronStore`'s factories" (`cfbc5af`), with a `StoreFixtureScanner` guard and a per-class census (`GraphitronStoreTest`, `JooqCatalogBuildsTest`, `FederationKeyDerivationTest`, ...), and moved `CatalogRecaptureTest` onto the thread's shared store (`5f345ae`). That is the inline-store migration R1160's batches and `InlineCaptureGateTest` ceilings own, now planned from a second item while R1160 has had no commit for four windows. **2026-11-30:** a fifth window without a phase commit; its one commit (`8ba44cf78`) notes that `EmissionCensusTest` still reads the sakila example's schemas inline, now `multitenant.graphqls` too, because R876's `23107b1c8` widened that census. R876 keeps adding inline sites on R1160's ground while R1160 stands still, and R1131 is blocked on it by `depends-on`. **Sharpened 2026-12-01:** now R1131 is doing R1160's migration itself. Alf ruled that a test whose subject writes is lent a pool store rather than opening its own (`2b647c45` adds `FactGraphs.Reader.lend`; `f8868024` rewrites `testing.adoc`'s store-of-your-own list to what survives the ruling), and eight R1131 `test` commits moved the writing cases of `DiagnosticFactsTest`, `WarmStartRefreshTest`, `FactSchemaGateTest`, `TypeBackingPartitionTest`, `DocumentStateCaptureTest` and `PersistentStoreTest` onto lent stores or into stepped documents. R1160's body predates the ruling: it does not know the lend arm, and its batch list still counts those sites as its own. A sixth window with no R1160 commit. **Sharpened 2026-12-02:** its graphitron-model batch 1 lists `StageAnswerAgreementTest` and describes how it was converted; R876's `04ec85c` deleted the test outright (497 lines) with the rule views it compared stages against. A seventh window with no R1160 commit. **2026-12-04:** a ninth window without an implementation commit. **2026-12-07:** `a3749de` rewrote its plan for Alf's 2026-12-05 ruling (no cross-document checks: pins, the duplicate gate and the keystone report retired), but `ServiceEmissionCensusTest`, `@capability` / `@exemplifies` and `GraphCountGrowthGateTest` are still cited, and a tenth window passed without an implementation commit. | Refresh when next edited, and **say in R1160's body which item owns the `GraphitronStore`-factory sites** (or record R876's node as taking that slice), so the two ceilings and guards do not race. **Now also**: write Alf's lent-store ruling into R1160's plan, strike the sites R1131 has moved, and decide whether R1131's `depends-on: [tests-read-shared-fact-stores]` still holds when R1131 is the one doing the work, or whether the remaining batches should move under R1131's step list and R1160 be narrowed or discarded. **2026-12-08:** its first implementation commits after ten empty windows landed, four `docs` commits (`9df8a1d`, `39c7787`, `d35692d`, `2454978`) that state where emission is tested and retarget the migration skill off the deleted keystone report; none moves a test, so the ownership question above stands. |
 | **R1184** database-policy-gatherer | Ready | **Carried, minor.** Promoted on 2026-11-18; every other unresolved name is a proposal, a PostgreSQL catalog name or an environment variable. One line (setting names checked "against the `SessionState` mount") names the runtime class R1119's slice 8c.2 deleted; session settings are now written by the consumer's `ConnectionSources.mounting`. **Sharpened 2026-12-03:** its family plan (lines 142 and 253) gives each child "a `touched_at` mark" and upserts rows "with the round's `touched_at`"; R876's staging pass retired that form for the store's families (stage, prune per source, merge only what differs; `modeling-discipline.adoc` § sweep). Restate the refresh before implementation. **Sharpened 2026-12-04:** `fb8172b` removed `touched_at` from the last relation that carried it, so the mark its plan gives each child is now a column the store has nowhere. **2026-12-07:** its non-blocking note orders the database gatherer "before `FactCapture.derive`, with a `('derivation', 'database')` edge"; `6da16dc` deleted the derivation gatherer and its `meta_gatherer` rows, so the note names an owner and an edge that cannot exist. Drop the note; the ordering is whatever stage the database gatherer's rows are read from. | Repoint the sentence at `<sessionState>`'s handle type and `ConnectionSources.mounting` at pickup. |
 | **R534** record-key-decode-null-write-erasure | **In Review** | **Resolved as a flag; now waiting on a reviewer, eight days on 2026-12-01 with no commit.** The prior audit found it finished in substance and stalled in state. This window it took the release run (`47ab77d`, sis green on `10.0.0-RC58`, the first release containing `ad8d21c`), which answers the snapshot-or-release question; narrowed `CustomerRecordService`'s javadoc so it names no deleted helper (`a8086fe`); and moved to In Review (`e140bfa`). Its body now names `JooqRecordInstantiationEmitter` and `ServiceVerdictCoverageGateTest` only as history ("was deleted"). **Note 2026-12-03:** both sis runs record the class's other three cases failing on "A nested transaction in this field failed", a report R1233 (`90a4483d3`) deleted when nested transactions took savepoints. Not a flag on this item's delivery, but the Done reviewer should expect those three to behave differently on a release containing R1233, and the body's description of them is now history. **2026-12-04:** eleven days at the gate, no commit this window. | **In Review -> Done review by a different session**; confirm the mutation check its Tests section asks for (swapping `BuildEmitter.recordHelper`'s two loops turns both cases red) is recorded in a commit. |
 | **R1167** error-dispatch-matches-graphitron-9 | Ready | **Sharpened 2026-12-09, still minor:** the harness its plan deletes cases from, `GraphitronSchemaClassGeneratorTest` (with `errorFetcherSource`), was deleted whole by `042585d`, so that step is done and its Tests section should say so. Earlier: **New, minor; it was clean.** Names `TypeFetcherGenerator.outcomeAsyncWrapTail` twice, as one of two places a batched producer's `.exceptionally` arm receives the wrapper and as one of three callers of `ErrorDispatchFragments.outcomeArm`. The method went with `TypeFetcherGenerator`'s service fetchers (`93f8329`). `FrameEmitter`, `ChannelCatchArmEmitter`, `RoutineWriteEmitter` and `ErrorDispatchFragments` all resolve, so the plan's seats are intact and one fewer. | Drop the two mentions at pickup and re-list `outcomeArm`'s callers; no re-spec. |
 | **R1206** declared-dependency-class-nameable | Ready | **New, light: promoted at 08:13, its premise moved at 11:11.** The plan says the code gatherer reads members only of `PROJECT`, `REACTOR` and `SIBLING` entries (`CodeCapture.REACTOR_ORIGINS`), and its new step reads a declared class that no such entry declares. R454's `0bc0c08` then made a second population read with members: the generated jOOQ catalog's classes, found through `sql_schema`, "in whatever entry carries them, a declared jar as much as a reactor module", in `CodeCapture.memberClasses`, and kept out of every directive arm. So a declared jar is already partly read, by another corpus's decision, under the same `f68eef2` ruling this item's own ruling is. Its Cost section's "`code_method` holds 4081 rows, all `REACTOR`" is the pre-`0bc0c08` figure (16,821 after, per R454's body). | **Refresh at pickup, no reopen**: name `memberClasses`' catalog arm as the precedent and the seat the referenced-classes step joins (the three populations should be one union, not two steps), say whether a schema may name a catalog class at all given the arms exclude them, and re-take the opptak figures after `0bc0c08`. |
-| **R1232** construct-builds-a-type-from-the-current-context | Ready | **New, 2026-12-07, one line.** Its new stage's placement is "checked by `StageOrderGateTest`"; `6da16dc` deleted that test with the derivation gatherer, and `StageRosterGateTest` holds the stage roster now. Otherwise still clean. | Repoint the line at `StageRosterGateTest`. |
-| **R454** routine-write-result-shapes | In Progress | **Flag since 2026-12-07 (was a note).** Its slice 1 is blocked on R876's new node (`24332cc`), and R876's other new node, a record class belongs to one table (`d402463`), moves the base-table preference R454's plan spells as `sql_table.record_class_fqn` "of a `TABLE`" (and its `SETOF t` guard) onto one stored fact. **2026-12-07:** slice 4 ("A `@discriminate` interface as a write's data field") locates its crash in "two arms of `graphitron_occurrence_producer_lift_rule`" and plans a fix against that one rule's mutual `NOT EXISTS`; R1228's `36c381f` split the rule into four files, one per way of taking the keys, each reading stored origin facts. Re-run slice 4's reproduction before planning the fix: the crash may be gone or have moved to one file. | The author should repoint those two passages at the node when slice 1 resumes. |
+| **R454** routine-write-result-shapes | In Progress | **Flag since 2026-12-07 (was a note).** Its slice 1 is blocked on R876's new node (`24332cc`), and R876's other new node, a record class belongs to one table (`d402463`), moves the base-table preference R454's plan spells as `sql_table.record_class_fqn` "of a `TABLE`" (and its `SETOF t` guard) onto one stored fact. **2026-12-07:** slice 4 ("A `@discriminate` interface as a write's data field") locates its crash in "two arms of `graphitron_occurrence_producer_lift_rule`" and plans a fix against that one rule's mutual `NOT EXISTS`; R1228's `36c381f` split the rule into four files, one per way of taking the keys, each reading stored origin facts. Re-run slice 4's reproduction before planning the fix: the crash may be gone or have moved to one file. **2026-12-14:** line 249 places a step of the argMapping readers' Mikado node in `ArgmappingProjectionDefects.unemittableProjections`; `0150330` deleted that class with the last `intent_` views, the store's entry defects now refusing what it reported. | The author should repoint those passages at the node when slice 1 resumes, and drop the `unemittableProjections` step (it went with `0150330`). |
 | ~~R1224~~ outbox-per-service-transaction | Done | **Resolved 2026-12-03: Done** (`932ee0641`, Done gate `5eb03549a` from a different session). Its missing `Breaking:` line is in §D. | None; kept one window. |
 | **R1217** argmapping-binds-encoded-node-id | Ready | **New, 2026-12-09.** Its plan's step 4 puts its two new refusals "both on the pair, in `graphitron_argmapping_pair_defect`". `811f045` deleted that relation and `ArgMappingPairDefects` on Alf's 2026-12-08 ruling that a defect's details are facts of their own: the pair rules now name the refused entries, `EntryDefects` raises the string's defect once per code, and each entry's reason is a part in `graphitron_defect_detail`. The refusals themselves, and the value-slot fit step 4 rests on, are unaffected. | **Restate step 4 at pickup**: the two codes become arms of the pair rules, their entries the defect's detail parts; no re-spec. |
 | **R1119** signed-reference-entities-across-subgraphs | In Progress | **Sharpened 2026-12-09, partly answered.** Its first-client docs draft was rewritten to the form R1207 shipped, so that section is current. Its Implementation section's "Minted keys, stored" bullet still says `graphitron_directive_application_minted` and `graphitron_directive_application_arg_minted` read the minted keys; `97ad6b2` deleted both union views, and a minted key's application is now `graphitron_directive_application_node_key`, a subtype written by the `federation-applications` stage. **2026-12-08: its live sections describe a form R1207 retired.** Slice 8e.3 shipped (`985d185`), and what its body says remains is "the issue-side audit line and the tenant-part ruling"; the composition check and the docs move went to R1207. In the same window R1207's `a58fde8` and `6c65168` (`feat!`) took out the voucher's lookup part, `@accept(key:)`, `graphitron_accept_key`, `graphitron_ast_accept_entry`, `graphitron_voucher_member`, `VoucherMembers` and `VOUCHER_MEMBER_NOT_SCALAR`, all of which R1119's design and slice sections still describe as how the voucher works (it records its own slice 8c and 8e.3 removals, but not these). The tenant-part ruling also overlaps **R1239** (Backlog, new: lift `VOUCHER_ACCEPT_WITH_TENANT_COLUMN` and route a vouched entity by tenant and voucher). | **Close out rather than re-spec**: land or move the two leftovers (the tenant-part ruling to R1239 if that is where it now belongs), add the R1207 retirements to its retired-vocabulary list, and take the Done gate with a reviewer told to read the design sections against R1207 as delivered. |
@@ -521,9 +542,56 @@ measurement showed the in-memory store regressing on two of three subjects until
 R1255 and R1248 both price capture cost beside R1131 (In Progress); both name it, and R1255 draws the
 line explicitly (H2's cold planning statements stay R1131's; R1255 claims only what a warm store skips).
 
+**2026-12-14:** the window's seven new board items (R1259 to R1265) were read against the tree and
+are clean; every code name they cite either resolves or is one their own plan introduces (R1259's
+`locatedOn`) or a consumer schema's (R1263's Opptak types). R1262 anticipates R1228's `47826d2`, which
+landed `@tenant` routing for a Query-root `@routine` the same day, and keeps the `$tenant` retirement for
+itself. Six carried or unflagged items cite a name that went this window; none of them loses its
+substance, so each is a cite repair at next edit:
+
+* **R662** (`routine-chain-ordering-spans-nodes`, Backlog, **new flag**): its "the emit side is
+  already ready" paragraph names `RootLauncherRenderer.routineBody` as where the routine local and
+  terminus alias are in scope; `00e4468` deleted that method, and R1228 now renders Query-root routine
+  reads from the store (`7e96ee5`, `a56dac5`). Action: **repoint the emit-side claim at R1228's
+  routine nodes**, which own the emission now; the design fork (how a column names its node) is
+  untouched.
+* **R720** (`routine-binding-prose-names-the-directive`, Backlog, in C.4): of the four stale `@table`
+  passages it lists, the `RoutineResolution.java` javadoc is gone with its file (`RoutineResolution`
+  deleted this window), and `GraphitronSchemaBuilder.unsupportedFacetCarrierReason`, cited as the
+  precedent sweep, went with R1246's `c5ae1a8`. `QueryTableField` and `RoutineDirectiveResolver.bindReturn`
+  still resolve. Action: **strike the `RoutineResolution` passage and the precedent clause**; the rest
+  stands.
+* **R66** (`rejection-string-carrier-widening`, Backlog, B.1): step 5 migrates `TypeBuilder`'s
+  key-column misses onto `Rejection.unknownNodeIdKeyColumn`, which `0150330` deleted (the store's
+  `NODE_ID_KEY_COLUMN_*` defects refuse those now). Adds to the B.1 re-spec: **drop step 5's first
+  bullet** when re-baselining.
+* **R454** (In Progress) and **R1113** (In Review): see their §C.5 rows.
+* **R881** (`write-carriers-never-read-column-nullability`, Spec, B.3): its plan puts the not-null
+  pre-step "the way `outboxHook` renders store-side outbox behaviour there" and says "the hook goes when
+  DML emission reads the store"; `f6d5374` is that event, a DML write's transaction body emitted from
+  the store. Action: **re-place the pre-step in the store-emitted body** in the same revision B.3 asks for.
+
 ## D. Structural
 
-- **New, 2026-12-11: trunk's history was rewritten.** `claude/graphitron-rewrite` was force-updated
+- **New, 2026-12-14: trunk's history was rewritten a second time.** `claude/graphitron-rewrite` (and
+  `main`) now start at another parentless commit, **`1e95a7d`** (2026-12-12 14:02 UTC, `chore(R1256):
+  In Review -> Done`, `Claude-Session` `session_01WkW2JExgrSNLGEmwfwiri7`), with 49 commits on top.
+  Neither `0747eaa` (the first cut's root) nor the prior audit's baseline `e7c9486` nor its own commit
+  `2e9bcb4` is an ancestor. The history between the first cut and the second survives intact on
+  `a/r1232-plan` (tip `197c727`), whose tree differs from `1e95a7d` only by R1256's Done transition,
+  so the second root looks like that branch's tree squashed with the Done commit. The prior audit's
+  recommendation (confirm whether the first rewrite was intended, then either publish the old history
+  under a protected ref and say so in `workflow.adoc`, or restore it) was not actioned, and the
+  window's commits again carry nothing that records the cut. Effects compound: trunk now reaches back
+  only to 2026-12-12, so every hash in `changelog.md` older than that (R1237's, R1247's, R1249's,
+  R1250's and R1257's Done lines among the newest), every hash in this and the earlier audits, and the
+  Revive transition's "out of git" read all depend on side branches nobody has protected, and the
+  reviewer-rule check for an item specified before the cut (R1129, R1252, R1255) must be run on
+  `a/r1232-plan`. Recommended action, **now urgent because it has happened twice in four days**:
+  find what is squashing trunk (a branch-protection or mirror job, or a manual push) and stop it;
+  then publish `a/r1232-plan`, `c-per-site` and `23261c5` together under one protected archive ref and
+  add one sentence to `workflow.adoc` saying where pre-cut hashes resolve.
+- **Carried, 2026-12-11: trunk's history was rewritten (first cut).** `claude/graphitron-rewrite` was force-updated
   to a parentless commit, `0747eaa` (Alf, 2026-12-10 16:23 +0100), with 49 commits on top; the previous
   trunk tip `23261c5` is not its ancestor. `CLAUDE.md` says "Trunk is fast-forward only; never
   force-push it", and nothing on the board or in `workflow.adoc` records the cut. Effects on the roadmap:
@@ -542,9 +610,9 @@ line explicitly (H2's cold planning statements stay R1131's; R1255 claims only w
   was a count of nothing, and it is a name now". Recommended action: finish the transition (changelog
   entry, delete the file) or, if it is intentionally parked behind R876, say so in its body and move it
   back to a non-Done status.
-- **`next-id` is consistent (resolved 2026-12-07, held through 2026-12-11).** Thirteen filings this window
-  (R1246 to R1258) went through the allocator and left it at **`R1259`**, one past the highest id ever
-  allocated; the five that shipped inside the window each have a changelog line.
+- **`next-id` is consistent (resolved 2026-12-07, held through 2026-12-14).** Seven filings this window
+  (R1259 to R1265) went through the allocator and left it at **`R1266`**, one past the highest id ever
+  allocated; all seven are on the board, and the one item that shipped (R1256) has its changelog line.
   The guard the prior audits suggested (a validator check that every board id is below `next-id`) is
   still not built. Closed as a flag; kept as a note.
 - **Carried: R1234 left the board with no changelog line.** `6a6ba8f` (R1232's Ready -> Spec) filed R1234
@@ -552,7 +620,8 @@ line explicitly (H2's cold planning statements stay R1131's; R1255 claims only w
   R1235; `b96dbc7` deleted it the same evening, the absence rule settled by Alf (`45d1c20`) and taken by
   R1228, with no "Discarded" line. R1232's body says "the separately filed R1234 is discarded", which is
   the only record. Compare R1183 this window, absorbed by R1233 with a proper line. Recommended action:
-  **add a Discarded line for R1234** naming `45d1c20` and R1228. Still missing at `6ff6e03`; R1125's line
+  **add a Discarded line for R1234** naming `45d1c20` and R1228. Still missing at `6ff6e03` and at
+  `f6b45b7`; R1125's line
   this window (`d1dac93`) shows the form.
 - **Carried: R1224's breaking change has no `Breaking:` line** (still missing at `1cd4fe0`). `932ee06` (`feat(R1224)!`) carries a
   `BREAKING-CHANGE:` footer (`$result` on a `SERVICE` field's `@outbox` refused as
@@ -571,6 +640,12 @@ line explicitly (H2's cold planning statements stay R1131's; R1255 claims only w
   Done entry, as R1119 does; its body does not say so. Recommended action: **R1228 states which
   practice it follows, and if lines are owed now, writes them with an FS-plattform count**, the `DESC`
   change above all, since it moves rows a consumer already reads without a build error to warn them.
+  **2026-12-14, grown by three:** `47826d2` refuses a Query-root `@routine` in a tenant graph that names
+  no `@tenant` (`UNROUTED_ROUTINE_READ`), `7f20a67` refuses a Query-root routine read returning an
+  interface or a union whatever its path, and `0150330` relaxes a refusal (a whole composite id handed
+  to a parameter of the node's own record now lands; Alf's ruling, 2026-12-12). None carries `!`, a
+  `BREAKING-CHANGE:` footer or a changelog line, and the first is a new refusal of a schema that built
+  before. R1228's body still does not say which practice it follows.
 - **Ids.** The board is consistent: every id from R1223 to R1240 except R1229, R1230, R1231, R1233,
   R1234 and R1238 has a file; R1229, R1230, R1231, R1233 and (this window) R1238 left as Done with
   changelog lines, R1183 as Discarded with one, and below the range R1125, R1192 (Done, this window) and
@@ -1009,8 +1084,27 @@ line explicitly (H2's cold planning statements stay R1131's; R1255 claims only w
     attribution for the part of the window before `0747eaa`. This audit recovered it from `c-per-site`.
     The next audit can diff `e7c9486..HEAD` normally, but any check that walks an item's commit history
     (the reviewer rule, "no commit of its own for N windows") is truncated at `0747eaa` until the old
-    history is published under a ref (§D).
+    history is published under a ref (§D). **2026-12-14:** `e7c9486` did not resolve either; trunk was cut
+    again (observation 22).
+22. **A squashed trunk is now a recurring event, not an incident.** Two parentless roots in four days
+    (`0747eaa`, `1e95a7d`), each the tree of a live side branch, and both times the sessions that kept
+    working on top of the new root did so without noticing: nothing in the window's 49 post-cut commits
+    mentions it. The audit's own method survives (the pre-cut half of a window is recoverable from
+    whichever side branch has the prior baseline as an ancestor; this time `a/r1232-plan`), but only for
+    as long as those branches are not reaped. The `reap-merged-branches` skill deletes a remote branch
+    whose commits are contained in trunk; after a squash no pre-cut commit is contained in trunk, so the
+    skill would not reap these branches, but a manual cleanup would destroy the only copy of the
+    history. Until §D's new flag is settled, treat `a/r1232-plan`, `c-per-site`,
+    `claude/focused-darwin-a8ryc1` and `c-capture-cost2` as archive branches. The next audit's baseline
+    is `f6b45b7`; if that does not resolve either, start from `git for-each-ref` and test each ref with
+    `git merge-base --is-ancestor f6b45b7`.
+23. **The `intent_` family is the first retired vocabulary to reach zero, and the board has not caught
+    up.** `0150330` removed the last five views; §B.2 still holds about thirty items whose motivating
+    claim names an `intent_*` relation, and R812 is the first of them whose subject was not just
+    renamed but deleted. Expect more §B.2 items to resolve the same way as R1228 finishes: re-deriving
+    one now means asking whether the store's entry defects already do the job, not which `graphitron_`
+    relation replaced which `intent_` one.
 
 ---
 
-_Review date: 2026-12-11._
+_Review date: 2026-12-14._
