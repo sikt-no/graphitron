@@ -10,10 +10,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Unit coverage for {@link InputBeanResolver#boxPrimitive(String)}: pins the full 8-arm
  * primitive→wrapper mapping that the {@code FieldBinding.javaElementTypeName} invariant
- * ("real class name, never a primitive literal") depends on. The two
- * {@link com.palantir.javapoet.ClassName#bestGuess(String)} consumers in
- * {@code InputBeanInstantiationEmitter} would throw on any primitive literal that slipped through;
- * this is the structural assertion that every primitive is covered, without growing the pipeline
+ * ("real class name, never a primitive literal") depends on. A
+ * {@link com.palantir.javapoet.ClassName#bestGuess(String)} reader would throw on any primitive
+ * literal that slipped through; this is the structural assertion that every primitive is covered, without growing the pipeline
  * fixture surface to one input bean per primitive.
  */
 @UnitTier

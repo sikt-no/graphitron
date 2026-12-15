@@ -1249,12 +1249,10 @@ public class TypeFetcherGenerator {
 
     /**
      * Generation-time backstop: assert that no two methods on the assembled {@code <Type>Fetchers}
-     * class share a Java signature (name plus parameter-type list). With the {@link FetchersHelperNames}
-     * union-namespace resolver in place this never fires on valid input; it is the invariant's enforcer
-     * against a future naming site that bypasses the resolver, turning silently-uncompilable emitted
-     * output into a loud generator failure. Mirrors the routing-hole throw in
-     * {@link FetchersHelperNames}, and correctly stays at generation
-     * time (it guards a generator naming decision, not a classifier fact).
+     * class share a Java signature (name plus parameter-type list). It never fires on valid input; it
+     * turns a helper-name collision, which would make the emitted output silently uncompilable, into a
+     * loud generator failure, and stays at generation time because it guards a generator naming
+     * decision, not a classifier fact.
      */
     private static void assertNoDuplicateHelperSignatures(String className, TypeSpec typeSpec) {
         var seen = new java.util.HashSet<String>();
@@ -1267,8 +1265,8 @@ public class TypeFetcherGenerator {
             if (!seen.add(signature.toString())) {
                 throw new IllegalStateException(
                     "Two helper methods on generated class '" + className + "' share the signature "
-                    + signature + "; the emitted output would not compile. A create*/decode* naming "
-                    + "site bypassed the FetchersHelperNames resolver, or a stem collision escaped it.");
+                    + signature + "; the emitted output would not compile. Two helper naming sites "
+                    + "chose the same name.");
             }
         }
     }

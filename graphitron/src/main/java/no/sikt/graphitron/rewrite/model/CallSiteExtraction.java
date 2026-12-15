@@ -349,10 +349,8 @@ public sealed interface CallSiteExtraction
      *
      * <p>Produced only by {@code InputBeanResolver} when an input-bean field's loaded Java type is
      * assignable to {@code org.jooq.Record} and the SDL field carries {@code @nodeId(typeName:)};
-     * consumed only by {@code InputBeanInstantiationEmitter}, which emits a per-target-type
-     * {@code decode<TypeName>Record} helper (plus a {@code …RecordList} variant for list-valued
-     * members) on the enclosing {@code *Fetchers} class. Any other exhaustive
-     * {@link CallSiteExtraction} switch treats this arm as unreachable-by-construction.
+     * no emitter reads it. Any exhaustive {@link CallSiteExtraction} switch treats this arm as
+     * unreachable-by-construction.
      *
      * <p>Both arities (single-column and composite key) and both shapes (scalar and list-valued
      * member) flow through this one leaf: arity is {@code keyColumns.size()} (each column named as a
@@ -558,8 +556,8 @@ public sealed interface CallSiteExtraction
      * (or the bean class name for nested {@link InputBean} leaves), used to emit casts. For lists
      * it is the element type, not the wrapping {@code List}. Invariant: always a real class name,
      * never a Java primitive literal: primitives are boxed to their wrapper FQN at the resolver
-     * boundary so that the {@link com.palantir.javapoet.ClassName#bestGuess(String)} consumers
-     * in {@code InputBeanInstantiationEmitter} can rely on the string being a class name.
+     * boundary so that a {@link com.palantir.javapoet.ClassName#bestGuess(String)} reader can rely
+     * on the string being a class name.
      *
      * <p>{@code definition} is the schema coordinate ({@code Input.field}) of the SDL input field
      * the binding reads, which for a hoisted leaf is the field on the grouping input that declares
