@@ -3610,7 +3610,10 @@ class GraphQLQueryTest {
         QUERY_COUNT.set(0);
         Map<String, Object> films = execute("{ constructFilms { title originalLanguage { languageId owner } } }");
         assertThat(QUERY_COUNT.get()).as("the stubs are read off the films' own rows").isEqualTo(1);
+        // Read the base fixture's films only: OutboxFailureExecutionTest commits films titled
+        // outbox-failure-* into the shared table while it runs, and deletes them after.
         assertThat(films).extractingByKey("constructFilms", as(list(Map.class)))
+            .filteredOn(f -> !((String) f.get("title")).startsWith("outbox-failure-"))
             .extracting(f -> f.get("title"), f -> f.get("originalLanguage"))
             .containsExactly(
                 tuple("ACADEMY DINOSAUR", Map.of("languageId", 3, "owner", ownerId(3))),
