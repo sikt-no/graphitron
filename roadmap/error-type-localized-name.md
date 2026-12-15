@@ -1,7 +1,7 @@
 ---
 id: R1266
 title: "An @error type carries a localized, user-facing name that clients and @outbox(on: ERROR) can read"
-status: In Progress
+status: In Review
 bucket: feature
 priority: 5
 theme: error-channel
