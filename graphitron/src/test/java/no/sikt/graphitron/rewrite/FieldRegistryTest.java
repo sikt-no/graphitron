@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 
 @UnitTier
 class FieldRegistryTest {
@@ -43,25 +42,6 @@ class FieldRegistryTest {
         var another = simpleColumnField("FilmInput", "year");
         registry.classify(coords("FilmInput", "year"), another);
         assertThat(view).containsKey(coords("FilmInput", "year"));
-    }
-
-    @Test
-    void classifyInput_acceptsResolved_withoutCentralStorage() {
-        var registry = new FieldRegistry();
-        var resolution = new InputFieldResolution.Resolved(simpleColumnField("FilmInput", "title"));
-        // No exception, no central-map mutation. The output-fields map stays empty.
-        registry.classifyInput("FilmInput", "title", null, resolution);
-        assertThat(registry.entries()).isEmpty();
-    }
-
-    @Test
-    void classifyInput_acceptsUnresolved_withoutCentralStorage() {
-        var registry = new FieldRegistry();
-        var resolution = new InputFieldResolution.Unresolved("title", null,
-            no.sikt.graphitron.model.diagnostics.Rejection.unknownColumn(
-                "no such column", "title", java.util.List.of()));
-        registry.classifyInput("FilmInput", "title", null, resolution);
-        assertThat(registry.entries()).isEmpty();
     }
 
     @Test

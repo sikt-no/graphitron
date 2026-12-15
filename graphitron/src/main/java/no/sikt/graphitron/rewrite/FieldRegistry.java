@@ -1,31 +1,18 @@
 package no.sikt.graphitron.rewrite;
 
-import graphql.language.SourceLocation;
 import graphql.schema.FieldCoordinates;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
-import no.sikt.graphitron.rewrite.model.InputField;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 
 /**
- * Field-axis classification registry. Two named operations:
- *
- * <ul>
- *   <li>{@link #classify(FieldCoordinates, GraphitronField)} — output-field path. Writes
- *       to a private {@code Map<FieldCoordinates, GraphitronField>} (the previously bare
- *       {@code fields} map in {@code GraphitronSchemaBuilder.buildSchema}, lifted into the
- *       registry). Asserts no prior entry.
- *   <li>{@link #classifyInput(String, String, SourceLocation, InputFieldResolution)} —
- *       input-field path. A no-op: input fields are embedded in
- *       {@code ArgumentRef.PlainInputArg.fields()} or the consuming carrier
- *       by their owner, not stored in a central map, so the registry doesn't own their
- *       persistence. It used to emit a classifier trace record, which is gone; the method
- *       stays only until its one caller stops calling it.
- * </ul>
+ * Output-field classification registry: {@link #classify(FieldCoordinates, GraphitronField)}
+ * writes to a private {@code Map<FieldCoordinates, GraphitronField>} and asserts no prior entry.
+ * Input fields are not registered here; they are embedded in
+ * {@code ArgumentRef.PlainInputArg.fields()} or the consuming carrier by their owner.
  */
 public final class FieldRegistry {
 
@@ -81,17 +68,6 @@ public final class FieldRegistry {
                 + expectedExistingClass.getSimpleName() + " but got " + existing.getClass().getSimpleName());
         }
         fields.put(coords, field);
-    }
-
-    /**
-     * Accepts an input-field classification and stores nothing: input fields are persisted by
-     * their owner. Kept only until its one caller stops calling it.
-     */
-    public void classifyInput(String parentTypeName, String fieldName, SourceLocation location,
-            InputFieldResolution resolution) {
-        Objects.requireNonNull(parentTypeName, "parentTypeName");
-        Objects.requireNonNull(fieldName, "fieldName");
-        Objects.requireNonNull(resolution, "resolution");
     }
 
     /** Returns the current output-field classification for {@code coords}, or {@code null}. */

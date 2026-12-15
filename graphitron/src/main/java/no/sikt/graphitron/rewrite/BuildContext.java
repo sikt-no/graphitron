@@ -177,11 +177,9 @@ class BuildContext {
      */
     final TypeRegistry typeRegistry = new TypeRegistry();
     /**
-     * Field-axis classification registry. {@code GraphitronSchemaBuilder.buildSchema} routes
-     * output-field writes through {@link FieldRegistry#classify}; every call site of
-     * {@link #classifyInputField} also notifies via {@link FieldRegistry#classifyInput} for
-     * trace emission only (input fields are stored embedded in their parent type, not in a
-     * central map).
+     * Output-field classification registry. {@code GraphitronSchemaBuilder.buildSchema} routes
+     * output-field writes through {@link FieldRegistry#classify}; input fields are stored embedded
+     * in their parent type, not in a central map.
      */
     final FieldRegistry fieldRegistry = new FieldRegistry();
     /**
@@ -359,7 +357,7 @@ class BuildContext {
     /**
      * The build's single "is this object type a node?" predicate, shared by the classifier's
      * promotion gate and the pre-classification consumers that used to read {@code @node} off SDL
-     * (reachability seeding, the arrival fold). One instance per build so the catalog's per-table
+     * (reachability seeding). One instance per build so the catalog's per-table
      * metadata cache is warmed once.
      */
     final NodeDeclaration nodeDeclaration;
@@ -3089,12 +3087,6 @@ class BuildContext {
                 decodeLedger.recordRefusal(refusedAt, unresolved.rejection());
             }
         }
-        // Trace-only: input fields are stored embedded in their parent type rather than in a
-        // central map, so the registry doesn't own their persistence; this is the canonical
-        // emission point.
-        fieldRegistry.classifyInput(parentTypeName, field.getName(),
-            field.getDefinition() != null ? field.getDefinition().getSourceLocation() : null,
-            resolution);
         return resolution;
     }
 
