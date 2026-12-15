@@ -1,13 +1,13 @@
 ---
 id: R1255
 title: "A cold capture plans as a warm one does and inserts what it reads first"
-status: Spec
+status: Ready
 bucket: dx
 priority: 4
 theme: dev-loop
 depends-on: []
 created: 2026-12-10
-last-updated: 2026-12-14
+last-updated: 2026-12-15
 ---
 
 # A cold capture plans as a warm one does and inserts what it reads first
