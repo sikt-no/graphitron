@@ -6035,22 +6035,6 @@ class GraphitronSchemaBuilderTest {
             @Override public Set<Class<?>> variants() { return Set.of(MutationField.DmlTableField.class); }
         },
 
-        DELETE_MUTATION_NO_INPUT_ARG(
-            "@mutation(typeName: DELETE) without an input arg → UnclassifiedField",
-            """
-            type Film @table(name: "film") { title: String }
-            type Query { x: String }
-            type Mutation { deleteFilm: Film @mutation(typeName: DELETE) }
-            """,
-            schema -> {
-                var field = schema.field("Mutation", "deleteFilm");
-                assertThat(field).isInstanceOf(UnclassifiedField.class);
-                assertThat(((UnclassifiedField) field).reason())
-                    .contains("no input argument found on @mutation field");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
-        },
-
         DELETE_MUTATION_MISSING_PK_COVERAGE(
             "R266: @mutation(typeName: DELETE) on a composite-PK table with one PK column missing and "
                 + "no covered UK, without multiRow → UnclassifiedField carrying "
@@ -7506,20 +7490,6 @@ class GraphitronSchemaBuilderTest {
                 assertThat(f.reason()).contains("list-typed nested input types");
             }),
 
-        DML_TWO_INPUT_ARGS_REJECTED(
-            "DML mutation with two input arguments → UnclassifiedField (Invariant #1)",
-            """
-            type Film @table(name: "film") { title: String }
-            input FilmInputA { filmId: Int! @field(name: "film_id") title: String }
-            input FilmInputB { description: String }
-            type Query { x: String }
-            type Mutation { updateFilm(a: FilmInputA, b: FilmInputB): Film @mutation(typeName: UPDATE) }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "updateFilm");
-                assertThat(f.reason()).contains("more than one input argument");
-            }),
-
         DML_UPDATE_LIST_LIST_OK(
             "DML UPDATE with listed input + listed @table return → DmlTableField with inputArg.list() == true",
             """
@@ -7739,28 +7709,6 @@ class GraphitronSchemaBuilderTest {
                 var f = (UnclassifiedField) schema.field("Mutation", "updateFilms");
                 assertThat(f.rejection()).isInstanceOf(Rejection.Deferred.class);
                 assertThat(f.reason()).contains("UPDATE", "multiRow: true", "not yet supported");
-            }),
-
-        R246_UPDATE_ARG_CONDITION_STRUCTURAL_REJECTED(
-            "R246: arg-level @condition on a direct-@table/ID-return UPDATE @mutation field argument → UnclassifiedField with Rejection.AuthorError.Structural",
-            """
-            type Film @table(name: "film") { title: String }
-            input FilmInput {
-                filmId: Int! @field(name: "film_id")
-                title: String
-            }
-            type Query { x: String }
-            type Mutation {
-                updateFilm(
-                    in: FilmInput!
-                    @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "argCondition"})
-                ): Film @mutation(typeName: UPDATE)
-            }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "updateFilm");
-                assertThat(f.rejection()).isInstanceOf(Rejection.AuthorError.Structural.class);
-                assertThat(f.reason()).contains("@condition", "@mutation field argument", "not supported");
             }),
 
         // ===== Forbidden directive on an otherwise-valid DML payload carrier =====

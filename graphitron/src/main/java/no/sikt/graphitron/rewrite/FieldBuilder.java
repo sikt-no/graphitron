@@ -4453,17 +4453,13 @@ class FieldBuilder {
             SourceLocation location, GraphQLFieldDefinition fieldDef,
             java.util.function.Function<DmlReturnExpression, GraphitronField> builder,
             Optional<HelperRef.Encode> encodeReturn) {
-        // A table-bound DML return re-fetches the written rows by primary key (the rows<Name>
-        // reentry companion keys its follow-up SELECT on the RETURNING-captured PK), so a PK-less
-        // table has no key to correlate on. Reject here, at the single DML chokepoint, so the
-        // reentry arms always carry a non-null PK-self-identity correlation.
+        // A table-bound DML return re-fetches the written rows by primary key, so the reentry arms
+        // carry a non-null primary-key correlation.
         if (returnType instanceof ReturnTypeRef.TableBoundReturnType noPk
                 && !noPk.table().hasPrimaryKey()) {
-            return new UnclassifiedField(parentTypeName, fieldName, location, Rejection.structural(
-                "@mutation field '" + fieldName + "' returns @table type '" + noPk.returnTypeName()
-                + "' backed by table '" + noPk.table().tableName() + "', which has no primary key; "
-                + "the mutation's follow-up SELECT re-fetches the written rows by primary key. "
-                + "Add a primary key to the table or return ID"));
+            throw new IllegalStateException("the write " + parentTypeName + "." + fieldName + " re-reads table '"
+                + noPk.table().tableName() + "', which has no primary key, which the store refuses as"
+                + " KEY_TABLE_WITHOUT_PRIMARY_KEY before the walk reads it");
         }
         // Resolve the return's look-ahead verdict once at this single DML chokepoint. A
         // TableInterfaceType return (single-table @table @discriminate) classifies to a
@@ -4986,81 +4982,41 @@ class FieldBuilder {
     }
 
     /**
-     * Outcome of {@link #resolveDmlWalkerInputArg}: the raw input arg surface, or a typed
-     * rejection.
-     *
-     * <p>Every walker-driven verb resolves its write target off the field (DELETE from
-     * {@code @mutation(table:)}; INSERT / UPDATE additionally from the return-derived rung) and
-     * re-derives the input fields against it. {@code RawArg} carries only the slim arg facts
-     * plus the {@link GraphitronType.InputType} verdict (whose {@code schemaType()} yields the
-     * raw {@link graphql.schema.GraphQLInputObjectField}s).
+     * The raw input arg surface of a walker-driven write: the slim arg facts plus the
+     * {@link GraphitronType.InputType} verdict (whose {@code schemaType()} yields the raw
+     * {@link graphql.schema.GraphQLInputObjectField}s).
      */
-    private sealed interface DmlWalkerInputArgResolution {
-        record RawArg(String argName, String argTypeName, boolean list,
-                      GraphitronType.InputType inputType) implements DmlWalkerInputArgResolution {}
-        record Rejected(GraphitronField field) implements DmlWalkerInputArgResolution {}
-    }
+    private record DmlWalkerInputArg(String argName, String argTypeName, boolean list,
+                                     GraphitronType.InputType inputType) {}
 
     /**
      * Shared pre-walker resolution for the four walker-driven UPDATE / DELETE
      * classifiers ({@link #classifyUpdateTableField}, {@link #classifyUpdatePayloadField},
-     * {@link #classifyDeleteTableField}, {@link #classifyDeletePayloadField}). Resolves the single
-     * {@code @table} input argument into the slim {@link no.sikt.graphitron.rewrite.model.InputArgRef}
-     * arg surface, applying the arg-shape rejections (more-than-one-arg, non-{@code @table} arg,
-     * {@code @condition}-on-arg). These are the argument's property rather than per-field
-     * admissibility; none of these classifiers calls {@code MutationInputResolver.resolveInput}.
-     *
-     * <p>{@code multiRow} handling is the caller's concern, since it diverges by verb: UPDATE
-     * rejects it outright (the dispatch does so before calling this), DELETE turns it into the
-     * {@link no.sikt.graphitron.rewrite.model.DeleteRows.Broadcast} arm (the walker does so).
-     *
-     * <p>This method stays verb-agnostic: the write target is the field's fact
-     * ({@code @mutation(table:)}, or the return-derived rung for INSERT / UPDATE), resolved by
-     * the per-verb write-target resolvers ({@link #resolveDeleteWriteTarget},
-     * {@link #resolveReturnCapableWriteTarget}). A genuinely non-input-object argument (a
-     * scalar/enum), more-than-one input argument, and {@code @condition}-on-arg are structural
-     * rejections here for every verb.
+     * {@link #classifyDeleteTableField}, {@link #classifyDeletePayloadField}): the write's one
+     * input-object argument. The store refuses a write taking no input object, several, a scalar
+     * or an enum (WRITE_INPUT_NOT_ONE_OBJECT) or a {@code @condition} on its argument
+     * (READ_SURFACE_ON_WRITE) before the walk runs; the throws guard against a write wider or other
+     * than the one written.
      */
-    private DmlWalkerInputArgResolution resolveDmlWalkerInputArg(
-            GraphQLFieldDefinition fieldDef, String parentTypeName, String name, SourceLocation location) {
-        // Resolve the single input argument's slim surface, rejecting the shape constraints that are
-        // the arg's property rather than per-field admissibility.
-        GraphitronType foundInput = null;
-        String argName = null;
-        String argTypeName = null;
-        boolean list = false;
-        for (var arg : fieldDef.getArguments()) {
-            var argType = arg.getType();
-            boolean argList = GraphQLTypeUtil.unwrapNonNull(argType) instanceof GraphQLList;
-            String typeName = ((GraphQLNamedType) GraphQLTypeUtil.unwrapAll(argType)).getName();
-            // Registry-free look-ahead at the @mutation arg's input type. A non-input-object
-            // argument (a scalar/enum) is the shape error.
-            var resolvedType = typeBuilder.lookAheadVerdict(typeName);
-            if (!(resolvedType instanceof GraphitronType.InputType)) {
-                return new DmlWalkerInputArgResolution.Rejected(new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                    "@mutation fields take exactly one input-object argument; found '" + arg.getName()
-                    + "' of type '" + typeName + "'")));
-            }
-            if (arg.hasAppliedDirective(BuildContext.DIR_CONDITION)) {
-                return new DmlWalkerInputArgResolution.Rejected(new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                    "@condition on a @mutation field argument is not supported")));
-            }
-            if (foundInput != null) {
-                return new DmlWalkerInputArgResolution.Rejected(new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                    "@mutation field has more than one input argument")));
-            }
-            foundInput = resolvedType;
-            argName = arg.getName();
-            argTypeName = typeName;
-            list = argList;
+    private DmlWalkerInputArg resolveDmlWalkerInputArg(GraphQLFieldDefinition fieldDef, String parentTypeName) {
+        if (fieldDef.getArguments().size() != 1) {
+            throw new IllegalStateException("the write " + parentTypeName + "." + fieldDef.getName() + " takes "
+                + fieldDef.getArguments().size() + " arguments, which the store refuses as"
+                + " WRITE_INPUT_NOT_ONE_OBJECT before the walk reads it");
         }
-        if (foundInput == null) {
-            return new DmlWalkerInputArgResolution.Rejected(new UnclassifiedField(parentTypeName, name, location,
-                Rejection.structural("no input argument found on @mutation field")));
+        var arg = fieldDef.getArguments().get(0);
+        String typeName = ((GraphQLNamedType) GraphQLTypeUtil.unwrapAll(arg.getType())).getName();
+        if (!(typeBuilder.lookAheadVerdict(typeName) instanceof GraphitronType.InputType inputType)) {
+            throw new IllegalStateException("the write " + parentTypeName + "." + fieldDef.getName()
+                + " takes no input object, which the store refuses as WRITE_INPUT_NOT_ONE_OBJECT before the walk reads it");
         }
-        // The write target comes from the field (@mutation(table:), or the return-derived rung
-        // for INSERT / UPDATE); the input carries no table fact of its own.
-        return new DmlWalkerInputArgResolution.RawArg(argName, argTypeName, list, (GraphitronType.InputType) foundInput);
+        if (arg.hasAppliedDirective(BuildContext.DIR_CONDITION)) {
+            throw new IllegalStateException("the write " + parentTypeName + "." + fieldDef.getName()
+                + " carries @condition on its argument, which the store refuses as READ_SURFACE_ON_WRITE"
+                + " before the walk reads it");
+        }
+        boolean list = GraphQLTypeUtil.unwrapNonNull(arg.getType()) instanceof GraphQLList;
+        return new DmlWalkerInputArg(arg.getName(), typeName, list, inputType);
     }
 
     /**
@@ -5183,15 +5139,11 @@ class FieldBuilder {
         String argName;
         String argTypeName;
         boolean list;
-        switch (resolveDmlWalkerInputArg(fieldDef, parentTypeName, name, location)) {
-            case DmlWalkerInputArgResolution.Rejected r -> { return new DeleteWriteTarget.Rejected(r.field()); }
-            case DmlWalkerInputArgResolution.RawArg raw -> {
-                rawInput = raw.inputType();
-                argName = raw.argName();
-                argTypeName = raw.argTypeName();
-                list = raw.list();
-            }
-        }
+        var raw = resolveDmlWalkerInputArg(fieldDef, parentTypeName);
+        rawInput = raw.inputType();
+        argName = raw.argName();
+        argTypeName = raw.argTypeName();
+        list = raw.list();
 
         // 2. Write target from @mutation(table:). Single-sourced with the binding-walk grounder
         // (RecordBindingResolver.groundDmlMutationField) through
@@ -5206,13 +5158,10 @@ class FieldBuilder {
                 return new DeleteWriteTarget.Rejected(new UnclassifiedField(parentTypeName, name, location,
                     ctx.unknownTableRejection(u.namedTable())));
             }
-            case MutationInputResolver.WriteTableRef.None ignored -> {
-                return new DeleteWriteTarget.Rejected(new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                    "@mutation(typeName: DELETE) field '" + name + "' has no write target: name the table "
-                    + "to delete from with @mutation(table: \"<table>\") on this field. A DELETE "
-                    + "cannot derive its table from the return type — the row is gone after the statement, "
-                    + "so a @table return is not supported.")));
-            }
+            case MutationInputResolver.WriteTableRef.None ignored ->
+                throw new IllegalStateException("the delete " + parentTypeName + "." + name + " names no table,"
+                    + " which the store refuses as WRITE_WITHOUT_TABLE (or, returning a @table type,"
+                    + " REREAD_OF_DELETED_ROWS) before the walk reads it");
         }
 
         // 3. Input fields against the write target, mirroring the validator's input-field
@@ -5466,15 +5415,11 @@ class FieldBuilder {
         String argName;
         String argTypeName;
         boolean list;
-        switch (resolveDmlWalkerInputArg(fieldDef, parentTypeName, name, location)) {
-            case DmlWalkerInputArgResolution.Rejected r -> { return new ReturnCapableWriteTarget.Rejected(r.field()); }
-            case DmlWalkerInputArgResolution.RawArg raw -> {
-                rawInput = raw.inputType();
-                argName = raw.argName();
-                argTypeName = raw.argTypeName();
-                list = raw.list();
-            }
-        }
+        var raw = resolveDmlWalkerInputArg(fieldDef, parentTypeName);
+        rawInput = raw.inputType();
+        argName = raw.argName();
+        argTypeName = raw.argTypeName();
+        list = raw.list();
 
         // 2. Winning write target from the single-producer helper (rung 1 > rung 2).
         TableRef writeTarget;
@@ -5484,27 +5429,9 @@ class FieldBuilder {
                 return new ReturnCapableWriteTarget.Rejected(new UnclassifiedField(parentTypeName, name, location,
                     ctx.unknownTableRejection(u.namedTable())));
             }
-            case MutationInputResolver.WriteTableRef.None ignored -> {
-                // No live source resolved. A carrier-shaped payload that resolved no rung is the
-                // record-element and ID-element population: this seat runs before any return-type
-                // validation, so it is the only diagnostic those two shapes get, and the generic
-                // text below would steer both at an edit that cannot help them. The shape comes
-                // from the recognizer's published fact, shared with the scalar-return seat in
-                // MutationInputResolver.validateReturnType.
-                String payloadSdl = ((GraphQLNamedType) GraphQLTypeUtil.unwrapAll(fieldDef.getType())).getName();
-                var ungrounded = MutationInputResolver.ungroundedCarrier(payloadSdl, ctx);
-                if (ungrounded.isPresent()) {
-                    return new ReturnCapableWriteTarget.Rejected(new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                        "@mutation(typeName: " + kind + ") field '" + name + "' has no write target: the return "
-                        + "payload '" + payloadSdl + "' is carrier-shaped, but "
-                        + MutationInputResolver.ungroundedCarrierSteer(kind, ungrounded.get()))));
-                }
-                // Not carrier-shaped at all. Lead the message with the preferred (return-derived) fix.
-                return new ReturnCapableWriteTarget.Rejected(new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                    "@mutation(typeName: " + kind + ") field '" + name + "' has no write target: return the "
-                    + "row's @table type or a carrier payload whose data field is that @table "
-                    + "type (preferred), or name the table with @mutation(table: \"<table>\") on this field.")));
-            }
+            case MutationInputResolver.WriteTableRef.None ignored ->
+                throw new IllegalStateException("the " + kind + " " + parentTypeName + "." + name + " is read on no"
+                    + " table, which the store refuses as WRITE_WITHOUT_TABLE before the walk reads it");
         }
 
         // 3. The rung tables, for the must-agree cross-check. Rung 1 comes from its single producer,

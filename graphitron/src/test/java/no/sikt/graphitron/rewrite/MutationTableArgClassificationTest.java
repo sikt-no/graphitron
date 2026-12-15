@@ -78,22 +78,6 @@ class MutationTableArgClassificationTest {
     }
 
     @Test
-    void noWriteTarget_rejectionLeadsWithMutationTableArg() {
-        // No @mutation(table:): the rejection names the fix and explains that the return cannot
-        // supply the table for a DELETE.
-        var schema = TestSchemaHelper.buildSchema("""
-            input FilmDeleteInput { filmId: Int! @field(name: "film_id") }
-            type Query { x: String }
-            type Mutation { deleteFilm(in: FilmDeleteInput!): ID @mutation(typeName: DELETE) }
-            """);
-        assertThat(validate(schema))
-            .extracting(ValidationError::message)
-            .anyMatch(m -> m.contains("has no write target")
-                        && m.contains("@mutation(table:")
-                        && m.contains("a @table return is not supported"));
-    }
-
-    @Test
     void mutationTableArg_onInsert_classifiesViaRung2() {
         // INSERT is in TABLE_ARG_SUPPORTED_VERBS: @mutation(table:) is the rung-2 write target for
         // the encoded-ID / scalar-return shape whose return names no table. No @table on the input.
@@ -370,22 +354,5 @@ class MutationTableArgClassificationTest {
         assertThat(mut.write().listInput()).isTrue();
         assertThat(updateRowsOf(mut)).isNotNull();
         assertThat(schema.diagnostics()).isEmpty();
-    }
-
-    @Test
-    void updateNoWriteTarget_rejectionLeadsWithReturnDerivedFix() {
-        // No rung resolves (a bare ID return, no @mutation(table:)): the rejection leads with
-        // the preferred return-derived fix, then @mutation(table:).
-        var schema = TestSchemaHelper.buildSchema("""
-            input FilmInput { title: String }
-            type Query { x: String }
-            type Mutation { updateFilm(in: FilmInput!): ID @mutation(typeName: UPDATE) }
-            """);
-        assertThat(schema.field("Mutation", "updateFilm")).isInstanceOf(UnclassifiedField.class);
-        assertThat(validate(schema))
-            .extracting(ValidationError::message)
-            .anyMatch(m -> m.contains("has no write target")
-                        && m.indexOf("return the row's @table type") < m.indexOf("@mutation(table:")
-                        && m.contains("@mutation(table:"));
     }
 }

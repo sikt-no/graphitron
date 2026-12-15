@@ -61,9 +61,10 @@ class TriggerFactPopulationPinTest {
             }
             type Mutation {
                 createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
-                deleteFilm(id: ID!): ID @mutation(typeName: DELETE, multiRow: true, table: "film", failOnMissing: true)
+                deleteFilm(in: FilmKey!): String @mutation(typeName: DELETE, multiRow: true, table: "film", failOnMissing: true)
             }
             input FilmInput { title: String }
+            input FilmKey { filmId: Int! @field(name: "film_id") }
             """.formatted(STUB, STUB, STUB));
     }
 

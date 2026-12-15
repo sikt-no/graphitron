@@ -490,9 +490,8 @@ class SingleRecordPayloadPipelineTest {
         // emitter, which does not exist. The mutation classifier rejects at classify time with
         // a per-mismatch message naming the carrier, the data field, and pointing to @service
         // as the right path. The record-element payload derives no write target from its
-        // return, so @mutation(table:) supplies it; write-target resolution runs before the
-        // payload scan, so without it the field rejects at the no-write-target seat instead
-        // (payload_recordElementCarrier_withoutTableArg_steersAtServiceProducer pins that steer).
+        // return, so @mutation(table:) supplies it; without it the store refuses the write as
+        // WRITE_WITHOUT_TABLE.
         String sdl = """
             type Film @table(name: "film") { title: String }
             type FilmDto { title: String }
@@ -641,10 +640,8 @@ class SingleRecordPayloadPipelineTest {
     //
     // A structurally well-formed carrier payload that no DML producer bound is published by the
     // recognizer as CarrierBinding.NotACarrier.UngroundedDmlCarrier, and the rejection wording forks
-    // on its element kind. The populations split across two seats, which is why the fixtures below
-    // read the two messages: a record- or ID-element carrier resolves no write-target rung, so
-    // FieldBuilder.resolveReturnCapableWriteTarget's no-source arm rejects it before any return-type
-    // validation runs. The @table-element population reaches
+    // on its element kind. A record- or ID-element carrier resolves no write-target rung, which the
+    // store refuses as WRITE_WITHOUT_TABLE before the walk runs. The @table-element population reaches
     // MutationInputResolver.validateReturnType's scalar arm instead, and post-fix nothing an SDL
     // fixture can express lands there: a @table-element payload that resolves rung 1 at classify
     // time resolved it at grounding time too, so it grounds. The residual population there is a
@@ -654,60 +651,10 @@ class SingleRecordPayloadPipelineTest {
 
     @ParameterizedTest
     @EnumSource(value = DmlKind.class, names = {"UPDATE"})
-    void payload_recordElementCarrier_withoutTableArg_steersAtServiceProducer(DmlKind kind) {
-        // A record-element carrier's rows come from a producer, so neither of the generic message's
-        // two fixes (return the row's @table type, name the table) helps. Naming a table with
-        // @mutation(table:) does make it ground, but only onto the per-verb record-element
-        // rejection pinned by payload_recordElement_dmlMutationRejectsAtClassifier.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            type FilmDto { title: String }
-            type FilmDtoPayload { film: FilmDto }
-            input FilmInput { %s }
-            type Inventory @table(name: "inventory") {
-                aFilmDto: FilmDto @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmCardData"})
-            }
-            type Query { inventories: [Inventory!]! }
-            type Mutation { %s(in: FilmInput!): FilmDtoPayload @mutation(typeName: %s) }
-            """.formatted(inputBody(kind), mutationName(kind), kind.name()));
-
-        var mutField = schema.field("Mutation", mutationName(kind));
-        assertThat(mutField).isInstanceOf(UnclassifiedField.class);
-        var reason = ((UnclassifiedField) mutField).rejection().message();
-        assertThat(reason)
-            .contains("'FilmDtoPayload' is carrier-shaped", "data field 'film' is record-backed",
-                "producing @service return type")
-            .doesNotContain("not yet supported");
-    }
-
-    @ParameterizedTest
-    @EnumSource(value = DmlKind.class, names = {"UPDATE"})
-    void payload_idElementCarrier_withoutTableArg_steersAtDeleteOnlyPermit(DmlKind kind) {
-        // The ID-element data field is the DELETE PK-echo permit. On INSERT / UPDATE a table name
-        // does not unlock it, so the steer points at the return shape instead.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            type FilmIdPayload { id: ID! }
-            input FilmInput { %s }
-            type Query { x: String }
-            type Mutation { %s(in: FilmInput!): FilmIdPayload @mutation(typeName: %s) }
-            """.formatted(inputBody(kind), mutationName(kind), kind.name()));
-
-        var mutField = schema.field("Mutation", mutationName(kind));
-        assertThat(mutField).isInstanceOf(UnclassifiedField.class);
-        var reason = ((UnclassifiedField) mutField).rejection().message();
-        assertThat(reason)
-            .contains("'FilmIdPayload' is carrier-shaped", "data field 'id' echoes the primary key",
-                "only @mutation(typeName: DELETE) may return")
-            .doesNotContain("not yet supported");
-    }
-
-    @ParameterizedTest
-    @EnumSource(value = DmlKind.class, names = {"UPDATE"})
     void payload_idElementCarrier_withTableArg_stillGroundsAndHitsPerVerbRejection(DmlKind kind) {
         // The counterpart that keeps the per-verb rejection from reading as dead code: naming the
         // table grounds the payload, so it classifies as a ResultReturnType and reaches the
-        // PK-echo-permit rejection rather than the ungrounded-carrier steer above.
+        // PK-echo-permit rejection.
         var schema = TestSchemaHelper.buildSchema("""
             type Film @table(name: "film") { title: String }
             type FilmIdPayload { id: ID! }
