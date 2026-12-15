@@ -42,7 +42,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * {@code Mutation.insertFilmReportingFailure}: a {@code FilmReported} message when the insert commits,
  * and when it rolls back the failure message {@code Mutation.insertFilmReportingFailure.failed},
  * carrying the error the field's {@code @error} channel claimed it as ({@code kind}, {@code detail}),
- * the title asked for and the mounted principal ({@code by}).
+ * its name in every language, the object a {@code @construct} of texts builds on each error type
+ * ({@code feilnavn}), and in Bokmål alone ({@code navnNb}), the title asked for and the mounted
+ * principal ({@code by}).
  *
  * <p>Each case finds its rows by a title only it wrote, and its log lines by an alias only it used,
  * which the field's path in every line the carrier logs names. The connection cases are built on what
@@ -128,7 +130,8 @@ class OutboxFailureExecutionTest {
 
     private static String insert(String alias, String in) {
         return alias + ": insertFilmReportingFailure(in: " + in + ") { film { id } errors { __typename"
-            + " ... on FilmInsertLanguageMissing { message } ... on FilmInsertValueMissing { message } } }";
+            + " ... on FilmInsertLanguageMissing { message navn { nb nn en } }"
+            + " ... on FilmInsertValueMissing { message navn { nb nn en } } } }";
     }
 
     // --- reading back ------------------------------------------------------------------------------
@@ -136,6 +139,9 @@ class OutboxFailureExecutionTest {
     private static List<Map<String, Object>> failures(String title) {
         return dsl.fetch("select payload -> 'kind' is not null as has_kind, payload -> 'detail' is not null"
                 + " as has_detail, payload ->> 'kind' as kind, payload ->> 'detail' as detail,"
+                + " payload -> 'feilnavn' is not null as has_feilnavn, payload -> 'feilnavn' ->> 'nb' as feilnavn_nb,"
+                + " payload -> 'feilnavn' ->> 'nn' as feilnavn_nn, payload -> 'feilnavn' ->> 'en' as feilnavn_en,"
+                + " payload ->> 'navnNb' as navn_nb,"
                 + " payload ->> 'by' as by from outbox where type = ? and payload ->> 'title' = ?", FAILED, title)
             .intoMaps();
     }
@@ -164,13 +170,21 @@ class OutboxFailureExecutionTest {
         assertThat(result.getErrors()).as("claimed into the payload").isEmpty();
         var error = ((List<Map<String, Object>>) ((Map<String, Object>) ((Map<String, Object>) result.getData()).get(a))
             .get("errors")).getFirst();
-        assertThat(error).containsEntry("__typename", "FilmInsertLanguageMissing");
+        assertThat(error).containsEntry("__typename", "FilmInsertLanguageMissing")
+            .as("the name the error type's construct builds from its texts")
+            .containsEntry("navn", Map.of("nb", "Språket finnes ikke", "nn", "Språket finst ikkje",
+                "en", "The language does not exist"));
         assertThat(films(title)).as("the write rolled back").isZero();
         assertThat(reported(title)).as("and the success message with it").isZero();
         assertThat(failures(title)).singleElement().satisfies(row -> assertThat(row)
             .as("the type and message the client was shown")
             .containsEntry("kind", "FilmInsertLanguageMissing")
             .containsEntry("detail", error.get("message"))
+            .as("and its name, whole and in Bokmål alone")
+            .containsEntry("feilnavn_nb", "Språket finnes ikke")
+            .containsEntry("feilnavn_nn", "Språket finst ikkje")
+            .containsEntry("feilnavn_en", "The language does not exist")
+            .containsEntry("navn_nb", "Språket finnes ikke")
             .as("read on the field's connection, its session still mounted")
             .containsEntry("by", "alice"));
     }
@@ -189,6 +203,7 @@ class OutboxFailureExecutionTest {
         assertThat(failures(title).getLast())
             .containsEntry("has_kind", false)
             .containsEntry("has_detail", false)
+            .containsEntry("has_feilnavn", false)
             .containsEntry("by", "alice");
     }
 
@@ -198,7 +213,7 @@ class OutboxFailureExecutionTest {
         var title = marker() + "-" + "x".repeat(255);
         var a = alias();
         var result = execute(engine(), "mutation { " + a + ": insertFilmReportingFailure(in: {title: \"" + title
-            + "\", languageId: 1}) { film { id } errors { __typename ... on FilmWriteInvalid { path message } } } }");
+            + "\", languageId: 1}) { film { id } errors { __typename ... on FilmWriteInvalid { path message navn { nb } } } } }");
 
         assertThat(result.getErrors()).as("the refusal is payload data, not an error").isEmpty();
         var payload = (Map<String, Object>) ((Map<String, Object>) result.getData()).get(a);
@@ -207,13 +222,16 @@ class OutboxFailureExecutionTest {
         var error = ((List<Map<String, Object>>) payload.get("errors")).getFirst();
         assertThat(error).containsEntry("__typename", "FilmWriteInvalid")
             .containsEntry("path", List.of(a, "in", "title"))
-            .containsEntry("message", "size must be between 0 and 255");
+            .containsEntry("message", "size must be between 0 and 255")
+            .as("a constant whatever the source, here a GraphQLError rather than an exception")
+            .containsEntry("navn", Map.of("nb", "Ugyldig verdi"));
         assertThat(films(title)).isZero();
         assertThat(reported(title)).isZero();
         assertThat(failures(title)).singleElement().satisfies(row -> assertThat(row)
             .as("the refusal, as the client was shown it")
             .containsEntry("kind", "FilmWriteInvalid")
             .containsEntry("detail", error.get("message"))
+            .containsEntry("navn_nb", "Ugyldig verdi")
             .containsEntry("by", "alice"));
     }
 

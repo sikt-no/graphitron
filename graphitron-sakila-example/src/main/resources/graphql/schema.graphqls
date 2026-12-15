@@ -2083,6 +2083,21 @@ type FilmCreateConstraintViolation @error(handlers: [{
 type FilmWriteInvalid @error(handlers: [{handler: VALIDATION}]) {
     path: [String!]!
     message: String!
+    navn: Feilnavn! @construct(argMapping: """
+        nb: "Ugyldig verdi",
+        nn: "Ugyldig verdi",
+        en: "Invalid value"
+    """)
+}
+
+# A name for a kind of film error, in each language the schema writes one in. Each error type of
+# FilmInsertError builds it with a @construct whose every slot a text fills, so it is the same for
+# every error of the type and reached only from @error types; GraphQLQueryTest and
+# OutboxFailureExecutionTest read it.
+type Feilnavn {
+    nb: String!
+    nn: String!
+    en: String!
 }
 
 union FilmCreateError = FilmCreateConstraintViolation | FilmWriteInvalid
@@ -2232,15 +2247,26 @@ type FilmRentalRateUpdatePayload {
 # own: a languageId naming no language trips the foreign key (23503), an explicit null
 # rentalDuration the NOT NULL column (23502). FilmWriteInvalid takes the over-long title the
 # VALIDATION handler rejects before the statement. Every member declares path and message with one
-# type, so an @outbox on the failure outcome can name $error.__typename and $error.message here.
+# type, so an @outbox on the failure outcome can name $error.__typename and $error.message here, and
+# builds navn from texts, so it can name $error.navn and $error.navn.nb.
 type FilmInsertLanguageMissing @error(handlers: [{handler: DATABASE, sqlState: "23503"}]) {
     path: [String!]!
     message: String!
+    navn: Feilnavn! @construct(argMapping: """
+        nb: "Språket finnes ikke",
+        nn: "Språket finst ikkje",
+        en: "The language does not exist"
+    """)
 }
 
 type FilmInsertValueMissing @error(handlers: [{handler: DATABASE, sqlState: "23502"}]) {
     path: [String!]!
     message: String!
+    navn: Feilnavn! @construct(argMapping: """
+        nb: "En påkrevd verdi mangler",
+        nn: "Ein påkravd verdi manglar",
+        en: "A required value is missing"
+    """)
 }
 
 union FilmInsertError = FilmInsertLanguageMissing | FilmInsertValueMissing | FilmWriteInvalid
@@ -6418,10 +6444,11 @@ type Mutation {
     # constraint violations; see FilmInsertError. It writes a message on each outcome
     # (OutboxFailureExecutionTest): FilmReported when the insert commits, and when it rolls back the
     # failure message, under the default event Mutation.insertFilmReportingFailure.failed, carrying
-    # the error it was claimed as, the title asked for and the mounted principal.
+    # the error it was claimed as, its name in every language and in Bokmål alone, the title asked
+    # for and the mounted principal.
     insertFilmReportingFailure(in: FilmCreateInput!): FilmInsertPayload @mutation(typeName: INSERT, table: "film")
         @outbox(event: "FilmReported", argMapping: "reported: in.title")
-        @outbox(on: ERROR, argMapping: "kind: $error.__typename, detail: $error.message, title: in.title, by: $session.principal")
+        @outbox(on: ERROR, argMapping: "kind: $error.__typename, detail: $error.message, feilnavn: $error.navn, navnNb: $error.navn.nb, title: in.title, by: $session.principal")
 
     # A @service mutation over a list of input objects whose errors union shares FilmWriteInvalid, a
     # {handler: VALIDATION} type, with the DML carriers above: the shape a consumer reaches by putting

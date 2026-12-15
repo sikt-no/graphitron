@@ -68,6 +68,7 @@ class OutboxFailureCompanionTest {
     private static List<Map<String, Object>> messages(String title) {
         return dsl.fetch("select payload -> 'kind' is not null as has_kind, payload -> 'detail' is not null as has_detail,"
                 + " payload ->> 'kind' as kind, payload ->> 'detail' as detail, payload ->> 'by' as by,"
+                + " payload ->> 'navnNb' as navn_nb, payload -> 'feilnavn' ->> 'en' as feilnavn_en,"
                 + " payload ->> 'operation' as operation from outbox where type = ? and payload ->> 'title' = ?",
                 EVENT, title)
             .intoMaps();
@@ -103,7 +104,10 @@ class OutboxFailureCompanionTest {
         }
 
         assertThat(messages(title)).singleElement().satisfies(row -> assertThat(row)
-            .containsEntry("kind", "FilmInsertValueMissing"));
+            .containsEntry("kind", "FilmInsertValueMissing")
+            .as("and the name that member's construct builds, read through its own fetchers class")
+            .containsEntry("navn_nb", "En påkrevd verdi mangler")
+            .containsEntry("feilnavn_en", "A required value is missing"));
     }
 
     @Test

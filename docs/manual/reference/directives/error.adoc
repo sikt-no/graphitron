@@ -143,6 +143,34 @@ Both fields read `getAttemptedId()`. The accessor therefore has to return `film_
 
 `typeName:` is required, and must name one node type whose key is one column. An `@error` type stands for no table, so there is nothing for a bare `@nodeId` to inherit its node from; and the field is one value, so a node type keyed on several columns, or an interface or union standing for several node types, has nothing to be encoded from one accessor, and the build says so (`ERROR_FIELD_UNREADABLE`), naming the count of key columns.
 
+[#constant-fields]
+== Fields that are the same for every error
+
+An extra field may also return an object of your own type, built by a xref:construct.adoc[`@construct`] whose every slot a text fills. Its value is the same for every error of the type, whatever the error's source: a name for the kind of error in each language a client may show, say, which the client chooses between itself.
+
+[source,graphql]
+----
+type Feilnavn {
+  nb: String!
+  nn: String!
+  en: String!
+}
+
+type FilmLanguageMissing @error(handlers: [{handler: DATABASE, sqlState: "23503"}]) {
+  path: [String!]!
+  message: String!
+  navn: Feilnavn! @construct(argMapping: """
+    nb: "Språket finnes ikke",
+    nn: "Språket finst ikkje",
+    en: "The language does not exist"
+  """)
+}
+----
+
+The field reads nothing from the matched exception, so the handler's class needs no getter for it, and a `VALIDATION` type's `GraphQLError` source reads it the same. Each text fills a `String` field. A construct here fills its slots with texts only; one filling a slot from a source reads the exception as if it were a row, and is refused (`CONSTRUCT_SOURCE_UNSUPPORTED`). See xref:construct.adoc#a-text-as-a-slots-value[a text as a slot's value] for how a text is written and what is refused.
+
+An xref:outbox.adoc[`@outbox(on: ERROR)`] can carry the object, or one of its fields, when every error type of the field's errors field builds it alike: `$error.navn` writes it as a JSON object, `$error.navn.nb` one of its texts.
+
 == Constraints
 
 * `@error` only takes effect when the type appears as (or in a union behind) an `errors:` field on a payload reachable from a xref:service.adoc[`@service`] field. A standalone `@error` type with no carrier is rejected at classify time.
@@ -152,6 +180,7 @@ Both fields read `getAttemptedId()`. The accessor therefore has to return `film_
 * For `GENERIC`, `className:` is required. The build rejects a `GENERIC` handler without it.
 * For `DATABASE`, supply at least one of `code:`, `sqlState:`, or `matches:` (otherwise every `SQLException` on the channel routes to this type, which is rarely the intent).
 * `code:` and `sqlState:` cannot be combined: the build rejects a `DATABASE` entry carrying both, since the two discriminators are vendor-conflicting. Split into two entries, one per discriminator. Vendor portability: prefer `sqlState` (PostgreSQL is specific, Oracle is generic), narrowed with a `matches:` substring where needed.
+* An extra field is a scalar or an enum read from the source, or an object a `@construct` of texts builds; any other object field is not supported.
 * An extra field carrying xref:nodeId.adoc[`@nodeId`] needs `typeName:` naming one node type keyed on a single column, and an accessor returning that column's type; see xref:#nodeid-extra-field[Publishing a node id from an extra field].
 * Applies only to `OBJECT`. Interfaces and unions cannot carry `@error` directly — the union-of-error-types pattern works because the union *members* are individually `@error`-decorated.
 

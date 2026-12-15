@@ -21,7 +21,7 @@ directive @construct(argMapping: String!) on FIELD_DEFINITION
 
 |`argMapping`
 |`String!`
-|The slots and what fills them. Each entry is `slot: source`; multiple entries are comma-separated, the same syntax as `argMapping` on xref:service.adoc[`@service`] and xref:routine.adoc[`@routine`].
+|The slots and what fills them. Each entry is `slot: source`, the source a column of the parent's row or, on a field of an xref:error.adoc[`@error`] type, a text; multiple entries are comma-separated, the same syntax as `argMapping` on xref:service.adoc[`@service`] and xref:routine.adoc[`@routine`].
 |===
 
 == Slots
@@ -41,9 +41,42 @@ The mapping closes the scope: every slot is filled by the entry naming it, and a
 
 == Where the parent's row comes from
 
-A construct is built from a table row: its field is on a xref:table.adoc[`@table`] type, or on a nesting type read off one, and the mapping's right-hand sides name columns of that row's table. A construct reached where no table row is read, under an object a xref:service.adoc[`@service`] returns or with no source at all, is not generated yet (xref:../defects.adoc#construct-source-unsupported[`CONSTRUCT_SOURCE_UNSUPPORTED`], at the `@construct`, the detail what the source is).
+A construct whose every slot a text fills reads nothing from its parent, so it needs no row; see <<a-text-as-a-slots-value>>. Any other construct is built from a table row: its field is on a xref:table.adoc[`@table`] type, or on a nesting type read off one, and the mapping's right-hand sides name columns of that row's table. A construct reached where no table row is read, under an object a xref:service.adoc[`@service`] returns or with no source at all, is not generated yet (xref:../defects.adoc#construct-source-unsupported[`CONSTRUCT_SOURCE_UNSUPPORTED`], at the `@construct`, the detail what the source is).
 
 A right-hand side naming no column of the parent's table, by its SQL or its jOOQ name, or a path of more than one name, which names nothing in a row, is refused at the mapping (xref:../defects.adoc#argmapping-path-unresolved[`ARGMAPPING_PATH_UNRESOLVED`]), the detail the right-hand side as written.
+
+[#a-text-as-a-slots-value]
+== A text as a slot's value
+
+The right-hand side of an entry may be a text instead of a source: a JSON string, written in double quotes, which fills the slot with that text whatever the parent is. Inside the quotes a comma or a dot is part of the text, and the JSON escapes `\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t` and `\uXXXX` are read as JSON reads them. The quotes are easiest to write in a block string:
+
+[source,graphql]
+----
+type Feilnavn {
+  nb: String!
+  nn: String!
+  en: String!
+}
+
+type FilmLanguageMissing @error(handlers: [{handler: DATABASE, sqlState: "23503"}]) {
+  path: [String!]!
+  message: String!
+  navn: Feilnavn! @construct(argMapping: """
+    nb: "Språket finnes ikke",
+    nn: "Språket finst ikkje",
+    en: "The language does not exist"
+  """)
+}
+----
+
+A construct whose every slot a text fills builds a constant, the same object under every parent, and only a field of an `@error` type may carry one for now: its value is the same for every error of the type (see xref:error.adoc#constant-fields[Fields that are the same for every error]). A constant reads nothing of the error it is on, so it needs no getter on the handler's class.
+
+* A text anywhere else, in a `@construct` on a field of a type that is no `@error` type, or in the `argMapping` of any other directive, is refused at the mapping (xref:../defects.adoc#literal-site-unsupported[`LITERAL_SITE_UNSUPPORTED`]), the detail the text as written.
+* A text is a `String`, so it fills only a slot a plain `String` field reads. A text for a slot a list, another scalar or a foreign `@nodeId` reads is refused at the mapping (xref:../defects.adoc#argmapping-source-misfit[`ARGMAPPING_SOURCE_MISFIT`]), the detail the slot and the field's type.
+* A construct on an `@error` type that fills a slot from a source rather than a text reads its parent, which is an exception rather than a row, so it is refused at the `@construct` (xref:../defects.adoc#construct-source-unsupported[`CONSTRUCT_SOURCE_UNSUPPORTED`]), as any construct of sources there is.
+* A malformed text, an unclosed quote, an unknown escape or anything after the closing quote, is refused at the mapping (xref:../defects.adoc#argmapping-unparseable[`ARGMAPPING_UNPARSEABLE`]).
+
+A type a constant builds is reached from no table, and is generated all the same: each of its fields reads the text its slot holds.
 
 == The default context
 
@@ -95,7 +128,7 @@ type Language @table(name: "language") {
 
 == One type under several parents
 
-Every column filling one slot has the same Java type, under every parent, after any converter the column carries: each field of the constructed type has one fetcher, reading the slot as one type whatever parent filled it. Where two parents fill a slot from columns of different types the nesting fields are refused, each with the type it fills the slot with (xref:../defects.adoc#nesting-slot-types-differ[`NESTING_SLOT_TYPES_DIFFER`]). The rule is the one every nesting type follows, the slot being filled from the column of its own name where no `@construct` says otherwise.
+Every value filling one slot has the same Java type, under every parent, after any converter a column carries, a text being a `String`: each field of the constructed type has one fetcher, reading the slot as one type whatever parent filled it. Where two fields fill a slot with values of different types, two columns of different types or a text and a column that is no `String`, the fields are refused, each with the type it fills the slot with (xref:../defects.adoc#nesting-slot-types-differ[`NESTING_SLOT_TYPES_DIFFER`]). The rule is the one every nesting type follows, the slot being filled from the column of its own name where no `@construct` says otherwise.
 
 == Constraints
 
