@@ -3830,30 +3830,6 @@ class FieldBuilder {
      */
     private GraphitronField classifyMutationRoutineChain(GraphQLFieldDefinition fieldDef,
             String parentTypeName, String name, SourceLocation location) {
-        // The fourth cell: @routine + @reference on the mutation field *with* a carrier return
-        // is the right fact asserted at the wrong grain — the path belongs to the payload's
-        // data field, whose rows it fetches, not to the field that runs the routine. Reject as
-        // a typed directive conflict (the @routine + @splitQuery precedent) rather than admit a
-        // second spelling: one fact stated at two grains would need an agreement check the
-        // data-field placement exists to make unrepresentable, and admitting the spelling later
-        // is additive while retiring it breaks published schemas. Seat-gated to this Mutation
-        // chain classifier so the diagnostic cannot leak onto Query chains, which share
-        // walkRoutineChain.
-        String rawReturnName = baseTypeName(fieldDef);
-        String elementReturnName = ctx.isConnectionType(rawReturnName)
-            ? ctx.connectionElementTypeName(rawReturnName) : rawReturnName;
-        if (!(ctx.resolveReturnType(elementReturnName, buildWrapper(fieldDef))
-                instanceof ReturnTypeRef.TableBoundReturnType)
-                && ctx.scanStructuralRoutineCarrierPayload(elementReturnName)
-                    instanceof BuildContext.DmlPayloadScan.Admit fourthCell) {
-            return new UnclassifiedField(parentTypeName, name, location,
-                Rejection.directiveConflict(List.of(DIR_ROUTINE, DIR_REFERENCE),
-                    "a @routine Mutation field returning the payload carrier '" + elementReturnName
-                    + "' cannot also carry @reference — the reference path's seat is the payload's "
-                    + "data field ('" + fourthCell.dataField().getName() + "'), the field whose "
-                    + "rows it fetches, not the field that runs the routine; drop @reference from "
-                    + "the mutation field (the data field's single name-matched hop is implicit)"));
-        }
         return switch (walkRoutineChain(fieldDef, parentTypeName, name, /*headTable=*/null,
                 RoutineDirectiveResolver.Seat.WRITE)) {
             case ChainWalk.Rejected r ->
@@ -3967,14 +3943,9 @@ class FieldBuilder {
 
         var binding = routineEmittedBinding(payloadName);
         if (binding.isEmpty()) {
-            // Grounding skipped: surface the name-match derivation's typed failure when that is
-            // the cause (the one failure the implicit form makes reachable from a directiveless
-            // field); anything else left the record class unloadable, a catalog-integrity fault.
-            if (BuildContext.deriveRoutineCarrierPairs(resolvedNode.resultTable(), tableElement.table())
-                    instanceof BuildContext.RoutineCarrierKeying.Unmatched unmatched) {
-                return new UnclassifiedField(parentTypeName, name, location,
-                    Rejection.structural(unmatched.message()));
-            }
+            // Grounding skipped. A routine result lacking a column of the data field's key is the
+            // store's NO_ROUTE_TO_TARGET, refused before the walk runs; anything else left the
+            // record class unloadable, a catalog-integrity fault.
             return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
                 "@routine mutation field '" + name + "' returns carrier '" + payloadName
                 + "', but no producer binding grounded for it — the data field's @table record "
@@ -3982,23 +3953,9 @@ class FieldBuilder {
         }
         var routineEmitted = binding.get();
 
-        // D7: outcome (b) — the routine succeeded and the committed row is invisible to the
-        // post-commit re-read (a row-level-security read policy) — makes the zero-row re-read a
-        // first-class success path, so a non-null single data field would have graphql-java's
-        // non-null propagation null the whole payload and destroy the errors list. A list data
-        // field renders the zero-row read as an empty list and is exempt from this rule; with an
-        // errors field present, the store's OUTCOME_FIELD_NON_NULL rule admits a non-null
-        // list too, which the Outcome error arm renders as an empty list.
-        var dataWrapper = buildWrapper(admit.dataField());
-        if (dataWrapper instanceof FieldWrapper.Single single && !single.nullable()) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                "the routine carrier's data field ('" + admit.dataField().getName()
-                + "') must be nullable: the post-commit re-read can legitimately return no row "
-                + "(a row-level-security read policy may hide the row the routine just wrote), "
-                + "and non-null propagation would null the whole payload, destroying the errors "
-                + "list. Remove the '!' from the data field's type"));
-        }
-
+        // A non-null single data field cannot answer a re-read finding no row (a row-level-security
+        // read policy may hide the row the routine just wrote); the store refuses it as
+        // ROUTINE_WRITE_NON_NULL_RE_READ_UNSUPPORTED before the walk runs.
         Optional<ErrorChannel.Mapped> channel = detectStructuralDmlErrorChannel(payloadName);
 
         // A grounded binding implies the carrier registered as a JooqTableRecordType at the

@@ -80,12 +80,13 @@ class RoutineWriteAdmissionTest {
 
     /**
      * The shapes the store admits and the emitter does not render yet, each kept out of the rows by
-     * name and refused by the walk: a table-bound return with no step after its routine (a lift), an
+     * name: a table-bound return with no step after its routine (a lift), an
      * object result with two fields re-reading the written rows, one encoding a node id from the
      * returned keys beside its re-read, and a non-null single re-read with no errors field. Each is a
      * stored deferral at the field, {@code defects/routine-write-unrendered} pinning the codes; the
      * node id also draws NODE_ID_LANDS_ON_TABLE, the node-id rule not yet taking a routine result's
-     * name-matched keys as the path to the node's table.
+     * name-matched keys as the path to the node's table. The walk refuses the first three too; the
+     * non-null re-read is the store's alone.
      */
     private static final String UNRENDERED = "defects/routine-write-unrendered";
 
@@ -102,7 +103,7 @@ class RoutineWriteAdmissionTest {
             return null;
         });
         Map<FieldCoordinates, GraphitronField> classified = TestSchemaHelper.walkBundle(Scenario.load(UNRENDERED).composed()).model().fields();
-        for (String field : List.of("lifted", "twice", "withId", "nonNull")) {
+        for (String field : List.of("lifted", "twice", "withId")) {
             assertThat(classified.get(FieldCoordinates.coordinates("Mutation", field)))
                 .as("the walk refuses Mutation." + field + ", so no generated schema states it")
                 .isInstanceOf(GraphitronField.UnclassifiedField.class);

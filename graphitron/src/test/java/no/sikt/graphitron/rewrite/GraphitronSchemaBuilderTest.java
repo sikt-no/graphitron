@@ -6942,53 +6942,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void mutationRoutineCarrierFourthCellRejectsAsDirectiveConflictNamingTheDataField() {
-        // @routine + @reference on the mutation field WITH a carrier return: the right fact at
-        // the wrong grain. Rejects as the typed directive conflict naming the data field as the
-        // path's seat, not the generic not-table-bound rejection.
-        var schema = build("""
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type RentFilmPayload { rental: Rental }
-            type Query { rental: Rental }
-            type Mutation {
-              rentFilm(inventoryId: Int!, customerId: Int!): RentFilmPayload
-                @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
-                @reference(path: [{table: "rental"}])
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "rentFilm");
-        assertThat(f.rejection()).isInstanceOf(Rejection.InvalidSchema.DirectiveConflict.class);
-        assertThat(f.reason())
-            .contains("'rental'")
-            .contains("drop @reference")
-            .doesNotContain("@table-annotated return type");
-    }
-
-    @Test
-    void mutationRoutineCarrierUnmatchedTargetKeyRejectsWithCarrierSeatWording() {
-        // A routine result that does not expose the target's PK column by name rejects with the
-        // carrier seat's own wording: candidate hint over the routine's actual columns, the one
-        // fix that works, and no 'condition:' clause (a condition join has no key tuple to
-        // capture, so that fix would land the author in a second rejection).
-        var schema = build("""
-            type Actor @table(name: "actor") { firstName: String }
-            type ActorPayload { actor: Actor }
-            type Query { actor: Actor }
-            type Mutation {
-              filmsForActor(actorId: Int!, minLength: Int!): ActorPayload
-                @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "filmsForActor");
-        assertThat(f.rejection()).isNotInstanceOf(Rejection.Deferred.class);
-        assertThat(f.reason())
-            .contains("actor_id")
-            .contains("film_id") // candidate hint lists the routine result's columns
-            .contains("expose the key column from the routine")
-            .doesNotContain("condition:");
-    }
-
-    @Test
     void mutationRoutineCarrierReferenceOnDataFieldLandsPointedDeferred() {
         // A data field carrying @reference is the explicit path declaration, the follow-up's
         // question: the would-admit-but-for-the-directive probe lands a pointed typed Deferred
@@ -7053,27 +7006,6 @@ class GraphitronSchemaBuilderTest {
         assertThat(f.reason())
             .contains("element type 'ID'")
             .contains("routine write has no PK-echo shape");
-    }
-
-    @Test
-    void mutationRoutineCarrierNonNullDataFieldRejectsForNullability() {
-        // D7: outcome (b) — the routine succeeded and the committed row is invisible to the
-        // post-commit re-read — makes the zero-row re-read a first-class success path, so a
-        // non-null single data field is an author error naming the zero-row reason.
-        var schema = build("""
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type RentFilmPayload { rental: Rental! }
-            type Query { rental: Rental }
-            type Mutation {
-              rentFilm(inventoryId: Int!, customerId: Int!): RentFilmPayload
-                @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "rentFilm");
-        assertThat(f.kind()).isEqualTo(RejectionKind.AUTHOR_ERROR);
-        assertThat(f.reason())
-            .contains("must be nullable")
-            .contains("no row");
     }
 
     @Test
