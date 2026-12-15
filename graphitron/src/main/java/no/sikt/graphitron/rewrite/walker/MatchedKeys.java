@@ -11,13 +11,10 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * The shared PK-or-UK matcher both {@link UpdateRowsWalker} and
- * {@link DeleteRowsWalker} call. Extracts UpdateRowsWalker's original Stages 4-5 (candidate-
+ * The PK-or-UK matcher {@link UpdateRowsWalker} calls. Extracts UpdateRowsWalker's original Stages 4-5 (candidate-
  * key enumeration + PK-first subset match + {@link MatchedKey} lift) so the row-identification logic
- * lives once. The match itself is verb-neutral: it asks "which catalog key does this input cover?",
- * which is the one concern UPDATE and DELETE genuinely share. What differs (UPDATE partitions into
- * SET/WHERE around the key; DELETE treats the whole input as WHERE and the key as a single-row guard)
- * stays in the respective walkers.
+ * lives once. The match itself is verb-neutral: it asks "which catalog key does this input cover?".
+ * What is verb-specific (UPDATE partitions into SET/WHERE around the key) stays in the walker.
  *
  * <p>This is the seam for a future shared {@code PredicateCarrier.LookupRows}
  * carrier (if a third consumer makes the shared contract clearest): it grows from this helper plus the

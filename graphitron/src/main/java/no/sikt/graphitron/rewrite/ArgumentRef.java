@@ -281,7 +281,7 @@ public sealed interface ArgumentRef {
          *
          * <p>{@code lookupKeyFields} / {@code setFields} are the typed partition of {@code fields}.
          * The only verbs constructing a {@code TableInputArg} are INSERT and the query-side
-         * composite-key lookup (UPDATE and DELETE ride their walker carriers); for both,
+         * composite-key lookup (UPDATE rides its walker carrier, and a DELETE is the store's); for both,
          * {@code setFields} is empty and every admissible input field flows into
          * {@code lookupKeyFields}. Both lists are sealed on {@link InputField.LookupKeyField} /
          * {@link InputField.SetField} respectively; each permits the value carrier
@@ -322,7 +322,7 @@ public sealed interface ArgumentRef {
             /**
              * Factory: every top-level admissible carrier goes to {@code lookupKeyFields}, with an
              * empty {@code setFields}. The only callers are INSERT and the query-side composite-key
-             * lookup (UPDATE and DELETE ride their walker carriers); neither has a SET partition,
+             * lookup (UPDATE rides its walker carrier, and a DELETE is the store's); neither has a SET partition,
              * and INSERT walks {@code fields()} directly for VALUES emit, so an empty
              * {@code setFields} is correct.
              *
@@ -330,9 +330,9 @@ public sealed interface ArgumentRef {
              * is admitted by flattening onto the outer table, but {@code lookupKeyFields} is left as
              * the top-level carrier filter (a {@code NestingField} is not a {@code LookupKeyField}, so
              * it does not appear here). The flat leaf partition that carries the nested wire access
-             * path lives where it is actually consumed: on the {@code UpdateRows} / {@code DeleteRows}
-             * walker carriers ({@code SetColumn} / {@code KeyColumn}, whose broad {@code extraction}
-             * slot holds the {@link CallSiteExtraction.NestedInputField}) for UPDATE / DELETE, and
+             * path lives where it is actually consumed: on the {@code UpdateRows}
+             * walker carrier ({@code SetColumn} / {@code KeyColumn}, whose broad {@code extraction}
+             * slot holds the {@link CallSiteExtraction.NestedInputField}) for UPDATE, and
              * recomputed at emit from the {@code fields()} envelope for INSERT VALUES. Reusing
              * {@code List<LookupKeyField>} as a path-bearing flat view would be only half-honest: the
              * composite arms narrow their {@code extraction} to {@code NodeIdDecodeKeys} and cannot

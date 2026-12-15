@@ -338,8 +338,8 @@ Define a graphitron-generated mutation field.
 
 `multiRow`: opt-in acknowledgement that a `@mutation(typeName: DELETE)` may affect more than
 one database row. When the input's filter columns cover no primary key or unique key, the
-`DeleteRowsWalker` rejects an under-keyed DELETE at schema-classify time so a non-unique filter
-cannot silently broadcast; `multiRow: true` opts into that broadcast deliberately. Rejected on
+build rejects the DELETE (WRITE_INPUT_COVERS_NO_KEY) so a non-unique filter cannot silently
+broadcast; `multiRow: true` opts into that broadcast deliberately. Rejected on
 `typeName: INSERT` (INSERT has no WHERE clause to multiply over), on `typeName: UPDATE`
 (broadcast UPDATE is not supported; cover a PK or UK), and on `typeName: UPSERT` (refused under
 the new regime; see R145).

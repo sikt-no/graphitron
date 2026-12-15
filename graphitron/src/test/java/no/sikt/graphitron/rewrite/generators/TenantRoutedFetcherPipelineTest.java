@@ -172,16 +172,13 @@ class TenantRoutedFetcherPipelineTest {
     }
 
     /**
-     * A routed write keyed by a node id acquires through the per-class decode helper the
-     * registry mints for the slot projection. The pin is structural: the helper is declared on the
-     * fetcher class that routes on it, with the one {@code Object} in and {@code Object} out the
-     * divining fold's walk hands it (a dropped registration would compile here and fail at the
-     * consumer). That the call site reads the id through it, and that the routed statement runs
-     * on the decoded tenant, is the compilation and execution tiers' to show.
+     * A delete keyed by a node id is routed by the store, which reads the tenant off the key the id
+     * decodes to, at the tenant column's position, once per element of the list the call holds.
      */
     @Test
-    void deleteKeyedByNodeIdDeclaresTheTenantSlotHelperOnItsFetcherClass() {
-        var schema = multiTenant("""
+    void deleteKeyedByNodeIdRoutesOnTheDecodedKey() {
+        var sdl = """
+            interface Node { id: ID! }
             type FilmActor implements Node @table(name: "film_actor")
                     @node(keyColumns: ["actor_id", "film_id"]) {
                 id: ID! @nodeId
@@ -193,10 +190,14 @@ class TenantRoutedFetcherPipelineTest {
                     @mutation(typeName: DELETE, table: "film_actor")
             }
             input DeleteFilmActorInput { id: ID! @nodeId(typeName: "FilmActor") }
-            """);
+            """;
 
-        assertIsTenantSlotHelper(
-            method(schema, "MutationFetchers", "decodeFilmActorTenantSlot1OrThrow"));
+        assertThat(storeBackedMethod(tmp, sdl, "MutationFetchers", "deleteFilmActors").toString())
+            .contains("mapTenantLeaves(fake.code.generated.schema.OwnedConnections.tenantSlot(env.getArgument(\"in\"), \"id\")")
+            .contains(".value2()")
+            .contains("ConnectionKey.forTenant(_tenant)")
+            .contains("dslFor(env, _key)")
+            .doesNotContain("getDslContext(env)");
     }
 
     @Test

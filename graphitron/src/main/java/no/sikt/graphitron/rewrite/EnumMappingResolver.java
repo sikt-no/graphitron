@@ -208,8 +208,8 @@ final class EnumMappingResolver {
     /**
      * Builds one {@link InputColumnBindingGroup} per admissible field in an already-resolved
      * input-field list, for a query-side {@code @lookupKey} argument; the directive gates this
-     * walk from the {@code ARGUMENT_DEFINITION} at the call site. UPDATE and DELETE build their
-     * WHERE columns directly on their walker carriers and INSERT builds no binding set, so the
+     * walk from the {@code ARGUMENT_DEFINITION} at the call site. UPDATE builds its WHERE columns
+     * directly on its walker carrier, and an INSERT or a DELETE is the store's, so the
      * sole caller is query-side, reached by two routes that produce the same fact (input fields
      * resolved against a table, plus a lookup binding set): the deprecated {@code @table}-input
      * bridge, and the consumer-derived plain-input path, which re-derives the fields against the

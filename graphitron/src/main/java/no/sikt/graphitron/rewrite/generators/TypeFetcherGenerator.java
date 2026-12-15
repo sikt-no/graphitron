@@ -158,6 +158,12 @@ public class TypeFetcherGenerator {
                 result.add(generateInsertPayloadType(row.typeName(), services.inserts(), assembled, outputPackage));
                 continue;
             }
+            // A payload only deletes return hosts its fields in the same way, reading what the delete
+            // answered.
+            if (services.deletes().payloadFields().containsKey(row.typeName())) {
+                result.add(generateDeletePayloadType(row.typeName(), services.deletes(), assembled, outputPackage));
+                continue;
+            }
             // A payload a query root routine read returns hosts only its re-reading fields, which the
             // store renders whatever the classified model made of the type.
             if (services.routinePayloads().payloadFields().containsKey(row.typeName())) {
@@ -502,7 +508,6 @@ public class TypeFetcherGenerator {
         ChildField.RecordReadField.class,
         ChildField.RecordCompositeField.class,
         ChildField.SingleRecordIdField.class,
-        ChildField.SingleRecordIdFieldFromReturning.class,
         QueryField.QueryTableInterfaceField.class,
         ChildField.TableInterfaceField.class,
         ChildField.BatchedTableInterfaceField.class,
@@ -777,6 +782,10 @@ public class TypeFetcherGenerator {
             if (emitInsert(ctx, builder, field, outputPackage)) {
                 continue;
             }
+            // A mutation root delete, rendered off the store's rows.
+            if (emitDelete(ctx, builder, field, outputPackage)) {
+                continue;
+            }
             switch (field) {
                 case ChildField.ColumnBackedField cf -> {
                     if (parentTable == null) {
@@ -949,10 +958,6 @@ public class TypeFetcherGenerator {
                 // subselect; the read of it back is reified by FetcherEmitter.bind into a named
                 // source-only method (wrapped in LightFetcher), collected below. No-op arm here.
                 case ChildField.ParticipantColumnReferenceField ignored -> { }
-                // SingleRecordIdFieldFromReturning: the PK column read (+ optional NodeId
-                // encode) is reified by FetcherEmitter.bind into a named (DataFetchingEnvironment
-                // env) method, collected below. No-op arm here.
-                case ChildField.SingleRecordIdFieldFromReturning ignored -> { }
                 // The @service-carrier ID sibling: the Outcome/source narrowing + node-key
                 // read + NodeId encode is likewise reified by FetcherEmitter.bind into a named env
                 // method, collected below. No-op arm here.
@@ -1468,6 +1473,129 @@ public class TypeFetcherGenerator {
             }
         }
         return true;
+    }
+
+    /**
+     * Renders the delete at {@code field}'s coordinate, where the store states one: the frame around a
+     * call to the body {@link no.sikt.graphitron.emit.DeleteEmitter} renders, on the connection the store
+     * states for the delete; beside it the body, the record build, the methods the payload's id fields
+     * encode the answered rows through, and the {@code @outbox} companions. Around reaching its
+     * connection the frame registers the field's failure companion first. Whether it renders is the
+     * store's answer, so no leaf the walk gave the field is consulted.
+     */
+    private static boolean emitDelete(TypeFetcherEmissionContext ctx, TypeSpec.Builder builder,
+            GraphitronField field, String outputPackage) {
+        var rows = ctx.services().deletes();
+        var found = rows.at(field.parentTypeName(), field.name());
+        if (found.isEmpty()) {
+            return false;
+        }
+        var row = found.get();
+        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
+        var fetchers = className(units.fetchers(ctx.parentTypeName()));
+        var outbox = ctx.outboxFor(field.name())
+            .filter(r -> r.producer() instanceof no.sikt.graphitron.emit.OutboxQuery.Write);
+        var rendered = no.sikt.graphitron.emit.DeleteEmitter.render(row, outbox,
+            new no.sikt.graphitron.emit.DeleteEmitter.Runtime(outputPackage,
+                new no.sikt.graphitron.emit.NodeIdDecodeEmitter.Runtime(
+                    no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage), outputPackage),
+                outboxRuntime(outputPackage)));
+        rendered.companions().forEach(ctx::addCompanionMethod);
+        if (rendered.readsJsonValue()) {
+            ctx.requestOutboxJsonValue();
+        }
+        var frame = rows.frameFor(row);
+        var valueType = rendered.body().returnType();
+        var steps = new no.sikt.graphitron.emit.FrameEmitter.RootSteps(
+            failureRegistration(ctx, field.name(), outputPackage), CodeBlock.of(""));
+        builder.addMethod(no.sikt.graphitron.emit.FrameEmitter.render(frame,
+            units.fetcherEntryMethod(ctx.parentTypeName(), field.name()).methodName(), valueType,
+            new no.sikt.graphitron.emit.FrameEmitter.Body.Call(fetchers, rendered.body().name()),
+            frameRuntime(ctx, units), true, false,
+            no.sikt.graphitron.emit.FrameConnections.of(frame, rows.connectionFor(row.coordinate()), false,
+                rows.tenantType(), routing(outputPackage), field.parentTypeName() + "." + field.name()),
+            CodeBlock.of(""), steps));
+        builder.addMethod(rendered.body());
+        rendered.helpers().forEach(builder::addMethod);
+        rendered.payloadFields().values().forEach(builder::addMethod);
+        return true;
+    }
+
+    /**
+     * The fetchers class of a payload only deletes return: each id field encodes the rows the delete
+     * answered, which its parent holds, through the method {@link no.sikt.graphitron.emit.DeleteEmitter}
+     * renders beside the delete, or carries the delete's errors. Where the delete claims its errors into
+     * the payload the parent is the outcome: an id field reads the rows off its success, and answers
+     * nothing on its error arm, the empty list for a non-null list; the errors field answers the error
+     * list there and null on success. A payload several deletes return is read the same way under each,
+     * so the first delete's methods read it.
+     */
+    private static TypeSpec generateDeletePayloadType(String typeName, no.sikt.graphitron.emit.DeleteQuery.Rows rows,
+            graphql.schema.GraphQLSchema assembled, String outputPackage) {
+        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
+        var fetchersRef = units.fetchers(typeName);
+        var builder = TypeSpec.classBuilder(fetchersRef.simpleName()).addModifiers(Modifier.PUBLIC);
+        var ctx = new TypeFetcherEmissionContext(typeName, null);
+        var frameRuntime = frameRuntime(ctx, units);
+        var row = rows.payloadRenderedBy(typeName).orElseThrow(() -> new IllegalStateException(
+            "Graphitron generator bug (delete payload): no delete renders the payload " + typeName));
+        var payload = (no.sikt.graphitron.emit.DeleteQuery.Answer.Payload) row.answer();
+        var owner = className(units.fetchers(row.typeName()));
+        var outcome = className(units.outcome());
+        boolean held = rows.frameFor(row).outcome().isPresent();
+        var schemaType = assembled.getObjectType(typeName);
+        var written = ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD));
+        for (String fieldName : rows.payloadFields().get(typeName)) {
+            if (payload.errors().contains(fieldName)) {
+                builder.addMethod(MethodSpec.methodBuilder(fieldName)
+                    .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                    .returns(Object.class)
+                    .addParameter(ENV, "env")
+                    .addComment("The delete's errors where it claimed any, and null where it deleted.")
+                    .addStatement("return env.getSource() instanceof $T.ErrorList<?> errorList ? errorList.errors() : null",
+                        outcome)
+                    .build());
+                continue;
+            }
+            boolean list = payload.ids().stream().filter(i -> i.fieldName().equals(fieldName)).findFirst()
+                .orElseThrow().list();
+            TypeName element = ClassName.get(String.class);
+            TypeName value = list ? ParameterizedTypeName.get(LIST, element) : element;
+            var definition = schemaType.getFieldDefinition(fieldName);
+            boolean nonNullList = definition.getType() instanceof graphql.schema.GraphQLNonNull nonNull
+                && nonNull.getWrappedType() instanceof graphql.schema.GraphQLList;
+            var nothing = nonNullList
+                ? CodeBlock.of("$T.<$T>newResult().data($T.of()).build()", DATA_FETCHER_RESULT, value, LIST)
+                : CodeBlock.of("null");
+            var method = MethodSpec.methodBuilder(fieldName)
+                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                .returns(ParameterizedTypeName.get(DATA_FETCHER_RESULT, value))
+                .addParameter(ENV, "env")
+                .addStatement("$T source = env.getSource()", Object.class);
+            if (held) {
+                method.addComment("The parent is the delete's outcome: the rows answered on its success, nothing on its errors.")
+                    .beginControlFlow("if (source instanceof $T.ErrorList<?>)", outcome)
+                    .addStatement("return $L", nothing)
+                    .endControlFlow()
+                    .beginControlFlow("if (source instanceof $T.Success<?> success)", outcome)
+                    .addStatement("source = success.value()")
+                    .endControlFlow();
+            }
+            // An id is encoded off the rows answered and reads no table, so it takes no connection.
+            method.beginControlFlow("if (!(source instanceof $T<?> rows))", LIST)
+                .addStatement("return $L", nothing)
+                .endControlFlow()
+                .beginControlFlow("try")
+                .addStatement("@$T($S) $T writtenRows = ($T) rows", SuppressWarnings.class, "unchecked", written, written)
+                .addStatement("$T value = $T.$L(env, null, writtenRows)", value, owner,
+                    no.sikt.graphitron.emit.DeleteEmitter.payloadFieldMethod(row, fieldName))
+                .addStatement("return $T.<$T>newResult().data(value).build()", DATA_FETCHER_RESULT, value)
+                .nextControlFlow("catch ($T thrown)", Exception.class)
+                .addStatement("return $T.surfaceClientErrorOrRedact(thrown, env)", frameRuntime.errorRouter())
+                .endControlFlow();
+            builder.addMethod(method.build());
+        }
+        return builder.build();
     }
 
     /**
@@ -2166,121 +2294,7 @@ public class TypeFetcherGenerator {
                                                    no.sikt.graphitron.command.CarrierDsl carrierDsl) {
         return switch (f.write()) {
             case OperationMember.Write.Update w -> buildMutationUpdateFetcher(ctx, f, w, outputPackage, row, carrierDsl);
-            case OperationMember.Write.Delete w -> buildMutationDeleteFetcher(ctx, f, w, outputPackage, row, carrierDsl);
         };
-    }
-
-    /**
-     * Emits a fetcher for the Delete write arm: a synchronous static method that runs
-     * {@code dsl.deleteFrom(table).where(<key predicates>).returningResult(<keys>)} and
-     * encodes the returned keys as the field's {@code ID} or {@code [ID!]}.
-     *
-     * <p>Empty-match semantics follow the carrier arm ({@link #deleteMissPolicy}), the same reading
-     * the payload-returning DELETE gives it:
-     * <ul>
-     *   <li>{@link no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey}: a key that
-     *       matches no row is answered with the id the client sent, encoded from the input's
-     *       values.</li>
-     *   <li>{@link no.sikt.graphitron.rewrite.model.DeleteRows.FailOnMissing}: a key that matches
-     *       no row fails the call, redacted like any other exception here.</li>
-     *   <li>{@link no.sikt.graphitron.rewrite.model.DeleteRows.Broadcast}: the single-row form
-     *       answers {@code null} on no match, and the list form answers the deleted rows'
-     *       ids.</li>
-     * </ul>
-     *
-     * <p>A key-identified list input runs one statement per input row on the per-row loop the
-     * payload-returning bulk DELETE uses ({@link #perRowLoop}), so the answer holds one id per input
-     * key in input order and a strict miss rolls every row back. The loop's records are typed over
-     * {@link MutationField.DmlTableField#deleteReturning()}, primary key then node-key tail, which
-     * is the order {@link #missingRowEcho} builds an echo in, so a deleted row and an echoed one are
-     * one {@code RecordN} type whatever order the node's key lists its columns; the encode reads
-     * each column by field reference. The broadcast list form keeps its one statement, a
-     * {@code WHERE (cols) IN (...)} over every input row.
-     */
-    private static MethodSpec buildMutationDeleteFetcher(TypeFetcherEmissionContext ctx, MutationField.DmlTableField f,
-                                                          OperationMember.Write.Delete w,
-                                                          String outputPackage,
-                                                          no.sikt.graphitron.command.LauncherCommand row,
-                                                          no.sikt.graphitron.command.CarrierDsl carrierDsl) {
-        // The WHERE columns come off the DeleteRows carrier (deleteRows().whereColumns()) and
-        // the slim arg surface (inputArg). The carrier's KeyColumn list projects into the
-        // InputColumnBindingGroup shape the shared lookup-WHERE emitters consume via keyGroupsOf.
-        var inputArg = w.inputArg();
-        var tableRef = inputArg.table();
-        var tablesOnly = GeneratorUtils.ResolvedTableNames.ofTable(tableRef, outputPackage);
-        String tableLocal = tablesOnly.tableLocalName();
-        var deleteRows = w.deleteRows();
-        var whereGroups = keyGroupsOf(deleteRows.whereColumns());
-        var encode = switch (f.returnExpression()) {
-            case no.sikt.graphitron.rewrite.model.DmlReturnExpression.EncodedSingle e -> e.encode();
-            case no.sikt.graphitron.rewrite.model.DmlReturnExpression.EncodedList e -> e.encode();
-            default -> throw new IllegalStateException(
-                "DELETE fetcher '" + f.qualifiedName() + "' carries a non-encoded return; "
-                + "DmlTableField's compact constructor rejects that pairing");
-        };
-
-        if (inputArg.list()) {
-            if (deleteRows instanceof no.sikt.graphitron.rewrite.model.DeleteRows.Broadcast) {
-                var dmlChain = CodeBlock.builder().add(".deleteFrom($L)\n", tableLocal)
-                    .add(".where(").add(buildBulkLookupRowIn(whereGroups, tablesOnly, tableRef, clientExceptionClass(outputPackage))).add(")\n");
-                return buildDmlFetcher(ctx, f, f.returnExpression(),
-                    inputArg.name(), tableRef, tablesOnly, tableLocal,
-                    outputPackage, new KeyStatement.Chain(dmlChain.build()),
-                    f.dialectRequirement(), inputArg.list(), row, carrierDsl);
-            }
-            var returningCols = f.deleteReturning().orElseThrow().columns();
-            TypeName recordRowType = no.sikt.graphitron.rewrite.model.SourceKey.keyElementType(
-                new no.sikt.graphitron.rewrite.model.SourceKey.Wrap.Record(), returningCols);
-            TypeName resultType = ParameterizedTypeName.get(RESULT, recordRowType);
-            var perRow = buildBulkRecordPerRowDeleteBody(deleteRows, whereGroups, tableRef, tablesOnly,
-                tableLocal, returningCols, recordRowType, clientExceptionClass(outputPackage));
-            var loop = perRowLoop(ctx, f.name(), perRow, resultType, "deleted",
-                buildPkFieldList(returningCols, tablesOnly, tableRef), "DELETE", f.qualifiedName(), outputPackage,
-                returningCols);
-            return buildDmlFetcher(ctx, f, f.returnExpression(),
-                inputArg.name(), tableRef, tablesOnly, tableLocal, outputPackage,
-                f.dialectRequirement(), CodeBlock.of(""), /*listInput=*/ true,
-                valueType -> CodeBlock.builder()
-                    .add(loop)
-                    .addStatement("$T payload = deleted.map($L)", valueType, encodeLambda(encode, tablesOnly, tableRef))
-                    .build());
-        }
-
-        var chunk = buildLookupWhereSingleRow(whereGroups, tablesOnly, tableRef, "in", clientExceptionClass(outputPackage));
-        var statement = new KeyStatement.Chain(CodeBlock.builder()
-            .add(".deleteFrom($L)\n", tableLocal)
-            .add(".where(").add(chunk.whereExpr()).add(")\n")
-            .build());
-        var onMiss = deleteMissPolicy(deleteRows, idem -> missingRowEchoEncoded(idem, chunk, encode));
-        return buildDmlFetcher(ctx, f, f.returnExpression(),
-            inputArg.name(), tableRef, tablesOnly, tableLocal, outputPackage,
-            f.dialectRequirement(), chunk.decodeLocals(), /*listInput=*/ false,
-            valueType -> {
-                var b = CodeBlock.builder()
-                    .add(emitEncoded(ctx, f.name(), outputPackage, encode, valueType, tableRef, tablesOnly, statement,
-                        /*isList=*/ false, failFastInside(onMiss, "DELETE", f.qualifiedName())));
-                onMiss.filter(policy -> !(policy instanceof MissPolicy.FailFast))
-                    .ifPresent(policy -> b.add(singleRowMissBranch(policy, "DELETE", f.qualifiedName())));
-                return b.build();
-            });
-    }
-
-    /**
-     * A single-row write's miss branch over its {@code payload} local, from the
-     * {@link MissPolicy} its carrier arm reads as: {@link MissPolicy.Echo} assigns the echo,
-     * {@link MissPolicy.FailFast} throws {@link #singleRowMissThrow}. {@link MissPolicy.CountThenThrow}
-     * is a bulk-loop reading with no single-row meaning.
-     */
-    private static CodeBlock singleRowMissBranch(MissPolicy onMiss, String verb, String qualifiedName) {
-        var b = CodeBlock.builder().beginControlFlow("if (payload == null)");
-        switch (onMiss) {
-            case MissPolicy.Echo echo -> b.addStatement("payload = $L", echo.echo());
-            case MissPolicy.FailFast _ -> b.add(singleRowMissThrow(verb, qualifiedName));
-            case MissPolicy.CountThenThrow _ -> throw new IllegalStateException(
-                "single-row DML fetcher '" + qualifiedName + "' carries the bulk-only miss policy "
-                + onMiss.getClass().getSimpleName());
-        }
-        return b.endControlFlow().build();
     }
 
     /**
@@ -2299,7 +2313,7 @@ public class TypeFetcherGenerator {
      * The own-table column tuple a reference carrier writes to. Every write-side emitter reads its
      * columns through here, so the {@link FilterBinding.Remote} case has exactly one place to fail:
      * a remote-bound carrier identifies its target through a join and owns no column on this table,
-     * which the write rails' gates ({@code UpdateRowsWalker.classifyInto}, {@code DeleteRowsWalker.classifyInto}) reject before any
+     * which the write rail's gate ({@code UpdateRowsWalker.classifyInto}) rejects before any
      * emitter runs. Reaching here means a gate was bypassed, so it throws rather than inventing a
      * tuple and emitting a silently wrong statement.
      */
@@ -3396,7 +3410,7 @@ public class TypeFetcherGenerator {
      * projection is non-empty. WHERE clause is the key fieldBindings, chained
      * with {@code .and(...)} via the shared {@link #buildLookupWhereSingleRow} helper. Empty-match
      * semantics: {@code .fetchOne(...)} returns {@code null} when the WHERE clause matches no
-     * row, same as DELETE. A request whose SET map comes out empty is an empty patch: it runs
+     * row. A request whose SET map comes out empty is an empty patch: it runs
      * the key read ({@link KeyStatement.KeyedUpdate}) instead of the UPDATE, with the same
      * empty-match semantics.
      */
@@ -3630,8 +3644,7 @@ public class TypeFetcherGenerator {
      * nested shape would misalign the per-row cells. Empty when no SET leaf is nested.
      *
      * <p>Only the {@code UPDATE … FROM (VALUES …)} bulk shape needs this: it is the one bulk DML form
-     * whose column list must mean the same thing in every row. Bulk DELETE (per-row WHERE) reads each
-     * {@code row} independently, so it needs no cross-row nested-shape agreement.
+     * whose column list must mean the same thing in every row.
      */
     private static CodeBlock buildNestedShapeGuards(List<SetGroup> setGroups) {
         var prefixes = new LinkedHashSet<List<String>>();
@@ -3684,28 +3697,12 @@ public class TypeFetcherGenerator {
      * per-NodeId decode locals (for {@link InputColumnBindingGroup.DecodedRecordGroup} and for
      * arity-1 NodeId-decoded {@link InputColumnBinding.MapBinding}), plus the WHERE expression
      * that reads the typed slot values out of those locals.
-     *
-     * <p>{@code keyValues} holds, per bound target column (keyed by its SQL name), the value the
-     * WHERE compares as a Java value of the column's type: the decode local's {@code valueN()} for a
-     * node-id binding, {@code ColumnValues.fromWire(<column>.getDataType(), <wire value>)} for a plain
-     * one, which is the coercion the WHERE binds with, without the deprecated
-     * {@code DataType.convert(Object)}. It is
-     * keyed by column rather than listed because the groups emit in first-occurrence order, which
-     * is not the key's column order; a reader that needs key order walks its own column list and
-     * looks each one up.
-     *
-     * <p>{@code decodeLocalByPath} names, per node-id carrier's input access path, the decode local
-     * {@link #decodeLocals()} declares for it, so a reader needing another slot of the same decode
-     * (an idempotent DELETE's echo of a dropped node-key column) reads the record the WHERE
-     * already decoded rather than decoding it a second time.
      */
-    private record LookupWhereChunk(CodeBlock decodeLocals, CodeBlock whereExpr,
-                                    Map<String, CodeBlock> keyValues,
-                                    Map<List<String>, String> decodeLocalByPath) {}
+    private record LookupWhereChunk(CodeBlock decodeLocals, CodeBlock whereExpr) {}
 
     /**
      * Builds the single-row lookup-WHERE chunk: decode locals lifted to {@code postInGuard}, plus
-     * the WHERE expression chained with {@code .and(...)} per slot. Shared by DELETE and UPDATE.
+     * the WHERE expression chained with {@code .and(...)} per slot.
      *
      * <ul>
      *   <li>{@link InputColumnBindingGroup.MapGroup} — per binding, emits
@@ -3755,8 +3752,6 @@ public class TypeFetcherGenerator {
             ClassName clientException) {
         var locals = CodeBlock.builder();
         var whereExpr = CodeBlock.builder();
-        var keyValues = new java.util.LinkedHashMap<String, CodeBlock>();
-        var decodeLocalByPath = new java.util.LinkedHashMap<List<String>, String>();
         int slotIndex = 0;
         for (int gi = 0; gi < groups.size(); gi++) {
             var g = groups.get(gi);
@@ -3766,13 +3761,8 @@ public class TypeFetcherGenerator {
                         if (slotIndex > 0) whereExpr.add(".and(");
                         whereExpr.add("$T.$L.$L.eq(",
                             tablesOnly.tablesClass(), tableRef.javaFieldName(), binding.targetColumn().javaName());
-                        keyValues.putIfAbsent(binding.targetColumn().sqlName(),
-                            appendMapBindingValueExpr(whereExpr, locals, binding, mapLocal,
-                                tablesOnly, tableRef, gi, clientException));
-                        if (leafExtractionOf(binding.extraction()) instanceof CallSiteExtraction.NodeIdDecodeKeys) {
-                            decodeLocalByPath.putIfAbsent(
-                                accessPathOf(binding.fieldName(), binding.extraction()), "lookupKey" + gi);
-                        }
+                        appendMapBindingValueExpr(whereExpr, locals, binding, mapLocal,
+                            tablesOnly, tableRef, gi, clientException);
                         whereExpr.add(")");
                         if (slotIndex > 0) whereExpr.add(")");
                         slotIndex++;
@@ -3782,22 +3772,18 @@ public class TypeFetcherGenerator {
                     String recLocal = "lookupKey" + gi;
                     appendDecodeLocal(locals, recLocal, drg.extraction(),
                         ArgCallEmitter.nestedMapValueExpr(mapLocal, drg.accessPath()), drg.sourceFieldName(), clientException);
-                    decodeLocalByPath.putIfAbsent(drg.accessPath(), recLocal);
                     for (var binding : drg.bindings()) {
                         if (slotIndex > 0) whereExpr.add(".and(");
                         whereExpr.add("$T.$L.$L.eq($L.value$L())",
                             tablesOnly.tablesClass(), tableRef.javaFieldName(), binding.targetColumn().javaName(),
                             recLocal, binding.index() + 1);
-                        keyValues.putIfAbsent(binding.targetColumn().sqlName(),
-                            CodeBlock.of("$L.value$L()", recLocal, binding.index() + 1));
                         if (slotIndex > 0) whereExpr.add(")");
                         slotIndex++;
                     }
                 }
             }
         }
-        return new LookupWhereChunk(locals.build(), whereExpr.build(), Map.copyOf(keyValues),
-            Map.copyOf(decodeLocalByPath));
+        return new LookupWhereChunk(locals.build(), whereExpr.build());
     }
 
     /**
@@ -3809,10 +3795,9 @@ public class TypeFetcherGenerator {
      * to a local (declared into {@code locals}) reading that wire value and emits
      * {@code DSL.val(decoded.value1(), t.col.getDataType())}; otherwise emits
      * {@code DSL.val(ColumnValues.fromWire(t.col.getDataType(), <wire value>), t.col.getDataType())},
-     * the wire value coerced at the column behind its size bound. Returns the same value as a Java
-     * value of the column's type, unwrapped from {@code DSL.val}, for {@link LookupWhereChunk#keyValues()}.
+     * the wire value coerced at the column behind its size bound.
      */
-    private static CodeBlock appendMapBindingValueExpr(
+    private static void appendMapBindingValueExpr(
             CodeBlock.Builder whereExpr,
             CodeBlock.Builder locals,
             InputColumnBinding.MapBinding binding,
@@ -3828,21 +3813,20 @@ public class TypeFetcherGenerator {
             whereExpr.add("$T.val($L.value$L(), $T.$L.$L.getDataType())",
                 DSL, recLocal, binding.decodeSlot() + 1,
                 tablesOnly.tablesClass(), tableRef.javaFieldName(), binding.targetColumn().javaName());
-            return CodeBlock.of("$L.value$L()", recLocal, binding.decodeSlot() + 1);
+            return;
         }
         var dataType = CodeBlock.of("$T.$L.$L.getDataType()",
             tablesOnly.tablesClass(), tableRef.javaFieldName(), binding.targetColumn().javaName());
         var value = tablesOnly.fromWire(wireValue, dataType);
         whereExpr.add("$T.val($L, $L)", DSL, value, dataType);
-        return value;
     }
 
     /**
      * Declares a per-row decode local {@code recLocal} reading {@code mapLocal.get(sourceField)},
      * with {@code ThrowOnMismatch} raising {@link #decodeMismatchThrow}'s client error on a null
      * decode return: a wrong-type id is an authored-input contract violation. At the single-row mutation
-     * site a malformed id would surface as a runtime failure in any case, because the SET / DELETE
-     * WHERE shape has no per-row skip semantics to fall back on.
+     * site a malformed id would surface as a runtime failure in any case, because the SET / WHERE
+     * shape has no per-row skip semantics to fall back on.
      */
     private static void appendDecodeLocal(
             CodeBlock.Builder locals,
@@ -3965,176 +3949,14 @@ public class TypeFetcherGenerator {
     }
 
     /**
-     * Builds a bulk lookup-key row-tuple {@code IN} predicate from already-projected
-     * {@link InputColumnBindingGroup}s: emits
-     * {@code DSL.row(t.k1, ...).in(in.stream().map(row -> DSL.row(<per-slot value expr>)).toList())}.
-     * Per-row decode for {@link InputColumnBindingGroup.DecodedRecordGroup} and
-     * NodeIdDecodeKeys-extracted {@link InputColumnBinding.MapBinding} lives inside the stream
-     * lambda (one decode call per arg per row). One shape regardless of key arity (PostgreSQL
-     * renders 1-key {@code (col) IN ((v))} identically to {@code col IN (v)}).
-     *
-     * <p>The direct-return bulk DELETE projects its
-     * {@link no.sikt.graphitron.rewrite.model.DeleteRows} carrier's
-     * {@code whereColumns()} into these groups via {@link #keyGroupsOf} and calls this directly;
-     * there is no {@code TableInputArg}-taking overload.
-     */
-    private static CodeBlock buildBulkLookupRowIn(
-            List<InputColumnBindingGroup> groups,
-            GeneratorUtils.ResolvedTableNames tablesOnly, TableRef tableRef,
-            ClassName clientException) {
-        var b = CodeBlock.builder().add("$T.row(", DSL);
-        boolean first = true;
-        for (var g : groups) {
-            for (var col : g.targetColumns()) {
-                if (!first) b.add(", ");
-                first = false;
-                b.add("$T.$L.$L",
-                    tablesOnly.tablesClass(), tableRef.javaFieldName(), col.javaName());
-            }
-        }
-        // Block-lambda form when any group requires a per-row decode; expression-lambda form
-        // (today's all-Direct shape) otherwise, so existing pipeline tests stay byte-identical.
-        boolean needsDecodeLambda = groupsNeedDecode(groups);
-        if (needsDecodeLambda) {
-            b.add(").in(in.stream().map(row -> {\n").indent();
-            var lambdaLocals = CodeBlock.builder();
-            for (int gi = 0; gi < groups.size(); gi++) {
-                var g = groups.get(gi);
-                switch (g) {
-                    case InputColumnBindingGroup.MapGroup mg -> {
-                        for (int bi = 0; bi < mg.bindings().size(); bi++) {
-                            var binding = mg.bindings().get(bi);
-                            if (leafExtractionOf(binding.extraction()) instanceof CallSiteExtraction.NodeIdDecodeKeys nidk) {
-                                String recLocal = "bulkKey" + gi + "_" + bi;
-                                var path = accessPathOf(binding.fieldName(), binding.extraction());
-                                appendDecodeLocal(lambdaLocals, recLocal, nidk,
-                                    ArgCallEmitter.nestedMapValueExpr("row", path), binding.fieldName(), clientException);
-                            }
-                        }
-                    }
-                    case InputColumnBindingGroup.DecodedRecordGroup drg -> {
-                        String recLocal = "bulkKey" + gi;
-                        appendDecodeLocal(lambdaLocals, recLocal, drg.extraction(),
-                            ArgCallEmitter.nestedMapValueExpr("row", drg.accessPath()), drg.sourceFieldName(), clientException);
-                    }
-                }
-            }
-            b.add(lambdaLocals.build());
-            b.add("return $T.row(", DSL);
-            first = true;
-            for (int gi = 0; gi < groups.size(); gi++) {
-                var g = groups.get(gi);
-                appendBulkRowCells(b, g, gi, first, tablesOnly, tableRef);
-                first = first && g.targetColumns().isEmpty();
-            }
-            b.add(");\n").unindent().add("}).toList())");
-        } else {
-            b.add(").in(in.stream().map(row -> $T.row(", DSL);
-            first = true;
-            for (var g : groups) {
-                switch (g) {
-                    case InputColumnBindingGroup.MapGroup mg -> {
-                        for (var binding : mg.bindings()) {
-                            if (!first) b.add(", ");
-                            first = false;
-                            var path = accessPathOf(binding.fieldName(), binding.extraction());
-                            var dataType = CodeBlock.of("$T.$L.$L.getDataType()",
-                                tablesOnly.tablesClass(), tableRef.javaFieldName(), binding.targetColumn().javaName());
-                            b.add("$T.val($L, $L)", DSL,
-                                tablesOnly.fromWire(ArgCallEmitter.nestedMapValueExpr("row", path), dataType), dataType);
-                        }
-                    }
-                    case InputColumnBindingGroup.DecodedRecordGroup drg ->
-                        throw new IllegalStateException("groupsNeedDecode bug: DecodedRecordGroup reached the expression-lambda arm");
-                }
-            }
-            b.add(")).toList())");
-        }
-        return b.build();
-    }
-
-    /** True iff any group on the TIA's bindings requires a per-row decode call. */
-    private static boolean groupsNeedDecode(List<InputColumnBindingGroup> groups) {
-        for (var g : groups) {
-            switch (g) {
-                case InputColumnBindingGroup.MapGroup mg -> {
-                    for (var binding : mg.bindings()) {
-                        if (leafExtractionOf(binding.extraction()) instanceof CallSiteExtraction.NodeIdDecodeKeys) return true;
-                    }
-                }
-                case InputColumnBindingGroup.DecodedRecordGroup drg -> { return true; }
-            }
-        }
-        return false;
-    }
-
-    /** Block-lambda cell emission for one group; helper for the decode-bearing arm of buildBulkLookupRowIn. */
-    private static void appendBulkRowCells(
-            CodeBlock.Builder b, InputColumnBindingGroup g, int groupIndex, boolean startFirst,
-            GeneratorUtils.ResolvedTableNames tablesOnly, TableRef tableRef) {
-        boolean first = startFirst;
-        switch (g) {
-            case InputColumnBindingGroup.MapGroup mg -> {
-                for (int bi = 0; bi < mg.bindings().size(); bi++) {
-                    var binding = mg.bindings().get(bi);
-                    if (!first) b.add(", ");
-                    first = false;
-                    if (leafExtractionOf(binding.extraction()) instanceof CallSiteExtraction.NodeIdDecodeKeys) {
-                        String recLocal = "bulkKey" + groupIndex + "_" + bi;
-                        b.add("$T.val($L.value$L(), $T.$L.$L.getDataType())",
-                            DSL, recLocal, binding.decodeSlot() + 1,
-                            tablesOnly.tablesClass(), tableRef.javaFieldName(), binding.targetColumn().javaName());
-                    } else {
-                        var path = accessPathOf(binding.fieldName(), binding.extraction());
-                        var dataType = CodeBlock.of("$T.$L.$L.getDataType()",
-                            tablesOnly.tablesClass(), tableRef.javaFieldName(), binding.targetColumn().javaName());
-                        b.add("$T.val($L, $L)", DSL,
-                            tablesOnly.fromWire(ArgCallEmitter.nestedMapValueExpr("row", path), dataType), dataType);
-                    }
-                }
-            }
-            case InputColumnBindingGroup.DecodedRecordGroup drg -> {
-                String recLocal = "bulkKey" + groupIndex;
-                for (var binding : drg.bindings()) {
-                    if (!first) b.add(", ");
-                    first = false;
-                    b.add("$T.val($L.value$L(), $T.$L.$L.getDataType())",
-                        DSL, recLocal, binding.index() + 1,
-                        tablesOnly.tablesClass(), tableRef.javaFieldName(), binding.targetColumn().javaName());
-                }
-            }
-        }
-    }
-
-    /**
      * Common DML fetcher skeleton shared across the DML verbs. Wraps the verb-specific
-     * {@link KeyStatement} (e.g. {@code .deleteFrom(...).where(...)},
-     * {@code .insertInto(...).values(...)}, or an UPDATE with its empty-patch read) in the standard try/catch + {@code returnSyncSuccess}
-     * envelope, then dispatches the {@link no.sikt.graphitron.rewrite.model.DmlReturnExpression}
-     * arm to the shared projection-terminator helper. Single point of contact for the
-     * try/catch wrapper, the {@code env.getArgument} cast, and the {@code dsl} chain start.
-     */
-    private static MethodSpec buildDmlFetcher(
-            TypeFetcherEmissionContext ctx,
-            no.sikt.graphitron.rewrite.model.MutationField.DmlTableField field,
-            no.sikt.graphitron.rewrite.model.DmlReturnExpression rex,
-            String inputArgName,
-            TableRef tableRef,
-            GeneratorUtils.ResolvedTableNames tablesOnly,
-            String tableLocal,
-            String outputPackage,
-            KeyStatement statement,
-            DialectRequirement dialectRequirement,
-            boolean listInput,
-            no.sikt.graphitron.command.LauncherCommand row,
-            no.sikt.graphitron.command.CarrierDsl carrierDsl) {
-        return buildDmlFetcher(ctx, field, rex, inputArgName, tableRef,
-            tablesOnly, tableLocal, outputPackage, statement,
-            dialectRequirement, /*postInGuard=*/ CodeBlock.of(""), listInput, row, carrierDsl);
-    }
-
-    /**
-     * The typed dialect guard plus the optional {@code postInGuard} {@link CodeBlock} and the
+     * {@link KeyStatement} (an UPDATE with its empty-patch read) in the standard try/catch +
+     * {@code returnSyncSuccess} envelope, then dispatches the
+     * {@link no.sikt.graphitron.rewrite.model.DmlReturnExpression} arm to the shared
+     * projection-terminator helper. Single point of contact for the try/catch wrapper, the
+     * {@code env.getArgument} cast, and the {@code dsl} chain start.
+     *
+     * <p>The typed dialect guard plus the optional {@code postInGuard} {@link CodeBlock} and the
      * bulk-input cardinality bit:
      * <ul>
      *   <li>{@code dialectRequirement} — the verb's typed dialect constraint, always present
@@ -4142,7 +3964,7 @@ public class TypeFetcherGenerator {
      *       {@link #emitDialectGuard} immediately after the {@code dsl} local is bound, before the
      *       {@code in} cast. Bulk UPDATE carries {@link DialectRequirement.RequiresFamily}
      *       ({@code POSTGRES}) (the {@code UPDATE ... FROM (VALUES ...)} form is a Postgres
-     *       extension); INSERT / DELETE / single-row UPDATE carry {@code None} and emit nothing.</li>
+     *       extension); single-row UPDATE carries {@code None} and emits nothing.</li>
      *   <li>{@code postInGuard} — emitted after the {@code in} cast and the column-length
      *       pre-step ({@link #lengthCheckPreStep}, when the field's
      *       {@link no.sikt.graphitron.rewrite.model.DmlWriteField#lengthCheck()} is
@@ -4187,9 +4009,8 @@ public class TypeFetcherGenerator {
     /**
      * The skeleton itself, with the block that declares the {@code payload} local as its seam:
      * {@code declarePayload} is handed the fetcher's value type and rendered after
-     * {@code tableLocal} is bound, inside the {@code try}. The overloads above render it from a
-     * {@link KeyStatement}; the direct-return DELETE renders its own, since a single-row miss
-     * branch and the per-row loop have no place in one key statement.
+     * {@code tableLocal} is bound, inside the {@code try}. The overload above renders it from a
+     * {@link KeyStatement}.
      */
     private static MethodSpec buildDmlFetcher(
             TypeFetcherEmissionContext ctx,
@@ -4275,7 +4096,7 @@ public class TypeFetcherGenerator {
      * only its own output package plus jOOQ. jOOQ's {@code family()} collapses every versioned
      * dialect spelling onto its family constant, so the check gates every version of the family.
      * The {@link DialectRequirement.None}
-     * arm emits nothing, keeping INSERT / DELETE / single-row UPDATE fetchers guard-free.
+     * arm emits nothing, keeping single-row UPDATE fetchers guard-free.
      */
     private static void emitDialectGuard(MethodSpec.Builder b, DialectRequirement req) {
         switch (req) {
@@ -4291,8 +4112,7 @@ public class TypeFetcherGenerator {
     /**
      * Emits the projection terminator and the {@code payload} local declaration, dispatched on
      * the pre-resolved {@link no.sikt.graphitron.rewrite.model.DmlReturnExpression} arm. Verb-
-     * neutral: takes a pre-built {@link KeyStatement} (e.g. {@code .deleteFrom(filmTable).where(...)}
-     * or {@code .insertInto(filmTable, cols...).values(...)}) and fetches its key rows with
+     * neutral: takes a pre-built {@link KeyStatement} (an UPDATE with its empty-patch read) and fetches its key rows with
      * {@code .fetchOne(...)} or {@code .fetch(...)}. The {@code Projected*} / {@code Discriminated*}
      * arms converge on {@link #emitReentry}: the write halves are identical, and the follow-up
      * SELECT's fork now lives in the launcher row's source arm.
@@ -4330,17 +4150,6 @@ public class TypeFetcherGenerator {
             TypeName valueType, TableRef tableRef,
             GeneratorUtils.ResolvedTableNames tablesOnly,
             KeyStatement statement, boolean isList) {
-        return emitEncoded(ctx, fieldName, outputPackage, encode, valueType, tableRef, tablesOnly, statement, isList,
-            Optional.empty());
-    }
-
-    /** {@link #emitEncoded}, a single-row miss failing inside the write's transaction where {@code missThrow} is present. */
-    private static CodeBlock emitEncoded(
-            TypeFetcherEmissionContext ctx, String fieldName, String outputPackage,
-            no.sikt.graphitron.rewrite.model.HelperRef.Encode encode,
-            TypeName valueType, TableRef tableRef,
-            GeneratorUtils.ResolvedTableNames tablesOnly,
-            KeyStatement statement, boolean isList, Optional<CodeBlock> missThrow) {
         // ID return: project the NodeType's key columns and call the per-type encoder helper
         // resolved by the classifier (encode<TypeName>(v0, v1, ...)). The typeId is baked into
         // the method name; no generic encode(typeId, ...) call is emitted from the rewrite.
@@ -4359,7 +4168,7 @@ public class TypeFetcherGenerator {
             ? ParameterizedTypeName.get(RESULT, keyRecordType)
             : keyRecordType;
         var tx = renderTransactionalKeyFetch(ctx, fieldName, statement, keysType, "keys", keyFields.build(),
-            keyRecordType, isList ? ".fetch()" : ".fetchOne()", isList, keyCols, outputPackage, missThrow);
+            keyRecordType, isList ? ".fetch()" : ".fetchOne()", isList, keyCols, outputPackage);
         var tail = CodeBlock.builder();
         if (isList) {
             tail.add("$T payload = keys.map($L);\n", valueType,
@@ -4442,7 +4251,7 @@ public class TypeFetcherGenerator {
             .add(emitKeysTransaction(ctx, field.name(), reentry.correlation(), statement, isList, outputPackage));
 
         if (!isList) {
-            // Single-row UPDATE / DELETE with no match: keys is null. Skip the follow-up SELECT
+            // Single-row UPDATE with no match: keys is null. Skip the follow-up SELECT
             // and return null; matches the pre-two-step .fetchOne(r -> r) contract.
             body.add("if (keys == null) return $T.<$T>newResult().data(null).build();\n",
                 DATA_FETCHER_RESULT, valueType);
@@ -4753,9 +4562,7 @@ public class TypeFetcherGenerator {
      * errors during traversal cannot undo the DML.
      *
      * <p>DML chain construction reuses the existing per-kind helpers
-     * ({@link #buildLookupWhereSingleRow}) so the SET / WHERE logic stays in lock-step with the direct-{@code @table} fetcher. DELETE is
-     * not handled here because the mutation classifier rejects DELETE-with-carrier; the row
-     * is gone before the response SELECT can read it. Bulk-input + single-payload combinations
+     * ({@link #buildLookupWhereSingleRow}) so the SET / WHERE logic stays in lock-step with the direct-{@code @table} fetcher. Bulk-input + single-payload combinations
      * are rejected upstream by {@code MutationInputResolver.validateReturnType} (Invariant
      * #15); only single-cardinality input + single-cardinality payload reaches this fetcher.
      *
@@ -4772,8 +4579,8 @@ public class TypeFetcherGenerator {
      */
     private static MethodSpec buildMutationDmlRecordFetcher(
             TypeFetcherEmissionContext ctx, MutationField.MutationDmlRecordField f, String outputPackage) {
-        // One fetcher skeleton, per-write-arm chain: the Update / Delete arms drive the
-        // statement off their walker carriers (the same sources the direct-return bodies read).
+        // One fetcher skeleton, per-write-arm chain: the Update arm drives the statement off its
+        // walker carrier (the same source the direct-return body reads).
         return switch (f.write()) {
             case OperationMember.Write.Update w -> {
                 var setGroups = setGroupsOf(w.updateRows().setColumns());
@@ -4788,26 +4595,17 @@ public class TypeFetcherGenerator {
                         w.inputArg().table(), tablesOnly, tableLocal, clientExceptionClass(outputPackage)),
                     outputPackage);
             }
-            case OperationMember.Write.Delete w -> {
-                var whereGroups = keyGroupsOf(w.deleteRows().whereColumns());
-                yield buildSingleRecordTwoStepFetcher(
-                    ctx, f, w.inputArg().name(), w.inputArg().table(), f.returning(), f.errorChannel(), f.lengthCheck(), f.qualifiedName(),
-                    (tablesOnly, tableLocal) -> buildRecordDeleteChain(
-                        w.deleteRows(), whereGroups, w.inputArg().table(), tablesOnly, tableLocal, clientExceptionClass(outputPackage)),
-                    outputPackage);
-            }
         };
     }
 
     /**
  * The two-step single-record DML emit skeleton shared by
-     * {@link #buildMutationDmlRecordFetcher} (record-carrier UPDATE/DELETE, SET/WHERE off their walker
-     * carriers) and {@link #buildMutationUpdatePayloadFetcher} (payload-returning
+     * {@link #buildMutationDmlRecordFetcher} (record-carrier UPDATE, SET/WHERE off its walker
+     * carrier) and {@link #buildMutationUpdatePayloadFetcher} (payload-returning
      * UPDATE, SET/WHERE off the {@link UpdateRows} carrier). The shape is invariant across both: a
      * {@code .returningResult(<returning>).fetchOne()} inside {@code dsl.transactionResult(...)},
      * a success return, and a catch arm. The captured columns are the leaf's
-     * {@link no.sikt.graphitron.rewrite.model.Returning}: the primary key, widened to the node key
-     * on a DELETE whose payload ids need it. Only the DML chain (and its pre-DML guards) varies;
+     * {@link no.sikt.graphitron.rewrite.model.Returning}: the primary key. Only the DML chain (and its pre-DML guards) varies;
      * {@code chainFn} is the seam, parameterised on the resolved table names rather than threading
      * a {@code DmlKind} that re-switches internally.
      *
@@ -4816,10 +4614,7 @@ public class TypeFetcherGenerator {
      * {@code Outcome.ErrorList} through {@link ChannelCatchArmEmitter}. A write that matches no row
      * ({@code fetchOne()} answering {@code null}) returns null data ahead of the wrap, so the whole
      * payload renders {@code null} with or without a channel; wrapping it as {@code Success(null)}
-     * would hand the data field a non-null payload with no key to read. The exception is a chain
-     * carrying a {@link DmlChainAndGuards#onMiss()}: {@link MissPolicy.Echo} answers the echo, and
-     * {@link MissPolicy.FailFast} throws inside the write's transaction, before it commits, so the catch arm routes it through
-     * the error channel or redacts it.
+     * would hand the data field a non-null payload with no key to read.
      */
     private static MethodSpec buildSingleRecordTwoStepFetcher(
             TypeFetcherEmissionContext ctx, no.sikt.graphitron.rewrite.model.OutputField field, String argName,
@@ -4862,12 +4657,7 @@ public class TypeFetcherGenerator {
 
         builder.addCode(renderTransactionalKeyFetch(ctx, field.name(), chainAndGuards.statement(), payloadType,
             "payload", buildPkFieldList(pkCols, tablesOnly, tableRef), payloadType, ".fetchOne()", false, pkCols,
-            outputPackage, failFastInside(chainAndGuards.onMiss(), "DELETE", qualifiedName)));
-        // A DELETE whose key matched no row answers the key the client sent, or fails the call inside
-        // its transaction, ahead of the null-data check below, which then never fires for that shape.
-        // Only the DELETE chain carries a policy (buildRecordDeleteChain).
-        chainAndGuards.onMiss().filter(onMiss -> !(onMiss instanceof MissPolicy.FailFast)).ifPresent(onMiss ->
-            builder.addCode(singleRowMissBranch(onMiss, "DELETE", qualifiedName)));
+            outputPackage));
 
         if (wrap) {
             builder.addCode(CodeBlock.builder().add("if (payload == null) ")
@@ -4991,15 +4781,9 @@ public class TypeFetcherGenerator {
 
     /**
      * The key-returning DML statement plus any pre-DML guard statements (e.g. dynamic SET-map
-     * construction), and, for a DELETE, what a statement that matches no row means
-     * ({@link #deleteMissPolicy}). Empty on every other verb, and on a broadcast DELETE: the
-     * single-row skeleton then answers {@code null}.
+     * construction).
      */
-    private record DmlChainAndGuards(KeyStatement statement, CodeBlock preGuard, Optional<MissPolicy> onMiss) {
-        DmlChainAndGuards(KeyStatement statement, CodeBlock preGuard) {
-            this(statement, preGuard, Optional.empty());
-        }
-    }
+    private record DmlChainAndGuards(KeyStatement statement, CodeBlock preGuard) {}
 
     /**
      * The DML statement a terminator fetches its key rows from, before the terminator supplies the
@@ -5012,9 +4796,6 @@ public class TypeFetcherGenerator {
      * branches answer the same {@code RecordN} shape.
      */
     private sealed interface KeyStatement {
-
-        /** A verb with no empty-patch read (DELETE): the chain plus {@code .returningResult(K)}. */
-        record Chain(CodeBlock chain) implements KeyStatement {}
 
         /** Keyed UPDATE: {@code update(t).set(sets).where(W)}, read as {@code select(K).from(t).where(W)}. */
         record KeyedUpdate(String tableLocal, CodeBlock where) implements KeyStatement {}
@@ -5029,17 +4810,13 @@ public class TypeFetcherGenerator {
     /**
      * Renders the statements that fetch {@code statement}'s key rows: {@code lead} opens the
      * consuming statement (for example {@code "Record1<Integer> rec = "}), {@code receiver} is the
-     * {@code DSLContext} expression, {@code fetch} the fetch call that closes it. A {@link
-     * KeyStatement.Chain} renders as one expression statement; the UPDATE shapes assign a typed
+     * {@code DSLContext} expression, {@code fetch} the fetch call that closes it. Both UPDATE shapes assign a typed
      * {@code ResultQuery} local in an {@code if} / {@code else} on {@code sets.isEmpty()} and fetch
      * from the local, statement form so either branch can be breakpointed.
      */
     private static CodeBlock renderKeyFetch(KeyStatement statement, CodeBlock lead, CodeBlock receiver,
             CodeBlock keyFields, TypeName keyRecordType, CodeBlock fetch) {
         return switch (statement) {
-            case KeyStatement.Chain c -> CodeBlock.builder()
-                .add(lead).add(keyFetchExpression(c, receiver, keyFields, fetch)).add(";\n")
-                .build();
             case KeyStatement.KeyedUpdate u -> emptyPatchBranch(lead, receiver, keyRecordType, fetch,
                 CodeBlock.builder()
                     .add(".select(").add(keyFields).add(")\n")
@@ -5067,20 +4844,6 @@ public class TypeFetcherGenerator {
                     .add(".returningResult(").add(keyFields).add(")")
                     .build());
         };
-    }
-
-    /**
-     * {@code chain}'s key rows fetched on {@code receiver} as one expression:
-     * {@code <receiver> <chain>.returningResult(<keyFields>)<fetch>}.
-     */
-    private static CodeBlock keyFetchExpression(KeyStatement.Chain chain, CodeBlock receiver, CodeBlock keyFields,
-            CodeBlock fetch) {
-        return CodeBlock.builder()
-            .add(receiver).add("\n").indent()
-            .add(chain.chain())
-            .add(".returningResult(").add(keyFields).add(")\n")
-            .add(fetch).unindent()
-            .build();
     }
 
     private static CodeBlock emptyPatchBranch(CodeBlock lead, CodeBlock receiver, TypeName keyRecordType,
@@ -5178,77 +4941,18 @@ public class TypeFetcherGenerator {
             KeyStatement statement, TypeName resultType, String local, CodeBlock keyFields, TypeName keyRecordType,
             String fetch, boolean list, List<no.sikt.graphitron.model.jooq.ColumnRef> capturedColumns,
             String outputPackage) {
-        return renderTransactionalKeyFetch(ctx, fieldName, statement, resultType, local, keyFields, keyRecordType,
-            fetch, list, capturedColumns, outputPackage, Optional.empty());
-    }
-
-    /**
-     * {@link #renderTransactionalKeyFetch}, where {@code missThrow}, when present, is the statement a
-     * single-row write whose key matched no row throws ({@link MissPolicy.FailFast}): thrown inside the
-     * write's transaction, so it fails the write before it commits and an {@code @error} handler may
-     * claim it, as any failure of the write may.
-     */
-    private static CodeBlock renderTransactionalKeyFetch(TypeFetcherEmissionContext ctx, String fieldName,
-            KeyStatement statement, TypeName resultType, String local, CodeBlock keyFields, TypeName keyRecordType,
-            String fetch, boolean list, List<no.sikt.graphitron.model.jooq.ColumnRef> capturedColumns,
-            String outputPackage, Optional<CodeBlock> missThrow) {
         var receiver = CodeBlock.of("$T.using(tx)", DSL);
         var written = OwnedTransactionBody.Written.rows(resultType, list,
             capturedColumns.stream().map(no.sikt.graphitron.model.jooq.ColumnRef::javaName).toList());
-        OwnedTransactionBody.Write write = missThrow.isPresent()
-            ? new OwnedTransactionBody.Statements(
-                into -> CodeBlock.builder()
-                    .add(renderKeyFetch(statement, CodeBlock.of("$T $L = ", resultType, into), receiver,
-                        keyFields, keyRecordType, CodeBlock.of(fetch)))
-                    .beginControlFlow("if ($L == null)", into)
-                    .add(missThrow.get())
-                    .endControlFlow()
-                    .build(),
-                written)
-            : switch (statement) {
-                case KeyStatement.Chain c -> new OwnedTransactionBody.Expression(
-                    keyFetchExpression(c, receiver, keyFields, CodeBlock.of(fetch)), written);
-                case KeyStatement.KeyedUpdate _, KeyStatement.ValuesJoinUpdate _ -> new OwnedTransactionBody.Statements(
-                    into -> renderKeyFetch(statement, CodeBlock.of("$T $L = ", resultType, into), receiver,
-                        keyFields, keyRecordType, CodeBlock.of(fetch)),
-                    written);
-            };
+        OwnedTransactionBody.Write write = new OwnedTransactionBody.Statements(
+            into -> renderKeyFetch(statement, CodeBlock.of("$T $L = ", resultType, into), receiver,
+                keyFields, keyRecordType, CodeBlock.of(fetch)),
+            written);
         return CodeBlock.builder()
             .add("$T $L = ", resultType, local)
             .add(ownedTransaction(ctx, fieldName, write, outputPackage))
             .add(";\n")
             .build();
-    }
-
-    /**
-     * Single-row DELETE chain for the payload-returning Delete write arm on the record
-     * carrier. Mirrors the direct-return DELETE chain ({@link #buildMutationDeleteFetcher}): same
-     * WHERE shape, no SET clause. The WHERE columns are sourced from the
-     * {@link no.sikt.graphitron.rewrite.model.DeleteRows} carrier's
-     * {@code whereColumns()} (projected to {@link InputColumnBindingGroup}s via {@link #keyGroupsOf}),
-     * not {@code tia.fieldBindings()}, so the payload DELETE does not depend on a {@code TableInputArg}.
-     * The enclosing skeleton adds {@code .returningResult(<returning>)} so the fetcher's value
-     * (consumed by the per-field
-     * {@link no.sikt.graphitron.rewrite.model.ChildField.SingleRecordIdFieldFromReturning}
-     * carrier) is a RETURNING Record of the primary key, widened to the node key where the
-     * payload ids need it. The chain also carries the arm's miss policy
-     * ({@link #deleteMissPolicy}): the echo record the fetcher answers when no row matched, or the
-     * throw.
-     */
-    private static DmlChainAndGuards buildRecordDeleteChain(
-            no.sikt.graphitron.rewrite.model.DeleteRows deleteRows,
-            List<InputColumnBindingGroup> whereGroups,
-            TableRef tableRef, GeneratorUtils.ResolvedTableNames tablesOnly, String tableLocal,
-            ClassName clientException) {
-        var whereChunk = buildLookupWhereSingleRow(whereGroups, tablesOnly, tableRef, "in", clientException);
-        var preGuard = CodeBlock.builder().add(whereChunk.decodeLocals());
-        var chain = CodeBlock.builder()
-            .add(".deleteFrom($L)\n", tableLocal)
-            .add(".where(").add(whereChunk.whereExpr()).add(")\n")
-            .build();
-        var onMiss = deleteMissPolicy(deleteRows,
-            idem -> missingRowEcho(idem, whereChunk, "dsl", tablesOnly, tableRef));
-        return new DmlChainAndGuards(new KeyStatement.Chain(chain), preGuard.build(), onMiss);
     }
 
     /**
@@ -5276,9 +4980,6 @@ public class TypeFetcherGenerator {
      * typed {@code Result} (mirrors the empty-input short-circuit on the direct-{@code @table}
      * bulk arms).
      *
-     * <p>DELETE-with-payload-return is rejected at the compact-constructor on
-     * {@link MutationField.MutationBulkDmlRecordField}.
-     *
      * <p><b>Design decision: per-row {@code .returningResult(pkCols)} not {@code .returning(*)}.</b>
      * Same rationale as {@link #buildMutationDmlRecordFetcher}: minimise the transaction window
      * by returning only the PK echo, and project the data-field response in a separate read-only
@@ -5305,16 +5006,6 @@ public class TypeFetcherGenerator {
                         w.inputArg().table(), tablesOnly, tableLocal, pkCols, recordRowType, clientExceptionClass(outputPackage)),
                     outputPackage);
             }
-            case OperationMember.Write.Delete w -> {
-                var whereGroups = keyGroupsOf(w.deleteRows().whereColumns());
-                yield buildBulkRecordTwoStepFetcher(
-                    ctx, f, w.inputArg().name(), w.inputArg().table(), f.returning(), f.errorChannel(), f.lengthCheck(), f.qualifiedName(),
-                    "DELETE",
-                    (tablesOnly, tableLocal, pkCols, recordRowType) -> buildBulkRecordPerRowDeleteBody(
-                        w.deleteRows(), whereGroups, w.inputArg().table(), tablesOnly, tableLocal, pkCols,
-                        recordRowType, clientExceptionClass(outputPackage)),
-                    outputPackage);
-            }
         };
     }
 
@@ -5328,31 +5019,16 @@ public class TypeFetcherGenerator {
     /**
      * One per-row DML body for {@link #buildBulkRecordTwoStepFetcher}: {@code statement} runs the
      * row's DML up to and including the {@code rec} declaration from {@code fetchOne()}, with no
-     * append and no miss branch; {@code onMiss} says what a {@code null} {@code rec} means. The
-     * skeleton emits both the miss branch and the append from it.
+     * append and no miss branch. The skeleton emits both from it: a {@code null} {@code rec} is
+     * recorded as a miss and the loop carries on, and after the last row the skeleton throws.
      */
-    private record PerRow(CodeBlock statement, MissPolicy onMiss) {}
-
-    /**
-     * What a DML statement's {@code null} record means. The per-row loop ({@link #perRowLoop})
-     * renders every arm; the single-row skeletons render {@link Echo} and {@link FailFast}
-     * ({@link #singleRowMissBranch}).
-     */
-    private sealed interface MissPolicy {
-        /** A miss aborts the call at that row. */
-        record FailFast() implements MissPolicy {}
-        /** A miss takes {@code echo}, built from the row's own input, in place of the record. */
-        record Echo(CodeBlock echo) implements MissPolicy {}
-        /** A miss is recorded and the loop carries on; the skeleton throws after the last row. */
-        record CountThenThrow() implements MissPolicy {}
-    }
+    private record PerRow(CodeBlock statement) {}
 
     /**
      * The bulk two-step DML emit skeleton behind {@link #buildMutationBulkDmlRecordFetcher}
-     * (payload-returning bulk UPDATE and DELETE). The shape is invariant: an empty-list
+     * (payload-returning bulk UPDATE). The shape is invariant: an empty-list
      * short-circuit, then a per-row N+1 accumulator collecting the leaf's
-     * {@link no.sikt.graphitron.rewrite.model.Returning} columns (the primary key, widened to the
-     * node key on a DELETE whose payload ids need it) into a {@code Result<RecordN>} in input order
+     * {@link no.sikt.graphitron.rewrite.model.Returning} columns (the primary key) into a {@code Result<RecordN>} in input order
      * inside one {@code dsl.transactionResult(...)}, then the success return and catch arm, both
      * {@code Outcome}-wrapped when the payload declares an errors field (the empty-list
      * short-circuit included). Only the per-row body varies; {@code perRowBodyFn} is the seam,
@@ -5361,9 +5037,7 @@ public class TypeFetcherGenerator {
      *
      * <p>The order-preservation invariant ({@code output.data[i]} corresponds to {@code input[i]})
      * is structural here: the skeleton is the only code that appends to the written local, and every row
-     * either appends or takes its {@link MissPolicy}'s miss branch. {@link MissPolicy.FailFast}
-     * throws at the row; {@link MissPolicy.Echo} appends the echo; {@link MissPolicy.CountThenThrow}
-     * records the row's index in {@code misses} and the post-loop guard throws the generated
+     * either appends or records its index in {@code misses}, and the post-loop guard throws the generated
      * {@code ZeroRowsMatchedException} whenever any row appended nothing, so its return
      * is only reached with one entry per input row. The invariant is audited at the execution tier.
      */
@@ -5432,15 +5106,14 @@ public class TypeFetcherGenerator {
     }
 
     /**
-     * The per-row DML loop shared by the bulk payload-returning DML ({@link #buildBulkRecordTwoStepFetcher})
-     * and the direct-return {@code [ID!]} DELETE ({@link #buildMutationDeleteFetcher}): declares
+     * The per-row DML loop of the bulk payload-returning DML ({@link #buildBulkRecordTwoStepFetcher}): declares
      * {@code local} of {@code resultType} ({@code Result<RecordN>} over {@code returningFields})
      * from the field's owned transaction ({@link #ownedTransaction}), handed in as the statements
      * {@link #perRowStatements} renders: they iterate the {@code in} list in input order, run
      * {@code perRow}'s statement once per row with the row bound to {@code row}, and append the
-     * returned record or take its {@link MissPolicy}'s miss branch. On any per-row throw
-     * (constraint violation, type mismatch, RLS denial, a {@link MissPolicy.FailFast} miss, ...)
-     * the transaction rolls back and the throw reaches the caller's catch arm. {@code verb} and
+     * returned record or record the row as a miss. On any per-row throw (constraint violation,
+     * type mismatch, RLS denial, ...) the transaction rolls back and the throw reaches the
+     * caller's catch arm. {@code verb} and
      * {@code qualifiedName} name the write and the field in the miss messages. Requires {@code dsl}
      * and {@code in} in scope; each caller keeps its own envelope (empty-input answer, value
      * wrapping, catch arm) because their value types differ.
@@ -5463,51 +5136,30 @@ public class TypeFetcherGenerator {
      * The statements of {@link #perRowLoop}'s transaction: binds a transactional {@code DSLContext}
      * ({@code txd}), declares {@code into} as a typed {@code Result} over the returning columns,
      * iterates input rows in declaration order, runs one DML per row, and appends the returned
-     * {@code RecordN} to {@code into} or takes the body's miss branch.
+     * {@code RecordN} to {@code into} or records the row's index as a miss.
      */
     private static CodeBlock perRowStatements(PerRow perRow, TypeName resultType, String into,
             CodeBlock returningFields, String verb, String qualifiedName, String outputPackage) {
         var dslContextClass = ClassName.get("org.jooq", "DSLContext");
-        boolean countMisses = perRow.onMiss() instanceof MissPolicy.CountThenThrow;
         var tx = CodeBlock.builder()
             .add("$T txd = $T.using(tx);\n", dslContextClass, DSL)
             .add("$T $L = txd.newResult($L);\n", resultType, into, returningFields);
-        if (countMisses) {
-            tx.addStatement("$T<$T> misses = new $T<>()", LIST, Integer.class, ARRAY_LIST);
-        }
+        tx.addStatement("$T<$T> misses = new $T<>()", LIST, Integer.class, ARRAY_LIST);
         tx.beginControlFlow("for (int rowIndex = 0; rowIndex < in.size(); rowIndex++)")
             .addStatement("$T<?, ?> row = in.get(rowIndex)", MAP)
             .add(perRow.statement());
-        switch (perRow.onMiss()) {
-            case MissPolicy.FailFast _ -> tx
-                .beginControlFlow("if (rec == null)")
-                .addStatement("throw new $T($S + rowIndex + $S)", IllegalStateException.class,
-                    "@mutation(typeName: " + verb + ") bulk row matched zero rows; the key filter "
-                        + "found no target for input row at index ",
-                    " of " + qualifiedName)
-                .endControlFlow()
-                .addStatement("$L.add(rec)", into);
-            case MissPolicy.Echo echo -> tx
-                .beginControlFlow("if (rec == null)")
-                .addStatement("rec = $L", echo.echo())
-                .endControlFlow()
-                .addStatement("$L.add(rec)", into);
-            case MissPolicy.CountThenThrow _ -> tx
-                .beginControlFlow("if (rec == null)")
-                .addStatement("misses.add(rowIndex)")
-                .nextControlFlow("else")
-                .addStatement("$L.add(rec)", into)
-                .endControlFlow();
-        }
+        tx.beginControlFlow("if (rec == null)")
+            .addStatement("misses.add(rowIndex)")
+            .nextControlFlow("else")
+            .addStatement("$L.add(rec)", into)
+            .endControlFlow();
         tx.endControlFlow();
-        if (countMisses) {
-            // Every row ran; the result is short exactly when some row missed, so no skewed result returns.
-            tx.beginControlFlow("if (!misses.isEmpty())")
-                .addStatement("throw new $T($S, $S, misses, in.size())",
-                    className(new no.sikt.graphitron.plan.GeneratedUnits(outputPackage).zeroRowsMatchedException()),
-                    verb, qualifiedName)
-                .endControlFlow();
-        }
+        // Every row ran; the result is short exactly when some row missed, so no skewed result returns.
+        tx.beginControlFlow("if (!misses.isEmpty())")
+            .addStatement("throw new $T($S, $S, misses, in.size())",
+                className(new no.sikt.graphitron.plan.GeneratedUnits(outputPackage).zeroRowsMatchedException()),
+                verb, qualifiedName)
+            .endControlFlow();
         return tx.build();
     }
 
@@ -5516,8 +5168,8 @@ public class TypeFetcherGenerator {
      * SET map from the carrier's {@code setColumns()} ({@link #setGroupsOf}) and the WHERE from
      * the carrier's {@code keyColumns()} ({@link #keyGroupsOf}); no {@code @value}-derived
      * {@code tia} read. A row whose SET map is empty is an empty patch and runs the key read in
-     * place of its UPDATE ({@link KeyStatement.KeyedUpdate}). A miss on either is
-     * {@link MissPolicy.CountThenThrow}: the loop carries on, and after the last row the skeleton
+     * place of its UPDATE ({@link KeyStatement.KeyedUpdate}). A miss on either is counted:
+     * the loop carries on, and after the last row the skeleton
      * throws one {@code ZeroRowsMatchedException} counting every row that matched nothing. Its
      * message names rows by index and the field by coordinate, never by the input's content, so
      * client data stays out of logs.
@@ -5546,182 +5198,7 @@ public class TypeFetcherGenerator {
         body.add(renderKeyFetch(new KeyStatement.KeyedUpdate(tableLocal, whereChunk.whereExpr()),
             CodeBlock.of("$T rec = ", recordRowType), CodeBlock.of("txd"),
             buildPkFieldList(pkCols, tablesOnly, tableRef), recordRowType, CodeBlock.of(".fetchOne()")));
-        return new PerRow(body.build(), new MissPolicy.CountThenThrow());
-    }
-
-    /**
-     * Per-row DELETE body for the key-identified bulk DELETE, payload-returning (driven from
-     * {@link #buildMutationBulkDmlRecordFetcher}) or direct-return {@code [ID!]} (driven from
-     * {@link #buildMutationDeleteFetcher}). Each input row builds a
-     * {@code deleteFrom(table).where(<lookup>).returningResult(<returning>).fetchOne()} statement;
-     * the loop ({@link #perRowLoop}) appends the returned {@code RecordN} to the accumulator in input
-     * order. The per-row WHERE columns are sourced from the
-     * {@link no.sikt.graphitron.rewrite.model.DeleteRows} carrier ({@link #keyGroupsOf}) rather than
-     * {@code tia.fieldBindings()}.
-     *
-     * <p>What a row that matches no target means is the carrier arm's ({@link #deleteMissPolicy}).
-     * On {@link no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey} it is not an
-     * error: the policy is {@link MissPolicy.Echo}, and its slot takes the key the client sent
-     * ({@link #missingRowEcho}), so the written local still holds one entry per input row in input order.
-     * Otherwise it is {@link MissPolicy.FailFast}: the loop throws {@link IllegalStateException} at
-     * that row, naming it by index and the field by coordinate, since silent skipping would break
-     * input-order preservation.
-     */
-    private static PerRow buildBulkRecordPerRowDeleteBody(
-            no.sikt.graphitron.rewrite.model.DeleteRows deleteRows,
-            List<InputColumnBindingGroup> whereGroups,
-            TableRef tableRef, GeneratorUtils.ResolvedTableNames tablesOnly,
-            String tableLocal,
-            List<no.sikt.graphitron.model.jooq.ColumnRef> pkCols,
-            TypeName recordRowType,
-            ClassName clientException) {
-        var body = CodeBlock.builder();
-        var whereChunk = buildLookupWhereSingleRow(whereGroups, tablesOnly, tableRef, "row", clientException);
-        body.add(whereChunk.decodeLocals());
-        body.add("$T rec = txd.deleteFrom($L)\n", recordRowType, tableLocal)
-            .add("    .where(").add(whereChunk.whereExpr()).add(")\n")
-            .add("    .returningResult(").add(buildPkFieldList(pkCols, tablesOnly, tableRef)).add(")\n")
-            .add("    .fetchOne();\n");
-        MissPolicy onMiss = deleteMissPolicy(deleteRows,
-                idem -> missingRowEcho(idem, whereChunk, "txd", tablesOnly, tableRef))
-            .orElse(new MissPolicy.FailFast());
-        return new PerRow(body.build(), onMiss);
-    }
-
-    /**
-     * The miss behaviour a DELETE's carrier arm reads as, the one projection every DELETE path
-     * (payload single, payload bulk, direct single, direct bulk) renders its miss branch from:
-     * {@link no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey} answers the key the
-     * client sent ({@link MissPolicy.Echo} of {@code echo}'s expression),
-     * {@link no.sikt.graphitron.rewrite.model.DeleteRows.FailOnMissing} fails the call
-     * ({@link MissPolicy.FailFast}). A
-     * {@link no.sikt.graphitron.rewrite.model.DeleteRows.Broadcast} names no key that could be
-     * missing, so it answers empty and each path keeps its own answer: the bulk loop fails fast,
-     * the single-row paths answer {@code null}.
-     */
-    private static Optional<MissPolicy> deleteMissPolicy(
-            no.sikt.graphitron.rewrite.model.DeleteRows deleteRows,
-            java.util.function.Function<no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey, CodeBlock> echo) {
-        return switch (deleteRows) {
-            case no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey idem ->
-                Optional.of(new MissPolicy.Echo(echo.apply(idem)));
-            case no.sikt.graphitron.rewrite.model.DeleteRows.FailOnMissing _ -> Optional.of(new MissPolicy.FailFast());
-            case no.sikt.graphitron.rewrite.model.DeleteRows.Broadcast _ -> Optional.empty();
-        };
-    }
-
-    /**
-     * The key record an idempotent DELETE answers for an input key that matched no row:
-     * {@code <dsl>.newRecord(<returning fields>).values(<key values>)}, the key the client sent,
-     * built the way a deleted row's {@code RETURNING} record is, over the columns and values
-     * {@link #missingRowEchoValues} sources, in its order.
-     */
-    private static CodeBlock missingRowEcho(
-            no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey idem,
-            LookupWhereChunk whereChunk, String dslLocal,
-            GeneratorUtils.ResolvedTableNames tablesOnly, TableRef tableRef) {
-        var fields = CodeBlock.builder();
-        var values = CodeBlock.builder();
-        boolean first = true;
-        for (var echo : missingRowEchoValues(idem, whereChunk).values()) {
-            if (!first) {
-                fields.add(", ");
-                values.add(", ");
-            }
-            first = false;
-            fields.add("$T.$L.$L", tablesOnly.tablesClass(), tableRef.javaFieldName(), echo.column().javaName());
-            values.add(echo.value());
-        }
-        return CodeBlock.of("$L.newRecord($L).values($L)", dslLocal, fields.build(), values.build());
-    }
-
-    /**
-     * The encoded id an idempotent direct-return {@code ID} DELETE answers for an input key that
-     * matched no row: the node type's encoder called on the values {@link #missingRowEchoValues}
-     * sources, looked up column by column in the encoder's parameter order.
-     */
-    private static CodeBlock missingRowEchoEncoded(
-            no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey idem,
-            LookupWhereChunk whereChunk, no.sikt.graphitron.rewrite.model.HelperRef.Encode encode) {
-        var values = missingRowEchoValues(idem, whereChunk);
-        var args = CodeBlock.builder();
-        var params = encode.paramSignature();
-        for (int i = 0; i < params.size(); i++) {
-            var echo = values.get(params.get(i).sqlName());
-            if (echo == null) {
-                throw new IllegalStateException("idempotent DELETE echo: encoder parameter column '"
-                    + params.get(i).sqlName() + "' is neither a primary-key column nor an echo binding");
-            }
-            if (i > 0) args.add(", ");
-            args.add(echo.value());
-        }
-        return CodeBlock.of("$T.$L($L)", encode.encoderClass(), encode.methodName(), args.build());
-    }
-
-    /** One column of a missing row's echo and the expression supplying its value. */
-    private record EchoValue(no.sikt.graphitron.model.jooq.ColumnRef column, CodeBlock value) {}
-
-    /**
-     * The values an idempotent DELETE answers a missing row with, keyed by column SQL name, in
-     * primary-key-then-tail order: the order of the leaf's {@code RETURNING}, so a record built over
-     * them has the deleted row's shape. Walks
-     * {@link no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey#keyBinding()}, which
-     * is in primary-key order, and looks each column's value up in the chunk's
-     * {@link LookupWhereChunk#keyValues()}, so the echo encodes exactly the values the WHERE
-     * compared whatever order the WHERE compared them in. Then walks
-     * {@link no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey#echoBinding()}, the
-     * node-key columns beyond the primary key that the leaf's {@code RETURNING} also captures, in
-     * the same order, reading each from the slot of the decode local the WHERE declared for its
-     * carrier: the client's value, so an echoed id is the id the client sent, in the current key
-     * shape, since the decode converts an id in a legacy shape before the WHERE reads its values.
-     */
-    private static java.util.SequencedMap<String, EchoValue> missingRowEchoValues(
-            no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey idem,
-            LookupWhereChunk whereChunk) {
-        var out = new java.util.LinkedHashMap<String, EchoValue>();
-        for (var binding : idem.keyBinding()) {
-            var column = binding.targetColumn();
-            var value = whereChunk.keyValues().get(column.sqlName());
-            if (value == null) {
-                throw new IllegalStateException("idempotent DELETE echo: primary-key column '"
-                    + column.sqlName() + "' has no bound value in the DELETE's WHERE");
-            }
-            out.put(column.sqlName(), new EchoValue(column, value));
-        }
-        for (var echo : idem.echoBinding()) {
-            var decodeLocal = whereChunk.decodeLocalByPath().get(accessPathOf(echo.sdlFieldName(), echo.extraction()));
-            if (decodeLocal == null) {
-                throw new IllegalStateException("idempotent DELETE echo: node-key column '"
-                    + echo.targetColumn().sqlName() + "' reads input field '" + echo.sdlFieldName()
-                    + "', whose decode the DELETE's WHERE does not declare");
-            }
-            out.put(echo.targetColumn().sqlName(), new EchoValue(echo.targetColumn(),
-                CodeBlock.of("$L.value$L()", decodeLocal, echo.decodeSlot() + 1)));
-        }
-        return out;
-    }
-
-    /**
-     * The throw of a single-row write's {@link MissPolicy.FailFast} miss, rendered inside its
-     * transaction so the miss fails the write before it commits; empty for any other policy, which
-     * {@link #singleRowMissBranch} renders after the transaction.
-     */
-    private static Optional<CodeBlock> failFastInside(Optional<MissPolicy> onMiss, String verb, String qualifiedName) {
-        return onMiss.filter(policy -> policy instanceof MissPolicy.FailFast)
-            .map(policy -> singleRowMissThrow(verb, qualifiedName));
-    }
-
-    /**
-     * The statement a single-row write throws when its key matched no row and its
-     * {@link MissPolicy} is {@link MissPolicy.FailFast}. Keeps the "matched zero rows" substring the
-     * bulk message carries, so an {@code @error} handler matching one matches both.
-     */
-    private static CodeBlock singleRowMissThrow(String verb, String qualifiedName) {
-        return CodeBlock.builder()
-            .addStatement("throw new $T($S)", IllegalStateException.class,
-                "@mutation(typeName: " + verb + ") row matched zero rows; the key found no target for "
-                    + qualifiedName)
-            .build();
+        return new PerRow(body.build());
     }
 
     /** Builds the comma-separated list of PK column references for a {@code returningResult(...)} call. */

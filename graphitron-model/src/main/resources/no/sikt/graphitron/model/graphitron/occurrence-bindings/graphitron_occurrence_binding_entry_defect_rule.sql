@@ -152,48 +152,46 @@ SELECT e.graph_name,
                   AND nt.node_count > 1))
  GROUP BY e.graph_name, e.source_name, e.source_line, e.source_column
 UNION ALL
--- A write's ID return with neither @nodeId nor @field over a table no node declares itself over: the
--- id the write hands back is no node's. Reported at the @mutation, the occurrence in the detail.
-SELECT pw.graph_name,
-       pw.source_name,
-       pw.source_line,
-       pw.source_column,
-       'NODE_ID_TARGET_UNRESOLVED' AS code,
-       o.coordinate AS detail,
+-- A write's ID return with neither @nodeId nor @field, or such an ID field of the payload it returns (a
+-- type bound to no table), names no node its id is: UNRESOLVED over a table no node declares itself
+-- over, AMBIGUOUS over one several nodes do. Reported at the @mutation, the occurrence in the detail.
+-- The two sites are one derived source so the rule's union stays shallow.
+SELECT s.graph_name,
+       s.source_name,
+       s.source_line,
+       s.source_column,
+       CASE WHEN nt.table_name IS NULL THEN 'NODE_ID_TARGET_UNRESOLVED' ELSE 'NODE_ID_TARGET_AMBIGUOUS' END AS code,
+       s.coordinate AS detail,
        'occurrence-bindings' AS stage
-  FROM graphitron_occurrence o
-  JOIN graphitron_field f
-    ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate AND f.named_type = 'ID'
-  JOIN graphitron_producer_write pw
-    ON pw.graph_name = f.graph_name AND pw.type_name = f.type_name AND pw.field_name = f.field_name
- WHERE pw.graph_name = ?1 AND (o.kind = 'FIELD'
+  FROM (SELECT pw.graph_name, pw.source_name, pw.source_line, pw.source_column,
+               pw.table_source_name, pw.table_schema, pw.table_name,
+               o.coordinate, o.element_coordinate
+          FROM graphitron_occurrence o
+          JOIN graphitron_field f
+            ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate AND f.named_type = 'ID'
+          JOIN graphitron_producer_write pw
+            ON pw.graph_name = f.graph_name AND pw.type_name = f.type_name AND pw.field_name = f.field_name
+         WHERE pw.graph_name = ?1 AND o.kind = 'FIELD'
+        UNION ALL
+        SELECT pw.graph_name, pw.source_name, pw.source_line, pw.source_column,
+               pw.table_source_name, pw.table_schema, pw.table_name,
+               o.coordinate, o.element_coordinate
+          FROM graphitron_occurrence o
+          JOIN graphitron_field f
+            ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate AND f.named_type = 'ID'
+          JOIN graphitron_occurrence po ON po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate
+          JOIN graphitron_field pf ON pf.graph_name = po.graph_name AND pf.coordinate = po.element_coordinate
+          JOIN graphitron_producer_write pw
+            ON pw.graph_name = pf.graph_name AND pw.type_name = pf.type_name AND pw.field_name = pf.field_name
+         WHERE pw.graph_name = ?1 AND o.kind = 'FIELD'
+           AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
+                            WHERE b.graph_name = f.graph_name AND b.type_name = f.type_name)) s
+  LEFT JOIN graphitron_node_table nt
+    ON nt.graph_name = s.graph_name AND nt.table_source_name = s.table_source_name
+   AND nt.table_schema = s.table_schema AND nt.table_name = s.table_name
+ WHERE (nt.table_name IS NULL OR nt.node_count > 1)
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
-                    WHERE x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_node_table nt
-                    WHERE nt.graph_name = pw.graph_name AND nt.table_source_name = pw.table_source_name
-                      AND nt.table_schema = pw.table_schema AND nt.table_name = pw.table_name))
-UNION ALL
--- The same over a table several nodes declare themselves over: the write names no node its id is.
--- Reported at the @mutation, the occurrence in the detail.
-SELECT pw.graph_name,
-       pw.source_name,
-       pw.source_line,
-       pw.source_column,
-       'NODE_ID_TARGET_AMBIGUOUS' AS code,
-       o.coordinate AS detail,
-       'occurrence-bindings' AS stage
-  FROM graphitron_occurrence o
-  JOIN graphitron_field f
-    ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate AND f.named_type = 'ID'
-  JOIN graphitron_producer_write pw
-    ON pw.graph_name = f.graph_name AND pw.type_name = f.type_name AND pw.field_name = f.field_name
- WHERE pw.graph_name = ?1 AND (o.kind = 'FIELD'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
-                    WHERE x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate)
-   AND EXISTS (SELECT 1 FROM graphitron_node_table nt
-                WHERE nt.graph_name = pw.graph_name AND nt.table_source_name = pw.table_source_name
-                  AND nt.table_schema = pw.table_schema AND nt.table_name = pw.table_name
-                  AND nt.node_count > 1))
+                    WHERE x.graph_name = s.graph_name AND x.coordinate = s.element_coordinate)
 UNION ALL
 -- A written argMapping path projecting out of a node id that resolves to no one key column, where the
 -- pair is written: once per string, raised from the key columns it could have meant, which

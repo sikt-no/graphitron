@@ -123,18 +123,16 @@ final class MutationInputResolver {
 
     /**
      * The {@code @mutation} verbs whose {@code @mutation(table:)} argument names a field-relative
-     * write target: DELETE (which cannot carry its table on the return, per Invariant #14), plus
-     * the encoded-ID / scalar-return UPDATE shape (whose return names no table). Read by
-     * {@link #resolveDmlWriteTableRef}'s verb gate. INSERT is the store's whole and never reaches it;
-     * UPSERT the store refuses whatever its arguments.
+     * write target the walk reads: the encoded-ID / scalar-return UPDATE shape (whose return names
+     * no table). Read by {@link #resolveDmlWriteTableRef}'s verb gate. INSERT and DELETE are the
+     * store's whole and never reach it; UPSERT the store refuses whatever its arguments.
      */
-    static final Set<DmlKind> TABLE_ARG_SUPPORTED_VERBS = Set.of(DmlKind.DELETE, DmlKind.UPDATE);
+    static final Set<DmlKind> TABLE_ARG_SUPPORTED_VERBS = Set.of(DmlKind.UPDATE);
 
     /**
      * The {@code @mutation} verbs whose write target derives from the return type (a direct
      * {@code @table} return, or a carrier payload's single {@code @table}-element data field):
-     * UPDATE. DELETE is deliberately absent: a DELETE cannot return the deleted row's
-     * {@code @table} type (Invariant #14), so no DELETE return names a table. Where this rung sits
+     * UPDATE. Where this rung sits
      * in the write-target precedence is {@link #resolveDmlWriteTableRef}'s to state.
      */
     static final Set<DmlKind> RETURN_DERIVED_TABLE_VERBS = Set.of(DmlKind.UPDATE);
@@ -147,7 +145,7 @@ final class MutationInputResolver {
      * precedence: the binding grounder ({@code RecordBindingResolver.groundDmlMutationField}) treats
      * both {@link UnknownTable} and {@link None} as a silent skip (its contract is observation-grounding,
      * not diagnostics), while the classify-time write-target resolver
-     * ({@code FieldBuilder.resolveDeleteWriteTarget}) turns {@link UnknownTable} into the loud
+     * ({@code FieldBuilder.resolveReturnCapableWriteTarget}) turns {@link UnknownTable} into the loud
      * {@code unknownTableRejection} and {@link None} into the "no write target" rejection.
      */
     sealed interface WriteTableRef {
@@ -171,7 +169,7 @@ final class MutationInputResolver {
      *
      * The one producer of the precedence fact, called from both the binding walk
      * ({@code RecordBindingResolver.groundDmlMutationField}) and the classify walk
-     * ({@code FieldBuilder.resolveDeleteWriteTarget} / {@code FieldBuilder.resolveInsertWriteTarget}),
+     * ({@code FieldBuilder.resolveReturnCapableWriteTarget}),
      * so the grounded {@code DmlEmitted} and the classified write target cannot diverge. The
      * must-agree cross-check (a present rung 2 disagreeing with a present rung 1) lives in
      * the classify-phase resolvers, not here; this helper returns the highest present rung and
@@ -304,12 +302,6 @@ final class MutationInputResolver {
                     + s.returnTypeName() + "' is not yet supported; use ID or a @table type";
             }
             case ReturnTypeRef.TableBoundReturnType tb -> {
-                if (kind == DmlKind.DELETE) {
-                    yield "@mutation(typeName: DELETE) return type '" + tb.returnTypeName()
-                        + "' (@table) is not supported: the row is gone after the statement, and "
-                        + "RETURNING carries only the primary key, so a full @table projection is "
-                        + "impossible; return ID";
-                }
                 if (tb.wrapper() instanceof FieldWrapper.Connection) {
                     yield "@mutation(typeName: " + kind + ") return type '"
                         + tb.returnTypeName() + "' (Connection) is not yet supported; use ID or a @table type";
@@ -379,9 +371,9 @@ final class MutationInputResolver {
      * The shape-matched advice for a structurally well-formed carrier payload that no DML producer
      * bound, forked on the data field's element kind because the three populations need different
      * fixes: a {@code @table}-element carrier wants a write target, a record-element carrier wants
-     * an {@code @service} producer, and an ID-element carrier is asking for a permit only DELETE
-     * has. Without the fork all three get the same "name the table" steer, which is the wrong edit
-     * for two of them.
+     * an {@code @service} producer, and an ID-element carrier is asking for a shape only the
+     * store's INSERT and DELETE answer. Without the fork all three get the same "name the table"
+     * steer, which is the wrong edit for two of them.
      *
      * <p>Two seats prepend their own framing and share this clause, because the populations split
      * across them and neither seat sees all three. A record- or ID-element carrier resolves no
@@ -409,9 +401,9 @@ final class MutationInputResolver {
                 + "return type. A write table named with @mutation(table:) does not produce "
                 + "those rows.";
             case BuildContext.DmlElementKind.IdElement ignored -> dataField
-                + "echoes the primary key, which only @mutation(typeName: DELETE) may return; on "
-                + kind + " return the row's @table type, or a carrier payload whose data field is "
-                + "that @table type.";
+                + "echoes the primary key, which only @mutation(typeName: INSERT) and "
+                + "@mutation(typeName: DELETE) may return; on " + kind + " return the row's "
+                + "@table type, or a carrier payload whose data field is that @table type.";
         };
     }
 

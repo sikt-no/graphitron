@@ -247,12 +247,11 @@ public sealed interface OperationMember {
 
     /**
      * The write verb, itself a sealed family so the per-verb payloads keep structural homes
-     * (a verb-as-component row would re-introduce single-table inheritance): UPDATE / DELETE
-     * carry the slim arg surface plus their walker-produced carrier, and the routine write carries nothing
+     * (a verb-as-component row would re-introduce single-table inheritance): UPDATE
+     * carries the slim arg surface plus its walker-produced carrier, and the routine write carries nothing
      * (its call surface stays the leaf's {@link RoutineChain}). The per-verb construction
      * invariants live where verb and return shape meet: the leaf constructors gate the
-     * pairing ({@link MutationField.DmlTableField} rejects a Delete arm beside a table-bound
-     * return; the bulk carrier rejects a single-shaped input), and the dialect
+     * pairing (the bulk carrier rejects a single-shaped input), and the dialect
      * requirement is derived on {@link MutationField.DmlTableField#dialectRequirement()} from
      * the arm and its input cardinality, never stored beside them.
      */
@@ -267,13 +266,12 @@ public sealed interface OperationMember {
          * table and the input cardinality (the bulk-versus-single fork the emitter and the
          * bulk carrier's construction invariant both read).
          */
-        sealed interface Dml extends Write permits Update, Delete {
+        sealed interface Dml extends Write permits Update {
 
             /** The resolved write-target table the statement runs against. */
             default TableRef table() {
                 return switch (this) {
                     case Update u -> u.inputArg().table();
-                    case Delete d -> d.inputArg().table();
                 };
             }
 
@@ -281,7 +279,6 @@ public sealed interface OperationMember {
             default boolean listInput() {
                 return switch (this) {
                     case Update u -> u.inputArg().list();
-                    case Delete d -> d.inputArg().list();
                 };
             }
 
@@ -289,23 +286,18 @@ public sealed interface OperationMember {
             default String outerArgName() {
                 return switch (this) {
                     case Update u -> u.inputArg().name();
-                    case Delete d -> d.inputArg().name();
                 };
             }
 
             /**
-             * The WHERE-side column contributions the input fills, over the two verbs that have a
-             * WHERE clause: an UPDATE's matched-key partition and a DELETE's admitted-column set,
-             * which {@link UpdateRows#keyColumns()} and {@link DeleteRows#whereColumns()} name
-             * differently for reasons local to each carrier. A reader that only needs "what does
-             * this statement filter on" reads it here once rather than re-deriving the two names,
-             * and a third WHERE-bearing write arm answers it on arrival instead of falling
-             * silently to an empty default.
+             * The WHERE-side column contributions the input fills: an UPDATE's matched-key
+             * partition, {@link UpdateRows#keyColumns()}. A reader that only needs "what does
+             * this statement filter on" reads it here, and a second WHERE-bearing write arm
+             * answers it on arrival instead of falling silently to an empty default.
              */
             default List<KeyColumn> whereKeyColumns() {
                 return switch (this) {
                     case Update u -> u.updateRows().keyColumns();
-                    case Delete d -> d.deleteRows().whereColumns();
                 };
             }
 
@@ -313,14 +305,12 @@ public sealed interface OperationMember {
              * The columns an identifying carrier decodes but the statement neither filters on nor
              * writes, the sibling of {@link #whereKeyColumns()}: the out-of-key columns of a node id
              * whose node key covers the whole matched key plus more, which
-             * {@link UpdateRows#droppedColumns()} and {@link DeleteRows#droppedColumns()} each
-             * record. Still decoded values the statement can read, for instance to route it to its
+             * {@link UpdateRows#droppedColumns()} records. Still decoded values the statement can read, for instance to route it to its
              * tenant's database.
              */
             default List<KeyColumn> droppedKeyColumns() {
                 return switch (this) {
                     case Update u -> u.updateRows().droppedColumns();
-                    case Delete d -> d.deleteRows().droppedColumns();
                 };
             }
 
@@ -328,7 +318,7 @@ public sealed interface OperationMember {
              * The value cells the statement writes, one per input path, the sibling of
              * {@link #whereKeyColumns()}. Reads the partition the write plan already made rather
              * than re-deciding it: UPDATE writes its {@link UpdateRows#setColumns()} (a composite NodeId carrier's rows
-             * collapse to one cell by path), and DELETE writes nothing. Key and WHERE cells are not
+             * collapse to one cell by path). Key and WHERE cells are not
              * written cells.
              */
             default List<WrittenCell> writtenCells() {
@@ -343,7 +333,6 @@ public sealed interface OperationMember {
                         }
                         yield List.copyOf(byPath.values());
                     }
-                    case Delete ignored -> List.of();
                 };
             }
         }
@@ -353,14 +342,6 @@ public sealed interface OperationMember {
             public Update {
                 Objects.requireNonNull(inputArg, "inputArg");
                 Objects.requireNonNull(updateRows, "updateRows");
-            }
-        }
-
-        /** A DML DELETE write (PK/UK-identified or broadcast), carrying the WHERE columns. */
-        record Delete(InputArgRef inputArg, DeleteRows deleteRows) implements Dml {
-            public Delete {
-                Objects.requireNonNull(inputArg, "inputArg");
-                Objects.requireNonNull(deleteRows, "deleteRows");
             }
         }
 

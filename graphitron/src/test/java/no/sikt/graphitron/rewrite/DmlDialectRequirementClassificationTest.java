@@ -11,9 +11,10 @@ import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 /**
  * Pipeline-tier coverage that {@link MutationField.DmlTableField}'s typed
  * {@link DialectRequirement} derives correctly from the write arm and its input cardinality.
- * INSERT, DELETE, and single-row UPDATE derive {@link DialectRequirement.None}; the bulk-UPDATE
+ * Single-row UPDATE derives {@link DialectRequirement.None}; the bulk-UPDATE
  * combination derives {@link DialectRequirement.RequiresFamily}({@code POSTGRES}) because
- * {@code UPDATE ... FROM (VALUES ...)} is a Postgres extension.
+ * {@code UPDATE ... FROM (VALUES ...)} is a Postgres extension. An INSERT and a DELETE are emitted
+ * from the store and carry no classified field to derive one on.
  *
  * <p>UPSERT ({@link DialectRequirement.RejectsFamily}({@code ORACLE})) is not exercised here: it
  * is refused at the classifier's verb dispatch under the cardinality-safety regime (deferred),
@@ -58,17 +59,5 @@ class DmlDialectRequirementClassificationTest {
                     .contains("requires PostgreSQL")
                     .contains("UPDATE ... FROM (VALUES ...)");
             });
-    }
-
-    @Test
-    void delete_carriesNone() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId filmId: Int! @field(name: "film_id") }
-            input FilmDeleteInput { filmId: Int! @field(name: "film_id") }
-            type Query { x: String }
-            type Mutation { deleteFilm(in: FilmDeleteInput!): ID @mutation(typeName: DELETE, table: "film") }
-            """);
-        var f = (MutationField.DmlTableField) schema.field("Mutation", "deleteFilm");
-        assertThat(f.dialectRequirement()).isEqualTo(DialectRequirement.None.INSTANCE);
     }
 }

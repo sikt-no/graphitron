@@ -98,9 +98,7 @@ public sealed interface OutputField extends GraphitronField permits RootField, C
      * evaluating the same predicate over model fields is the drift {@code requiresReFetch}'s own
      * single-homing exists to prevent). The launcher relation's membership is deliberately not
      * a consumer: {@link no.sikt.graphitron.plan.LauncherCommands} reads the member kinds
-     * present, never this predicate, which is true for an Encoded DELETE (its {@code Delete}
-     * operation arm produces a record) while the relation deliberately mints no row for the
-     * encoded return arms.
+     * present, never this predicate, and deliberately mints no row for the encoded return arms.
      */
     default boolean emitsKeyedReQuery() {
         // A member-presence read: the reentry member is minted centrally in

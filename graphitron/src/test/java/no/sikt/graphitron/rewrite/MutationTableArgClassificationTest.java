@@ -1,6 +1,5 @@
 package no.sikt.graphitron.rewrite;
 
-import no.sikt.graphitron.rewrite.model.ChildField.SingleRecordIdFieldFromReturning;
 import no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField;
 import no.sikt.graphitron.rewrite.model.MutationField.MutationBulkDmlRecordField;
 import no.sikt.graphitron.rewrite.model.MutationField.DmlTableField;
@@ -13,7 +12,6 @@ import java.util.List;
 
 import static no.sikt.graphitron.rewrite.validation.FieldValidationTestHelper.validate;
 import static org.assertj.core.api.Assertions.assertThat;
-import static no.sikt.graphitron.rewrite.DmlWriteReads.deleteArgOf;
 import static no.sikt.graphitron.rewrite.DmlWriteReads.updateArgOf;
 import static no.sikt.graphitron.rewrite.DmlWriteReads.updateRowsOf;
 import no.sikt.graphitron.model.config.RunContext;
@@ -21,9 +19,7 @@ import no.sikt.graphitron.model.diagnostics.ValidationError;
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_JOOQ_PACKAGE;
 
 /**
- * The field-relative DML write-target precedence. For DELETE it pins the {@code @mutation(table:)}
- * rung; a DELETE has no return-derived rung (it cannot return the deleted row's {@code @table}
- * type). For INSERT and UPDATE it pins the two-rung lattice: the return-derived rung (preferred),
+ * The field-relative DML write-target precedence. For INSERT and UPDATE it pins the two-rung lattice: the return-derived rung (preferred),
  * then {@code @mutation(table:)} (the encoded-ID / scalar-return shape), with the must-agree
  * cross-check between the rungs. INSERT and UPDATE share one resolver, so the cross-check
  * semantics are identical across the two verbs.
@@ -32,8 +28,7 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_
 class MutationTableArgClassificationTest {
 
     /**
-     * The payload-returning DELETE cases carry an ID PK-echo data field, whose encoder resolves
-     * against the write target's {@code @node}. The default Sakila catalog is plain jOOQ-generated and
+     * Cases whose ids resolve against the write target's {@code @node}. The default Sakila catalog is plain jOOQ-generated and
      * carries no NodeId metadata, so those cases use the {@code nodeidfixture} catalog where {@code Baz}
      * (single {@code id} PK) and {@code Bar} (composite {@code id_1, id_2} PK) are hand-instrumented,
      * mirroring {@code MutationDmlNodeIdClassificationTest}.
@@ -57,24 +52,12 @@ class MutationTableArgClassificationTest {
             type Mutation { deleteFilm(in: FilmDeleteInput!): ID @mutation(typeName: DELETE, table: "film") }
             """);
         assertThat(schema.field("Mutation", "deleteFilm"))
-            .as("a DELETE with @mutation(table:) and no @table on the input classifies")
-            .isInstanceOf(DmlTableField.class);
+            .as("@mutation(table:) on DELETE names the write target and the store owns the field")
+            .isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronField.StoreOwnedField.class);
         assertThat(validate(schema))
             .extracting(ValidationError::message)
             .as("the field-relative DELETE write target raises no error against the mutation or its input")
             .noneMatch(m -> m.contains("deleteFilm") || m.contains("FilmDeleteInput") || m.contains("write target"));
-    }
-
-    @Test
-    void mutationTableArg_unknownTable_rejects() {
-        var schema = TestSchemaHelper.buildSchema("""
-            input FilmDeleteInput { filmId: Int! @field(name: "film_id") }
-            type Query { x: String }
-            type Mutation { deleteFilm(in: FilmDeleteInput!): ID @mutation(typeName: DELETE, table: "no_such_table") }
-            """);
-        assertThat(validate(schema))
-            .extracting(ValidationError::message)
-            .anyMatch(m -> m.contains("no_such_table") && m.contains("could not be resolved"));
     }
 
     @Test
@@ -117,105 +100,20 @@ class MutationTableArgClassificationTest {
         // (GraphitronSchemaValidator.collectInputFieldRejections) the rule would slip through.
         String fieldDerivedSdl = """
             type Film implements Node @table(name: "film") @node { id: ID! @nodeId filmId: Int! @field(name: "film_id") }
-            input FilmDeleteInput {
+            input FilmUpdateInput {
               filmId: Int! @field(name: "film_id")
+              title: String
               syntheticName: String
                 @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "syntheticNameCondition"}, override: false)
             }
             type Query { x: String }
-            type Mutation { deleteFilm(in: FilmDeleteInput!): ID @mutation(typeName: DELETE, table: "film") }
+            type Mutation { updateFilm(in: FilmUpdateInput!): ID @mutation(typeName: UPDATE, table: "film") }
             """;
 
         assertThat(validate(TestSchemaHelper.buildSchema(fieldDerivedSdl)))
             .extracting(ValidationError::message)
             .as("field-derived path surfaces the @condition(override: false) rule")
             .anyMatch(m -> m.contains("syntheticName") && m.contains("@condition(override: false)"));
-    }
-
-    // ===== Payload-returning DELETE (the DmlEmitted @mutation(table:) grounding) =====
-    //
-    // A payload-returning DELETE that names its write target on @mutation(table:) (no @table on
-    // the input) must survive classification, not reject for want of a producer binding: the
-    // binding grounder must ground a DmlEmitted from the field-relative write target, or the
-    // payload never registers as a producer-backed carrier and the return falls down the
-    // ScalarReturnType arm to the generic "return type not yet supported" rejection. Equivalence
-    // is asserted on the classified-model verdict (the field variant, the resolved carriers),
-    // never a string diff of generated bodies.
-
-    @Test
-    void payloadDelete_single_mutationTableArg_groundsCarriersFromTheFieldTable() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Baz implements Node @table(name: "baz") @node(keyColumns: ["id"]) { id: ID! @nodeId }
-            type ValidationErr @error(handlers: [{handler: VALIDATION}]) { path: [String!]! message: String! }
-            type DbErr @error(handlers: [{handler: DATABASE, sqlState: "23503"}]) { path: [String!]! message: String! }
-            union DeleteBazError = ValidationErr | DbErr
-            type DeletedBazPayload { deletedId: ID @nodeId(typeName: "Baz") errors: [DeleteBazError] }
-            type Query { x: String }
-            input DeleteBazInput { id: ID! @nodeId(typeName: "Baz") }
-            type Mutation { deleteBaz(in: DeleteBazInput!): DeletedBazPayload @mutation(typeName: DELETE, table: "baz") }
-            """, NODEID_CTX);
-
-        var mut = (MutationDmlRecordField) schema.field("Mutation", "deleteBaz");
-        assertThat(deleteArgOf(mut).table().tableName())
-            .as("@mutation(table:) grounds the write target")
-            .isEqualTo("baz");
-        assertThat(mut.errorChannel())
-            .as("the structural DML error channel is detected on the field-relative path")
-            .isPresent();
-        var carrier = (SingleRecordIdFieldFromReturning) schema.field("DeletedBazPayload", "deletedId");
-        assertThat(carrier.encode().encodeMethod().methodName())
-            .as("the PK-echo encoder resolves against the field-named table's @node")
-            .isEqualTo("encodeBaz");
-        assertThat(schema.diagnostics()).isEmpty();
-    }
-
-    @Test
-    void payloadDelete_bulk_mutationTableArg_groundsCarriersFromTheFieldTable() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Bar implements Node @table(name: "bar") @node(keyColumns: ["id_1", "id_2"]) {
-                id: ID! @nodeId
-                name: String
-            }
-            type DeletedBarsPayload { deletedIds: [ID!] @nodeId(typeName: "Bar") }
-            type Query { x: String }
-            input DeleteBarInput { id: ID! @nodeId(typeName: "Bar") }
-            type Mutation { deleteBars(in: [DeleteBarInput!]!): DeletedBarsPayload @mutation(typeName: DELETE, table: "bar") }
-            """, NODEID_CTX);
-
-        var mut = (MutationBulkDmlRecordField) schema.field("Mutation", "deleteBars");
-        assertThat(deleteArgOf(mut).table().tableName())
-            .as("@mutation(table:) grounds the bulk write target")
-            .isEqualTo("bar");
-        assertThat(mut.write().listInput())
-            .as("the bulk shape carries the list cardinality")
-            .isTrue();
-        var carrier = (SingleRecordIdFieldFromReturning) schema.field("DeletedBarsPayload", "deletedIds");
-        assertThat(carrier.encode().encodeMethod().methodName())
-            .as("the PK-echo encoder resolves against the field-named table's @node")
-            .isEqualTo("encodeBar");
-        assertThat(schema.diagnostics()).isEmpty();
-    }
-
-    @Test
-    void payloadDelete_unknownMutationTable_rejectsLoudlyOnPayloadArm() {
-        // Dispatch pin: a payload-returning DELETE whose @mutation(table:) names an
-        // unknown table must still land in classifyDeletePayloadField (which calls
-        // resolveDeleteWriteTarget), so the loud unknown-table rejection fires rather than a silent
-        // misground. The grounder's silent skip must not swallow the diagnostic.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Baz implements Node @table(name: "baz") @node(keyColumns: ["id"]) { id: ID! @nodeId }
-            input DeleteBazInput { id: ID! @nodeId(typeName: "Baz") }
-            type DeletedBazPayload { deletedId: ID @nodeId(typeName: "Baz") }
-            type Query { x: String }
-            type Mutation { deleteBaz(in: DeleteBazInput!): DeletedBazPayload @mutation(typeName: DELETE, table: "no_such_table") }
-            """, NODEID_CTX);
-
-        assertThat(schema.field("Mutation", "deleteBaz"))
-            .as("the payload-returning arm rejects rather than silently mis-grounding")
-            .isInstanceOf(UnclassifiedField.class);
-        assertThat(validate(schema))
-            .extracting(ValidationError::message)
-            .anyMatch(m -> m.contains("no_such_table") && m.contains("could not be resolved"));
     }
 
     // ===== INSERT write target derived from the return type =====

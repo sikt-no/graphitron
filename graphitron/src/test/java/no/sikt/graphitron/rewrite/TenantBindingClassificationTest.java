@@ -789,7 +789,6 @@ class TenantBindingClassificationTest {
                 @node(keyColumns: ["actor_id", "film_id"]) {
             id: ID! @nodeId
         }
-        input DeleteFilmActorInput { id: ID! @nodeId(typeName: "FilmActor") }
         input UpdateFilmInput {
             id: ID! @nodeId(typeName: "Film")
             title: String @field(name: "title")
@@ -808,15 +807,12 @@ class TenantBindingClassificationTest {
                 filmsByKey(filmId: [Int!]! @field(name: "film_id") @lookupKey): [Film]!
             }
             type Mutation {
-                deleteFilmActors(in: [DeleteFilmActorInput!]!): [ID!]!
-                    @mutation(typeName: DELETE, table: "film_actor")
                 retitleFilms(in: [UpdateFilmInput!]!): FilmsRetitledPayload
                     @mutation(typeName: UPDATE, table: "film")
             }
             """);
 
         var emptyList = new TenantBinding.WhenNoTenant.AnswerEmpty(TenantBinding.EmptyValue.EmptyList.INSTANCE);
-        assertThat(whenNoTenant(schema, "Mutation", "deleteFilmActors")).isEqualTo(emptyList);
         assertThat(whenNoTenant(schema, "Query", "filmsByKey")).isEqualTo(emptyList);
         assertThat(whenNoTenant(schema, "Mutation", "retitleFilms"))
             .isInstanceOfSatisfying(TenantBinding.WhenNoTenant.AnswerEmpty.class,
@@ -852,56 +848,6 @@ class TenantBindingClassificationTest {
     // ===== The decoded-key projection: the tenant sits inside a node id =====
 
     @Test
-    void deleteKeyedByCompositeNodeIdDivinesTheDecodedSlot() {
-        // film_actor's node key is (actor_id, film_id), so decoding the id the DELETE already
-        // decodes for its WHERE clause yields the tenant at slot 1.
-        var schema = build("""
-            type FilmActor implements Node @table(name: "film_actor")
-                    @node(keyColumns: ["actor_id", "film_id"]) {
-                id: ID! @nodeId
-            }
-            type Language @table(name: "language") { name: String }
-            type Query { languages: [Language!]! }
-            type Mutation {
-                deleteFilmActor(in: DeleteFilmActorInput!): ID
-                    @mutation(typeName: DELETE, table: "film_actor")
-            }
-            input DeleteFilmActorInput { id: ID! @nodeId(typeName: "FilmActor") }
-            """);
-
-        var bound = (TenantBinding.ArgumentBound) schema.tenantBindingOf("Mutation", "deleteFilmActor");
-        assertThat(bound.primary().slotName()).isEqualTo("id");
-        assertThat(bound.primary().read())
-            .isEqualTo(new TenantBinding.SlotRead.NestedInput("in", List.of("id")));
-        assertThat(bound.primary().projection())
-            .isInstanceOfSatisfying(TenantBinding.SlotProjection.DecodedKeySlot.class,
-                decoded -> assertThat(decoded.slot()).isEqualTo(1));
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
-    }
-
-    @Test
-    void deleteKeyedByASuperkeyNodeIdRoutesOnTheDroppedTenantColumn() {
-        // inventory's primary key is inventory_id and its tenant column film_id lies outside it, so
-        // the node carrying the tenant in its id is a superkey. The DELETE filters on inventory_id
-        // alone and drops film_id from the WHERE, but the tenant is still a value the id decodes.
-        var schema = build("""
-            type Inventory implements Node @table(name: "inventory")
-                    @node(keyColumns: ["inventory_id", "film_id"]) {
-                id: ID! @nodeId
-            }
-            type Language @table(name: "language") { name: String }
-            type Query { languages: [Language!]! }
-            type Mutation {
-                deleteInventory(in: DeleteInventoryInput!): ID
-                    @mutation(typeName: DELETE, table: "inventory")
-            }
-            input DeleteInventoryInput { id: ID! @nodeId(typeName: "Inventory") }
-            """);
-
-        assertRoutesOnTheDecodedTenantSlot(schema, "deleteInventory");
-    }
-
-    @Test
     void updateKeyedByASuperkeyNodeIdRoutesOnTheDroppedTenantColumn() {
         // The same id keying an UPDATE that moves the row to another store: the id's film_id is
         // neither filtered on nor written, and the statement still routes on it.
@@ -930,31 +876,6 @@ class TenantBindingClassificationTest {
         assertThat(bound.primary().slotName()).isEqualTo("id");
         assertThat(bound.primary().read())
             .isEqualTo(new TenantBinding.SlotRead.NestedInput("in", List.of("id")));
-        assertThat(bound.primary().projection())
-            .isInstanceOfSatisfying(TenantBinding.SlotProjection.DecodedKeySlot.class,
-                decoded -> assertThat(decoded.slot()).isEqualTo(1));
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
-    }
-
-    @Test
-    void bulkDeleteKeyedByNodeIdDivinesTheSameSlot() {
-        // The batch form: one slot read over a list of inputs, whose values the generated
-        // agreement fold flattens and requires to agree before any SQL runs.
-        var schema = build("""
-            type FilmActor implements Node @table(name: "film_actor")
-                    @node(keyColumns: ["actor_id", "film_id"]) {
-                id: ID! @nodeId
-            }
-            type Language @table(name: "language") { name: String }
-            type Query { languages: [Language!]! }
-            type Mutation {
-                deleteFilmActors(in: [DeleteFilmActorInput!]!): [ID!]!
-                    @mutation(typeName: DELETE, table: "film_actor")
-            }
-            input DeleteFilmActorInput { id: ID! @nodeId(typeName: "FilmActor") }
-            """);
-
-        var bound = (TenantBinding.ArgumentBound) schema.tenantBindingOf("Mutation", "deleteFilmActors");
         assertThat(bound.primary().projection())
             .isInstanceOfSatisfying(TenantBinding.SlotProjection.DecodedKeySlot.class,
                 decoded -> assertThat(decoded.slot()).isEqualTo(1));
@@ -1010,34 +931,6 @@ class TenantBindingClassificationTest {
         assertThat(bound.primary().projection())
             .isInstanceOfSatisfying(TenantBinding.SlotProjection.DecodedKeySlot.class,
                 decoded -> assertThat(decoded.slot()).isEqualTo(1));
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
-    }
-
-    @Test
-    void plainTenantColumnOnADeleteDivinesRaw() {
-        // The gap the walker-carrier verbs had was the arm, not the node-id-ness: a DELETE whose
-        // plain input field maps to the tenant column was equally unbound.
-        var schema = build("""
-            type FilmActor implements Node @table(name: "film_actor")
-                    @node(keyColumns: ["actor_id", "film_id"]) {
-                id: ID! @nodeId
-            }
-            type Language @table(name: "language") { name: String }
-            type Query { languages: [Language!]! }
-            type Mutation {
-                deleteFilmActor(in: DeleteFilmActorByColumnsInput!): ID
-                    @mutation(typeName: DELETE, table: "film_actor")
-            }
-            input DeleteFilmActorByColumnsInput {
-                actorId: Int! @field(name: "actor_id")
-                filmId: Int! @field(name: "film_id")
-            }
-            """);
-
-        var bound = (TenantBinding.ArgumentBound) schema.tenantBindingOf("Mutation", "deleteFilmActor");
-        assertThat(bound.primary().slotName()).isEqualTo("filmId");
-        assertThat(bound.primary().projection())
-            .isEqualTo(TenantBinding.SlotProjection.Raw.INSTANCE);
         assertThat(schema.tenantBindings().rejections()).isEmpty();
     }
 
@@ -1166,32 +1059,6 @@ class TenantBindingClassificationTest {
             .anyMatch(e -> e.rejection() instanceof Rejection.AuthorError.NoTenantBinding r
                 && r.coordinate().equals("Mutation.updateInventory")
                 && r.detail().contains("SET clause"));
-    }
-
-    @Test
-    void idReturningWriteToATenantScopedTableWithNoBindingRejects() {
-        // A DML write returning an encoded id has no Record return target, so its reach comes
-        // from the write target alone. Without that, this DELETE touches no table as far as the
-        // fold can tell, classifies Untenanted, and runs on the default source.
-        var schema = build("""
-            type Inventory implements Node @table(name: "inventory")
-                    @node(keyColumns: ["inventory_id"]) {
-                id: ID! @nodeId
-            }
-            type Language @table(name: "language") { name: String }
-            type Query { languages: [Language!]! }
-            type Mutation {
-                deleteInventory(in: DeleteInventoryInput!): ID
-                    @mutation(typeName: DELETE, table: "inventory")
-            }
-            input DeleteInventoryInput { inventoryId: Int! @field(name: "inventory_id") }
-            """);
-
-        assertThat(schema.tenantBindingOf("Mutation", "deleteInventory")).isNull();
-        assertThat(schema.tenantBindings().rejections())
-            .anyMatch(e -> e.rejection() instanceof Rejection.AuthorError.NoTenantBinding r
-                && r.coordinate().equals("Mutation.deleteInventory")
-                && r.detail().contains("no argument or input field maps to tenant column"));
     }
 
     @Test

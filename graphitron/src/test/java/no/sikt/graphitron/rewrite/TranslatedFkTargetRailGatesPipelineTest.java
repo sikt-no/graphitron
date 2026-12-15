@@ -12,8 +12,8 @@ import no.sikt.graphitron.model.config.RunContext;
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_JOOQ_PACKAGE;
 
 /**
- * The four rails that refuse a translated FK-target {@code @nodeId} carrier, and the one cause they
- * all report.
+ * The rails that refuse a translated FK-target {@code @nodeId} carrier, and the one cause the walk's
+ * rails all report.
  *
  * <p>The read side supports the shape: the decoded key binds the target's key column inside a
  * correlated {@code EXISTS} (pinned by {@code NodeIdPipelineTest}'s translated-FK cases). Writing
@@ -21,25 +21,24 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_
  * the row's own table, and the client supplied a key of the target row instead, so an INSERT, an
  * UPDATE SET, a DELETE key or a {@code @lookupKey} VALUES join would each need a subquery converting
  * one into the other. That is unimplemented, and each rail says so at its own gate:
- * {@code MutationInputResolver.admitMutationInputFields} (INSERT),
- * {@code UpdateRowsWalker.classifyInto} (UPDATE), {@code DeleteRowsWalker.classifyInto} (DELETE) and
- * {@code FieldBuilder.classifyPlainLookupKeyArg} (the query-side lookup).
+ * {@code UpdateRowsWalker.classifyInto} (UPDATE) and {@code FieldBuilder.classifyPlainLookupKeyArg}
+ * (the query-side lookup).
  *
- * <p>The rails do not share an error channel: two mint a {@code Rejection.Deferred}, two report
- * through their walker's own {@code UnsupportedInputFieldShape} arm (whose type is a sibling
- * {@code Rejection.AuthorError} that a {@code Deferred} cannot inhabit). What they share is the
- * message text, and that sharing is the property worth pinning: an author who hits this on one verb
- * must not have to relearn it on the next. Every case below asserts the same substring.
+ * <p>The rails do not share an error channel: the lookup mints a {@code Rejection.Deferred}, the
+ * UPDATE walker reports through its own {@code UnsupportedInputFieldShape} arm (whose type is a
+ * sibling {@code Rejection.AuthorError} that a {@code Deferred} cannot inhabit). What they share is
+ * the message text, and that sharing is the property worth pinning: an author who hits this on one
+ * verb must not have to relearn it on the next. Every case below asserts the same substring.
  *
  * <p>Fixture: {@code nodeidfixture.child_ref.parent_alt_key} references
  * {@code parent_node(alt_key)}, a non-PK unique column, while {@code ParentNode}'s node key is
  * {@code pk_id}. A decoded {@code ParentNode} id therefore yields a {@code pk_id} value that no
  * {@code child_ref} column holds.
  *
- * <p>The INSERT rail is the store's: an id inside an input object built into the written table's
- * record whose columns take no whole key is {@code NODE_ID_LANDS_ON_TABLE}, which the fact document
- * {@code defects/insert-node-reference-unbuilt} pins on both shapes below; the other rails are pinned
- * here.
+ * <p>The INSERT and DELETE rails are the store's: an id whose node's key no column of the written
+ * table holds is {@code NODE_ID_LANDS_ON_TABLE}, which the fact documents
+ * {@code defects/insert-node-reference-unbuilt} and {@code defects/delete-node-reference-unmatched}
+ * pin on both shapes below; the other rails are pinned here.
  *
  * <p>Each rail is pinned twice, once on that single-hop carrier and once on a junction chain
  * through sakila's {@code film_category}. The two arrive at the remote binding for different
@@ -88,23 +87,6 @@ class TranslatedFkTargetRailGatesPipelineTest {
     }
 
     @Test
-    void deleteRail_rejectsWithTheSharedCause() {
-        var schema = TestSchemaHelper.buildSchema(PARENT_AND_CHILD + """
-            input DeleteChildRefInput {
-                childId: String! @field(name: "child_id")
-                parentRef: ID! @nodeId(typeName: "ParentNode")
-            }
-            type Query { x: String }
-            type Mutation {
-                deleteChildRef(in: DeleteChildRefInput!): ID @mutation(typeName: DELETE, table: "child_ref")
-            }
-            """, NODEID_CTX);
-
-        var f = (UnclassifiedField) schema.field("Mutation", "deleteChildRef");
-        assertThat(f.reason()).contains("parentRef").contains(SHARED_CAUSE);
-    }
-
-    @Test
     void lookupKeyRail_rejectsWithTheSharedCause() {
         // The query-side rail: an arg-level @lookupKey over a plain input whose field is the
         // translated carrier. The lookup shape is a VALUES join over columns of the return table,
@@ -122,7 +104,7 @@ class TranslatedFkTargetRailGatesPipelineTest {
         assertThat(f.reason()).contains("parentRef").contains(SHARED_CAUSE);
     }
 
-    // ===== The junction chain on the same four rails =====
+    // ===== The junction chain on the same rails =====
     //
     // A junction chain reaches the write rails now that an unlanded key position binds remotely
     // instead of being refused earlier. What the author sees at each rail is the rail's own
@@ -163,23 +145,6 @@ class TranslatedFkTargetRailGatesPipelineTest {
             """);
 
         var f = (UnclassifiedField) schema.field("Mutation", "updateFilm");
-        assertThat(f.reason()).contains("categoryRef").contains(SHARED_CAUSE);
-    }
-
-    @Test
-    void deleteRail_rejectsAJunctionCarrierWithTheSharedCause() {
-        var schema = TestSchemaHelper.buildSchema(FILM_AND_CATEGORY + """
-            input DeleteFilmInput {
-                title: String!
-            """ + JUNCTION_LEAF + """
-            }
-            type Query { x: String }
-            type Mutation {
-                deleteFilm(in: DeleteFilmInput!): ID @mutation(typeName: DELETE, table: "film")
-            }
-            """);
-
-        var f = (UnclassifiedField) schema.field("Mutation", "deleteFilm");
         assertThat(f.reason()).contains("categoryRef").contains(SHARED_CAUSE);
     }
 

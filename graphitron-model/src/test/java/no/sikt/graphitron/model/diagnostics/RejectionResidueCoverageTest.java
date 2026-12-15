@@ -324,43 +324,6 @@ class RejectionResidueCoverageTest {
             return new no.sikt.graphitron.model.diagnostics.UpdateRowsError.PlainColumnCollision(
                 "name", "alias", "name");
         }
-        // DeleteRowsError sub-seal of AuthorError. One sample per arm; the residue loader's
-        // switch on Rejection.AuthorError catches the whole sub-family uniformly (Error severity),
-        // and lspCodeOf forwards each arm's stable graphitron.delete-rows.* code.
-        if (permit == no.sikt.graphitron.model.diagnostics.DeleteRowsError.NoUniqueKeyCoverage.class) {
-            return new no.sikt.graphitron.model.diagnostics.DeleteRowsError.NoUniqueKeyCoverage(
-                "film",
-                List.of(new no.sikt.graphitron.model.jooq.ColumnRef("title", "TITLE", "java.lang.String")),
-                List.of(new no.sikt.graphitron.model.diagnostics.MatchedKey.PrimaryKey(
-                    List.of(new no.sikt.graphitron.model.jooq.ColumnRef("film_id", "FILM_ID", "java.lang.Integer")),
-                    "film_pkey")));
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.DeleteRowsError.UnsupportedInputFieldShape.class) {
-            return new no.sikt.graphitron.model.diagnostics.DeleteRowsError.UnsupportedInputFieldShape(
-                "nested", "NestingField", "nested input types in @mutation(typeName: DELETE) fields are not yet supported");
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.DeleteRowsError.OverrideConditionNotSupported.class) {
-            return new no.sikt.graphitron.model.diagnostics.DeleteRowsError.OverrideConditionNotSupported(
-                "syntheticName", new SourceLocation(1, 1));
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.DeleteRowsError.IdempotentDeleteNeedsPrimaryKey.class) {
-            return new no.sikt.graphitron.model.diagnostics.DeleteRowsError.IdempotentDeleteNeedsPrimaryKey(
-                "film",
-                List.of(new no.sikt.graphitron.model.jooq.ColumnRef("title", "TITLE", "java.lang.String")),
-                List.of(new no.sikt.graphitron.model.jooq.ColumnRef("film_id", "FILM_ID", "java.lang.Integer")));
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.DeleteRowsError.IdempotentDeleteEchoUnencodable.class) {
-            return new no.sikt.graphitron.model.diagnostics.DeleteRowsError.IdempotentDeleteEchoUnencodable(
-                "film_category", "FilmCategoryNode",
-                List.of(new no.sikt.graphitron.model.jooq.ColumnRef("film_id", "FILM_ID", "java.lang.Integer"),
-                    new no.sikt.graphitron.model.jooq.ColumnRef("category_id", "CATEGORY_ID", "java.lang.Integer")),
-                List.of(new no.sikt.graphitron.model.jooq.ColumnRef("last_update", "LAST_UPDATE", "java.time.LocalDateTime")));
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.DeleteRowsError.FailOnMissingNeedsKey.class) {
-            return new no.sikt.graphitron.model.diagnostics.DeleteRowsError.FailOnMissingNeedsKey(
-                "film",
-                List.of(new no.sikt.graphitron.model.jooq.ColumnRef("release_year", "RELEASE_YEAR", "java.lang.Integer")));
-        }
         // FailOnMissingError sub-seal of AuthorError. One sample per arm; the residue loader's
         // switch on Rejection.AuthorError catches the whole sub-family uniformly (Error severity), and
         // lspCodeOf forwards each arm's stable graphitron.fail-on-missing.* code.

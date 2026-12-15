@@ -182,16 +182,15 @@ class LauncherRelationClosureTest {
             .isEmpty();
 
         // Encoded DML: the return arm carries no reentry, so the coordinate mints no row. The
-        // model leg is the return-arm fact, deliberately not emitsKeyedReQuery(), which is true
-        // for an Encoded DELETE while the relation still mints nothing.
-        var deleteFilm = (MutationField.DmlTableField) model.field("Mutation", "deleteFilm");
-        assertThat(deleteFilm.returnExpression())
-            .as("a DELETE returning ID carries the encoded-single return arm")
+        // model leg is the return-arm fact.
+        var retitleFilm = (MutationField.DmlTableField) model.field("Mutation", "retitleFilm");
+        assertThat(retitleFilm.returnExpression())
+            .as("an UPDATE returning ID carries the encoded-single return arm")
             .isInstanceOf(DmlReturnExpression.EncodedSingle.class);
-        assertThat(LauncherCommands.covers(model, deleteFilm))
+        assertThat(LauncherCommands.covers(model, retitleFilm))
             .as("the membership verdict excludes the encoded return arms (no reentry member)")
             .isFalse();
-        assertThat(launchers.rowFor("Mutation", "deleteFilm")).isEmpty();
+        assertThat(launchers.rowFor("Mutation", "retitleFilm")).isEmpty();
 
         // Projected DML: the reentry companion's name rides the row's UnitMethodRef (the one
         // minting locus), the source arm carries the correlation, and the delivery is the

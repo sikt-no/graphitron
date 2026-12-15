@@ -37,8 +37,8 @@ public sealed interface InputField extends GraphitronField
      * <p>Membership in this permits set is therefore necessary but no longer sufficient for a
      * reference carrier: a {@link FilterBinding.Remote} one reaches its value through a join and has
      * no own-table tuple, so the rail that admits it gates per instance
-     * ({@code FieldBuilder.classifyPlainLookupKeyArg} on the lookup side, the UPDATE and DELETE
-     * walkers on the write side).
+     * ({@code FieldBuilder.classifyPlainLookupKeyArg} on the lookup side, the UPDATE walker on the
+     * write side).
      *
      * <p>{@link NestingField} stays outside the permits set: it never admits as a carrier itself.
      * A nested grouping flattens to its leaf carriers at the gate, each
@@ -246,7 +246,7 @@ public sealed interface InputField extends GraphitronField
      * {@code condition().isPresent() && override()} re-derivation: the filter walk fires the
      * method unconditionally (every authored {@code @condition} produces SQL), the DML walkers
      * reject it as an unsupported write shape at their own arms, and the mutation admission
-     * admits it on UPDATE / DELETE and rejects it on INSERT (no WHERE clause to bind into).
+     * admits it on UPDATE and rejects it on INSERT (no WHERE clause to bind into).
      *
      * <p>Not a {@link LookupKeyField} / {@link SetField}: those rails require a column tuple to
      * drive the VALUES+JOIN or INSERT/UPDATE columnlist.

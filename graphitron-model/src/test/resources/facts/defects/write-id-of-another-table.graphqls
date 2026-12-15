@@ -2,15 +2,22 @@
 # its id, a node of storage_bin, whose key the deleted film rows do not carry: WRITE_ID_OF_ANOTHER_TABLE
 # at the id field, the detail the table the node lies on.
 #
-# The near miss draws nothing: Mutation.dropFilmNamed's payload names Film, the written table's node.
+# The near misses draw nothing: Mutation.dropFilmNamed's payload names Film, the written table's node;
+# and Mutation.addInventory returns Inventory, whose film field is the id of the film the new row
+# references through its foreign key, not an id of the written row, which a write of any verb may hand.
 
 interface Node { id: ID! }
 type Film implements Node @table(name: "film") @node { id: ID! @nodeId }
 type StorageBin implements Node @table(name: "storage_bin") @node { id: ID! @nodeId }
+type Inventory implements Node @table(name: "inventory") @node {
+  id: ID! @nodeId
+  film: ID @nodeId(typeName: "Film")
+}
 
 type Query { films: [Film!]! }
 
 input FilmKeyInput { filmId: Int! @field(name: "film_id") }
+input InventoryInput { filmId: Int! @field(name: "film_id") storeId: Int! @field(name: "store_id") }
 
 type BinIdPayload { id: ID @nodeId(typeName: "StorageBin") }
 type FilmIdPayload { id: ID @nodeId(typeName: "Film") }
@@ -18,6 +25,7 @@ type FilmIdPayload { id: ID @nodeId(typeName: "Film") }
 type Mutation {
   dropFilm(in: FilmKeyInput!): BinIdPayload @mutation(typeName: DELETE, table: "film")
   dropFilmNamed(in: FilmKeyInput!): FilmIdPayload @mutation(typeName: DELETE, table: "film")
+  addInventory(in: InventoryInput!): Inventory @mutation(typeName: INSERT)
 }
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'WRITE_ID_OF_ANOTHER_TABLE'", rows: """

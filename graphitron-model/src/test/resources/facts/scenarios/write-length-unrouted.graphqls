@@ -7,6 +7,8 @@
 # - addFilmChecked has a VALIDATION handler on its errors field, so it is checked and draws none.
 # - addFilm has no errors field, so its violations are its own errors and it draws none.
 # - editFilmUnrouted's film_id identifies the row; only the column it sets counts.
+# - dropFilmsTitled filters on title under the same unrouted errors field, and draws none: a delete
+#   reads the columns its input names and writes none.
 
 type Film @table(name: "film") {
   title: String
@@ -37,15 +39,21 @@ type Mutation {
   addFilmUnrouted(in: FilmInput!): FilmUnroutedPayload @mutation(typeName: INSERT)
   addFilmChecked(in: FilmInput!): FilmCheckedPayload @mutation(typeName: INSERT)
   editFilmUnrouted(in: FilmEditInput!): FilmUnroutedPayload @mutation(typeName: UPDATE)
+  dropFilmsTitled(in: FilmTitleKey!): FilmDroppedPayload @mutation(typeName: DELETE, table: "film", multiRow: true)
 }
+
+interface Node { id: ID! }
+type FilmNode implements Node @table(name: "film") @node { id: ID! }
+type FilmDroppedPayload { ids: [ID!] @nodeId(typeName: "FilmNode") errors: [DbAny] }
+input FilmTitleKey { title: String }
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect")
 
 # One finding per write, at its field.
 extend schema @expectEquals(relation: "lint_finding_entry", where: "lint_rule = 'dml-write-length-unrouted'", rows: """
   lint_rule,                 source_line, source_column
-  dml-write-length-unrouted, 37,          3
   dml-write-length-unrouted, 39,          3
+  dml-write-length-unrouted, 41,          3
   """)
 
 # Worded with the field and the table it writes, and the way out.

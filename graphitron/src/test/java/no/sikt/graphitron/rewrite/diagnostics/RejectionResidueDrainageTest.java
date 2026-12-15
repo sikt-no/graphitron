@@ -45,7 +45,7 @@ class RejectionResidueDrainageTest {
         "Rejection.AuthorError.MultiProducerDomainTypeDisagreement",
         "Rejection.AuthorError.SortEnumMissingOrder",
         "Rejection.AuthorError.TenantColumnTypeDisagreement", "Rejection.AuthorError.NoTenantBinding",
-        // the eight lspCode()-bearing sub-seals' leaves, by sub-seal:
+        // the seven lspCode()-bearing sub-seals' leaves, by sub-seal:
         "ReflectionError.ClassNotLoaded", "ReflectionError.ClassUnlinkable",
         "ReflectionError.ReturnTypeMismatch",
         "ReflectionError.ParameterNamesMissing", "ReflectionError.AmbiguousMethod",
@@ -53,9 +53,6 @@ class RejectionResidueDrainageTest {
         "UpdateRowsError.MixedCarrierKeyMembership", "UpdateRowsError.NullableStraddlingReference",
         "UpdateRowsError.UnsupportedInputFieldShape",
         "UpdateRowsError.OverrideConditionNotSupported", "UpdateRowsError.PlainColumnCollision",
-        "DeleteRowsError.NoUniqueKeyCoverage", "DeleteRowsError.UnsupportedInputFieldShape",
-        "DeleteRowsError.OverrideConditionNotSupported", "DeleteRowsError.IdempotentDeleteNeedsPrimaryKey",
-        "DeleteRowsError.IdempotentDeleteEchoUnencodable", "DeleteRowsError.FailOnMissingNeedsKey",
         "FailOnMissingError.UnsupportedVerb",
         "WireCoercionError.Assignability", "WireCoercionError.EnumConstantDivergence",
         "WireCoercionError.ConditionBeanAtInputField",

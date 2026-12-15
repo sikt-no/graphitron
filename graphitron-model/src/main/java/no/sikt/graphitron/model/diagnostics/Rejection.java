@@ -36,7 +36,7 @@ public sealed interface Rejection permits Rejection.AuthorError, Rejection.Inval
      * carry typed structural data (a name-lookup attempt with candidates, conflict
      * sites, ...) so downstream tooling reads it off the arm.
      */
-    sealed interface AuthorError extends Rejection permits AuthorError.UnknownName, AuthorError.Structural, AuthorError.AccessorMismatch, AuthorError.RecordBindingMultiProducer, AuthorError.MultiProducerDomainTypeDisagreement, AuthorError.SortEnumMissingOrder, AuthorError.TenantColumnTypeDisagreement, AuthorError.NoTenantBinding, ReflectionError, UpdateRowsError, DeleteRowsError, FailOnMissingError, WireCoercionError, PivotError {
+    sealed interface AuthorError extends Rejection permits AuthorError.UnknownName, AuthorError.Structural, AuthorError.AccessorMismatch, AuthorError.RecordBindingMultiProducer, AuthorError.MultiProducerDomainTypeDisagreement, AuthorError.SortEnumMissingOrder, AuthorError.TenantColumnTypeDisagreement, AuthorError.NoTenantBinding, ReflectionError, UpdateRowsError, FailOnMissingError, WireCoercionError, PivotError {
 
         /**
          * The classifier resolved a name (column, table, FK, service method,
@@ -537,8 +537,7 @@ public sealed interface Rejection permits Rejection.AuthorError, Rejection.Inval
     /**
      * The one spelling rule for class-valued rejection columns: the canonical name with the
      * package stripped, enclosing classes kept. Plain simple names are ambiguous in this
-     * hierarchy ({@code AuthorError.Structural} versus {@code InvalidSchema.Structural},
-     * {@code UpdateRowsError.NoUniqueKeyCoverage} versus the {@code DeleteRowsError} leaf), and an
+     * hierarchy ({@code AuthorError.Structural} versus {@code InvalidSchema.Structural}), and an
      * ambiguous spelling would fuse two families in the very dimension that exists to split them.
      *
      * <p>Lives with the hierarchy it spells, so the writer of a rejection's stored variant

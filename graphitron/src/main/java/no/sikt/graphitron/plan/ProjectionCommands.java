@@ -365,7 +365,6 @@ public final class ProjectionCommands {
             case ChildField.RecordReadField ignored -> Optional.empty();
             case ChildField.RecordCompositeField ignored -> Optional.empty();
             case ChildField.SingleRecordIdField ignored -> Optional.empty();
-            case ChildField.SingleRecordIdFieldFromReturning ignored -> Optional.empty();
             case ChildField.ErrorsField ignored -> Optional.empty();
         };
     }

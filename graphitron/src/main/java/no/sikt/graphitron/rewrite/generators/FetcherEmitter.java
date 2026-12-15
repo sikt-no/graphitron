@@ -549,12 +549,6 @@ public final class FetcherEmitter {
         if (field instanceof ChildField.NestingField nf) {
             return sourceOnly(field.name(), fetchersClass, outputPackage, nestingBody(schema, nf));
         }
-        if (field instanceof ChildField.SingleRecordIdFieldFromReturning idCarrier) {
-            // Payload-returning DELETE carrier: read the PK column(s) off each RETURNING row and
-            // encode. No follow-up SELECT; the row is gone.
-            return envDependent(field.name(), fetchersClass,
-                buildSingleRecordIdFromReturningFetcherValue(idCarrier, outputPackage));
-        }
         if (field instanceof ChildField.SingleRecordIdField serviceIdCarrier) {
             // ID-element data field on an @service source-record carrier: read the node-key
             // column(s) off each in-memory record and encode. No follow-up SELECT; the records
@@ -829,67 +823,6 @@ public final class FetcherEmitter {
         emitRecordSourceLocal(body, sourceType, outcomeWrapped, outputPackage, field.qualifiedName(),
             ErrorArmAnswer.of(field.returnType().wrapper()));
         body.add("    return source;\n");
-        return body.build();
-    }
-
-    /**
-     * Data-fetcher value for a {@link ChildField.SingleRecordIdFieldFromReturning}: binds the
-     * RETURNING {@code Record} / {@code Result<Record>} through {@link #emitRecordSourceLocal}'s
-     * envelope fork (narrowing {@code Outcome.Success} when the payload carries an errors field),
-     * reads the resolved PK column(s) off it and runs them through the pre-resolved
-     * {@link no.sikt.graphitron.rewrite.model.HelperRef.Encode} helper, mapping each row of the
-     * {@code Result<Record>} when the wrapper is list-shaped. The encoder reference is
-     * pre-resolved at carrier-classify time ({@link no.sikt.graphitron.rewrite.FieldBuilder}'s
-     * {@code resolveDeleteIdEncoder}) and read from the
-     * {@link no.sikt.graphitron.rewrite.model.CallSiteCompaction.NodeIdEncodeKeys} slot directly.
-     * No follow-up SELECT runs: the deleted row's PK is the entire post-image and lives in the
-     * upstream Record.
-     */
-    private static CodeBlock buildSingleRecordIdFromReturningFetcherValue(
-            ChildField.SingleRecordIdFieldFromReturning carrier, String outputPackage) {
-        var encoder = carrier.encode().encodeMethod();
-        var encoderClass = encoder.encoderClass();
-        var encoderMethod = encoder.methodName();
-        var pkColumns = encoder.paramSignature();
-        var jooqRecord = ClassName.get("org.jooq", "Record");
-        var jooqResult = ClassName.get("org.jooq", "Result");
-        boolean isList = carrier.returnType().wrapper().isList();
-        boolean outcomeWrapped = carrier.envelope() == SourceEnvelope.OUTCOME_SUCCESS;
-        var answer = ErrorArmAnswer.of(carrier.returnType().wrapper());
-        var body = CodeBlock.builder();
-        if (isList) {
-            var resultOfRecord = ParameterizedTypeName.get(jooqResult, jooqRecord);
-            var stringClass = ClassName.get("java.lang", "String");
-            var arrayListOfString = ParameterizedTypeName.get(
-                ClassName.get("java.util", "ArrayList"), stringClass);
-            var listOfString = ParameterizedTypeName.get(
-                ClassName.get("java.util", "List"), stringClass);
-            emitRecordSourceLocal(body, resultOfRecord, outcomeWrapped, outputPackage, carrier.qualifiedName(), answer);
-            emitDirectNullSourceGuard(body, outcomeWrapped);
-            body.add("    $T ids = new $T(source.size());\n", listOfString, arrayListOfString);
-            body.add("    for ($T row : source) {\n", jooqRecord);
-            body.add("        ids.add($T.$L(", encoderClass, encoderMethod);
-            for (int i = 0; i < pkColumns.size(); i++) {
-                if (i > 0) body.add(", ");
-                body.add("row.get($T.field($S, $T.class))",
-                    DSL, pkColumns.get(i).sqlName(),
-                    CatalogRefs.columnType(pkColumns.get(i)));
-            }
-            body.add("));\n");
-            body.add("    }\n");
-            body.add("    return ids;\n");
-        } else {
-            emitRecordSourceLocal(body, jooqRecord, outcomeWrapped, outputPackage, carrier.qualifiedName(), answer);
-            emitDirectNullSourceGuard(body, outcomeWrapped);
-            body.add("    return $T.$L(", encoderClass, encoderMethod);
-            for (int i = 0; i < pkColumns.size(); i++) {
-                if (i > 0) body.add(", ");
-                body.add("source.get($T.field($S, $T.class))",
-                    DSL, pkColumns.get(i).sqlName(),
-                    CatalogRefs.columnType(pkColumns.get(i)));
-            }
-            body.add(");\n");
-        }
         return body.build();
     }
 

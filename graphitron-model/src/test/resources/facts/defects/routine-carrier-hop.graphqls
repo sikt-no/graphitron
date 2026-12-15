@@ -5,8 +5,8 @@
 # exposes nothing of rental's key, and its hop is stated all the same: the pairing exists only where
 # the whole key is (scenarios/name-matched-key-pairing), the hop wherever a producing field names its
 # departure. rentFilmChained spells the same hop as an authored @reference, which is the join path's
-# step and no carrier's, and deleteFilm's payload re-reads through the delete's own table, so
-# neither is a carrier hop. NameMatchedKeyPairTest reads the hops.
+# step and no carrier's, and deleteFilm's payload re-reads through the delete's own table (Film is
+# its node), so neither is a carrier hop. NameMatchedKeyPairTest reads the hops.
 #
 # The defect is the shortfall the hop's coordinate lets a diagnostic report: create_secure_note's
 # result has no column of rental's key, so both payloads it returns have no route to rental, each
@@ -15,7 +15,8 @@ type DbErr @error(handlers: [{handler: DATABASE}]) { path: [String!]! message: S
 union WriteError = DbErr
 
 type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-type Film @table(name: "film") { title: String }
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! title: String }
 
 input FilmKeyInput { filmId: Int! @field(name: "film_id") }
 

@@ -115,7 +115,7 @@ public sealed interface DeliveryFact {
                  ChildField.PivotField _, ChildField.PivotSlotField _,
                  ChildField.RecordReadField _, ChildField.RecordCompositeField _,
                  ChildField.ComputedField _, ChildField.SingleRecordIdField _,
-                 ChildField.SingleRecordIdFieldFromReturning _, ChildField.ErrorsField _ ->
+                 ChildField.ErrorsField _ ->
                 Inline.INSTANCE;
             // Roots are the entry points: nothing arrives, so nothing splits.
             case QueryField _, MutationField _ -> Inline.INSTANCE;

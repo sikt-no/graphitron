@@ -1,6 +1,5 @@
 package no.sikt.graphitron.rewrite;
 
-import no.sikt.graphitron.rewrite.model.DeleteRows;
 import no.sikt.graphitron.rewrite.model.DmlWriteField;
 import no.sikt.graphitron.rewrite.model.InputArgRef;
 import no.sikt.graphitron.rewrite.model.OperationMember;
@@ -23,21 +22,9 @@ public final class DmlWriteReads {
         return ((OperationMember.Write.Update) f.write()).updateRows();
     }
 
-    public static DeleteRows deleteRowsOf(DmlWriteField f) {
-        assertThat(f.write()).as("expected a Delete write arm")
-            .isInstanceOf(OperationMember.Write.Delete.class);
-        return ((OperationMember.Write.Delete) f.write()).deleteRows();
-    }
-
     public static InputArgRef updateArgOf(DmlWriteField f) {
         assertThat(f.write()).as("expected an Update write arm")
             .isInstanceOf(OperationMember.Write.Update.class);
         return ((OperationMember.Write.Update) f.write()).inputArg();
-    }
-
-    public static InputArgRef deleteArgOf(DmlWriteField f) {
-        assertThat(f.write()).as("expected a Delete write arm")
-            .isInstanceOf(OperationMember.Write.Delete.class);
-        return ((OperationMember.Write.Delete) f.write()).inputArg();
     }
 }

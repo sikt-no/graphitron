@@ -868,12 +868,8 @@ class DmlBulkMutationsExecutionTest {
 
     // ===== composite-PK @nodeId-decoded @lookupKey on DML inputs =====
     //
-    // Composite-PK DELETE keyed by an opaque NodeId on a @table input field. The single-row
-    // path drives TypeFetcherGenerator.buildLookupWhereSingleRow's DecodedRecordGroup arm
-    // (one decode local lifted to postInGuard with ThrowOnMismatch null handling, N positional
-    // value<i>() reads into a chained .eq predicate). The bulk path drives
-    // buildBulkLookupRowIn's block-lambda form (decode call lifted inside the stream
-    // lambda body). These are the load-bearing emitter paths for this shape.
+    // Composite-PK DELETE keyed by an opaque NodeId on a @table input field: the id decodes into
+    // both key columns, the single row and every row of the list matched by the decoded key.
 
     // These cases seed film_actor pairs that init.sql does not, and reader classes elsewhere in
     // the module assert exact actor and film lists over the seeded table. On the local-db path
@@ -1139,6 +1135,90 @@ class DmlBulkMutationsExecutionTest {
         }
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void deleteFilmsOfReleaseYear_oneFilterHandsEveryRowItDeletedToTheListDataField() {
+        // A single input under multiRow: true deletes every row its filter matches, and the
+        // payload's list data field holds them all.
+        Integer releaseYear = 2126;
+        dsl.deleteFrom(DSL.table("film"))
+            .where(DSL.field("release_year", Integer.class).eq(releaseYear))
+            .execute();
+        Integer id1 = insertFilmWithYear(randomMarker("DEL-YEAR-A"), releaseYear);
+        Integer id2 = insertFilmWithYear(randomMarker("DEL-YEAR-B"), releaseYear);
+        try {
+            Map<String, Object> data = execute("""
+                mutation {
+                    deleteFilmsOfReleaseYear(in: { releaseYear: %d }) { deletedIds }
+                }
+                """.formatted(releaseYear));
+            Map<String, Object> payload = (Map<String, Object>) data.get("deleteFilmsOfReleaseYear");
+            assertThat((List<String>) payload.get("deletedIds")).containsExactlyInAnyOrder(
+                no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", id1),
+                no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", id2));
+            assertThat(dsl.fetchCount(DSL.selectFrom(DSL.table("film"))
+                .where(DSL.field("release_year", Integer.class).eq(releaseYear)))).isZero();
+        } finally {
+            deleteFilmById(id1);
+            deleteFilmById(id2);
+        }
+    }
+
+    // ===== a strict DELETE's miss as a typed error =====
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void deleteFilmsStrictWithErrors_aKeyMatchingNoRowIsTheHandlersTypedErrorAndDeletesNothing() {
+        // failOnMissing throws the generated ZeroRowsMatchedException inside the transaction; the
+        // errors field's GENERIC handler claims it by its class and message, so the client gets a
+        // typed error, and the film the other key matched is still there.
+        Integer id = insertFilm(randomMarker("DEL-STRICT-MISS"));
+        try {
+            graphql.ExecutionResult result = executeRaw("""
+                mutation {
+                    deleteFilmsStrictWithErrors(in: [{ filmId: %d }, { filmId: 2000000000 }]) {
+                        deletedIds
+                        errors { __typename ... on FilmDeleteMissed { message } }
+                    }
+                }
+                """.formatted(id));
+            assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+            Map<String, Object> payload = (Map<String, Object>)
+                ((Map<String, Object>) result.getData()).get("deleteFilmsStrictWithErrors");
+            assertThat(payload.get("deletedIds")).isNull();
+            assertThat((List<Map<String, Object>>) payload.get("errors")).singleElement()
+                .satisfies(error -> assertThat(error).containsEntry("__typename", "FilmDeleteMissed"));
+            assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("film_id", Integer.class).eq(id)))
+                .as("the strict delete rolled back the row it matched")
+                .isOne();
+        } finally {
+            deleteFilmById(id);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void deleteFilmsStrictWithErrors_everyKeyMatchingDeletesThemAndReportsNoError() {
+        Integer id = insertFilm(randomMarker("DEL-STRICT-HIT"));
+        try {
+            Map<String, Object> data = execute("""
+                mutation {
+                    deleteFilmsStrictWithErrors(in: [{ filmId: %d }]) {
+                        deletedIds
+                        errors { __typename }
+                    }
+                }
+                """.formatted(id));
+            Map<String, Object> payload = (Map<String, Object>) data.get("deleteFilmsStrictWithErrors");
+            assertThat(payload).containsEntry("errors", null);
+            assertThat((List<String>) payload.get("deletedIds"))
+                .containsExactly(no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", id));
+            assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("film_id", Integer.class).eq(id))).isZero();
+        } finally {
+            deleteFilmById(id);
+        }
+    }
+
     private Integer insertFilmWithYear(String title, int releaseYear) {
         return dsl.insertInto(DSL.table("film"))
             .set(DSL.field("title"), title)
@@ -1150,12 +1230,10 @@ class DmlBulkMutationsExecutionTest {
 
     // ===== payload-returning DELETE (ID-typed carrier shape) =====
     //
-    // deleteFilmsIdCarrier returns DeletedFilmsIdPayload { deletedIds: [ID!] }, where the
-    // carrier's data field classifies as ChildField.SingleRecordIdFieldFromReturning carrying
-    // the per-Film NodeId encoder. The fetcher emits `(env) -> { for r in source: __ids.add(
-    // encodeFilm(r.get(...))) }`, producing the list of encoded PKs in input order. This is the
-    // deletion-safe carrier shape: the PK comes straight off the RETURNING record, no follow-up
-    // read against the gone row. (There is no @table-element DELETE carrier: a full @table
+    // deleteFilmsIdCarrier returns DeletedFilmsIdPayload { deletedIds: [ID!] }, whose data field
+    // encodes each deleted row's key as a Film node id, in input order. This is the deletion-safe
+    // carrier shape: the key comes straight off the RETURNING record, no follow-up read against the
+    // gone row. (There is no @table-element DELETE carrier: a full @table
     // projection off a deleted row is impossible.)
 
     @Test
@@ -1804,8 +1882,8 @@ class DmlBulkMutationsExecutionTest {
     // ===== UK-covering single-row DELETE =====
     //
     // storage_bin is the one public-schema table with a UNIQUE constraint (`code`) distinct from
-    // its `bin_id` PK. deleteStorageBinByCode covers `code` only, so the DeleteRowsWalker's
-    // PK-or-UK match lands on the UniqueKey arm rather than the PK: the UK-covering single-row
+    // its `bin_id` PK. deleteStorageBinByCode covers `code` only, so the row is identified by the
+    // unique key rather than the PK: the UK-covering single-row
     // delete every other Sakila DELETE fixture (all PK-keyed) leaves unproven at execution tier.
     // The emitted statement is `DELETE FROM storage_bin WHERE code = ? RETURNING bin_id`, and the
     // `: ID` return encodes the matched bin_id as a StorageBin NodeId. A unique key cannot answer a

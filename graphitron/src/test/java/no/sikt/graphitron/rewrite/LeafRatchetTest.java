@@ -79,8 +79,9 @@ class LeafRatchetTest {
      * {@code @reference} is rejected, and the parent's own row is the primary-key
      * {@code @reference}, an ordinary TableField over the identity join.
      * 23 to 21 (2026-11-20): the two child {@code @service} leaves deleted, as the query pin's.
+     * 21 to 20: the id-from-RETURNING leaf deleted, a DELETE's payload being emitted from the store.
      */
-    private static final int CHILD_FIELD_LEAVES = 21;
+    private static final int CHILD_FIELD_LEAVES = 20;
 
     /**
      * Installed at 4 (census 2026-08-02, unchanged from the 2026-08-01 baseline).

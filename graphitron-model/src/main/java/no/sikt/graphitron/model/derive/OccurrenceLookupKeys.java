@@ -8,6 +8,7 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_MATCH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_INPUT_ORDER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
 import static org.jooq.impl.DSL.noCondition;
@@ -19,8 +20,9 @@ import static org.jooq.impl.DSL.noCondition;
  * {@code graphitron_occurrence_input_order}, a list {@code @lookupKey} among them read off the keys just
  * staged; then the columns each delete's input binds and their roles, into
  * {@code graphitron_occurrence_identifying_write_column}, and the key the input covers with what a key
- * matching no row reads as, into {@code graphitron_occurrence_identifying_write}, read off the columns just
- * staged; last, the defects of a {@code @lookupKey} those keys cannot state and of a delete whose input
+ * matching no row reads as, into {@code graphitron_occurrence_identifying_write}, and how many rows the
+ * write matches and hands, into {@code graphitron_occurrence_identifying_write_match}, read off the
+ * columns just staged; last, the defects of a {@code @lookupKey} those keys cannot state and of a delete whose input
  * names no row or admits no reading of a miss, from the stage's own rules.
  *
  * <p>After {@link OccurrenceBindings}, since a key is an argument's or input field's column or node id
@@ -59,6 +61,10 @@ public final class OccurrenceLookupKeys {
             List.of(iw.GRAPH_NAME, iw.COORDINATE, iw.KEY_CONSTRAINT, iw.ON_MISS, iw.TABLE_SOURCE_NAME,
                 iw.TABLE_SCHEMA, iw.TABLE_NAME),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_identifying_write_rule", graph);
+        var im = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_MATCH;
+        RuleText.stage(dsl, im, List.of(im.GRAPH_NAME, im.COORDINATE),
+            List.of(im.GRAPH_NAME, im.COORDINATE, im.MATCHES, im.HANDS),
+            noCondition(), "graphitron", STAGE, "graphitron_occurrence_identifying_write_match_rule", graph);
         EntryDefects.derive(dsl, graph, EntryDefects.LOOKUP_KEYS, EntryDefects.IDENTIFYING_WRITES);
     }
 }

@@ -9,9 +9,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * How one carrier's columns sit against the matched key: the one membership question both
- * {@link UpdateRowsWalker} and {@link DeleteRowsWalker} ask, answered once so the two walkers cannot
- * disagree on it. Each arm carries its columns with their decode slots, read off the carrier's
+ * How one carrier's columns sit against the matched key: the membership question
+ * {@link UpdateRowsWalker} asks, answered once. Each arm carries its columns with their decode slots, read off the carrier's
  * column index (the slot the carrier's decode record holds the column at), since once a carrier's
  * columns are split no partition's ordering recovers the slot.
  *

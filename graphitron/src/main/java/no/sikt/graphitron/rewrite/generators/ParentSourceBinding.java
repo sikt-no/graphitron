@@ -245,7 +245,6 @@ public sealed interface ParentSourceBinding {
         ChildField.RecordReadField.class,
         ChildField.NestingField.class,
         ChildField.SingleRecordIdField.class,
-        ChildField.SingleRecordIdFieldFromReturning.class,
         ChildField.RecordCompositeField.class);
 
     /**

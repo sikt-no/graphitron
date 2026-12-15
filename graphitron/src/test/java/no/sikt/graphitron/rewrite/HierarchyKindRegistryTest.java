@@ -7,8 +7,6 @@ import no.sikt.graphitron.rewrite.model.CallSiteCompaction;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.ConnectionSynthesis;
-import no.sikt.graphitron.rewrite.model.DeleteRows;
-import no.sikt.graphitron.model.diagnostics.DeleteRowsError;
 import no.sikt.graphitron.rewrite.model.DialectRequirement;
 import no.sikt.graphitron.rewrite.model.DmlReturnExpression;
 import no.sikt.graphitron.rewrite.model.DomainReturnType;
@@ -162,7 +160,6 @@ class HierarchyKindRegistryTest {
         Map.entry(AccessorProbe.class, HierarchyKind.WALKED_FACT),
         Map.entry(ParamSource.class, HierarchyKind.WALKED_FACT),
         // Walker carriers for the DML directive walks.
-        Map.entry(DeleteRows.class, HierarchyKind.WALKED_FACT),
         Map.entry(UpdateRows.class, HierarchyKind.WALKED_FACT),
         Map.entry(MatchedKey.class, HierarchyKind.WALKED_FACT),
         // Where a decoding @nodeId instruction sits, in components. Walked on both sides that
@@ -265,7 +262,6 @@ class HierarchyKindRegistryTest {
 
         // The walk's error channel: minted by the gathering pass, keyed by location plus code.
         Map.entry(Rejection.class, HierarchyKind.ERROR_CHANNEL),
-        Map.entry(DeleteRowsError.class, HierarchyKind.ERROR_CHANNEL),
         Map.entry(FailOnMissingError.class, HierarchyKind.ERROR_CHANNEL),
         Map.entry(PivotError.class, HierarchyKind.ERROR_CHANNEL),
         Map.entry(ReflectionError.class, HierarchyKind.ERROR_CHANNEL),

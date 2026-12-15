@@ -120,9 +120,9 @@ class TableOnInputDeprecationWarningTest {
             type Mutation { deleteFilm(in: FilmDeleteInput!): ID @mutation(typeName: DELETE, table: "film") }
             """);
 
-        assertThat(writeArmOf(schema, "deleteFilm"))
-            .as("sanity: the ID-return DELETE classifies as a DML delete write")
-            .isInstanceOf(OperationMember.Write.Delete.class);
+        assertThat(schema.field("Mutation", "deleteFilm"))
+            .as("sanity: the ID-return DELETE is the store's whole")
+            .isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronField.StoreOwnedField.class);
         assertThat(schema.warnings())
             .filteredOn(w -> w.message().contains("FilmDeleteInput") && w.message().contains(IGNORED_FRAGMENT))
             .as("DELETE-consumed input warns, naming @mutation(table:) as the replacement")

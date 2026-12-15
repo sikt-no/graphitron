@@ -32,6 +32,7 @@ type Mutation {
   addUnwritten(in: FilmInput!): ID @mutation(typeName: INSERT, table: "no_such_written_table")
   addUpperFilm(in: FilmInput!): UpperFilm @mutation(typeName: INSERT, table: "no_such_upper_table")
   dropEvent(in: FilmInput!): ID @mutation(typeName: DELETE, table: "event")
+  dropUnwritten(in: FilmInput!): ID @mutation(typeName: DELETE, table: "no_such_dropped_table", multiRow: true)
   addFilm(in: FilmInput!): ID @mutation(typeName: INSERT, table: "FILM")
 }
 
@@ -46,6 +47,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   TABLE_UNRESOLVED, Mutation.addUnwritten
   TABLE_UNRESOLVED, Mutation.addUpperFilm
   TABLE_AMBIGUOUS,  Mutation.dropEvent
+  TABLE_UNRESOLVED, Mutation.dropUnwritten
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('TABLE_AMBIGUOUS', 'TABLE_UNRESOLVED')",
@@ -57,6 +59,7 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   TABLE_UNRESOLVED, no_such_written_table
   TABLE_UNRESOLVED, no_such_upper_table
   TABLE_AMBIGUOUS,  event
+  TABLE_UNRESOLVED, no_such_dropped_table
   """)
 
 extend schema @assertContains(relation: "graphitron_spelled_table", rows: """

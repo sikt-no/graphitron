@@ -3670,11 +3670,13 @@ class FieldBuilder {
             return new StoreOwnedField(parentTypeName, name, location);
         }
 
-        // A mutation root INSERT is the store's whole in the same way: the store writes the rows, renders
-        // what the field returns and any payload's fields, and refuses every shape it does not render.
+        // A mutation root INSERT or DELETE is the store's whole in the same way: the store writes the
+        // rows, renders what the field returns and any payload's fields, and refuses every shape it does
+        // not render.
         if (isMutationRoot && fieldDef.hasAppliedDirective(DIR_MUTATION) && !fieldDef.hasAppliedDirective(DIR_ROUTINE)
                 && MutationInputResolver.parseDmlKind(fieldDef)
-                    instanceof MutationInputResolver.DmlKindResult.Kind(var kind) && kind == DmlKind.INSERT) {
+                    instanceof MutationInputResolver.DmlKindResult.Kind(var kind)
+                && (kind == DmlKind.INSERT || kind == DmlKind.DELETE)) {
             return boundAsOperationRoot(parentTypeName)
                 ? new StoreOwnedField(parentTypeName, name, location)
                 : unboundRootField(parentTypeName, name, location);
@@ -4404,10 +4406,9 @@ class FieldBuilder {
 
     /**
      * Sealed result of resolving the NodeId encoder for an ID-element carrier
-     * data field against the table the carrier acts on (the DELETE input {@code @table} or the
-     * {@code @service} producer's record table). One resolver, two consumers: the rejection
-     * arms carry the typed failure so each call site derives its own diagnostic wording from
-     * the arm instead of re-walking the predicates.
+     * data field against the table the carrier acts on, the {@code @service} producer's record
+     * table. The rejection arms carry the typed failure so the call site derives its diagnostic
+     * wording from the arm instead of re-walking the predicates.
      */
     private sealed interface IdEncoderResolution {
         /** Encoder resolved; {@code nodeType} is the registration it came from. */
@@ -4488,47 +4489,8 @@ class FieldBuilder {
     }
 
     /**
-     * DELETE-carrier diagnostic wording for the {@link IdEncoderResolution} rejection
-     * arms (test fixtures pin these messages). Returns {@code null} for {@code Resolved}.
-     */
-    private static String deleteIdEncoderError(
-            IdEncoderResolution resolution, TableRef inputTable, String mutationName) {
-        String inputTableSqlName = inputTable.tableName();
-        return switch (resolution) {
-            case IdEncoderResolution.Resolved ignored -> null;
-            case IdEncoderResolution.UnknownNodeType u ->
-                "@mutation(typeName: DELETE) field '" + mutationName
-                    + "' carrier data field carries @nodeId(typeName: \"" + u.typeName()
-                    + "\") but no @node type by that name exists in the schema";
-            case IdEncoderResolution.TableMismatch m ->
-                "@mutation(typeName: DELETE) field '" + mutationName
-                    + "' carrier data field's @nodeId encoder pins to table '"
-                    + m.nodeType().table().tableName()
-                    + "', which does not match the @table input table '" + inputTableSqlName
-                    + "'; returning IDs of a different entity than the DML acted on is not "
-                    + "supported (drop the @nodeId(typeName:) argument to use the input "
-                    + "@table's @node encoder implicitly, or move the carrier field to a "
-                    + "mutation whose input @table matches the encoder's table)";
-            case IdEncoderResolution.NoNodeForTable ignored ->
-                "@mutation(typeName: DELETE) field '" + mutationName
-                    + "' returns ID-element data on a carrier but no @node type is declared for "
-                    + "table '" + inputTableSqlName + "'; annotate the input @table's SDL type with "
-                    + "@node, or use a @table-element data field";
-            case IdEncoderResolution.Ambiguous a ->
-                "@mutation(typeName: DELETE) field '" + mutationName
-                    + "' returns implicit ID-element data but the @table input table '"
-                    + inputTableSqlName + "' backs multiple @node types ("
-                    + String.join(", ", a.nodeTypeNames())
-                    + "), so the encoder is ambiguous; add @nodeId(typeName:) to the carrier data "
-                    + "field to pick which one to encode";
-        };
-    }
-
-    /**
      * {@code @service}-carrier diagnostic wording for the {@link IdEncoderResolution}
-     * rejection arms; the sibling of {@link #deleteIdEncoderError} with the input-{@code @table}
-     * vocabulary replaced by the producer-record vocabulary. Returns {@code null} for
-     * {@code Resolved}.
+     * rejection arms. Returns {@code null} for {@code Resolved}.
      */
     private static String serviceIdEncoderError(
             IdEncoderResolution resolution, TableRef producerTable, String payloadTypeName, String fieldName) {
@@ -4791,8 +4753,7 @@ class FieldBuilder {
                 // carrier and never read @value.
                 if (kind == DmlKind.UPDATE) {
                     // multiRow: true on UPDATE is rejected outright; the broadcast semantics has no
-                    // replacement path (cover a PK or UK to express an UPDATE). DELETE,
-                    // by contrast, admits multiRow as the DeleteRows.Broadcast arm (see below).
+                    // replacement path (cover a PK or UK to express an UPDATE).
                     if (MutationInputResolver.parseMultiRow(fieldDef)) {
                         return new UnclassifiedField(parentTypeName, name, location,
                             Rejection.deferred("@mutation(typeName: UPDATE) with multiRow: true is not yet supported"));
@@ -4804,21 +4765,7 @@ class FieldBuilder {
                     return classifyUpdateTableField(fieldDef, parentTypeName, name, location, updateReturnType);
                 }
 
-                // Every @mutation(typeName: DELETE) classifies through the DeleteRowsWalker,
-                // mirroring the UPDATE walker path. Branch on leaf identity: the payload-returning
-                // shape (ResultReturnType) to classifyDeletePayloadField, the direct-@table/ID-return
-                // shape to classifyDeleteTableField. Both forks build the slim InputArgRef +
-                // DeleteRows carrier. Unlike UPDATE, DELETE does not reject multiRow here — the
-                // walker turns it into the DeleteRows.Broadcast arm.
-                if (kind == DmlKind.DELETE) {
-                    ReturnTypeRef deleteReturnType = ctx.resolveReturnType(baseTypeName(fieldDef), buildWrapper(fieldDef));
-                    if (deleteReturnType instanceof ReturnTypeRef.ResultReturnType rrt) {
-                        return classifyDeletePayloadField(fieldDef, parentTypeName, name, location, rrt);
-                    }
-                    return classifyDeleteTableField(fieldDef, parentTypeName, name, location, deleteReturnType);
-                }
-
-                throw new IllegalStateException("@mutation(typeName: INSERT) on " + parentTypeName + "." + name
+                throw new IllegalStateException("@mutation(typeName: " + kind + ") on " + parentTypeName + "." + name
                     + ", which the store owns whole and classifyFieldInner answers before the walk reads it");
             }
         }
@@ -4894,9 +4841,8 @@ class FieldBuilder {
                                      GraphitronType.InputType inputType) {}
 
     /**
-     * Shared pre-walker resolution for the four walker-driven UPDATE / DELETE
-     * classifiers ({@link #classifyUpdateTableField}, {@link #classifyUpdatePayloadField},
-     * {@link #classifyDeleteTableField}, {@link #classifyDeletePayloadField}): the write's one
+     * Shared pre-walker resolution for the walker-driven UPDATE classifiers
+     * ({@link #classifyUpdateTableField}, {@link #classifyUpdatePayloadField}): the write's one
      * input-object argument. The store refuses a write taking no input object, several, a scalar
      * or an enum (WRITE_INPUT_NOT_ONE_OBJECT) or a {@code @condition} on its argument
      * (READ_SURFACE_ON_WRITE) before the walk runs; the throws guard against a write wider or other
@@ -4957,9 +4903,9 @@ class FieldBuilder {
         }
 
         // Structural DML-payload scan: admit a plain SDL Object wrapping exactly one @table-element
-        // data field; reject record-element / ID-element shapes (mirrors the non-DELETE arms of the
-        // shared record-carrier classifier). ID-element is the DELETE-only PK-echo permit; record-
-        // element needs @service.
+        // data field; reject record-element / ID-element shapes. An ID-element data field is the
+        // primary-key echo only an INSERT or a DELETE hands, both rendered from the store; a
+        // record-element needs @service.
         var scan = ctx.scanStructuralDmlPayload(returnType.returnTypeName());
         if (scan instanceof BuildContext.DmlPayloadScan.Reject scanReject) {
             return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(scanReject.reason()));
@@ -4980,7 +4926,7 @@ class FieldBuilder {
                 "single-record carrier '" + returnType.returnTypeName()
                 + "' has data field of element type ID, which is the PK-echo permit "
                 + "(post-image == primary key) and is admitted only on "
-                + "@mutation(typeName: DELETE) carriers. On @mutation(typeName: "
+                + "@mutation(typeName: INSERT) and @mutation(typeName: DELETE) carriers. On @mutation(typeName: "
                 + DmlKind.UPDATE + ") the post-image is richer; use a @table-element data field "
                 + "or a record-backed element data field instead."));
         }
@@ -5010,268 +4956,6 @@ class FieldBuilder {
             case no.sikt.graphitron.rewrite.model.WalkerResult.Err<no.sikt.graphitron.rewrite.model.UpdateRows> err ->
                 new UnclassifiedField(parentTypeName, name, location, err.errors().getFirst());
         };
-    }
-
-    /**
-     * Outcome of {@link #resolveDeleteWriteTarget}: the resolved DELETE write target (the jOOQ table,
-     * the input fields resolved against it, and the slim {@link InputArgRef} arg surface) or a typed
-     * rejection. The precedence and diagnostics that produce it are DELETE-only, so they live
-     * here rather than in the verb-agnostic {@link #resolveDmlWalkerInputArg}.
-     */
-    private sealed interface DeleteWriteTarget {
-        record Resolved(TableRef writeTarget, List<InputField> inputFields,
-                        no.sikt.graphitron.rewrite.model.InputArgRef inputArg) implements DeleteWriteTarget {}
-        record Rejected(GraphitronField field) implements DeleteWriteTarget {}
-    }
-
-    /**
-     * Resolves a {@code @mutation(typeName: DELETE)} field's write target and the input fields
-     * against it. A DELETE names its table with {@code @mutation(table:)} on the field; there is
-     * deliberately <em>no</em> return-derived rung, because a DELETE cannot carry its table on
-     * the return type (the row is gone after the statement, so a {@code @table} return is
-     * rejected upstream).
-     *
-     * <p>The input fields are resolved through {@link TypeBuilder#resolveInputFields} against
-     * the field-named table, and the validator's input-field rejections are mirrored at this
-     * call site (the validator-mirror obligation): an input's fields are classified per
-     * consuming field, never in a registry type walk.
-     */
-    private DeleteWriteTarget resolveDeleteWriteTarget(
-            GraphQLFieldDefinition fieldDef, String parentTypeName, String name, SourceLocation location) {
-        // 1. Arg surface.
-        GraphitronType.InputType rawInput;
-        String argName;
-        String argTypeName;
-        boolean list;
-        var raw = resolveDmlWalkerInputArg(fieldDef, parentTypeName);
-        rawInput = raw.inputType();
-        argName = raw.argName();
-        argTypeName = raw.argTypeName();
-        list = raw.list();
-
-        // 2. Write target from @mutation(table:). Single-sourced with the binding-walk grounder
-        // (RecordBindingResolver.groundDmlMutationField) through
-        // MutationInputResolver.resolveDmlWriteTableRef so a grounded DmlEmitted and the
-        // classifier's write target cannot disagree. The grounder treats the failure arms as a
-        // silent skip; here they are the loud DELETE-side rejections (this is the invariant's
-        // enforcer).
-        TableRef writeTarget;
-        switch (MutationInputResolver.resolveDmlWriteTableRef(fieldDef, DmlKind.DELETE, svc, ctx)) {
-            case MutationInputResolver.WriteTableRef.Resolved r -> writeTarget = r.table();
-            case MutationInputResolver.WriteTableRef.UnknownTable u -> {
-                return new DeleteWriteTarget.Rejected(new UnclassifiedField(parentTypeName, name, location,
-                    ctx.unknownTableRejection(u.namedTable())));
-            }
-            case MutationInputResolver.WriteTableRef.None ignored ->
-                throw new IllegalStateException("the delete " + parentTypeName + "." + name + " names no table,"
-                    + " which the store refuses as WRITE_WITHOUT_TABLE (or, returning a @table type,"
-                    + " REREAD_OF_DELETED_ROWS) before the walk reads it");
-        }
-
-        // 3. Input fields against the write target, mirroring the validator's input-field
-        // rejections (the validator-mirror obligation).
-        List<InputField> inputFields;
-        var fieldsResolution = typeBuilder.resolveInputFields(argTypeName,
-            rawInput.schemaType().getFieldDefinitions(), writeTarget,
-            ClassifyContext.UseSite.of(parentTypeName, name, argName));
-        if (fieldsResolution instanceof TypeBuilder.InputFieldsResolution.Failed failed) {
-            return new DeleteWriteTarget.Rejected(new UnclassifiedField(parentTypeName, name, location,
-                failed.consequence()));
-        }
-        inputFields = ((TypeBuilder.InputFieldsResolution.Resolved) fieldsResolution).fields();
-        var mirrored = GraphitronSchemaValidator.collectInputFieldRejections(inputFields);
-        if (!mirrored.isEmpty()) {
-            return new DeleteWriteTarget.Rejected(new UnclassifiedField(parentTypeName, name, location,
-                mintMirroredInputFieldRejections(mirrored, argTypeName, writeTarget)));
-        }
-
-        var inputArg = new no.sikt.graphitron.rewrite.model.InputArgRef(argName, argTypeName, writeTarget, list);
-        return new DeleteWriteTarget.Resolved(writeTarget, inputFields, inputArg);
-    }
-
-    /**
-     * Classifies a direct-@table/ID-return {@code @mutation(typeName: DELETE)} field into a
-     * {@link MutationField.DmlTableField} carrying a Delete write arm. The DELETE analogue of
-     * {@link #classifyUpdateTableField}: resolves the write target and input fields through
-     * {@link #resolveDeleteWriteTarget}, validates the return type, resolves
-     * the ID-return encoder, then runs {@code DeleteRowsWalker} for the PK-or-UK identification.
-     * Unlike UPDATE, {@code multiRow: true} is admitted (the walker turns it into the
-     * {@link no.sikt.graphitron.rewrite.model.DeleteRows.Broadcast} arm). A pre-check failure or a
-     * walker {@code Err} surfaces as an {@link UnclassifiedField} carrying the typed
-     * {@code DeleteRowsError} arm verbatim for the LSP projector. The encoder is resolved before
-     * the walk because what a key matching no row is answered with follows from it, exactly as on
-     * the payload path: the node-key columns outside the primary key, which the input must supply.
-     */
-    private GraphitronField classifyDeleteTableField(
-            GraphQLFieldDefinition fieldDef, String parentTypeName, String name,
-            SourceLocation location, ReturnTypeRef returnType) {
-        TableRef writeTarget;
-        List<InputField> inputFields;
-        no.sikt.graphitron.rewrite.model.InputArgRef inputArg;
-        switch (resolveDeleteWriteTarget(fieldDef, parentTypeName, name, location)) {
-            case DeleteWriteTarget.Rejected r -> { return r.field(); }
-            case DeleteWriteTarget.Resolved ok -> {
-                writeTarget = ok.writeTarget(); inputFields = ok.inputFields(); inputArg = ok.inputArg();
-            }
-        }
-        boolean list = inputArg.list();
-
-        // Invariant #14/#15 return-type validation (shared with the resolveInput path).
-        String returnTypeError = MutationInputResolver.validateReturnType(returnType, DmlKind.DELETE, list, ctx);
-        if (returnTypeError != null) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(returnTypeError));
-        }
-
-        // ID-return encode resolution (mirrors the shared DML path at the @mutation classifier).
-        Optional<HelperRef.Encode> encodeReturn = Optional.empty();
-        var echoColumns = no.sikt.graphitron.rewrite.walker.DeleteRowsWalker.EchoColumns.NONE;
-        if (returnType instanceof ReturnTypeRef.ScalarReturnType s && "ID".equals(s.returnTypeName())) {
-            String tableSqlName = writeTarget.tableName();
-            var nodeType = writtenTableNode(name, tableSqlName);
-            encodeReturn = Optional.of(nodeType.encodeMethod());
-            echoColumns = new no.sikt.graphitron.rewrite.walker.DeleteRowsWalker.EchoColumns(
-                nodeType.name(),
-                no.sikt.graphitron.rewrite.model.Returning.widenedToNodeKey(
-                    writeTarget, nodeType.encodeMethod().paramSignature()).nodeKeyTail());
-        }
-
-        // DeleteRows walker: PK-or-UK identification over the already-classified input fields, with
-        // multiRow opting into the Broadcast arm (the translator concession; see DeleteRowsWalker)
-        // and failOnMissing into the FailOnMissing arm.
-        boolean multiRow = MutationInputResolver.parseMultiRow(fieldDef);
-        boolean failOnMissing = MutationInputResolver.parseFailOnMissing(fieldDef);
-        var walkerResult = new no.sikt.graphitron.rewrite.walker.DeleteRowsWalker()
-            .walk(fieldDef, writeTarget, inputFields, ctx.catalog, multiRow, failOnMissing, inputArg.name(),
-                echoColumns);
-        var enc = encodeReturn;
-        return switch (walkerResult) {
-            case no.sikt.graphitron.rewrite.model.WalkerResult.Ok<no.sikt.graphitron.rewrite.model.DeleteRows> ok ->
-                buildDmlField(returnType, parentTypeName, name, location, fieldDef,
-                    rex -> new MutationField.DmlTableField(
-                        parentTypeName, name, location, rex,
-                        new OperationMember.Write.Delete(inputArg, ok.carrier())),
-                    enc);
-            case no.sikt.graphitron.rewrite.model.WalkerResult.Err<no.sikt.graphitron.rewrite.model.DeleteRows> err ->
-                new UnclassifiedField(parentTypeName, name, location, err.errors().getFirst());
-        };
-    }
-
-    /**
-     * Classifies a payload-returning {@code @mutation(typeName: DELETE)} field into a
-     * {@link MutationField.MutationDmlRecordField} (single) or
-     * {@link MutationField.MutationBulkDmlRecordField} (bulk), each carrying a Delete write
-     * arm. The DELETE analogue of
-     * {@link #classifyUpdatePayloadField}, plus DELETE's structural-payload reclassify
-     * (the IdElement PK-echo the walkers cannot re-derive);
-     * the input-side WHERE source lives in the {@code DeleteRowsWalker}. A pre-check
-     * failure or a walker {@code Err} surfaces as an {@link UnclassifiedField}; the walker's typed
-     * {@code DeleteRowsError} arm is preserved verbatim for the LSP projector.
-     */
-    private GraphitronField classifyDeletePayloadField(
-            GraphQLFieldDefinition fieldDef, String parentTypeName, String name,
-            SourceLocation location, ReturnTypeRef.ResultReturnType returnType) {
-        TableRef writeTarget;
-        List<InputField> inputFields;
-        no.sikt.graphitron.rewrite.model.InputArgRef inputArg;
-        switch (resolveDeleteWriteTarget(fieldDef, parentTypeName, name, location)) {
-            case DeleteWriteTarget.Rejected r -> { return r.field(); }
-            case DeleteWriteTarget.Resolved ok -> {
-                writeTarget = ok.writeTarget(); inputFields = ok.inputFields(); inputArg = ok.inputArg();
-            }
-        }
-
-        // Invariant #14/#15 return-type validation (shared with the resolveInput path).
-        String returnTypeError = MutationInputResolver.validateReturnType(returnType, DmlKind.DELETE, inputArg.list(), ctx);
-        if (returnTypeError != null) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(returnTypeError));
-        }
-
-        // Structural DML-payload scan, then the DELETE-specific per-field reclassify (IdElement
-        // PK-echo); the WHERE source lives on the DeleteRows carrier.
-        var scan = ctx.scanStructuralDmlPayload(returnType.returnTypeName());
-        if (scan instanceof BuildContext.DmlPayloadScan.Reject scanReject) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(scanReject.reason()));
-        }
-        var admit = (BuildContext.DmlPayloadScan.Admit) scan;
-        var dataField = admit.dataField();
-        var element = admit.element();
-        var wrapper = ctx.buildWrapper(dataField);
-        var dataFieldLocation = locationOf(dataField);
-
-        // The payload ids' encoder, resolved ahead of the walker because what RETURNING captures and
-        // what the answer to a key matching no row must supply both follow from it: the node-key columns
-        // outside the primary key, read back from a deleted row and echoed from a missing one's
-        // input id. An unresolved encoder captures the primary key alone; its error is reported
-        // below, after the walker's, in the order the two were always checked.
-        IdEncoderResolution encoderResolution = element instanceof BuildContext.DmlElementKind.IdElement
-            ? resolveCarrierIdEncoder(ctx, dataField, inputArg.table())
-            : null;
-        var returning = encoderResolution instanceof IdEncoderResolution.Resolved resolved
-            ? no.sikt.graphitron.rewrite.model.Returning.widenedToNodeKey(
-                writeTarget, resolved.nodeType().encodeMethod().paramSignature())
-            : no.sikt.graphitron.rewrite.model.Returning.primaryKeyOf(writeTarget);
-        var echoColumns = encoderResolution instanceof IdEncoderResolution.Resolved resolved
-            ? new no.sikt.graphitron.rewrite.walker.DeleteRowsWalker.EchoColumns(
-                resolved.nodeType().name(), returning.nodeKeyTail())
-            : no.sikt.graphitron.rewrite.walker.DeleteRowsWalker.EchoColumns.NONE;
-
-        // DeleteRows walker: PK-or-UK identification over the already-classified input fields,
-        // multiRow opting into the Broadcast arm and failOnMissing into the FailOnMissing arm.
-        // Run it before the per-field reclassify so an under-keyed
-        // input rejects without leaving an orphaned data-field carrier in the registry.
-        boolean multiRow = MutationInputResolver.parseMultiRow(fieldDef);
-        boolean failOnMissing = MutationInputResolver.parseFailOnMissing(fieldDef);
-        var walkerResult = new no.sikt.graphitron.rewrite.walker.DeleteRowsWalker()
-            .walk(fieldDef, writeTarget, inputFields, ctx.catalog, multiRow, failOnMissing, inputArg.name(),
-                echoColumns);
-        if (walkerResult instanceof no.sikt.graphitron.rewrite.model.WalkerResult.Err<no.sikt.graphitron.rewrite.model.DeleteRows> err) {
-            return new UnclassifiedField(parentTypeName, name, location, err.errors().getFirst());
-        }
-        var deleteRows = ((no.sikt.graphitron.rewrite.model.WalkerResult.Ok<no.sikt.graphitron.rewrite.model.DeleteRows>) walkerResult).carrier();
-
-        switch (element) {
-            case BuildContext.DmlElementKind.IdElement ignored -> {
-                String encoderError = deleteIdEncoderError(encoderResolution, inputArg.table(), name);
-                if (encoderError != null) {
-                    return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(encoderError));
-                }
-                var encoder = ((IdEncoderResolution.Resolved) encoderResolution).nodeType().encodeMethod();
-                var returnType_id = new ReturnTypeRef.ScalarReturnType("ID", wrapper);
-                var coords = graphql.schema.FieldCoordinates.coordinates(returnType.returnTypeName(), dataField.getName());
-                // An errors-bearing payload's DELETE fetcher returns the typed Outcome, so the id
-                // fetcher narrows Outcome.Success before encoding; the same signal as the
-                // @service id carrier's envelope.
-                var idEnvelope = carrierPayloadHasErrorsField(returnType.returnTypeName())
-                    ? SourceEnvelope.OUTCOME_SUCCESS
-                    : SourceEnvelope.DIRECT;
-                var carrier = new ChildField.SingleRecordIdFieldFromReturning(
-                    returnType.returnTypeName(), dataField.getName(), dataFieldLocation, returnType_id,
-                    idEnvelope,
-                    new no.sikt.graphitron.rewrite.model.CallSiteCompaction.NodeIdEncodeKeys(encoder));
-                // The @mutation DELETE classifier owns the final carrier; accept any provisional.
-                ctx.fieldRegistry.reclassify(coords, carrier, null);
-            }
-            case BuildContext.DmlElementKind.Table ignored ->
-                throw new IllegalStateException("the delete " + parentTypeName + "." + name + " re-reads its rows through '"
-                    + returnType.returnTypeName() + "." + dataField.getName()
-                    + "', which the store refuses as REREAD_OF_DELETED_ROWS before the walk reads it");
-            case BuildContext.DmlElementKind.RecordElement ignored -> {
-                return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                    "record-element data field on DELETE is not supported; use @service for "
-                    + "record-element carriers or an @table-element / ID-scalar data field for DML carriers"));
-            }
-        }
-
-        Optional<ErrorChannel.Mapped> dmlChannel = detectStructuralDmlErrorChannel(returnType.returnTypeName());
-
-        if (inputArg.list()) {
-            return new MutationField.MutationBulkDmlRecordField(
-                parentTypeName, name, location, returnType,
-                new OperationMember.Write.Delete(inputArg, deleteRows), returning, dmlChannel);
-        }
-        return new MutationField.MutationDmlRecordField(
-            parentTypeName, name, location, returnType,
-            new OperationMember.Write.Delete(inputArg, deleteRows), returning, dmlChannel);
     }
 
     /**
@@ -5383,8 +5067,8 @@ class FieldBuilder {
     /**
      * Outcome of {@link #resolveUpdateWriteTarget}: the resolved UPDATE write target, the input fields
      * resolved against it, and the slim {@link InputArgRef} the walker-driven UPDATE leaves carry, or a
-     * typed rejection. The UPDATE analogue of {@link DeleteWriteTarget}, but resolved through the
-     * return-capable lattice ({@link #resolveReturnCapableWriteTarget}) UPDATE shares with INSERT.
+     * typed rejection, resolved through the return-capable lattice
+     * ({@link #resolveReturnCapableWriteTarget}).
      */
     private sealed interface UpdateWriteTarget {
         record Resolved(TableRef writeTarget, List<InputField> inputFields,

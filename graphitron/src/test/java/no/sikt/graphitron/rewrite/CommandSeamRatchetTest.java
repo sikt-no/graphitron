@@ -124,8 +124,10 @@ class CommandSeamRatchetTest {
      * those fields itself. Lowered 62 to 60 when every service fetcher came to be emitted from the
      * store: the type fetcher generator's and the registrations emitter's unclassified-field filters
      * went, a field the store owns being kept whatever the walk made of it.
+     * Lowered 58 to 57 when a DELETE came to be emitted from the store: the id-from-RETURNING child
+     * leaf went, taking its fetcher dispatch site with it.
      */
-    private static final int GENERATOR_LEAF_INSTANCEOF_SITES = 58;
+    private static final int GENERATOR_LEAF_INSTANCEOF_SITES = 57;
 
     /**
      * {@code case} patterns in {@code generators/} naming a leaf of the seven hierarchies.
@@ -168,9 +170,11 @@ class CommandSeamRatchetTest {
      * outcome's alone: the switch over its two transports went with the transport. Lowered 56 to
      * 55 when the same-row table child retired, taking its no-method arm with it. Lowered 55 to
      * 45 when the walk's service leaves were deleted: the fetcher dispatch's ten service arms
-     * went with them, the store emitting every {@code @service} field.
+     * went with them, the store emitting every {@code @service} field. Lowered 43 to 42 when a
+     * DELETE came to be emitted from the store: the id-from-RETURNING child leaf's fetcher arm went
+     * with the leaf.
      */
-    private static final int GENERATOR_LEAF_CASE_PATTERNS = 43;
+    private static final int GENERATOR_LEAF_CASE_PATTERNS = 42;
 
     /**
      * Leaf references ({@code instanceof} plus {@code case}) inside {@code plan/}: the relocation
@@ -321,8 +325,11 @@ class CommandSeamRatchetTest {
      * producer's ten service arms, the launcher producer's eight service payload arms (the two
      * dispatch switches and the schema-free walk's four) and the projection producer's
      * correlation-key arm for the record child went with them.
+     *
+     * <p>Lowered 123 to 121 when a DELETE came to be emitted from the store: the projection and
+     * fetcher edge producers' arms for the id-from-RETURNING child leaf went with the leaf.
      */
-    private static final int PLAN_LEAF_REFERENCES = 123;
+    private static final int PLAN_LEAF_REFERENCES = 121;
 
     /**
      * The seven sealed hierarchies whose leaf names count as emit dispatch. This is the wide

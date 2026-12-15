@@ -9,10 +9,8 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static no.sikt.graphitron.rewrite.DmlWriteReads.deleteRowsOf;
 import static no.sikt.graphitron.rewrite.DmlWriteReads.updateRowsOf;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
-import no.sikt.graphitron.model.diagnostics.DeleteRowsError;
 import no.sikt.graphitron.model.diagnostics.MatchedKey;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.model.diagnostics.UpdateRowsError;
@@ -88,52 +86,9 @@ class MutationDmlNodeIdClassificationTest {
     }
 
     @Test
-    void compositePkNodeIdLookupKey_delete_admitted() {
-        // A composite-PK @nodeId-decoded carrier admits a DELETE: its projected whereColumns
-        // share the SDL field name "id" and cover the composite PK.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Bar implements Node @table(name: "bar") @node(keyColumns: ["id_1", "id_2"]) {
-                id: ID! @nodeId
-                name: String
-            }
-            input DeleteBarInput {
-                id: ID! @nodeId
-            }
-            type Query { x: String }
-            type Mutation { deleteBar(in: DeleteBarInput!): ID @mutation(typeName: DELETE, table: "bar") }
-            """, NODEID_CTX);
-
-        var f = (MutationField.DmlTableField) schema.field("Mutation", "deleteBar");
-        var deleteRows = (no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey) deleteRowsOf(f);
-        assertThat(deleteRows.key()).isInstanceOf(
-            no.sikt.graphitron.model.diagnostics.MatchedKey.PrimaryKey.class);
-        assertThat(deleteRows.whereColumns()).hasSize(2);
-        assertThat(deleteRows.whereColumns()).extracting(k -> k.sdlFieldName()).containsOnly("id");
-        assertThat(deleteRows.whereColumns()).extracting(k -> k.targetColumn().sqlName())
-            .containsExactly("id_1", "id_2");
-    }
-
-    @Test
-    void ukCoveringDelete_admitsByUniqueKey_andMatchesUpdateKeyChoice() {
-        // Shared-matcher parity: a DELETE whose input covers a UNIQUE key (not the PK) admits
-        // as a single-row delete identified by that UK, and the DeleteRowsWalker / UpdateRowsWalker
-        // pick the *same* key for equivalent inputs (both route through MatchedKeys.firstCovered).
+    void ukCoveringUpdate_matchesByUniqueKey() {
+        // An UPDATE whose input covers a UNIQUE key (not the PK) is identified by that UK.
         // parent_node has PK pk_id and a separate UNIQUE on alt_key.
-        var deleteSchema = TestSchemaHelper.buildSchema("""
-            type ParentNode implements Node @table(name: "parent_node") @node { id: ID! @nodeId pkId: String! @field(name: "pk_id") }
-            input DeleteParentNodeInput { altKey: String! @field(name: "alt_key") }
-            type Query { x: String }
-            type Mutation {
-                deleteParentNode(in: DeleteParentNodeInput!): ID
-                    @mutation(typeName: DELETE, table: "parent_node", failOnMissing: true)
-            }
-            """, NODEID_CTX);
-        var del = (MutationField.DmlTableField) deleteSchema.field("Mutation", "deleteParentNode");
-        var deleteRows = (no.sikt.graphitron.rewrite.model.DeleteRows.FailOnMissing) deleteRowsOf(del);
-        assertThat(deleteRows.matchedKey()).isInstanceOf(no.sikt.graphitron.model.diagnostics.MatchedKey.UniqueKey.class);
-        assertThat(deleteRows.matchedKey().columns()).extracting(c -> c.sqlName()).containsExactly("alt_key");
-        assertThat(deleteRows.whereColumns()).extracting(k -> k.targetColumn().sqlName()).containsExactly("alt_key");
-
         var updateSchema = TestSchemaHelper.buildSchema("""
             type ParentNode @table(name: "parent_node") { pkId: String! @field(name: "pk_id") }
             input UpdateParentNodeInput {
@@ -147,9 +102,6 @@ class MutationDmlNodeIdClassificationTest {
         var updateRows = (no.sikt.graphitron.rewrite.model.UpdateRows.Identified) updateRowsOf(upd);
         assertThat(updateRows.matchedKey()).isInstanceOf(no.sikt.graphitron.model.diagnostics.MatchedKey.UniqueKey.class);
         assertThat(updateRows.matchedKey().columns()).extracting(c -> c.sqlName()).containsExactly("alt_key");
-
-        // Parity: the equivalent UK-covering DELETE and UPDATE select the same catalog key.
-        assertThat(deleteRows.matchedKey().keyName()).isEqualTo(updateRows.matchedKey().keyName());
     }
 
     @Test
@@ -182,211 +134,14 @@ class MutationDmlNodeIdClassificationTest {
         assertThat(updateRows.setColumns().get(0).targetColumn().sqlName()).isEqualTo("name");
     }
 
-    @Test
-    void singlePkNodeIdLookupKey_delete_admitted_extractionPropagates() {
-        // Extraction-propagation: an arity-1 NodeId-decoded @lookupKey carrier keeps the
-        // resolver-supplied NodeIdDecodeKeys extraction, not a re-derived generic one.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Baz implements Node @table(name: "baz") @node(keyColumns: ["id"]) {
-                id: ID! @nodeId
-            }
-            input DeleteBazInput {
-                id: ID! @nodeId
-            }
-            type Query { x: String }
-            type Mutation { deleteBaz(in: DeleteBazInput!): ID @mutation(typeName: DELETE, table: "baz") }
-            """, NODEID_CTX);
-
-        var f = (MutationField.DmlTableField) schema.field("Mutation", "deleteBaz");
-        var deleteRows = (no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey) deleteRowsOf(f);
-        assertThat(deleteRows.whereColumns()).hasSize(1);
-        var keyColumn = deleteRows.whereColumns().get(0);
-        assertThat(keyColumn.sdlFieldName()).isEqualTo("id");
-        assertThat(keyColumn.targetColumn().sqlName()).isEqualTo("id");
-        // The column carries the carrier's NodeIdDecodeKeys extraction, not a re-derived JooqConvert.
-        assertThat(keyColumn.extraction())
-            .isInstanceOf(no.sikt.graphitron.rewrite.model.CallSiteExtraction.NodeIdDecodeKeys.class);
-    }
-
-    // ===== DELETE-payload-carrier admission matrix (cardinality × element) =====
-    //
-    // Composite-PK cells use Bar (id_1, id_2); single-PK cells use Baz (id). Each cell asserts
-    // the parent mutation classifies as a delete-payload field AND the payload's data field
-    // classifies as SingleRecordIdFieldFromReturning carrying the resolved NodeIdEncodeKeys
-    // encoder. Implicit and explicit @nodeId both admit.
-
-    @Test
-    void bulkDeleteIdCarrier_compositePk_implicit_admits() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Bar implements Node @table(name: "bar") @node(keyColumns: ["id_1", "id_2"]) {
-                id: ID! @nodeId
-                name: String
-            }
-            input DeleteBarInput { id: ID! @nodeId }
-            type DeletedBarsPayload { deletedIds: [ID!] }
-            type Query { x: String }
-            type Mutation { deleteBars(in: [DeleteBarInput!]!): DeletedBarsPayload @mutation(typeName: DELETE, table: "bar") }
-            """, NODEID_CTX);
-
-        var mut = (MutationField.MutationBulkDmlRecordField) schema.field("Mutation", "deleteBars");
-        var dataField = (no.sikt.graphitron.rewrite.model.ChildField.SingleRecordIdFieldFromReturning)
-            schema.field("DeletedBarsPayload", "deletedIds");
-        assertThat(dataField.encode().encodeMethod().methodName()).isEqualTo("encodeBar");
-        assertThat(dataField.encode().encodeMethod().paramSignature())
-            .extracting(ColumnRef::sqlName)
-            .containsExactly("id_1", "id_2");
-    }
-
-    @Test
-    void bulkDeleteIdCarrier_compositePk_explicit_admits() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Bar implements Node @table(name: "bar") @node(keyColumns: ["id_1", "id_2"]) {
-                id: ID! @nodeId
-                name: String
-            }
-            input DeleteBarInput { id: ID! @nodeId }
-            type DeletedBarsPayload { deletedIds: [ID!] @nodeId(typeName: "Bar") }
-            type Query { x: String }
-            type Mutation { deleteBars(in: [DeleteBarInput!]!): DeletedBarsPayload @mutation(typeName: DELETE, table: "bar") }
-            """, NODEID_CTX);
-
-        var mut = (MutationField.MutationBulkDmlRecordField) schema.field("Mutation", "deleteBars");
-        var dataField = (no.sikt.graphitron.rewrite.model.ChildField.SingleRecordIdFieldFromReturning)
-            schema.field("DeletedBarsPayload", "deletedIds");
-        assertThat(dataField.encode().encodeMethod().methodName()).isEqualTo("encodeBar");
-    }
-
-    @Test
-    void bulkDeleteIdCarrier_explicitNodeId_caseMismatchedTable_admits() {
-        // The @nodeId(typeName: "Bar") carrier resolves the Bar NodeType by name; Bar's
-        // verbatim @table is the Oracle-style UPPERCASE "BAR" while the carrier's input @table
-        // is the lowercase jOOQ name "bar". resolveCarrierIdEncoder compares the two
-        // case-insensitively; a case-sensitive equals would read this as an @nodeId pinned to a
-        // different table and reject the carrier. Pins the admission verdict (encodeBar wired,
-        // no diagnostics), not the case-insensitivity mechanism.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Bar implements Node @table(name: "BAR") @node(keyColumns: ["id_1", "id_2"]) {
-                id: ID! @nodeId
-                name: String
-            }
-            input DeleteBarInput { id: ID! @nodeId }
-            type DeletedBarsPayload { deletedIds: [ID!] @nodeId(typeName: "Bar") }
-            type Query { x: String }
-            type Mutation { deleteBars(in: [DeleteBarInput!]!): DeletedBarsPayload @mutation(typeName: DELETE, table: "bar") }
-            """, NODEID_CTX);
-
-        var dataField = (no.sikt.graphitron.rewrite.model.ChildField.SingleRecordIdFieldFromReturning)
-            schema.field("DeletedBarsPayload", "deletedIds");
-        assertThat(dataField.encode().encodeMethod().methodName()).isEqualTo("encodeBar");
-        assertThat(schema.diagnostics()).isEmpty();
-    }
-
-    @Test
-    void singleDeleteIdCarrier_singlePk_implicit_admits() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Baz implements Node @table(name: "baz") @node(keyColumns: ["id"]) {
-                id: ID! @nodeId
-            }
-            input DeleteBazInput { id: ID! @nodeId }
-            type DeletedBazPayload { deletedId: ID }
-            type Query { x: String }
-            type Mutation { deleteBaz(in: DeleteBazInput!): DeletedBazPayload @mutation(typeName: DELETE, table: "baz") }
-            """, NODEID_CTX);
-
-        var mut = (MutationField.MutationDmlRecordField) schema.field("Mutation", "deleteBaz");
-        var dataField = (no.sikt.graphitron.rewrite.model.ChildField.SingleRecordIdFieldFromReturning)
-            schema.field("DeletedBazPayload", "deletedId");
-        assertThat(dataField.encode().encodeMethod().methodName()).isEqualTo("encodeBaz");
-        assertThat(dataField.encode().encodeMethod().paramSignature())
-            .extracting(ColumnRef::sqlName)
-            .containsExactly("id");
-    }
-
-    @Test
-    void singleDeleteIdCarrier_singlePk_explicit_admits() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Baz implements Node @table(name: "baz") @node(keyColumns: ["id"]) {
-                id: ID! @nodeId
-            }
-            input DeleteBazInput { id: ID! @nodeId }
-            type DeletedBazPayload { deletedId: ID @nodeId(typeName: "Baz") }
-            type Query { x: String }
-            type Mutation { deleteBaz(in: DeleteBazInput!): DeletedBazPayload @mutation(typeName: DELETE, table: "baz") }
-            """, NODEID_CTX);
-
-        var mut = (MutationField.MutationDmlRecordField) schema.field("Mutation", "deleteBaz");
-        var dataField = (no.sikt.graphitron.rewrite.model.ChildField.SingleRecordIdFieldFromReturning)
-            schema.field("DeletedBazPayload", "deletedId");
-        assertThat(dataField.encode().encodeMethod().methodName()).isEqualTo("encodeBaz");
-    }
-
-    @Test
-    void bulkDeleteIdCarrier_explicitNodeIdToWrongTable_rejects() {
-        // @nodeId(typeName: "Baz") on a deleteBars carrier whose input @table is "bar"
-        // must reject: returning IDs of a different entity than the DML acted on would be a
-        // silent contract break.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Bar implements Node @table(name: "bar") @node(keyColumns: ["id_1", "id_2"]) {
-                id: ID! @nodeId
-                name: String
-            }
-            type Baz implements Node @table(name: "baz") @node(keyColumns: ["id"]) {
-                id: ID! @nodeId
-            }
-            input DeleteBarInput { id: ID! @nodeId }
-            type DeletedBarsPayload { deletedIds: [ID!] @nodeId(typeName: "Baz") }
-            type Query { x: String }
-            type Mutation { deleteBars(in: [DeleteBarInput!]!): DeletedBarsPayload @mutation(typeName: DELETE, table: "bar") }
-            """, NODEID_CTX);
-
-        var f = (UnclassifiedField) schema.field("Mutation", "deleteBars");
-        assertThat(f.reason()).contains("@nodeId encoder pins to table", "baz", "does not match", "bar");
-    }
-
-    // ===== FK-target @nodeId input fields on @mutation (UPDATE / DELETE) =====
+    // ===== FK-target @nodeId input fields on @mutation UPDATE =====
     //
     // An ID input field carrying @nodeId(typeName:) for an FK-target NodeType is admitted on
-    // UPDATE and DELETE (an INSERT is the store's whole); UPSERT is refused outright. The carrier classifies as
+    // UPDATE (an INSERT or a DELETE is the store's whole); UPSERT is refused outright. The carrier classifies as
     // InputField.ColumnBackedReferenceField whose FilterBinding.Local tuple is the FK child columns
     // (arity matches the target NodeType's key arity). EnumMappingResolver.buildLookupBindings
     // emits MapGroup / DecodedRecordGroup over that tuple so PK-coverage counts the reference
     // contribution.
-
-    @Test
-    void fkTargetNodeIdRef_arity1_delete_admitted_pkCoverage() {
-        // DELETE on `bar` with PK (id_1, id_2): bazRef contributes id_1 via its Local binding
-        // and id2 contributes id_2 directly, so together they cover the PK. Guards that the
-        // validator counts reference contributions; dropping them fires a false
-        // "missing PK column id_1" rejection on this exact shape.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Baz implements Node @table(name: "baz") @node(keyColumns: ["id"]) {
-                id: ID! @nodeId
-            }
-            type Bar implements Node @table(name: "bar") @node(keyColumns: ["id_1", "id_2"]) {
-                id: ID! @nodeId
-            }
-            input DeleteBarInput {
-                bazRef: ID! @nodeId(typeName: "Baz")
-                id2: String! @field(name: "id_2")
-            }
-            type Query { x: String }
-            type Mutation { deleteBar(in: DeleteBarInput!): ID @mutation(typeName: DELETE, table: "bar") }
-            """, NODEID_CTX);
-
-        var f = (MutationField.DmlTableField) schema.field("Mutation", "deleteBar");
-        var deleteRows = (no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey) deleteRowsOf(f);
-        assertThat(deleteRows.key().columns()).extracting(c -> c.sqlName())
-            .containsExactlyInAnyOrder("id_1", "id_2");
-        assertThat(deleteRows.whereColumns()).extracting(k -> k.targetColumn().sqlName())
-            .containsExactlyInAnyOrder("id_1", "id_2");
-        // The reference carrier's column is on the input's own table (FK column id_1), not the
-        // joined-table column baz.id, and carries the NodeId decode extraction.
-        var refCol = deleteRows.whereColumns().stream()
-            .filter(k -> k.sdlFieldName().equals("bazRef")).findFirst().orElseThrow();
-        assertThat(refCol.targetColumn().sqlName()).isEqualTo("id_1");
-        assertThat(refCol.extraction())
-            .isInstanceOf(no.sikt.graphitron.rewrite.model.CallSiteExtraction.NodeIdDecodeKeys.class);
-    }
 
     @Test
     void fkTargetNodeIdRef_arity1_update_admitted() {
@@ -416,98 +171,6 @@ class MutationDmlNodeIdClassificationTest {
         assertThat(updateRows.setColumns()).hasSize(1);
         assertThat(updateRows.setColumns().get(0).sdlFieldName()).isEqualTo("name");
         assertThat(updateRows.setColumns().get(0).targetColumn().sqlName()).isEqualTo("name");
-    }
-
-    @Test
-    void fkTargetNodeIdRef_compositeKey_delete_admitted() {
-        // Composite-key FK-target arm: reordered_fk_child FKs into reordered_pk_parent, a
-        // 3-column-PK NodeType. The carrier lifts (fk_a, fk_b, fk_c) permuted into
-        // __NODE_KEY_COLUMNS order.
-        var schema = TestSchemaHelper.buildSchema("""
-            type ReorderedPkParent implements Node @table(name: "reordered_pk_parent") @node { id: ID! }
-            type ReorderedChild implements Node @table(name: "reordered_fk_child") @node {
-                id: ID! @nodeId
-                childId: String! @field(name: "child_id")
-            }
-            input DeleteReorderedChildInput {
-                childId: String! @field(name: "child_id")
-                parentRef: ID! @nodeId(typeName: "ReorderedPkParent")
-            }
-            type Query { x: String }
-            type Mutation {
-                deleteReorderedChild(in: DeleteReorderedChildInput!): ID
-                    @mutation(typeName: DELETE, table: "reordered_fk_child", failOnMissing: true)
-            }
-            """, NODEID_CTX);
-
-        var f = (MutationField.DmlTableField) schema.field("Mutation", "deleteReorderedChild");
-        // DELETE has no SET partition: childId covers the single-column PK (child_id), and
-        // parentRef contributes its 3 lifted columns as extra ANDed predicates sharing the SDL
-        // field name "parentRef". Filtering beyond the primary key needs the strict reading.
-        var deleteRows = (no.sikt.graphitron.rewrite.model.DeleteRows.FailOnMissing) deleteRowsOf(f);
-        assertThat(deleteRows.matchedKey().columns()).extracting(c -> c.sqlName()).containsExactly("child_id");
-        assertThat(deleteRows.whereColumns()).extracting(k -> k.targetColumn().sqlName())
-            .containsExactlyInAnyOrder("child_id", "fk_a", "fk_b", "fk_c");
-        var parentRefCols = deleteRows.whereColumns().stream()
-            .filter(k -> k.sdlFieldName().equals("parentRef")).toList();
-        assertThat(parentRefCols).extracting(k -> k.targetColumn().sqlName())
-            .containsExactly("fk_a", "fk_b", "fk_c");
-    }
-
-    @Test
-    void fkTargetNodeIdRef_pkCoverage_underCount_negativeRejectionFixture() {
-        // Under-counting guard: bar's PK is (id_1, id_2); bazRef contributes id_1 via its Local
-        // binding and id2 contributes id_2 directly. The schema is valid, so the
-        // resolver must NOT fire a "missing PK column" rejection, which would surface as
-        // UnclassifiedField.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Baz implements Node @table(name: "baz") @node(keyColumns: ["id"]) {
-                id: ID! @nodeId
-            }
-            type Bar implements Node @table(name: "bar") @node(keyColumns: ["id_1", "id_2"]) {
-                id: ID! @nodeId
-            }
-            input DeleteBarPkCovInput {
-                bazRef: ID! @nodeId(typeName: "Baz")
-                id2: String! @field(name: "id_2")
-            }
-            type Query { x: String }
-            type Mutation { deleteBarPkCov(in: DeleteBarPkCovInput!): ID @mutation(typeName: DELETE, table: "bar") }
-            """, NODEID_CTX);
-
-        var f = schema.field("Mutation", "deleteBarPkCov");
-        assertThat(f)
-            .as("FK-target nodeId reference must contribute its bound columns toward PK coverage")
-            .isInstanceOf(MutationField.DmlTableField.class);
-    }
-
-    @Test
-    void fkTargetNodeIdRef_pkCoverage_genuinelyMissing_rejected() {
-        // Contrast fixture bracketing the under-count guard above: bazRef contributes id_1 but
-        // nothing contributes id_2, so PK coverage legitimately fails and the DeleteRowsWalker
-        // rejects with NoUniqueKeyCoverage.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Baz implements Node @table(name: "baz") @node(keyColumns: ["id"]) {
-                id: ID! @nodeId
-            }
-            type Bar implements Node @table(name: "bar") @node(keyColumns: ["id_1", "id_2"]) {
-                id: ID! @nodeId
-            }
-            input DeleteBarMissingPkInput {
-                bazRef: ID! @nodeId(typeName: "Baz")
-            }
-            type Query { x: String }
-            type Mutation {
-                deleteBarMissingPk(in: DeleteBarMissingPkInput!): ID @mutation(typeName: DELETE, table: "bar")
-            }
-            """, NODEID_CTX);
-
-        var f = (UnclassifiedField) schema.field("Mutation", "deleteBarMissingPk");
-        assertThat(f.rejection())
-            .isInstanceOf(no.sikt.graphitron.model.diagnostics.DeleteRowsError.NoUniqueKeyCoverage.class);
-        assertThat(f.reason())
-            .contains("covers no primary key or unique key")
-            .contains("id_2");
     }
 
     // ===== self-FK @nodeId @reference on @mutation UPDATE inputs =====
@@ -714,37 +377,6 @@ class MutationDmlNodeIdClassificationTest {
             .contains("catalogueId")
             .contains("tenant_id")
             .contains("ID!");
-    }
-
-    @Test
-    void deleteIdCarrier_inputTableNotNodeBacked_rejects() {
-        // Implicit Id recognition needs the input @table to be @node-backed. Qux carries no
-        // @node SDL declaration, so the encoder lookup fails and the carrier rejects with the
-        // same diagnostic family as the bare-ID DELETE return path.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Qux @table(name: "qux") { name: String }
-            input DeleteQuxInput { name: String! }
-            type DeletedQuxPayload { deletedIds: [ID!] }
-            type Query { x: String }
-            type Mutation { deleteQux(in: [DeleteQuxInput!]!): DeletedQuxPayload @mutation(typeName: DELETE, table: "qux") }
-            """, NODEID_CTX);
-
-        var f = (UnclassifiedField) schema.field("Mutation", "deleteQux");
-        assertThat(f.reason()).contains("no @node type is declared for table 'qux'");
-    }
-
-    /**
-     * The own-table column tuple a reference carrier binds, read off its
-     * {@link no.sikt.graphitron.rewrite.model.FilterBinding}. Every carrier in this class is a
-     * direct FK-target (or self-FK) reference, so the binding is always {@code Local}; the
-     * narrowing is itself the assertion that it is.
-     */
-    private static List<ColumnRef> ownTableColumns(
-            no.sikt.graphitron.rewrite.model.InputField.ColumnBackedReferenceField ref) {
-        assertThat(ref.binding())
-            .as("a writable FK-target reference carrier binds its own table")
-            .isInstanceOf(no.sikt.graphitron.rewrite.model.FilterBinding.Local.class);
-        return ((no.sikt.graphitron.rewrite.model.FilterBinding.Local) ref.binding()).ownTableColumns();
     }
 
 }

@@ -10,13 +10,14 @@
 --
 -- A re-fetch: every need's path is empty, the target's rows being the source's, a record or a
 -- payload's rows of the field's own table under a type bound to no table; keyed on its primary key,
--- the target's. An empty path takes no hop, so the query starts at the key's table. Under a write's
--- payload the write says how many rows a parent holds, whatever the field declares; elsewhere the
--- field does.
+-- the target's. An empty path takes no hop, so the query starts at the key's table. Under an insert's
+-- or an update's payload the write says how many rows a parent holds, whatever the field declares;
+-- elsewhere the field does, a delete's payload among them, whose rows are gone and whose re-read
+-- REREAD_OF_DELETED_ROWS refuses.
 SELECT p.graph_name,
        p.coordinate,
        'COLUMNS' AS read,
-       CASE WHEN pw.coordinate IS NULL THEN CASE WHEN f.is_list THEN 'MANY' ELSE 'ONE' END
+       CASE WHEN pw.hands IS NULL THEN CASE WHEN f.is_list THEN 'MANY' ELSE 'ONE' END
             ELSE pw.hands END AS arity,
        st.table_source_name AS key_source_name,
        st.table_schema AS key_schema,

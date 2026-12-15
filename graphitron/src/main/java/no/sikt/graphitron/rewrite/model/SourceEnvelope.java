@@ -12,9 +12,8 @@ package no.sikt.graphitron.rewrite.model;
  * {@code FieldBuilder.carrierPayloadHasErrorsField} — the same structural signal (an
  * errors-shaped field on the payload SDL) that gives the producer its
  * {@link ErrorChannel.Mapped} channel, so the consumer-side envelope and the producer-side
- * channel agree by construction. Carried first-class on the three envelope-forking leaves,
- * {@link ChildField.SingleRecordIdField#envelope()},
- * {@link ChildField.SingleRecordIdFieldFromReturning#envelope()} and
+ * channel agree by construction. Carried first-class on the two envelope-forking leaves,
+ * {@link ChildField.SingleRecordIdField#envelope()} and
  * {@link ChildField.RecordCompositeField#envelope()}. (Formerly
  * {@code SourceKey.Reader.SourceEnvelope}, riding on the retired {@code ResultRowWalk} reader
  * arm.) The batched re-fetch and polymorphic paths never carry it; there the generator derives

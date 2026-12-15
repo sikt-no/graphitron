@@ -40,7 +40,6 @@ Supported schema shapes are enumerated below by output sealed-leaf class. Each s
 * *RecordCompositeField*: The single data field on an `+@service+` record-composite carrier payload. The
 * *RecordReadField*: A value read off a record-backed parent's in-memory source object: the scalar / enum /
 * *SingleRecordIdField*: The single data field on an `+@service+` source-record carrier: an ID-typed scalar
-* *SingleRecordIdFieldFromReturning*: The single data field on a payload-returning DELETE carrier: an ID-typed scalar encoding
 * *TableField*
 * *TableInterfaceField*: A child field returning a `+GraphitronType.TableInterfaceType+` (`+@table+` +
 * *UnionField*: A single-cardinality child field returning a multi-table

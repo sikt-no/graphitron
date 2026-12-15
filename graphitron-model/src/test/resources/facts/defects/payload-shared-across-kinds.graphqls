@@ -1,0 +1,43 @@
+# A delete's payload is rendered for deletes alone: its ID fields encode the keys of rows that are
+# gone. Mutation.dropFilm returns FilmIdPayload, which the insert Mutation.addFilm returns too, and
+# Mutation.dropFilmTwice returns FilmRefPayload, which the read Query.lastFilm returns too: each delete
+# draws PAYLOAD_SHARED_ACROSS_KINDS at its field, the detail the payload.
+#
+# The near miss draws nothing: Mutation.dropFilms and Mutation.dropFilmsAgain share DroppedFilmsPayload,
+# two deletes reading it alike.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
+
+input FilmKeyInput { filmId: Int! @field(name: "film_id") }
+input FilmInput { title: String! }
+
+type FilmIdPayload { id: ID }
+type FilmRefPayload { id: ID }
+type DroppedFilmsPayload { ids: [ID!] }
+
+type Query {
+  films: [Film!]!
+  lastFilm: FilmRefPayload
+}
+
+type Mutation {
+  dropFilm(in: FilmKeyInput!): FilmIdPayload @mutation(typeName: DELETE, table: "film")
+  addFilm(in: FilmInput!): FilmIdPayload @mutation(typeName: INSERT, table: "film")
+  dropFilmTwice(in: FilmKeyInput!): FilmRefPayload @mutation(typeName: DELETE, table: "film")
+
+  dropFilms(in: [FilmKeyInput!]!): DroppedFilmsPayload @mutation(typeName: DELETE, table: "film")
+  dropFilmsAgain(in: [FilmKeyInput!]!): DroppedFilmsPayload @mutation(typeName: DELETE, table: "film")
+}
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'PAYLOAD_SHARED_ACROSS_KINDS'", rows: """
+  code,                        detail
+  PAYLOAD_SHARED_ACROSS_KINDS, FilmIdPayload
+  PAYLOAD_SHARED_ACROSS_KINDS, FilmRefPayload
+  """)
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                        coordinate
+  PAYLOAD_SHARED_ACROSS_KINDS, Mutation.dropFilm
+  PAYLOAD_SHARED_ACROSS_KINDS, Mutation.dropFilmTwice
+  """)

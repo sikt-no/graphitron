@@ -44,8 +44,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * in one statement; the rows deleted come back in the input's order, a key named twice answered in each
  * place; a key that matches no row is answered with the input that named it, or, with failOnMissing,
  * fails the call and rolls back every row the statement deleted; a delete whose input covers no key
- * answers every row its filter matched; a node keyed on more than the primary key carries the column
- * the row held, or the one the input sent where the key matched nothing. Each case runs in a
+ * answers every row its filter matched, from a list of filters or one; a key is read from inside a
+ * grouping input field, from an id the written table's node decodes, or from ids of the tables its
+ * foreign keys reference; a node keyed on more than the primary key carries the column the row held,
+ * or the one the input sent where the key matched nothing. Each case runs in a
  * transaction it rolls back, setting up the rows it deletes there.
  */
 @ExecutionTier
@@ -72,7 +74,9 @@ class DeleteEmitterExecutionTest {
             graph -> new Read(DeleteQuery.read(graph.handle()), NodeIdEncoderQuery.read(graph.handle())));
         assertThat(read.deletes()).extracting(DeleteQuery.Row::fieldName).containsExactlyInAnyOrder(
             "dropFilm", "dropFilms", "dropFilmsStrict", "dropBinByCode", "dropFilmPayload", "dropFilmsPayload",
-            "dropFilmsWithErrors", "dropFilmsOfTitle", "dropFilmActors", "dropInventoryUnits");
+            "dropFilmsWithErrors", "dropFilmsOfTitle", "dropFilmsTitled", "dropFilmsTitledPayload",
+            "dropFilmGrouped", "dropFilmActors", "dropFilmActorsByBareId", "dropFilmActorsByRefs",
+            "dropInventoryUnits");
         var outbox = new OutboxEmitter.Runtime(ClassName.get(OutboxFailureRuntime.class).nestedClass("EmitException"),
             (member, coordinate) -> {
                 throw new AssertionError("the document's deletes carry no @outbox");
@@ -421,5 +425,75 @@ class DeleteEmitterExecutionTest {
         assertThat((List<String>) ran.answered())
             .containsExactly(id("InventoryUnit", inventory[0], 2), id("InventoryUnit", missing, 7));
         assertThat(ran.after()).isZero();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void oneFilterCoveringNoKeyAnswersEveryRowItMatchedInOneStatement() {
+        int[] ids = new int[2];
+        String title = title();
+        var ran = run("dropFilmsTitled", tx -> {
+            ids[0] = film(tx, title);
+            ids[1] = film(tx, title);
+            return Map.of("in", Map.of("title", title));
+        }, tx -> filmsLeft(ids).apply(tx));
+        assertThat((List<String>) ran.answered()).containsExactlyInAnyOrder(id("Film", ids[0]), id("Film", ids[1]));
+        assertThat(ran.after()).isEmpty();
+        assertThat(ran.deletes()).isEqualTo(1);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aListDataFieldUnderOneFilterHoldsEveryRowItDeleted() {
+        int[] ids = new int[2];
+        String title = title();
+        var ran = run("dropFilmsTitledPayload", tx -> {
+            ids[0] = film(tx, title);
+            ids[1] = film(tx, title);
+            return Map.of("in", Map.of("title", title));
+        }, tx -> filmsLeft(ids).apply(tx));
+        assertThat((List<String>) ran.fields().get("ids"))
+            .containsExactlyInAnyOrder(id("Film", ids[0]), id("Film", ids[1]));
+        assertThat(ran.after()).isEmpty();
+    }
+
+    @Test
+    void aKeyInsideAGroupingFieldDeletesItsRow() {
+        int[] ids = new int[1];
+        var ran = run("dropFilmGrouped", tx -> {
+            ids[0] = film(tx, title());
+            return Map.of("in", Map.of("keys", filmKey(ids[0])));
+        }, tx -> filmsLeft(ids).apply(tx));
+        assertThat(ran.answered()).isEqualTo(id("Film", ids[0]));
+        assertThat(ran.after()).isEmpty();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void anIdWithNoNodeIdIsDecodedAsTheWrittenTablesNode() {
+        int[] film = new int[1];
+        var ran = run("dropFilmActorsByBareId", tx -> {
+            film[0] = film(tx, title());
+            tx.insertInto(Tables.FILM_ACTOR, Tables.FILM_ACTOR.ACTOR_ID, Tables.FILM_ACTOR.FILM_ID).values(1, film[0]).execute();
+            return Map.of("in", List.of(Map.of("id", id("FilmActor", 1, film[0]))));
+        }, tx -> tx.fetchCount(Tables.FILM_ACTOR, Tables.FILM_ACTOR.FILM_ID.eq(film[0])));
+        assertThat((List<String>) ran.answered()).containsExactly(id("FilmActor", 1, film[0]));
+        assertThat(ran.after()).isZero();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void idsOfTheReferencedTablesNameTheKeyAndAMissFails() {
+        int[] film = new int[1];
+        var ran = run("dropFilmActorsByRefs", tx -> {
+            film[0] = film(tx, title());
+            tx.insertInto(Tables.FILM_ACTOR, Tables.FILM_ACTOR.ACTOR_ID, Tables.FILM_ACTOR.FILM_ID).values(1, film[0]).execute();
+            return Map.of("in", List.of(Map.of("actor", id("Actor", 1), "film", id("Film", film[0]))));
+        }, tx -> tx.fetchCount(Tables.FILM_ACTOR, Tables.FILM_ACTOR.FILM_ID.eq(film[0])));
+        assertThat((List<String>) ran.answered()).containsExactly(id("FilmActor", 1, film[0]));
+        assertThat(ran.after()).isZero();
+        assertThatThrownBy(() -> run("dropFilmActorsByRefs",
+                tx -> Map.of("in", List.of(Map.of("actor", id("Actor", 1), "film", id("Film", MISSING)))), tx -> null))
+            .isInstanceOfSatisfying(Failed.class, failed -> assertThat(failed.getCause()).isInstanceOf(zeroRowsMatched));
     }
 }

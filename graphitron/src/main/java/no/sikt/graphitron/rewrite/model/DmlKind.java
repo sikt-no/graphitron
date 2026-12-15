@@ -14,7 +14,7 @@ public enum DmlKind {
     INSERT, UPDATE, DELETE, UPSERT;
 
     // Both the legacy @value partition (acceptsValueMarker) and the PK-coverage check
-    // (requiresPkCoverage) have been retired: UPDATE and DELETE now identify rows through the
-    // UpdateRowsWalker / DeleteRowsWalker's catalog-derived PK-or-UK match, so neither predicate has
-    // a caller. INSERT has no WHERE clause to cover in any case.
+    // (requiresPkCoverage) have been retired: UPDATE identifies rows through the
+    // UpdateRowsWalker's catalog-derived PK-or-UK match and DELETE through the fact store, so
+    // neither predicate has a caller. INSERT has no WHERE clause to cover in any case.
 }

@@ -75,14 +75,11 @@ import java.util.function.Consumer;
 
 import no.sikt.graphitron.common.configuration.TestConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
-import static no.sikt.graphitron.rewrite.DmlWriteReads.deleteArgOf;
-import static no.sikt.graphitron.rewrite.DmlWriteReads.deleteRowsOf;
 import static no.sikt.graphitron.rewrite.DmlWriteReads.updateArgOf;
 import static no.sikt.graphitron.rewrite.DmlWriteReads.updateRowsOf;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
-import no.sikt.graphitron.model.diagnostics.DeleteRowsError;
 import no.sikt.graphitron.model.diagnostics.MatchedKey;
 import no.sikt.graphitron.model.diagnostics.UpdateRowsError;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
@@ -4148,7 +4145,7 @@ class GraphitronSchemaBuilderTest {
      * #6 — {@code @condition} on a mutation input field rejects. The mutation classifier
      * catches the {@code @condition(override: false)} arm at SDL walk time; the resulting
      * UnclassifiedField surfaces in the validator's output as a ValidationError. The
-     * {@code @condition(override: true)} arm admits on UPDATE / DELETE (see test 7).
+     * {@code @condition(override: true)} arm admits on UPDATE (see test 7).
      */
     @Test
     void r215_validatorRejectsConditionOverrideFalseOnMutationInputField() {
@@ -4227,34 +4224,6 @@ class GraphitronSchemaBuilderTest {
         assertThat(f.rejection()).isInstanceOf(
             no.sikt.graphitron.model.diagnostics.UpdateRowsError.OverrideConditionNotSupported.class);
         assertThat(((no.sikt.graphitron.model.diagnostics.UpdateRowsError.OverrideConditionNotSupported) f.rejection())
-            .fieldName()).isEqualTo("syntheticName");
-    }
-
-    /**
-     * DELETE analogue of the override-condition deferral — {@code @mutation(typeName:
-     * DELETE) + @condition(override: true)} on an input field is rejected by {@code DeleteRowsWalker}
-     * with a typed {@code DeleteRowsError.OverrideConditionNotSupported}, rather than silently
-     * dropping the filter at emit. The classifier routes the DELETE through the walker (not
-     * resolveInput), so the rejection is the walker's typed arm.
-     */
-    @Test
-    void r266_mutationDeleteConditionOverrideTrueOnInputFieldRejects() {
-        var schema = build("""
-            input FilmDelete {
-              filmId: Int! @field(name: "film_id")
-              syntheticName: String
-                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "syntheticNameCondition"}, override: true)
-            }
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId filmId: Int! @field(name: "film_id") }
-            type Mutation {
-              deleteFilm(in: FilmDelete!): ID @mutation(typeName: DELETE, table: "film")
-            }
-            type Query { x: String }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "deleteFilm");
-        assertThat(f.rejection()).isInstanceOf(
-            no.sikt.graphitron.model.diagnostics.DeleteRowsError.OverrideConditionNotSupported.class);
-        assertThat(((no.sikt.graphitron.model.diagnostics.DeleteRowsError.OverrideConditionNotSupported) f.rejection())
             .fieldName()).isEqualTo("syntheticName");
     }
 
@@ -6015,47 +5984,6 @@ class GraphitronSchemaBuilderTest {
         // DmlTableField (`mutation-roots` example, updateFilm); an INSERT is the store's whole. This enum keeps the
         // slot-asserting DmlReturnExpression / payload cases.
 
-        DELETE_MUTATION_FIELD(
-            "R266 / R287: @mutation(typeName: DELETE) returning ID → DmlTableField carrying "
-                + "the DeleteRows walker carrier (filmId binds exactly the PK → IdempotentByPrimaryKey; "
-                + "whereColumns is every admitted input column).",
-            """
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId filmId: Int! @field(name: "film_id") }
-            input FilmInput { filmId: Int! @field(name: "film_id") }
-            type Query { x: String }
-            type Mutation { deleteFilm(in: FilmInput!): ID @mutation(typeName: DELETE, table: "film") }
-            """,
-            schema -> {
-                var f = (MutationField.DmlTableField) schema.field("Mutation", "deleteFilm");
-                var deleteRows = (no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey) deleteRowsOf(f);
-                assertThat(deleteRows.key().columns()).extracting(c -> c.sqlName()).containsExactly("film_id");
-                assertThat(deleteRows.whereColumns()).extracting(c -> c.targetColumn().sqlName()).containsExactly("film_id");
-                assertThat(deleteArgOf(f).table().tableName()).isEqualToIgnoringCase("film");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(MutationField.DmlTableField.class); }
-        },
-
-        DELETE_MUTATION_MISSING_PK_COVERAGE(
-            "R266: @mutation(typeName: DELETE) on a composite-PK table with one PK column missing and "
-                + "no covered UK, without multiRow → UnclassifiedField carrying "
-                + "DeleteRowsError.NoUniqueKeyCoverage.",
-            """
-            type FilmActor implements Node @table(name: "film_actor") @node { id: ID! @nodeId actorId: Int, filmId: Int }
-            input FilmActorKey { filmId: Int! @field(name: "film_id") }
-            type Query { x: String }
-            type Mutation { deleteFilmActor(in: FilmActorKey!): ID @mutation(typeName: DELETE, table: "film_actor") }
-            """,
-            schema -> {
-                var field = schema.field("Mutation", "deleteFilmActor");
-                assertThat(field).isInstanceOf(UnclassifiedField.class);
-                assertThat(((UnclassifiedField) field).rejection())
-                    .isInstanceOf(no.sikt.graphitron.model.diagnostics.DeleteRowsError.NoUniqueKeyCoverage.class);
-                assertThat(((UnclassifiedField) field).reason())
-                    .contains("covers no primary key or unique key", "multiRow: true");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
-        },
-
         // This enum keeps the bulk / cardinality-pairing cases (MUTATION_BULK_DML_RECORD_FIELD
         // below) that assert slot detail.
 
@@ -7187,47 +7115,6 @@ class GraphitronSchemaBuilderTest {
                     .containsExactly("last_update");
             }),
 
-        DELETE_FULL_COMPOSITE_PK_HAPPY(
-            "R266: DELETE on a composite-PK table where the input covers all PK columns → "
-                + "DmlTableField with a DeleteRows.IdempotentByPrimaryKey carrier whose whereColumns "
-                + "are both PK columns.",
-            """
-            type FilmActor implements Node @table(name: "film_actor") @node { id: ID! @nodeId actorId: Int! @field(name: "actor_id") }
-            input FilmActorInput {
-                actorId: Int! @field(name: "actor_id")
-                filmId: Int! @field(name: "film_id")
-            }
-            type Query { x: String }
-            type Mutation { deleteFilmActor(in: FilmActorInput!): ID @mutation(typeName: DELETE, table: "film_actor") }
-            """,
-            schema -> {
-                var f = (MutationField.DmlTableField) schema.field("Mutation", "deleteFilmActor");
-                var deleteRows = (no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey) deleteRowsOf(f);
-                assertThat(deleteRows.key().columns()).extracting(c -> c.sqlName())
-                    .containsExactlyInAnyOrder("actor_id", "film_id");
-                assertThat(deleteRows.whereColumns()).extracting(c -> c.targetColumn().sqlName())
-                    .containsExactlyInAnyOrder("actor_id", "film_id");
-            }),
-
-        DELETE_PARTIAL_COMPOSITE_PK_REJECTED(
-            "R266: DELETE on composite-PK table with only one PK column covered and no multiRow → "
-                + "UnclassifiedField carrying DeleteRowsError.NoUniqueKeyCoverage",
-            """
-            type FilmActor implements Node @table(name: "film_actor") @node { id: ID! @nodeId actorId: Int! @field(name: "actor_id") }
-            input FilmActorInput {
-                actorId: Int! @field(name: "actor_id")
-            }
-            type Query { x: String }
-            type Mutation { deleteFilmActor(in: FilmActorInput!): ID @mutation(typeName: DELETE, table: "film_actor") }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteFilmActor");
-                assertThat(f.rejection())
-                    .isInstanceOf(no.sikt.graphitron.model.diagnostics.DeleteRowsError.NoUniqueKeyCoverage.class);
-                assertThat(f.reason())
-                    .contains("covers no primary key or unique key", "multiRow: true");
-            }),
-
         UPDATE_CARRIER_PARTITIONS_FIELDS_INTO_KEY_AND_SET(
             "R246: the UpdateRows carrier partitions input fields into keyColumns (matched-key members) and setColumns (the rest), in declaration order",
             """
@@ -7308,31 +7195,6 @@ class GraphitronSchemaBuilderTest {
             @Override public Set<Class<?>> variants() { return Set.of(MutationField.MutationBulkDmlRecordField.class); }
         },
 
-        DML_DELETE_NESTING_OK(
-            "R186: DELETE with a nested grouping holding the PK column → DmlTableField; the "
-                + "nested leaf lands in DeleteRows.whereColumns with its access path and counts toward the "
-                + "single-row PK guard",
-            """
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId filmId: Int! @field(name: "film_id") }
-            input FilmKeyGroup { filmId: Int! @field(name: "film_id") }
-            input FilmDeleteInput { keys: FilmKeyGroup }
-            type Query { x: String }
-            type Mutation { deleteFilm(in: FilmDeleteInput!): ID @mutation(typeName: DELETE, table: "film") }
-            """,
-            schema -> {
-                var f = (MutationField.DmlTableField) schema.field("Mutation", "deleteFilm");
-                var dr = (no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey) deleteRowsOf(f);
-                assertThat(dr.key()).isInstanceOf(no.sikt.graphitron.model.diagnostics.MatchedKey.PrimaryKey.class);
-                assertThat(dr.whereColumns()).singleElement().satisfies(w -> {
-                    assertThat(w.targetColumn().sqlName()).isEqualTo("film_id");
-                    assertThat(w.extraction())
-                        .isInstanceOfSatisfying(no.sikt.graphitron.rewrite.model.CallSiteExtraction.NestedInputField.class,
-                            n -> assertThat(n.path()).containsExactly("keys", "filmId"));
-                });
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(MutationField.DmlTableField.class); }
-        },
-
         DML_NESTING_DEEP(
             "R186: two layers of nesting flatten to a single NestedInputField carrier with the full "
                 + "multi-segment access path (never a wrapped chain)",
@@ -7406,22 +7268,6 @@ class GraphitronSchemaBuilderTest {
                 assertThat(f.reason()).contains("list-typed nested input types");
             }),
 
-        DML_NESTING_LIST_REJECTED_DELETE(
-            "R186: a list-typed nested input on a DELETE field is rejected with DeleteRowsError.UnsupportedInputFieldShape naming R186",
-            """
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId filmId: Int! @field(name: "film_id") }
-            input FilmKeyGroup { filmId: Int! @field(name: "film_id") }
-            input FilmDeleteInput { keys: [FilmKeyGroup!] }
-            type Query { x: String }
-            type Mutation { deleteFilm(in: FilmDeleteInput!): ID @mutation(typeName: DELETE, table: "film") }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteFilm");
-                assertThat(f.rejection())
-                    .isInstanceOf(no.sikt.graphitron.model.diagnostics.DeleteRowsError.UnsupportedInputFieldShape.class);
-                assertThat(f.reason()).contains("list-typed nested input types");
-            }),
-
         DML_UPDATE_LIST_LIST_OK(
             "DML UPDATE with listed input + listed @table return → DmlTableField with inputArg.list() == true",
             """
@@ -7481,56 +7327,6 @@ class GraphitronSchemaBuilderTest {
             @Override public Set<Class<?>> variants() { return Set.of(MutationField.DmlTableField.class); }
         },
 
-        DML_DELETE_DISCRIMINATED_INTERFACE_REJECTED(
-            "R406: DELETE returning a single-table discriminated interface still rejects through the "
-                + "TableBoundReturnType DELETE floor (the interface is a TableBackedType, routes through "
-                + "the same arm); the row is gone and RETURNING carries only the PK. Not a Discriminated "
-                + "accept.",
-            """
-            interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
-              contentId: Int! @field(name: "CONTENT_ID")
-              title: String! @field(name: "TITLE")
-            }
-            type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
-              contentId: Int! @field(name: "CONTENT_ID")
-              title: String! @field(name: "TITLE")
-            }
-            type ShortContent implements Content @table(name: "content") @discriminator(value: "SHORT") {
-              contentId: Int! @field(name: "CONTENT_ID")
-              title: String! @field(name: "TITLE")
-            }
-            input ContentDeleteInput {
-              contentId: Int! @field(name: "CONTENT_ID")
-            }
-            type Query { content: Content }
-            type Mutation { deleteContent(in: ContentDeleteInput!): Content @mutation(typeName: DELETE, table: "content") }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteContent");
-                assertThat(f.reason()).contains(
-                    "@mutation(typeName: DELETE) return type", "(@table)",
-                    "RETURNING carries only the primary key", "return ID");
-            }),
-
-        DML_DELETE_LIST_TABLE_REJECTED(
-            "R287: DML DELETE with a listed @table return ([Film!]!) → UnclassifiedField. DELETE cannot "
-                + "project a @table (the rows are gone, RETURNING carries only the PK); only INSERT / "
-                + "UPDATE / UPSERT keep the projected-@table return. Return [ID!]! instead.",
-            """
-            type Film @table(name: "film") { title: String }
-            input FilmInput {
-                filmId: Int! @field(name: "film_id")
-            }
-            type Query { x: String }
-            type Mutation { deleteFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: DELETE, table: "film") }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteFilms");
-                assertThat(f.reason()).contains(
-                    "@mutation(typeName: DELETE) return type", "(@table)",
-                    "RETURNING carries only the primary key", "return ID");
-            }),
-
         DML_NON_ID_RETURN_REJECTED(
             "DML mutation with non-ID/non-@table return → UnclassifiedField (Invariant #14)",
             """
@@ -7574,52 +7370,7 @@ class GraphitronSchemaBuilderTest {
                 assertThat(f.reason()).contains("list-typed input field is not supported");
             }),
 
-        DML_RECORD_PAYLOAD_LIST_REJECTED(
-            "DML returning a list of record-backed payloads → UnclassifiedField (validateReturnType, list-payload not yet supported)",
-            """
-            type Film @table(name: "film") { title: String }
-            type DeleteFilmPayload {
-                film: Film
-            }
-            input FilmInput { filmId: Int! @field(name: "film_id") }
-            type Query { x: String }
-            type Mutation { deleteFilms(in: FilmInput!): [DeleteFilmPayload] @mutation(typeName: DELETE, table: "film") }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteFilms");
-                assertThat(f.reason())
-                    .contains("(list of record-backed payloads) is not yet supported");
-            }),
-
-        DML_RECORD_PAYLOAD_NO_DATA_FIELD_REJECTED(
-            "R161: DML returning a record-backed carrier with no data-channel-shaped field → UnclassifiedField (the structural scan rejects 'data: String' as an unrecognized carrier data-field shape since String is neither @table nor ID; user's developer-supplied class is no longer inspected)",
-            """
-            type Film @table(name: "film") { title: String }
-            type SakPayload {
-                data: String
-                errors: [ValidationErr]
-            }
-            type ValidationErr @error(handlers: [{handler: VALIDATION}]) {
-                path: [String!]!
-                message: String!
-            }
-            input FilmInput { filmId: Int! @field(name: "film_id") }
-            type Query { x: String }
-            type Mutation { deleteFilm(in: FilmInput!): SakPayload @mutation(typeName: DELETE, table: "film") }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteFilm");
-                assertThat(f.reason())
-                    .contains("not a recognized DML payload data-field shape");
-            }),
-
         // ===== New admission and rejection cases =====
-
-        // The two bare DELETE-admission verdicts live in the spec-by-example corpus
-        // (`mutation-roots` example): DELETE admits onto DmlTableField via a
-        // PK-covering filter input (deleteFilm) or an explicit multiRow: true broadcast over a
-        // non-PK filter (deleteFilmsBroadcast). This enum keeps DELETE_MUTATION_FIELD, which
-        // asserts the DeleteRows slot detail.
 
         // @value is not a declared directive (an unknown-directive parse error, not a classifier
         // rejection), so it has no coverage rows here; the @condition-on-input-field rejection is
@@ -7692,99 +7443,6 @@ class GraphitronSchemaBuilderTest {
                     .doesNotContain("@splitQuery", "use ID or a @table type");
             }),
 
-        IDEMPOTENT_DELETE_BULK_PAYLOAD_BY_DEFAULT(
-            "a bulk payload-returning DELETE keyed by the primary key, with no argument → "
-                + "MutationBulkDmlRecordField whose Delete arm carries DeleteRows.IdempotentByPrimaryKey",
-            """
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId }
-            input FilmDeleteInput { filmId: Int! @field(name: "film_id") }
-            type DeletedFilmsPayload { deletedIds: [ID!] }
-            type Query { x: String }
-            type Mutation {
-                deleteFilms(in: [FilmDeleteInput!]!): DeletedFilmsPayload
-                    @mutation(typeName: DELETE, table: "film")
-            }
-            """,
-            schema -> {
-                var f = (MutationField.MutationBulkDmlRecordField) schema.field("Mutation", "deleteFilms");
-                var idem = (no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey) deleteRowsOf(f);
-                assertThat(idem.key().columns()).extracting(c -> c.sqlName()).containsExactly("film_id");
-                assertThat(idem.keyBinding()).extracting(k -> k.sdlFieldName()).containsExactly("filmId");
-                assertThat(idem.whereColumns()).isEqualTo(idem.keyBinding());
-            }),
-
-        IDEMPOTENT_DELETE_SINGLE_PAYLOAD_BY_DEFAULT(
-            "a single payload-returning DELETE keyed by the primary key, with no argument → "
-                + "MutationDmlRecordField whose Delete arm carries DeleteRows.IdempotentByPrimaryKey",
-            """
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId }
-            input FilmDeleteInput { filmId: Int! @field(name: "film_id") }
-            type DeletedFilmPayload { deletedId: ID }
-            type Query { x: String }
-            type Mutation {
-                deleteFilm(in: FilmDeleteInput!): DeletedFilmPayload
-                    @mutation(typeName: DELETE, table: "film")
-            }
-            """,
-            schema -> {
-                var f = (MutationField.MutationDmlRecordField) schema.field("Mutation", "deleteFilm");
-                assertThat(deleteRowsOf(f))
-                    .isInstanceOf(no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey.class);
-            }),
-
-        IDEMPOTENT_DELETE_COMPOSITE_KEY_BINDING_IN_KEY_ORDER(
-            "a composite-PK DELETE whose input declares the key columns out of key order → "
-                + "keyBinding lists them in the primary key's own order",
-            """
-            type FilmActor implements Node @table(name: "film_actor") @node { id: ID! @nodeId }
-            input FilmActorDeleteInput {
-                filmId: Int! @field(name: "film_id")
-                actorId: Int! @field(name: "actor_id")
-            }
-            type DeletedFilmActorsPayload { deletedIds: [ID!] }
-            type Query { x: String }
-            type Mutation {
-                deleteFilmActors(in: [FilmActorDeleteInput!]!): DeletedFilmActorsPayload
-                    @mutation(typeName: DELETE, table: "film_actor")
-            }
-            """,
-            schema -> {
-                var f = (MutationField.MutationBulkDmlRecordField) schema.field("Mutation", "deleteFilmActors");
-                var idem = (no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey) deleteRowsOf(f);
-                assertThat(idem.keyBinding()).extracting(k -> k.targetColumn().sqlName())
-                    .containsExactly("actor_id", "film_id");
-                assertThat(idem.keyBinding()).extracting(k -> k.sdlFieldName())
-                    .containsExactly("actorId", "filmId");
-            }),
-
-        IDEMPOTENT_DELETE_SPLIT_KEY_BINDING_IN_KEY_ORDER(
-            "a node id over (a, c) and a plain b bind the key (a, b, c) → "
-                + "keyBinding names a and c from the node id and b from the plain field, in key order",
-            """
-            type SplitKeyParent implements Node @table(name: "split_key_parent") @node { id: ID! @nodeId }
-            type SplitKeyChild implements Node @table(name: "split_key_child") @node { id: ID! @nodeId }
-            input SplitKeyChildDeleteInput {
-                parent: ID! @nodeId(typeName: "SplitKeyParent")
-                b: Int! @field(name: "b")
-            }
-            type DeletedSplitKeyChildrenPayload { deletedIds: [ID!] }
-            type Query { x: String }
-            type Mutation {
-                deleteChildren(in: [SplitKeyChildDeleteInput!]!): DeletedSplitKeyChildrenPayload
-                    @mutation(typeName: DELETE, table: "split_key_child")
-            }
-            """,
-            schema -> {
-                var f = (MutationField.MutationBulkDmlRecordField) schema.field("Mutation", "deleteChildren");
-                var idem = (no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey) deleteRowsOf(f);
-                assertThat(idem.keyBinding()).extracting(k -> k.targetColumn().sqlName())
-                    .containsExactly("a", "b", "c");
-                assertThat(idem.keyBinding()).extracting(k -> k.sdlFieldName())
-                    .containsExactly("parent", "b", "parent");
-                assertThat(idem.keyBinding()).extracting(k -> k.decodeSlot())
-                    .containsExactly(0, 0, 1);
-            }),
-
         FAIL_ON_MISSING_ON_UPDATE_REJECTED(
             "failOnMissing: true on UPDATE → UnclassifiedField carrying FailOnMissingError.UnsupportedVerb",
             """
@@ -7804,188 +7462,6 @@ class GraphitronSchemaBuilderTest {
                         assertThat(r.supportedVerbs()).containsExactly("DELETE");
                         assertThat(r.lspCode()).isEqualTo("graphitron.fail-on-missing.unsupported-verb");
                     });
-            }),
-
-        DIRECT_RETURN_DELETE_IDEMPOTENT_BY_DEFAULT(
-            "a direct-return DELETE (ID and [ID!]) keyed by the primary key, with no argument → "
-                + "DmlTableField carrying DeleteRows.IdempotentByPrimaryKey",
-            """
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId }
-            input FilmDeleteInput { filmId: Int! @field(name: "film_id") }
-            type Query { x: String }
-            type Mutation {
-                deleteFilm(in: FilmDeleteInput!): ID @mutation(typeName: DELETE, table: "film")
-                deleteFilms(in: [FilmDeleteInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film")
-            }
-            """,
-            schema -> {
-                for (var name : List.of("deleteFilm", "deleteFilms")) {
-                    var f = (MutationField.DmlTableField) schema.field("Mutation", name);
-                    assertThat(deleteRowsOf(f))
-                        .isInstanceOf(no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey.class);
-                    assertThat(f.deleteReturning().orElseThrow().columns())
-                        .extracting(c -> c.sqlName()).containsExactly("film_id");
-                }
-            }),
-
-        DIRECT_RETURN_DELETE_UNIQUE_KEY_REJECTED(
-            "a direct-return DELETE keyed by a unique key, with no argument → UnclassifiedField carrying "
-                + "DeleteRowsError.IdempotentDeleteNeedsPrimaryKey; with failOnMissing: true → FailOnMissing",
-            """
-            type StorageBin implements Node @table(name: "storage_bin") @node { id: ID! @nodeId }
-            input StorageBinDeleteInput { code: String! @field(name: "code") }
-            type Query { x: String }
-            type Mutation {
-                deleteBin(in: StorageBinDeleteInput!): ID @mutation(typeName: DELETE, table: "storage_bin")
-                deleteBinStrict(in: StorageBinDeleteInput!): ID
-                    @mutation(typeName: DELETE, table: "storage_bin", failOnMissing: true)
-            }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteBin");
-                assertThat(f.rejection())
-                    .isInstanceOf(no.sikt.graphitron.model.diagnostics.DeleteRowsError.IdempotentDeleteNeedsPrimaryKey.class);
-                var strict = (MutationField.DmlTableField) schema.field("Mutation", "deleteBinStrict");
-                assertThat(deleteRowsOf(strict))
-                    .isInstanceOf(no.sikt.graphitron.rewrite.model.DeleteRows.FailOnMissing.class);
-            }),
-
-        DIRECT_RETURN_DELETE_PLAIN_PK_UNDER_SUPERKEY_NODE(
-            "a direct-return ID DELETE keyed by plain primary-key fields on a node whose key reaches beyond "
-                + "the primary key → IdempotentDeleteEchoUnencodable; with failOnMissing: true → "
-                + "DmlTableField carrying FailOnMissing whose RETURNING reads the tail back",
-            """
-            type FilmCategoryNode implements Node @table(name: "film_category")
-                    @node(keyColumns: ["film_id", "category_id", "last_update"]) {
-                id: ID! @nodeId
-            }
-            input FilmCategoryKeyInput { filmId: Int! @field(name: "film_id") categoryId: Int! @field(name: "category_id") }
-            type Query { x: String }
-            type Mutation {
-                deleteFilmCategory(in: FilmCategoryKeyInput!): ID @mutation(typeName: DELETE, table: "film_category")
-                deleteFilmCategoryStrict(in: FilmCategoryKeyInput!): ID
-                    @mutation(typeName: DELETE, table: "film_category", failOnMissing: true)
-            }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteFilmCategory");
-                assertThat(f.rejection()).isInstanceOfSatisfying(
-                    no.sikt.graphitron.model.diagnostics.DeleteRowsError.IdempotentDeleteEchoUnencodable.class,
-                    r -> {
-                        assertThat(r.nodeTypeName()).isEqualTo("FilmCategoryNode");
-                        assertThat(r.unsuppliedColumns()).extracting(c -> c.sqlName()).containsExactly("last_update");
-                    });
-                var strict = (MutationField.DmlTableField) schema.field("Mutation", "deleteFilmCategoryStrict");
-                assertThat(deleteRowsOf(strict))
-                    .isInstanceOf(no.sikt.graphitron.rewrite.model.DeleteRows.FailOnMissing.class);
-                assertThat(strict.deleteReturning().orElseThrow().nodeKeyTail())
-                    .extracting(c -> c.sqlName()).containsExactly("last_update");
-            }),
-
-        IDEMPOTENT_DELETE_UNIQUE_KEY_ONLY_REJECTED(
-            "a payload-returning DELETE whose input covers a unique key but not the primary key → "
-                + "UnclassifiedField carrying DeleteRowsError.IdempotentDeleteNeedsPrimaryKey",
-            """
-            type StorageBin implements Node @table(name: "storage_bin") @node { id: ID! @nodeId }
-            input StorageBinDeleteInput { code: String! @field(name: "code") }
-            type DeletedStorageBinPayload { deletedId: ID }
-            type Query { x: String }
-            type Mutation {
-                deleteBin(in: StorageBinDeleteInput!): DeletedStorageBinPayload
-                    @mutation(typeName: DELETE, table: "storage_bin")
-            }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteBin");
-                assertThat(f.rejection()).isInstanceOfSatisfying(
-                    no.sikt.graphitron.model.diagnostics.DeleteRowsError.IdempotentDeleteNeedsPrimaryKey.class,
-                    r -> {
-                        assertThat(r.primaryKeyColumns()).extracting(c -> c.sqlName()).containsExactly("bin_id");
-                        assertThat(r.inputColumns()).extracting(c -> c.sqlName()).containsExactly("code");
-                        assertThat(r.lspCode())
-                            .isEqualTo("graphitron.delete-rows.idempotent-delete-needs-primary-key");
-                    });
-                assertThat(f.reason()).contains("failOnMissing: true");
-            }),
-
-        FAIL_ON_MISSING_UNIQUE_KEY_ADMITS(
-            "failOnMissing: true on a payload-returning DELETE keyed by a unique key → "
-                + "MutationDmlRecordField whose Delete arm carries DeleteRows.FailOnMissing",
-            """
-            type StorageBin implements Node @table(name: "storage_bin") @node { id: ID! @nodeId }
-            input StorageBinDeleteInput { code: String! @field(name: "code") }
-            type DeletedStorageBinPayload { deletedId: ID }
-            type Query { x: String }
-            type Mutation {
-                deleteBin(in: StorageBinDeleteInput!): DeletedStorageBinPayload
-                    @mutation(typeName: DELETE, table: "storage_bin", failOnMissing: true)
-            }
-            """,
-            schema -> {
-                var f = (MutationField.MutationDmlRecordField) schema.field("Mutation", "deleteBin");
-                var strict = (no.sikt.graphitron.rewrite.model.DeleteRows.FailOnMissing) deleteRowsOf(f);
-                assertThat(strict.matchedKey()).isInstanceOf(no.sikt.graphitron.model.diagnostics.MatchedKey.UniqueKey.class);
-            }),
-
-        IDEMPOTENT_DELETE_EXTRA_FILTER_COLUMN_REJECTED(
-            "a DELETE whose input adds a filter column beside the primary key → UnclassifiedField carrying "
-                + "DeleteRowsError.IdempotentDeleteNeedsPrimaryKey; with failOnMissing: true → FailOnMissing",
-            """
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId }
-            input FilmDeleteInput { filmId: Int! @field(name: "film_id") releaseYear: Int @field(name: "release_year") }
-            type DeletedFilmsPayload { deletedIds: [ID!] }
-            type Query { x: String }
-            type Mutation {
-                deleteFilms(in: [FilmDeleteInput!]!): DeletedFilmsPayload
-                    @mutation(typeName: DELETE, table: "film")
-                deleteFilmsStrict(in: [FilmDeleteInput!]!): DeletedFilmsPayload
-                    @mutation(typeName: DELETE, table: "film", failOnMissing: true)
-            }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteFilms");
-                assertThat(f.rejection())
-                    .isInstanceOf(no.sikt.graphitron.model.diagnostics.DeleteRowsError.IdempotentDeleteNeedsPrimaryKey.class);
-                var strict = (MutationField.MutationBulkDmlRecordField) schema.field("Mutation", "deleteFilmsStrict");
-                assertThat(deleteRowsOf(strict))
-                    .isInstanceOf(no.sikt.graphitron.rewrite.model.DeleteRows.FailOnMissing.class);
-            }),
-
-        FAIL_ON_MISSING_BROADCAST_REJECTED(
-            "failOnMissing: true on a multiRow: true broadcast DELETE → UnclassifiedField carrying "
-                + "DeleteRowsError.FailOnMissingNeedsKey",
-            """
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId }
-            input FilmByYearInput { releaseYear: Int! @field(name: "release_year") }
-            type DeletedFilmPayload { deletedId: ID }
-            type Query { x: String }
-            type Mutation {
-                deleteFilms(in: FilmByYearInput!): DeletedFilmPayload
-                    @mutation(typeName: DELETE, table: "film", multiRow: true, failOnMissing: true)
-            }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteFilms");
-                assertThat(f.rejection())
-                    .isInstanceOf(no.sikt.graphitron.model.diagnostics.DeleteRowsError.FailOnMissingNeedsKey.class);
-            }),
-
-        FAIL_ON_MISSING_FALSE_IS_THE_DEFAULT(
-            "failOnMissing: false on a bulk payload-returning DELETE → the default DeleteRows.IdempotentByPrimaryKey carrier",
-            """
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId }
-            input FilmDeleteInput { filmId: Int! @field(name: "film_id") }
-            type DeletedFilmsPayload { deletedIds: [ID!] }
-            type Query { x: String }
-            type Mutation {
-                deleteFilms(in: [FilmDeleteInput!]!): DeletedFilmsPayload
-                    @mutation(typeName: DELETE, table: "film", failOnMissing: false)
-            }
-            """,
-            schema -> {
-                var f = (MutationField.MutationBulkDmlRecordField) schema.field("Mutation", "deleteFilms");
-                assertThat(deleteRowsOf(f))
-                    .isInstanceOf(no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey.class);
             }),
 
         R310_FORBIDDEN_DIRECTIVE_ON_NON_CARRIER_FALLS_THROUGH(
@@ -8030,36 +7506,13 @@ class GraphitronSchemaBuilderTest {
     // ===== MutationDeletePayloadCase =====
 
     /**
-     * Admission / rejection matrix for {@code @mutation(typeName: DELETE)} carriers. The
-     * structural DML-payload scan admits two element-shape arms (the ID-typed PK-echo shape and
-     * the {@code @table}-element shape with a clean PK-only projection) and rejects everything
-     * else, including the ID-typed shape on non-DELETE verbs (the post-image of
-     * INSERT/UPDATE/UPSERT is richer than the PK), list-of-nullable {@code [ID]} wrappers,
-     * {@code @table}-element types with non-PK non-nullable / {@code @service} / unsupported
-     * (FK-traversing / child-collection) fields, and ID-typed carriers whose input
-     * {@code @table} is not {@code @node}-backed or whose explicit {@code @nodeId} pins to a
-     * different table.
+     * The ID-typed PK-echo payload shape off DELETE: a DELETE is the store's whole, and the walk
+     * refuses the ID-typed carrier on the verbs it still classifies.
      */
     enum MutationDeletePayloadCase implements ClassificationCase {
 
-        DELETE_LIST_OF_NULLABLE_REJECTS(
-            "DELETE + [ID] (list-of-nullable) carrier → UnclassifiedField at the structural scan (wrapper-shape reject)",
-            """
-            type Film @table(name: "film") @node(typeId: "Film", keyColumns: ["film_id"]) { id: ID! @nodeId title: String }
-            input FilmInput { filmId: Int! @field(name: "film_id") }
-            type DeletedFilmsPayload { deletedIds: [ID] }
-            type Query { x: String }
-            type Mutation { deleteFilms(in: [FilmInput!]!): DeletedFilmsPayload @mutation(typeName: DELETE, table: "film") }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "deleteFilms");
-                assertThat(f.reason()).contains("ID", "list-of-nullable", "list-of-non-null");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
-        },
-
         UPDATE_ID_PAYLOAD_REJECTS(
-            "UPDATE + [ID!] carrier → UnclassifiedField (the ID-typed PK-echo shape is admitted only on DELETE)",
+            "UPDATE + [ID!] carrier → UnclassifiedField (the ID-typed PK-echo shape is admitted only on INSERT and DELETE)",
             """
             type Film @table(name: "film") @node(typeId: "Film", keyColumns: ["film_id"]) { id: ID! @nodeId title: String }
             input FilmInput { filmId: Int! @field(name: "film_id") title: String }

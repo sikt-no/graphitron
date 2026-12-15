@@ -2203,6 +2203,31 @@ type DeletedFilmsIdWithErrorsPayload {
     errors: [FilmCreateError]
 }
 
+# A strict bulk DELETE whose errors field claims the miss: a key matching no row throws the
+# generated ZeroRowsMatchedException, an IllegalStateException whose message says "matched zero
+# rows", which this GENERIC handler turns into a typed error. Pinned by GraphQLQueryTest's
+# deleteFilmsStrictWithErrors_* cases.
+type FilmDeleteMissed @error(handlers: [{
+        handler: GENERIC,
+        className: "java.lang.IllegalStateException",
+        matches: "matched zero rows",
+        description: "A film to delete was not found."
+    }]) {
+    path: [String!]!
+    message: String!
+}
+union FilmDeleteStrictError = FilmDeleteMissed
+type DeletedFilmsStrictPayload {
+    deletedIds: [ID!] @nodeId(typeName: "Film")
+    errors: [FilmDeleteStrictError]
+}
+
+# One release-year filter deleting every film it matches, answered by a list data field under the
+# single input. Pinned by GraphQLQueryTest's deleteFilmsOfReleaseYear_* case.
+type DeletedFilmsOfYearPayload {
+    deletedIds: [ID!] @nodeId(typeName: "Film")
+}
+
 # Single-row UPDATE: a key that matches no row renders the whole payload null.
 type FilmUpdateCheckedPayload {
     film: Film
@@ -5347,11 +5372,8 @@ input FilmReleaseYearDeleteInput {
 # DELETE of a composite-PK row keyed by its opaque NodeId. Classifies as
 # InputField.CompositeColumnField; the resolver builds one InputColumnBindingGroup.DecodedRecordGroup
 # with two RecordBinding slots indexed into the decoded Record2<Integer, Integer>.
-# The emitter (TypeFetcherGenerator.buildLookupWhereSingleRow) lifts a per-row decode
-# local to postInGuard with ThrowOnMismatch null handling, then emits
-# `where(actor_id.eq(__lookupKey0.value1()).and(film_id.eq(__lookupKey0.value2())))`.
-# Bulk variant exercises buildBulkLookupRowIn's block-lambda form (one decode per row
-# inside the stream lambda).
+# The id decodes into both key columns, which the DELETE matches its rows by, the single row and
+# every row of the bulk variant's list alike.
 input DeleteFilmActorByNodeIdInput {
     id: ID! @nodeId(typeName: "FilmActor")
 }
@@ -5374,7 +5396,7 @@ input CreateKeyedNodeInput {
 
 # R266 execution-tier fixture: single-PK @node type over storage_bin, whose UNIQUE `code`
 # column is distinct from the `bin_id` primary key. deleteStorageBinByCode (in Mutation) keys
-# the DELETE on `code`, so the DeleteRowsWalker's PK-or-UK match lands on the UniqueKey arm —
+# the DELETE on `code`, so the store identifies the row by the unique key,
 # the UK-covering single-row delete the other Sakila DELETE fixtures (all PK-keyed) never
 # exercise at execution tier. The `: ID` return projects bin_id through RETURNING and the @node
 # encoder, independent of the UK the WHERE clause filters on.
@@ -6290,7 +6312,7 @@ type Mutation {
     # the per-verb bulk arm in TypeFetcherGenerator (INSERT: valuesOfRows over the columns some
     # row supplies, gap cells for the rest; UPDATE: VALUES join with uniform-shape and
     # duplicate-tuple guards, a key read joined to the same VALUES when every row is an empty patch;
-    # DELETE: row-tuple IN). Return shapes deliberately mix
+    # DELETE, rendered from the store: row-tuple IN). Return shapes deliberately mix
     # [Film!]! (ProjectedList) and [ID!]! (EncodedList) to cover both terminator arms.
     # UPSERT retired under R144 (see above).
     createFilms(in: [FilmCreateInput!]!): [Film!]! @mutation(typeName: INSERT)
@@ -6323,20 +6345,14 @@ type Mutation {
         @mutation(typeName: DELETE, multiRow: true, table: "film")
 
     # R130 execution-tier surfaces. Single-row and bulk DELETE keyed by a composite-PK
-    # @nodeId-decoded carrier. The single-row form drives buildLookupWhereSingleRow's
-    # DecodedRecordGroup arm (one decode local lifted to postInGuard, N positional
-    # value<i>() reads into the WHERE predicate); the bulk form drives
-    # buildBulkLookupRowIn's block-lambda arm (one decode per row inside the stream
-    # lambda, exiting via row-tuple IN). DELETE-only because UPDATE/UPSERT against
-    # film_actor would require widening FilmActor's SDL with a writable non-PK column;
-    # the WHERE-side decode-local lift is shared across DELETE/UPDATE/UPSERT, so the
-    # headline forcing-function execution proof here covers the load-bearing emitter
-    # arm regardless of verb.
+    # @nodeId-decoded carrier, the decoded key matched by row-tuple IN. DELETE-only because an
+    # UPDATE against film_actor would require widening FilmActor's SDL with a writable non-PK
+    # column.
     deleteFilmActorByNodeId(in: DeleteFilmActorByNodeIdInput!): ID @mutation(typeName: DELETE, table: "film_actor")
     deleteFilmActorsByNodeId(in: [DeleteFilmActorByNodeIdInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film_actor")
 
     # R266 execution-tier proof of the UK-covering single-row delete. The input covers the
-    # UNIQUE `code` (not the PK), so the DeleteRowsWalker matches the UniqueKey arm; the emitted
+    # UNIQUE `code` (not the PK), so the store identifies the row by the unique key; the emitted
     # WHERE filters on `code` while RETURNING projects bin_id for the @node `: ID` encode. See
     # StorageBin / StorageBinDeleteByCodeInput above. A unique key cannot answer a code that matches
     # no bin with the bin's id, so the field takes failOnMissing: true.
@@ -6368,10 +6384,9 @@ type Mutation {
     # @record/@table). FilmPayload is also returned by updateFilmPayload, so the insert hands its
     # data field the written row's primary key, as the UPDATE does, and the data field's fetcher
     # runs the response SELECT outside the write's transaction, so read errors during
-    # graphql-java's traversal cannot undo the DML. R156 lifts
-    # DELETE-with-carrier via the ID-typed PK-echo element-shape arm; see deleteFilmsIdCarrier
-    # below. (R287 removed the @table-element DELETE carrier: the row is gone after the
-    # statement and RETURNING carries only the PK, so a full @table projection is impossible.)
+    # graphql-java's traversal cannot undo the DML. A DELETE's payload carries the deleted rows'
+    # ids instead; see deleteFilmsIdCarrier below. The row is gone after the statement and
+    # RETURNING carries only the key, so a full @table projection is impossible.
     createFilmPayload(in: FilmCreateInput!): FilmPayload @mutation(typeName: INSERT)
     updateFilmPayload(in: FilmUpdateInput!): FilmPayload @mutation(typeName: UPDATE)
     # Non-null payload carrier with no errors field: an over-long title fails the column-length
@@ -6503,14 +6518,11 @@ type Mutation {
             method: "countOne"
         })
 
-    # R156 compilation-tier fixture: payload-returning DELETE carrier, ID-typed element-shape arm.
-    # Bulk DELETE returning [ID!] of encoded NodeIds. Classifies as a MutationBulkDmlRecordField carrying a Delete write arm,
-    # with the carrier's `deletedIds` field as ChildField.SingleRecordIdFieldFromReturning with
-    # CallSiteCompaction.NodeIdEncodeKeys carrying the Film encoder. Emitter: per-row
-    # deleteFrom(film).where(row(film_id).in(...)).returningResult(film_id) inside transactionResult;
-    # data-field fetcher reads film_id from each RETURNING Record and runs through encodeFilm. No
-    # follow-up SELECT runs after the row is gone. (R287 removed the @table-element DELETE carrier:
-    # a full @table projection off a deleted row is impossible — RETURNING carries only the PK.)
+    # Payload-returning bulk DELETE returning [ID!] of encoded node ids. The store renders one
+    # deleteFrom(film).where(row(film_id).in(...)).returning(film_id) inside the field's transaction,
+    # and the payload's `deletedIds` field encodes film_id off each returned record through
+    # encodeFilm. No follow-up SELECT runs after the row is gone: a @table projection off a deleted
+    # row is impossible, RETURNING carrying only the key.
     deleteFilmsIdCarrier(in: [FilmDeleteInput!]!): DeletedFilmsIdPayload @mutation(typeName: DELETE, table: "film")
 
     # A payload-returning DELETE treats an input key that matches no row as already deleted: the
@@ -6560,6 +6572,10 @@ type Mutation {
     # film violates a foreign key, the batch rolls back, and deletedIds renders []. Pinned by
     # GraphQLQueryTest's deleteFilmsIdCarrierWithErrors_* cases.
     deleteFilmsIdCarrierWithErrors(in: [FilmDeleteInput!]!): DeletedFilmsIdWithErrorsPayload @mutation(typeName: DELETE, table: "film")
+    deleteFilmsStrictWithErrors(in: [FilmDeleteInput!]!): DeletedFilmsStrictPayload
+        @mutation(typeName: DELETE, table: "film", failOnMissing: true)
+    deleteFilmsOfReleaseYear(in: FilmReleaseYearDeleteInput!): DeletedFilmsOfYearPayload
+        @mutation(typeName: DELETE, multiRow: true, table: "film")
 
     # R158 execution-tier surfaces: @service-backed mutations returning carrier-payload
     # types whose data field is the @service producer's typed jOOQ record (List<FilmRecord>

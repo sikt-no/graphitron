@@ -1,7 +1,8 @@
 -- Empty answer rule: the rows the occurrence-producers stage writes into graphitron_occurrence_producer_empty.
 -- A list of table-bound records answers an empty list: a service's whatever the method returns them
 -- in, a root lookup's, keyed by its own list of keys, given none of which it finds no row, and an
--- insert's, which writes no row for an empty list of inputs. A node
+-- insert's, which writes no row for an empty list of inputs. A root delete's list of ids answers an
+-- empty list too, deleting no row for an empty list of inputs. A node
 -- fetcher decodes its ids rather than keying a table, and a filter's empty list filters nothing, so
 -- neither answers empty.
 SELECT r.graph_name,
@@ -10,12 +11,18 @@ SELECT r.graph_name,
   FROM graphitron_occurrence_producer_result r
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate
- WHERE r.graph_name = ?1 AND r.table_name IS NOT NULL AND r.shape = 'RECORD_LIST'
-   AND (p.kind = 'SERVICE'
-        OR p.kind = 'INSERT' AND p.start = 'ROOT'
-        OR p.kind = 'LOOKUP' AND p.start = 'ROOT'
-           AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_node pn
-                            WHERE pn.graph_name = p.graph_name AND pn.coordinate = p.coordinate))
+ WHERE r.graph_name = ?1
+   AND (r.table_name IS NOT NULL AND r.shape = 'RECORD_LIST'
+        AND (p.kind = 'SERVICE'
+             OR p.kind = 'INSERT' AND p.start = 'ROOT'
+             OR p.kind = 'LOOKUP' AND p.start = 'ROOT'
+                AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_node pn
+                                 WHERE pn.graph_name = p.graph_name AND pn.coordinate = p.coordinate))
+        OR p.kind = 'DELETE' AND p.start = 'ROOT' AND r.shape = 'SCALAR'
+           AND EXISTS (SELECT 1 FROM graphitron_occurrence o
+                         JOIN graphitron_field f
+                           ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+                        WHERE o.graph_name = r.graph_name AND o.coordinate = r.coordinate AND f.is_list))
 UNION ALL
 -- Any other result answers the collection its method returns, where it is one.
 SELECT r.graph_name,

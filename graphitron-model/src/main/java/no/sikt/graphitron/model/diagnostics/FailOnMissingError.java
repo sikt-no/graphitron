@@ -7,7 +7,7 @@ import java.util.List;
  * argument. The argument is admitted on one verb, and
  * silently ignoring it anywhere else is the green-build-wrong-intent failure the axioms forbid, so
  * each verb it does not apply to rejects loudly. Which inputs a DELETE admits under either reading
- * is the DELETE walker's question and its {@link DeleteRowsError} answers.
+ * is the fact store's question, answered by its stored defects.
  *
  * <p>The arm-to-code mapping is exposed via {@link #lspCode()} under the
  * {@code graphitron.fail-on-missing.} namespace so the LSP {@code Diagnostic} projector reads

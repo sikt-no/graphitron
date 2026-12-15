@@ -1,0 +1,55 @@
+# Two deletes keyed by a node id of another table that no column of the deleted table holds:
+# child_ref's foreign key points at a unique key of parent_node that is not the node's key, and a film
+# reaches a category only through a film_category row. The delete's key columns take no whole key of
+# the node either way, so each id is NODE_ID_LANDS_ON_TABLE at its @nodeId, the detail the deleted
+# table, as an insert's is.
+interface Node { id: ID! }
+
+type ParentNode implements Node @table(name: "parent_node") @node { id: ID! }
+
+type ChildRef implements Node @table(name: "child_ref") @node(keyColumns: ["child_id"]) {
+  id: ID! @nodeId
+  childId: String! @field(name: "child_id")
+}
+
+type Category implements Node @table(name: "category") @node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String!
+}
+
+input DropChildRefInput {
+  childId: String! @field(name: "child_id")
+  parentRef: ID! @nodeId(typeName: "ParentNode")
+}
+
+input DropFilmInput {
+  title: String!
+  categoryRef: ID! @nodeId(typeName: "Category") @reference(path: [
+    {key: "film_category_film_id_fkey"},
+    {key: "film_category_category_id_fkey"}
+  ])
+}
+
+type Query {
+  childRefs: [ChildRef]
+  films: [Film]
+}
+
+type Mutation {
+  dropChildRef(in: DropChildRefInput!): ID @mutation(typeName: DELETE, table: "child_ref")
+  dropFilms(in: DropFilmInput!): [ID!] @mutation(typeName: DELETE, table: "film", multiRow: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                   coordinate
+  NODE_ID_LANDS_ON_TABLE, DropChildRefInput.parentRef
+  NODE_ID_LANDS_ON_TABLE, DropFilmInput.categoryRef
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'NODE_ID_LANDS_ON_TABLE'", rows: """
+  code,                   detail
+  NODE_ID_LANDS_ON_TABLE, nodeidfixture.child_ref
+  NODE_ID_LANDS_ON_TABLE, public.film
+  """)

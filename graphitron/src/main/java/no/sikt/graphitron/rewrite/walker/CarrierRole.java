@@ -2,11 +2,10 @@ package no.sikt.graphitron.rewrite.walker;
 
 /**
  * What kind of thing a column-bearing DML input field points at, which is what decides how its
- * columns partition. Sealed on the three answers the classifier can give, so each walker's
- * partition switch is exhaustive and a fourth carrier shape breaks it at compile time. Shared by
- * {@link UpdateRowsWalker} and {@link DeleteRowsWalker} so both classify a carrier the same way;
- * how a role's columns sit against the matched key is {@link KeyMembership}'s answer, and what that
- * answer means is each walker's own verdict.
+ * columns partition. Sealed on the three answers the classifier can give, so
+ * {@link UpdateRowsWalker}'s partition switch is exhaustive and a fourth carrier shape breaks it at
+ * compile time. How a role's columns sit against the matched key is {@link KeyMembership}'s answer,
+ * and what that answer means is the walker's verdict.
  *
  * <p>Replaces a {@code boolean selfReference} flag. The flag answered two of the three cases and
  * left the third (own columns versus a cross-table pointer) to be re-derived, which mattered once

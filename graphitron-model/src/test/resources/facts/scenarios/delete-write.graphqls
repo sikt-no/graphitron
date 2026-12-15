@@ -8,8 +8,13 @@
 # - A payload: an ID field encoded from the rows deleted, one or a list (dropFilmPayload,
 #   dropFilmsPayload), and an errors field beside them (dropFilmsWithErrors).
 # - A delete whose input covers no key, with multiRow: true, deleting every row its filter matches and
-#   answering them all, a list of filters in one statement (dropFilmsOfTitle).
-# - A composite key carried by a node id (dropFilmActors).
+#   answering them all, a list of filters in one statement (dropFilmsOfTitle), or one filter
+#   (dropFilmsTitled), whose payload's list data field holds every row it deleted
+#   (dropFilmsTitledPayload).
+# - A key named through a grouping input field, the column read from inside the group (dropFilmGrouped).
+# - A composite key carried by a node id (dropFilmActors), by an id with no @nodeId, which the written
+#   table's node decodes (dropFilmActorsByBareId), and by two ids of the tables the key's foreign keys
+#   reference, each decoded into its own key column (dropFilmActorsByRefs).
 # - A node whose key is more than the written table's primary key: inventory's node is keyed on
 #   inventory_id and store_id, the store_id the id carries dropped from the filter, so a deleted row's
 #   id carries the store_id the row held and a miss's the one the input sent (dropInventoryUnits).
@@ -30,6 +35,10 @@ type InventoryUnit implements Node @node(keyColumns: ["inventory_id", "store_id"
   id: ID!
 }
 
+type Actor implements Node @node @table(name: "actor") {
+  id: ID!
+}
+
 type StorageBin implements Node @node @table(name: "storage_bin") {
   id: ID!
 }
@@ -45,6 +54,10 @@ input FilmTitleInput { title: String! }
 input FilmActorKeyInput { id: ID! @nodeId(typeName: "FilmActor") }
 input InventoryUnitKeyInput { id: ID! @nodeId(typeName: "InventoryUnit") }
 input BinCodeInput { code: String! }
+input FilmKeyGroup { filmId: Int! @field(name: "film_id") }
+input FilmGroupedInput { keys: FilmKeyGroup! }
+input FilmActorBareIdInput { id: ID! }
+input FilmActorRefsInput { actor: ID! @nodeId(typeName: "Actor") film: ID! @nodeId(typeName: "Film") }
 
 type Query { node(id: ID!): Node }
 
@@ -57,7 +70,12 @@ type Mutation {
   dropFilmsPayload(in: [FilmKeyInput!]!): FilmIdsPayload @mutation(typeName: DELETE, table: "film")
   dropFilmsWithErrors(in: [FilmKeyInput!]!): FilmIdsWithErrorsPayload @mutation(typeName: DELETE, table: "film")
   dropFilmsOfTitle(in: [FilmTitleInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film", multiRow: true)
+  dropFilmsTitled(in: FilmTitleInput!): [ID!]! @mutation(typeName: DELETE, table: "film", multiRow: true)
+  dropFilmsTitledPayload(in: FilmTitleInput!): FilmIdsPayload @mutation(typeName: DELETE, table: "film", multiRow: true)
+  dropFilmGrouped(in: FilmGroupedInput!): ID @mutation(typeName: DELETE, table: "film")
   dropFilmActors(in: [FilmActorKeyInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film_actor")
+  dropFilmActorsByBareId(in: [FilmActorBareIdInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film_actor")
+  dropFilmActorsByRefs(in: [FilmActorRefsInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film_actor", failOnMissing: true)
   dropInventoryUnits(in: [InventoryUnitKeyInput!]!): [ID!]! @mutation(typeName: DELETE, table: "inventory")
 }
 
@@ -70,13 +88,23 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write",
   Mutation.dropFilmPayload,    film_pkey,             ANSWER_INPUT_KEY
   Mutation.dropFilmsPayload,   film_pkey,             ANSWER_INPUT_KEY
   Mutation.dropFilmsWithErrors, film_pkey,            ANSWER_INPUT_KEY
+  Mutation.dropFilmGrouped,     film_pkey,             ANSWER_INPUT_KEY
   Mutation.dropFilmActors,     film_actor_pkey,       ANSWER_INPUT_KEY
+  Mutation.dropFilmActorsByBareId, film_actor_pkey,   ANSWER_INPUT_KEY
+  Mutation.dropFilmActorsByRefs, film_actor_pkey,     FAIL
   Mutation.dropInventoryUnits, inventory_pkey,        ANSWER_INPUT_KEY
   """)
 
 extend schema @assertContains(relation: "graphitron_occurrence_identifying_write_column", rows: """
   coordinate,                  column_name,  role
   Mutation.dropFilmsOfTitle,   title,        FILTER
+  Mutation.dropFilmsTitled,    title,        FILTER
+  Mutation.dropFilmsTitledPayload, title,    FILTER
+  Mutation.dropFilmGrouped,    film_id,      KEY
+  Mutation.dropFilmActorsByBareId, actor_id, KEY
+  Mutation.dropFilmActorsByBareId, film_id,  KEY
+  Mutation.dropFilmActorsByRefs, actor_id,   KEY
+  Mutation.dropFilmActorsByRefs, film_id,    KEY
   Mutation.dropInventoryUnits, inventory_id, KEY
   Mutation.dropInventoryUnits, store_id,     DROPPED
   """)

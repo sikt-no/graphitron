@@ -1,10 +1,10 @@
 -- DML write defect rule: the rows the occurrence-depth-defects stage writes into graphitron_entry_defect,
 -- for a @mutation write read against the statement graphitron_occurrence_producer_write states for it.
 -- A write handing many rows to a field declaring one, at the field: one taking a list argument, one row
--- per element, or a delete whose input covers no key with @mutation(multiRow: true), every row its
--- filter matches; the write's own field, or an ID field of the object it returns, has room for one of
--- them. A write matching one row by each input is not this, whatever multiRow says: the one row it
--- hands a single field is the one its key found, or none.
+-- per element, or a delete whose decided match is many, its input covering no key with
+-- @mutation(multiRow: true), every row its filter matches; the write's own field, or an ID field of
+-- the object it returns, has room for one of them. A write matching one row by each input is not
+-- this, whatever multiRow says: the one row it hands a single field is the one its key found, or none.
 SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
        'MANY_KEYS_INTO_ONE' AS code, CAST(NULL AS VARCHAR) AS detail, 'occurrence-depth-defects' AS stage
   FROM graphitron_occurrence_producer_write w
@@ -17,9 +17,8 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
    AND (EXISTS (SELECT 1 FROM graphitron_argument a
                  WHERE a.graph_name = wf.graph_name AND a.type_name = wf.type_name
                    AND a.field_name = wf.field_name AND a.is_list)
-        OR w.kind = 'DELETE' AND w.matches = 'MANY'
-           AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column c
-                            WHERE c.graph_name = w.graph_name AND c.coordinate = w.coordinate AND c.role = 'KEY'))
+        OR EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_match im
+                    WHERE im.graph_name = w.graph_name AND im.coordinate = w.coordinate AND im.matches = 'MANY'))
    -- The write's own field, unless it returns a payload: a payload is the many rows' carrier, and
    -- its fields re-reading the rows are judged on their own.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_result r
@@ -41,9 +40,8 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
    AND (EXISTS (SELECT 1 FROM graphitron_argument a
                  WHERE a.graph_name = wf.graph_name AND a.type_name = wf.type_name
                    AND a.field_name = wf.field_name AND a.is_list)
-        OR w.kind = 'DELETE' AND w.matches = 'MANY'
-           AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column c
-                            WHERE c.graph_name = w.graph_name AND c.coordinate = w.coordinate AND c.role = 'KEY'))
+        OR EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_match im
+                    WHERE im.graph_name = w.graph_name AND im.coordinate = w.coordinate AND im.matches = 'MANY'))
 UNION ALL
 -- A @condition on an input field of an input object a write takes, at any depth under its argument, at
 -- the @condition: the input holds the values an insert or an update writes and the keys an update or a

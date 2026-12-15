@@ -80,7 +80,7 @@ public final class ScaledSchemaFixture {
             input FilmInput { title: String }
             input FilmKeyInput { filmId: Int! @field(name: "film_id") }
             type Rental @table(name: "rental") { rentalId: Int @field(name: "rental_id") }
-            type DeletedFilm { deletedId: ID }
+            type DeletedFilm { deletedId: ID @nodeId(typeName: "Film0") }
             """);
         sdl.append("type Mutation {\n").append("""
               createFilm(in: FilmInput!): Film0 @mutation(typeName: INSERT)

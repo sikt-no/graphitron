@@ -19,9 +19,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@link ColumnWriteBound} marks {@link ColumnWriteBound.Length}, what
  * {@link OperationMember.Write.Dml#writtenCells()} reads off each write plan, how
  * {@link no.sikt.graphitron.rewrite.model.DmlWriteField#lengthCheck()} combines that with the error
- * channel (and its {@link LengthCheck.Sink}). The walk classifies UPDATE and DELETE; an INSERT is the
- * store's whole, and so is the {@code dml-write-length-unrouted} advisory, which the
- * {@code scenarios/write-length-unrouted} fact document pins for both verbs. The generated check
+ * channel (and its {@link LengthCheck.Sink}). The walk classifies UPDATE; an INSERT and a DELETE are
+ * the store's whole, and so is the {@code dml-write-length-unrouted} advisory, which the
+ * {@code scenarios/write-length-unrouted} fact document pins for every verb, a DELETE writing no
+ * column and drawing none. The generated check
  * itself is exercised at the execution tier against PostgreSQL.
  */
 @PipelineTier
@@ -92,15 +93,13 @@ class DmlWriteLengthCheckClassificationTest {
     }
 
     @Test
-    void directReturnUpdate_isCheckedTopLevel_directReturnDelete_isNone() {
+    void directReturnUpdate_isCheckedTopLevel() {
         var schema = TestSchemaHelper.buildSchema("""
             type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
             input FilmUpdateInput { filmId: Int! @field(name: "film_id") title: String }
-            input FilmDeleteInput { filmId: Int! @field(name: "film_id") }
             type Query { x: String }
             type Mutation {
                 updateFilm(in: FilmUpdateInput!): Film @mutation(typeName: UPDATE)
-                deleteFilm(in: FilmDeleteInput!): ID @mutation(typeName: DELETE, table: "film")
             }
             """);
 
@@ -110,8 +109,6 @@ class DmlWriteLengthCheckClassificationTest {
             assertThat(paths(c.bounded())).containsExactly("title");
             assertThat(c.sink()).isEqualTo(LengthCheck.Sink.TOP_LEVEL);
         });
-        var delete = (MutationField.DmlTableField) classified(schema, "deleteFilm");
-        assertThat(delete.lengthCheck()).isEqualTo(LengthCheck.None.INSTANCE);
     }
 
     @Test
@@ -146,21 +143,6 @@ class DmlWriteLengthCheckClassificationTest {
 
         assertThat(update.updateRows().setColumns()).singleElement()
             .satisfies(sc -> assertThat(sc.bound()).isEqualTo(new ColumnWriteBound.Length(255)));
-    }
-
-    @Test
-    void delete_writesNothing() {
-        var schema = TestSchemaHelper.buildSchema(DATABASE_ERROR + """
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
-            input FilmDeleteInput { filmId: Int! @field(name: "film_id") }
-            type FilmPayload { id: ID @nodeId(typeName: "Film") errors: [FilmError] }
-            type Query { x: String }
-            type Mutation { deleteFilm(in: FilmDeleteInput!): FilmPayload @mutation(typeName: DELETE, table: "film") }
-            """);
-        var f = recordField(schema, "deleteFilm");
-
-        assertThat(f.write().writtenCells()).isEmpty();
-        assertThat(f.lengthCheck()).isEqualTo(LengthCheck.None.INSTANCE);
     }
 
     @Test

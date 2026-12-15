@@ -108,7 +108,7 @@ public record TenantBindingIndex(
     /**
      * {@link #compute} where {@code rowTenants} names the fields routed by their parent row's tenant, each to the parent's
      * column naming it, the store being the one decider of that routing; and where
-     * {@code storeConnections} states the connection each {@code @service} field, each insert and each
+     * {@code storeConnections} states the connection each {@code @service} field, each insert, each delete and each
      * query root {@code @routine} read runs on, by
      * coordinate, one outcome per occurrence: the store owns those fields whole, so the fold reads
      * what each hands its subtree off them.
@@ -1395,9 +1395,9 @@ public record TenantBindingIndex(
                     case OperationMember.Condition c -> collectFromColumnBindings(
                         columnBindings.slotsAt(site.coord(), c.table()), collector);
                     case OperationMember.Lookup l -> collectFromLookup(l.lookupMapping(), collector);
-                    // The WHERE-keyed verbs (UPDATE, DELETE) share one body over
-                    // Dml.whereKeyColumns(), so a third WHERE-bearing write arm is covered on
-                    // arrival rather than falling silently to the no-op default below.
+                    // The WHERE-keyed write (UPDATE) reads Dml.whereKeyColumns(), so a second
+                    // WHERE-bearing write arm is covered on arrival rather than falling silently to
+                    // the no-op default below.
                     case OperationMember.Write.Dml dml -> collectFromWhereKeys(dml, collector);
                     default -> { }
                 }
@@ -1852,7 +1852,7 @@ public record TenantBindingIndex(
         }
 
         /**
-         * The outcomes the store states for a {@code @service} edge's, an insert's or a query root
+         * The outcomes the store states for a {@code @service} edge's, an insert's, a delete's or a query root
          * {@code @routine} read's occurrences; empty for any other edge.
          */
         private Set<ConnectionQuery.Outcome> storeOutcomes(FieldCoordinates edge) {

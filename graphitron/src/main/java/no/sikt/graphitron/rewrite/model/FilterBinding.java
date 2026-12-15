@@ -69,12 +69,13 @@ public sealed interface FilterBinding {
 
     /**
      * The one text for "this carrier's value reaches its target through a join, and the rail asking
-     * cannot emit that". Four rails refuse a {@link Remote} binding independently (INSERT, UPDATE,
-     * DELETE, and the query-side {@code @lookupKey} lookup) and they do not share an error channel:
-     * two take a bare {@link Rejection} and two take a {@link Rejection.AuthorError} sibling arm
-     * that a {@link Rejection.Deferred} does not type-check against. One cause keeps one identity by
-     * sharing this message rather than by forcing one {@code Rejection} instance through four
-     * differently-shaped channels.
+     * cannot emit that". The rails the walk still classifies refuse a {@link Remote} binding
+     * independently (UPDATE and the query-side {@code @lookupKey} lookup) and they do not share an
+     * error channel: one takes a bare {@link Rejection} and one a {@link Rejection.AuthorError}
+     * sibling arm that a {@link Rejection.Deferred} does not type-check against. One cause keeps one
+     * identity by sharing this message rather than by forcing one {@code Rejection} instance through
+     * differently-shaped channels. An INSERT and a DELETE are the store's, which refuses the same
+     * carrier as {@code NODE_ID_LANDS_ON_TABLE}.
      *
      * @param railDescription what the rail was trying to do with the carrier, as a verb phrase
      *     ("written on INSERT", "used as a lookup key")

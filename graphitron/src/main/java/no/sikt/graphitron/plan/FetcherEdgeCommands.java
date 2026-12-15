@@ -233,7 +233,6 @@ public final class FetcherEdgeCommands {
             case ChildField.RecordCompositeField ignored -> null;
             case ChildField.RecordReadField ignored -> null;
             case ChildField.SingleRecordIdField ignored -> null;
-            case ChildField.SingleRecordIdFieldFromReturning ignored -> null;
             case ChildField.ErrorsField ignored -> null;
         };
     }

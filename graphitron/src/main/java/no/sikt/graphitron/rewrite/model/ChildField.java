@@ -24,7 +24,6 @@ public sealed interface ChildField extends OutputField
             ChildField.RecordCompositeField,
             ChildField.ComputedField,
             ChildField.SingleRecordIdField,
-            ChildField.SingleRecordIdFieldFromReturning,
             ChildField.ErrorsField {
 
     /**
@@ -71,7 +70,6 @@ public sealed interface ChildField extends OutputField
             case RecordReadField ignored -> SourceShape.Record;
             case RecordCompositeField ignored -> SourceShape.Record;
             case SingleRecordIdField ignored -> SourceShape.Record;
-            case SingleRecordIdFieldFromReturning ignored -> SourceShape.Record;
             case ErrorsField ignored -> SourceShape.Record;
         };
     }
@@ -107,50 +105,11 @@ public sealed interface ChildField extends OutputField
             case BatchedInterfaceField f -> OutputField.wrap(f.returnType().wrapper(), new TargetShape.Interface());
             case BatchedUnionField f -> OutputField.wrap(f.returnType().wrapper(), new TargetShape.Union());
             // Encoded-PK scalar carriers: Column.
-            case SingleRecordIdFieldFromReturning f -> OutputField.listOrSingle(f.returnType().wrapper(), new TargetShape.Column());
             case SingleRecordIdField f -> OutputField.listOrSingle(f.returnType().wrapper(), new TargetShape.Column());
             // The errors field reads an Outcome wrapper arm off env.getSource(); @error element types
             // are object types, so Record (the errors-list wrapper is not modeled on this leaf).
             case ErrorsField ignored -> OutputField.single(new TargetShape.Record());
         };
-    }
-
-    /**
-     * The single data field on a payload-returning DELETE carrier: an ID-typed scalar encoding
-     * the deleted row's primary key. The parent classifies as
-     * {@code MutationField.MutationDmlRecordField} (single DELETE) or
-     * {@code MutationField.MutationBulkDmlRecordField} (bulk DELETE) returning the PK-only
-     * RETURNING rows; this field's fetcher reads PK column(s) off the source {@code Record} and
-     * runs them through {@link #encode}.
-     *
-     * <p>Sibling of the record-sourced {@link BatchedTableField} carrier re-fetch (follow-up
-     * SELECT, for INSERT / UPDATE / UPSERT carriers) and {@link SingleRecordIdField} (encoded key
-     * off an {@code @service} producer's in-memory record). The three encode genuinely different
-     * invariants, not different values of one knob; the sealed split pushes the per-carrier
-     * emission story into the type system.
-     *
-     * <p>Declines {@link TableTargetField} (element is the {@code ID} scalar, not table-bound)
-     * and {@link BatchKeyField} (no DataLoader). {@link #encode} carries the resolved per-Node
-     * encoder and column shape on the {@link CallSiteCompaction.NodeIdEncodeKeys} slot every
-     * other NodeId-encoded projection uses, keeping the element-shape and projection axes split.
-     * {@link #envelope()} is {@code OUTCOME_SUCCESS} when the payload carries an errors field (the
-     * DELETE fetcher then returns the typed {@code Outcome}), {@code DIRECT} otherwise; the same
-     * axis {@link SingleRecordIdField} carries.
-     */
-    record SingleRecordIdFieldFromReturning(
-        String parentTypeName,
-        String name,
-        SourceLocation location,
-        ReturnTypeRef.ScalarReturnType returnType,
-        SourceEnvelope envelope,
-        CallSiteCompaction.NodeIdEncodeKeys encode
-    ) implements ChildField {
-        public SingleRecordIdFieldFromReturning {
-            java.util.Objects.requireNonNull(envelope, "envelope");
-        }
-        @Override public DomainReturnType domainReturnType() {
-            return new DomainReturnType.Plain(STRING_CLASS);
-        }
     }
 
     /**
@@ -164,12 +123,9 @@ public sealed interface ChildField extends OutputField
      * record the service returns may already be deleted from the database.
      *
      * <p>Sibling of the record-sourced {@link BatchedTableField} carrier re-fetch (follow-up
-     * SELECT off the producer's record) and {@link SingleRecordIdFieldFromReturning} (encoded PK
-     * scalar off the DML RETURNING {@code Record}, read by SQL name). It differs from the latter
-     * on the source shape, not just the envelope: the source is the developer-declared
+     * SELECT off the producer's record). The source is the developer-declared
      * {@code TableRecord} subclass (read through typed {@code Tables.X.COL} constants), it may
-     * arrive wrapped in {@code Outcome}, and the bulk cardinality is a {@code List<XRecord>},
-     * not a jOOQ {@code Result}.
+     * arrive wrapped in {@code Outcome}, and the bulk cardinality is a {@code List<XRecord>}.
      *
      * <p>{@link #table()} is the producer's table, whose typed {@code Tables.X.COL} constants
      * the encode reads. {@link #sourceKey()} carries the node-key columns and

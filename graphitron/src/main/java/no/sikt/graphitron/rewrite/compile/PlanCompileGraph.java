@@ -64,7 +64,7 @@ import java.util.Set;
  *
  * <p><b>Leaf-derived {@code NodeIdEncoder} edges.</b> The one per-type-growing singleton is
  * reached from the model leaves whose emitted fetchers encode or decode node ids
- * ({@link ChildField.SingleRecordIdField}, {@link ChildField.SingleRecordIdFieldFromReturning},
+ * ({@link ChildField.SingleRecordIdField},
  * the column-backed leaves with {@link CallSiteCompaction.NodeIdEncodeKeys} compaction, and the
  * DML mutation arms' encode/decode plumbing), not from rows: boundaries decode and encode, so
  * encode-ness is a call-site fact that stays at the leaf rather than smearing across a relation.
@@ -204,6 +204,7 @@ public final class PlanCompileGraph {
             addLauncherEdges();
             addRootReadEdges();
             addInsertEdges();
+            addDeleteEdges();
             addFetcherEdgeRows();
             addEncoderLeafEdges();
             addEnumHelperLeafEdges();
@@ -796,6 +797,34 @@ public final class PlanCompileGraph {
         }
 
         /**
+         * The deletes the store renders, which launch through no row: the parent's fetchers class
+         * encodes the node ids of the rows deleted through the encoder, which also decodes one an input
+         * carries, and throws the miss exception under failOnMissing; a payload only deletes return gets
+         * a fetchers class of its own, which calls the delete's parent class for every id field it
+         * encodes.
+         */
+        private void addDeleteEdges() {
+            for (var row : no.sikt.graphitron.emit.DeleteQuery.read(store)) {
+                UnitRef owner = fetchersByTypeName.get(row.typeName());
+                if (owner == null || !owner.packageName().endsWith("." + GeneratedUnits.SUB_FETCHERS)) {
+                    throw new IllegalStateException("the delete " + row.coordinate()
+                        + " has no fetchers class for its parent type " + row.typeName());
+                }
+                refOf(GlobalUnitKind.NODE_ID_ENCODER).ifPresent(encoder -> declared(owner, encoder));
+                precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));
+                if (row.onMiss().filter(m -> m == no.sikt.graphitron.emit.DeleteQuery.OnMiss.FAIL).isPresent()) {
+                    precise(owner, require(GlobalUnitKind.ZERO_ROWS_MATCHED_EXCEPTION));
+                }
+                if (row.answer() instanceof no.sikt.graphitron.emit.DeleteQuery.Answer.Payload payload) {
+                    UnitRef payloadFetchers = fetchersByTypeName.get(payload.typeName());
+                    if (payloadFetchers != null) {
+                        precise(payloadFetchers, owner);
+                    }
+                }
+            }
+        }
+
+        /**
          * The source arms' projection refs, total over {@link LaunchSource}.
          */
         private void addSourceEdges(UnitRef owner, LaunchSource source) {
@@ -874,7 +903,6 @@ public final class PlanCompileGraph {
             switch (field) {
                 // Read-side encodes: the bound column fetcher encodes, precisely.
                 case ChildField.SingleRecordIdField f -> encoderEdge(f.parentTypeName(), false);
-                case ChildField.SingleRecordIdFieldFromReturning f -> encoderEdge(f.parentTypeName(), false);
                 case ChildField.ColumnBackedField f -> {
                     if (f.compaction() instanceof CallSiteCompaction.NodeIdEncodeKeys) {
                         encoderEdge(f.parentTypeName(), false);

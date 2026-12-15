@@ -8,10 +8,8 @@ import no.sikt.graphitron.model.jooq.TableRef;
  * the SDL input type name, the resolved jOOQ {@link TableRef}, and the single-row-vs-bulk
  * dispatch flag (the argument's outer {@code GraphQLList} wrapper).
  *
- * <p>Deliberately a separate slot from the verb-specific carrier ({@link UpdateRows} /
- * {@link DeleteRows}): every DML walker-carrier verb reuses the same arg surface, so the slot
- * lands once here and rides the {@link OperationMember.Write.Update} and
- * {@link OperationMember.Write.Delete} arms. The emitter reads {@link #name()} to pull the argument
+ * <p>Deliberately a separate slot from the verb-specific carrier ({@link UpdateRows}):
+ * the slot rides the {@link OperationMember.Write.Update} arm. The emitter reads {@link #name()} to pull the argument
  * value from {@code env} and {@link #table()} to reference the jOOQ constants; {@link #list()}
  * drives the single-row vs {@code FROM (VALUES …)} bulk dispatch.
  */

@@ -113,8 +113,7 @@ class CarrierPayloadErrorChannelValidationTest {
 
     @Test
     void deletePayloadWithErrors_idListDataField_isAccepted() {
-        // The DELETE id carrier reads its RETURNING rows through the envelope fork, so it may sit
-        // beside a WrapperArm errors field; the envelope is what tells its fetcher to narrow.
+        // A DELETE's id field may sit beside a WrapperArm errors field: the store renders both.
         var schema = TestSchemaHelper.buildSchema(ERRORS + """
             type Film implements Node @table(name: "film") @node { id: ID! @nodeId filmId: Int! @field(name: "film_id") }
             input FilmDeleteInput { filmId: Int! @field(name: "film_id") }
@@ -123,10 +122,7 @@ class CarrierPayloadErrorChannelValidationTest {
             type Mutation { deleteFilms(in: [FilmDeleteInput!]!): DeletedFilmsPayload @mutation(typeName: DELETE, table: "film") }
             """);
         assertThat(schema.field("Mutation", "deleteFilms"))
-            .isInstanceOf(MutationField.MutationBulkDmlRecordField.class);
-        assertThat(schema.field("DeletedFilmsPayload", "deletedIds"))
-            .isInstanceOfSatisfying(ChildField.SingleRecordIdFieldFromReturning.class,
-                id -> assertThat(id.envelope()).isEqualTo(SourceEnvelope.OUTCOME_SUCCESS));
+            .isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronField.StoreOwnedField.class);
         assertThat(validate(schema)).extracting(ValidationError::message).isEmpty();
     }
 

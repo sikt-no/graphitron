@@ -468,7 +468,6 @@ public class GraphitronSchemaValidator {
             case no.sikt.graphitron.rewrite.model.ChildField.PivotSpecField f          -> validatePivotSpec(f, schema, types, errors);
             case no.sikt.graphitron.rewrite.model.ChildField.PivotSlotField f          -> {} // readName-only leaf; every pivot admission check fires at classify time (PivotError via UnclassifiedField), and the consuming leaf's validatePivotSpec walks the slots
             case no.sikt.graphitron.rewrite.model.ChildField.SingleRecordIdField f -> {} // Narrow ScalarReturnType + SourceKey compact-constructor invariants (ResultRowWalk, Wrap.TableRecord) pin the structural shape; admission-time checks (encoder-pins-to-producer-table, @node resolution) live in the serviceEmitted classifier branch
-            case no.sikt.graphitron.rewrite.model.ChildField.SingleRecordIdFieldFromReturning f -> {} // Narrow ScalarReturnType component + NodeIdEncodeKeys compaction; admission-time checks (wrapper shape, encoder-pins-to-input-@table, DELETE-only) live in the @mutation classifier
             case no.sikt.graphitron.rewrite.model.ChildField.RecordCompositeField f    -> {} // Narrow ResultReturnType + non-null fqClassName / envelope compact-constructor invariants pin the structural shape; the near-miss rejections (mismatched producer, a @field child neither @table-backed nor a resolvable composite accessor, the re-leveled cardinality mismatch) fire at classify time as UnclassifiedField (accessor-mismatch / the composite-carrier cardinality reject; a mismatched producer is the store's TYPE_BACKING_CONTESTED), surfaced via validateUnclassifiedField
             case no.sikt.graphitron.rewrite.model.ChildField.RecordReadField f         -> validateRecordReadField(f, types, errors);
             case no.sikt.graphitron.rewrite.model.ChildField.ComputedField f           -> validateComputedField(f, errors);
@@ -738,8 +737,7 @@ public class GraphitronSchemaValidator {
      * Surfaces the constraint as a validate-time rejection instead of the row builder's
      * codegen-time {@code IllegalStateException}. Single-cardinality arms render plain key
      * equality with no {@code idx} slot and are exempt; {@code Encoded*} arms carry no reentry
-     * and are skipped, which makes this check provably vacuous for a Delete write arm (the
-     * leaf constructor pairs Delete with {@code Encoded*} returns only).
+     * and are skipped.
      */
     private void validateDmlReentryKeyArity(no.sikt.graphitron.rewrite.model.MutationField.DmlTableField field,
             List<ValidationError> errors) {

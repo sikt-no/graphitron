@@ -101,10 +101,12 @@ public final class ServiceEmission {
     /** The mutation root inserts, which {@link InsertEmitter} renders. */
     private final InsertQuery.Rows inserts;
     /**
-     * The fields of an insert and of the payload only inserts return, by their declared coordinate:
-     * the store renders them whole, by other emitters than this one; see {@link #rendersInsert}.
+     * The fields of an insert or a delete and of the payloads the store renders for them, by declared coordinate:
+     * the store renders them whole, by other emitters than this one; see {@link #rendersWrite}.
      */
     private final Set<String> insertFields;
+    /** The mutation root deletes, which {@link DeleteEmitter} renders. */
+    private final DeleteQuery.Rows deletes;
     /** The coordinates whose walk errors are the store's to judge; see {@link #walkSilenced()}. */
     private final Set<String> silenced;
     private final Map<String, FrameQuery.Row> frames;
@@ -137,7 +139,7 @@ public final class ServiceEmission {
 
     private ServiceEmission(boolean stored, Set<String> owned, Set<String> fetched,
                             Set<String> routineReads, RoutinePayloadQuery.Rows routinePayloads,
-                            InsertQuery.Rows inserts, Set<String> insertFields,
+                            InsertQuery.Rows inserts, Set<String> insertFields, DeleteQuery.Rows deletes,
                             Set<String> silenced,
                             Map<String, FrameQuery.Row> frames, Map<String, CallQuery.Row> calls,
                             Map<String, FillQuery.Row> fills, Map<String, Map<Integer, BuildQuery.Result>> builds,
@@ -154,6 +156,7 @@ public final class ServiceEmission {
         this.routinePayloads = routinePayloads;
         this.inserts = inserts;
         this.insertFields = insertFields;
+        this.deletes = deletes;
         this.silenced = silenced;
         this.frames = frames;
         this.calls = calls;
@@ -178,7 +181,7 @@ public final class ServiceEmission {
      */
     public static ServiceEmission none() {
         return new ServiceEmission(false, Set.of(), Set.of(), Set.of(), RoutinePayloadQuery.Rows.empty(),
-            InsertQuery.Rows.empty(), Set.of(), Set.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), Set.of(),
+            InsertQuery.Rows.empty(), Set.of(), DeleteQuery.Rows.empty(), Set.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), Set.of(),
             Set.of(), Map.of(),
             Set.of(), Map.of(), Optional.empty(), Set.of(), Set.of());
     }
@@ -208,10 +211,12 @@ public final class ServiceEmission {
             : payloads.framed(graphFrames, graphConnections, graphLifts, NodeIdDecodeQuery.read(store),
                 graphSessionProjections, ConnectionQuery.tenantType(store));
         var inserts = InsertQuery.framed(store);
-        var insertFields = insertFields(inserts);
+        var deletes = DeleteQuery.framed(store);
+        var insertFields = insertFields(inserts, deletes);
         var callers = new HashSet<String>(services);
         callers.addAll(rootRoutines(store));
         callers.addAll(inserts.fields());
+        callers.addAll(deletes.fields());
         var silencedFields = new HashSet<String>(owned);
         silencedFields.addAll(routineReads);
         silencedFields.addAll(insertFields);
@@ -223,6 +228,7 @@ public final class ServiceEmission {
             routinePayloads,
             inserts,
             insertFields,
+            deletes,
             walkSilenced(store, callers, silencedFields),
             // The services' frames: a routine write's is framed by its own emitter.
             byCoordinate(graphFrames.stream().filter(f -> services.contains(f.coordinate())).toList(),
@@ -340,15 +346,17 @@ public final class ServiceEmission {
     }
 
     /**
-     * The fields the store renders an insert through, by declared coordinate: each insert's own field,
-     * and every field of a payload only inserts return, whose fetchers read the rows the insert wrote.
-     * A payload another field also returns keeps the classified model's fetchers, the insert handing
-     * them the envelope they read.
+     * The fields the store renders an insert or a delete through, by declared coordinate: each write's
+     * own field, and every field of a payload the store renders for them, whose fetchers read the rows
+     * the write wrote or deleted. A payload another field also returns keeps the classified model's
+     * fetchers, the insert handing them the envelope they read.
      */
-    private static Set<String> insertFields(InsertQuery.Rows inserts) {
+    private static Set<String> insertFields(InsertQuery.Rows inserts, DeleteQuery.Rows deletes) {
         var out = new HashSet<String>();
         out.addAll(inserts.fields());
         inserts.payloadFields().forEach((type, fields) -> fields.forEach(field -> out.add(type + "." + field)));
+        out.addAll(deletes.fields());
+        deletes.payloadFields().forEach((type, fields) -> fields.forEach(field -> out.add(type + "." + field)));
         return Set.copyOf(out);
     }
 
@@ -491,17 +499,22 @@ public final class ServiceEmission {
     }
 
     /**
-     * Whether the field at {@code fieldCoordinate} is a mutation root insert's, or a field of the
-     * payload only inserts return: the store renders it whole, though not here, so it gets a fetcher
-     * whatever the classified model made of it.
+     * Whether the field at {@code fieldCoordinate} is a mutation root insert's or delete's, or a field
+     * of a payload the store renders for them: the store renders it whole, though not here, so it gets
+     * a fetcher whatever the classified model made of it.
      */
-    public boolean rendersInsert(String fieldCoordinate) {
+    public boolean rendersWrite(String fieldCoordinate) {
         return insertFields.contains(fieldCoordinate);
     }
 
     /** The mutation root inserts, with what each is rendered from. */
     public InsertQuery.Rows inserts() {
         return inserts;
+    }
+
+    /** The mutation root deletes, with what each is rendered from. */
+    public DeleteQuery.Rows deletes() {
+        return deletes;
     }
 
     /**

@@ -10,7 +10,7 @@ import java.util.Optional;
  * the member row is the leaf's component by identity, not by copy.
  *
  * <p>The payload originates at leaf construction (the classifier resolves the write target,
- * the {@code UpdateRows} / {@code DeleteRows} walkers produce the carriers); the narrow
+ * the {@code UpdateRows} walker produces the carrier); the narrow
  * {@link OperationMember.Write.Dml} type makes the routine and condition-matched write arms
  * unrepresentable here.
  */

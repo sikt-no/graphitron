@@ -1,0 +1,73 @@
+# Which value a delete's tenant is read from, under a database-per-tenant build whose tenant column is
+# film_id, and the connection it runs on. film_actor's node key is (actor_id, film_id), so the id
+# Mutation.dropFilmActor decodes for its WHERE names the tenant at key position 1, and
+# Mutation.dropFilmActors reads the same position once per element of its list. inventory's key is
+# inventory_id and film_id lies outside it, so the Inventory node, keyed (inventory_id, film_id), is a
+# superkey: Mutation.dropInventory filters on inventory_id alone and still routes on the film_id its id
+# decodes. Mutation.dropFilmActorByColumns names film_id as a plain input field, read as it is.
+#
+# Each is routed. Every single delete's tenant value is required, so a call cannot come without one. The
+# bulk delete handed an empty list names no tenant, and deletes no row for it, so it answers its empty
+# list of ids without a connection.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+interface Node { id: ID! }
+type FilmActor implements Node @table(name: "film_actor") @node(keyColumns: ["actor_id", "film_id"]) {
+  id: ID! @nodeId
+}
+type Inventory implements Node @table(name: "inventory") @node(keyColumns: ["inventory_id", "film_id"]) {
+  id: ID! @nodeId
+}
+type Language @table(name: "language") { name: String }
+
+input FilmActorPick { id: ID! @nodeId(typeName: "FilmActor") }
+input InventoryPick { id: ID! @nodeId(typeName: "Inventory") }
+input FilmActorColumns {
+  actorId: Int! @field(name: "actor_id")
+  filmId: Int! @field(name: "film_id")
+}
+
+type Query { languages: [Language!]! }
+
+type Mutation {
+  dropFilmActor(in: FilmActorPick!): ID @mutation(typeName: DELETE, table: "film_actor")
+  dropFilmActors(in: [FilmActorPick!]!): [ID!]! @mutation(typeName: DELETE, table: "film_actor")
+  dropInventory(in: InventoryPick!): ID @mutation(typeName: DELETE, table: "inventory")
+  dropFilmActorByColumns(in: FilmActorColumns!): ID @mutation(typeName: DELETE, table: "film_actor")
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot",
+    where: "producer_coordinate LIKE 'Mutation.%'", rows: """
+  producer_coordinate,             kind,        coordinate,                                key_position, guaranteed, per_element
+  Mutation.dropFilmActor,          NODE_ID_KEY, Mutation.dropFilmActor(in.id:),            1,            TRUE,       FALSE
+  Mutation.dropFilmActors,         NODE_ID_KEY, Mutation.dropFilmActors(in.id:),           1,            FALSE,      TRUE
+  Mutation.dropInventory,          NODE_ID_KEY, Mutation.dropInventory(in.id:),            1,            TRUE,       FALSE
+  Mutation.dropFilmActorByColumns, COLUMN,      Mutation.dropFilmActorByColumns(in.filmId:), ,           TRUE,       FALSE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_connection",
+    where: "coordinate LIKE 'Mutation.%'", rows: """
+  coordinate,                      outcome
+  Mutation.dropFilmActor,          ROUTED
+  Mutation.dropFilmActors,         ROUTED
+  Mutation.dropInventory,          ROUTED
+  Mutation.dropFilmActorByColumns, ROUTED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_connection_part",
+    where: "coordinate LIKE 'Mutation.%'", rows: """
+  coordinate,                      part,   when_empty
+  Mutation.dropFilmActor,          TENANT, UNREACHABLE
+  Mutation.dropFilmActors,         TENANT, EMPTY
+  Mutation.dropInventory,          TENANT, UNREACHABLE
+  Mutation.dropFilmActorByColumns, TENANT, UNREACHABLE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_empty",
+    where: "coordinate LIKE 'Mutation.%'", rows: """
+  coordinate,              empty
+  Mutation.dropFilmActors, LIST
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

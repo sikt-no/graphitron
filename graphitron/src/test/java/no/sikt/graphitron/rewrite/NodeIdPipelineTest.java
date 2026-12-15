@@ -396,22 +396,6 @@ class NodeIdPipelineTest {
                 assertThat(skip.decodeMethod().methodName()).isEqualTo("decodeBaz");
             }),
 
-        BARE_NODE_ID_NO_OBJECT_TYPE(
-            "input `id: ID! @nodeId` resolved against a table with no matching object type "
-                + "(DELETE write target; a query consumer would itself supply one) → friendly error",
-            """
-            input Foo { id: ID! @nodeId }
-            type Query { x: String }
-            type Mutation { deleteBars(in: Foo!): Int @mutation(typeName: DELETE, table: "bar") }
-            """,
-            schema -> {
-                var f = (GraphitronField.UnclassifiedField) schema.field("Mutation", "deleteBars");
-                assertThat(TestSchemaHelper.diagnosticMessages(schema))
-                    .contains("@nodeId without typeName: cannot infer node type")
-                    .contains("no node type maps to table 'bar'")
-                    .contains("Add typeName: explicitly");
-            }),
-
         BARE_NODE_ID_AMBIGUOUS_OBJECT_TYPES(
             "input `id: ID! @nodeId` resolved against a table shared by two object types → friendly ambiguity error",
             """
@@ -718,23 +702,6 @@ class NodeIdPipelineTest {
                     .containsExactly("id_1", "id_2");
                 assertThat(leafExtraction(bp))
                     .isInstanceOf(CallSiteExtraction.ThrowOnMismatch.class);
-            }),
-
-        BARE_LIST_NODE_ID_NO_OBJECT_TYPE(
-            "bare `[ID!] @nodeId` resolved against a table with no @table-matching object type "
-                + "(DELETE write target; a query consumer would itself supply one) → friendly inference error",
-            """
-            input BarFilterInput {
-              ids: [ID!] @nodeId
-            }
-            type Query { x: String }
-            type Mutation { deleteBars(in: BarFilterInput!): Int @mutation(typeName: DELETE, table: "bar") }
-            """,
-            schema -> {
-                var f = (GraphitronField.UnclassifiedField) schema.field("Mutation", "deleteBars");
-                assertThat(TestSchemaHelper.diagnosticMessages(schema))
-                    .contains("@nodeId without typeName: cannot infer node type")
-                    .contains("no node type maps to table 'bar'");
             }),
 
         BARE_LIST_NODE_ID_AMBIGUOUS(
@@ -1845,27 +1812,5 @@ class NodeIdPipelineTest {
         assertThat(bp.extraction())
             .as("the argument names a column, not the node's `id`, so nothing decodes")
             .isNotInstanceOf(CallSiteExtraction.NodeIdDecodeKeys.class);
-    }
-
-    @org.junit.jupiter.api.Test
-    void aMutationInputResolvesItsNodeFromTheTableWithNoNodeTypeAtTheCoordinate() {
-        // The shape that forces the input arm to be table-derived rather than type-derived: the SDL
-        // at this coordinate names only @mutation(table:), and there is no node type anywhere in
-        // the mutation's own signature to read a name off.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Bar implements Node @table(name: "bar") @node { id: ID! @nodeId name: String }
-            input DeleteBarInput { id: ID! }
-            type Query { bars: [Bar!] }
-            type Mutation { deleteBar(in: DeleteBarInput!): ID @mutation(typeName: DELETE, table: "bar") }
-            """, FIXTURE_CTX);
-
-        var f = schema.field("Mutation", "deleteBar");
-        assertThat(f).isInstanceOf(no.sikt.graphitron.rewrite.model.DmlWriteField.class);
-        // The node resolved: the DELETE matches on Bar's two key columns rather than looking for a
-        // column literally named `id`, which `bar` does not have.
-        var deleteRows = (no.sikt.graphitron.rewrite.model.DeleteRows.IdempotentByPrimaryKey)
-            no.sikt.graphitron.rewrite.DmlWriteReads.deleteRowsOf(
-                (no.sikt.graphitron.rewrite.model.DmlWriteField) f);
-        assertThat(deleteRows.whereColumns()).hasSize(2);
     }
 }

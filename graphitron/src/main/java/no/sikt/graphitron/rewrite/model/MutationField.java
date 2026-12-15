@@ -7,7 +7,6 @@ import java.util.Objects;
 import java.util.Optional;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.model.diagnostics.Arity;
-import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.model.jooq.TableRef;
 
 /**
@@ -26,25 +25,6 @@ public sealed interface MutationField extends RootField
 
     /** The typed-error channel resolved for this fetcher, or empty when the payload has no {@code errors} field. */
     Optional<? extends ErrorChannel> errorChannel();
-
-    /**
-     * The DELETE leaves' shared invariant: an idempotent DELETE's echo supplies exactly the columns
-     * the {@code RETURNING} captures beyond the primary key, in the same order, so an echoed row and
-     * a deleted row are records of one shape.
-     */
-    private static void requireEchoMatchesReturning(OperationMember.Write.Dml write, Returning returning) {
-        Objects.requireNonNull(returning, "returning");
-        if (write instanceof OperationMember.Write.Delete d
-                && d.deleteRows() instanceof DeleteRows.IdempotentByPrimaryKey idem) {
-            var echoed = idem.echoBinding().stream().map(kc -> kc.targetColumn().sqlName()).toList();
-            var tail = returning.nodeKeyTail().stream().map(ColumnRef::sqlName).toList();
-            if (!echoed.equals(tail)) {
-                throw new IllegalArgumentException(
-                    "the idempotent DELETE's echo binds " + echoed + " but RETURNING captures " + tail
-                    + " beyond the primary key; an echoed row must have the deleted row's shape");
-            }
-        }
-    }
 
     @Override default Target target() {
         return switch (this) {
@@ -67,21 +47,13 @@ public sealed interface MutationField extends RootField
      * The direct-return DML mutation: {@code @mutation(typeName:)} on a field returning the
      * {@code @table} type or an encoded ID. The write payload ({@link #write()}, the
      * {@link DmlWriteField} capability) carries the verb identity and the per-verb input
-     * surface in one sealed home: the Update / Delete arms carry the slim {@link InputArgRef} arg surface plus their walker-produced
-     * carrier ({@link UpdateRows} / {@link DeleteRows}), because input fields have no
+     * surface in one sealed home: the Update arm carries the slim {@link InputArgRef} arg surface plus its walker-produced
+     * carrier ({@link UpdateRows}), because input fields have no
      * semantics independent of the consuming field, so the SET/WHERE partition lives on the
      * carrier. The pre-resolved {@link DmlReturnExpression} arm captures the entire
      * return-shape dispatch (encoded ID, projected {@code @table}, or discriminated
      * interface); the classifier picks it once and emitters pattern-match on
      * {@link #returnExpression()}.
-     *
-     * <p>Construction invariant: a Delete write arm carries only {@code Encoded*} return
-     * arms. The row is gone after the statement and RETURNING carries only the primary key,
-     * so no follow-up projection exists to feed a table-bound return; the classifier rejects
-     * DELETE with any table-bound return at authoring time, and the constructor makes the
-     * pairing structural, which keeps the validator's reentry key-arity check provably
-     * vacuous for Delete. A Delete arm's echo of a key that matched no row is held to what
-     * {@link #deleteReturning()} captures, as on the record carriers.
      */
     record DmlTableField(
         String parentTypeName,
@@ -94,45 +66,6 @@ public sealed interface MutationField extends RootField
         public DmlTableField {
             Objects.requireNonNull(returnExpression, "returnExpression");
             Objects.requireNonNull(write, "write");
-            if (write instanceof OperationMember.Write.Delete
-                    && !(returnExpression instanceof DmlReturnExpression.EncodedSingle
-                        || returnExpression instanceof DmlReturnExpression.EncodedList)) {
-                throw new IllegalArgumentException(
-                    "a DELETE mutation cannot carry a table-bound return ("
-                    + returnExpression.getClass().getSimpleName() + "): DELETE removes the row, "
-                    + "and RETURNING carries only the primary key, so a projection of the "
-                    + "written row is impossible. The @mutation classifier rejects "
-                    + "DELETE with a @table return at authoring time; this carrier only ever "
-                    + "holds an encoded-ID return beside a Delete arm.");
-            }
-            if (write instanceof OperationMember.Write.Delete) {
-                requireEchoMatchesReturning(write, deleteReturningOf(returnExpression, write).orElseThrow());
-            }
-        }
-
-        /**
-         * What a Delete arm's {@code RETURNING} captures: the primary key followed by the encoded
-         * node key's columns outside it, the value the record carriers hold as their
-         * {@code returning} component. Both the echo check and the emitted {@code RETURNING} read
-         * it, so they cannot disagree. Empty off the Delete arm.
-         */
-        public Optional<Returning> deleteReturning() {
-            return deleteReturningOf(returnExpression, write);
-        }
-
-        // Static so the compact constructor can read it before the components are assigned.
-        private static Optional<Returning> deleteReturningOf(DmlReturnExpression returnExpression,
-                                                             OperationMember.Write.Dml write) {
-            if (!(write instanceof OperationMember.Write.Delete)) {
-                return Optional.empty();
-            }
-            var encode = switch (returnExpression) {
-                case DmlReturnExpression.EncodedSingle e -> e.encode();
-                case DmlReturnExpression.EncodedList e -> e.encode();
-                default -> throw new IllegalStateException(
-                    "a Delete arm carries only an encoded return; the compact constructor holds this");
-            };
-            return Optional.of(Returning.widenedToNodeKey(write.table(), encode.paramSignature()));
         }
 
         /**
@@ -350,7 +283,7 @@ public sealed interface MutationField extends RootField
 
     /**
      * A record-returning DML mutation: the schema field carries
-     * {@code @mutation(typeName: UPDATE|DELETE)}, takes a DML input, and
+     * {@code @mutation(typeName: UPDATE)}, takes a DML input, and
      * returns a payload carrier (an SDL Object admitted by
      * {@code BuildContext.scanStructuralDmlPayload} as a single non-errors data field whose
      * element is an {@code @table}-bound type). Sibling to {@link DmlTableField}: the latter
@@ -360,12 +293,11 @@ public sealed interface MutationField extends RootField
      *
      * <p>The write payload ({@link #write()}, the {@link DmlWriteField} capability) carries the
      * verb identity and the per-verb input surface in one sealed home; the emitter forks on
-     * the arm. The Update and Delete arms source their
-     * SET/WHERE partition from the walker carrier ({@link UpdateRows} / {@link DeleteRows})
+     * the arm. The Update arm sources its
+     * SET/WHERE partition from the walker carrier ({@link UpdateRows})
      * riding the arm, never from a {@code TableInputArg}. Every arm reads {@link #returning()} for
-     * the {@code RETURNING} clause of the two-step DML: the primary key, widened to the node key on
-     * a DELETE whose payload ids need it (DELETE's echo is the whole post-image; UPDATE follows
-     * up with the data field's response SELECT).
+     * the {@code RETURNING} clause of the two-step DML: the primary key, which the data field's
+     * response SELECT follows up on.
      *
      * <p>{@link #returnType()} is the carrier's {@link ReturnTypeRef.ResultReturnType} with no
      * unwrap: the SDL's structural truth.
@@ -382,7 +314,7 @@ public sealed interface MutationField extends RootField
 
         public MutationDmlRecordField {
             Objects.requireNonNull(write, "write");
-            requireEchoMatchesReturning(write, returning);
+            Objects.requireNonNull(returning, "returning");
         }
         @Override public DomainReturnType domainReturnType() {
             return new DomainReturnType.Record(write.table());
@@ -399,7 +331,7 @@ public sealed interface MutationField extends RootField
      *
      * <p>The classifier admits
      * {@code (write.listInput() == true, dataField.wrapper().isList() == true)} and pairs the
-     * input cardinality to the data field's element type; the Update and Delete write arms are
+     * input cardinality to the data field's element type; the Update write arm is
      * live. The data table / input table agreement is structurally pinned by
      * the {@link ProducerBinding.DmlEmitted} compact constructor's
      * {@code reflectedClass.getName().equals(CatalogRefs.recordClass(tableRef).reflectionName())}
@@ -421,8 +353,8 @@ public sealed interface MutationField extends RootField
      * {@code buildMutationBulkDmlRecordFetcher}.
      *
      * <p>The write payload ({@link #write()}, the {@link DmlWriteField} capability) encodes
-     * the per-emit-shape dispatch: the Update and Delete arms drive per-row statements off their
-     * walker carriers.
+     * the per-emit-shape dispatch: the Update arm drives per-row statements off its
+     * walker carrier.
      *
      * @see no.sikt.graphitron.rewrite.generators.TypeFetcherGenerator
      */
@@ -438,7 +370,7 @@ public sealed interface MutationField extends RootField
 
         public MutationBulkDmlRecordField {
             Objects.requireNonNull(write, "write");
-            requireEchoMatchesReturning(write, returning);
+            Objects.requireNonNull(returning, "returning");
             if (!write.listInput()) {
                 throw new IllegalArgumentException(
                     "MutationBulkDmlRecordField requires a bulk (list) input surface "

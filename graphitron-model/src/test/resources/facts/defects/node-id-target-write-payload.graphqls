@@ -1,0 +1,43 @@
+# An ID a write hands with neither @nodeId nor @field is the node id of the row it wrote, so exactly one
+# node must declare itself over the written table, for an ID field of the payload it returns as for an
+# ID it returns bare. language has no node: Mutation.dropLanguage's ID and the id field of
+# Mutation.dropLanguagePayload's and Mutation.addLanguagePayload's payloads draw
+# NODE_ID_TARGET_UNRESOLVED at their @mutation, the detail the occurrence. category has two:
+# Mutation.dropCategoryPayload's id draws NODE_ID_TARGET_AMBIGUOUS.
+#
+# The near miss draws nothing: Mutation.dropFilmPayload's payload id over film, which one node
+# declares itself over.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
+type Category implements Node @table(name: "category") @node { id: ID! @nodeId }
+type CategoryAlias implements Node @table(name: "category") @node { id: ID! @nodeId }
+
+type Query { films: [Film!]! }
+
+input FilmKeyInput { filmId: Int! @field(name: "film_id") }
+input CategoryKeyInput { categoryId: Int! @field(name: "category_id") }
+input LanguageKeyInput { languageId: Int! @field(name: "language_id") }
+input LanguageInput { name: String! }
+
+type LanguageIdPayload { id: ID }
+type LanguageAddedPayload { id: ID }
+type CategoryIdPayload { id: ID }
+type FilmIdPayload { id: ID }
+
+type Mutation {
+  dropLanguage(in: LanguageKeyInput!): ID @mutation(typeName: DELETE, table: "language")
+  dropLanguagePayload(in: LanguageKeyInput!): LanguageIdPayload @mutation(typeName: DELETE, table: "language")
+  addLanguagePayload(in: LanguageInput!): LanguageAddedPayload @mutation(typeName: INSERT, table: "language")
+  dropCategoryPayload(in: CategoryKeyInput!): CategoryIdPayload @mutation(typeName: DELETE, table: "category")
+
+  dropFilmPayload(in: FilmKeyInput!): FilmIdPayload @mutation(typeName: DELETE, table: "film")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                      coordinate
+  NODE_ID_TARGET_UNRESOLVED, Mutation.dropLanguage
+  NODE_ID_TARGET_UNRESOLVED, Mutation.dropLanguagePayload
+  NODE_ID_TARGET_UNRESOLVED, Mutation.addLanguagePayload
+  NODE_ID_TARGET_AMBIGUOUS,  Mutation.dropCategoryPayload
+  """)

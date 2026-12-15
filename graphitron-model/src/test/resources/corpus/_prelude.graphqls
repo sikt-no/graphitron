@@ -29,7 +29,7 @@
 enum Member {
   Select Join OnReturnTable OnParticipant OrderBy PolymorphicOrderBy Paginate Lookup
   NodeResolve EntityResolve Count Facet Pivot Reentry
-  Update Delete UpdateMatching DeleteMatching RoutineWrite
+  Update UpdateMatching DeleteMatching RoutineWrite
 }
 
 enum TargetWrapper { Single List }

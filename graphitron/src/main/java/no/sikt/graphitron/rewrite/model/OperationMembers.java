@@ -131,11 +131,8 @@ public final class OperationMembers {
             shape(Set.of(Kind.NODE_RESOLVE), Set.of())),
 
         // Mutation roots. The projected / discriminated direct-DML returns re-query at their
-        // own site, so the direct-return leaf declares REENTRY optional. Read alone that
-        // widens DELETE (whose direct return is always encoded and mints no reentry): the
-        // real fence moved below the image check, to the leaf constructor, which rejects a
-        // Delete arm beside any table-bound return, so a reentry-minting DELETE is
-        // unconstructible rather than image-rejected.
+        // own site, so the direct-return leaf declares REENTRY optional; an encoded return
+        // mints none.
         Map.entry(MutationField.DmlTableField.class,
             shape(Set.of(Kind.WRITE), Set.of(Kind.REENTRY))),
         Map.entry(MutationField.MutationRoutineWriteField.class,
@@ -185,8 +182,6 @@ public final class OperationMembers {
         Map.entry(ChildField.ComputedField.class,
             shape(Set.of(Kind.SELECT), Set.of(Kind.JOIN))),
         Map.entry(ChildField.SingleRecordIdField.class,
-            shape(Set.of(), Set.of())),
-        Map.entry(ChildField.SingleRecordIdFieldFromReturning.class,
             shape(Set.of(), Set.of())),
         Map.entry(ChildField.ErrorsField.class,
             shape(Set.of(), Set.of()))
@@ -262,7 +257,6 @@ public final class OperationMembers {
             case ChildField.RecordReadField _ -> List.of();
             case ChildField.RecordCompositeField _ -> List.of();
             case ChildField.SingleRecordIdField _ -> List.of();
-            case ChildField.SingleRecordIdFieldFromReturning _ -> List.of();
             case ChildField.ErrorsField _ -> List.of();
         };
         return finish(leaf, base);

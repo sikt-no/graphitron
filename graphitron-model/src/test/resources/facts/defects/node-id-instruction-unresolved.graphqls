@@ -17,6 +17,10 @@
 # lands on the field's table: Query.inventoriesByCondition's on inventory, which no node is over. The
 # near miss, Query.languagesByCondition, lands on language, whose one node it takes, and names
 # language_id past it.
+#
+# A write's input is judged as a read's: Mutation.deleteInventoryById keys inventory by a bare id and
+# Mutation.deleteFilmCardsById keys film by bare ids, each refused at its input field as at the id the
+# delete returns.
 
 interface Node { id: ID! }
 
@@ -142,12 +146,18 @@ type Query {
 
 input InventoryKey { inventoryId: Int @field(name: "inventory_id") }
 input FilmKey { filmId: Int @field(name: "film_id") }
+input InventoryIdKey { id: ID! @nodeId }
+input FilmIdKey { ids: [ID!] @nodeId }
 
 type Mutation {
   "Returns the ID of a row of inventory, which no node declares itself over."
   deleteInventory(in: InventoryKey!): ID @mutation(typeName: DELETE, table: "inventory")
   "Returns the ID of a row of film, which two nodes declare themselves over."
   deleteFilmCard(in: FilmKey!): ID @mutation(typeName: DELETE, table: "film")
+  "Keys inventory by a bare id: the input's own node is no more inferable than the returned one."
+  deleteInventoryById(in: InventoryIdKey!): ID @mutation(typeName: DELETE, table: "inventory")
+  "Keys film by bare ids, film's two nodes leaving them no one node to decode as."
+  deleteFilmCardsById(in: FilmIdKey!): [ID!] @mutation(typeName: DELETE, table: "film")
   rentFilmUntyped(inventoryId: Int!, customerId: ID! @nodeId): [Rental!]!
     @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
     @reference(path: [{table: "rental"}])
@@ -181,6 +191,10 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   Language.filmsByUntypedColumn(actorRef:), NODE_ID_TARGET_UNRESOLVED
   Mutation.deleteFilmCard,            NODE_ID_TARGET_AMBIGUOUS
   Mutation.deleteInventory,           NODE_ID_TARGET_UNRESOLVED
+  Mutation.deleteInventoryById,       NODE_ID_TARGET_UNRESOLVED
+  InventoryIdKey.id,                  NODE_ID_TARGET_UNRESOLVED
+  Mutation.deleteFilmCardsById,       NODE_ID_TARGET_AMBIGUOUS
+  FilmIdKey.ids,                      NODE_ID_TARGET_AMBIGUOUS
   Mutation.rentFilmUntyped(customerId:),       NODE_ID_TARGET_UNRESOLVED
   Mutation.rentFilmUntypedColumn(customerId:), NODE_ID_TARGET_UNRESOLVED
   PlainFilter.id,                     NODE_ID_SHADOWS_COLUMN
@@ -209,6 +223,10 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   NODE_ID_TYPE_NAME_ON_OWN_ID,      Language
   NODE_ID_TARGET_AMBIGUOUS,         Mutation.deleteFilmCard
   NODE_ID_TARGET_UNRESOLVED,        Mutation.deleteInventory
+  NODE_ID_TARGET_UNRESOLVED,        Mutation.deleteInventoryById
+  NODE_ID_TARGET_UNRESOLVED,        Mutation.deleteInventoryById(in.id:)
+  NODE_ID_TARGET_AMBIGUOUS,         Mutation.deleteFilmCardsById
+  NODE_ID_TARGET_AMBIGUOUS,         Mutation.deleteFilmCardsById(in.ids:)
   NODE_ID_SHADOWS_COLUMN,           id
   NODE_ID_TARGET_AMBIGUOUS,         Query.cards(filmId:)
   NODE_ID_TARGET_UNRESOLVED,        Query.inventories(filmId:)

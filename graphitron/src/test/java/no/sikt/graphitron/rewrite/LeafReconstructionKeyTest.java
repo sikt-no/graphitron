@@ -110,8 +110,6 @@ class LeafReconstructionKeyTest {
             triple("parent table row through a helper method", "inline", "computed column")),
         Map.entry(ChildField.SingleRecordIdField.class,
             triple("produced record's key columns", "inline", "encoded node id")),
-        Map.entry(ChildField.SingleRecordIdFieldFromReturning.class,
-            triple("DML RETURNING keys", "inline", "encoded node id")),
         Map.entry(ChildField.ErrorsField.class,
             triple("error transport (payload accessor | outcome wrapper)", "inline", "errors list")));
 

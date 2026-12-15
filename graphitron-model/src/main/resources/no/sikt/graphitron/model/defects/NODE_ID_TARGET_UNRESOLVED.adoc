@@ -1,4 +1,4 @@
-Reported at the `@nodeId`, or at the `@mutation` for a write's `ID` return; the detail names an occurrence.
+Reported at the `@nodeId`, or at the `@mutation` for a write's `ID` return or an `ID` field of its payload; the detail names an occurrence.
 
 An id written without `typeName:` takes its node from a table: the record a xref:directives/service.adoc[`@service`] slot takes, else the field's return table, else the table xref:directives/mutation.adoc[`@mutation(table:)`] names. Here that table is one no node type declares itself over, or there is no table at all, so there is no type id or key to decode against.
 

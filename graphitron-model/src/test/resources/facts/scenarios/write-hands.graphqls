@@ -1,8 +1,10 @@
 # How many rows a write hands its payload's fields: many where one input may match many rows or the
 # write's field takes a list argument, one otherwise. An insert matches no row, so a list argument
-# alone makes it hand many. A delete whose input covers no key, with @mutation(multiRow: true),
-# matches every row its filter does and hands them all, the field declaring a list; one keyed by its
-# table's primary key matches one row per input, and the store states the key it covers.
+# alone makes it hand many. For a delete, how many rows one input matches is decided by the key its
+# input covers, not by multiRow as written: one keyed by its table's primary key matches one row per
+# input, and hands one, even with @mutation(multiRow: true); one whose input covers no key, with
+# multiRow, matches every row its filter does and hands them all, the field declaring a list, whether
+# the argument is a list (dropFilmsOfYear) or one filter (dropFilmsOfOneYear).
 
 interface Node { id: ID! }
 type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
@@ -26,6 +28,9 @@ type Mutation {
   dropFilm(in: FilmDeleteInput!): ID @mutation(typeName: DELETE, table: "film")
   dropFilms(in: [FilmDeleteInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film")
   dropFilmsOfYear(in: [FilmYearInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film", multiRow: true)
+  dropFilmsOfOneYear(in: FilmYearInput!): [ID!]! @mutation(typeName: DELETE, table: "film", multiRow: true)
+  "multiRow as written, but keyed by the primary key: one row per input, so one ID answers it."
+  dropKeyedFilm(in: FilmDeleteInput!): ID @mutation(typeName: DELETE, table: "film", multiRow: true)
 }
 
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_write", rows: """
@@ -33,15 +38,27 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_write", ro
   Mutation.addFilm,         INSERT,        , ONE
   Mutation.addFilms,        INSERT,        , MANY
   Mutation.updateFilm,      UPDATE, ONE,     ONE
-  Mutation.dropFilm,        DELETE, ONE,     ONE
-  Mutation.dropFilms,       DELETE, ONE,     MANY
-  Mutation.dropFilmsOfYear, DELETE, MANY,    MANY
+  Mutation.dropFilm,        DELETE, ONE,
+  Mutation.dropFilms,       DELETE, ONE,
+  Mutation.dropFilmsOfYear, DELETE, MANY,
+  Mutation.dropFilmsOfOneYear, DELETE, MANY,
+  Mutation.dropKeyedFilm,   DELETE, MANY,
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_match", rows: """
+  coordinate,               matches, hands
+  Mutation.dropFilm,        ONE,     ONE
+  Mutation.dropFilms,       ONE,     MANY
+  Mutation.dropFilmsOfYear, MANY,    MANY
+  Mutation.dropFilmsOfOneYear, MANY, MANY
+  Mutation.dropKeyedFilm,   ONE,     ONE
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write", rows: """
-  coordinate,         key_constraint, on_miss
-  Mutation.dropFilm,  film_pkey,      ANSWER_INPUT_KEY
-  Mutation.dropFilms, film_pkey,      ANSWER_INPUT_KEY
+  coordinate,             key_constraint, on_miss
+  Mutation.dropFilm,      film_pkey,      ANSWER_INPUT_KEY
+  Mutation.dropFilms,     film_pkey,      ANSWER_INPUT_KEY
+  Mutation.dropKeyedFilm, film_pkey,      ANSWER_INPUT_KEY
   """)
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
