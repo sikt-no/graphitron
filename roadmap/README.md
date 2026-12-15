@@ -66,7 +66,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
 | `R1267` | The faceted connections graphitron generates facets for are a stored fact <sub>blocked by: [faceted-child-and-table-interface-connections](faceted-child-and-table-interface-connections.md)</sub> | In Review | 2026-12-15 <sub>created 2026-12-14</sub> | [plan](faceted-connection-sets-are-stored.md) |
-| `R1129` | A build can have every mutation field write a begin message, with or without @outbox | Spec | 2026-12-15 <sub>created 2026-10-29</sub> | [plan](mutation-transaction-hook.md) |
+| `R1129` | A build can have every mutation field write a begin message, with or without @outbox | Ready | 2026-12-15 <sub>created 2026-10-29</sub> | [plan](mutation-transaction-hook.md) |
 | `R730` | The javadoc reference gate reaches test sources, and the capture-API residue it missed | Ready | 2026-08-19 | [plan](capture-api-residue-after-nodehood-move.md) |
 | `R393` | Declare the joined-table base-to-detail join on @discriminator(reference:) | Spec | 2026-08-13 <sub>created 2026-06-26</sub> | [plan](joined-table-base-detail-fk-override.md) |
 | `R92` | Surface database CHECK constraints as Jakarta validation rules | Spec | 2026-08-06 | [plan](catalog-check-constraint-validation.md) |
@@ -679,7 +679,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R1264` [**An @outbox argMapping path on $error that ends on a node id may name a key column after it**](outbox-error-node-id-key-column.md) — Backlog, feature
 - `R460` [**Targeted read-only enforcement for query paths graphitron does not control (@routine, @service)**](query-read-only-enforcement.md) — Backlog, architecture
 - `R1108` [**The user manual documents the owned-connection engine as the primary path**](manual-catches-up-with-owned-connection-engine.md) — Backlog, docs
-- `R1129` [**A build can have every mutation field write a begin message, with or without @outbox**](mutation-transaction-hook.md) — Spec, feature
+- `R1129` [**A build can have every mutation field write a begin message, with or without @outbox**](mutation-transaction-hook.md) — Ready, feature
 - `R996` [**A tenant-scoped row referencing another tenant routes on the referenced tenant**](cross-tenant-reference-from-tenant-scoped-parent.md) — Backlog, architecture
 - `R505` [**Tenant-index tables: per-row tenant routing off an index parent**](tenant-index-parent-row-routing.md) — Backlog, architecture
 - `R995` [**The cross-scope tenant check sees every table a batched statement joins**](tenant-reach-includes-join-path-tables.md) — Backlog, architecture
