@@ -40,9 +40,7 @@ import no.sikt.graphitron.model.diagnostics.Arity;
 import no.sikt.graphitron.rewrite.model.OperationMember;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.rewrite.model.DmlKind;
-import no.sikt.graphitron.rewrite.model.ErrorArmAnswer;
 import no.sikt.graphitron.rewrite.model.ErrorChannel;
-import no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError;
 import no.sikt.graphitron.rewrite.model.DmlReturnExpression;
 import no.sikt.graphitron.rewrite.model.InputColumnBindingGroup;
 import no.sikt.graphitron.rewrite.model.InputField;
@@ -3989,7 +3987,7 @@ class FieldBuilder {
         // first-class success path, so a non-null single data field would have graphql-java's
         // non-null propagation null the whole payload and destroy the errors list. A list data
         // field renders the zero-row read as an empty list and is exempt from this rule; with an
-        // errors field present, detectStructuralDmlErrorChannel's error-arm check admits a non-null
+        // errors field present, the store's OUTCOME_FIELD_NON_NULL rule admits a non-null
         // list too, which the Outcome error arm renders as an empty list.
         var dataWrapper = buildWrapper(admit.dataField());
         if (dataWrapper instanceof FieldWrapper.Single single && !single.nullable()) {
@@ -4001,13 +3999,7 @@ class FieldBuilder {
                 + "list. Remove the '!' from the data field's type"));
         }
 
-        var channelResult = detectStructuralDmlErrorChannel(payloadName);
-        if (channelResult instanceof StructuralDmlErrorChannel.RuleViolation violation) {
-            return new UnclassifiedField(parentTypeName, name, location, violation.rejection());
-        }
-        Optional<ErrorChannel.Mapped> channel =
-            channelResult instanceof StructuralDmlErrorChannel.Present present
-                ? Optional.of(present.channel()) : Optional.empty();
+        Optional<ErrorChannel.Mapped> channel = detectStructuralDmlErrorChannel(payloadName);
 
         // A grounded binding implies the carrier registered as a JooqTableRecordType at the
         // producing edge (registerProducerBackedCarrier runs before this field classifies), so
@@ -4336,20 +4328,14 @@ class FieldBuilder {
             return null;
         }
 
-        // Mixed members: structural rejection. Schema author signalled an errors channel
-        // (at least one @error member) but added non-@error members; not supported and not
-        // planned.
         if (!nonErrorMembers.isEmpty()) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural("errors-shaped field on polymorphic '" + returnType.returnTypeName()
-                    + "' must have every member declared @error; non-@error member(s): "
-                    + String.join(", ", nonErrorMembers)));
+            throw new IllegalStateException("the errors field " + parentTypeName + "." + name
+                + " mixes @error and other members, which the store refuses as ERRORS_FIELD_MIXED_MEMBERS"
+                + " before the walk reads it");
         }
-
-        // Field-level nullability: the errors field must be a nullable list. A non-list
-        // shape (single) is rejected; a non-null list (`[X]!` / `[X!]!`) is the store's.
         if (!(returnType.wrapper() instanceof FieldWrapper.List list)) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural("errors-shaped field of @error type(s) must be a list; declared as a single value. "
-                    + "Use [" + returnType.returnTypeName() + "] or [" + returnType.returnTypeName() + "!]"));
+            throw new IllegalStateException("the errors field " + parentTypeName + "." + name
+                + " is a single value, which the store refuses as ERRORS_FIELD_NOT_A_LIST before the walk reads it");
         }
         if (!list.listNullable()) {
             throw new IllegalStateException("the errors field " + parentTypeName + "." + name
@@ -4396,31 +4382,6 @@ class FieldBuilder {
     }
 
     // ===== Carrier classifier: ErrorChannel resolution =====
-
-    /**
-     * The error-arm invariant of an outcome payload: every data field needs an
-     * {@link ErrorArmAnswer} other than {@link ErrorArmAnswer#NONE}. On the {@code ErrorList} arm
-     * (and on a {@code Success} whose value is {@code null}) a nullable data field answers
-     * {@code null} and a non-null plain list answers {@code []}; a non-null single or connection
-     * has no empty value, and a {@code null} there would bubble {@code NonNullableFieldWasNullError}
-     * up, dropping the sibling errors field. One rule for every producer on the {@code Outcome}
-     * transport (root {@code @service}, DML and {@code @routine} carriers), enforced here at
-     * classify time and nowhere else. The answer is derived from {@link BuildContext#buildWrapper},
-     * the same derivation every classified leaf's wrapper comes from, so an {@code @asConnection}
-     * list (still a list on the pre-rewrite schema read here) counts as a connection. Returns the
-     * rejection naming the first sibling of {@code errorsFieldDef} without an answer, or
-     * {@code null} when every sibling has one.
-     */
-    private ErrorChannelWalkerError.NonNullableSuccessProjectionField nonNullableSuccessProjection(
-            GraphQLObjectType payloadObj, String payloadName, GraphQLFieldDefinition errorsFieldDef) {
-        for (var f : payloadObj.getFieldDefinitions()) {
-            if (f == errorsFieldDef) continue;
-            if (ErrorArmAnswer.of(ctx.buildWrapper(f)) == ErrorArmAnswer.NONE) {
-                return new ErrorChannelWalkerError.NonNullableSuccessProjectionField(payloadName, f.getName());
-            }
-        }
-        return null;
-    }
 
     /**
      * Channel-level reject rules that span multiple {@code @error} types in the same
@@ -4520,47 +4481,25 @@ class FieldBuilder {
 
 
     /**
-     * Structural detection of a DML payload's error channel. Scans the payload
-     * SDL for an errors-shaped field (via {@link BuildContext#detectErrorsFieldShape}), runs
-     * the channel-level handler rules (rule 7 and rule 8) inline, then the
-     * error-arm rule on the data fields ({@link #nonNullableSuccessProjection}), and produces
-     * either an {@link ErrorChannel.Mapped} binding, an empty result when the payload has no
-     * errors-shaped field, or a rule-violation rejection naming the offending field.
+     * Structural detection of a carrier payload's error channel: the {@link ErrorChannel.Mapped}
+     * binding of its errors-shaped field (via {@link BuildContext#detectErrorsFieldShape}), or empty
+     * when the payload has none. A directiveless structural carrier has no developer payload class,
+     * so its channel rides the typed Outcome wrapper the root {@code @service} fields already use.
+     * The store refuses a channel breaking the handler rules or a data field with no error-arm
+     * answer before the walk runs.
      */
-    private sealed interface StructuralDmlErrorChannel {
-        record None() implements StructuralDmlErrorChannel {}
-        // A directiveless structural carrier has no developer payload class, so its channel rides
-        // the typed Outcome wrapper the root @service fields already use.
-        record Present(ErrorChannel.Mapped channel) implements StructuralDmlErrorChannel {}
-        record RuleViolation(Rejection rejection) implements StructuralDmlErrorChannel {}
-    }
-
-    private StructuralDmlErrorChannel detectStructuralDmlErrorChannel(String payloadSdlName) {
-        if (payloadSdlName == null) return new StructuralDmlErrorChannel.None();
+    private Optional<ErrorChannel.Mapped> detectStructuralDmlErrorChannel(String payloadSdlName) {
+        if (payloadSdlName == null) return Optional.empty();
         var payloadType = ctx.schema.getType(payloadSdlName);
         if (!(payloadType instanceof graphql.schema.GraphQLObjectType payloadObj)) {
-            return new StructuralDmlErrorChannel.None();
+            return Optional.empty();
         }
         for (var f : payloadObj.getFieldDefinitions()) {
             var errorTypes = ctx.detectErrorsFieldShape(f);
             if (errorTypes == null) continue;
-            String handlerCardinality = checkChannelLevelHandlerRules(errorTypes);
-            if (handlerCardinality != null) {
-                return new StructuralDmlErrorChannel.RuleViolation(Rejection.structural(
-                    "errors-shaped carrier field '" + f.getName() + "': " + handlerCardinality));
-            }
-            String duplicateMatchCriteria = checkDuplicateMatchCriteria(errorTypes);
-            if (duplicateMatchCriteria != null) {
-                return new StructuralDmlErrorChannel.RuleViolation(Rejection.structural(
-                    "errors-shaped carrier field '" + f.getName() + "': " + duplicateMatchCriteria));
-            }
-            var nonNullable = nonNullableSuccessProjection(payloadObj, payloadSdlName, f);
-            if (nonNullable != null) {
-                return new StructuralDmlErrorChannel.RuleViolation(nonNullable);
-            }
-            return new StructuralDmlErrorChannel.Present(new ErrorChannel.Mapped(errorTypes));
+            return Optional.of(new ErrorChannel.Mapped(errorTypes));
         }
-        return new StructuralDmlErrorChannel.None();
+        return Optional.empty();
     }
 
     /**
@@ -5188,12 +5127,7 @@ class FieldBuilder {
         // The @table-element data field: the table match across the write-target rungs is owned by
         // resolveUpdateWriteTarget, and the resolved write target is that same payload table, so no
         // separate table-match check is needed here.
-        var dmlChannelResult = detectStructuralDmlErrorChannel(returnType.returnTypeName());
-        if (dmlChannelResult instanceof StructuralDmlErrorChannel.RuleViolation rv) {
-            return new UnclassifiedField(parentTypeName, name, location, rv.rejection());
-        }
-        Optional<ErrorChannel.Mapped> dmlChannel = (dmlChannelResult instanceof StructuralDmlErrorChannel.Present p)
-            ? Optional.of(p.channel()) : Optional.empty();
+        Optional<ErrorChannel.Mapped> dmlChannel = detectStructuralDmlErrorChannel(returnType.returnTypeName());
 
         // UpdateRows walker: PK-or-UK identification + SET/WHERE partition over the already-classified
         // input fields. On Err, preserve the typed UpdateRowsError arm verbatim. Cardinality-independent:
@@ -5475,12 +5409,7 @@ class FieldBuilder {
             }
         }
 
-        var dmlChannelResult = detectStructuralDmlErrorChannel(returnType.returnTypeName());
-        if (dmlChannelResult instanceof StructuralDmlErrorChannel.RuleViolation rv) {
-            return new UnclassifiedField(parentTypeName, name, location, rv.rejection());
-        }
-        Optional<ErrorChannel.Mapped> dmlChannel = (dmlChannelResult instanceof StructuralDmlErrorChannel.Present p)
-            ? Optional.of(p.channel()) : Optional.empty();
+        Optional<ErrorChannel.Mapped> dmlChannel = detectStructuralDmlErrorChannel(returnType.returnTypeName());
 
         if (inputArg.list()) {
             return new MutationField.MutationBulkDmlRecordField(

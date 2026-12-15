@@ -1,12 +1,9 @@
 package no.sikt.graphitron.rewrite.validation;
 
 import no.sikt.graphitron.model.diagnostics.BuildWarning;
-import no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
-import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.model.ChildField;
-import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.SourceEnvelope;
 import no.sikt.graphitron.rewrite.test.tier.UnitTier;
@@ -45,32 +42,6 @@ class CarrierPayloadErrorChannelValidationTest {
         type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
         type Query { rental: Rental }
         """;
-
-    private static void assertRejectedForNonNullData(GraphitronSchema schema, String fieldName,
-            String payload, String dataField) {
-        var expected = new ErrorChannelWalkerError.NonNullableSuccessProjectionField(payload, dataField);
-        assertThat(schema.field("Mutation", fieldName))
-            .isInstanceOfSatisfying(GraphitronField.UnclassifiedField.class, u -> assertThat(u.rejection())
-                .isEqualTo(expected));
-        // The rule has one home, the classifier: the payload still classifies when its producer is
-        // rejected, so a second check over the payload's leaves would report the field again.
-        assertThat(validate(schema))
-            .filteredOn(e -> e.rejection() instanceof ErrorChannelWalkerError.NonNullableSuccessProjectionField)
-            .singleElement()
-            .satisfies(e -> {
-                assertThat(e.coordinate()).isEqualTo("Mutation." + fieldName);
-                assertThat(e.message()).contains(expected.message());
-            });
-    }
-
-    @Test
-    void dmlPayloadWithErrors_nonNullSingleDataField_isRejected() {
-        var schema = TestSchemaHelper.buildSchema(ERRORS + FILM + """
-            type FilmPayload { film: Film! errors: [CarrierError] }
-            type Mutation { updateFilm(in: FilmInput!): FilmPayload @mutation(typeName: UPDATE, table: "film") }
-            """);
-        assertRejectedForNonNullData(schema, "updateFilm", "FilmPayload", "film");
-    }
 
     @Test
     void dmlPayloadWithErrors_nonNullListDataField_isAccepted() {
@@ -124,22 +95,6 @@ class CarrierPayloadErrorChannelValidationTest {
         assertThat(schema.field("Mutation", "rentFilm"))
             .isInstanceOf(MutationField.MutationRoutineWriteRecordField.class);
         assertThat(validate(schema)).isEmpty();
-    }
-
-    @Test
-    void routinePayloadWithErrors_nonNullSingleDataField_isRejected() {
-        // The routine classifier's zero-row rule fires first for a non-null single; either way
-        // the producer is rejected exactly once.
-        var schema = TestSchemaHelper.buildSchema(ERRORS + RENTAL + """
-            type RentFilmPayload { rental: Rental! errors: [CarrierError] }
-            type Mutation {
-              rentFilm(inventoryId: Int!, customerId: Int!): RentFilmPayload
-                @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
-            }
-            """);
-        assertThat(schema.field("Mutation", "rentFilm")).isInstanceOf(GraphitronField.UnclassifiedField.class);
-        assertThat(validate(schema)).filteredOn(e -> e.coordinate().startsWith("RentFilmPayload")).isEmpty();
-        assertThat(validate(schema)).filteredOn(e -> e.coordinate().equals("Mutation.rentFilm")).hasSize(1);
     }
 
     @Test

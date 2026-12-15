@@ -80,69 +80,6 @@ class ErrorChannelClassificationTest {
         assertThat(channelOf(schema)).isEmpty();
     }
 
-    @Test
-    void rule7_multipleValidationHandlersInSameChannel_rejectsCarrier() {
-        // Two @error types each carrying {handler: VALIDATION} in the same union → channel
-        // has two validation fan-out targets, which violates Rule 7. Surfaces as
-        // UnclassifiedField on the carrier (not on either @error type itself).
-        var schema = build("""
-            type ValidationA @error(handlers: [{handler: VALIDATION}]) {
-                path: [String!]!
-                message: String!
-            }
-            type ValidationB @error(handlers: [{handler: VALIDATION}]) {
-                path: [String!]!
-                message: String!
-            }
-            union SakError = ValidationA | ValidationB
-            type SakPayload {
-                film: Film
-                errors: [SakError]
-            }
-            """ + DML_SAK);
-
-        var field = schema.field("Mutation", "sak");
-        assertThat(field).isInstanceOf(UnclassifiedField.class);
-        var u = (UnclassifiedField) field;
-        assertThat(u.reason())
-            .contains("more than one {handler: VALIDATION}")
-            .contains("ValidationA")
-            .contains("ValidationB");
-    }
-
-    @Test
-    void nonNullableSuccessProjectionField_rejectsCarrier() {
-        // A success-projection (data) field declared non-null with no empty value (a single
-        // value here) would resolve null on the ErrorList
-        // arm, which raises NonNullableFieldWasNullError and bubbles the null up to the outcome
-        // field, dropping the sibling errors field (the silent errors-drop the wrapper transport
-        // exists to prevent). The classifier rejects such an outcome type at classify time, before
-        // the wrapper is ever emitted. Surfaces as UnclassifiedField on the carrier (the
-        // detectStructuralDmlErrorChannel rule violation), not on the payload type.
-        var schema = build("""
-            type ValidationErr @error(handlers: [{handler: VALIDATION}]) {
-                path: [String!]!
-                message: String!
-            }
-            type DbErr @error(handlers: [{handler: DATABASE, sqlState: "23503"}]) {
-                path: [String!]!
-                message: String!
-            }
-            union SakError = ValidationErr | DbErr
-            type SakPayload {
-                film: Film!
-                errors: [SakError]
-            }
-            """ + DML_SAK);
-
-        var field = schema.field("Mutation", "sak");
-        assertThat(field).isInstanceOf(UnclassifiedField.class);
-        var u = (UnclassifiedField) field;
-        assertThat(u.reason())
-            .contains("non-null success-projection field 'film'")
-            .contains("must be nullable");
-    }
-
     private static final String SAK_ERRORS_SDL = """
             type ValidationErr @error(handlers: [{handler: VALIDATION}]) {
                 path: [String!]!
@@ -232,122 +169,6 @@ class ErrorChannelClassificationTest {
     }
 
     @Test
-    void rule8_duplicateExceptionHandlersAcrossTypes_rejectsCarrier() {
-        // Identical (variant, criteria) ExceptionHandler tuples across two @error types in the
-        // same channel; the second is unreachable at dispatch.
-        var schema = build("""
-            type RuntimeA @error(handlers: [{handler: GENERIC, className: "java.lang.RuntimeException"}]) {
-                path: [String!]!
-                message: String!
-            }
-            type RuntimeB @error(handlers: [{handler: GENERIC, className: "java.lang.RuntimeException"}]) {
-                path: [String!]!
-                message: String!
-            }
-            union SakError = RuntimeA | RuntimeB
-            type SakPayload {
-                film: Film
-                errors: [SakError]
-            }
-            """ + DML_SAK);
-
-        var field = schema.field("Mutation", "sak");
-        assertThat(field).isInstanceOf(UnclassifiedField.class);
-        var u = (UnclassifiedField) field;
-        assertThat(u.reason())
-            .contains("identical match-criteria")
-            .contains("RuntimeA")
-            .contains("RuntimeB")
-            .contains("java.lang.RuntimeException");
-    }
-
-    @Test
-    void rule8_duplicateExceptionHandlersWithinSameType_rejectsCarrier() {
-        // Two ExceptionHandler entries on the same @error type's handlers array, identical
-        // criteria. A duplicate within a single @error is rejected the same way as one
-        // spanning two types.
-        var schema = build("""
-            type DupHandlers @error(handlers: [
-                {handler: GENERIC, className: "java.lang.RuntimeException"},
-                {handler: GENERIC, className: "java.lang.RuntimeException"}
-            ]) {
-                path: [String!]!
-                message: String!
-            }
-            union SakError = DupHandlers
-            type SakPayload {
-                film: Film
-                errors: [SakError]
-            }
-            """ + DML_SAK);
-
-        var field = schema.field("Mutation", "sak");
-        assertThat(field).isInstanceOf(UnclassifiedField.class);
-        var u = (UnclassifiedField) field;
-        assertThat(u.reason())
-            .contains("identical match-criteria")
-            .contains("DupHandlers")
-            .contains("java.lang.RuntimeException");
-    }
-
-    @Test
-    void rule8_duplicateSqlStateDatabaseHandlers_rejectsCarrier() {
-        // Identical DatabaseHandler(SqlState) tuples across two @error types; the second is unreachable.
-        var schema = build("""
-            type FkA @error(handlers: [{handler: DATABASE, sqlState: "23503"}]) {
-                path: [String!]!
-                message: String!
-            }
-            type FkB @error(handlers: [{handler: DATABASE, sqlState: "23503"}]) {
-                path: [String!]!
-                message: String!
-            }
-            union SakError = FkA | FkB
-            type SakPayload {
-                film: Film
-                errors: [SakError]
-            }
-            """ + DML_SAK);
-
-        var field = schema.field("Mutation", "sak");
-        assertThat(field).isInstanceOf(UnclassifiedField.class);
-        var u = (UnclassifiedField) field;
-        assertThat(u.reason())
-            .contains("identical match-criteria")
-            .contains("FkA")
-            .contains("FkB")
-            .contains("23503");
-    }
-
-    @Test
-    void rule8_duplicateVendorCodeDatabaseHandlers_rejectsCarrier() {
-        // Identical DatabaseHandler(VendorCode) tuples across two @error types; the second is unreachable.
-        var schema = build("""
-            type OraA @error(handlers: [{handler: DATABASE, code: "1"}]) {
-                path: [String!]!
-                message: String!
-            }
-            type OraB @error(handlers: [{handler: DATABASE, code: "1"}]) {
-                path: [String!]!
-                message: String!
-            }
-            union SakError = OraA | OraB
-            type SakPayload {
-                film: Film
-                errors: [SakError]
-            }
-            """ + DML_SAK);
-
-        var field = schema.field("Mutation", "sak");
-        assertThat(field).isInstanceOf(UnclassifiedField.class);
-        var u = (UnclassifiedField) field;
-        assertThat(u.reason())
-            .contains("identical match-criteria")
-            .contains("OraA")
-            .contains("OraB");
-    }
-
-    @Test
     void rule8_crossVariantOverlapIsAccepted() {
         // ExceptionHandler(SQLException) and DatabaseHandler(SqlState "23503") are different
         // variants. They may both match the same SQLException; §3 source-order picks the first.
@@ -373,35 +194,6 @@ class ErrorChannelClassificationTest {
         assertThat(channel.get().mappedErrorTypes())
             .extracting(et -> et.name())
             .containsExactly("FkErr", "DbErr");
-    }
-
-    @Test
-    void rule8_duplicateDatabaseMatchesWithoutDiscriminator_rejectsCarrier() {
-        // Two {DATABASE, matches: X} entries key on (Any, X): the second is unreachable, as it
-        // was when both lifted to one ExceptionHandler(SQLException).
-        var schema = build("""
-            type ColA @error(handlers: [{handler: DATABASE, matches: "BANKKONTONR"}]) {
-                path: [String!]!
-                message: String!
-            }
-            type ColB @error(handlers: [{handler: DATABASE, matches: "BANKKONTONR"}]) {
-                path: [String!]!
-                message: String!
-            }
-            union SakError = ColA | ColB
-            type SakPayload {
-                film: Film
-                errors: [SakError]
-            }
-            """ + DML_SAK);
-
-        var field = schema.field("Mutation", "sak");
-        assertThat(field).isInstanceOf(UnclassifiedField.class);
-        assertThat(((UnclassifiedField) field).reason())
-            .contains("identical match-criteria")
-            .contains("ColA")
-            .contains("ColB")
-            .contains("BANKKONTONR");
     }
 
     @Test
@@ -542,27 +334,6 @@ class ErrorChannelClassificationTest {
         var ef = (no.sikt.graphitron.rewrite.model.ChildField.ErrorsField) errorsField;
         assertThat(ef).isInstanceOf(no.sikt.graphitron.rewrite.model.ChildField.ErrorsField.class);
         assertThat(ef.errorTypes()).extracting(et -> et.name()).containsExactly("SimpleErr");
-    }
-
-    @Test
-    void payloadErrorsField_rejectsMultipleValidationHandlers() {
-        // Rule 7 (§1): a carrier with two VALIDATION-handler @error types in its errors channel
-        // is rejected at the structural DML-payload scan with the offending channel named.
-        var schema = TestSchemaHelper.buildSchema("""
-            type V1 @error(handlers: [{handler: VALIDATION}]) { path: [String!]! message: String! }
-            type V2 @error(handlers: [{handler: VALIDATION}]) { path: [String!]! message: String! }
-            type Film @table(name: "film") { title: String }
-            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
-            union DoubleVal = V1 | V2
-            type FilmPayload { films: [Film!] errors: [DoubleVal!] }
-            type Query { x: String }
-            type Mutation { updateFilms(in: [FilmInput!]!): FilmPayload @mutation(typeName: UPDATE, table: "film") }
-            """);
-
-        var mutField = schema.field("Mutation", "updateFilms");
-        assertThat(mutField).isInstanceOf(UnclassifiedField.class);
-        var reason = ((UnclassifiedField) mutField).rejection().message();
-        assertThat(reason).contains("errors-shaped carrier field 'errors'", "more than one", "VALIDATION");
     }
 
     // ===== The single @error type as the errors field's element =====
