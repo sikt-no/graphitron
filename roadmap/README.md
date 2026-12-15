@@ -45,9 +45,9 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
 | `R1252` | On owned connections a consumer can run an action after a real commit, never after a rollback <sub>blocked by: [mutation-transaction-hook](mutation-transaction-hook.md)</sub> | Ready | 2026-12-11 <sub>created 2026-12-10</sub> | [plan](owned-connection-after-commit-actions.md) |
 | `R1232` | @construct builds a type from the current context through argMapping <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | In Progress | 2026-12-12 <sub>created 2026-12-02</sub> | [plan](construct-builds-a-type-from-the-current-context.md) |
-| `R1255` | A cold capture plans as a warm one does and inserts what it reads first | In Progress | 2026-12-15 <sub>created 2026-12-10</sub> | [plan](cold-capture-near-warm.md) |
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
 | `R1246` | @asFacet on batched child connections and table-interface connections | In Review | 2026-12-14 <sub>created 2026-12-10</sub> | [plan](faceted-child-and-table-interface-connections.md) |
+| `R1255` | A cold capture plans as a warm one does and inserts what it reads first | In Review | 2026-12-15 <sub>created 2026-12-10</sub> | [plan](cold-capture-near-warm.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
 | `R1266` | An @error type carries a localized, user-facing name that clients and @outbox(on: ERROR) can read | Spec | 2026-12-15 <sub>created 2026-12-14</sub> | [plan](error-type-localized-name.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
@@ -719,7 +719,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R522` [**Reconcile the emitted-code seam-pin assertion convention with the testing doc**](emitted-seam-pin-assertion-convention.md) — Backlog, tech-debt
 - `R924` [**What must re-run is a walk of the keys the schema already declares**](stale-rows-follow-the-declared-keys.md) — Backlog, architecture
 - `R637` [**graphitron:dev reports schema-load failures as infrastructure**](dev-schema-load-failure-classification.md) — Backlog, bug
-- `R1255` [**A cold capture plans as a warm one does and inserts what it reads first**](cold-capture-near-warm.md) — In Progress, dx
+- `R1255` [**A cold capture plans as a warm one does and inserts what it reads first**](cold-capture-near-warm.md) — In Review, dx
 - `R757` [**A hard-killed dev session leaves a store file that never warms again**](hard-killed-holder-poisons-warm-start.md) — Backlog, cleanup
 - `R919` [**Two processes in one checkout both keep a warm store**](two-processes-one-checkout-keep-warm.md) — Backlog, dx
 - `R1248` [**graphitron:generate and graphitron:validate hold their fact store in memory**](generate-cold-run-store-in-memory.md) — Spec, dx, blocked by [cold-capture-near-warm](cold-capture-near-warm.md)

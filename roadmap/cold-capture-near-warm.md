@@ -1,7 +1,7 @@
 ---
 id: R1255
 title: "A cold capture plans as a warm one does and inserts what it reads first"
-status: In Progress
+status: In Review
 bucket: dx
 priority: 4
 theme: dev-loop
@@ -414,6 +414,19 @@ run by a general-purpose agent, the agent type not being offered in the revising
 19. **No page change is owed by this item.** Accepting the remainder is a priority decision about
     R1248, not a model rule. The page's "file-backed and persists warm across builds" is R1248's to
     change when it lands.
+
+**At handover** (2026-12-15, on trunk `f001465`, no code changed by the handing-over session):
+
+20. **Nothing on the current tree undercuts the item, and the body needs nothing more for the Done
+    reviewer.** Every symbol Implementation and Tests name resolves where the body says, and
+    fact-model.adoc's first-reading and cold-classpath paragraphs still state the delivered rules.
+    It asked for the history after `2999cc1` on the delivered paths and for the verification
+    build's trunk hash to be named, so round 1's build on `c6748e6` is not read as covering this
+    tree. *Done:* two commits touch those paths since, `0150330e` (R1228, `intent_` prose in
+    fact-model.adoc) and `a48ddb17` (the page's store-fed emitter half), neither in what this item
+    delivered. The full verification build (`mvn install -Plocal-db -T 1C`) passed on `f001465`,
+    `FirstReadingInsertTest` (5), `RulePlanGateTest` (7) and `PartitionSelectivityTest` (2) among
+    it.
 
 ## Reviewer findings
 
