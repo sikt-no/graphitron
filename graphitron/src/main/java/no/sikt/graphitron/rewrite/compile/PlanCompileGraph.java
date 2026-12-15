@@ -988,11 +988,15 @@ public final class PlanCompileGraph {
             UnitRef context = require(GlobalUnitKind.GRAPHITRON_CONTEXT);
             UnitRef lightFetcher = require(GlobalUnitKind.LIGHT_FETCHER);
             Set<UnitRef> frozen = frozenScaffoldUnits(plan, fixedRuntime);
+            // A write graphitron runs commits through the carrier as soon as it is done, from
+            // whichever fetchers unit holds the writing field: declared, not traced per write.
+            var ownedConnections = runtimeUnit("OwnedConnections");
             for (UnitRef fetchers : plan.typeUnits().fetchersUnits()) {
                 for (UnitRef scaffold : frozen) {
                     declared(fetchers, scaffold);
                 }
                 declared(fetchers, context);
+                ownedConnections.ifPresent(carrier -> declared(fetchers, carrier));
                 declared(schemaClass, fetchers);
             }
             // A call taking a generated scalar's component decodes the value through the generated

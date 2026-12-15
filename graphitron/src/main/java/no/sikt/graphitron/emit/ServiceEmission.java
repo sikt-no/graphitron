@@ -117,6 +117,11 @@ public final class ServiceEmission {
     private final Set<String> validating;
     /** The services that own their transactions ({@code transactionControl: SERVICE}), by coordinate. */
     private final Set<String> serviceControlled;
+    /**
+     * The services on the mutation root that run in graphitron's transaction, by coordinate: each call is
+     * the field's write, committed as soon as it returns.
+     */
+    private final Set<String> writing;
     /** The lifting occurrences whose rows a column of one shared table tells apart, by coordinate. */
     private final Map<String, DiscriminatedQuery.Row> discriminated;
     /** The services whose rows a column of one shared table tells apart, lifting or not. */
@@ -137,7 +142,7 @@ public final class ServiceEmission {
                             Map<String, FrameQuery.Row> frames, Map<String, CallQuery.Row> calls,
                             Map<String, FillQuery.Row> fills, Map<String, Map<Integer, BuildQuery.Result>> builds,
                             Map<String, LiftQuery.Row> lifts, Map<String, PolymorphicLiftQuery.Row> polymorphic,
-                            Set<String> validating, Set<String> serviceControlled,
+                            Set<String> validating, Set<String> serviceControlled, Set<String> writing,
                             Map<String, DiscriminatedQuery.Row> discriminated,
                             Set<String> toldApart,
                             Map<String, ConnectionQuery.Row> connections, Optional<String> tenantType,
@@ -158,6 +163,7 @@ public final class ServiceEmission {
         this.polymorphic = polymorphic;
         this.validating = validating;
         this.serviceControlled = serviceControlled;
+        this.writing = writing;
         this.discriminated = discriminated;
         this.toldApart = toldApart;
         this.connections = connections;
@@ -173,7 +179,7 @@ public final class ServiceEmission {
     public static ServiceEmission none() {
         return new ServiceEmission(false, Set.of(), Set.of(), Set.of(), RoutinePayloadQuery.Rows.empty(),
             InsertQuery.Rows.empty(), Set.of(), Set.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), Set.of(),
-            Map.of(),
+            Set.of(), Map.of(),
             Set.of(), Map.of(), Optional.empty(), Set.of(), Set.of());
     }
 
@@ -228,6 +234,7 @@ public final class ServiceEmission {
             byCoordinate(PolymorphicLiftQuery.read(store), PolymorphicLiftQuery.Row::coordinate),
             validating(store),
             serviceControlled(store),
+            writing(store),
             DiscriminatedQuery.read(store, targets),
             toldApart(store),
             graphConnections,
@@ -269,6 +276,28 @@ public final class ServiceEmission {
             .join(o).on(o.GRAPH_NAME.eq(p.GRAPH_NAME), o.COORDINATE.eq(p.COORDINATE))
             .where(p.GRAPH_NAME.eq(store.graphName()), p.KIND.eq("SERVICE"))
             .fetch(o.ELEMENT_COORDINATE));
+    }
+
+    /**
+     * The service occurrences on the mutation root whose service runs in graphitron's transaction, by
+     * coordinate: the call is the field's write, which commits as soon as it returns, before what the
+     * field reads.
+     */
+    private static Set<String> writing(StoreHandle store) {
+        var p = GRAPHITRON_OCCURRENCE_PRODUCER;
+        var o = GRAPHITRON_OCCURRENCE;
+        var f = GRAPHITRON_FIELD;
+        var ro = GRAPHQL_ROOT_OPERATION;
+        var v = GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE;
+        return Set.copyOf(store.dsl().selectDistinct(p.COORDINATE)
+            .from(p)
+            .join(o).on(o.GRAPH_NAME.eq(p.GRAPH_NAME), o.COORDINATE.eq(p.COORDINATE))
+            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .join(ro).on(ro.GRAPH_NAME.eq(f.GRAPH_NAME), ro.TYPE_NAME.eq(f.TYPE_NAME), ro.OPERATION.eq("MUTATION"))
+            .where(p.GRAPH_NAME.eq(store.graphName()), p.KIND.eq("SERVICE"), p.START.eq("ROOT"))
+            .andNotExists(org.jooq.impl.DSL.selectOne().from(v)
+                .where(v.GRAPH_NAME.eq(p.GRAPH_NAME), v.COORDINATE.eq(p.COORDINATE), v.OWNS_TRANSACTIONS.isTrue()))
+            .fetch(p.COORDINATE));
     }
 
     /** The query root occurrences whose producer calls a routine, by coordinate. */
@@ -618,11 +647,19 @@ public final class ServiceEmission {
             members = Optional.of(new CallEmitter.Polymorphic(poly.list(), each));
         }
         boolean validates = validating.contains(coordinate);
+        boolean wrapsCall = outbox.map(Outbox::wrapsCall).orElse(false);
+        boolean commits = writing.contains(coordinate);
+        // A write whose messages ride its transaction commits around a body answering the call alone, so
+        // what the body lifts is read after the commit, by a method of its own.
+        boolean liftsAfterCommit = wrapsCall && commits && (liftRef.isPresent() || members.isPresent());
         CallEmitter.Result.Emitted emitted;
         try {
             emitted = (CallEmitter.Result.Emitted) CallEmitter.body(call, fills.get(coordinate),
-                builds.getOrDefault(coordinate, Map.of()), runtime.fill(), bodyName, frameKey, liftRef, members,
-                validates ? Optional.of(runtime.validation()) : Optional.empty());
+                builds.getOrDefault(coordinate, Map.of()), runtime.fill(),
+                liftsAfterCommit ? fieldName + "Answer" : bodyName, frameKey,
+                liftsAfterCommit ? Optional.empty() : liftRef, liftsAfterCommit ? Optional.empty() : members,
+                validates ? Optional.of(runtime.validation()) : Optional.empty(),
+                commits && !wrapsCall ? Optional.of(runtime.routing().ownedConnections()) : Optional.empty());
         } catch (IllegalStateException refused) {
             throw notEmitted(fieldCoordinate, "CALL_REFUSED, " + refused.getMessage(), refused);
         }
@@ -634,15 +671,25 @@ public final class ServiceEmission {
             : answered(SessionIdentityRows.typeOf(call.resultType()).box(), frameKey.isPresent());
         String framed = bodyName;
         var written = new ArrayList<MethodSpec>();
-        boolean wrapsCall = outbox.map(Outbox::wrapsCall).orElse(false);
         if (outbox.isPresent() && frameKey.isPresent()) {
             throw new IllegalStateException(coordinate + " carries an @outbox under an object; the store"
                 + " admits one on a mutation field only");
         }
         if (wrapsCall) {
-            framed = fieldName + "Written";
-            written.addAll(written(outbox.get(), emitted.body(), framed, runtime.fetchersClass(), validates,
+            String wrapper = fieldName + "Written";
+            written.addAll(written(outbox.get(), emitted.body(), wrapper, runtime.fetchersClass(), validates,
                 serviceControlled.contains(coordinate)));
+            if (liftsAfterCommit) {
+                // The frame runs the lift, which runs the committed write first.
+                TypeName answered = emitted.body().returnType();
+                written.add(CallEmitter.liftAnswered(bodyName,
+                    CodeBlock.of("$T.$L(env, dsl)", runtime.fetchersClass(), wrapper),
+                    validates ? ((ParameterizedTypeName) answered).typeArguments().getFirst() : answered,
+                    liftRef, members,
+                    validates ? Optional.of(runtime.validation().outcome()) : Optional.empty()));
+            } else {
+                framed = wrapper;
+            }
         }
         // A child call's generated scalar arguments are decoded in its fetcher too, before the key is
         // loaded, so a wrong value fails the field it was given on; the batch decodes them again where

@@ -221,6 +221,11 @@ What you can rely on:
   mapping to 401, so an outage is not answered as an identity fault.
 * *A request that needs no database never acquires*, so it succeeds whatever
   the caller's identity.
+* *A rejection does not undo a write that committed.* A mutation field commits
+  its write before its payload is read (<<owned-path-transactions>>), so a
+  rejection raised while the payload acquires another connection leaves that
+  write, and every earlier field's, standing; only what was still uncommitted
+  rolls back.
 
 With `graphitron-jakarta-rest`, return the status from
 `GraphitronApplication.rejectedRequest(Throwable)`, which receives what rejected
@@ -243,14 +248,28 @@ escape hatch exclusively.
 [#owned-path-transactions]
 === Transactions on the owned-connection path
 
-Each top-level mutation field runs in one transaction. It begins the first time
-the field uses a connection and ends when the field's value is complete,
-payload included: it commits when the field succeeded and rolls back when the
-field failed. A field fails when its fetcher, or anything under it, threw,
-whether or not an `@error` channel turned the exception into a typed payload,
-or when a GraphQL error lies under the field's path. Fields commit
-independently of each other, in document order. A field that never touches the
-database opens no transaction. Query operations run in autocommit.
+Each top-level mutation field runs its write in one transaction. It begins the
+first time the field uses a connection. Where the field writes through
+Graphitron, an `INSERT`, `UPDATE` or `DELETE`, a routine write, or a `@service`
+in Graphitron's transaction, the transaction commits as soon as the write is
+done, its `@outbox` messages with it, before anything reads the rows written:
+the re-read of the written rows by key and every read of the field's payload
+run afterwards, in a fresh transaction on the same connection, which ends when
+the field's value is complete. A field that fails before its write committed
+rolls the write back. It fails when its fetcher threw, whether or not an
+`@error` channel turned the exception into a typed payload, or when a GraphQL
+error lies under the field's path. Fields commit independently of each other,
+in document order. A field that never touches the database opens no
+transaction. Query operations run in autocommit.
+
+Once the write has committed, nothing undoes it. An error after the commit is a
+read's: no `@error` handler claims it, since an error list would describe a
+write that stands, so it is redacted or surfaced as any unmatched error is, and
+the field's `@outbox(on: ERROR)` messages are not written. A child of the
+payload that fails after the commit leaves the field's value standing, with the
+error at the child's path. A re-read that finds no row, as row-level security
+can hide one, fails the field with an error at its path, and the write stays
+committed.
 
 Nested transactions are not flattened (Alf, 2026-12-02). A `transaction(...)` or
 `transactionResult(...)` opened while a transaction is open takes a savepoint, as
@@ -320,14 +339,18 @@ still leaves nothing behind (Alf, 2026-11-18).
 
 A field reported as successful has committed, and a field that rolled back is
 never shown with a value: a field that rolled back because of an error under it
-(a nested read in its payload that failed, say) is `null`, like one that failed
-itself; only an `@error` channel's payload, which describes the failure, is
-kept. If the commit fails, or the database had already aborted the transaction
-(on PostgreSQL, any statement that failed inside it aborts it, and the driver's
-commit then rolls back without an error), the field is reported as failed: its
-value becomes `null` and the response carries an error at its path, logged under
-the error's reference through your `FetcherErrorLog` like any unmatched fetcher
-failure. Later fields in the operation still run.
+is `null`, like one that failed itself; only an `@error` channel's payload,
+which describes the failure, is kept. A field whose write committed early never
+rolls back, so its value stands. If the commit fails, or the database had
+already aborted the transaction (on PostgreSQL, any statement that failed
+inside it aborts it, and the driver's commit then rolls back without an error),
+the write rolls back as on any other failure: an early commit's failure reaches
+the field's fetcher, which routes it like an exception its write threw, and a
+failure settling the field later makes its value `null` with an error at its
+path, logged under the error's reference through your `FetcherErrorLog` like
+any unmatched fetcher failure. Either way the field's `@outbox(on: ERROR)`
+messages are written and its success messages are not. Later fields in the
+operation still run.
 
 The mutations run one field at a time. An engine configured with a mutation
 execution strategy other than graphql-java's serial one
@@ -336,7 +359,7 @@ starts, since each field settles when the next one starts.
 
 In a multi-tenant build each connection the field touches has its own
 transaction: there is no transaction across connections. Before committing
-anything, Graphitron checks every connection the field used, the PostgreSQL
+anything, the write's early commit included, Graphitron checks every connection the field used, the PostgreSQL
 aborted-transaction check included, and a field rolls back on every connection
 when any of them is not clean. Only then do they commit, in the order the field
 first used them, so a field is left partly committed only when a commit itself
@@ -350,7 +373,9 @@ nothing.
 Under `CommitPolicy.ROLLBACK_ONLY`, the dev-execution mode, each field is one
 savepoint in a single operation transaction that is discarded at the end, so
 later fields observe earlier ones, and a nested transaction inside a field is
-a savepoint inside the field's.
+a savepoint inside the field's. A write's early commit there releases its
+savepoint, and the field's reads take a fresh one: the operation still rolls
+back whole.
 
 On the escape-hatch path Graphitron opens no scope per mutation field; each
 generated write runs in its own transaction on your `DSLContext`, which commits

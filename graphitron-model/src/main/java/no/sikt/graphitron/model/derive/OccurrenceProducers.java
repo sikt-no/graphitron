@@ -29,7 +29,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER_CANDIDATE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RETURNING;
 import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.selectOne;
 
@@ -138,13 +137,6 @@ public final class OccurrenceProducers {
             List.of(pw.GRAPH_NAME, pw.COORDINATE, pw.KIND, pw.MATCHES, pw.HANDS, pw.TABLE_SOURCE_NAME, pw.TABLE_SCHEMA,
                 pw.TABLE_NAME),
             "graphitron_occurrence_producer_write_rule", graph);
-        // The columns each write's RETURNING carries, off the writes just stated: the written table's
-        // primary key, and the key of a node whose id is encoded off the written row.
-        var wr = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RETURNING;
-        stage(dsl, wr, List.of(wr.GRAPH_NAME, wr.COORDINATE, wr.COLUMN_NAME),
-            List.of(wr.GRAPH_NAME, wr.COORDINATE, wr.COLUMN_NAME, wr.TABLE_SOURCE_NAME, wr.TABLE_SCHEMA,
-                wr.TABLE_NAME),
-            "graphitron_occurrence_producer_write_returning_rule", graph);
         // A write's call and a root routine's, read off the producer, since neither pins a method.
         calls(dsl, graph, "WRITE", STAGE, "graphitron_occurrence_write_call_rule");
         calls(dsl, graph, "ROUTINE", STAGE, "graphitron_occurrence_routine_call_rule");

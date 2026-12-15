@@ -7245,6 +7245,24 @@ type Mutation {
             className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
             method: "writeThenReturnAFailingPayload"
         })
+    # INSERTs whose payload reads a child that fails: the write and its success message commit before
+    # the payload is read, so the row stands, the field keeps its value with the error at the child's
+    # path, and no ERROR message is written. The second answers through a payload whose error channel
+    # would claim the child's exception, had it been the write's.
+    scopeInsertMarker(in: ScopeMarkerInput!): ScopeMarker
+        @mutation(typeName: INSERT)
+        @outbox(event: "ScopeMarkerInserted", argMapping: "marker: in.marker")
+        @outbox(on: ERROR, event: "ScopeMarkerFailed", argMapping: "marker: in.marker")
+    scopeInsertMarkerPayload(in: ScopeMarkerInput!): ScopeMarkerPayload
+        @mutation(typeName: INSERT, table: "mutation_scope_marker")
+        @outbox(event: "ScopeMarkerPayloadInserted", argMapping: "marker: in.marker")
+        @outbox(on: ERROR, event: "ScopeMarkerPayloadFailed", argMapping: "marker: in.marker")
+    # How many marker rows carry the marker, as the field's transaction sees them.
+    scopeCountMarkers(marker: String!): Int
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "countMarkers"
+        })
     # The owned path's base configuration (OwnedConfigurationExecutionTest): the contexts inside a
     # mutation field's transaction, and a service-controlled write outside any transaction, which
     # carries no @outbox message and which the runtime still warns about with a base present.
@@ -7273,8 +7291,8 @@ type MutationScopeRefused @error(handlers: [{
 
 union MutationScopeRefusedError = MutationScopeRefused
 
-# A payload whose `failing` field throws when it is read: the write has committed nowhere yet when
-# the error lands under the field's path, so the field must roll back and answer null.
+# A payload whose `failing` field throws when it is read: the service's write has committed before
+# the payload is read, so the field keeps its value and the error stands at the child's path.
 type MutationScopeWrittenPayload {
     marker: String
     failing: String
@@ -7282,6 +7300,31 @@ type MutationScopeWrittenPayload {
 type MutationScopeRefusedPayload {
     marker: String
     errors: [MutationScopeRefusedError]
+}
+
+# A marker row an INSERT wrote, whose `failing` child throws when it is read.
+type ScopeMarker @table(name: "mutation_scope_marker") {
+    marker: String!
+    failing: String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "failOnRead"
+        })
+}
+input ScopeMarkerInput {
+    marker: String! @field(name: "marker")
+}
+type ScopeMarkerReadFailed @error(handlers: [{
+        handler: GENERIC,
+        className: "java.lang.IllegalStateException"
+    }]) {
+    path: [String!]!
+    message: String!
+}
+union ScopeMarkerError = ScopeMarkerReadFailed
+type ScopeMarkerPayload {
+    marker: ScopeMarker
+    errors: [ScopeMarkerError]
 }
 
 # ===== @pivot fixtures =====

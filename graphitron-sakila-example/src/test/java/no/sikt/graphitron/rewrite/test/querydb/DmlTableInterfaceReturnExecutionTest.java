@@ -137,23 +137,25 @@ class DmlTableInterfaceReturnExecutionTest {
     }
 
     @Test
-    void insertUnknownDiscriminator_commitsRowYetReturnsNull() {
+    void insertUnknownDiscriminator_commitsRow_andTheReadBackThatFindsNoRowIsAFieldError() {
         long before = contentRowsOfType("PODCAST");
-        Map<String, Object> data = execute("""
+        var result = graphql.execute(Graphitron.newExecutionInput(dsl, "{}", "test-user").query("""
             mutation {
               createContent(in: { title: "R406 Podcast Row", contentType: "PODCAST" }) {
                 __typename
                 contentId
               }
             }
-            """);
+            """).build());
         // Write/read asymmetry: the INSERT has already committed in its transaction before the
         // follow-up discriminator re-projection runs, so the row exists...
         assertThat(contentRowsOfType("PODCAST")).isEqualTo(before + 1);
         // ...yet the re-projection's discriminator filter drops a row whose CONTENT_TYPE is outside
-        // the known participant set, so graphitron cannot name the subtype and returns null. The
-        // field is nullable, so this surfaces cleanly rather than as a non-null violation.
-        assertThat(data.get("createContent")).isNull();
+        // the known participant set, so the read-back finds no row for the one written: a field
+        // error at the field, which cannot undo the committed write.
+        assertThat(result.getErrors()).singleElement()
+            .satisfies(e -> assertThat(e.getPath()).isEqualTo(java.util.List.of("createContent")));
+        assertThat(((Map<String, Object>) result.getData()).get("createContent")).isNull();
     }
 
     @Test

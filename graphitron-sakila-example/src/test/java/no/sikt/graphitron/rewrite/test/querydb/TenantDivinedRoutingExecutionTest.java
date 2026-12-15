@@ -1398,11 +1398,18 @@ class TenantDivinedRoutingExecutionTest {
     @Test
     void mutation_routedByItsInputTenantField_writesOnlyThatTenantsDatabase() {
         var result = execute(
-            "mutation { createInventory(in: { filmId: 2, storeId: 7 }) { inventoryId } }");
+            "mutation { createInventory(in: { filmId: 2, storeId: 7 }) { inventoryId filmId film { title } } }");
         assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
         assertThat((Map<String, Object>) ((Map<String, Object>) result.getData()).get("createInventory"))
+            .as("the row the write committed, read back from the tenant it was written to")
+            .containsEntry("filmId", 2)
+            .containsEntry("film", Map.of("title", "Tenant Two Film"))
             .extracting(m -> m.get("inventoryId"))
             .isNotNull();
+        assertThat(TENANT_2_OPENED.get())
+            .as("the write commits before its read-back and its payload's batched read, which run on the"
+                + " same tenant connection")
+            .isEqualTo(1);
 
         try (var t2 = DSL.using(SakilaDatabase.tenantUrl("tenant_2"), jdbcUser, jdbcPassword)) {
             assertThat(t2.fetchCount(DSL.table("inventory"), DSL.field("store_id").eq(7)))

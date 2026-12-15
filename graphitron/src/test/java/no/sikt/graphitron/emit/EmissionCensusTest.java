@@ -346,7 +346,7 @@ class EmissionCensusTest {
             "InventoryUnit", "KeyedCategoryFilmCount", "KeyedNode", "LanguageAlias", "LanguageNode", "LevelInterval", "Mailbox", "NamedCity",
             "PagedA", "PagedB", "Party", "PaymentLegacyProbe", "Person", "PresenceDetail",
             "PresenceDetailNode", "PresenceHost", "PresenceHostRefs", "PresenceItem", "Project",
-            "ProjectEvent", "ProjectNote", "Rental", "RoleAssignment", "RoleHolder", "SecureNote",
+            "ProjectEvent", "ProjectNote", "Rental", "RoleAssignment", "RoleHolder", "ScopeMarker", "SecureNote",
             "SessionCustomer", "ShortContent", "SplitFilterTarget", "SplitKeyChild",
             "SplitKeyParent", "SplitParent", "SplitParentTag", "SquadMember", "Staff", "StockFilm",
             "StockInventory", "StorageBin", "StoreLocation", "StoreManager", "StudyLevel", "Subject",
@@ -900,6 +900,7 @@ class EmissionCensusTest {
         sourceTables.values().forEach(type::addType);
         units.put(host.canonicalName(), type.build());
         units.put("census.SelectionOccurrences", discriminatingSelectionStub());
+        units.put("census.schema.OwnedConnections", LiftEmitterPipelineTest.ownedConnectionsStub());
         for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(nodes, "census", List.of())) {
             units.put("census.util." + spec.name(), spec);
         }
@@ -926,7 +927,7 @@ class EmissionCensusTest {
             "Mutation.insertBookmarkOverlap", "Mutation.insertBookmarkOverlaps", "Mutation.insertEmailReplies",
             "Mutation.insertEmailReply", "Mutation.insertEndorsementNestedOverlap",
             "Mutation.insertEndorsementOverlap", "Mutation.insertEndorsementsNestedOverlap",
-            "Mutation.insertFilmReportingFailure");
+            "Mutation.insertFilmReportingFailure", "Mutation.scopeInsertMarker", "Mutation.scopeInsertMarkerPayload");
         assertThat(census).as("every insert of the example schema is emitted").containsOnlyKeys(EMITTED);
     }
 

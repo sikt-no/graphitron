@@ -2,10 +2,6 @@ package no.sikt.graphitron.rewrite.test.querydb;
 
 import graphql.ExecutionResult;
 import graphql.GraphQL;
-import graphql.execution.instrumentation.FieldFetchingInstrumentationContext;
-import graphql.execution.instrumentation.InstrumentationState;
-import graphql.execution.instrumentation.SimplePerformantInstrumentation;
-import graphql.execution.instrumentation.parameters.InstrumentationFieldFetchParameters;
 import no.sikt.graphitron.generated.Graphitron;
 import no.sikt.graphitron.generated.schema.GraphitronConnectionInstrumentation;
 import no.sikt.graphitron.generated.schema.GraphitronRuntime;
@@ -355,18 +351,40 @@ class OutboxFailureExecutionTest {
 
     // --- the connection the transaction cost ---------------------------------------------------------
 
-    /** Runs {@code action} when the field's {@code errors} are fetched: after its write, before it settles. */
-    private static SimplePerformantInstrumentation whilePayloadResolves(String alias, Runnable action) {
-        return new SimplePerformantInstrumentation() {
+    /**
+     * Runs {@code action} once, right after the first statement whose SQL names {@code first} and
+     * {@code then} has executed: inside the field's write transaction, before it commits, which is
+     * where the transaction can still cost the connection now that the write commits before its
+     * payload is read.
+     */
+    private static org.jooq.ExecuteListener after(String first, String then, Runnable action) {
+        var ran = new java.util.concurrent.atomic.AtomicBoolean();
+        return new org.jooq.ExecuteListener() {
             @Override
-            public FieldFetchingInstrumentationContext beginFieldFetching(InstrumentationFieldFetchParameters parameters,
-                                                                         InstrumentationState state) {
-                if (parameters.getExecutionStepInfo().getPath().toString().equals("/" + alias + "/errors")) {
-                    action.run();
+            public void executeEnd(org.jooq.ExecuteContext ctx) {
+                if (ctx.sqlException() == null && ctx.query() != null) {
+                    String sql = ctx.query().toString();
+                    if (sql.contains(first) && sql.contains(then) && ran.compareAndSet(false, true)) {
+                        action.run();
+                    }
                 }
-                return super.beginFieldFetching(parameters, state);
             }
         };
+    }
+
+    /** After the field's row is inserted: its success message is the first statement after the pause. */
+    private static org.jooq.ExecuteListener afterTheInsert(String title, Runnable action) {
+        return after("insert into \"public\".\"film\"", title, action);
+    }
+
+    /** After the field's success message: its commit's probe is the first statement after the pause. */
+    private static org.jooq.ExecuteListener afterTheSuccessMessage(String title, Runnable action) {
+        return after("FilmReported", title, action);
+    }
+
+    private static GraphitronRuntime runtime(org.jooq.ExecuteListener... listeners) {
+        return Graphitron.runtime(SQLDialect.POSTGRES)
+            .withConfiguration(new org.jooq.impl.DefaultConfiguration().set(listeners));
     }
 
     private static void sleep(long millis) {
@@ -384,7 +402,7 @@ class OutboxFailureExecutionTest {
         var a = alias();
         var dataSource = dataSource();
         dataSource.setOptions("-c idle_in_transaction_session_timeout=300");
-        var engine = engine(dataSource, whilePayloadResolves(a, () -> sleep(1_000)));
+        var engine = engine(runtime(afterTheInsert(title, () -> sleep(1_000))), dataSource);
 
         executeOnADyingSession(engine, "mutation { " + insert(a, "{title: \"" + title + "\", languageId: 1}") + " }", a);
 
@@ -410,9 +428,8 @@ class OutboxFailureExecutionTest {
                     written.add(ctx.query().toString());
                 }
             }
-        });
-        var engine = engine(Graphitron.runtime(SQLDialect.POSTGRES).withConfiguration(base), dataSource,
-            whilePayloadResolves(a, () -> sleep(1_000)));
+        }, afterTheInsert(title, () -> sleep(1_000)));
+        var engine = engine(Graphitron.runtime(SQLDialect.POSTGRES).withConfiguration(base), dataSource);
 
         executeOnADyingSession(engine, "mutation { " + insert(a, "{title: \"" + title + "\", languageId: 1}") + " }", a);
 
@@ -424,13 +441,14 @@ class OutboxFailureExecutionTest {
 
     @Test
     void aSessionTheServerEndedOverTheTransaction_isReadFromSettlesProbe_whenNothingElseRanAfter() {
-        // No payload field reads the database after the pause, so the first statement on the dead
-        // session is settle's own probe, and that is what names the transaction.
+        // The pause comes after the field's last statement, its success message, so the first
+        // statement on the dead session is the early commit's own probe, and that is what names the
+        // transaction.
         var title = marker();
         var a = alias();
         var dataSource = dataSource();
         dataSource.setOptions("-c idle_in_transaction_session_timeout=300");
-        var engine = engine(dataSource, whilePayloadResolves(a, () -> sleep(1_000)));
+        var engine = engine(runtime(afterTheSuccessMessage(title, () -> sleep(1_000))), dataSource);
 
         executeOnADyingSession(engine, "mutation { " + a + ": insertFilmReportingFailure(in: {title: \"" + title
             + "\", languageId: 1}) { errors { __typename } } }", a);
@@ -446,9 +464,9 @@ class OutboxFailureExecutionTest {
         var plain = dataSource();
         plain.setOptions("-c idle_in_transaction_session_timeout=300");
         var exhausted = new CountDownLatch(1);
-        var runtime = Graphitron.runtime(SQLDialect.POSTGRES)
+        var runtime = runtime(afterTheInsert(title, () -> sleep(1_000)))
             .withOutboxAcquisitionTimeout(Duration.ofMillis(500));
-        var engine = engine(runtime, exhaustedAfterFirst(plain, exhausted), whilePayloadResolves(a, () -> sleep(1_000)));
+        var engine = engine(runtime, exhaustedAfterFirst(plain, exhausted));
         try (var log = OwnedConnectionsLog.capture()) {
             long started = System.nanoTime();
             executeOnADyingSession(engine, "mutation { " + insert(a, "{title: \"" + title + "\", languageId: 1}") + " }", a);
@@ -471,10 +489,10 @@ class OutboxFailureExecutionTest {
         var a = alias();
         var dataSource = dataSource();
         dataSource.setApplicationName(a);
-        var engine = engine(dataSource, whilePayloadResolves(a, () -> {
+        var engine = engine(runtime(afterTheInsert(title, () -> {
             dsl.execute("select pg_terminate_backend(pid) from pg_stat_activity where application_name = ?", a);
             sleep(200);
-        }));
+        })), dataSource);
         try (var log = OwnedConnectionsLog.capture()) {
             executeOnADyingSession(engine, "mutation { " + insert(a, "{title: \"" + title + "\", languageId: 1}") + " }", a);
 

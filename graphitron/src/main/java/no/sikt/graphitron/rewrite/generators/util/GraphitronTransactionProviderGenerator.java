@@ -32,8 +32,8 @@ import java.util.List;
  * operations run in autocommit and never reach it. {@code CommitPolicy} is global provider
  * configuration, never site-declared: {@code COMMIT} persists a successful top-level transaction; {@code ROLLBACK_ONLY}
  * (the dev-execution mode) defers one operation transaction across field settles, savepoint-scoping each
- * field, so the generated DML two-step's post-settle payload read-back observes the uncommitted
- * write, and the whole transaction is discarded by {@code PinnedConnection#release} at operation
+ * field, so the read-back that follows a field's early commit, and every later field, observes the
+ * uncommitted write, and the whole transaction is discarded by {@code PinnedConnection#release} at operation
  * completion. A site opens a transaction to write; it does not get to choose
  * commit-versus-rollback. Session identity stays orthogonal: the provider knows nothing about
  * hooks, handles, or payloads, and identity survives settles because the mount ran in autocommit
@@ -297,7 +297,7 @@ public final class GraphitronTransactionProviderGenerator {
             .addStatement("$T opened", scope)
             .beginControlFlow("if (scopes.isEmpty() && commitPolicy == $T.ROLLBACK_ONLY)", commitPolicy)
             .addComment("Deferred-rollback dev mode: open the operation transaction once and keep")
-            .addComment("it open across field settles, so post-settle read-backs observe the writes; each")
+            .addComment("it open across field settles and early commits, so later reads observe the writes; each")
             .addComment("field boundary is a savepoint. PinnedConnection.release discards the whole")
             .addComment("transaction and restores autocommit at operation completion. When the savepoint")
             .addComment("fails after autocommit went off, no scope is recorded and the next open reuses")
@@ -562,8 +562,9 @@ public final class GraphitronTransactionProviderGenerator {
             .addJavadoc("Global commit policy for every top-level transaction. {@code COMMIT} persists a\n"
                 + "successful transaction; {@code ROLLBACK_ONLY} is the rollback-everything dev mode\n"
                 + "(execute a mutation, observe its result, persist nothing): the operation transaction is\n"
-                + "opened once and deferred across field settles (each field boundary is a savepoint), so\n"
-                + "post-settle payload read-backs observe the uncommitted writes, and the whole transaction\n"
+                + "opened once and deferred across field settles (each field boundary is a savepoint, and a\n"
+                + "field's early commit releases it), so read-backs and later fields observe the\n"
+                + "uncommitted writes, and the whole transaction\n"
                 + "is discarded when the pinned connection is released. Provider configuration, never\n"
                 + "chosen per site.\n")
             .build();

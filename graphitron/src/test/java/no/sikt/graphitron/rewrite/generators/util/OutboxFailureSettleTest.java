@@ -187,6 +187,112 @@ class OutboxFailureSettleTest {
         }
     }
 
+    // --- the early commit of a field's write --------------------------------------------------------
+
+    @Test
+    void anEarlyCommit_endsTheWrite_andTheReadsRunInAFreshScopeOnTheSameConnection() throws Throwable {
+        Object tc = newOwnedConnections(newRuntime(Duration.ofSeconds(5)));
+        beginField(tc);
+        var env = env(tc);
+        register(env);
+        Object own = dslFor(tc, "A");
+
+        assertThat(commitWrite(env, "written")).as("what the write produced, handed back").isEqualTo("written");
+        assertThat(events).as("committed at once, with no failure message").contains("commit:A").doesNotContain("written");
+
+        events.clear();
+        assertThat(dslFor(tc, "A")).as("the reads enlist on the same connection").isSameAs(own);
+        assertThat(connectionsTaken.get("A")).as("no second connection").isEqualTo(1);
+        assertThat(settleField(tc, false)).isNull();
+        assertThat(events).as("the read scope commits at settle").contains("commit:A");
+        assertThat(written).isEmpty();
+        releaseAll(tc);
+    }
+
+    @Test
+    void aFailureAfterTheEarlyCommit_rollsBackOnlyTheReads_writesNoMessage_andIsNotClaimed() throws Throwable {
+        Object tc = newOwnedConnections(newRuntime(Duration.ofSeconds(5)));
+        beginField(tc);
+        var env = env(tc);
+        register(env);
+        dslFor(tc, "A");
+        commitWrite(env, "written");
+        events.clear();
+
+        var violation = new SQLException("a read violated something", "23503");
+        assertThat(claim(violation, env)).as("no handler describes a write that stands").isNull();
+        markFieldFailed(env, violation);
+
+        assertThat(settleField(tc, false)).isNull();
+        assertThat(events).as("the read scope rolls back").contains("rollback:A").doesNotContain("commit:A");
+        assertThat(written).as("no failure message after the write committed").isEmpty();
+        releaseAll(tc);
+    }
+
+    @Test
+    void aRefusedEarlyCommit_rollsBack_writesTheMessagesOnce_andThrowsTheCause() throws Throwable {
+        failCommitFor.add("A");
+        try {
+            Object tc = newOwnedConnections(newRuntime(Duration.ofSeconds(5)));
+            beginField(tc);
+            var env = env(tc);
+            register(env);
+            Object own = dslFor(tc, "A");
+
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> commitWrite(env, "written"))
+                .as("the refused commit, for the fetcher to route").isInstanceOf(SQLException.class);
+            assertThat(events).containsSubsequence("commit:A", "rollback:A", "written");
+            assertThat(written).singleElement().satisfies(w -> assertThat(w[0]).isSameAs(own));
+
+            settleField(tc, false);
+            assertThat(written).as("written once, not again at settle").hasSize(1);
+            releaseAll(tc);
+        } finally {
+            failCommitFor.clear();
+        }
+    }
+
+    @Test
+    void aFieldRefusedBeforeItsCommit_rollsBack_writesTheMessagesOnce_andHandsTheAnswerBack() throws Throwable {
+        Object tc = newOwnedConnections(newRuntime(Duration.ofSeconds(5)));
+        beginField(tc);
+        var env = env(tc);
+        register(env);
+        dslFor(tc, "A");
+        markFieldRefused(env, List.of(graphql.GraphqlErrorBuilder.newError().message("title is too long").build()));
+
+        assertThat(commitWrite(env, "refused")).as("the payload already answers the refusal").isEqualTo("refused");
+        assertThat(events).containsSubsequence("rollback:A", "written").doesNotContain("commit:A");
+
+        assertThat(settleField(tc, false)).isNull();
+        assertThat(written).as("written once, not again at settle").hasSize(1);
+        releaseAll(tc);
+    }
+
+    @Test
+    void underRollbackOnly_theEarlyCommitReleasesASavepoint_andTheOperationStillRollsBack() throws Throwable {
+        Object tc = newOwnedConnections(newRuntime(Duration.ofSeconds(5)), "ROLLBACK_ONLY");
+        beginField(tc);
+        var env = env(tc);
+        register(env);
+        dslFor(tc, "A");
+
+        commitWrite(env, "written");
+        assertThat(events).as("a released savepoint, never a commit")
+            .containsSubsequence("savepoint:A", "release:A", "savepoint:A").doesNotContain("commit:A");
+
+        assertThat(settleField(tc, false)).isNull();
+        beginField(tc);
+        dslFor(tc, "A");
+        assertThat(settleField(tc, false)).isNull();
+        assertThat(connectionsTaken.get("A")).as("one operation transaction on one connection").isEqualTo(1);
+
+        events.clear();
+        releaseAll(tc);
+        assertThat(events).as("release discards the operation transaction").contains("rollback:A").doesNotContain("commit:A");
+        assertThat(written).isEmpty();
+    }
+
     @Test
     void aTimedOutTenant_isAbortedAtSettle_andTheMessagesGoOnAFreshConnection() throws Throwable {
         Object tc = newOwnedConnections(newRuntime(Duration.ofSeconds(5)));
@@ -489,10 +595,14 @@ class OutboxFailureSettleTest {
     private record Hosted(Object runtime, Object source) {}
 
     private Object newOwnedConnections(Object runtime) throws Throwable {
+        return newOwnedConnections(runtime, "COMMIT");
+    }
+
+    private Object newOwnedConnections(Object runtime, String policy) throws Throwable {
         Hosted hosted = (Hosted) runtime;
         Class<?> sourceClass = harness.load(SCHEMA_PACKAGE + ".ConnectionSource");
         @SuppressWarnings({"unchecked", "rawtypes"})
-        Object commit = Enum.valueOf((Class) commitPolicyClass, "COMMIT");
+        Object commit = Enum.valueOf((Class) commitPolicyClass, policy);
         return ownedConnectionsClass.getConstructor(runtimeClass, commitPolicyClass, sourceClass)
             .newInstance(hosted.runtime(), commit, hosted.source());
     }
@@ -559,6 +669,11 @@ class OutboxFailureSettleTest {
         return (Throwable) invoke(() -> errorRouterClass
             .getMethod("claim", Throwable.class, mappings.getClass(), DataFetchingEnvironment.class)
             .invoke(null, thrown, mappings, env));
+    }
+
+    private Object commitWrite(DataFetchingEnvironment env, Object written) throws Throwable {
+        return invoke(() -> ownedConnectionsClass.getMethod("commitWrite", DataFetchingEnvironment.class, Object.class)
+            .invoke(null, env, written));
     }
 
     private void beginField(Object tc) throws Throwable {
@@ -672,8 +787,17 @@ class OutboxFailureSettleTest {
                     yield null;
                 }
                 case "createStatement" -> fakeStatement();
+                case "setSavepoint" -> {
+                    events.add("savepoint:" + label);
+                    yield Proxy.newProxyInstance(harness.classLoader(), new Class<?>[] {java.sql.Savepoint.class},
+                        (sp, m, a) -> objectMethodOrDefault(sp, m, a, "savepoint:" + label));
+                }
+                case "releaseSavepoint" -> {
+                    events.add("release:" + label);
+                    yield null;
+                }
                 case "rollback" -> {
-                    events.add("rollback:" + label);
+                    events.add(args == null ? "rollback:" + label : "rollbackTo:" + label);
                     var failure = nth == 1 ? failRollbackFor.get(label) : null;
                     if (failure != null) throw failure;
                     yield null;

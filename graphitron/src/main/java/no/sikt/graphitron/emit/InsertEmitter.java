@@ -44,19 +44,24 @@ import java.util.function.Function;
  *     List<FilmRecord> records = new ArrayList<>();
  *     for (Object in : argument == null ? List.of() : (List<?>) argument) records.add(addFilmsRecord((Map<String, ?>) in));
  *     if (records.isEmpty()) return List.of();
- *     Result<FilmRecord> inserted = GraphitronTransactionProvider.inTransaction(dsl, tx -> {
+ *     Result<FilmRecord> inserted = OwnedConnections.commitWrite(env, GraphitronTransactionProvider.inTransaction(dsl, tx -> {
  *         List<Field<?>> columns = ...; // the columns any record touched
  *         List<RowN> rows = ...;        // each record's value, or DEFAULT where it left the column unset
  *         return DSL.using(tx).insertInto(Tables.FILM, columns).valuesOfRows(rows).returning(Tables.FILM.FILM_ID).fetch();
- *     });
- *     return addFilmsLift(env, dsl, inserted);
+ *     }));
+ *     List<Record> lifted = addFilmsLift(env, dsl, inserted);
+ *     if (lifted.stream().anyMatch(Objects::isNull)) throw new IllegalStateException(...);
+ *     return lifted;
  * }
  * }</pre>
  *
- * <p>What the body hands back is the field's: the rows written, lifted by their keys onto the field's
- * type ({@link LiftEmitter#lift}); their node ids; or, for a payload, the written records themselves,
- * which the payload's fields read: a field reading the rows by their keys is the lift of them all, and
- * a field encoding their node ids encodes each.
+ * <p>The write commits as soon as the statement is done ({@link OwnedScope#committedWrite}), its
+ * {@code @outbox} messages with it, and every read after it runs in a fresh transaction. What the body
+ * hands back is the field's: the rows written, lifted by their keys onto the field's type
+ * ({@link LiftEmitter#lift}); their node ids; or, for a payload, the written records themselves, which
+ * the payload's fields read: a field reading the rows by their keys is the lift of them all, and a
+ * field encoding their node ids encodes each. A lift that finds a written row gone, as row-level
+ * security can hide one, fails the field reading it, and the write stands.
  */
 public final class InsertEmitter {
 
@@ -227,7 +232,15 @@ public final class InsertEmitter {
                     : LiftEmitter.lift(lift, liftName, source, runtime.projectionOf().apply(lift.targetType()),
                         runtime.selectionOccurrences(), Optional.empty(),
                         runtime.projectsWithSession().test(lift.targetType())));
-                body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))", liftName);
+                if (lift.list()) {
+                    body.addStatement("$T<$T> lifted = $L(env, dsl, rows)", LIST, RECORD, liftName)
+                        .addCode(missingRows(row, "lifted.stream().anyMatch(java.util.Objects::isNull)"))
+                        .addStatement("return lifted");
+                } else {
+                    body.addStatement("$T lifted = $L(env, dsl, rows.get(0))", RECORD, liftName)
+                        .addCode(missingRows(row, "lifted == null"))
+                        .addStatement("return lifted");
+                }
             }
             case Answer.Ids ids -> body.addStatement(ids.list()
                 ? CodeBlock.of("return rows.stream().map(r -> $L).toList()", encode(row, ids.node(), "r", runtime))
@@ -248,22 +261,25 @@ public final class InsertEmitter {
                     String name = payloadFieldMethod(row, data.fieldName());
                     var projection = runtime.projectionOf().apply(lift.targetType());
                     boolean session = runtime.projectsWithSession().test(lift.targetType());
-                    if (lift.list()) {
-                        payloadFields.put(data.fieldName(), LiftEmitter.lift(lift, name, source, projection,
-                            runtime.selectionOccurrences(), Optional.empty(), session));
-                        continue;
-                    }
-                    // A field of one row reads the first the insert handed down.
                     helpers.add(LiftEmitter.lift(lift, name + "Lift", source, projection, runtime.selectionOccurrences(),
                         Optional.empty(), session));
-                    payloadFields.put(data.fieldName(), MethodSpec.methodBuilder(name)
+                    var field = MethodSpec.methodBuilder(name)
                         .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                        .returns(RECORD)
                         .addParameter(ENV, "env")
                         .addParameter(DSL_CONTEXT, "dsl")
-                        .addParameter(ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD)), "written")
-                        .addStatement("return written.isEmpty() ? null : $L(env, dsl, written.get(0))", name + "Lift")
-                        .build());
+                        .addParameter(ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD)), "written");
+                    if (lift.list()) {
+                        field.returns(ParameterizedTypeName.get(LIST, RECORD))
+                            .addStatement("$T<$T> lifted = $L(env, dsl, written)", LIST, RECORD, name + "Lift")
+                            .addCode(missingRows(row, "lifted.stream().anyMatch(java.util.Objects::isNull)"));
+                    } else {
+                        // A field of one row reads the first the insert handed down.
+                        field.returns(RECORD)
+                            .addStatement("if (written.isEmpty()) return null")
+                            .addStatement("$T lifted = $L(env, dsl, written.get(0))", RECORD, name + "Lift")
+                            .addCode(missingRows(row, "lifted == null"));
+                    }
+                    payloadFields.put(data.fieldName(), field.addStatement("return lifted").build());
                 }
                 for (var id : payload.keysOnly() ? List.<InsertQuery.IdField>of() : payload.ids()) {
                     String name = payloadFieldMethod(row, id.fieldName());
@@ -295,6 +311,19 @@ public final class InsertEmitter {
     private static boolean handsOneRecord(InsertQuery.Row row, Answer.Payload payload) {
         return payload.keysOnly() && !row.argumentList() && payload.data().stream().noneMatch(d -> d.lift().list())
             && payload.ids().stream().noneMatch(InsertQuery.IdField::list);
+    }
+
+    /**
+     * The throw of a read after the write committed that finds a row written gone, as row-level security
+     * can hide it: the field errors and the write stands. {@code missing} is the condition naming it.
+     */
+    private static CodeBlock missingRows(InsertQuery.Row row, String missing) {
+        return CodeBlock.builder()
+            .beginControlFlow("if ($L)", missing)
+            .addStatement("throw new $T($S)", IllegalStateException.class, "A row " + row.coordinate()
+                + " inserted could not be read back after its write committed; the write stands")
+            .endControlFlow()
+            .build();
     }
 
     /** What the body answers for an empty list argument, nothing written. */

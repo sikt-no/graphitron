@@ -145,6 +145,8 @@ class OwnedTransactionBodyExecutionTest {
         for (var spec : GraphitronTransactionProviderGenerator.generate(PACKAGE)) {
             files.add(JavaFile.builder(PACKAGE + ".schema", spec).build().writeToPath(dir));
         }
+        files.add(JavaFile.builder(PACKAGE + ".schema", LiftEmitterPipelineTest.ownedConnectionsStub()).build()
+            .writeToPath(dir));
         harness = EmittedCodeHarness.compileFilesStrictly(files);
         methods = harness.methods(PACKAGE + ".Fetchers");
     }
@@ -161,7 +163,9 @@ class OwnedTransactionBodyExecutionTest {
             .returns(type)
             .addParameter(ENV, "env")
             .addParameter(DSL_CONTEXT, "dsl")
-            .addParameter(String.class, "marker");
+            .addParameter(String.class, "marker")
+            // The early commit throws the refused commit as the SQLException it is, as a fetcher does.
+            .addException(java.sql.SQLException.class);
         if (extraType != null) {
             method.addParameter(extraType, extra);
         }

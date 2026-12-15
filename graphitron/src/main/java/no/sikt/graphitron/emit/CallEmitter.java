@@ -143,6 +143,22 @@ public final class CallEmitter {
                               FillEmitter.Runtime runtime, String name, Optional<FrameKey> frameKey,
                               Optional<Lift> lift, Optional<Polymorphic> polymorphic,
                               Optional<ValidationEmitter.Runtime> validation) {
+        return body(call, fills, builds, runtime, name, frameKey, lift, polymorphic, validation, Optional.empty());
+    }
+
+    /**
+     * {@link #body}, where {@code commits} is present for a root call that is a mutation field's write
+     * in graphitron's transaction: the call's answer is committed as soon as the call returns
+     * ({@link OwnedScope#committedCall}), before the body lifts or hands back anything read off it.
+     * {@code commits} is the emitted connection carrier.
+     */
+    public static Result body(CallQuery.Row call, FillQuery.Row fills, Map<Integer, BuildQuery.Result> builds,
+                              FillEmitter.Runtime runtime, String name, Optional<FrameKey> frameKey,
+                              Optional<Lift> lift, Optional<Polymorphic> polymorphic,
+                              Optional<ValidationEmitter.Runtime> validation, Optional<ClassName> commits) {
+        if (commits.isPresent() && frameKey.isPresent()) {
+            throw new IllegalStateException(call.coordinate() + " commits a write, which only a root call does");
+        }
         if (polymorphic.isPresent() && (frameKey.isPresent() || lift.isPresent())) {
             throw new IllegalStateException(call.coordinate() + " lifts polymorphically, which only a root call does");
         }
@@ -180,42 +196,27 @@ public final class CallEmitter {
             constants.addAll(pass.constants());
         }
         var target = target(call, method);
-        var invocation = CodeBlock.of("$L.$L($L)", target, call.methodName(), CodeBlock.join(emitted.arguments(), ", "));
+        var called = CodeBlock.of("$L.$L($L)", target, call.methodName(), CodeBlock.join(emitted.arguments(), ", "));
+        var invocation = commits.map(carrier -> OwnedScope.committedCall(carrier, called)).orElse(called);
         if (validation.isPresent()) {
             var outcome = validation.get().outcome();
             if (lift.isEmpty()) {
                 method.returns(ParameterizedTypeName.get(outcome, answer.box()))
                     .addStatement("return new $T.Success<>($L)", outcome, invocation);
             } else {
-                method.returns(ParameterizedTypeName.get(outcome, lifted(lift.get())))
-                    .addStatement("$T answered = $L", answer, invocation);
-                if (lift.get().list()) {
-                    method.addStatement("return new $T.Success<>($T.$L(env, dsl, $L).stream().filter($T::nonNull).toList())",
-                        outcome, lift.get().host(), lift.get().method(), asList(answer, CodeBlock.of("answered")),
-                        ClassName.get("java.util", "Objects"));
-                } else {
-                    method.addStatement("return new $T.Success<>($T.$L(env, dsl, answered))", outcome,
-                        lift.get().host(), lift.get().method());
-                }
+                method.addStatement("$T answered = $L", answer, invocation);
+                liftTail(method, answer, lift.get(), Optional.of(outcome));
             }
             return new Result.Emitted(method.build(), emitted.helpers(), constants);
         }
         if (polymorphic.isPresent()) {
-            liftPolymorphic(method, answer, invocation, polymorphic.get());
+            method.addStatement("$T answered = $L", answer, invocation);
+            liftPolymorphic(method, answer, polymorphic.get());
         } else if (batch == null && lift.isEmpty()) {
             method.returns(answer).addStatement("return $L", invocation);
         } else if (batch == null) {
-            method.returns(lifted(lift.get()))
-                .addStatement("$T answered = $L", answer, invocation);
-            if (lift.get().list()) {
-                // A record the call handed back as null, or whose row is gone, leaves the list, as
-                // the classified emitters leave it.
-                method.addStatement("return $T.$L(env, dsl, $L).stream().filter($T::nonNull).toList()",
-                    lift.get().host(), lift.get().method(), asList(answer, CodeBlock.of("answered")),
-                    ClassName.get("java.util", "Objects"));
-            } else {
-                method.addStatement("return $T.$L(env, dsl, answered)", lift.get().host(), lift.get().method());
-            }
+            method.addStatement("$T answered = $L", answer, invocation);
+            liftTail(method, answer, lift.get(), Optional.empty());
         } else if (lift.isEmpty()) {
             batch.readBack(method, frameKey.get(), answer, invocation);
         } else {
@@ -225,15 +226,81 @@ public final class CallEmitter {
     }
 
     /**
+     * The lift of what a root call answered, held in the local {@code answered}: the rows lifted, as the
+     * outcome's success where {@code outcome} is present, returned.
+     */
+    private static void liftTail(MethodSpec.Builder method, TypeName answer, Lift lift, Optional<ClassName> outcome) {
+        var lifted = lifted(lift);
+        method.returns(outcome.<TypeName>map(o -> ParameterizedTypeName.get(o, lifted)).orElse(lifted));
+        CodeBlock rows;
+        if (lift.list()) {
+            // A record the call handed back as null, or whose row is gone, leaves the list, as the
+            // classified emitters leave it.
+            rows = CodeBlock.of("$T.$L(env, dsl, $L).stream().filter($T::nonNull).toList()", lift.host(),
+                lift.method(), asList(answer, CodeBlock.of("answered")), ClassName.get("java.util", "Objects"));
+        } else {
+            rows = CodeBlock.of("$T.$L(env, dsl, answered)", lift.host(), lift.method());
+        }
+        if (outcome.isPresent()) {
+            method.addStatement("return new $T.Success<>($L)", outcome.get(), rows);
+        } else {
+            method.addStatement("return $L", rows);
+        }
+    }
+
+    /**
+     * The lifting body of a root call whose answer {@code acquire} produces, run as its own method
+     * {@code name(DataFetchingEnvironment env, DSLContext dsl)}: where a mutation field's call and its
+     * {@code @outbox} messages commit in one transaction around a body answering the call alone, this
+     * lifts what it answered once that has committed. Where {@code outcome} is present the answer is
+     * the outcome of a validating call, its errors handed on as they are and its success's value lifted.
+     *
+     * @param answer  the call's answer, the success's value type where {@code outcome} is present
+     * @param acquire the expression over {@code env} and {@code dsl} producing the answer, or the outcome
+     */
+    public static MethodSpec liftAnswered(String name, CodeBlock acquire, TypeName answer, Optional<Lift> lift,
+                                          Optional<Polymorphic> polymorphic, Optional<ClassName> outcome) {
+        if (lift.isPresent() == polymorphic.isPresent()) {
+            throw new IllegalArgumentException(name + " lifts either onto one table or polymorphically");
+        }
+        if (polymorphic.isPresent() && outcome.isPresent()) {
+            throw new IllegalArgumentException(name + " validates, which only a call lifting onto one table does");
+        }
+        var method = MethodSpec.methodBuilder(name)
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .addException(Exception.class)
+            .addParameter(ENV, "env")
+            .addParameter(DSL_CONTEXT, "dsl");
+        if (outcome.isPresent()) {
+            var o = outcome.get();
+            var boxed = answer.box();
+            method.addStatement("$T answering = $L", ParameterizedTypeName.get(o, boxed), acquire)
+                .beginControlFlow("if (!(answering instanceof $T<$T> success))", o.nestedClass("Success"), boxed)
+                .addComment("Refused: the errors stand as the call's outcome answered them.")
+                .addStatement("return new $T.ErrorList<>((($T<$T>) answering).errors())", o, o.nestedClass("ErrorList"),
+                    boxed)
+                .endControlFlow()
+                .addStatement("$T answered = success.value()", answer);
+            liftTail(method, answer, lift.orElseThrow(), outcome);
+        } else {
+            method.addStatement("$T answered = $L", answer, acquire);
+            if (polymorphic.isPresent()) {
+                liftPolymorphic(method, answer, polymorphic.get());
+            } else {
+                liftTail(method, answer, lift.get(), Optional.empty());
+            }
+        }
+        return method.build();
+    }
+
+    /**
      * The polymorphic read-back: the call's records in its order, each placed by its class into its
      * member's batch with its position, every member's batch lifted in one call, and each row put
-     * back at its record's position.
+     * back at its record's position. Reads the call's answer off the local {@code answered}.
      */
-    private static void liftPolymorphic(MethodSpec.Builder method, TypeName answer, CodeBlock invocation,
-                                        Polymorphic polymorphic) {
+    private static void liftPolymorphic(MethodSpec.Builder method, TypeName answer, Polymorphic polymorphic) {
         var recordList = ParameterizedTypeName.get(LIST, RECORD);
         var arrayList = ClassName.get("java.util", "ArrayList");
-        method.addStatement("$T answered = $L", answer, invocation);
         if (polymorphic.list() && isCollection(answer)) {
             method.addStatement("$T records = answered == null ? $T.of() : new $T<>(answered)", recordList, LIST, arrayList);
         } else if (polymorphic.list()) {

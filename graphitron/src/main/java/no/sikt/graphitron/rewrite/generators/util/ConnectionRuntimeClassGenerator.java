@@ -2069,7 +2069,11 @@ public final class ConnectionRuntimeClassGenerator {
             .addMethod(MutationFieldScopeEmitter.beginField(self))
             .addMethod(MutationFieldScopeEmitter.enlist(self, provider, keyType, multiTenant))
             .addMethod(MutationFieldScopeEmitter.await(self))
-            .addMethod(MutationFieldScopeEmitter.settleField(self, provider, keyType, multiTenant, failureMessages))
+            .addMethod(MutationFieldScopeEmitter.settleField(self))
+            .addMethod(MutationFieldScopeEmitter.endField(self, provider, keyType, multiTenant, failureMessages))
+            .addMethod(MutationFieldScopeEmitter.commitWrite(self, provider))
+            .addMethod(MutationFieldScopeEmitter.isWriteCommitted(self))
+            .addMethod(MutationFieldScopeEmitter.fieldCommitted(self))
             .addMethod(MutationFieldScopeEmitter.probe(self))
             .addMethod(MutationFieldScopeEmitter.rollBackQuietly(self, provider))
             .addMethod(MutationFieldScopeEmitter.markFieldFailed(self))
@@ -2108,7 +2112,8 @@ public final class ConnectionRuntimeClassGenerator {
             .addMethod(MutationFieldScopeEmitter.warnAutocommitWrite(self));
         carrier.addType(entryClass)
             .addType(MutationFieldScopeEmitter.fieldScopeType(self, provider, keyType, failureMessages))
-            .addType(MutationFieldScopeEmitter.openingType(self, provider));
+            .addType(MutationFieldScopeEmitter.openingType(self, provider))
+            .addType(MutationFieldScopeEmitter.fieldEndType(self));
         if (multiTenant) {
             carrier.addMethod(scatterMethod(self, tenantKey, connectionKey))
                 .addMethod(scatterWorkerMethod(self, tenantKey))

@@ -38,8 +38,9 @@ import java.util.Set;
  * the order stated on its result; an {@link ObjectResult} returns the captured keys, typed
  * as the re-read table's key fields, and leaves the re-read to the field under it that takes them.
  * The routine never appears in the follow-up {@code FROM}: re-invoking it would re-execute the write.
- * An error in the routine rolls back at the {@code transactionResult} boundary; an error in the
- * follow-up cannot undo the committed write.
+ * The write commits as soon as the capture is done ({@link OwnedScope#committedWrite}), before the
+ * follow-up reads: an error in the routine rolls the write back, and an error in the follow-up is a
+ * read's, which cannot undo the committed write and which no {@code @error} handler claims.
  *
  * <p>The routine's arguments are the store's fills, {@link RoutineArgumentQuery.Argument}, read off
  * the request by {@link RoutineArgumentEmitter}, which a routine read on the query root shares, all
@@ -176,8 +177,8 @@ public final class RoutineWriteEmitter {
     }
 
     /**
-     * {@code <keysType> keys = <Provider>.inTransaction(dsl, tx -> DSL.using(tx).select(...).from(source)
-     * .coerce(...).fetch[One]());}, the write half both result shapes emit, the keys re-typed under
+     * {@code <keysType> keys = OwnedConnections.commitWrite(env, <Provider>.inTransaction(dsl, tx -> DSL.using(tx).select(...).from(source)
+     * .coerce(...).fetch[One]()));}, the write half both result shapes emit, the keys re-typed under
      * {@code coerceTo}'s fields.
      *
      * <p>A list's keys are captured in the order the routine returned its rows: the function's table is
@@ -191,7 +192,8 @@ public final class RoutineWriteEmitter {
             CodeBlock coerceTo, boolean isList, List<OrderKey> statedOrder,
             ClassName transactionProvider) {
         return capture(keysType, capturedColumns, coerceTo, isList, statedOrder,
-            CodeBlock.of("$L$T.using(tx)", OwnedScope.transactionResult(transactionProvider, "dsl"), DSL), ")");
+            CodeBlock.of("$L$T.using(tx)", OwnedScope.committedWriteHead(transactionProvider, "dsl"), DSL),
+            OwnedScope.COMMITTED_WRITE_TAIL);
     }
 
     /**

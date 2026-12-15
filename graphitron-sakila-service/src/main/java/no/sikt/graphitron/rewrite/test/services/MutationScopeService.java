@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.services;
 
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.MutationScopeMarkerRecord;
 import org.jooq.DSLContext;
 import org.jooq.exception.DataAccessException;
 import org.jooq.impl.DSL;
@@ -176,6 +177,16 @@ public final class MutationScopeService {
     public static MutationScopeWrittenPayload writeThenReturnAFailingPayload(DSLContext dsl, String marker) {
         insert(dsl, marker);
         return new MutationScopeWrittenPayload(marker, null);
+    }
+
+    /** How many marker rows carry {@code marker}, as the field's transaction sees them. */
+    public static Integer countMarkers(DSLContext dsl, String marker) {
+        return dsl.fetchCount(DSL.table("mutation_scope_marker"), DSL.field("marker", String.class).eq(marker));
+    }
+
+    /** A child of a written marker that fails whenever it is read. */
+    public static java.util.Map<MutationScopeMarkerRecord, String> failOnRead(java.util.Set<MutationScopeMarkerRecord> markers) {
+        throw new IllegalStateException("mutation-scope fixture: failing to read " + markers.size() + " marker(s)");
     }
 
     /** A Query field's service that takes no {@code DSLContext} and fails before it could use one. */

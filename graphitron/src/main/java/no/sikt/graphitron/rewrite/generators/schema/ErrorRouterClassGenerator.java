@@ -621,12 +621,15 @@ public final class ErrorRouterClassGenerator {
                 + "<p>A request rejection (a failed acquisition, a failed voucher check) is never\n"
                 + "claimed: it fails the request as a whole, so no\n"
                 + "mapping may turn it into payload data. Nor is a failed outbox emit: it is an\n"
-                + "infrastructure fault, not business data, so it takes the redacted path.\n"
+                + "infrastructure fault, not business data, so it takes the redacted path. Nor is what a\n"
+                + "mutation field throws once its write committed: a read failed, the write stands, and no\n"
+                + "error list describes it.\n"
                 + "@param thrown the exception the fetcher caught\n"
                 + "@param mappings the channel's dispatch table\n"
                 + "@param env the failing field's environment, or {@code null}\n"
                 + "@return the claimed link of {@code thrown}'s cause chain, or {@code null}\n")
-            .beginControlFlow("if ($T.isRequestRejection(thrown) || isOutboxFailure(thrown))", ownedConnections)
+            .beginControlFlow("if ($T.isRequestRejection(thrown) || isOutboxFailure(thrown) || $T.isWriteCommitted(env))",
+                ownedConnections, ownedConnections)
             .addStatement("return null")
             .endControlFlow()
             .beginControlFlow("for ($T mapping : mappings)", ClassName.get("", MAPPING_INTERFACE))

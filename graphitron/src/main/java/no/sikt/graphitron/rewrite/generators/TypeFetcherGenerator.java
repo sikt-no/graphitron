@@ -2236,8 +2236,10 @@ public class TypeFetcherGenerator {
             f.dialectRequirement(), chunk.decodeLocals(), /*listInput=*/ false,
             valueType -> {
                 var b = CodeBlock.builder()
-                    .add(emitEncoded(ctx, f.name(), outputPackage, encode, valueType, tableRef, tablesOnly, statement, /*isList=*/ false));
-                onMiss.ifPresent(policy -> b.add(singleRowMissBranch(policy, "DELETE", f.qualifiedName())));
+                    .add(emitEncoded(ctx, f.name(), outputPackage, encode, valueType, tableRef, tablesOnly, statement,
+                        /*isList=*/ false, failFastInside(onMiss, "DELETE", f.qualifiedName())));
+                onMiss.filter(policy -> !(policy instanceof MissPolicy.FailFast))
+                    .ifPresent(policy -> b.add(singleRowMissBranch(policy, "DELETE", f.qualifiedName())));
                 return b.build();
             });
     }
@@ -4307,6 +4309,17 @@ public class TypeFetcherGenerator {
             TypeName valueType, TableRef tableRef,
             GeneratorUtils.ResolvedTableNames tablesOnly,
             KeyStatement statement, boolean isList) {
+        return emitEncoded(ctx, fieldName, outputPackage, encode, valueType, tableRef, tablesOnly, statement, isList,
+            Optional.empty());
+    }
+
+    /** {@link #emitEncoded}, a single-row miss failing inside the write's transaction where {@code missThrow} is present. */
+    private static CodeBlock emitEncoded(
+            TypeFetcherEmissionContext ctx, String fieldName, String outputPackage,
+            no.sikt.graphitron.rewrite.model.HelperRef.Encode encode,
+            TypeName valueType, TableRef tableRef,
+            GeneratorUtils.ResolvedTableNames tablesOnly,
+            KeyStatement statement, boolean isList, Optional<CodeBlock> missThrow) {
         // ID return: project the NodeType's key columns and call the per-type encoder helper
         // resolved by the classifier (encode<TypeName>(v0, v1, ...)). The typeId is baked into
         // the method name; no generic encode(typeId, ...) call is emitted from the rewrite.
@@ -4319,34 +4332,28 @@ public class TypeFetcherGenerator {
         var keyRecordType = no.sikt.graphitron.rewrite.model.SourceKey.keyElementType(
             new no.sikt.graphitron.rewrite.model.SourceKey.Wrap.Record(), keyCols);
 
-        if (OwnedTransactionBody.hasCompanion(ctx.outboxFor(fieldName))) {
-            // The messages ride the write's transaction, so the keys are captured inside it and
-            // encoded once it has committed.
-            TypeName keysType = isList
-                ? ParameterizedTypeName.get(RESULT, keyRecordType)
-                : keyRecordType;
-            var tx = renderTransactionalKeyFetch(ctx, fieldName, statement, keysType, "keys", keyFields.build(),
-                keyRecordType, isList ? ".fetch()" : ".fetchOne()", isList, keyCols, outputPackage);
-            var tail = CodeBlock.builder();
-            if (isList) {
-                tail.add("$T payload = keys.map($L);\n", valueType,
-                    encodeLambda(encode, tablesOnly, tableRef));
-            } else {
-                tail.add("$T payload = keys == null ? null : $T.$L(", valueType,
-                    encode.encoderClass(), encode.methodName());
-                for (int i = 0; i < keyCols.size(); i++) {
-                    if (i > 0) tail.add(", ");
-                    tail.add("keys.get($T.$L.$L)", tablesOnly.tablesClass(), tableRef.javaFieldName(),
-                        keyCols.get(i).javaName());
-                }
-                tail.add(");\n");
+        // The keys are captured in the write's transaction, its messages riding it, and encoded once
+        // the write has committed.
+        TypeName keysType = isList
+            ? ParameterizedTypeName.get(RESULT, keyRecordType)
+            : keyRecordType;
+        var tx = renderTransactionalKeyFetch(ctx, fieldName, statement, keysType, "keys", keyFields.build(),
+            keyRecordType, isList ? ".fetch()" : ".fetchOne()", isList, keyCols, outputPackage, missThrow);
+        var tail = CodeBlock.builder();
+        if (isList) {
+            tail.add("$T payload = keys.map($L);\n", valueType,
+                encodeLambda(encode, tablesOnly, tableRef));
+        } else {
+            tail.add("$T payload = keys == null ? null : $T.$L(", valueType,
+                encode.encoderClass(), encode.methodName());
+            for (int i = 0; i < keyCols.size(); i++) {
+                if (i > 0) tail.add(", ");
+                tail.add("keys.get($T.$L.$L)", tablesOnly.tablesClass(), tableRef.javaFieldName(),
+                    keyCols.get(i).javaName());
             }
-            return CodeBlock.builder().add(tx).add(tail.build()).build();
+            tail.add(");\n");
         }
-        var fetch = CodeBlock.builder().add(isList ? ".fetch(" : ".fetchOne(")
-            .add(encodeLambda(encode, tablesOnly, tableRef)).add(")").build();
-        return renderKeyFetch(statement, CodeBlock.of("$T payload = ", valueType), CodeBlock.of("dsl"),
-            keyFields.build(), keyRecordType, fetch);
+        return CodeBlock.builder().add(tx).add(tail.build()).build();
     }
 
     /**
@@ -4790,7 +4797,7 @@ public class TypeFetcherGenerator {
      * payload renders {@code null} with or without a channel; wrapping it as {@code Success(null)}
      * would hand the data field a non-null payload with no key to read. The exception is a chain
      * carrying a {@link DmlChainAndGuards#onMiss()}: {@link MissPolicy.Echo} answers the echo, and
-     * {@link MissPolicy.FailFast} throws inside the {@code try}, so the catch arm routes it through
+     * {@link MissPolicy.FailFast} throws inside the write's transaction, before it commits, so the catch arm routes it through
      * the error channel or redacts it.
      */
     private static MethodSpec buildSingleRecordTwoStepFetcher(
@@ -4834,11 +4841,11 @@ public class TypeFetcherGenerator {
 
         builder.addCode(renderTransactionalKeyFetch(ctx, field.name(), chainAndGuards.statement(), payloadType,
             "payload", buildPkFieldList(pkCols, tablesOnly, tableRef), payloadType, ".fetchOne()", false, pkCols,
-            outputPackage));
-        // A DELETE whose key matched no row answers the key the client sent, or fails the call,
-        // ahead of the null-data check below, which then never fires for that shape.
+            outputPackage, failFastInside(chainAndGuards.onMiss(), "DELETE", qualifiedName)));
+        // A DELETE whose key matched no row answers the key the client sent, or fails the call inside
+        // its transaction, ahead of the null-data check below, which then never fires for that shape.
         // Only the DELETE chain carries a policy (buildRecordDeleteChain).
-        chainAndGuards.onMiss().ifPresent(onMiss ->
+        chainAndGuards.onMiss().filter(onMiss -> !(onMiss instanceof MissPolicy.FailFast)).ifPresent(onMiss ->
             builder.addCode(singleRowMissBranch(onMiss, "DELETE", qualifiedName)));
 
         if (wrap) {
@@ -5150,17 +5157,41 @@ public class TypeFetcherGenerator {
             KeyStatement statement, TypeName resultType, String local, CodeBlock keyFields, TypeName keyRecordType,
             String fetch, boolean list, List<no.sikt.graphitron.model.jooq.ColumnRef> capturedColumns,
             String outputPackage) {
+        return renderTransactionalKeyFetch(ctx, fieldName, statement, resultType, local, keyFields, keyRecordType,
+            fetch, list, capturedColumns, outputPackage, Optional.empty());
+    }
+
+    /**
+     * {@link #renderTransactionalKeyFetch}, where {@code missThrow}, when present, is the statement a
+     * single-row write whose key matched no row throws ({@link MissPolicy.FailFast}): thrown inside the
+     * write's transaction, so it fails the write before it commits and an {@code @error} handler may
+     * claim it, as any failure of the write may.
+     */
+    private static CodeBlock renderTransactionalKeyFetch(TypeFetcherEmissionContext ctx, String fieldName,
+            KeyStatement statement, TypeName resultType, String local, CodeBlock keyFields, TypeName keyRecordType,
+            String fetch, boolean list, List<no.sikt.graphitron.model.jooq.ColumnRef> capturedColumns,
+            String outputPackage, Optional<CodeBlock> missThrow) {
         var receiver = CodeBlock.of("$T.using(tx)", DSL);
         var written = OwnedTransactionBody.Written.rows(resultType, list,
             capturedColumns.stream().map(no.sikt.graphitron.model.jooq.ColumnRef::javaName).toList());
-        OwnedTransactionBody.Write write = switch (statement) {
-            case KeyStatement.Chain c -> new OwnedTransactionBody.Expression(
-                keyFetchExpression(c, receiver, keyFields, CodeBlock.of(fetch)), written);
-            case KeyStatement.KeyedUpdate _, KeyStatement.ValuesJoinUpdate _ -> new OwnedTransactionBody.Statements(
-                into -> renderKeyFetch(statement, CodeBlock.of("$T $L = ", resultType, into), receiver,
-                    keyFields, keyRecordType, CodeBlock.of(fetch)),
-                written);
-        };
+        OwnedTransactionBody.Write write = missThrow.isPresent()
+            ? new OwnedTransactionBody.Statements(
+                into -> CodeBlock.builder()
+                    .add(renderKeyFetch(statement, CodeBlock.of("$T $L = ", resultType, into), receiver,
+                        keyFields, keyRecordType, CodeBlock.of(fetch)))
+                    .beginControlFlow("if ($L == null)", into)
+                    .add(missThrow.get())
+                    .endControlFlow()
+                    .build(),
+                written)
+            : switch (statement) {
+                case KeyStatement.Chain c -> new OwnedTransactionBody.Expression(
+                    keyFetchExpression(c, receiver, keyFields, CodeBlock.of(fetch)), written);
+                case KeyStatement.KeyedUpdate _, KeyStatement.ValuesJoinUpdate _ -> new OwnedTransactionBody.Statements(
+                    into -> renderKeyFetch(statement, CodeBlock.of("$T $L = ", resultType, into), receiver,
+                        keyFields, keyRecordType, CodeBlock.of(fetch)),
+                    written);
+            };
         return CodeBlock.builder()
             .add("$T $L = ", resultType, local)
             .add(ownedTransaction(ctx, fieldName, write, outputPackage))
@@ -5647,6 +5678,16 @@ public class TypeFetcherGenerator {
                 CodeBlock.of("$L.value$L()", decodeLocal, echo.decodeSlot() + 1)));
         }
         return out;
+    }
+
+    /**
+     * The throw of a single-row write's {@link MissPolicy.FailFast} miss, rendered inside its
+     * transaction so the miss fails the write before it commits; empty for any other policy, which
+     * {@link #singleRowMissBranch} renders after the transaction.
+     */
+    private static Optional<CodeBlock> failFastInside(Optional<MissPolicy> onMiss, String verb, String qualifiedName) {
+        return onMiss.filter(policy -> policy instanceof MissPolicy.FailFast)
+            .map(policy -> singleRowMissThrow(verb, qualifiedName));
     }
 
     /**

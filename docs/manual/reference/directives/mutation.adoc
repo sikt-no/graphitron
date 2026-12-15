@@ -75,7 +75,7 @@ SELECT film.film_id AS "filmId", film.title AS "title"
  WHERE film.film_id = ?
 ----
 
-The follow-up SELECT narrows to the response selection set: a mutation that asks for `{ filmId title }` retrieves only those columns. On the escape-hatch path the write has already committed when the read-back runs, so an error during the response SELECT surfaces as a field error and cannot undo the write. On the owned-connection path the read-back runs inside the field's transaction, so such an error fails the field and rolls the write back.
+The follow-up SELECT narrows to the response selection set: a mutation that asks for `{ filmId title }` retrieves only those columns. The write commits before the read-back runs, on the owned-connection path as on the escape hatch, so an error during the response SELECT surfaces as a field error and cannot undo the write; no `@error` handler claims it, and an `@outbox(on: ERROR)` message is not written for it. A read under the payload that fails leaves the field's value standing, with the error at that read's path. A read-back that finds no row for a row written, as row-level security can hide one from the caller, fails the field with an error, and the write stays committed; that holds for a non-null return too, which then nulls its parent as any field error does.
 
 For a bulk mutation (list input, `[Film!]!` return), the follow-up SELECT joins a `VALUES (idx, pk)` table over the returned keys and orders by `idx`. The payload list contains one entry per written row, in the order the rows were written, mirroring xref:lookupKey.adoc[`@lookupKey`]'s ordering contract ("returns a list of results in the same order").
 
@@ -194,7 +194,7 @@ A list-input `DELETE` that names keys runs one statement per input row inside on
 [#payload-with-an-errors-field]
 == Payload with an errors field
 
-A payload may declare an errors-shaped field beside its data field, a list of xref:error.adoc[`@error`] types; the xref:../../how-to/error-channel.adoc[errors-channel how-to] covers the types themselves. When the write raises an exception one of the handlers matches, the transaction rolls back and the field renders `{ films: null, errors: [<typed error>] }` with no field error. On success the data field carries the written rows and `errors` is `null`.
+A payload may declare an errors-shaped field beside its data field, a list of xref:error.adoc[`@error`] types; the xref:../../how-to/error-channel.adoc[errors-channel how-to] covers the types themselves. When the write raises an exception one of the handlers matches, the transaction rolls back and the field renders `{ films: null, errors: [<typed error>] }` with no field error. Only the write's own failures are claimed this way: once the write has committed, an error re-reading the rows is a field error, not an `errors` entry. On success the data field carries the written rows and `errors` is `null`.
 
 [source,graphql]
 ----

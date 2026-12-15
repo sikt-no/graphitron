@@ -13,9 +13,10 @@ import java.util.function.Function;
 
 /**
  * Renders the body of the transaction graphitron owns around a write, from the store's
- * {@link OutboxQuery.Row} for the field: the head {@link OwnedScope#transactionResult} opens, the
- * companions the row states to run before the write, the write itself, the success companion
- * reading what was written, and the return of what was written. The write is handed in by the
+ * {@link OutboxQuery.Row} for the field, inside the transaction {@link OwnedScope#committedWrite}
+ * opens and commits as soon as the write is done: the companions the row states to run before the
+ * write, the write itself, the success companion reading what was written, and the return of what was
+ * written. The write is handed in by the
  * caller, which keeps rendering its statements; this emitter owns what surrounds them.
  *
  * <p>The body makes one decision from the store: whether the field has a companion
@@ -121,8 +122,9 @@ public final class OwnedTransactionBody {
     /**
      * The rendered transaction and what it calls.
      *
-     * @param transaction    the expression {@code <Provider>.inTransaction(dsl, tx -> ...)}, evaluating
-     *                       to the written value; the caller assigns or returns it
+     * @param transaction    the expression {@link OwnedScope#committedWrite} renders, evaluating to the
+     *                       written value once the field's write committed; the caller assigns or returns
+     *                       it, with the fetcher's environment in scope as {@code env}
      * @param companions     the companion methods the body calls, for the caller's class
      * @param readsJsonValue whether the companions name {@link OutboxEmitter#JSON_VALUE_HELPER}, which
      *                       the caller's class then declares
@@ -153,23 +155,23 @@ public final class OwnedTransactionBody {
      */
     public static Emitted render(Optional<OutboxQuery.Row> row, Write write, String dsl, String outputPackage,
                                  OutboxEmitter.Runtime runtime) {
-        var head = OwnedScope.transactionResult(OwnedScope.provider(outputPackage), dsl);
+        var provider = OwnedScope.provider(outputPackage);
         var written = write.written();
         if (!hasCompanion(row)) {
             return switch (write) {
-                case Expression e -> new Emitted(CodeBlock.builder().add(head).add(e.expression()).add(")").build(),
+                case Expression e -> new Emitted(OwnedScope.committedWrite(provider, dsl, e.expression()),
                     List.of(), false);
-                case Statements s -> new Emitted(CodeBlock.builder()
-                    .add(head).add("{\n").indent()
+                case Statements s -> new Emitted(OwnedScope.committedWrite(provider, dsl, CodeBlock.builder()
+                    .add("{\n").indent()
                     .add(s.into().apply(WRITTEN))
                     .addStatement("return $L", WRITTEN)
-                    .unindent().add("})")
-                    .build(), List.of(), false);
+                    .unindent().add("}")
+                    .build()), List.of(), false);
             };
         }
         var r = row.orElseThrow();
         var companions = new ArrayList<MethodSpec>();
-        var lambda = CodeBlock.builder().add(head).add("{\n").indent();
+        var lambda = CodeBlock.builder().add("{\n").indent();
         if (r.beginMessage().isPresent()) {
             companions.addAll(OutboxEmitter.renderBegin(r, outputPackage, runtime));
             lambda.add(OutboxEmitter.beginCall(r, "tx"));
@@ -192,7 +194,7 @@ public final class OwnedTransactionBody {
                 lambda.add(OutboxEmitter.call(r, "tx", WRITTEN));
             }
         }
-        lambda.addStatement("return $L", WRITTEN).unindent().add("})");
-        return new Emitted(lambda.build(), companions, !companions.isEmpty());
+        lambda.addStatement("return $L", WRITTEN).unindent().add("}");
+        return new Emitted(OwnedScope.committedWrite(provider, dsl, lambda.build()), companions, !companions.isEmpty());
     }
 }

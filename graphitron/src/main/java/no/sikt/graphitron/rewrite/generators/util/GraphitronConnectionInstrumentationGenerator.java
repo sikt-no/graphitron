@@ -64,15 +64,19 @@ import java.util.List;
  * {@code beginFieldExecution} settles the previous top-level mutation field and begins the next on
  * the carrier ({@code OwnedConnections.beginField}); the carrier opens the field's transaction on
  * each connection the field first acquires, and a jOOQ transaction a service opens inside it is a
- * savepoint in it, so the field's writes and its payload's reads, batched sub-fields included, are
- * one transaction per connection. Settling here rather than in the previous field's own
+ * savepoint in it. A field whose write graphitron generates commits that write as soon as it is
+ * done ({@code OwnedConnections.commitWrite}), its {@code @outbox} messages with it, and its re-read
+ * and its payload's reads, batched sub-fields included, then run in a fresh transaction on the same
+ * connection, which settle ends. Settling here rather than in the previous field's own
  * {@code beginFieldExecution} completion matters: graphql-java completes that context before the
  * field's sub-selections are done. The last field settles in the operation callback, ahead of
  * release in {@code beginExecution}'s callback by graphql-java's future chain; the strategy's own
  * completion is a sibling callback on the same future, which {@code CompletableFuture} may run
  * after release. A field fails, and rolls back,
  * when an error lies under its path or {@code ErrorRouter} marked it (an exception redacted,
- * surfaced or claimed into an {@code @error} payload). Under {@code ROLLBACK_ONLY} (the
+ * surfaced or claimed into an {@code @error} payload). After its write committed early, a failure
+ * rolls back only the reads: the field's value stands and the errors at their paths say what
+ * failed. Under {@code ROLLBACK_ONLY} (the
  * dev-execution mode) each field's scope is a savepoint in one operation transaction that release
  * discards.
  *
@@ -356,7 +360,7 @@ public final class GraphitronConnectionInstrumentationGenerator {
             .beginControlFlow("if (failed.error != null)")
             .addStatement("errors.add(failed.error)")
             .endControlFlow()
-            .beginControlFlow("if (rewritten != null)")
+            .beginControlFlow("if (rewritten != null && failed.dropValue)")
             .addStatement("rewritten.put(failed.resultKey, null)")
             .beginControlFlow("if (failed.nonNull)")
             .addStatement("rewritten = null")
@@ -384,20 +388,24 @@ public final class GraphitronConnectionInstrumentationGenerator {
             .addStatement("$T path = state.fieldPath", RESULT_PATH)
             .addStatement("state.fieldPath = null")
             .addStatement("boolean errorUnder = errorUnder(state.executionContext, path.toList())")
+            .addComment("Read before settling clears the field: a field whose write committed early keeps its value.")
+            .addStatement("boolean committed = state.carrier.fieldCommitted()")
             .addStatement("$T cause = state.carrier.settleField(failed || errorUnder)", Throwable.class)
             .beginControlFlow("if (cause != null)")
             .addStatement("state.failedFields.add(new $T(path.getSegmentName(), state.fieldNonNull,"
-                + " $T.settleFailure(cause, state.fieldEnvironment, path)))", failedField, errorRouter)
-            .nextControlFlow("else if (errorUnder)")
+                + " $T.settleFailure(cause, state.fieldEnvironment, path), !committed))", failedField, errorRouter)
+            .nextControlFlow("else if (errorUnder && !committed)")
             .addComment("Rolled back because of an error under the field's path: the writes are gone, so no value")
-            .addComment("describes them. The errors stand and none is added.")
-            .addStatement("state.failedFields.add(new $T(path.getSegmentName(), state.fieldNonNull, null))",
+            .addComment("describes them. The errors stand and none is added. A field whose write committed")
+            .addComment("early lost only reads: its value stands with the errors where they are.")
+            .addStatement("state.failedFields.add(new $T(path.getSegmentName(), state.fieldNonNull, null, true))",
                 failedField)
             .endControlFlow()
             .addJavadoc("Settles the running top-level mutation field, if any: its transaction commits unless\n"
                 + "it failed ({@code failed}, an error recorded under its path, or a mark from\n"
                 + "{@code ErrorRouter}). A failure settling itself discovers is recorded for\n"
-                + "{@link #instrumentExecutionResult} to report.\n")
+                + "{@link #instrumentExecutionResult} to report. A field whose write committed early\n"
+                + "settles only its reads' transaction, and keeps its value whatever they did.\n")
             .build();
 
         var errorUnder = MethodSpec.methodBuilder("errorUnder")
@@ -460,18 +468,24 @@ public final class GraphitronConnectionInstrumentationGenerator {
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
             .addJavadoc("A top-level mutation field that rolled back after it resolved: where it sits in the\n"
                 + "result, whether null propagation reaches {@code data}, the error to add (none when the\n"
-                + "errors under its path already stand). Its value is dropped.\n")
+                + "errors under its path already stand), and whether its value is dropped, which it is\n"
+                + "unless its write committed early and only its reads' transaction failed to settle.\n")
             .addField(FieldSpec.builder(String.class, "resultKey", Modifier.PRIVATE, Modifier.FINAL).build())
             .addField(FieldSpec.builder(boolean.class, "nonNull", Modifier.PRIVATE, Modifier.FINAL).build())
             .addField(FieldSpec.builder(GRAPHQL_ERROR, "error", Modifier.PRIVATE, Modifier.FINAL).build())
+            .addField(FieldSpec.builder(boolean.class, "dropValue", Modifier.PRIVATE, Modifier.FINAL)
+                .addJavadoc("Whether the field's value goes: not for a field whose write committed early.\n")
+                .build())
             .addMethod(MethodSpec.constructorBuilder()
                 .addModifiers(Modifier.PRIVATE)
                 .addParameter(String.class, "resultKey")
                 .addParameter(boolean.class, "nonNull")
                 .addParameter(GRAPHQL_ERROR, "error")
+                .addParameter(boolean.class, "dropValue")
                 .addStatement("this.resultKey = resultKey")
                 .addStatement("this.nonNull = nonNull")
                 .addStatement("this.error = error")
+                .addStatement("this.dropValue = dropValue")
                 .build())
             .build();
 

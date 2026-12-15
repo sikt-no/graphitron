@@ -90,6 +90,25 @@ class LiftEmitterPipelineTest {
         }
     }
 
+    /**
+     * {@code OwnedConnections.commitWrite(env, written)} as it answers with no carrier in the
+     * request: the write is handed back, its transaction having committed as it returned.
+     */
+    static TypeSpec ownedConnectionsStub() {
+        var t = com.palantir.javapoet.TypeVariableName.get("T");
+        return TypeSpec.classBuilder("OwnedConnections").addModifiers(Modifier.PUBLIC)
+            .addMethod(MethodSpec.methodBuilder("commitWrite")
+                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                .addTypeVariable(t)
+                .returns(t)
+                .addParameter(com.palantir.javapoet.ClassName.get("graphql.schema", "DataFetchingEnvironment"), "env")
+                .addParameter(t, "written")
+                .addException(java.sql.SQLException.class)
+                .addStatement("return written")
+                .build())
+            .build();
+    }
+
     /** {@code SelectionOccurrences.ownFields(selectionSet)}: what the projection is handed. */
     static TypeSpec selectionStub() {
         return TypeSpec.classBuilder("SelectionOccurrences").addModifiers(Modifier.PUBLIC)

@@ -126,6 +126,7 @@ class InsertEmitterExecutionTest {
         for (TypeSpec spec : GraphitronTransactionProviderGenerator.generate(PACKAGE)) {
             units.put(PACKAGE + ".schema." + spec.name(), spec);
         }
+        units.put(PACKAGE + ".schema.OwnedConnections", LiftEmitterPipelineTest.ownedConnectionsStub());
         harness = EmittedCodeHarness.compileStrictly(units);
         methods = new HashMap<>();
         for (var m : harness.load(HOST.canonicalName()).getDeclaredMethods()) {

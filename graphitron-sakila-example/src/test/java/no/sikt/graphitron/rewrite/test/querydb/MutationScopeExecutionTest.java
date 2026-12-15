@@ -33,17 +33,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Execution-tier proof that every top-level mutation field on the owned-connection path runs as
- * one transaction, payload included, settled when the next field starts or the operation
- * completes. The fixtures are {@code MutationScopeService}'s {@code @service} mutations, which
+ * Execution-tier proof that every top-level mutation field on the owned-connection path runs its
+ * write as one transaction, which commits as soon as the write is done, before the field's rows are
+ * read back and its payload is read in a fresh transaction on the same connection, settled when the
+ * next field starts or the operation completes. The fixtures are {@code MutationScopeService}'s {@code @service} mutations, which
  * write marker rows into {@code mutation_scope_marker} on the {@code DSLContext} graphitron hands
  * them and then end the ways a field can end; each test reads back, out of band, which markers
  * survived.
  *
  * <p>The contract pinned here: a field the client is told succeeded has committed, and a field
- * that failed has written nothing, whether it threw, had its exception claimed into an
- * {@code @error} payload, left its transaction aborted by a statement it caught, or failed at
- * commit. Fields commit independently, in document order.
+ * that failed before its write committed has written nothing, whether it threw, had its exception
+ * claimed into an {@code @error} payload, left its transaction aborted by a statement it caught, or
+ * failed at commit. A read that fails after the commit leaves the write and the field's value
+ * standing, with the error at the read's path. Fields commit independently, in document order.
  */
 @ExecutionTier
 @SuppressWarnings("unchecked")
@@ -82,7 +84,8 @@ class MutationScopeExecutionTest {
         dsl.deleteFrom(DSL.table("mutation_scope_marker"))
             .where(DSL.field("marker", String.class).in(markers)).execute();
         dsl.deleteFrom(DSL.table("film")).where(DSL.field("title", String.class).in(filmTitles)).execute();
-        dsl.execute("delete from outbox where (type in ('MarkerOwnWritten', 'MarkerOwnThrown', 'MarkerOwnFailed')"
+        dsl.execute("delete from outbox where (type in ('MarkerOwnWritten', 'MarkerOwnThrown', 'MarkerOwnFailed',"
+            + " 'ScopeMarkerInserted', 'ScopeMarkerFailed', 'ScopeMarkerPayloadInserted', 'ScopeMarkerPayloadFailed')"
             + " or type like 'Mutation.outboxService%')"
             + " and payload ->> 'marker' like 'MUTATION-SCOPE-%'");
     }
@@ -129,7 +132,7 @@ class MutationScopeExecutionTest {
     // ===== a transaction opened inside the field is a savepoint in it =====
 
     @Test
-    void aNestedScopeThatSucceeds_isOneSavepoint_andTheFieldCommitsOnce_withNoWarning() {
+    void aNestedScopeThatSucceeds_isOneSavepoint_andTheFieldCommitsItsWriteOnce_withNoWarning() {
         String marker = marker();
         CONNECTION_EVENTS.clear();
 
@@ -139,9 +142,10 @@ class MutationScopeExecutionTest {
         assertThat(data(run.result()).get("n")).isEqualTo(marker);
         assertThat(rows(marker)).as("both writes committed with the field").isEqualTo(2);
         assertThat(CONNECTION_EVENTS)
-            .as("the nested scope took one savepoint and released it, and the field committed once")
-            .containsSubsequence("setAutoCommit:false", "setSavepoint", "releaseSavepoint", "commit")
-            .filteredOn("commit"::equals).hasSize(1);
+            .as("the nested scope took one savepoint and released it, the write committed once, and"
+                + " the read transaction after it ended at settle")
+            .containsSubsequence("setAutoCommit:false", "setSavepoint", "releaseSavepoint", "commit", "commit")
+            .filteredOn("commit"::equals).hasSize(2);
         assertThat(run.warnings()).as("a nested transaction is not warned about").isEmpty();
     }
 
@@ -222,21 +226,84 @@ class MutationScopeExecutionTest {
     // ===== the value a rolled-back field shows =====
 
     @Test
-    void aFieldThatRolledBackForAnErrorUnderItsPath_isNull_andItsWriteIsGone() {
+    void aServiceFieldWhosePayloadFailsAfterItsWriteCommitted_keepsItsValue_andItsWrite() {
         String marker = marker();
 
         ExecutionResult result = execute(
             "mutation { w: scopeWriteThenFailingPayload(marker: \"%s\") { marker failing } }".formatted(marker));
 
         assertThat(errorPaths(result)).containsExactly(List.of("w", "failing"));
-        assertThat(data(result).get("w"))
-            .as("no value describes writes that are gone, not even the part that read fine")
-            .isNull();
-        assertThat(rows(marker)).isZero();
+        assertThat((Map<String, Object>) data(result).get("w"))
+            .as("the write committed before the payload was read, so the value stands beside the error")
+            .containsEntry("marker", marker)
+            .containsEntry("failing", null);
+        assertThat(rows(marker)).isEqualTo(1);
+    }
+
+    // ===== an INSERT commits before its rows are read back =====
+
+    @Test
+    void anInsertWhosePayloadReadFails_keepsItsRowValueAndSuccessMessage_andWritesNoFailureMessage() {
+        String marker = marker();
+
+        ExecutionResult result = execute(
+            "mutation { w: scopeInsertMarker(in: { marker: \"%s\" }) { marker failing } }".formatted(marker));
+
+        assertThat(errorPaths(result)).as("the error stands at the child that failed").containsExactly(List.of("w", "failing"));
+        assertThat((Map<String, Object>) data(result).get("w"))
+            .as("the field is not nulled: its write committed")
+            .containsEntry("marker", marker)
+            .containsEntry("failing", null);
+        assertThat(rows(marker)).as("the row persists").isEqualTo(1);
+        assertThat(messages("ScopeMarkerInserted", marker)).as("the success message committed with it").isEqualTo(1);
+        assertThat(messages("ScopeMarkerFailed", marker)).as("a read after the commit writes no failure message").isZero();
     }
 
     @Test
-    void theSamePayload_withoutTheFailingSelection_commitsAndKeepsItsValue() {
+    void anInsertWhosePayloadReadFails_underAnErrorChannel_isNotClaimed() {
+        String marker = marker();
+
+        ExecutionResult result = execute("""
+            mutation { w: scopeInsertMarkerPayload(in: { marker: "%s" }) {
+                marker { marker failing } errors { __typename } } }
+            """.formatted(marker));
+
+        assertThat(errorPaths(result)).as("a field error, not an errors entry")
+            .containsExactly(List.of("w", "marker", "failing"));
+        Map<String, Object> payload = (Map<String, Object>) data(result).get("w");
+        assertThat(payload).as("no handler describes a write that stands").containsEntry("errors", null);
+        assertThat((Map<String, Object>) payload.get("marker")).containsEntry("marker", marker);
+        assertThat(rows(marker)).isEqualTo(1);
+        assertThat(messages("ScopeMarkerPayloadInserted", marker)).isEqualTo(1);
+        assertThat(messages("ScopeMarkerPayloadFailed", marker)).isZero();
+    }
+
+    @Test
+    void underRollbackOnly_aLaterFieldSeesAnEarlierFieldsInsert_andNothingPersists() {
+        GraphQL devEngine = GraphQL.newGraphQL(Graphitron.buildSchema(b -> {}))
+            .instrumentation(new GraphitronConnectionInstrumentation(
+                runtime, GraphitronTransactionProvider.CommitPolicy.ROLLBACK_ONLY))
+            .build();
+        String marker = marker();
+        CONNECTION_EVENTS.clear();
+
+        ExecutionResult result = devEngine.execute(ownedInput("""
+            mutation {
+                a: scopeInsertMarker(in: { marker: "%s" }) { marker }
+                b: scopeCountMarkers(marker: "%s")
+            }
+            """.formatted(marker, marker)).build());
+
+        assertThat(result.getErrors()).isEmpty();
+        assertThat((Map<String, Object>) data(result).get("a")).containsEntry("marker", marker);
+        assertThat(data(result).get("b")).as("the first field's early commit released its savepoint").isEqualTo(1);
+        assertThat(CONNECTION_EVENTS).as("nothing is committed").doesNotContain("commit");
+        assertThat(rows(marker)).as("the operation transaction was discarded at release").isZero();
+        assertThat(messages("ScopeMarkerInserted", marker)).isZero();
+    }
+
+    @Test
+    void theSamePayload_withoutTheFailingSelection_commitsAndAnswersWithoutError() {
         String marker = marker();
 
         ExecutionResult result = execute(
@@ -255,11 +322,11 @@ class MutationScopeExecutionTest {
     /**
      * One mutation per site that renders a generated transaction: the re-select arm, the bulk loop,
      * the ID-returning arm, the {@code @outbox} write, and the two routine writes. Each runs inside
-     * the field's transaction without a savepoint or a warning, and the field commits once.
+     * the field's transaction without a savepoint or a warning, and the write commits once, before its reads.
      */
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"reSelect", "bulkLoop", "idReturning", "outbox", "routineChain", "routineCarrier"})
-    void aGeneratedWrite_insideTheFieldTakesNoSavepoint_andTheFieldCommitsOnce(String site) {
+    void aGeneratedWrite_insideTheFieldTakesNoSavepoint_andCommitsBeforeItsReads(String site) {
         int rentalsBefore = maxRentalId();
         String title = "MUTATION-SCOPE-" + UUID.randomUUID();
         filmTitles.add(title);
@@ -292,7 +359,9 @@ class MutationScopeExecutionTest {
             assertThat(result.getErrors()).as(site).isEmpty();
             assertThat(CONNECTION_EVENTS).as(site + ": graphitron's own write takes no savepoint")
                 .doesNotContain("setSavepoint")
-                .filteredOn("commit"::equals).as(site + ": one commit, at the field's settle").hasSize(1);
+                .filteredOn("commit"::equals)
+                .as(site + ": the write's commit as soon as it is done, then its reads' at the field's settle")
+                .hasSize(2);
             assertThat(warnings).as(site + ": graphitron's own write draws no warning").isEmpty();
         } finally {
             dsl.deleteFrom(DSL.table("rental")).where(DSL.field("rental_id", Integer.class).gt(rentalsBefore))
@@ -701,8 +770,9 @@ class MutationScopeExecutionTest {
 
         assertThat(result.getErrors()).isEmpty();
         assertThat(CONNECTION_EVENTS.stream().filter("setSavepoint"::equals).count())
-            .as("one savepoint per field, and one for the nested scope inside the second")
-            .isEqualTo(3);
+            .as("per field one savepoint for its write, released as it commits, and one for what it reads"
+                + " after; and one for the nested scope inside the second")
+            .isEqualTo(5);
         assertThat(CONNECTION_EVENTS).as("nothing is committed").doesNotContain("commit");
         assertThat(rows(one)).as("the operation transaction was discarded at release").isZero();
         assertThat(rows(nested)).isZero();

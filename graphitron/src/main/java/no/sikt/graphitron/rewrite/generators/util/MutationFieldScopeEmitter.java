@@ -29,6 +29,12 @@ import java.util.List;
  *       every exception an emitted fetcher hands it, whether redacted, surfaced or claimed into a
  *       payload; it is lenient (no carrier, no active scope, a path outside the field: no-op), so
  *       the escape hatch and queries are untouched.</li>
+ *   <li>{@code commitWrite(env, written)} ends the field's scopes as soon as its write is done,
+ *       through the same scan-and-end step settle uses ({@code endField}), and on success marks the
+ *       field committed and opens a fresh scope on each connection, so the field's re-read and its
+ *       payload's reads run in a transaction of their own on the same connection. Under
+ *       {@code ROLLBACK_ONLY} the ended scope is a savepoint released in the operation transaction.
+ *       A refused commit rolls back and throws for the fetcher to route.</li>
  *   <li>{@code settleField(failed)} first scans every scope the field opened (a failed flag, a key
  *       that timed out or was still opening, and
  *       on PostgreSQL a probe that catches a transaction the database already aborted, which pgjdbc
@@ -60,7 +66,9 @@ import java.util.List;
  * ({@code writeOnFreshConnection}) when the tenant timed out, or when the rollback failed and an
  * exception settle holds names the transaction as why the session ended
  * ({@code endedOverTransaction}); nothing, logged, otherwise. A field without the callback settles
- * exactly as it would in a build without the message.
+ * exactly as it would in a build without the message. Once the field's write committed
+ * ({@code commitWrite}) the callback is gone: an error in the reads after the commit rolls back
+ * only those reads and writes no failure message.
  */
 final class MutationFieldScopeEmitter {
 
@@ -68,6 +76,7 @@ final class MutationFieldScopeEmitter {
 
     static final String OPENING_CLASS_NAME = "Opening";
     static final String FIELD_ROLLBACK_CLASS_NAME = "FieldRollback";
+    static final String FIELD_END_CLASS_NAME = "FieldEnd";
 
     private static final ClassName COMPLETABLE_FUTURE = ClassName.get("java.util.concurrent", "CompletableFuture");
     private static final ClassName COMPLETION_EXCEPTION = ClassName.get("java.util.concurrent", "CompletionException");
@@ -110,6 +119,11 @@ final class MutationFieldScopeEmitter {
                 .initializer("new $T<>()", LINKED_HASH_MAP)
                 .build())
             .addField(FieldSpec.builder(boolean.class, "settled", Modifier.PRIVATE).build())
+            .addField(FieldSpec.builder(boolean.class, "committed", Modifier.PRIVATE, Modifier.VOLATILE)
+                .addJavadoc("Whether the field's write committed early ({@code commitWrite}): its scopes since are\n"
+                    + "its reads', and an error from here on rolls back no write. Distinct from\n"
+                    + "{@link #settled}: a committed field still enlists its reads.\n")
+                .build())
             .addField(FieldSpec.builder(boolean.class, "serviceControlled", Modifier.PRIVATE, Modifier.VOLATILE)
                 .addJavadoc("Whether the field's {@code @service} owns its transactions\n"
                     + "({@code transactionControl: SERVICE}): the field then opens no scope, so every\n"
@@ -366,17 +380,9 @@ final class MutationFieldScopeEmitter {
     }
 
     /** {@code public Throwable settleField(boolean failed)}. */
-    static MethodSpec settleField(ClassName self, ClassName provider, TypeName keyType, boolean multiTenant,
-                                  boolean failureMessages) {
-        var optionalKey = keyType;
+    static MethodSpec settleField(ClassName self) {
         var fieldScope = self.nestedClass(FIELD_SCOPE_CLASS_NAME);
-        var opening = self.nestedClass(OPENING_CLASS_NAME);
-        var scope = provider.nestedClass("Scope");
-        var topLevel = provider.nestedClass("TopLevel");
-        var entryType = self.nestedClass("Entry");
-        var recordedType = ParameterizedTypeName.get(MAP, optionalKey, opening);
-        var mapEntry = ParameterizedTypeName.get(MAP.nestedClass("Entry"), optionalKey, opening);
-        var builder = MethodSpec.methodBuilder("settleField")
+        return MethodSpec.methodBuilder("settleField")
             .addModifiers(Modifier.PUBLIC)
             .returns(Throwable.class)
             .addParameter(boolean.class, "failed")
@@ -385,6 +391,61 @@ final class MutationFieldScopeEmitter {
             .beginControlFlow("if (field == null)")
             .addStatement("return null")
             .endControlFlow()
+            .addStatement("boolean reported = failed || field.failed.get()")
+            .addStatement("$T ended = endField(field, reported, true)", self.nestedClass(FIELD_END_CLASS_NAME))
+            .addComment("A field already reported as failed (an error at its path, or a claimed payload) needs")
+            .addComment("no second report; only a failure settling itself discovered does.")
+            .addStatement("return reported ? null : ended.cause")
+            .addJavadoc("Settles the active top-level mutation field and clears it, ending every scope it still\n"
+                + "holds ({@link #endField}): all rolled back when the field failed by the instrumentation's\n"
+                + "reading or was marked failed, else committed. For a field that committed its write\n"
+                + "early ({@link #commitWrite}) what is left is the transaction of its reads, and its\n"
+                + "failure messages were dropped at that commit. Runs on the dispatch thread.\n"
+                + "@param failed whether the field failed by the instrumentation's own reading (an error\n"
+                + "under its path)\n"
+                + "@return the cause when settling is what\n"
+                + "failed the field, for the instrumentation to report at the field's path; {@code null}\n"
+                + "when the field committed or had already failed\n")
+            .build();
+    }
+
+    /** The carrier's {@code FieldEnd}: what ending a field's scopes did. */
+    static TypeSpec fieldEndType(ClassName self) {
+        return TypeSpec.classBuilder(FIELD_END_CLASS_NAME)
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
+            .addJavadoc("What {@code endField} did: whether it rolled the field's scopes back, what failed the\n"
+                + "field when ending them is what did, and the openings whose scope it ended, in the order\n"
+                + "opened.\n")
+            .addField(FieldSpec.builder(boolean.class, "rolledBack", Modifier.PRIVATE).build())
+            .addField(FieldSpec.builder(Throwable.class, "cause", Modifier.PRIVATE).build())
+            .addField(FieldSpec.builder(ParameterizedTypeName.get(LIST, self.nestedClass(OPENING_CLASS_NAME)), "ended",
+                    Modifier.PRIVATE, Modifier.FINAL)
+                .initializer("new $T<>()", ARRAY_LIST)
+                .build())
+            .build();
+    }
+
+    /**
+     * {@code private FieldEnd endField(FieldScope field, boolean rollBack, boolean settling)}: the
+     * scan-and-end step settle and the early commit share.
+     */
+    static MethodSpec endField(ClassName self, ClassName provider, TypeName keyType, boolean multiTenant,
+                               boolean failureMessages) {
+        var optionalKey = keyType;
+        var fieldScope = self.nestedClass(FIELD_SCOPE_CLASS_NAME);
+        var opening = self.nestedClass(OPENING_CLASS_NAME);
+        var scope = provider.nestedClass("Scope");
+        var topLevel = provider.nestedClass("TopLevel");
+        var entryType = self.nestedClass("Entry");
+        var fieldEnd = self.nestedClass(FIELD_END_CLASS_NAME);
+        var recordedType = ParameterizedTypeName.get(MAP, optionalKey, opening);
+        var mapEntry = ParameterizedTypeName.get(MAP.nestedClass("Entry"), optionalKey, opening);
+        var builder = MethodSpec.methodBuilder("endField")
+            .addModifiers(Modifier.PRIVATE)
+            .returns(fieldEnd)
+            .addParameter(fieldScope, "field")
+            .addParameter(boolean.class, "rollBack")
+            .addParameter(boolean.class, "settling")
             .addStatement("$T recorded = new $T<>()", recordedType, LINKED_HASH_MAP)
             .addStatement("$T inFlight = new $T<>()", recordedType, LINKED_HASH_MAP);
         if (failureMessages) {
@@ -394,14 +455,19 @@ final class MutationFieldScopeEmitter {
                 .addStatement("$T ownEntry", entryType);
         }
         builder.beginControlFlow("synchronized (field)")
+            .beginControlFlow("if (settling)")
             .addComment("No scope is recorded on this field from here on; every one it holds is now visible.")
-            .addStatement("field.settled = true");
+            .addStatement("field.settled = true")
+            .endControlFlow();
         if (failureMessages) {
             builder.addComment("The field's own connection is the first it opened: its fetcher acquires it first.")
                 .addStatement("write = field.onRollback")
                 .addStatement("events = field.rollbackEvents")
                 .addStatement("own = field.opened.isEmpty() ? null : field.opened.keySet().iterator().next()")
-                .addStatement("ownEntry = own == null ? null : field.opened.get(own).entry");
+                .addStatement("ownEntry = own == null ? null : field.opened.get(own).entry")
+                .addComment("Run once: an early commit that rolls back runs it here, and one that commits drops it,")
+                .addComment("so settle never writes the failure messages of a write that committed.")
+                .addStatement("field.onRollback = null");
         }
         builder
             .beginControlFlow("for ($T<$T, $T> e : field.opened.entrySet())", MAP.nestedClass("Entry"), optionalKey, opening)
@@ -414,8 +480,6 @@ final class MutationFieldScopeEmitter {
             .endControlFlow()
             .endControlFlow()
             .endControlFlow()
-            .addStatement("boolean reported = failed || field.failed.get()")
-            .addStatement("boolean rollBack = reported")
             .addStatement("$T cause = null", Throwable.class);
         if (failureMessages) {
             builder.addComment("What ending the field's own connection raised, for the failure messages' choice.")
@@ -486,6 +550,7 @@ final class MutationFieldScopeEmitter {
             .endControlFlow()
             .endControlFlow()
             .endControlFlow();
+        builder.addStatement("$T result = new $T()", fieldEnd, fieldEnd);
         builder.addComment("End every scope in the order opened. Only a commit that itself fails (a deferred")
             .addComment("constraint, a serialization failure, a lost connection) can leave the field partly")
             .addComment("committed: that entry and every one after it roll back, and entries already committed")
@@ -500,6 +565,7 @@ final class MutationFieldScopeEmitter {
         }
         builder
             .addStatement("$T scope = ending.getValue().scope", scope)
+            .addStatement("result.ended.add(ending.getValue())")
             .beginControlFlow("try")
             .addStatement("entry.provider.end(scope, rollBack)")
             .nextControlFlow("catch ($T e)", SQL_EXCEPTION)
@@ -571,20 +637,131 @@ final class MutationFieldScopeEmitter {
                 .endControlFlow();
         }
         return builder
-            .addComment("A field already reported as failed (an error at its path, or a claimed payload) needs")
-            .addComment("no second report; only a failure settling itself discovered does.")
-            .addStatement("return reported ? null : cause")
-            .addJavadoc("Settles the active top-level mutation field and clears it. Scans every connection the\n"
-                + "field used before any commits: the field's failed flag, a key that timed out or was\n"
-                + "still opening, and on PostgreSQL a\n"
-                + "transaction the database already aborted. Any finding rolls every connection back;\n"
-                + "otherwise they commit in the order opened, and a commit that itself fails rolls back\n"
-                + "that connection and the ones after it. Runs on the dispatch thread.\n"
-                + "@param failed whether the field failed by the instrumentation's own reading (an error\n"
-                + "under its path)\n"
-                + "@return the cause when settling is what\n"
-                + "failed the field, for the instrumentation to report at the field's path; {@code null}\n"
-                + "when the field committed or had already failed\n")
+            .addStatement("result.rolledBack = rollBack")
+            .addStatement("result.cause = cause")
+            .addStatement("return result")
+            .addJavadoc("Ends every scope {@code field} holds. Scans every connection the field used before any\n"
+                + "commits: {@code rollBack} as handed in, a key that timed out or was still opening, and on\n"
+                + "PostgreSQL a top-level transaction the database already aborted. Any finding rolls every\n"
+                + "connection back; otherwise they commit in the order opened, and a commit that itself\n"
+                + "fails rolls back that connection and the ones after it. After a rollback the field's\n"
+                + "failure messages are written; either way they are dropped from the field, so they run\n"
+                + "at most once. Shared by {@link #settleField}, which marks the field settled first, and\n"
+                + "{@link #commitWrite}, which does not.\n"
+                + "@param field the field whose scopes end\n"
+                + "@param rollBack whether the field already failed\n"
+                + "@param settling whether this is the field's settle, after which it records no scope\n"
+                + "@return whether the scopes rolled back, the cause when ending them is what failed the\n"
+                + "field, and the openings whose scope was ended\n")
+            .build();
+    }
+
+    /** {@code public static <T> T commitWrite(DataFetchingEnvironment env, T written)}: the early commit. */
+    static MethodSpec commitWrite(ClassName self, ClassName provider) {
+        var fieldScope = self.nestedClass(FIELD_SCOPE_CLASS_NAME);
+        var opening = self.nestedClass(OPENING_CLASS_NAME);
+        var fieldEnd = self.nestedClass(FIELD_END_CLASS_NAME);
+        var t = com.palantir.javapoet.TypeVariableName.get("T");
+        return MethodSpec.methodBuilder("commitWrite")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .addTypeVariable(t)
+            .returns(t)
+            .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
+            .addParameter(t, "written")
+            .addException(SQL_EXCEPTION)
+            .addStatement("$T field = runningField(env)", fieldScope)
+            .beginControlFlow("if (field == null || field.serviceControlled"
+                + " || !field.path.equals(env.getExecutionStepInfo().getPath().toList()))")
+            .addComment("No field of graphitron's own is writing here: the escape hatch, whose caller owns the")
+            .addComment("transaction, a query, a field under a payload, or a service that owns its transactions.")
+            .addStatement("return written")
+            .endControlFlow()
+            .addStatement("$T carrier = env.getGraphQlContext().get($T.class)", self, self)
+            .addStatement("boolean marked = field.failed.get()")
+            .addStatement("$T ended = carrier.endField(field, marked, false)", fieldEnd)
+            .beginControlFlow("if (!ended.rolledBack)")
+            .addStatement("field.committed = true")
+            .addComment("The field's reads run in a fresh transaction on each connection the write committed on,")
+            .addComment("opened now, so a read on the context the fetcher already holds is in it too.")
+            .beginControlFlow("for ($T reopening : ended.ended)", opening)
+            .addStatement("$T reopened = reopening.entry.provider.open()", provider.nestedClass("Scope"))
+            .beginControlFlow("synchronized (field)")
+            .addStatement("reopening.scope = reopened")
+            .endControlFlow()
+            .endControlFlow()
+            .addStatement("return written")
+            .endControlFlow()
+            .beginControlFlow("synchronized (field)")
+            .beginControlFlow("for ($T rolledBack : ended.ended)", opening)
+            .addComment("Ended: settle has nothing left to end on it.")
+            .addStatement("rolledBack.scope = null")
+            .endControlFlow()
+            .endControlFlow()
+            .beginControlFlow("if (marked)")
+            .addComment("Already failed, a refusal answered as its payload say: the fetcher has decided its")
+            .addComment("answer, and the rollback, as at settle, adds nothing to it.")
+            .addStatement("return written")
+            .endControlFlow()
+            .addStatement("$T cause = ended.cause", Throwable.class)
+            .beginControlFlow("if (cause instanceof $T sql)", SQL_EXCEPTION)
+            .addStatement("throw sql")
+            .endControlFlow()
+            .beginControlFlow("if (cause instanceof $T unchecked)", RuntimeException.class)
+            .addStatement("throw unchecked")
+            .endControlFlow()
+            .addStatement("throw new $T($S + field.path + $S, cause)", IllegalStateException.class,
+                "Mutation field ", " failed before its write committed; the write is rolled back")
+            .addJavadoc("Commits the write of the running top-level mutation field as soon as it is done, its\n"
+                + "{@code @outbox} messages with it, before anything reads the rows written. Every scope\n"
+                + "the field holds ends as settle ends them ({@link #endField}), the aborted-transaction\n"
+                + "probe and the order of connections included; under {@code ROLLBACK_ONLY} each is a\n"
+                + "savepoint released in the operation transaction, which still rolls back whole. On a\n"
+                + "commit the field is marked committed and a fresh scope opens on each connection the\n"
+                + "write committed on, which the field's reads and its payload's run in; its failure\n"
+                + "messages are dropped, so an error after this point writes none, and\n"
+                + "{@code ErrorRouter.claim} declines it ({@link #isWriteCommitted}). When the commit is\n"
+                + "refused (a deferred constraint, an aborted transaction), everything rolls back, the\n"
+                + "failure messages are written as at settle, and the cause is thrown for the fetcher to\n"
+                + "route. A field already marked failed, a refusal answered as its payload say, rolls back\n"
+                + "the same way and is handed {@code written} back, its answer already decided. Lenient as {@link #markFieldFailed} is: a\n"
+                + "no-op without a carrier, without an active field, for a field whose service owns its\n"
+                + "transactions, or for a path that is not the field's own.\n"
+                + "@param env the writing field's environment\n"
+                + "@param written what the write produced, handed back as it is\n"
+                + "@return {@code written}\n"
+                + "@throws SQLException the refused commit, unwrapped\n")
+            .build();
+    }
+
+    /** {@code public static boolean isWriteCommitted(DataFetchingEnvironment env)}. */
+    static MethodSpec isWriteCommitted(ClassName self) {
+        var fieldScope = self.nestedClass(FIELD_SCOPE_CLASS_NAME);
+        return MethodSpec.methodBuilder("isWriteCommitted")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(boolean.class)
+            .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
+            .addStatement("$T field = runningField(env)", fieldScope)
+            .addStatement("return field != null && field.committed"
+                + " && field.path.equals(env.getExecutionStepInfo().getPath().toList())")
+            .addJavadoc("Whether {@code env} is the running top-level mutation field itself and its write has\n"
+                + "committed ({@link #commitWrite}): an exception it throws from here on is a read's, which\n"
+                + "no {@code @error} handler claims, since no error list describes a write that stands. A\n"
+                + "field under its payload is not the field, and its own channel claims as before.\n"
+                + "@param env the failing field's environment, or {@code null}\n")
+            .build();
+    }
+
+    /** {@code public boolean fieldCommitted()}: whether the active field committed its write. */
+    static MethodSpec fieldCommitted(ClassName self) {
+        var fieldScope = self.nestedClass(FIELD_SCOPE_CLASS_NAME);
+        return MethodSpec.methodBuilder("fieldCommitted")
+            .addModifiers(Modifier.PUBLIC)
+            .returns(boolean.class)
+            .addStatement("$T field = activeField", fieldScope)
+            .addStatement("return field != null && field.committed")
+            .addJavadoc("Whether the active top-level mutation field committed its write early\n"
+                + "({@link #commitWrite}), read by the instrumentation before it settles the field: such a\n"
+                + "field's value stands whatever its reads do.\n")
             .build();
     }
 

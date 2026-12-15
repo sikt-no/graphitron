@@ -17,7 +17,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code OwnedScope}, which renders the emitted provider's {@code inTransaction}, so graphitron's
  * own write runs inside a transaction already open rather than taking a savepoint. A write emitter
  * added later that renders {@code transactionResult(} or {@code transaction(} on its own would take
- * a savepoint inside every mutation field it runs in.
+ * a savepoint inside every mutation field it runs in. The provider's {@code inTransaction} and the
+ * carrier's {@code commitWrite}, which ends a field's write transaction before its reads, are
+ * spelled there too, so a write commits early the one way the seam renders it.
  *
  * <p>Only string, character and text-block literals are scanned, so prose that names the call in a
  * comment does not count. When this guard fires, render the transaction through
@@ -27,7 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class OwnedScopeSeamGuardTest {
 
     private static final Pattern OPENS_A_TRANSACTION =
-        Pattern.compile("\\.(transactionResult|transaction)\\(");
+        Pattern.compile("\\.(transactionResult|transaction|inTransaction|commitWrite)\\(");
 
     /**
      * The renderer, and the provider's generator, whose {@code inTransaction} is the one place the
@@ -62,6 +64,15 @@ class OwnedScopeSeamGuardTest {
             .as("a transaction rendered outside OwnedScope takes a savepoint inside a field; render it through "
                 + "OwnedScope.transactionResult. Offending sites:\n" + String.join("\n", findings))
             .isEmpty();
+    }
+
+    @Test
+    void theGuardSeesAnEarlyCommitSpelledOutsideTheSeam() {
+        String[] byLine = JavaSourceRegions.strings(
+            "class X { String s = \"$T.commitWrite(env, $L)\"; String t = \"$T.inTransaction($L, tx -> \"; }");
+        var matcher = OPENS_A_TRANSACTION.matcher(byLine[0]);
+        assertThat(matcher.find()).isTrue();
+        assertThat(matcher.find()).isTrue();
     }
 
     @Test

@@ -31,11 +31,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Execution-tier proof, over real database-per-tenant, that a mutation field which touches more
- * than one connection is one transaction on each of them, and that a field is rolled back on every
- * connection when any of them is not clean. {@code createEndorsement} writes a row on the default
- * source (the table is global); its payload's {@code film} child is routed to the tenant that holds
- * the endorsed film, so the one field runs a transaction on the default source and another on the
- * tenant.
+ * than one connection commits its write as soon as it is done, and reads after it in a transaction
+ * on each connection it touches, so a read that fails on a tenant leaves the write standing.
+ * {@code createEndorsement} writes a row on the default source (the table is global); its payload's
+ * {@code film} child is routed to the tenant that holds the endorsed film, so the one field commits
+ * its write on the default source and then reads in a transaction on each.
  *
  * <p>The unit-tier carrier tests pin the same contracts over fake connections, with a worker that
  * stalls mid-open and with a rollback-only mark on a second connection; what only real databases
@@ -151,7 +151,7 @@ class MutationScopeMultiTenantExecutionTest {
     }
 
     @Test
-    void aFieldOnTwoConnections_commitsOnEachOnce_andKeepsTheDefaultSourcesWrite() {
+    void aFieldOnTwoConnections_commitsItsWriteBeforeItsReads_andKeepsTheDefaultSourcesWrite() {
         String note = note();
 
         ExecutionResult result = engine(HEALTHY_T2).execute(input(note, "test-user"));
@@ -159,28 +159,32 @@ class MutationScopeMultiTenantExecutionTest {
         assertThat(result.getErrors()).isEmpty();
         assertThat(film(result)).containsEntry("title", "Tenant Two Film");
         assertThat(endorsements(note)).as("the write on the default source committed").isEqualTo(1);
-        assertThat(EVENTS.stream().filter("default:commit"::equals).count()).isEqualTo(1);
+        assertThat(EVENTS.stream().filter("default:commit"::equals).count())
+            .as("the write's commit as soon as it was done, then its reads' at the field's settle").isEqualTo(2);
         assertThat(EVENTS.stream().filter("tenant2:commit"::equals).count())
             .as("the field opened its own transaction on the tenant it read, and committed it").isEqualTo(1);
     }
 
     @Test
-    void aFailedReadOnTheTenant_rollsTheWriteOnTheDefaultSourceBack() {
+    @SuppressWarnings("unchecked")
+    void aFailedReadOnTheTenant_leavesTheWriteOnTheDefaultSourceCommitted_andTheFieldsValueStanding() {
         String note = note();
 
         ExecutionResult result = engine(BROKEN_T2).execute(input(note, "test-user"));
 
         assertThat(result.getErrors()).as("the tenant's read failed under the field's path").isNotEmpty();
         assertThat(result.getErrors()).allSatisfy(e -> assertThat(e.getPath()).startsWith("createEndorsement"));
-        assertThat(((Map<?, ?>) result.getData()).get("createEndorsement"))
-            .as("no value describes a write that is gone").isNull();
+        assertThat((Map<String, Object>) ((Map<String, Object>) result.getData()).get("createEndorsement"))
+            .as("the write committed before the tenant was read, so the value stands beside the error")
+            .containsEntry("note", note)
+            .containsEntry("film", null);
         assertThat(endorsements(note))
-            .as("the field failed, so the default source's write rolled back with it").isZero();
-        assertThat(EVENTS).doesNotContain("default:commit", "tenant2:commit");
+            .as("the default source's write committed before the read that failed").isEqualTo(1);
+        assertThat(EVENTS).contains("default:commit").doesNotContain("tenant2:commit");
     }
 
     @Test
-    void aMountRejectedOnTheSecondTenantOnly_rejectsTheRequest_andTheFirstConnectionsWriteIsGone() {
+    void aMountRejectedOnTheSecondTenantOnly_rejectsTheRequest_afterTheFirstConnectionsWriteCommitted() {
         String note = note();
         var rejecting = engine(REJECTING_T2);
 
@@ -188,7 +192,8 @@ class MutationScopeMultiTenantExecutionTest {
             .isInstanceOf(AcquisitionFailedException.class);
 
         assertThat(endorsements(note))
-            .as("the request was rejected, so the write on the default source must not stand").isZero();
+            .as("the write on the default source committed before its payload reached the rejected tenant")
+            .isEqualTo(1);
     }
 
     @Test
@@ -202,14 +207,14 @@ class MutationScopeMultiTenantExecutionTest {
     }
 
     @Test
-    void aTenantThatMissesTheFanOutDeadline_failsTheField_andTheDefaultSourcesWriteRollsBack() throws InterruptedException {
+    void aTenantThatMissesTheFanOutDeadline_failsTheRead_andTheDefaultSourcesWriteStands() throws InterruptedException {
         // Tenant 2 does not hand out a connection until well after the 300 ms fan-out deadline.
         ExecutionResult result = fanOutEngine(1500).execute(renameInput());
 
         assertThat(result.getErrors()).as("the tenant that timed out is reported under the field").isNotEmpty();
         assertThat(languageName())
-            .as("the field failed, so the default source's write rolled back with it").isEqualTo("before-rename");
-        assertThat(EVENTS).doesNotContain("default:commit");
+            .as("the write committed before the payload fanned out over the tenants").isEqualTo("after-rename");
+        assertThat(EVENTS).contains("default:commit");
         // Let the abandoned worker finish its late acquisition before the databases are dropped.
         Thread.sleep(2200);
     }
