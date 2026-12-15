@@ -1032,10 +1032,10 @@ class BuildContext {
         for (var f : payloadObj.getFieldDefinitions()) {
             var errorTypes = detectErrorsFieldShape(f);
             if (errorTypes != null) {
-                // Channel-level rule 8 (duplicate match criteria). Two VALIDATION handlers on one
-                // channel are the store's ERRORS_FIELD_VALIDATION_TWICE, refused before the walk
-                // reads the payload.
-                String duplicateMatchCriteria = FieldBuilder.checkDuplicateMatchCriteria(errorTypes);
+                // Duplicate match criteria. Two VALIDATION handlers on one channel are the
+                // store's ERRORS_FIELD_VALIDATION_TWICE, refused before the walk reads the payload.
+                String duplicateMatchCriteria =
+                    no.sikt.graphitron.rewrite.walker.internal.ChannelRuleChecks.checkDuplicateMatchCriteria(errorTypes);
                 if (duplicateMatchCriteria != null) {
                     return new DmlPayloadScan.Reject(
                         "errors-shaped carrier field '" + f.getName() + "': " + duplicateMatchCriteria);

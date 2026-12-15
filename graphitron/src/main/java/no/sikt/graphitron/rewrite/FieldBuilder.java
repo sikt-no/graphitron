@@ -4338,66 +4338,6 @@ class FieldBuilder {
         }
     }
 
-    // ===== Carrier classifier: ErrorChannel resolution =====
-
-    /**
-     * Channel-level reject rules that span multiple {@code @error} types in the same
-     * channel (per-type shape rules are parse-time). Runs after the carrier classifier has resolved
-     * {@code mappedErrorTypes}; returns a non-null reason string when a rule fires, or
-     * {@code null} when the channel is well-formed.
-     *
-     * <ul>
-     *   <li>Rule 7: more than one {@code VALIDATION} handler across the channel's flattened
-     *       handler list. VALIDATION is a single fan-out target per payload, and two
-     *       {@code VALIDATION}-marked {@code @error} types would compete for the same slot.</li>
-     *   <li>Rule 8: two handlers of the same variant in the channel's flattened handler
-     *       list with identical match-criteria. The runtime's source-order {@code findFirst}
-     *       on {@code MAPPINGS} would make the second mapping unreachable, so the duplicate
-     *       is an author mistake. Intra-variant only: a {@code GENERIC} handler on
-     *       {@code SQLException} and a {@code DATABASE} handler reach different exceptions
-     *       and are intentionally allowed to overlap (source order resolves which
-     *       {@code @error} type wins).</li>
-     * </ul>
-     *
-     * <p>(There is no {@code ValidationViolationGraphQLException}-shadowing check:
-     * validation runs as a wrapper pre-execution step and never reaches the dispatch arm,
-     * so no shadowing window exists.)
-     */
-    static String checkChannelLevelHandlerRules(List<ErrorType> mappedErrorTypes) {
-        // Rule 7 (multiple VALIDATION handlers). The single implementation lives in
-        // ChannelRuleChecks; this method delegates to it.
-        return no.sikt.graphitron.rewrite.walker.internal.ChannelRuleChecks
-            .checkMultiValidation(mappedErrorTypes);
-    }
-
-    /**
-     * Rule 8: rejects a channel whose flattened handler list contains two intra-variant
-     * handlers with identical match-criteria. The criteria tuples per variant:
-     *
-     * <ul>
-     *   <li>{@link ErrorType.ExceptionHandler}: {@code (exceptionClassName, matches)}</li>
-     *   <li>{@link ErrorType.DatabaseHandler}: {@code (discriminator, matches)}</li>
-     * </ul>
-     *
-     * <p>Tuple equality treats absent {@code matches} as a distinct value from any present
-     * {@code matches}. {@link ErrorType.ValidationHandler} is excluded; rule 7 already caps it
-     * at one per channel and it has no discriminator. Cross-variant overlap is intentionally
-     * allowed: a channel with a no-discriminator {@code DatabaseHandler} and a
-     * {@code DatabaseHandler} on {@code sqlState "23503"} is the canonical "specific arm
-     * before fallback" pattern,
-     * and the runtime's source-order dispatch resolves which {@code @error} type it emits.
-     *
-     * <p>Returns the first reason encountered, or {@code null} when no duplicates exist. The
-     * reason names both colliding {@code @error} types (the same type appears twice when the
-     * duplicate is within one type's {@code handlers} array).
-     */
-    static String checkDuplicateMatchCriteria(List<ErrorType> mappedErrorTypes) {
-        // Rule 8 (duplicate intra-variant match-criteria). Delegates to the same single
-        // implementation as rule 7; see checkChannelLevelHandlerRules.
-        return no.sikt.graphitron.rewrite.walker.internal.ChannelRuleChecks
-            .checkDuplicateMatchCriteria(mappedErrorTypes);
-    }
-
     /**
      * The {@code DmlTableField} construction sites: folds the pre-resolved
      * {@link DmlReturnExpression} arm and forwards it to {@code builder}. A table-bound return
