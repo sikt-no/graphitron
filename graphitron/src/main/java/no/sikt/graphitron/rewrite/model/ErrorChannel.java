@@ -4,7 +4,7 @@ import java.util.List;
 
 /**
  * The carrier-side typed-error wiring for one fetcher. Resolved at classify time and attached
- * to fetcher-emitting field variants via {@link WithErrorChannel}; the emitter consumes it to
+ * to fetcher-emitting field variants via {@link MutationField#errorChannel()}; the emitter consumes it to
  * synthesize the per-fetcher try/catch wrapper that routes thrown exceptions into the
  * payload's {@code errors} field.
  *

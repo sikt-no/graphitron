@@ -37,7 +37,7 @@ package no.sikt.graphitron.rewrite.model;
  *
  * <p>Standalone (does not extend {@link GraphitronField}) so it applies as an orthogonal
  * capability without being restricted by the sealed hierarchy, mirroring
- * {@link SqlGeneratingField} / {@link MethodBackedField}. Consumers receive a {@link ChildField} and
+ * {@link SqlGeneratingField}. Consumers receive a {@link ChildField} and
  * pattern-match with {@code instanceof ResultKeyAliasedField}.
  *
  * <p>{@link ChildField.ColumnBackedReferenceField} is a member on every emittable instance: only

@@ -13,16 +13,19 @@ import no.sikt.graphitron.model.jooq.TableRef;
 /**
  * A field on the {@code Mutation} type. The only fields permitted to write to the database.
  *
- * <p>Every variant is fetcher-emitting and implements {@link WithErrorChannel}: a populated
+ * <p>Every variant is fetcher-emitting and carries an {@link #errorChannel()}: a populated
  * channel makes the emitter wrap the fetcher body in a try/catch routing thrown exceptions
  * into the typed {@code errors} field. An {@link Optional#empty()} channel means no
  * {@code errors} field on the payload, not an unclassified one.
  */
-public sealed interface MutationField extends RootField, WithErrorChannel
+public sealed interface MutationField extends RootField
     permits MutationField.DmlTableField, MutationField.MutationRoutineWriteField,
             MutationField.MutationRoutineWriteRecordField,
             MutationField.MutationDmlRecordField,
             MutationField.MutationBulkDmlRecordField {
+
+    /** The typed-error channel resolved for this fetcher, or empty when the payload has no {@code errors} field. */
+    Optional<? extends ErrorChannel> errorChannel();
 
     /**
      * The DELETE leaves' shared invariant: an idempotent DELETE's echo supplies exactly the columns

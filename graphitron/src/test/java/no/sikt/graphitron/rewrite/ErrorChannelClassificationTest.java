@@ -5,7 +5,6 @@ import no.sikt.graphitron.rewrite.model.ErrorChannel;
 import no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField;
 import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.QueryField;
-import no.sikt.graphitron.rewrite.model.WithErrorChannel;
 import no.sikt.graphitron.rewrite.test.tier.UnitTier;
 import org.junit.jupiter.api.Test;
 
@@ -15,8 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 /**
- * Carrier classifier: every fetcher-emitting field variant that implements
- * {@link WithErrorChannel} carries an {@link ErrorChannel} when the payload type's field set
+ * Carrier classifier: every {@link no.sikt.graphitron.rewrite.model.MutationField} variant carries an {@link ErrorChannel} when the payload type's field set
  * declares an {@code errors}-shaped field: a nullable list of a union or an interface whose every
  * member is {@code @error}, or of one {@code @error} type itself. The channel rides the {@code Outcome} wrapper; no payload class is
  * constructed. The channel rules are exercised through a payload-returning DML {@code @mutation}
@@ -471,7 +469,7 @@ class ErrorChannelClassificationTest {
     void mutationDmlField_tableReturn_carriesEmptyChannel() {
         // DML mutations return @table or ID. @table-returning fetchers build no ErrorChannel:
         // the carrier helper is gated on ResultReturnType, and a jOOQ Record return has no
-        // payload-factory shape to construct into. Verifies the WithErrorChannel slot is wired
+        // payload-factory shape to construct into. Verifies the error-channel slot is wired
         // and the UPDATE variant produces an empty channel rather than null.
         var schema = build("""
             type Film @table(name: "film") { title: String }
@@ -596,7 +594,7 @@ class ErrorChannelClassificationTest {
     }
 
     private static Optional<? extends ErrorChannel> channelOf(GraphitronSchema schema) {
-        return ((WithErrorChannel) schema.field("Mutation", "sak")).errorChannel();
+        return ((no.sikt.graphitron.rewrite.model.MutationField) schema.field("Mutation", "sak")).errorChannel();
     }
 
     private GraphitronSchema build(String schemaText) {

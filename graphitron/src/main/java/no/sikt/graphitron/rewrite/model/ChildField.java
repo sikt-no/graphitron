@@ -1326,7 +1326,7 @@ public sealed interface ChildField extends OutputField
         MethodRef method,
         AliasOwner aliasOwner,
         AliasScope aliasScope
-    ) implements ChildField, MethodBackedField, ResultKeyAliasedField {
+    ) implements ChildField, ResultKeyAliasedField {
         public ComputedField {
             java.util.Objects.requireNonNull(aliasScope, "aliasScope");
             java.util.Objects.requireNonNull(aliasOwner, "aliasOwner");

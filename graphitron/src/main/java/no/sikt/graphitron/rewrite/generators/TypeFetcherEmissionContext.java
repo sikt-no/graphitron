@@ -96,16 +96,6 @@ final class TypeFetcherEmissionContext {
     }
 
     /**
-     * This class's {@code graphitronContext(env)} seam as a value, for the {@code render/}
-     * emitters that need the call but must not hold this context. Recording is
-     * {@link #graphitronContextCall()}'s, so a renderer's request drains through the same
-     * {@link HelperKind#GRAPHITRON_CONTEXT} set an in-package emitter's does.
-     */
-    no.sikt.graphitron.render.RequestContextRead requestContextRead() {
-        return this::graphitronContextCall;
-    }
-
-    /**
      * Returns the {@code withoutGenerator(<dataType>)} call expression and records that the class
      * needs the {@code withoutGenerator} helper, the way {@link #graphitronContextCall()} records
      * its own.

@@ -290,8 +290,8 @@ class CommandSeamRatchetTest {
      * over the mutation hierarchy (nine arms, two of them minting a row and seven declaring the
      * shapes that do not) and the two narrowings that reached it are gone, the store-side admission stating
      * membership instead. What stayed is the error-channel read, and it costs this pin nothing
-     * because it narrows to {@code WithErrorChannel}, an interface the whole classified model
-     * shares rather than a leaf of any of the seven hierarchies. That is the shape a conversion
+     * because it narrows to {@code MutationField}, a root of the classified model rather than a
+     * leaf of any of the seven hierarchies. That is the shape a conversion
      * should leave behind: a producer that still asks the schema something asks it of the widest
      * carrier that can answer.
      *

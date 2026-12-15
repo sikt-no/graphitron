@@ -551,10 +551,10 @@ class SingleRecordPayloadPipelineTest {
             + "type FilmPayload { film: Film errors: [CarrierError!] }"));
 
         // UPDATE folds in with a Write.Update arm.
-        // The error channel is carried on the common WithErrorChannel supertype either way.
+        // The error channel is carried on the common MutationField supertype either way.
         var mutField = schema.field("Mutation", mutationName(kind));
         assertThat(mutField).isInstanceOf(expectedSingleLeaf(kind));
-        var dml = (no.sikt.graphitron.rewrite.model.WithErrorChannel) mutField;
+        var dml = (no.sikt.graphitron.rewrite.model.MutationField) mutField;
         assertThat(dml.errorChannel()).isPresent();
         assertThat(dml.errorChannel().get())
             .isInstanceOf(no.sikt.graphitron.rewrite.model.ErrorChannel.Mapped.class);
@@ -586,10 +586,10 @@ class SingleRecordPayloadPipelineTest {
             + "type FilmPayload { films: [Film!] errors: [CarrierError!] }"));
 
         // UPDATE folds in with a Write.Update arm.
-        // The error channel is carried on the common WithErrorChannel supertype either way.
+        // The error channel is carried on the common MutationField supertype either way.
         var mutField = schema.field("Mutation", mutationName(kind));
         assertThat(mutField).isInstanceOf(expectedBulkLeaf(kind));
-        var bulk = (no.sikt.graphitron.rewrite.model.WithErrorChannel) mutField;
+        var bulk = (no.sikt.graphitron.rewrite.model.MutationField) mutField;
         assertThat(bulk.errorChannel()).isPresent();
         assertThat(bulk.errorChannel().get())
             .isInstanceOf(no.sikt.graphitron.rewrite.model.ErrorChannel.Mapped.class);
