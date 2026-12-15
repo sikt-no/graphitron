@@ -1028,16 +1028,11 @@ class BuildContext {
         DmlElementKind admittedElement = null;
         int dataChannelCount = 0;
         for (var f : payloadObj.getFieldDefinitions()) {
-            var errorTypes = detectErrorsFieldShape(f);
-            if (errorTypes != null) {
-                // Duplicate match criteria. Two VALIDATION handlers on one channel are the
-                // store's ERRORS_FIELD_VALIDATION_TWICE, refused before the walk reads the payload.
-                String duplicateMatchCriteria =
-                    no.sikt.graphitron.rewrite.walker.internal.ChannelRuleChecks.checkDuplicateMatchCriteria(errorTypes);
-                if (duplicateMatchCriteria != null) {
-                    return new DmlPayloadScan.Reject(
-                        "errors-shaped carrier field '" + f.getName() + "': " + duplicateMatchCriteria);
-                }
+            // An errors field is no data field. Its handler rules (two VALIDATION handlers, two
+            // handlers matching the same failures) are the store's to refuse, as
+            // ERRORS_FIELD_VALIDATION_TWICE and ERRORS_FIELD_HANDLERS_REPEATED, before the walk
+            // reads the payload.
+            if (detectErrorsFieldShape(f) != null) {
                 continue;
             }
             // Forbidden-directives check. The listed directives signal a different fetcher
