@@ -7,7 +7,7 @@ priority: 5
 theme: error-channel
 depends-on: []
 created: 2026-12-14
-last-updated: 2026-12-14
+last-updated: 2026-12-15
 ---
 
 # An @error type carries a localized, user-facing name that clients and @outbox(on: ERROR) can read
@@ -76,6 +76,8 @@ A constructed type holds only scalar and foreign-id fields, so the path is at mo
 >
 > A construct of texts is how an `@error` type carries something that is the same for every error of the type, such as a name for the kind of error in each of your languages; see xref:error.adoc#constant-fields[Fields that are the same for every error]. A text is not yet accepted in a construct under any other parent (`LITERAL_SITE_UNSUPPORTED`).
 
+The opening sentence of `construct.adoc` § "Where the parent's row comes from", "A construct is built from a table row", becomes "A construct whose slots name columns is built from a table row". The rest of that section holds for such a construct as written.
+
 `error.adoc` § "Extra fields" gains a subsection after the `@nodeId` one, and its opening sentence changes from "Each extra field is read from the matched exception" to "An extra field is read from the matched exception, unless it is built by a `@construct` of texts":
 
 > **Fields that are the same for every error** (`#constant-fields`). An extra field whose value does not depend on the failure, such as a user-facing name for the kind of error, is an object field carrying a xref:construct.adoc[`@construct`] whose slots are all texts. [The `Feilnavn` example from the Goal.] A client reads it like any other field, and an `@outbox(on: ERROR)` message can carry it through `$error.navn` (the whole object) or `$error.navn.nb` (one text). Declare the field on every error type the errors field can hold, ideally through the interface they share, or an outbox reading it is refused.
@@ -92,27 +94,33 @@ These read simply, and the user needs no new directive and no new idea: a text i
   - an unterminated literal;
   - a block-string mapping across lines.
 - **Capture.** A literal entry is still a row of `graphitron_ast_argmapping_pair_entry`, with `bound_to` the right-hand side as written, quotes included. Its text lands in a new subtype, `graphitron_ast_argmapping_literal_entry`, keyed on the pair entry's key, with `value` the unescaped text and an `ON DELETE CASCADE` foreign key to the pair entry, so the sweep that removes the entry removes the text. Grain: "one literal right-hand side of an argMapping entry as one document wrote it: at this position in this mapping, this parameter is bound to this text." Its owner is the writer of `graphitron_ast_argmapping_pair_entry`, declared in `meta_relation`. It is a subtype, not a nullable `value` column, because a literal's key shape differs from a path's (`fact-model.adoc` § "Entry facts are what the author said").
-- **The anchored pair.** `graphitron_argmapping_pair.context` gains a `LITERAL` arm when `bound_to` starts with `"`, ahead of the bare-name arms. Every rule that resolves a path keys on `ROW`, `ARGUMENT` or a sigil's context, so it skips a literal without change. The implementer confirms this by checking `path_head`'s readers. The generated path columns are meaningless on a literal row. `LITERAL_SITE_UNSUPPORTED` is a rule over `context = 'LITERAL'` pairs whose `directive_name` is not `construct`, or whose construct is not on a field of an `@error` type. It is entered in the diagnostics glossary.
+- **The anchored pair.** `graphitron_argmapping_pair.context` gains a `LITERAL` arm when `bound_to` starts with `"`, ahead of the bare-name arms. Every rule that resolves a path keys on `ROW`, `ARGUMENT` or a sigil's context, so it skips a literal without change. The implementer confirms this by checking `path_head`'s readers. The generated path columns are meaningless on a literal row. `LITERAL_SITE_UNSUPPORTED` is an arm of the `argmapping-pairs` stage's `graphitron_argmapping_pair_entry_defect_pair_rule.sql`, beside `CONTEXT_SITE_UNSUPPORTED`. It covers `context = 'LITERAL'` pairs whose `directive_name` is not `construct`, or whose construct is on a field of a type no `error` directive application is on. It is entered in the diagnostics glossary.
 - **The construct.**
   - `graphitron_construct_slot` already links a slot to the pair filling it, so a literal fill needs no new relation.
   - `graphitron_construct_component.java_type`, "the Java type every fill of the slot gives", gives `java.lang.String` for a literal fill. A slot filled by a literal in one construct and by a non-`String` column in another then disagrees, and the existing `NESTING_SLOT_TYPES_DIFFER` refuses it.
   - `CONSTRUCT_SOURCE_UNSUPPORTED`'s rule judges only constructs with a path-filled slot.
   - The `ARGMAPPING_SOURCE_MISFIT` arm for a literal names a slot read by anything but a plain `String` field.
 - **The `@error` field.**
-  - `FieldBuilder.classifyChildFieldOnErrorType` returns a `StoreOwnedField` for a field `ConstructEmission.owns`, the seam nesting fields already use for store-owned constructs (`ctx.constructOwned`). Its refusal of any other object field keeps its place, and its message now names `@construct`.
+  - `GraphitronSchemaBuilder` fills a new `BuildContext.constructFields`, the coordinates of the construct fields (`ConstructEmission.constructs()`'s keys), beside `constructOwned`, which holds the fields *of* the types constructs build. `FieldBuilder.classifyChildFieldOnErrorType` returns a `StoreOwnedField` for a field in `constructFields`. Its refusal of any other object field keeps its place, and its message now names `@construct`.
   - `GraphitronSchema.errorFieldReads` folds over `RecordReadField` leaves, so it never sees the field, and `ErrorFieldRead` gains no arm.
-  - `ERROR_FIELD_UNREADABLE`'s rule in `graphitron_code_reference_entry_defect_rule.sql` skips a field with a `graphitron_binding_claim` of kind `CONSTRUCT`, a claim `@construct` already makes. The existing `@nodeId` exclusion, written today as a directive name, moves to the same form (kind `NODE_ID`), so the rule skips fields by what claims their binding rather than by directive name.
+  - `ERROR_FIELD_UNREADABLE`'s rule in `graphitron_code_reference_entry_defect_rule.sql` skips a field carrying a `construct` directive application, beside its `nodeId` exclusion, in the same form. Its stage, `code-references`, runs before `binding-claims` and declares no read of it, so it cannot skip by claim kind; the `@nodeId` exclusion stays as it is.
 - **Emission.**
-  - `ConstructEmission` reads, per construct field, whether every slot is a literal, and the texts.
-  - For an all-literal construct, the field's fetcher returns a `static final` instance of the construct's record (`ProjectionEmitter.constructRecord`), built from the texts once, and ignores its source.
-  - It is registered beside the `@error` type's other fetchers in `GraphitronSchemaClassGenerator.buildErrorTypeFieldFetchers`, reading the construct from `ConstructEmission` rather than from the classified model.
-  - The constructed type's own field fetchers are `ProjectionEmitter.componentFetcher`'s, unchanged, so a type built from texts here and from rows elsewhere is one record and one set of fetchers.
+  - `ConstructEmission` gains `constantOf(coordinate)`: for a construct field all of whose slot pairs have context `LITERAL`, the texts in the record's component order, read off `graphitron_construct_slot`, the pair and `graphitron_ast_argmapping_literal_entry`; empty for any other.
+  - `ProjectionFlip.requireEveryConstructEmitted` skips a constant construct when it checks that a construct field's declaring type has a projection unit. Nothing is selected for it, so no parent query has to be emitted. `ProjectionFlip.constructRecords` already renders a record for every type `ConstructEmission.types()` holds, so the record exists however the type is reached.
+  - `ErrorTypeFetcherClassGenerator.generateFor` takes the type's constant constructs beside its `ErrorFieldRead`s. For each it emits a `static final` instance of the construct's record built from the texts, a read `<field>Of(Object source, DataFetchingEnvironment env)` (`readMethodName`) returning it, and a fetcher `<field>(DataFetchingEnvironment env)` delegating to the read. That is the pair `encodedFieldMethod` / `encodedFieldReadMethod` already makes for an encoded field. `TypeFetcherGenerator` and `GraphitronSchemaClassGenerator` read the constant constructs from `ConstructEmission` and pass them to `generateFor` and to `buildErrorTypeFieldFetchers`, which registers `<ErrorType>Fetchers::<field>` for each.
+  - The constructed type. When only constant constructs on `@error` types reach a type, no `NestingField` embeds it, so `GraphitronSchemaBuilder.registerNestingTypesIn` leaves it out of `schema.types()`. It is wired the way a payload type is that only a query root routine read returns, a type the classified model also leaves out:
+    - `FetcherOwnership` gains `constructFields()`: each type `ConstructEmission.types()` holds, with its fields.
+    - `SchemaShapePlanner.produce` and `FetchersPlanner.produce` add a schema-shape row (`OBJECT`, registering fetchers) and a fetchers row for each such type that has no row yet, using the dedup they already apply to `payloadFields()`.
+    - `TypeFetcherGenerator`, at the arm where an unclassified row has no reach wiring (a throw today), renders the class from `ProjectionEmitter.componentFetcher`, one per field `ConstructEmission.Type.fields()` reads.
+    - `FetcherRegistrationsEmitter` registers `<Type>Fetchers::<field>` for each such field, in the shape of `payloadBody`.
+
+    A type a nesting field also reaches keeps today's path, which renders the same `componentFetcher`s off the same record. So a type built from texts here and from rows elsewhere is one record and one set of fetchers.
 - **Outbox.**
-  - The `$error` arm of `graphitron_outbox_key_rule.sql` admits a two-segment `source_path` whose head is a field every member declares with one type, carrying a `CONSTRUCT` claim on every member, and whose tail is a `String` field of that type.
+  - The `$error` arm of `graphitron_outbox_key_rule.sql` admits a two-segment `source_path` whose head is a field every member declares with one type, carrying a `CONSTRUCT` claim on every member, and whose tail is a `String` field of that type. It reads `graphitron_binding_claim`, so the `outbox` stage (50) declares a read of `binding-claims` (24), which runs before it.
   - It also admits a one-segment path ending on such a field.
   - The misfit rule in `graphitron_outbox_entry_defect_pair_rule.sql` keeps refusing everything else, its detail naming the deeper reading.
-  - `OutboxEmitter.errorLeaf`'s per-type `switch` reads the same constant the field's fetcher returns. For the whole object it builds a JSON object of the record's components keyed by the type's field names (a constructed type's field may read a slot of another name). For one field it reads that component.
-- **Relation to the store migration.** The construct side is already store-read (`ConstructEmission`). The `@error` side's field wiring is still the walk's until the "Each field's wiring is stated" node of R1228 (`emitters-read-the-store`) lands. This item adds no arm to `ErrorFieldRead`; its one touch on the walk is the `StoreOwnedField` return above, the shape that node keeps.
+  - `OutboxEmitter.errorLeaf` splits the leaf's path at its first dot. Its per-type `switch` reads the head through `ErrorReads.fieldRead`, which names the `<field>Of` read above, so the outbox reads the very constant the field's fetcher returns. For the whole object it builds a JSON object of the record's components keyed by the type's field names, as `ConstructEmission.Type.fields()` maps them (a constructed type's field may read a slot of another name). For one field it reads that component. A constant construct's type holds only `String` fields, since a literal fills only a slot a plain `String` field reads, so every value is a JSON string.
+- **Relation to the store migration.** The construct side is already store-read (`ConstructEmission`). The `@error` side's field wiring is still the walk's until the "Each field's wiring is stated" node of R1228 (`emitters-read-the-store`) lands. This item adds no arm to `ErrorFieldRead`. Its touches on the walk are the `StoreOwnedField` return above, the shape that node keeps, and `BuildContext.constructFields`, a store fact handed to the walk as `constructOwned` already is.
 
 ## Tests
 
@@ -130,12 +138,12 @@ These read simply, and the user needs no new directive and no new idea: a text i
     - a construct mixing a literal and a path on an `@error` type (`CONSTRUCT_SOURCE_UNSUPPORTED`);
     - `$error.navn.xx` and `$error.navn` where one union member lacks `navn` (`ARGMAPPING_SOURCE_MISFIT`).
   - `outbox-error-outcome-misfits.graphqls` gains the deeper misfits rather than a sibling.
-- **Unit:** `ArgMappingSigilTest` as above, and a test that compiles the emitted constant fetcher and the outbox leaf for one all-literal construct and calls them (`testing.adoc` § "Unit tier").
+- **Unit:** `ArgMappingSigilTest` as above, and a test that compiles the emitted constant fetcher and the outbox leaf for one all-literal construct and calls them (`testing.adoc` § "Unit tier"). A planner test pins that a type only constant constructs build gets one schema-shape row and one fetchers row, and that a type a nesting field also reaches gets no second one.
 - **Execution (the acceptance evidence):**
-  - In `graphitron-sakila-example`, `FilmInsertLanguageMissing` and `FilmInsertValueMissing` gain a `navn` field built from texts.
+  - In `graphitron-sakila-example`, every member of `FilmInsertError` gains a `navn` field built from texts: `FilmInsertLanguageMissing`, `FilmInsertValueMissing` and `FilmWriteInvalid`. `FilmWriteInvalid` is also a member of `FilmCreateError` and `FilmDraftError`, which gain a field and change nothing else. Its VALIDATION source is a `GraphQLError` rather than an exception, and the constant ignores its source, so it exercises that case too.
   - `Mutation.insertFilmReportingFailure`'s `@outbox(on: ERROR)` gains `feilnavn: $error.navn, navnNb: $error.navn.nb`.
   - `OutboxFailureExecutionTest` asserts that a failing insert answers with `navn` in the response and writes both keys to the outbox row, the object with all three texts.
-  - A client query selecting `navn { nb nn en }` on each union member asserts the response directly.
+  - A client query selecting `navn { nb nn en }` on each union member asserts the response directly. `Feilnavn` is reached only from `@error` types here, so this is the evidence that such a type is wired.
 - **Docs:** the three passages above land in `construct.adoc`, `error.adoc` and `outbox.adoc`, and `LITERAL_SITE_UNSUPPORTED` enters the diagnostics glossary.
 
 ## Architect's advice and what the author did
@@ -143,7 +151,7 @@ These read simply, and the user needs no new directive and no new idea: a text i
 The `principles-architect` was consulted when the item was taken up, on a draft that proposed a dedicated field directive (`@text(values: [{language, text}])`).
 
 - *It found that the draft's output shape was already `@construct`'s slot model, and that a `language:` key stated the type's own field set a second time.* The plan adopts literals in `@construct`'s mapping instead, so Graphitron holds no idea of a language. It also raised the cost: the comma-splitting reader cannot carry a quoted text. The plan pays that cost with a narrow literal lexer, not by waiting for R1201's parser, and keeps the literal's syntax `JSONSelection`'s so R1201 inherits it.
-- *It advised stating a dedicated directive as a binding-claim kind, and skipping fields in `ERROR_FIELD_UNREADABLE` by claim kind rather than by directive name.* With `@construct` the claim kind already exists, and the plan moves the rule's `@nodeId` exclusion to the claim form too.
+- *It advised stating a dedicated directive as a binding-claim kind, and skipping fields in `ERROR_FIELD_UNREADABLE` by claim kind rather than by directive name.* With `@construct` the claim kind already exists. The draft also moved the rule's `@nodeId` exclusion to the claim form, but the Spec → Ready review (round 1) found that the rule's stage, `code-references`, runs before `binding-claims`, and reads go upstream only. The plan keeps the claim kind where a later stage reads it (the `outbox` key rule), and has `ERROR_FIELD_UNREADABLE` skip a `@construct` field by directive name, as it skips a `@nodeId` one. The architect was not consulted again on this revision: the revising session had no `principles-architect` agent available. The reviewer may want that consultation before signing off.
 - *It advised keeping the fact general and narrowing admission with a located defect.* The literal fact is general (any `argMapping` entry), and `LITERAL_SITE_UNSUPPORTED` narrows where it is generated.
 - *It warned against a new `ErrorFieldRead` arm, since that code is being retired.* The plan adds none; it uses the `StoreOwnedField` seam and `ConstructEmission`, which are already store-side.
 - *It found that a per-request choice cannot be the outbox's snapshot, and that a list of language/text pairs would make `$error.navn` a list of objects.* The plan returns all languages as the author's object type and leaves the per-request choice to R1096.
@@ -177,3 +185,17 @@ Question 2 fails. The fact side of the plan extends what is there. The `@error` 
 3. **The acceptance test contradicts the plan's own rule.** `FilmInsertError` is `FilmInsertLanguageMissing | FilmInsertValueMissing | FilmWriteInvalid`. The plan gives `navn` to only the first two, so `$error.navn` on `Mutation.insertFilmReportingFailure` is the `ARGMAPPING_SOURCE_MISFIT` the Design section promises. `FilmWriteInvalid` (VALIDATION, also in `FilmCreateError` and `FilmDraftError`) needs `navn` too, or the test needs another union.
 
 Non-blocking: `construct.adoc` § "Where the parent's row comes from" opens with "A construct is built from a table row". The new section contradicts that sentence, so the sentence needs rewording when the docs land.
+
+### Author response to round 1 (2026-12-15)
+
+All three findings taken, each by extending a mechanism already in the tree.
+
+1. `ERROR_FIELD_UNREADABLE` skips a `@construct` field by directive name, in the form of its `@nodeId` exclusion, and that exclusion no longer moves to claim form. The `CONSTRUCT` claim is read only where a later stage can read it: the `outbox` key rule, whose stage now declares a read of `binding-claims`. The Architect's advice section says why the draft's claim form was dropped.
+2. Emission names each seam:
+   - the construct field on an `@error` type is recognised by a new `BuildContext.constructFields`, taken from `ConstructEmission.constructs()`;
+   - `ConstructEmission.constantOf` carries the texts, and `ProjectionFlip.requireEveryConstructEmitted` skips constant constructs;
+   - the constant and its read live on `<ErrorType>Fetchers`, through `ErrorTypeFetcherClassGenerator`, in the shape of the encoded-field pair, so `OutboxEmitter.errorLeaf` reaches it through `ErrorReads.fieldRead`;
+   - a type only constant constructs build is wired the way a payload type only a routine read returns is: rows from `SchemaShapePlanner` and `FetchersPlanner`, a class of `componentFetcher`s, and a `payloadBody`-shaped registration, through a new `FetcherOwnership.constructFields()`.
+3. `FilmWriteInvalid` gains `navn` with the other two members of `FilmInsertError`, and a planner test and the execution query now cover the type that only constant constructs reach.
+
+The reviewer's non-blocking note is taken too: the plan rewords the opening sentence of `construct.adoc` § "Where the parent's row comes from".

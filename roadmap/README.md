@@ -49,7 +49,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
 | `R1246` | @asFacet on batched child connections and table-interface connections | In Review | 2026-12-14 <sub>created 2026-12-10</sub> | [plan](faceted-child-and-table-interface-connections.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
-| `R1266` | An @error type carries a localized, user-facing name that clients and @outbox(on: ERROR) can read | Spec | 2026-12-14 | [plan](error-type-localized-name.md) |
+| `R1266` | An @error type carries a localized, user-facing name that clients and @outbox(on: ERROR) can read | Spec | 2026-12-15 <sub>created 2026-12-14</sub> | [plan](error-type-localized-name.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
 | `R381` | LSP-guided @reference path authoring | Spec | 2026-08-06 <sub>created 2026-06-25</sub> | [plan](lsp-reference-path-authoring.md) |
 | `R797` | Pull diagnostics, so a client can ask, cancel, and be told to ask again | Spec | 2026-08-21 | [plan](pull-diagnostics-so-a-client-can-ask-and-cancel.md) |
