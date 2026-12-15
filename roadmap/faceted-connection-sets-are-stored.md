@@ -1,13 +1,13 @@
 ---
 id: R1267
 title: "The faceted connections graphitron generates facets for are a stored fact"
-status: Spec
+status: Ready
 bucket: architecture
 priority: 5
 theme: pagination
 depends-on: [faceted-child-and-table-interface-connections]
 created: 2026-12-14
-last-updated: 2026-12-14
+last-updated: 2026-12-15
 ---
 
 # The faceted connections graphitron generates facets for are a stored fact

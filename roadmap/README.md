@@ -55,12 +55,12 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R797` | Pull diagnostics, so a client can ask, cancel, and be told to ask again | Spec | 2026-08-21 | [plan](pull-diagnostics-so-a-client-can-ask-and-cancel.md) |
 | `R282` | Scope and type the FK candidate hint on the record-FK and synthesis-miss surfaces | Spec | 2026-07-22 <sub>created 2026-06-08</sub> | [plan](fk-key-hint-sibling-scope.md) |
 | `R1096` | Select a translated text column by the request language (Accept-Language) <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-10-23 | [plan](request-language-column-selection.md) |
-| `R1267` | The faceted connections graphitron generates facets for are a stored fact <sub>blocked by: [faceted-child-and-table-interface-connections](faceted-child-and-table-interface-connections.md)</sub> | Spec | 2026-12-14 | [plan](faceted-connection-sets-are-stored.md) |
 | `R810` | Transitional surfaces say so where a reader arrives, and say why | Spec | 2026-08-22 | [plan](transitional-surfaces-say-so.md) |
 | `R1251` | A facet value can carry the row its key references <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Ready | 2026-12-10 | [plan](facet-value-carries-referenced-row.md) |
 | `R1137` | A rejected @error type cascades into misleading diagnostics on the types around it | Ready | 2026-10-31 <sub>created 2026-10-30</sub> | [plan](rejected-type-cascades-into-secondary-diagnostics.md) |
 | `R1217` | An argMapping binds a node id as sent with encoded(...) | Ready | 2026-11-30 | [plan](argmapping-binds-encoded-node-id.md) |
 | `R555` | Deprecate @externalField: fold the computed-field shape into @service | Ready | 2026-08-06 <sub>created 2026-07-28</sub> | [plan](deprecate-externalfield-fold-into-service.md) |
+| `R1267` | The faceted connections graphitron generates facets for are a stored fact <sub>blocked by: [faceted-child-and-table-interface-connections](faceted-child-and-table-interface-connections.md)</sub> | Ready | 2026-12-15 <sub>created 2026-12-14</sub> | [plan](faceted-connection-sets-are-stored.md) |
 | `R467` | Upgrade graphql-java 25.0 -> 26.0 | Ready | 2026-08-08 <sub>created 2026-07-10</sub> | [plan](upgrade-graphql-java-26.md) |
 | `R1131` | A clean build runs in under five minutes <sub>blocked by: [tests-read-shared-fact-stores](tests-read-shared-fact-stores.md)</sub> | In Progress | 2026-12-08 <sub>created 2026-10-30</sub> | [plan](clean-build-under-five-minutes.md) |
 | `R1160` | Every schema a test captures is a fact document, and the test strategy is rebuilt on them | In Progress | 2026-12-02 <sub>created 2026-11-06</sub> | [plan](tests-read-shared-fact-stores.md) |
@@ -658,7 +658,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 - `R1246` [**@asFacet on batched child connections and table-interface connections**](faceted-child-and-table-interface-connections.md) — In Review, feature
 - `R1251` [**A facet value can carry the row its key references**](facet-value-carries-referenced-row.md) — Ready, feature, blocked by [emitters-read-the-store](emitters-read-the-store.md)
-- `R1267` [**The faceted connections graphitron generates facets for are a stored fact**](faceted-connection-sets-are-stored.md) — Spec, architecture, blocked by [faceted-child-and-table-interface-connections](faceted-child-and-table-interface-connections.md)
+- `R1267` [**The faceted connections graphitron generates facets for are a stored fact**](faceted-connection-sets-are-stored.md) — Ready, architecture, blocked by [faceted-child-and-table-interface-connections](faceted-child-and-table-interface-connections.md)
 - `R297` [**Collapse the shareable boolean on ConnectionType/EdgeType/PageInfoType; read federation flags off schemaType()**](collapse-connection-shareable-boolean.md) — Backlog, tech-debt
 - `R10` [**Drop the assembled-schema rebuild in favour of per-variant graphql-java forms**](drop-assembled-schema-rebuild.md) — Backlog, cleanup
 - `R208` [**Retire the @asConnection(connectionName:) deprecated argument**](retire-connection-name-override.md) — Backlog, cleanup
