@@ -46,7 +46,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1252` | On owned connections a consumer can run an action after a real commit, never after a rollback | Ready | 2026-12-15 <sub>created 2026-12-10</sub> | [plan](owned-connection-after-commit-actions.md) |
 | `R1232` | @construct builds a type from the current context through argMapping <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | In Progress | 2026-12-12 <sub>created 2026-12-02</sub> | [plan](construct-builds-a-type-from-the-current-context.md) |
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
-| `R1246` | @asFacet on batched child connections and table-interface connections | In Review | 2026-12-14 <sub>created 2026-12-10</sub> | [plan](faceted-child-and-table-interface-connections.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
 | `R381` | LSP-guided @reference path authoring | Spec | 2026-08-06 <sub>created 2026-06-25</sub> | [plan](lsp-reference-path-authoring.md) |
@@ -65,7 +64,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1107` | Two foreign keys to a node type resolve to the one whose referenced columns are the node key | In Progress | 2026-12-10 <sub>created 2026-10-27</sub> | [plan](fk-ambiguity-resolved-by-node-key-columns.md) |
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
-| `R1267` | The faceted connections graphitron generates facets for are a stored fact <sub>blocked by: [faceted-child-and-table-interface-connections](faceted-child-and-table-interface-connections.md)</sub> | In Review | 2026-12-15 <sub>created 2026-12-14</sub> | [plan](faceted-connection-sets-are-stored.md) |
+| `R1267` | The faceted connections graphitron generates facets for are a stored fact | In Review | 2026-12-15 <sub>created 2026-12-14</sub> | [plan](faceted-connection-sets-are-stored.md) |
 | `R1129` | A build can have every mutation field write a begin message, with or without @outbox | Ready | 2026-12-15 <sub>created 2026-10-29</sub> | [plan](mutation-transaction-hook.md) |
 | `R730` | The javadoc reference gate reaches test sources, and the capture-API residue it missed | Ready | 2026-08-19 | [plan](capture-api-residue-after-nodehood-move.md) |
 | `R393` | Declare the joined-table base-to-detail join on @discriminator(reference:) | Spec | 2026-08-13 <sub>created 2026-06-26</sub> | [plan](joined-table-base-detail-fk-override.md) |
@@ -655,9 +654,8 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 ### pagination
 
-- `R1246` [**@asFacet on batched child connections and table-interface connections**](faceted-child-and-table-interface-connections.md) — In Review, feature
 - `R1251` [**A facet value can carry the row its key references**](facet-value-carries-referenced-row.md) — Ready, feature, blocked by [emitters-read-the-store](emitters-read-the-store.md)
-- `R1267` [**The faceted connections graphitron generates facets for are a stored fact**](faceted-connection-sets-are-stored.md) — In Review, architecture, blocked by [faceted-child-and-table-interface-connections](faceted-child-and-table-interface-connections.md)
+- `R1267` [**The faceted connections graphitron generates facets for are a stored fact**](faceted-connection-sets-are-stored.md) — In Review, architecture
 - `R297` [**Collapse the shareable boolean on ConnectionType/EdgeType/PageInfoType; read federation flags off schemaType()**](collapse-connection-shareable-boolean.md) — Backlog, tech-debt
 - `R10` [**Drop the assembled-schema rebuild in favour of per-variant graphql-java forms**](drop-assembled-schema-rebuild.md) — Backlog, cleanup
 - `R208` [**Retire the @asConnection(connectionName:) deprecated argument**](retire-connection-name-override.md) — Backlog, cleanup

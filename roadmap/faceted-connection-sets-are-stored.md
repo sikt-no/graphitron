@@ -5,7 +5,7 @@ status: In Review
 bucket: architecture
 priority: 5
 theme: pagination
-depends-on: [faceted-child-and-table-interface-connections]
+depends-on: []
 created: 2026-12-14
 last-updated: 2026-12-15
 ---
