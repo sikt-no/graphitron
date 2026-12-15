@@ -158,3 +158,22 @@ The `principles-architect` was consulted when the item was taken up, on a draft 
 - **Waiting for R1201's `JSONSelection` parser and putting the literal there.** That parser is planned for `@outbox`'s typed `construct`, not for `argMapping`, and is a large item. The narrow lexer here uses the same literal syntax, so nothing written now changes when it lands.
 
 ## Reviewer findings
+
+### Round 1: Spec → Ready, request revisions (session_01FY5Uvw8sbChKFfaBJTRU5L, 2026-12-15)
+
+Question 1 holds. When this lands, a schema author can give an `@error` type an object field whose value is fixed text written in the schema, by `@construct` with quoted strings in its mapping. A client reads that field like any other, and an `@outbox(on: ERROR)` message can carry the whole object (`$error.navn`) or one string of it (`$error.navn.nb`). Graphitron itself gains no idea of languages. The capture, pair, construct and outbox relations and the reader the plan extends exist as named.
+
+Question 2 fails. The fact side of the plan extends what is there. The `@error` field's rule and its emission do not hold against the tree, and an implementer would end up redesigning both.
+
+1. **`ERROR_FIELD_UNREADABLE` cannot read binding claims.** Its rule is part of the `code-references` stage (stage 3, which depends only on `macro-expansion`). `graphitron_binding_claim` is written by `binding-claims` (stage 24). Skipping a field by its `CONSTRUCT` claim, and moving the `@nodeId` exclusion to a `NODE_ID` claim, both read a family that runs later, which "reads go upstream only" forbids. The rule's own comment says this about `@nodeId`: binding-claims judges it, later. What would satisfy this: either the exclusion stays on what the stage can see (the `construct` directive application, beside today's `nodeId` one), or the plan moves the judgement to a stage after `binding-claims` and says what that stage is. The architect's advice on this point needs another look in light of the stage order.
+
+2. **The emission path does not reach the construct on an `@error` type, or the type it builds.** Three facts in the tree go unaddressed:
+   - `ConstructEmission.owns` and `BuildContext.constructOwned` hold the fields *of* a constructed type (`Feilnavn.nb`), not the construct field (`SoknadsmangelFinnesIkkeFeil.navn`). `ConstructEmission.constructOf` or `constructs()` names that field. So the `classifyChildFieldOnErrorType` change as written never fires.
+   - `ProjectionFlip.requireEveryConstructEmitted` throws a model bug for any construct field whose declaring type has no projection unit, and an `@error` type has none. The plan has to say how an all-literal construct leaves this path.
+   - `Feilnavn` has no directives. `GraphitronSchemaBuilder.registerNestingTypesIn` registers such a type only at a `NestingField` edge, and a type no `NestingField` embeds stays out of `schema.types()`. If `Feilnavn` is reached only through a `StoreOwnedField` on an `@error` type, as in the Goal's example and the sakila test, it gets no fetchers class. Then `TypeFetcherGenerator.emitFromStore` never emits `ProjectionEmitter.componentFetcher` for its fields, and nothing registers them. So "the constructed type's own field fetchers are `componentFetcher`'s, unchanged" does not hold.
+
+   What would satisfy this: an Emission section that names how the construct field on an `@error` type is recognised, how all-literal constructs leave the projection invariant, and how a type that only such constructs build is classified, emitted and registered. Also name the class that holds the constant fetcher's body: today the reified reads of an `@error` type live in `ErrorTypeFetcherClassGenerator`, and `OutboxEmitter.errorLeaf` calls those reads through `ErrorTypeFetcherClassGenerator.readMethodName`.
+
+3. **The acceptance test contradicts the plan's own rule.** `FilmInsertError` is `FilmInsertLanguageMissing | FilmInsertValueMissing | FilmWriteInvalid`. The plan gives `navn` to only the first two, so `$error.navn` on `Mutation.insertFilmReportingFailure` is the `ARGMAPPING_SOURCE_MISFIT` the Design section promises. `FilmWriteInvalid` (VALIDATION, also in `FilmCreateError` and `FilmDraftError`) needs `navn` too, or the test needs another union.
+
+Non-blocking: `construct.adoc` § "Where the parent's row comes from" opens with "A construct is built from a table row". The new section contradicts that sentence, so the sentence needs rewording when the docs land.
