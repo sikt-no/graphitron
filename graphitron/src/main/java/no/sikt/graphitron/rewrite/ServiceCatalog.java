@@ -953,9 +953,11 @@ class ServiceCatalog {
      *       one, which has no consuming coordinate to key it on. A bean that cannot be built fails
      *       with the message naming why. A {@code Set} of beans is refused: the helper builds a
      *       {@code List}, which is what graphql-java delivers.</li>
-     *   <li>{@link InputBeanResolver.SlotCarrier.JooqRecordInput}, and a bean class that is itself a
-     *       jOOQ record, are refused as {@link WireCoercionError.ConditionJooqRecordCarrier}: a record
-     *       carrier is bound on the column axis, which the condition path does not generate.</li>
+     *   <li>{@link InputBeanResolver.SlotCarrier.JooqRecordInput} is refused as
+     *       {@link WireCoercionError.ConditionJooqRecordCarrier}: a record carrier is bound on the
+     *       column axis, which the condition path does not generate. A bean class that is itself a
+     *       jOOQ record the store refuses as {@code CONDITION_PARAMETER_RECORD} before the walk
+     *       reads it.</li>
      *   <li>{@link InputBeanResolver.SlotCarrier.Rejected} is refused as
      *       {@link WireCoercionError.Assignability}: the declared type against the {@code Map} (or
      *       {@code List} of it) graphql-java delivers, the input-object arm of the cast guard
@@ -963,9 +965,9 @@ class ServiceCatalog {
      *       to declare.</li>
      * </ul>
      *
-     * <p>A path that passes through a list on its way to the input-object leaf is refused as
-     * {@code Assignability} too: nothing maps a value per element across a list on the condition
-     * path.
+     * <p>A path that passes through a list on its way to the input-object leaf the store refuses as
+     * {@code LIST_CONDITION_BELOW_LIST} before the walk reads it: nothing maps a value per element
+     * across a list on the condition path.
      *
      * <p>The built bean is parameter-local. It does not make the input type class-backed: nothing
      * here feeds {@link RecordBindingResolver} or the store's type-backing rule, so the input's
@@ -982,13 +984,13 @@ class ServiceCatalog {
         String where = "parameter '" + paramName + "' of condition method '" + methodName
             + "' in class '" + className + "'";
         if (pathCrossesList(path, slotTypes)) {
-            return new ArgExtraction.Rejected(new WireCoercionError.Assignability(
-                GraphQLTypeUtil.simplePrint(leafType), deliveredInputObjectType(true), typeName,
-                where + " (the path '" + path.asString() + "' passes through a list before reaching it)"));
+            throw new IllegalStateException(where + " is bound along '" + path.asString() + "', which"
+                + " passes through a list, which the store refuses as LIST_CONDITION_BELOW_LIST before"
+                + " the walk reads it");
         }
         var beans = new InputBeanResolver(ctx);
-        var slot = new InputBeanResolver.SlotSite(paramName, methodName, className, path.asString());
-        return switch (beans.decideCarrier(slot, typeName, leafType)) {
+        var slot = new InputBeanResolver.SlotSite(paramName, methodName, className);
+        return switch (beans.decideCarrier(typeName, leafType)) {
             case InputBeanResolver.SlotCarrier.MapPassThrough ignored ->
                 new ArgExtraction.Resolved(new CallSiteExtraction.Direct());
             case InputBeanResolver.SlotCarrier.Rejected ignored -> assignability(leafType, typeName, where);
@@ -996,8 +998,9 @@ class ServiceCatalog {
                 new WireCoercionError.ConditionJooqRecordCarrier(typeName, where));
             case InputBeanResolver.SlotCarrier.Bean bean -> {
                 if (InputBeanResolver.isJooqRecord(bean.beanClass())) {
-                    yield new ArgExtraction.Rejected(
-                        new WireCoercionError.ConditionJooqRecordCarrier(typeName, where));
+                    throw new IllegalStateException(where + " takes the jOOQ record '" + typeName
+                        + "', which the store refuses as CONDITION_PARAMETER_RECORD before the walk"
+                        + " reads it");
                 }
                 if (typeName.startsWith("java.util.Set<")) {
                     yield assignability(leafType, typeName, where);

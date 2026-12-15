@@ -150,16 +150,6 @@ class ConditionParameterCarrierPipelineTest {
     }
 
     @Test
-    void aJooqRecordParameterIsRefused() {
-        var field = fieldLevel("filter: CarrierFilter", "carrierJooqRecord", "input: filter");
-        assertThat(field).isInstanceOf(UnclassifiedField.class);
-        var rejection = ((UnclassifiedField) field).rejection();
-        assertThat(rejection).isInstanceOf(WireCoercionError.ConditionJooqRecordCarrier.class);
-        assertThat(((WireCoercionError.ConditionJooqRecordCarrier) rejection).declaredType())
-            .isEqualTo("no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord");
-    }
-
-    @Test
     void unbuildableBeansAreRefusedWithTheSharedMessages() {
         assertThat(refusal(fieldLevel("filter: CarrierFilter", "carrierNoNoArgConstructor", "input: filter")))
             .contains("has no public no-arg constructor");
@@ -171,12 +161,6 @@ class ConditionParameterCarrierPipelineTest {
     void aSetOfBeansIsRefusedAsAssignability() {
         assertThat(assignability(fieldLevel("filter: [CarrierFilter!]", "carrierRecordSet", "input: filter"))
             .coercionOutputType()).isEqualTo("java.util.List<" + MAP + ">");
-    }
-
-    @Test
-    void aPathThroughAListIsRefusedEvenForAMap() {
-        var a = assignability(fieldLevel("outers: [CarrierOuter!]", "carrierMap", "input: outers.inner"));
-        assertThat(a.site()).contains("passes through a list");
     }
 
     @Test

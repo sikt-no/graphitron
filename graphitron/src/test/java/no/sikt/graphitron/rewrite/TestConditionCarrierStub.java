@@ -78,11 +78,6 @@ public final class TestConditionCarrierStub {
         throw new UnsupportedOperationException();
     }
 
-    public static Condition carrierJooqRecord(Table<?> table,
-            no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord input) {
-        throw new UnsupportedOperationException();
-    }
-
     /** A record bean mirroring {@code CarrierFilter { title: String }}. */
     public record CarrierRecord(String title) {}
 

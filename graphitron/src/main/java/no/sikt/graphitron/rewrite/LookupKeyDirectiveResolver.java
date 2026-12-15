@@ -39,10 +39,16 @@ final class LookupKeyDirectiveResolver {
 
     LookupKeyDirectiveResolver() {}
 
-    /** Validates the root-site invariant: the return type must be {@code @table}-annotated. */
+    /**
+     * The root-site invariant: the return type is bound to one table. A return bound to none, or
+     * to several through its participants, the store refuses as {@code LOOKUP_KEY_ON_UNBOUND_TYPE}
+     * before the walk reads the field.
+     */
     Resolved resolveAtRoot(ReturnTypeRef returnType) {
         if (!(returnType instanceof ReturnTypeRef.TableBoundReturnType tb)) {
-            return new Resolved.Rejected(Rejection.structural("@lookupKey requires a @table-annotated return type"));
+            throw new IllegalStateException("a root @lookupKey returns '" + returnType.returnTypeName()
+                + "', bound to no one table, which the store refuses as LOOKUP_KEY_ON_UNBOUND_TYPE"
+                + " before the walk reads it");
         }
         return new Resolved.Ok(tb);
     }

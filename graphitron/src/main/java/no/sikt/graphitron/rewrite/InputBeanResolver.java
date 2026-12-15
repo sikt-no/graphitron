@@ -58,16 +58,10 @@ final class InputBeanResolver {
     }
 
     /**
-     * The parameter a carrier decision is about, as its messages name it: the parameter, the method
-     * and class declaring it, and the GraphQL slot it is bound to (an argument name, or a dotted
-     * path into one).
+     * The parameter a bean is built for, as its messages name it: the parameter and the method and
+     * class declaring it.
      */
-    record SlotSite(String paramName, String methodName, String className, String slotName) {
-        String where() {
-            return "parameter '" + paramName + "' on method '" + methodName + "' in class '"
-                + className + "'";
-        }
-    }
+    record SlotSite(String paramName, String methodName, String className) {}
 
     /**
      * The per-slot carrier decision for a parameter bound to a GraphQL input-object slot, before
@@ -85,7 +79,8 @@ final class InputBeanResolver {
      *       bound on the column axis.</li>
      *   <li>{@link Rejected}: the declared type is no carrier for an input object at all (not
      *       loadable, a JDK / jOOQ / enum / array type, a {@code Map} shape graphql-java does not
-     *       deliver, or a list-versus-single mismatch).</li>
+     *       deliver, or a list-versus-single mismatch). The caller states the refusal, naming the
+     *       type to declare.</li>
      * </ul>
      *
      * <p>Building is a second step because it is not side-effect free: a bean's {@code @nodeId}
@@ -95,9 +90,8 @@ final class InputBeanResolver {
     sealed interface SlotCarrier {
         record MapPassThrough() implements SlotCarrier {}
         record Bean(Class<?> beanClass, GraphQLInputObjectType inputType) implements SlotCarrier {}
-        record JooqRecordInput(GraphitronType.JooqTableRecordInputType verdict,
-                               GraphQLInputObjectType inputType) implements SlotCarrier {}
-        record Rejected(Rejection rejection) implements SlotCarrier {}
+        record JooqRecordInput() implements SlotCarrier {}
+        record Rejected() implements SlotCarrier {}
     }
 
     /**
@@ -114,7 +108,7 @@ final class InputBeanResolver {
      * slot {@code sdlType}; see {@link SlotCarrier}. {@code sdlType} must satisfy
      * {@link #inputObjectLeaf}.
      */
-    SlotCarrier decideCarrier(SlotSite site, String declaredTypeName, GraphQLInputType sdlType) {
+    SlotCarrier decideCarrier(String declaredTypeName, GraphQLInputType sdlType) {
         SdlElement sdl = peelSdlListNonNull(sdlType);
         if (!(sdl.elementType() instanceof GraphQLInputObjectType iot)) {
             throw new IllegalArgumentException("decideCarrier called on a slot that is not an input"
@@ -126,44 +120,18 @@ final class InputBeanResolver {
             // List<?>: the unbounded wildcard reads as Object, which a Map is assignable to.
             elementClass = Object.class;
         } else {
-            var elementLoad = tryLoad(elt.elementTypeName());
-            if (elementLoad instanceof ConsumerClassLoad.Unlinkable unlinkable) {
-                return new SlotCarrier.Rejected(unlinkable.rejection());
-            }
-            elementClass = elementLoad.loadedOrNull();
+            elementClass = tryLoad(elt.elementTypeName()).loadedOrNull();
         }
         if (elementClass == null) {
-            return new SlotCarrier.Rejected(Rejection.structural(site.where() + " has Java element"
-                + " type '" + elt.elementTypeName() + "' which is not loadable, but the GraphQL"
-                + " argument '" + site.slotName() + "' is an input-object — declare a"
-                + " consumer-authored bean class (record or class with a public no-arg constructor)"
-                + " for the parameter"));
+            return new SlotCarrier.Rejected();
         }
         if (isWireMapShape(declaredTypeName, elt, elementClass, sdl.list())) {
             return new SlotCarrier.MapPassThrough();
         }
-        if (Map.class.isAssignableFrom(elementClass) || elementClass.isAssignableFrom(Map.class)) {
-            String delivered = sdl.list() ? "java.util.List<java.util.Map<String, Object>>"
-                : "java.util.Map<String, Object>";
-            return new SlotCarrier.Rejected(Rejection.structural(site.where() + " has Java type '"
-                + declaredTypeName + "' for the GraphQL input-object argument '" + site.slotName()
-                + "' (type '" + GraphQLTypeUtil.simplePrint(sdlType) + "'), but graphql-java"
-                + " delivers '" + delivered + "' there — a map-shaped parameter must be a supertype"
-                + " of what is delivered, at the slot's cardinality"));
-        }
-        if (!looksLikeBeanCandidate(elementClass)) {
-            return new SlotCarrier.Rejected(Rejection.structural(site.where() + " has Java element"
-                + " type '" + elementClass.getName() + "' (JDK / jOOQ / enum / array) but the GraphQL"
-                + " argument '" + site.slotName() + "' has input-object type '"
-                + GraphQLTypeUtil.simplePrint(sdlType) + "' — replace the parameter type with a"
-                + " consumer-authored bean class mirroring the input-object"));
-        }
-        if (elt.list() != sdl.list()) {
-            return new SlotCarrier.Rejected(Rejection.structural(site.where() + " is "
-                + (elt.list() ? "list-shaped on Java side" : "scalar on Java side")
-                + " but the GraphQL argument '" + site.slotName() + "' is "
-                + (sdl.list() ? "list-shaped" : "scalar")
-                + " — match the cardinalities"));
+        if (Map.class.isAssignableFrom(elementClass) || elementClass.isAssignableFrom(Map.class)
+                || !looksLikeBeanCandidate(elementClass)
+                || elt.list() != sdl.list()) {
+            return new SlotCarrier.Rejected();
         }
         // The classifier's verdict for this SDL input is JooqTableRecordInputType, table and
         // all; read that answer rather than re-resolving. lookAheadVerdict recomputes it
@@ -171,8 +139,8 @@ final class InputBeanResolver {
         // not-yet-visited child of the walk. A jOOQ-record param binds on the column axis, not
         // the Java-member axis the bean path uses. Sits after the shared input-object gates
         // above so it reuses the loadable / Map / cardinality-parity checks.
-        if (ctx.lookAheadVerdict(iot.getName()) instanceof GraphitronType.JooqTableRecordInputType jtr) {
-            return new SlotCarrier.JooqRecordInput(jtr, iot);
+        if (ctx.lookAheadVerdict(iot.getName()) instanceof GraphitronType.JooqTableRecordInputType) {
+            return new SlotCarrier.JooqRecordInput();
         }
         return new SlotCarrier.Bean(elementClass, iot);
     }
