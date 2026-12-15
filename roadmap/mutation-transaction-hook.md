@@ -1,6 +1,6 @@
 ---
 id: R1129
-title: "A consumer hook that runs first in every mutation transaction on an owned connection"
+title: "A build can have every mutation field write a begin message, with or without @outbox"
 status: Spec
 bucket: feature
 priority: 6
@@ -10,197 +10,151 @@ created: 2026-10-29
 last-updated: 2026-12-15
 ---
 
-# A consumer hook that runs first in every mutation transaction on an owned connection
+# A build can have every mutation field write a begin message, with or without @outbox
 
 ## Goal
 
-A consumer registers one hook on the runtime, and graphitron runs it first in every transaction a top-level mutation field opens on a connection graphitron owns: the field's write transaction on each connection it touches, the fresh transaction its reads run in once that write has committed, and each outermost transaction a `@service` with `transactionControl: SERVICE` opens on the `DSLContext` graphitron handed it. The hook receives the transaction, the field (its coordinate, alias, response key, operation name and execution id, the members `@outbox` calls `$scope`), the connection's key, the request's `GraphQLContext` and, where the build declares one, the connection's session handle. So the consumer can put who and why into every mutation transaction in code, with no call per service and no schema annotation: a transactional logical message, a row in an audit table, or a transaction-local setting such as `set_config('app.trace_id', ..., true)` that triggers and functions read. Because nothing runs before it, what the hook writes comes before every row change of the transaction in the write-ahead log, and what it sets holds for the whole transaction. It runs whether or not the transaction goes on to write, and it is told when the transaction is the one a field's reads run in after its write committed: a context message belongs with the write, while a setting that a row-level security policy reads has to hold in the read as well, or the policy hides the row just written.
+A build that configures `@outbox` begin messages can say they cover every mutation field, not only the fields that carry `@outbox`. With `<fields>EVERY_MUTATION</fields>` in the plugin's `<begin>` block, every top-level mutation field that can change rows (an `@mutation` write, a `@routine` write, a `@service`) writes the configured begin message as the first statement of its transaction, and a service that owns its transactions writes the continuation message first in each later one, exactly as a field with `@outbox` does today. A *begin message* is the outbox message graphitron writes first in a field's transaction, carrying who acted and why, so that a reader of the database's change stream knows a transaction's context before its first row change. So a build turns context on for all its mutations in one place, with no annotation per field, and the reader's rule "a transaction graphitron writes for a mutation has a context message before its first row change" no longer depends on every author remembering `@outbox`. No mutation field that changes rows is skipped. A build without the setting writes what it writes today.
 
-The item was split out of the one-transaction-per-mutation-field item (R1101) as a consumer convenience on top of the transaction control. Since then, `@outbox` begin messages (R1256) have given a declarative context message to every field that carries `@outbox`. Whether this hook or a wider `<begin>` closes what remains of the motivating consumer's gap is a decision for Alf or Filip; see Open questions.
-
-## The consumer, and what it needs
-
-The motivating consumer is FS admissions and the event log built on it. The event log derives every event from change data capture (CDC): the row changes a relay (embedded Debezium) reads from the PostgreSQL write-ahead log (WAL). A row change says what changed but not who changed it, because the actor lives in session settings (`set_config('app.claims', ...)`), and session settings are not written to the WAL. So each transaction also carries a *context message*, a transactional `pg_logical_emit_message` with the actor, which the event log joins to the row changes on the transaction id. Of its keys the event log reads the actor type, the actor, the application and an on-behalf-of applicant (all session data, none from field arguments) on every event, and an object id only to choose between several messages in one transaction. Two cases out of some sixty carry field data (a document number that the row change lacks), and those stay with `@outbox`.
-
-What the reader needs is that a transaction has either no context or a context message before its first row change, so it can enrich row changes as they stream instead of buffering each transaction to its end. Logical decoding delivers a transaction's changes in WAL order, and within one transaction WAL order is statement order, so a message written as a transaction's first statement is decoded before every row change in it.
-
-What graphitron offers today, on owned connections:
-
-* **`@outbox` begin messages.** In a build that configures `<begin>`, every field with `@outbox` writes a begin message as the first statement of its transaction, and a service that owns its transactions gets a continuation message first in each later one (`docs/manual/reference/directives/outbox.adoc` § Begin messages). This covers a service that commits several times, which the consumer used to handle with a hand-written jOOQ `TransactionListener` per service.
-* **The gap.** A mutation field without `@outbox` writes row changes with no context, so context depends on every author remembering the annotation.
-
-The event log accepts a committed context message in a transaction that writes no rows: it holds no row change, so nothing is derived from it, and the transaction is counted as ignored. That was established for begin messages, and it is why this hook runs in every mutation transaction rather than only in those that write: the cost of a transaction that only reads is one message and the transaction id it assigns. The one transaction graphitron knows reads only, the one a field's reads run in after its write committed, the hook is told about, so it writes its message in the write and not again in the read.
-
-## Design
-
-### Shape
-
-The hook is an emitted interface the consumer implements beside its wiring and registers on the runtime:
-
-```java
-var runtime = Graphitron.runtime(SQLDialect.POSTGRES)
-    .withMutationHook(tx -> {
-        if (tx.readAfterCommit()) {
-            return;   // the context message goes with the write
-        }
-        DSL.using(tx.configuration())
-            .select(DSL.function("pg_logical_emit_message", Object.class,
-                DSL.inline(true), DSL.inline("audit"),
-                DSL.val(json(tx.scope().operationName().orElse(null), tx.scope().coordinate(),
-                    tx.request().<String>get("traceId")))))
-            .fetch();
-    });
-var graphql = runtime.newGraphQL(Graphitron.buildSchema(b -> {})).build();
-graphql.execute(Graphitron.newOwnedExecutionInput(source, ...).query(query).build());
-```
-
-With that registered, a request against the sakila schema
+In the sakila example's begin fixture, with `<fields>EVERY_MUTATION</fields>`:
 
 ```graphql
-mutation AddFilms {
-  a: createFilm(in: {title: "A", languageId: 1}) { id }
-  b: createFilm(in: {title: "B", languageId: 999}) { id }   # foreign key violation
+type Mutation {
+  # Today and with the setting: the begin message, then the row, then the success message.
+  beginInsertMarker(in: MarkerInput!): Marker
+      @mutation(typeName: INSERT)
+      @outbox(event: "MarkerInserted", argMapping: "marker: in.marker")
+
+  # Today: no begin message. With the setting: the configured begin message before the service runs.
+  beginNone(marker: String!): String
+      @service(service: {
+          className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+          method: "writeOne"
+      })
 }
 ```
 
-runs the hook three times, with `tx.scope().coordinate()` equal to `Mutation.createFilm` and `operationName()` equal to `Optional.of("AddFilms")` (empty for an anonymous `mutation { ... }`) each time:
+Decision (Filip, 2026-12-15): close the consumer's gap declaratively, through the outbox, rather than with a consumer hook run in every mutation transaction. The hook is recorded under Other solutions.
 
-1. First in field `a`'s write transaction, before its `INSERT`: `responseKey()` is `a`, `readAfterCommit()` is false. The hook writes its message, and `a` commits the message and its row together, the message first in the WAL.
-2. First in the fresh transaction graphitron opens for `a`'s reads as soon as that commit went through, on the connection the write committed on, whether or not a read follows (`OwnedConnections.commitWrite`): `responseKey()` is `a`, `readAfterCommit()` is true. The hook returns without writing.
-3. First in field `b`'s write transaction: `responseKey()` is `b`, `readAfterCommit()` is false. The foreign key violation rolls back the message and the row, so `b` never commits and opens no read transaction.
+## The consumer, and what it needs
 
-A `@service` field with `transactionControl: SERVICE` whose service opens two transactions runs the hook twice, first in each, with the same scope and `readAfterCommit()` false: such a field never commits early, since its service commits for itself.
+The motivating consumer is FS admissions and the event log built on it. The event log derives every event from change data capture (CDC): the row changes a relay (embedded Debezium) reads from the PostgreSQL write-ahead log (WAL). A row change says what changed but not who changed it, because the actor lives in session settings, and session settings are not written to the WAL. So each transaction also carries a *context message*, which the event log joins to the row changes on the transaction id. Of its keys the event log reads the actor type, the actor, the application and an on-behalf-of applicant (all session data, none from field arguments) on every event, and an object id only to choose between several messages in one transaction. Two cases out of some sixty carry field data (a document number that the row change lacks), and those stay with a field's own `@outbox`.
 
-### Which transactions get the hook
+What the reader needs is that a transaction has either no context or a context message before its first row change, so it can enrich row changes as they stream instead of buffering each transaction to its end. Logical decoding delivers a transaction's changes in WAL order, and within one transaction WAL order is statement order, so a message written as a transaction's first statement is decoded before every row change in it. The event log accepts a committed context message in a transaction that writes no rows: it holds no row change, so nothing is derived from it, and the transaction is counted as ignored.
 
-The rule: **the hook runs first in every outermost transaction opened on an owned connection while a top-level mutation field is current on the carrier.** The *carrier* (`OwnedConnections`) is the per-operation object that holds the request's connections and each mutation field's transactions; a field is current from the moment the instrumentation begins it until its settle starts. The cases the rule yields:
+Begin messages (`docs/manual/reference/directives/outbox.adoc` § Begin messages) give exactly that to every field with `@outbox`, including a service that commits several times, and the configured begin payload reads only `$scope` and `$session` members, which is what the event log's keys are. What remains is that a mutation field without `@outbox` writes row changes with no context. This item closes that.
 
-* **Hook, `readAfterCommit()` false.** A mutation field's write transaction, once per connection it touches (in a multi-tenant build, once per tenant connection). Each outermost transaction a `transactionControl: SERVICE` service opens, and the transaction graphitron opens after it returns for its success messages. A transaction opened by code the field runs, inside or after a service's own, while the field is current. A `transactionControl: SERVICE` field never commits early, so all of its transactions read false.
-* **Hook, `readAfterCommit()` true.** Once a field that writes through graphitron (an `INSERT`, `UPDATE` or `DELETE`, a routine write, or a `@service` in graphitron's transaction) has committed its write early, the fresh transaction its reads run in: the one `commitWrite` opens at once on each connection the write committed on, and one its payload opens later on a connection it first acquires after the commit.
-* **No hook.** A nested `transaction(...)` (a savepoint inside one that already ran it). A write a service makes in autocommit, outside any transaction (still named as an autocommit write, as today). A mutation field that touches no database. `@outbox(on: ERROR)` failure messages, written once the field has settled, on its connection or a fresh one. A transaction opened after an ordinary field's settle by an after-commit action (R1252). Any transaction in a query operation, a `Query` `@service`'s included.
-* **Under `CommitPolicy.ROLLBACK_ONLY`** (the dev mode where each field is a savepoint in one discarded operation transaction): the hook runs first in each field's outermost savepoint, in the savepoint its reads run in once the early commit released the first (`readAfterCommit()` true), and in each outermost savepoint a service opens, and is discarded with everything else, so development behaves as production does.
+Since R1228's early commit, a field that writes through graphitron commits its write and then reads its result in a fresh transaction. The begin message is written by the field's transaction body, so it lands in the write transaction and never in the read: the context goes where the rows are, with nothing for the consumer to get right.
 
-The hook is not available on the escape hatch (a `DSLContext` the consumer passes in and whose transactions it owns): graphitron opens none of those transactions.
+## Design
 
-### Order against graphitron's own statements
+### The configuration
 
-The hook runs before anything graphitron writes in the transaction, `@outbox` begin and continuation messages included: the order is the hook, then the begin or continuation message, then the field's or service's statements. One order holds for every case, because the provider runs the hook in the one place every outermost transaction opens (see Plan). The other order cannot be had uniformly: a DML field's begin message is written by the field's transaction body, after the transaction opened, so a hook placed after it would need a call in every write emitter.
+`<begin>` gains one element, `<fields>`, which says which fields write a begin message:
 
-Two consequences, both stated in the user documentation. A setting the hook makes with `set_config(..., true)` is visible to a begin message written through a function target, so the two compose. And `outbox.adoc`'s "first statement" becomes "the first statement graphitron writes for the field, after anything a registered `MutationHook` does": in a build with `<begin>`, a hook that inserts rows a relay reads puts those rows before the context message, where the reader takes them as context-less. A hook in such a build writes messages or settings, not rows the relay reads.
+* `WITH_OUTBOX`, the default and today's behaviour: every field that carries `@outbox`, a field whose only `@outbox` is `on: ERROR` included.
+* `EVERY_MUTATION`: every top-level mutation field that can change rows, that is one whose fetcher is an `@mutation` write (`INSERT`, `UPDATE`, `DELETE`), a `@routine` write or a `@service`, with or without `@outbox`. Such a field is a *mutation writer* below. A mutation field that only reads (a lookup on the mutation root) writes no rows, so it needs no context and gets none.
+
+A field with `@outbox(on: BEGIN, ...)` overrides the configured message under either value, as today. Fields under a payload are not top-level mutation fields: their writes run in the top-level field's transaction, which already has its message.
+
+### Which fields, and what refuses
+
+Every mutation writer gets a begin message under `EVERY_MUTATION`; no shape is refused or skipped for want of one. Today:
+
+* An `@mutation` write and a `@service` in graphitron's transaction get the begin message before the write or before the service runs (`BEFORE_WRITE`), and a `@service` with `transactionControl: SERVICE` gets it first in its first transaction and a continuation first in each later one (`TRANSACTION_START`). These are the paths a field with `@outbox` already takes; the field needs no `@outbox` to take them.
+* A `@routine` write gets no begin message today: its transaction holds the routine call and a projection of the routine's result columns, and `@outbox` on it is refused (`OUTBOX_NOT_A_WRITE`). This item gives it one, written first in that transaction, before the call. Without it, a build with any routine mutation could not turn the setting on, and skipping the field silently would break the reader's rule. `@outbox` messages on a routine write stay refused; only the configured begin message reaches it, since it reads nothing the routine returns.
+* A `@service` whose fetcher the service emitter does not generate is not a shape this item refuses: those verdicts are generator bugs that throw, not schemas the model admits and the generator then turns away. A mutation writer with no context row under `EVERY_MUTATION` is the same kind of fault, and the `outbox` stage raises it as one.
+
+The defects that a begin message can draw are reported today at an `@outbox` application, because every field that wrote one had one. Under `EVERY_MUTATION` a build may have no `@outbox` at all, so the faults that are facts of the configuration are also reported where the configuration states them, as configuration defects: no outbox target (`OUTBOX_NO_TARGET`) at `<outbox>`, a target that does not resolve (`OUTBOX_TARGET_INVALID`) at `<outbox>`, a fault in the configured begin payload at `<outbox><begin><payload>`, and a common `<payload>` that lacks `$scope.executionId` or `$scope.responseKey` in a build with a `transactionControl: SERVICE` mutation writer (`OUTBOX_PAYLOAD_INVALID`) at `<outbox><payload>`. The arms that report them at each `@outbox` stay as they are. No defect is reported at a field without `@outbox`.
 
 ### User documentation (draft)
 
-> **Running code first in each mutation transaction.** Register a `MutationHook` on the runtime. Graphitron runs it first in every transaction a top-level mutation field opens on a connection graphitron owns: the field's write transaction on each connection it touches, the fresh transaction its reads run in once the write has committed, and every outermost transaction a `@service` with `transactionControl: SERVICE` opens on the context graphitron handed it. It runs whether or not the transaction goes on to write, and before anything Graphitron writes in it, `@outbox` begin and continuation messages included.
+In `mojo-configuration.adoc` § Transactional outbox, the `<begin>` bullet:
+
+> `<begin>` turns begin messages on: a field then writes a begin message first in its transaction, before its write or before its service runs, so a reader of the database's change stream sees the context of the field's changes ahead of them. `<fields>` says which fields write one:
 >
-> ```java
-> var runtime = Graphitron.runtime(SQLDialect.POSTGRES)
->     .withMutationHook(tx -> {
->         var db = DSL.using(tx.configuration());
->         db.select(DSL.function("set_config", String.class,
->             DSL.inline("app.trace_id"), DSL.val(tx.request().<String>get("traceId")), DSL.inline(true))).fetch();
->         if (!tx.readAfterCommit()) {
->             db.select(DSL.function("pg_logical_emit_message", Object.class,
->                 DSL.inline(true), DSL.inline("audit"), DSL.val(context(tx)))).fetch();
->         }
->     });
+> * `WITH_OUTBOX` (the default): every field with `@outbox`.
+> * `EVERY_MUTATION`: every top-level mutation field that can change rows, `@outbox` or not: an `@mutation` write, a `@routine` write or a `@service`. A mutation field that only reads writes none.
+>
+> ```xml
+> <outbox>
+>   <function>emit_outbox</function>
+>   <payload>execution: $scope.executionId, response: $scope.responseKey</payload>
+>   <begin>
+>     <fields>EVERY_MUTATION</fields>
+>     <event>Context</event>
+>     <payload>actor: $session.userId, operation: $scope.operationName</payload>
+>   </begin>
+> </outbox>
 > ```
 >
-> The hook receives one `MutationTransaction`. `configuration()` is the transaction's jOOQ `Configuration`. `scope()` names the field with the members `@outbox` calls `$scope`, meaning the same values: `coordinate()` (`Mutation.createFilm`), `operationName()` and `alias()` (empty when there is none), `responseKey()` (the alias, else the field name) and `executionId()`. `connection()` is the connection's `ConnectionKey`; in a build with a `<tenantColumn>`, its `tenant()` is the tenant whose connection the transaction is on. `request()` is the request's `GraphQLContext`, where `Graphitron.newOwnedExecutionInput` put every context argument under its name. In a build whose `<sessionState>` names a `<handle>`, `handle()` is the session handle of the connection the transaction is on, typed. `readAfterCommit()` is true in the transaction a field's reads run in once its write has committed (see Transactions on the owned-connection path), and false in every other: write a context message only when it is false, so it goes with the write, and make a setting that a row-level security policy reads in both, so the re-read of the rows just written can see them. Field arguments are not offered, since they can carry personal data.
->
-> Not every mutation transaction gets the hook: a nested `transaction(...)` runs inside one that already did; `@outbox(on: ERROR)` failure messages are written after the field has settled; a write a service makes outside any transaction has none to run in. Under `CommitPolicy.ROLLBACK_ONLY` the hook runs as it would in production, and is discarded with everything else.
->
-> If the hook throws, the transaction it was opening is rolled back before anything else ran in it. On a field's write transaction the field fails and its write rolls back; on the transaction its reads run in after the commit, the read fails and the write stays committed, with the error at the path of whatever opened it, the field's when it is the one `commitWrite` opens; in a transaction a service opens, the service's `transaction(...)` call fails, and the field fails if the service lets it. The error is logged and redacted, and no `@error` channel can claim it.
->
-> In a build with `@outbox` begin messages, the hook runs before the begin message, so a setting the hook makes is visible to a begin message written through a function. Rows the hook inserts come before the begin message too, where a reader of the change stream takes them as having no context: in such a build, have the hook write messages or settings.
->
-> Typical uses: a transaction-local setting that audit triggers or functions read, a transactional `pg_logical_emit_message` carrying the actor and the request's trace id, or a row in an audit table.
+> Any other value of `<fields>` fails the build (`OUTBOX_BEGIN_FIELDS_INVALID`). With `EVERY_MUTATION`, a fault in the outbox configuration is reported at the configuration element it is in, whether or not any field carries `@outbox`.
+
+The same section's opening, which says the block holds where the messages of every `@outbox` field go and that a schema with an `@outbox` field and no block fails the build naming the field, and its rule that a block naming both or neither of `<table>` and `<function>` "is reported at every `@outbox` it affects", each gain the `EVERY_MUTATION` case: the block also serves every mutation writer, and its faults are then also reported at the block.
+
+In `outbox.adoc` § Begin messages, the rule "Begin messages are written on every field with `@outbox` or on none" becomes:
+
+> Begin messages are written on every field with `@outbox`, on every mutation field that can change rows (`<fields>EVERY_MUTATION</fields>`), or on none. A field without `@outbox` writes the configured begin message, and a service that owns its transactions the configured continuation, exactly as a field with `@outbox` and no `on: BEGIN` does; it writes no success or failure message. On a `@routine` write the begin message is the transaction's first statement, before the routine is called.
+
+In `how-to/relay-outbox-messages.adoc`, the rule a reader relies on, "every transaction written for a field with `@outbox` has a begin or continuation message before its first row change", names the setting: with `EVERY_MUTATION`, every transaction graphitron writes for a mutation does, so a transaction whose first row change has no context ahead of it was written by something other than a graphitron mutation (direct SQL, a migration, a job), or by a service outside any transaction it opened.
+
+The defects reference gains `OUTBOX_BEGIN_FIELDS_INVALID`, and the entries for the four codes above say they are also reported at the configuration under `EVERY_MUTATION`.
 
 ### Plan
 
-* **Emitted types, in every owned build.** Into `<outputPackage>.schema`, Java 17:
-  * `MutationHook`, a functional interface: `void begin(MutationTransaction transaction)`.
-  * `MutationTransaction`, a record: `Configuration configuration()`, `MutationScope scope()`, `ConnectionKey connection()`, `GraphQLContext request()`, `boolean readAfterCommit()`, and in a build whose store holds a handle row `H handle()`, typed from `SessionIdentityRows`, which reads `store_graph_session_handle`. One parameter rather than six, so a member added later does not break a consumer's lambda. `readAfterCommit()` is one bit rather than an enum of transaction kinds: the field's write, a service's transaction and graphitron's success-message transaction carry no data that differs, and an enum would fuse the phase with who opened the transaction and hand consumers a taxonomy that grows with every runtime item.
-  * `MutationScope`, a record whose members are `$scope`'s: `String coordinate()`, `Optional<String> operationName()`, `Optional<String> alias()`, `String responseKey()`, `String executionId()`, each javadoc'd as equal to its `$scope` counterpart. One static factory computes them from an `ExecutionStepInfo`, an `ExecutionId` and the `OperationDefinition`. The instrumentation calls it, and so do the `@outbox` companions: `OutboxEmitter`'s inline reads of `env.getField().getResultKey()`, `env.getExecutionId()` and the operation name become reads of `MutationScope` built from the same `env`, so the vocabulary is spelled once.
-  * `MutationHookException`, the wrapper for a hook's throw.
-
-  Emitted unconditionally, like the carrier's mutation field scope it attaches to, which every owned build already carries. The emitter's inputs are store-backed rows only: the handle type from `SessionIdentityRows` and `ConnectionKey` from `ConnectionKeyShape`. The consumer implements the interface in the module that uses the generated code, so its compiler checks the signature: no plugin configuration, no reflection, no build-time signature rejection.
-* **Registration.** `GraphitronRuntime.withMutationHook(MutationHook)` returns a copy carrying it, as `withFetcherErrorLog` does, through the runtime's all-fields copy constructor. No dialect is refused: running a hook as a transaction opens asks nothing of the database. The carrier, which already holds the runtime, reads the hook from it.
-* **One open path, which runs the hook and the step.** `GraphitronTransactionProvider.open` becomes `open(OutermostStep step)`. Once its JDBC calls succeeded (autocommit off for a `TopLevel` scope, or the savepoint set for the outermost `Savepointed` one under `ROLLBACK_ONLY`), it pushes the scope, then runs the carrier's *outermost-opened callback*, then `step.outermostBegun`, and records `step` on the scope. All or nothing: when the callback or the step throws, `open` rolls back what it opened (a `TopLevel` scope rolls back and re-asserts autocommit; a `Savepointed` one rolls back to its savepoint), pops, and rethrows, so the stack is as it was. `begin` calls `open(outermost)` on an empty stack and records the scope on jOOQ's context only once `open` returned, so jOOQ's follow-up rollback after a failed `begin` finds nothing to close. The carrier's two openers, `enlist` (a field's write scope, and a read scope on a connection first acquired after the commit) and `commitWrite` (the read scopes it opens at once), call `open(null)`, so a field's own scopes never run the step, structurally, where today that rests on the carrier's invariant. `begin`'s separate call to `outermostBegun` goes.
-* **The step is closed on the scope that recorded it.** `commit`, `rollback` and `end` call `outermostClosed` on the step the closing outermost scope recorded, instead of on whatever the provider's `outermost` slot holds once the stack is empty. Behaviour is unchanged: every scope a service call opens closes before the fetcher's `finally` restores the previous step. This is the move R1252 states in "One scope state"; it lands here because this item rewrites `open` first. R1252 then adds its action list beside the recorded step.
-* **The carrier's callback.** The provider takes the callback as a constructor parameter beside its `autocommitWrite` callback, a `Consumer<DSLContext>`, so it still knows nothing about hooks, handles or payloads. The carrier passes, for each connection it mints, one bound to that connection's `ConnectionKey` and lease. It does nothing when no hook is registered or no field is current, choosing the field as `enlist` does: on a scatter worker, the field that dispatched it (`SCATTER_FIELD`); otherwise `activeField`, which `settleField` clears before it ends any scope. Otherwise it calls the hook with a `MutationTransaction` of the transaction's configuration, the field's `MutationScope`, the connection's key, the request's `GraphQLContext`, the field's `committed` flag as `readAfterCommit()`, and the lease's handle. `FieldScope.committed` has one writer, `commitWrite`, which sets it before it opens the read scopes, and it is already what `isWriteCommitted` (for `ErrorRouter.claim`) and `fieldCommitted` (for the instrumentation) read; this item reads that phase and does not define it, so whether a transaction is a field's read has one answer. `writeOnFreshConnection`'s provider takes the same callback, which finds no current field there.
-* **The field's scope.** The instrumentation builds the `MutationScope` in `beginFieldExecution` from the field's `ExecutionStepInfo` and the `ExecutionContext`'s execution id and operation definition, and hands it to `beginField`, which stores it on the `FieldScope` beside the path. The carrier is given the request's `GraphQLContext` when the instrumentation constructs it.
-* **Hook failure routing.** The carrier wraps a hook's throw in `MutationHookException`. On a field's write transaction it fails the `enlist`, which fails every acquirer and so the field, as any failed open does. On a read scope `commitWrite` opens it fails `commitWrite`, so the field errors at its path with its write committed; on a read scope a payload child's `enlist` opens on a connection first acquired after the commit, it fails that acquirer, at the child's path, as the owned-path transactions section says of any child failing after the commit. In a service's transaction it fails the service's `transaction(...)` call, as a refused begin message does. `ErrorRouter.claim` declines it. Its condition today, `isRequestRejection(thrown) || isOutboxFailure(thrown) || isWriteCommitted(env)`, becomes one predicate named for what it decides, `neverClaimed(thrown, env)`, over the four: a request rejection, which fails the request; an outbox emit failure and a hook failure, which fail the field and take `surfaceClientErrorOrRedact`'s redacted path; and anything the field throws once its write committed, a read's error, which the hook failing as the read opens already is.
-* **No hook registered.** Behaviour is unchanged.
-* **Passages this changes.**
-  * `GraphitronTransactionProviderGenerator`'s class javadoc keeps "knows nothing about hooks, handles, or payloads", and says that `open` runs the carrier's outermost-opened callback and the step, all or nothing. Its section "A step as each outermost transaction opens and closes" says the step runs from `open`, is recorded on the outermost scope, and is closed on that scope. The `open` and `begin` method javadocs follow.
-  * `runtime-api.adoc` § Consumer hooks on `GraphitronRuntime`: the count of unconditional interfaces becomes four, the table gains a `MutationHook` row (`withMutationHook(hook)`), and the escape-hatch sentence says `MutationHook` has no escape-hatch form. Its rule "A hook that throws never fails the request: the default stands", true of the four hooks there today, is restated by whether the hook has a default to fall back to: a hook that tunes a default is contained on a throw, the default standing and one ERROR line logged; `MutationHook` has none, so a throw rolls back the transaction it was opening and fails its field, logged and redacted as an unclaimed exception, and the request carries on. The restatement must not say any other hook fails closed on a throw (`VouchedValueLimit` fails closed on its answer only), that a throwing `MutationHook` fails the request, or that it is logged as the contained one-line ERROR.
-  * `ErrorRouter`'s class javadoc, which states the same containment rule, says `MutationHook` is the call into consumer code that does not go through it; `claim`'s javadoc names the hook failure beside the request rejection and the outbox emit.
-  * `runtime-extension-points.adoc`: the sentence contrasting a session mount with "a mutation hook, which is a static method resolved from the schema" says what the hook is now; § The hook state contract, which forbids `SET LOCAL` in a session mount, points to `MutationHook` as where transaction-scoped state goes; § Transactions on the owned-connection path gains the hook, its order, and that it runs in the fresh transaction of the field's reads with `readAfterCommit()` true; its sentence on a re-read that row-level security hides points to `MutationHook` as the way to keep a policy's transaction-local setting in force there.
-  * `outbox.adoc` (§ Begin messages, § A service that commits its own transactions, and the `@service` paragraph that calls the begin message the transaction's first statement) and `how-to/relay-outbox-messages.adoc` say the begin or continuation message is the first statement graphitron writes for the field, after a registered `MutationHook`, and what that means for rows a hook inserts.
-  * R1252, which depends on this item: its "One scope state" finds the step already recorded on the scope and no per-scope state of this item's (this item keeps no `wrote` mark); its `TopLevel` success arm and its separate-list bullet lose the `FIRST_WRITE_OR_COMMIT` steps; its ordering test becomes `open` (the hook, then `outermostBegun`), the commit, `outermostClosed(true)`, then the action; its "Whether to build it" loses "both dialect families R1129's hook supports"; and its open fork on an action's transaction after an ordinary field's settle is settled as it recommends, no hook, by the rule above.
+* **Configuration capture.** `OutboxBeginBinding` gains `String fields`, and `store_graph_outbox_begin` a `fields` column: an open `VARCHAR` holding the value as written, `NULL` where `<fields>` is absent, written by `StoreEntries.outbox` beside `event` and `payload_mapping`. The column states what the build file says; deciding it is a rule's. A rule in the `outbox` stage raises `OUTBOX_BEGIN_FIELDS_INVALID` (new `meta_defect` row and catalogue text) as a configuration defect at `<outbox><begin><fields>` for a value other than the two, and every reader takes `NULL` as `WITH_OUTBOX`. `OutboxConfig.Begin` reads the stored value; it gains no enum of its own.
+* **Configuration defects at the outbox's elements.** `graphitron_configuration_defect`'s `parameter` `CHECK` widens to the outbox's elements (`outbox`, `outboxPayload`, `outboxBeginPayload`, `outboxBeginFields`) and its generated `place` renders them as the build file nests them (`<outbox>`, `<outbox><payload>`, `<outbox><begin><payload>`, `<outbox><begin><fields>`). The `outbox` stage writes the four `EVERY_MUTATION` arms named above and the `<fields>` arm into it.
+* **One relation says whose transaction a mutation writer writes in.** Today "a root producer on the mutation root that changes rows, and whether graphitron or the service owns the transaction" is re-derived where it is read: `OUTBOX_NOT_A_WRITE`'s service arm joins the producer to `graphql_root_operation`, the context rule reads `owns_transactions`, `ServiceEmission.writing` repeats the join in jOOQ, and the routine write defect rule repeats it again. A new relation, `graphitron_occurrence_mutation_writer` (key graph and coordinate; `kind`, one of the write kinds, `ROUTINE` or `SERVICE`; `transaction_owner`, `GRAPHITRON` or `SERVICE`), states it once, written by the `occurrence-producers` stage as its anchoring step from the producer, its service subtype and the mutation root, with a foreign key to `graphitron_occurrence_producer` on `(graph_name, coordinate, kind)` `ON DELETE CASCADE`. Grain: "one top-level mutation field whose producer can change rows". The context rule, `OUTBOX_NOT_A_WRITE`'s service arm and `ServiceEmission.writing` read it; the routine write defect rule may. The pickup confirms the `occurrence-producers` stage's `meta_gatherer_dependency` already reaches the mutation root.
+* **Derivation: the context relation states every field that writes a begin message.** `graphitron_outbox_context_rule.sql` takes its population from one statement: the mutation writers joined to the graph's begin row, where the row's `fields` is `EVERY_MUTATION` or the field has an `@outbox` message. Placement reads `transaction_owner` (`TRANSACTION_START` where it is `SERVICE`, else `BEFORE_WRITE`), and the event is decided as today (the field's own `on: BEGIN`, else the configured one, else the coordinate followed by `.begin`); the message rule that decides them the same way for an applied `on: BEGIN` is unchanged. `graphitron_outbox_context` gains a foreign key to `graphitron_occurrence_mutation_writer` `ON DELETE CASCADE`, which holds since `OUTBOX_NOT_A_WRITE` keeps `@outbox` to writers. Its grain sentence becomes "one field that writes a begin message, in one graph that configures begin messages", and its comment follows. It keeps one owner, the `outbox` stage, and its existing `source` column (`APPLIED`, `CONFIGURED`), which is already the shape for its two sources. The `outbox` stage raises a mutation writer with no context row under `EVERY_MUTATION` as a generator fault.
+* **Emission reads the context at its own grain.** `OutboxQuery` reads one `Begin` per `graphitron_outbox_context` row, by coordinate, beside its message rows. `Row` still requires a message and an `@outbox` position; its `begin` component moves to the `Begin` read at context grain, so a begin message has one source. A field without `@outbox` has a `Begin` and no `Row`. `OwnedTransactionBody.render` takes the field's `Begin` as well as its `Row`, writes the begin companion from the first, and the success companions from the second where there is one. `ServiceEmission.serviceCommits` installs its step from the `Begin` for a service that owns its transactions. A field without `@outbox` has no failure callback and writes no failure message.
+* **Routine writes go through the transaction body.** `RoutineWriteEmitter.captureTransaction` renders its write as an `OwnedTransactionBody.Expression`, so a routine write gets the begin companion first exactly as a DML write does, with no routine arm in `OutboxQuery.Producer` and `Row` unchanged.
+* **No setting.** A build without `<fields>`, or with `WITH_OUTBOX`, derives the same context rows and emits the same code as today.
+* **Passages this changes.** The user documentation passages above, `mojo-configuration.adoc`'s section opening and its both-or-neither rule among them, and the defects reference. `OutboxBeginBinding`'s and `OutboxConfig.Begin`'s javadoc ("turns begin messages on for every field with `@outbox`"). The `OutboxQuery` class javadoc and `OutboxQuery.Row`'s requirement of a begin through its row. `ServiceEmission.writing`'s javadoc, which then reads a relation instead of deriving one. The `RoutineWriteEmitter` class javadoc, whose "two-statements rule" says the write transaction holds the routine call and a projection and nothing else: it holds the begin message first where the build configures one. `graphitron_outbox_context`'s grain sentence and comment, and `graphitron_configuration_defect`'s `parameter` and `place` comments.
+* **R1252** depended on this item when it planned a hook in the transaction provider. This item no longer touches the provider, so R1252's `depends-on` and its sentences on this item's per-scope state, its first-write steps, its hook in the ordering test and its restatement of the runtime-hook rule go; R1252 makes the move of recording `OutermostStep` on the scope itself, as it already states. That edit is R1252's.
 
 ### Tests
 
-Unit tier, compiling the emitted provider, carrier, `MutationHook`, `MutationTransaction` and `MutationScope` with `EmittedCodeHarness.compileFilesStrictly` from fact documents with and without a `<handle>` and a `<tenantColumn>`, and calling them over a fake connection:
+Fact documents, under `graphitron-model/src/test/resources/facts/`, with `@withConfiguration(outboxBegin: true, outboxBeginFields: EVERY_MUTATION)` (`FactDocuments` gains the key):
 
-* The callback runs once per outermost open, through every opener (`begin` on an empty stack, and `open(null)` as `enlist` and `commitWrite` call it), and never for a nested scope.
-* `readAfterCommit()` is false in a field's write scope and true in the read scopes `commitWrite` opens and in a read scope a later `enlist` opens on a new key, also when each is the outermost savepoint under `ROLLBACK_ONLY`; a `transactionControl: SERVICE` field's transactions and its success-message transaction read false.
-* Through `begin` with a step installed, the order is the callback, then `outermostBegun`, then the body; through `open(null)` the step never runs.
-* A throwing callback, and a throwing step, leave the stack as it was and the connection back in autocommit; under `ROLLBACK_ONLY`, rolled back to the savepoint.
-* The step is closed on the scope that recorded it: a step installed after an outermost scope opened, or replaced while it is open, is not the one that scope's close calls.
-* A test implementation of the interface compiles against each `MutationTransaction` shape, `handle()` typed as the declared class.
+* A scenario with an `@mutation` insert, a `@service` in graphitron's transaction, a `transactionControl: SERVICE` service, a `@routine` write, a mutation field that only reads, and a field under a payload, none with `@outbox`, and one field with `@outbox(on: BEGIN)`: `graphitron_occurrence_mutation_writer` holds the first four and the overriding one with their transaction owner, and `graphitron_outbox_context` holds the first four as `CONFIGURED` with their placement and the overriding one as `APPLIED`, and nothing for the reading field or the nested one. Its near miss under `WITH_OUTBOX` holds the same writers and only the field with `@outbox` in the context.
+* Configuration defect documents: under `EVERY_MUTATION` with no `@outbox` in the schema, a build with no outbox target draws `OUTBOX_NO_TARGET` at `<outbox>`, and one whose common `<payload>` lacks `$scope.executionId` beside a `transactionControl: SERVICE` field draws `OUTBOX_PAYLOAD_INVALID` at `<outbox><payload>`, each with its near miss under `WITH_OUTBOX` drawing nothing; `<fields>` with an unknown value draws `OUTBOX_BEGIN_FIELDS_INVALID` at `<outbox><begin><fields>`.
 
-Execution tier, in `graphitron-sakila-example` beside `MutationScopeExecutionTest`, with a test `MutationHook` that records `pg_current_xact_id()`, `pg_current_wal_insert_lsn()`, the scope's members and a request value in a fixture table:
+Unit tier: a routine-shaped case in `OwnedTransactionBodyExecutionTest`, an `Expression` write with a `Begin` and no `Row`, writing the begin message before the call in one transaction.
 
-* Two `createFilm` fields, the second violating a foreign key, with the test hook recording every call and its flag: the first commits its hook row in the same transaction as its film row and before it (lower LSN), then records one call with `readAfterCommit()` true in a later transaction; the second leaves neither, and no read call.
-* With the hook as the user documentation shows it, guarded by `readAfterCommit()`, each writing field has exactly one context message, under its write's transaction id.
-* Row-level security, a minimal pair on a fixture table beside `secure_note` whose policy reads a setting only the hook makes, with `set_config(..., true)`: when the hook makes it in every transaction, an insert's payload re-read returns the row; when it makes it only where `readAfterCommit()` is false, the re-read finds no row, the field errors at its path and the row stays committed.
-* A mutation field that only reads gets the hook in its transaction; a mutation field that touches no database, and a query operation, get none.
-* A `transactionControl: SERVICE` service that opens two transactions gets the hook first in each, with the same `MutationScope`; one that writes in autocommit gets none and is named as an autocommit write, as today; its success-message transaction gets the hook.
-* In the `@outbox` begin fixture (`OutboxBeginExecutionTest`'s schema), a DML field and a service-owned transaction each order the hook's row, then the begin or continuation message, then the field's rows, by LSN; a begin message written through a function target reads a setting the hook made with `set_config(..., true)`.
-* A field with `@outbox(on: ERROR)` that fails writes its failure messages with no hook.
-* The hook throwing: on a field's write transaction the field fails with a redacted error, an `@error` channel on the field does not claim it, nothing is written, and the next field runs and commits; on the read scope `commitWrite` opens, the write stays committed, the field errors at its path and its `@error` channel does not claim it; in a service's transaction, the service's `transaction(...)` call fails and nothing of that transaction is written.
-* `ROLLBACK_ONLY`: the hook runs per field write, per read savepoint after an early commit (flag true) and per service-owned outermost savepoint, and everything is discarded at release.
-* Multi-tenant: the hook runs once per tenant connection a field opens, with that connection's `ConnectionKey`.
-* With a declared handle, the hook receives the handle of the connection it runs on.
-* A hook failure, an outbox emit failure, a request rejection and an exception after the write committed are each declined by `neverClaimed`, pinned by calling `claim` with each cause and an `@error` channel that would otherwise match.
-* The `@outbox` companions' `$scope` values and the hook's `MutationScope` agree for one field under an alias.
+Execution tier, in `graphitron-sakila-example`: a second generate execution over `outbox-begin.graphqls` with `<fields>EVERY_MUTATION</fields>`, beside `rewrite-generate-outbox-begin`, with a test beside `OutboxBeginExecutionTest`:
+
+* `beginNone` writes the configured begin message ahead of its row, by LSN, under its write's transaction id, and no success message; in the existing execution `aFieldWithoutOutbox_writesNoBeginMessage` still holds.
+* A `transactionControl: SERVICE` field without `@outbox` writes the begin message first in its first transaction and the continuation first in the next.
+* A `@routine` write added to the fixture writes the begin message before the routine's row changes, in the same transaction.
+* The transaction an early-committed write reads its result in holds no begin message.
+* A field that rolls back takes its begin message with it.
 
 ## Other solutions we've considered
 
-* **Before the transaction's first jOOQ write, else before commit, and only in a transaction that wrote.** It spares a transaction that only reads its message, which the event log does not need spared. In exchange, a listener sees only what jOOQ types as a write (a `select` of a function that writes is a read), the fallback needs a database probe of whether the transaction wrote and so a dialect restriction, a first write inside a savepoint that later rolls back takes the hook's statement with it while the scope believes the hook ran, and a transaction-local setting would work on one path and silently do nothing on the other. Begin messages chose the transaction's start for the same reasons.
-* **Skip the transaction a field's reads run in after its write committed.** It would spare the consumer the `readAfterCommit()` guard, but a setting the hook makes for a row-level security policy would then be missing in exactly the transaction that re-reads the rows just written, and the policy would hide them.
-* **Only before commit.** It puts the message last in the WAL, so a reader cannot enrich row changes before the transaction ends.
-* **The hook as a second `OutermostStep`.** The step is one slot, installed by a service-controlled field's fetcher around its service call and never run on a field's own scope; the hook is registered once on the runtime and runs on both. Both now run from the one `open`, the hook first, so there is still one place an outermost transaction's opening work is done.
-* **A `<mutationState>` static method reflected at build time.** Generation reflects a class compiled before it runs, which cannot see an emitted `MutationScope`; JDK-typed parameters recognised by reserved names would collide with context arguments bound by name; shipping the type in a runtime jar breaks the rule that generated code depends only on graphql-java, jOOQ and the JDK. A runtime-registered emitted interface follows `FetcherErrorLog`, and the consumer's compiler checks the signature.
+* **A consumer hook the runtime runs first in every mutation transaction.** A `MutationHook` registered with `GraphitronRuntime.withMutationHook`, given the transaction, the field's `$scope` members, the connection's key, the request's `GraphQLContext` and the session handle. It reaches what a payload mapping cannot (a transaction-local setting that row-level security reads, an audit row computed in code, a value only the request context holds), but it carries context in code the build cannot check, it needs the consumer to tell a field's write transaction from the transaction its reads run in after the early commit, it would run before the begin message and so restate `outbox.adoc`'s "first statement" rule, and a build with both would have two mechanisms for one concern. The context message needs none of what only code can do. The hook's last design is in this file's history (`f0e3cc149`), for a consumer that needs code in every transaction.
+* **`@outbox` on every mutation field.** It needs an annotation on every field, and context depends on every author remembering it, which is the gap.
+* **Refuse, or skip, a field the begin message cannot reach.** A defect for it would refuse a schema the model admits, which is a fault in the model rather than the schema; skipping it would let a reader take its rows as context-less, so the setting would promise less than its name. Every mutation writer the model admits gets a context row instead, and one that does not is a generator fault.
+* **Leave routine writes refused under `EVERY_MUTATION`.** Smaller, but a build with any routine mutation could not turn the setting on.
+* **`fields` as `NOT NULL DEFAULT 'WITH_OUTBOX'` with a `CHECK`.** It would refuse an unknown value with a constraint violation instead of a defect at the element the author wrote, and store a decision rather than what the build file says.
+* **Report the configuration's faults at each field without `@outbox`.** There is no `@outbox` application to report at, and a field position would point the author at a schema that is not at fault.
 
 ## Open questions
 
-* **Decision for Alf or Filip: does the consumer's gap close with this hook, or with `<begin>` on every mutation field?** What remains of the FS event log's gap is that a mutation field without `@outbox` writes rows with no context. A build option that makes the configured `<begin>` apply to every mutation field, with or without `@outbox`, would close it declaratively: the context message stays a store fact, its payload keeps `$session` and `$scope` typed and its refusals stay defects, and "what comes first in a transaction" keeps one mechanism. It costs a rewrite of `outbox.adoc`'s rule that begin messages are written on every field with `@outbox` or on none, an opt-in so existing builds keep working, and a wider refusal set for the builds that turn it on. If that is chosen, this hook's case rests on what the outbox cannot express (a transaction-local setting, an audit row written in code, anything that needs the request in code), and with no consumer for those yet, the item goes back to Backlog while the wider `<begin>` is filed. If both ship, the user documentation says which carries context: the begin message, with the hook for settings and code. The early commit weighs on this too: a field's begin message is rendered by its transaction body, which runs only in the write transaction, so a wider `<begin>` puts the context message in the right transaction by construction, where the hook needs the consumer to write the `readAfterCommit()` guard. Under the declarative route the flag serves only an audit row written in code; a setting that row-level security reads still wants the hook in both transactions. The architect's reading is that the direction favours the declarative route for context; no page rules on declarative versus runtime extension.
+* The element's name and values (`<fields>`, `WITH_OUTBOX`, `EVERY_MUTATION`) are a proposal for the reviewer to weigh against the plugin's other enum-valued elements.
 
 ## Architect consultation
 
-`principles-architect` was consulted on taking the item up again after R1256, on the placement and the forks above. What it raised and what was done:
+The hook design was consulted on twice, on taking the item up again after R1256 and once R1228's early commit put a second outermost transaction in every field that writes through graphitron; those records are in this file's history (`f0e3cc149`). The second consultation carried the declarative alternative to the decision that chose it.
 
-1. **One open path, not two "first in the transaction" mechanisms with different failure contracts.** Adopted: `open(OutermostStep step)` runs the callback and the step all or nothing, records the step on the scope, and states the order in one place; `enlist` passes `null`, so a field's scope never runs the step.
-2. **Hook before the begin message falsifies `outbox.adoc`'s "first statement".** Adopted by choosing the order on purpose (the only one the provider can hold uniformly) and naming the `outbox.adoc` and relay how-to passages it restates, with what it means for rows a hook inserts.
-3. **The direction favours closing the context gap declaratively, through `<begin>` on every mutation field.** Carried to Open questions as a decision for Alf or Filip, with what each answer does to this item.
-4. **The selection rule decides more cases than the goal named.** Adopted: the rule is stated on the carrier's current field and its cases are enumerated. As the architect read the code, `settleField` clears the field before ending any scope, so R1252's after-commit action gets no hook, as R1252 recommends.
-5. **`MutationScope` would be a second spelling of `$scope`.** Adopted: one factory, read by the instrumentation and the `@outbox` companions; the tenant moves out of the scope onto the `ConnectionKey`.
-6. **Read only store-backed rows for the emitted types.** Adopted.
-7. **Emit unconditionally.** Adopted (see the response to round 1).
-8. **One predicate, named for what it decides.** Adopted: `neverClaimed`.
-9. **No TypeSpec-shape inspection.** Adopted: the shapes are pinned by compiling the emitted units and calling them.
-10. **Passages.** Taken into "Passages this changes", R1252's included.
+`principles-architect` was consulted on this design once it was drafted. What it raised and what was done:
 
-Consulted again on the same day, once R1228's early commit put a second outermost transaction in every field that writes through graphitron (the write, then a fresh transaction for its reads), on whether the hook runs in the read and how it is told:
-
-1. **Keep the rule uniform and tell the hook.** Skipping the read would make the hook unable to carry a setting a row-level security policy reads in exactly the transaction that re-reads the row just written; leaving it untold would make every consumer that writes a context message work the field's phase out again. Adopted: `readAfterCommit()`.
-2. **Read R1228's phase, do not infer one.** `FieldScope.committed`, written only by `commitWrite`, is already read by `isWriteCommitted` and `fieldCommitted`; a phase this item derived from the order of opens would be a fourth evaluation that could drift. Adopted: the callback reads `committed`.
-3. **A boolean, not an enum of kinds.** The kinds carry no differing data, and an enum fuses the phase with who opened the transaction. Adopted.
-4. **Say how this weighs on the open decision.** Adopted: a sentence in Open questions.
-5. **Pin the error path of a throw as the read opens.** Adopted: on a read scope `commitWrite` opens, the field's path; on one a payload child opens on a new connection, the child's.
-6. **Passages and tests.** Adopted: the Goal, the example, the cases, the user documentation, the owned-path transactions section's missing-row sentence, and the unit and execution cases, the row-level security minimal pair among them.
+1. **State whose transaction a producer runs in once, at producer grain.** "Root producer on the mutation root that changes rows" was re-derived by the context rule, `OUTBOX_NOT_A_WRITE`, `ServiceEmission.writing` and the routine write defect rule. Adopted: `graphitron_occurrence_mutation_writer`, written by `occurrence-producers`, read by the first three, with the context relation's foreign key into it.
+2. **Drop the refusal for a field the begin message cannot reach.** The service emitter's not-emitted verdicts are generator bugs, not a shape the model admits; a refusal of one would be a fault in the model. Adopted: the draft's refusal code and its open question are dropped, and a writer with no context row is raised as a generator fault.
+3. **Report the configuration's faults at the configuration under `EVERY_MUTATION`.** Adopted: four arms into `graphitron_configuration_defect`, whose `parameter` check and `place` rendering widen; the `@outbox` arms stay.
+4. **Store `fields` as written.** Adopted: an open `VARCHAR`, `NULL` when absent, read as `WITH_OUTBOX`, and an unknown value is `OUTBOX_BEGIN_FIELDS_INVALID` at `<outbox><begin><fields>`.
+5. **A defect for a field without `@outbox` would sit at its fetcher directive, not its definition.** Moot: with the configuration's faults at the configuration, none remains.
+6. **Route the routine write through `OwnedTransactionBody`, and read the context at its own grain.** Adopted: an `Expression` write, one `Begin` per context row in `OutboxQuery`, no routine arm in `Producer`, `Row` keeping its message invariant.
+7. **Tests and passages.** Adopted: the unit-tier routine case, the `mojo-configuration.adoc` section opening and both-or-neither rule, the defects reference, the `OutboxQuery` class javadoc and `ServiceEmission.writing`. No retired vocabulary: the hook's names never reached the docs or the code.
 
 ## Reviewer findings
 
@@ -210,22 +164,22 @@ The goal is grounded in a named consumer (FS admissions' event log) and the two 
 
 1. **A routine call counted as a write contradicts the goal's "a transaction that writes nothing gets no call".** The listener takes every `ROUTINE` as a write. A service in a mutation that calls a read-only database function through jOOQ (a lookup) then runs the hook, and on PostgreSQL the hook's message assigns the transaction an id it would not otherwise have had. What would satisfy: decide routines one way and say so, either leaving them to the commit-time probe (`pg_current_xact_id_if_assigned()` answers whether the routine wrote), at the cost of the message coming last for a procedure that writes, or keeping `ROUTINE` as a write and stating in the goal and the user documentation that a routine call counts as one.
 
-   > **Response:** Dissolved by the placement. The hook now runs first in every outermost mutation transaction, as the transaction opens, so nothing decides whether a transaction wrote: no listener classifies statements, and a routine call, a read-only lookup included, changes nothing about whether the hook runs. The goal says outright that the hook runs whether or not the transaction writes, and grounds that in the event log counting a transaction with a context message and no row change as ignored.
+   > **Response:** Dissolved: the item no longer has a hook or a listener. Whether a field gets a begin message is decided in the store, from the field's producer, not by classifying statements at runtime. A `@routine` mutation field is a write and gets one, first in its transaction; a database function a service calls inside its own work is part of that service's transaction, which has its begin message already, so nothing assigns a transaction an id because of the call.
 
 Non-blocking:
 
 * Under `ROLLBACK_ONLY` the fallback runs on the scope's own flag alone, so a write graphitron cannot see (raw JDBC, a `select` of a function that writes) gets no hook in that mode. Probably right for a development mode; one sentence in the user documentation makes the contract exact.
 
-  > **Response:** Dissolved: there is no fallback. Under `ROLLBACK_ONLY` the hook runs first in each field's and each service-owned outermost savepoint, as in production; the user documentation says so.
+  > **Response:** Dissolved: there is no fallback. The begin message is a statement of the field's transaction body, written under `ROLLBACK_ONLY` as in production and rolled back with the rest.
 
 * The probe `pg_current_xact_id_if_assigned()` needs PostgreSQL 13 or later, and `withMutationHook` refuses by dialect family only. State the minimum version, or refuse a dialect older than it.
 
-  > **Response:** Dissolved: there is no probe and no dialect refusal. `withMutationHook` works on any dialect.
+  > **Response:** Dissolved: there is no probe. The begin message goes through the configured outbox target, as it does today.
 
 * The open question can be closed rather than left: emit `MutationHook`, `MutationScope` and `MutationHookException` only when the schema has a mutation root, a fact the store already states, so a build without mutations carries no hook it cannot trigger and the emitter reads what it emits from the store.
 
-  > **Response:** Closed the other way, with the architect's reasoning: the hook types are emitted unconditionally, because the carrier's mutation field scope they attach to is emitted in every owned build, and gating only the hook would be a predicate one emitter evaluates and the runtime around it ignores. `runtime-api.adoc` holds both precedents (three unconditional hooks, `VouchedValueLimit` gated on a store fact); if gating is wanted it should gate the whole mutation field scope on `graphql_root_operation`. The emitter's inputs are store-backed rows only (`SessionIdentityRows`, `ConnectionKeyShape`).
+  > **Response:** Dissolved: no hook types are emitted. What the build emits follows from `graphitron_outbox_context`, so a build without mutation writers, or without `EVERY_MUTATION`, emits nothing new.
 
 * Name the `ExecuteListener` phase the hook runs in for the first write (`executeStart` runs the hook's statements between the write's prepare and execute, fine in JDBC but worth stating); the re-entry unit test already covers the rest.
 
-  > **Response:** Dissolved: no `ExecuteListener` runs the hook. It runs from `open`, after the JDBC calls that open the transaction and before anything else runs in it.
+  > **Response:** Dissolved: no `ExecuteListener` is involved. The begin message is written by the transaction body before the write, as for a field with `@outbox` today.
