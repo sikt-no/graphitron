@@ -257,13 +257,12 @@
                         </goals>
                         <configuration>
                             <!-- junit-platform.properties configures this module's own test runs
-                                 (autodetection of ClassificationTraceContextExtension). It must not
+                                 (extension autodetection, class parallelism). It must not
                                  ride along in the test-jar: consumers (graphitron-sakila-example)
                                  that only want the tier-annotation vocabulary would otherwise get a
                                  second junit-platform.properties on their classpath, producing the
                                  "Discovered 2 'junit-platform.properties'" launcher warning on every
-                                 surefire run. The extension itself is graphitron-internal and no
-                                 consumer relies on it being auto-registered. -->
+                                 surefire run. -->
                             <excludes>
                                 <exclude>junit-platform.properties</exclude>
                             </excludes>

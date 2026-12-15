@@ -49,7 +49,7 @@ class FieldRegistryTest {
     void classifyInput_acceptsResolved_withoutCentralStorage() {
         var registry = new FieldRegistry();
         var resolution = new InputFieldResolution.Resolved(simpleColumnField("FilmInput", "title"));
-        // Trace-only: no exception, no central-map mutation. The output-fields map stays empty.
+        // No exception, no central-map mutation. The output-fields map stays empty.
         registry.classifyInput("FilmInput", "title", null, resolution);
         assertThat(registry.entries()).isEmpty();
     }

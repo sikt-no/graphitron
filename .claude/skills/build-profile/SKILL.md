@@ -189,24 +189,12 @@ rather than a single figure. A one-shot A/B on this box can be out by 100% in ei
 
 ## Duplicate tests, and what a shared footprint means
 
-`leaf-coverage.jsonl` is written by `ClassificationTrace` on every build, default-on, one JSONL
-record per classifier decision tagged with the running test class and tier. Two test classes with
-an identical set of `(op, leaf)` pairs have an identical classification footprint. In `graphitron`:
-51805 records, 194 traced classes, 14 identical-footprint groups covering 51 classes, and 184
-classes whose footprint is a strict subset of another's.
-
-**A shared footprint is not redundancy.** The largest group, 11 classes over 68 leaves, prices at
-32 s for all eleven, about 3 s each. They are cheap precisely *because* they share a fixture; the
-consolidation that looked available has already happened. Use the footprint to find tests that
-drive the same fixture, then price the set by removal before assuming there is anything to win.
-
-**A scoped `-Dtest=` run destroys the data.** `truncate-leaf-coverage-trace` deletes the file at
-`process-test-resources`, so it only ever holds the last run. Analyse a full-module run, and expect
-to regenerate after any isolation run. The trace is deterministic: two full runs gave 51805 records
-both times.
-
-`graphitron-model` produces no trace at all, being upstream of `ClassificationTrace`. Only
-`graphitron` and `sakila-example` carry usable data.
+The classifier trace this section used to read (`leaf-coverage.jsonl`, written by
+`ClassificationTrace`) is gone, deleted with the profile that wrote it, so there is no
+per-class classification footprint to compare any more. What it taught still holds: **a shared
+fixture is not redundancy.** The largest group of classes it found driving the same fixture, eleven
+of them, priced at 32 s for all eleven, about 3 s each; they were cheap precisely *because* they
+shared a fixture. Price a set of tests by removal before assuming there is anything to win.
 
 ## Traps
 

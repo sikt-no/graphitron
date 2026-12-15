@@ -102,11 +102,6 @@ jobs:
           psql -h localhost -p 5432 -U postgres -d rewrite_test \
             -f graphitron-sakila-db/src/main/resources/init.sql
       - name: Build rewrite reactor
-        # The leaf-coverage profile (parent pom) is active by default; its activation
-        # is property-based negation on -Dleaf-coverage.skip, so the classifier traces
-        # are emitted on every CI run. Local opt-out for faster turnaround is
-        # -Dleaf-coverage.skip; CI does not opt out.
-        #
         # -T 1C runs the reactor module-parallel (one thread per core) with tests on,
         # making parallel test tolerance an enforced invariant, not an aspiration (R474):
         # web sandbox sessions build through mvnd with the same module-parallel default,
@@ -163,14 +158,6 @@ jobs:
           export PATH="$HOME/.rover/bin:$PATH"
           rover plugin install supergraph@=2.15.8
           rover supergraph compose --config supergraph.yaml > /dev/null
-      - name: Regenerate leaf-coverage report
-        # Trunk-push only, since only a trunk push publishes the site. It reads the classifier
-        # traces this job's reactor run left in the workspace and writes
-        # roadmap/inference-axis-coverage.adoc over the committed placeholder, for the render below.
-        if: github.event_name == 'push' && github.ref == 'refs/heads/claude/graphitron-rewrite'
-        run: |
-          mvn -pl roadmap-tool exec:java -q \
-            -Dexec.args='leaf-coverage .'
       - name: Find the last nightly run
         # The source-coverage page is the last nightly run's, up to a day old. Before the first
         # nightly run there is none, and the stub renders.
@@ -194,8 +181,8 @@ jobs:
           run-id: ${{ steps.nightly.outputs.run-id }}
           github-token: ${{ github.token }}
       - name: Render the docs site
-        # The reactor above rendered the site once with the committed placeholder coverage pages;
-        # this renders it again with the two real ones. Without -am: the reactor's install put
+        # The reactor above rendered the site once with a stub source-coverage page; this renders
+        # it again with the real one. Without -am: the reactor's install put
         # this tree's graphitron, graphitron-model and roadmap-tool, the renderers the docs module
         # runs, in the local repository, so nothing upstream is built twice. clean, so the Pages
         # artifact is this render alone.
@@ -211,15 +198,13 @@ jobs:
         # reruns, about 32 minutes of graphitron's suite under the agent. The per-tier split is the
         # figure the source-coverage page exists to publish: unit versus pipeline coverage
         # of the generator source. Each run writes its own exec file (pom config leaves
-        # destFile/dataFile/outputDirectory at their defaults so -D wins) and
-        # -Dleaf-coverage.skip keeps the tier run from truncating and re-emitting the
-        # full-suite classifier traces the leaf-coverage regen above already read.
+        # destFile/dataFile/outputDirectory at their defaults so -D wins).
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         timeout-minutes: 60
         shell: bash .github/scripts/stall-dumps.sh bash -e {0}
         run: |
           mvn test -pl :graphitron -Plocal-db -Pcoverage --batch-mode -Dgroups=unit \
-            -Dleaf-coverage.skip -Djacoco.destFile=target/jacoco-unit.exec
+            -Djacoco.destFile=target/jacoco-unit.exec
           mvn -pl :graphitron org.jacoco:jacoco-maven-plugin:0.8.15:report --batch-mode \
             -Djacoco.dataFile=target/jacoco-unit.exec \
             -Djacoco.outputDirectory=target/site/jacoco-unit
@@ -229,7 +214,7 @@ jobs:
         shell: bash .github/scripts/stall-dumps.sh bash -e {0}
         run: |
           mvn test -pl :graphitron -Plocal-db -Pcoverage --batch-mode -Dgroups=pipeline \
-            -Dleaf-coverage.skip -Djacoco.destFile=target/jacoco-pipeline.exec
+            -Djacoco.destFile=target/jacoco-pipeline.exec
           mvn -pl :graphitron org.jacoco:jacoco-maven-plugin:0.8.15:report --batch-mode \
             -Djacoco.dataFile=target/jacoco-pipeline.exec \
             -Djacoco.outputDirectory=target/site/jacoco-pipeline

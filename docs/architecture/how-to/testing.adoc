@@ -521,17 +521,17 @@ CI publishes the per-tier split for `graphitron` on trunk pushes. To reproduce i
 ----
 # unit tier only
 mvn test -pl :graphitron -Plocal-db -Pcoverage -Dgroups=unit \
-    -Dleaf-coverage.skip -Djacoco.destFile=target/jacoco-unit.exec
+    -Djacoco.destFile=target/jacoco-unit.exec
 mvn -pl :graphitron org.jacoco:jacoco-maven-plugin:0.8.15:report \
     -Djacoco.dataFile=target/jacoco-unit.exec \
     -Djacoco.outputDirectory=target/site/jacoco-unit
 
 # pipeline tier only (same shape)
 mvn test -pl :graphitron -Plocal-db -Pcoverage -Dgroups=pipeline \
-    -Dleaf-coverage.skip -Djacoco.destFile=target/jacoco-pipeline.exec
+    -Djacoco.destFile=target/jacoco-pipeline.exec
 mvn -pl :graphitron org.jacoco:jacoco-maven-plugin:0.8.15:report \
     -Djacoco.dataFile=target/jacoco-pipeline.exec \
     -Djacoco.outputDirectory=target/site/jacoco-pipeline
 ----
 
-`-Dleaf-coverage.skip` is not optional in the tier runs: without it each run re-emits `graphitron/target/leaf-coverage.jsonl` from only that tier's tests, leaving the inference-axis report a strict subset of what the full suite wrote. The page grows per-tier columns when it finds those directories. Read the columns as slices, not as a decomposition: `cross-cutting` classes are in neither, so the two do not sum to the combined figure, and the renderer arm tests this guide blesses as a unit-tier family land in the `unit` column by design.
+The page grows per-tier columns when it finds those directories. Read the columns as slices, not as a decomposition: `cross-cutting` classes are in neither, so the two do not sum to the combined figure, and the renderer arm tests this guide blesses as a unit-tier family land in the `unit` column by design.

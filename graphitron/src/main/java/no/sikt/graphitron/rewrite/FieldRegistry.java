@@ -10,7 +10,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import no.sikt.graphitron.model.diagnostics.Rejection;
-import no.sikt.graphitron.model.diagnostics.RejectionKind;
 
 /**
  * Field-axis classification registry. Two named operations:
@@ -19,20 +18,14 @@ import no.sikt.graphitron.model.diagnostics.RejectionKind;
  *   <li>{@link #classify(FieldCoordinates, GraphitronField)} — output-field path. Writes
  *       to a private {@code Map<FieldCoordinates, GraphitronField>} (the previously bare
  *       {@code fields} map in {@code GraphitronSchemaBuilder.buildSchema}, lifted into the
- *       registry) and emits a trace record. Asserts no prior entry.
+ *       registry). Asserts no prior entry.
  *   <li>{@link #classifyInput(String, String, SourceLocation, InputFieldResolution)} —
- *       input-field path. Trace-only: input fields are embedded in
+ *       input-field path. A no-op: input fields are embedded in
  *       {@code ArgumentRef.PlainInputArg.fields()} or the consuming carrier
  *       by their owner, not stored in a central map, so the registry doesn't own their
- *       persistence. Both {@link InputFieldResolution.Resolved} and
- *       {@link InputFieldResolution.Unresolved} arms emit one record per call.
+ *       persistence. It used to emit a classifier trace record, which is gone; the method
+ *       stays only until its one caller stops calling it.
  * </ul>
- *
- * <p>Architectural enforcement is honestly asymmetric. For output fields, the private map
- * prevents a bypass without adding a public method on the registry. For input fields, the
- * registry is the canonical trace point but {@code BuildContext.classifyInputField} remains
- * the sole producer by convention; a future bypass would have to introduce a parallel
- * input-classifier path that doesn't route through the registry.
  */
 public final class FieldRegistry {
 
@@ -55,7 +48,6 @@ public final class FieldRegistry {
                 + ", which neither the per-type pass nor graphql-java's schema admits");
         }
         fields.put(coords, field);
-        traceOutput(field);
     }
 
     /**
@@ -82,7 +74,6 @@ public final class FieldRegistry {
         if (existing == null) {
             // No pre-existing classification — admit; behave like classify().
             fields.put(coords, field);
-            traceOutput(field);
             return;
         }
         if (expectedExistingClass != null && !expectedExistingClass.isInstance(existing)) {
@@ -90,32 +81,17 @@ public final class FieldRegistry {
                 + expectedExistingClass.getSimpleName() + " but got " + existing.getClass().getSimpleName());
         }
         fields.put(coords, field);
-        traceOutput(field);
     }
 
     /**
-     * Trace-only emission for an input-field classification. Both {@code Resolved} and
-     * {@code Unresolved} resolutions emit one record per call; the leaf class is the
-     * contained {@link InputField} record class on success, or
-     * {@code GraphitronField.UnclassifiedField} on failure.
+     * Accepts an input-field classification and stores nothing: input fields are persisted by
+     * their owner. Kept only until its one caller stops calling it.
      */
     public void classifyInput(String parentTypeName, String fieldName, SourceLocation location,
             InputFieldResolution resolution) {
         Objects.requireNonNull(parentTypeName, "parentTypeName");
         Objects.requireNonNull(fieldName, "fieldName");
         Objects.requireNonNull(resolution, "resolution");
-        if (!ClassificationTrace.isEnabled()) return;
-        String source = location == null ? null : location.getSourceName();
-        if (resolution instanceof InputFieldResolution.Resolved r) {
-            ClassificationTrace.emit(ClassificationTrace.Op.classify, parentTypeName, fieldName,
-                leafName(r.field().getClass()), source, null, null);
-        } else if (resolution instanceof InputFieldResolution.Unresolved u) {
-            // The failure path produces no UnclassifiedField (it's a transient resolution outcome
-            // consumed by the caller), but it carries the same typed Rejection every sibling
-            // builder-step result carries, so the trace projects the kind rather than assuming one.
-            ClassificationTrace.emit(ClassificationTrace.Op.classify, parentTypeName, fieldName,
-                "", source, RejectionKind.of(u.rejection()), u.rejection().message());
-        }
     }
 
     /** Returns the current output-field classification for {@code coords}, or {@code null}. */
@@ -126,27 +102,5 @@ public final class FieldRegistry {
     /** Read-only view of all output-field classifications, in insertion order. */
     public Map<FieldCoordinates, GraphitronField> entries() {
         return Collections.unmodifiableMap(fields);
-    }
-
-    private static void traceOutput(GraphitronField field) {
-        if (!ClassificationTrace.isEnabled()) return;
-        SourceLocation loc = field.location();
-        String source = loc == null ? null : loc.getSourceName();
-        if (field instanceof GraphitronField.UnclassifiedField u) {
-            ClassificationTrace.emit(ClassificationTrace.Op.classify, field.parentTypeName(),
-                field.name(), leafName(field.getClass()), source,
-                RejectionKind.of(u.rejection()), u.rejection().message());
-        } else {
-            ClassificationTrace.emit(ClassificationTrace.Op.classify, field.parentTypeName(),
-                field.name(), leafName(field.getClass()), source, null, null);
-        }
-    }
-
-    private static String leafName(Class<?> c) {
-        Class<?> enclosing = c.getEnclosingClass();
-        if (enclosing != null) {
-            return enclosing.getSimpleName() + "." + c.getSimpleName();
-        }
-        return c.getSimpleName();
     }
 }

@@ -1,6 +1,5 @@
 package no.sikt.graphitron.rewrite;
 
-import graphql.language.SourceLocation;
 import graphql.schema.GraphQLAppliedDirective;
 import graphql.schema.GraphQLObjectType;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
@@ -19,16 +18,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import no.sikt.graphitron.model.diagnostics.RejectionKind;
 
 /**
- * Type-axis classification registry that funnels every write through {@link #register} and emits a
- * {@link ClassificationTrace} record per call. The backing map is private, so a new bypass site has
+ * Type-axis classification registry that funnels every write through {@link #register}. The
+ * backing map is private, so a new bypass site has
  * to add a public method on the registry (visible in code review).
  *
  * <p>{@link #register} is the <strong>only</strong> write verb: every caller registers what a
- * field or a cross-type pass implies and the accumulator reconciles. The trace {@code Op}
- * (classify / demote / enrich) is recorded per call, derived from the reconciliation arm taken.
+ * field or a cross-type pass implies and the accumulator reconciles.
  */
 public final class TypeRegistry {
 
@@ -43,7 +40,7 @@ public final class TypeRegistry {
      *
      * <p>Reconciliation:
      * <ul>
-     *   <li>name absent → store (traced as {@code classify});
+     *   <li>name absent → store;
      *   <li>repeat that agrees ({@code equals}) → idempotent no-op;
      *   <li>demotion to {@link UnclassifiedType} → replace (the enrich-to-rejection case, and the
      *       field-walk rejection);
@@ -53,8 +50,7 @@ public final class TypeRegistry {
      *       {@code @asConnection} carriers reaching the same connection name, and the single shared
      *       {@code PageInfo}, accumulate the union of their tags without the producer reasoning about
      *       multiplicity;
-     *   <li>same-kind enrichment otherwise (same concrete type, richer value) → replace (traced
-     *       as {@code enrich});
+     *   <li>same-kind enrichment otherwise (same concrete type, richer value) → replace;
      *   <li>incompatible repeat (two <em>different</em> concrete classifications) → demote to
      *       {@link UnclassifiedType}, surfaced by {@code GraphitronSchemaValidator}'s unclassified-type
      *       pass.
@@ -71,7 +67,6 @@ public final class TypeRegistry {
         var existing = types.get(name);
         if (existing == null) {
             types.put(name, type);
-            trace(ClassificationTrace.Op.classify, name, type);
             return;
         }
         if (existing.equals(type)) {
@@ -79,13 +74,11 @@ public final class TypeRegistry {
         }
         if (type instanceof UnclassifiedType) {
             types.put(name, type);
-            trace(ClassificationTrace.Op.demote, name, type);
             return;
         }
         if (existing.getClass() == type.getClass()) {
             var merged = mergeSynthesisedTags(existing, type);
             types.put(name, merged);
-            trace(ClassificationTrace.Op.enrich, name, merged);
             return;
         }
         var demoted = new UnclassifiedType(name, type.location(), Rejection.structural(
@@ -95,7 +88,6 @@ public final class TypeRegistry {
             + "or two fields imply different classifications for it; rename one so each type name maps "
             + "to a single classification."));
         types.put(name, demoted);
-        trace(ClassificationTrace.Op.demote, name, demoted);
     }
 
     /**
@@ -203,26 +195,5 @@ public final class TypeRegistry {
     /** Read-only view of all classifications, in insertion order. */
     public Map<String, GraphitronType> entries() {
         return Collections.unmodifiableMap(types);
-    }
-
-    private static void trace(ClassificationTrace.Op op, String name, GraphitronType type) {
-        if (!ClassificationTrace.isEnabled()) return;
-        SourceLocation loc = type.location();
-        String source = loc == null ? null : loc.getSourceName();
-        if (type instanceof UnclassifiedType u) {
-            ClassificationTrace.emit(op, "", name, leafName(type), source,
-                RejectionKind.of(u.rejection()), u.rejection().message());
-        } else {
-            ClassificationTrace.emit(op, "", name, leafName(type), source, null, null);
-        }
-    }
-
-    private static String leafName(GraphitronType type) {
-        Class<?> c = type.getClass();
-        Class<?> enclosing = c.getEnclosingClass();
-        if (enclosing != null) {
-            return enclosing.getSimpleName() + "." + c.getSimpleName();
-        }
-        return c.getSimpleName();
     }
 }
