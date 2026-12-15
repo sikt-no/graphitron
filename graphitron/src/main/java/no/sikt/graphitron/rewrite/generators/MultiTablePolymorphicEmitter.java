@@ -2514,8 +2514,8 @@ public final class MultiTablePolymorphicEmitter {
      * {@code CompletionException} DataLoader puts around a batch-function throw. Mirrors
      * {@code TypeFetcherGenerator.asyncWrapTail} for the no-error-channel path
      * ({@link no.sikt.graphitron.rewrite.model.ChildField.InterfaceField} /
-     * {@link no.sikt.graphitron.rewrite.model.ChildField.UnionField} do not implement
-     * {@code WithErrorChannel}).
+     * {@link no.sikt.graphitron.rewrite.model.ChildField.UnionField} carry no error channel; only
+     * {@link no.sikt.graphitron.rewrite.model.MutationField#errorChannel()} does).
      */
     private static CodeBlock asyncWrapTail(TypeName valueType, String outputPackage) {
         TypeName boxed = valueType.isPrimitive() ? valueType.box() : valueType;
