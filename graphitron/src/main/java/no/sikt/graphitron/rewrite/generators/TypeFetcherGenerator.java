@@ -171,6 +171,13 @@ public class TypeFetcherGenerator {
                     errorChannels, outboxes, recordAccessors, services, connectionKeyShape, projectionFlip));
             } else {
                 var wiring = reach.wiringFor(row.typeName());
+                // A type a construct builds that no nesting field reaches, as one only constant
+                // constructs on @error types build: its fields read the record the construct made.
+                if (wiring == null && ownership.constructedTypeFields().containsKey(row.typeName())) {
+                    result.add(generateConstructType(projectionFlip.constructs().types().get(row.typeName()),
+                        outputPackage));
+                    continue;
+                }
                 if (wiring == null) {
                     throw new IllegalStateException(
                         "Graphitron generator bug (fetchers fold): row for type '" + row.typeName()
@@ -212,7 +219,8 @@ public class TypeFetcherGenerator {
                     row.errorMappings().packageName(), row.errorMappings().simpleName()),
                     com.palantir.javapoet.ClassName.get(
                         row.errorRouter().packageName(), row.errorRouter().simpleName()),
-                    schema.errorFieldReads(row.typeName())));
+                    schema.errorFieldReads(row.typeName()),
+                    projectionFlip.constructs().constantsOn(row.typeName()), outputPackage));
         }
         requireEveryRootFrameRendered(schema, rootFrames);
         return result;
@@ -1635,6 +1643,21 @@ public class TypeFetcherGenerator {
                 + " connection): the store states " + stated.get().outcome() + " for the insert " + row.coordinate()
                 + ", a root that inherits no key and is not fanned");
         };
+    }
+
+    /**
+     * The fetchers class of a type a construct builds that no nesting field reaches: each field's
+     * fetcher reads the record the construct built, as {@link no.sikt.graphitron.emit.ProjectionEmitter#componentFetcher}
+     * renders it under every parent.
+     */
+    private static TypeSpec generateConstructType(no.sikt.graphitron.emit.ConstructEmission.Type type,
+                                                  String outputPackage) {
+        var fetchersRef = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage).fetchers(type.name());
+        var builder = TypeSpec.classBuilder(fetchersRef.simpleName()).addModifiers(Modifier.PUBLIC);
+        for (var read : type.fields()) {
+            builder.addMethod(no.sikt.graphitron.emit.ProjectionEmitter.componentFetcher(outputPackage, type, read));
+        }
+        return builder.build();
     }
 
     /**

@@ -243,7 +243,7 @@ public final class ProjectionFlip {
 
     /**
      * Throws where a nesting field reaching a type a construct builds sits in a unit the store holds back,
-     * or a construct field's declaring type has no unit: the record is built from slot columns only a unit
+     * or a construct field's declaring type has no unit where the construct is no constant: the record is built from slot columns only a unit
      * the store emits selects, and the model admitting such a construct is a bug in the model, not a
      * refusal the generator owns. Which units the store emits is decided here until it is a stored verdict.
      */
@@ -257,7 +257,9 @@ public final class ProjectionFlip {
             }
         }));
         constructs.declaringTypes().forEach((coordinate, type) -> {
-            if (!nestings.containsKey(coordinate) && !units.containsKey(type)) {
+            // A constant reads nothing of its parent, so no parent query has to select for it.
+            if (!nestings.containsKey(coordinate) && !units.containsKey(type)
+                    && constructs.constantOf(coordinate).isEmpty()) {
                 held.add(coordinate + " reaches " + constructs.constructs().get(coordinate) + " from " + type
                     + ", which has no projection unit");
             }

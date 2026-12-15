@@ -89,6 +89,14 @@ public final class SchemaShapePlanner {
                     TypeUnitCommand.SchemaShapeForm.OBJECT, true));
             }
         }
+        // So is a type a construct builds that no nesting field reaches, as one only constant
+        // constructs on @error types build.
+        for (var name : ownership.constructedTypeFields().keySet()) {
+            if (classified.add(name)) {
+                rows.add(new TypeUnitCommand.SchemaShapeUnit(name, units.schemaShape(name),
+                    TypeUnitCommand.SchemaShapeForm.OBJECT, true));
+            }
+        }
         rows.sort(java.util.Comparator.comparing(TypeUnitCommand.SchemaShapeUnit::typeName));
         return List.copyOf(rows);
     }

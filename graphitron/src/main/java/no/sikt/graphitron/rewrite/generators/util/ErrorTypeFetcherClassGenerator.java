@@ -112,6 +112,18 @@ public final class ErrorTypeFetcherClassGenerator {
      */
     public static TypeSpec generateFor(GraphitronType.ErrorType et, ClassName errorMappings,
             ClassName errorRouter, List<ErrorFieldRead> fieldReads) {
+        return generateFor(et, errorMappings, errorRouter, fieldReads, List.of(), "");
+    }
+
+    /**
+     * {@link #generateFor(GraphitronType.ErrorType, ClassName, ClassName, List)}, with the type's
+     * constant construct fields: each a {@code static final} instance of the record the construct
+     * builds, in {@code outputPackage}, made of its texts, its named read returning that instance and
+     * its fetcher delegating to the read, so a field's response and an outbox reading it agree.
+     */
+    public static TypeSpec generateFor(GraphitronType.ErrorType et, ClassName errorMappings,
+            ClassName errorRouter, List<ErrorFieldRead> fieldReads,
+            List<no.sikt.graphitron.emit.ConstructEmission.Constant> constants, String outputPackage) {
         var cls = TypeSpec.classBuilder(et.name() + GeneratedUnits.FETCHERS_SUFFIX)
             .addModifiers(Modifier.PUBLIC)
             .addMethod(pathMethod())
@@ -134,7 +146,49 @@ public final class ErrorTypeFetcherClassGenerator {
         if (readsProperty) {
             cls.addMethod(readPropertyMethod());
         }
+        addConstants(cls, constants, outputPackage);
         return cls.build();
+    }
+
+    /**
+     * Adds each constant construct field of an {@code @error} type to its fetchers class {@code cls}:
+     * a {@code static final} instance of the record the construct builds, in {@code outputPackage},
+     * made of its texts; the field's named read ({@link #readMethodName}) returning it, whatever the
+     * error; and its fetcher delegating to the read, as the type's other fields do.
+     */
+    public static void addConstants(TypeSpec.Builder cls,
+            List<no.sikt.graphitron.emit.ConstructEmission.Constant> constants, String outputPackage) {
+        for (var constant : constants) {
+            var record = no.sikt.graphitron.emit.ProjectionEmitter.constructRecordClass(outputPackage,
+                constant.type().name());
+            String constantName = constantFieldName(constant.field());
+            cls.addField(com.palantir.javapoet.FieldSpec.builder(record, constantName,
+                    Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
+                .initializer("new $T($L)", record, com.palantir.javapoet.CodeBlock.join(
+                    constant.texts().stream().map(text -> com.palantir.javapoet.CodeBlock.of("$S", text)).toList(),
+                    ", "))
+                .build());
+            cls.addMethod(MethodSpec.methodBuilder(constant.field())
+                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                .returns(Object.class)
+                .addParameter(ENV, "env")
+                .addStatement("return $L(env.getSource(), env)", readMethodName(constant.field()))
+                .build());
+            cls.addMethod(MethodSpec.methodBuilder(readMethodName(constant.field()))
+                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                .returns(Object.class)
+                .addParameter(Object.class, "source")
+                .addParameter(ENV, "env")
+                .addStatement("return $L", constantName)
+                .addJavadoc("The {@code $L} of every error of this type: the texts its {@code @construct} writes.\n",
+                    constant.field())
+                .build());
+        }
+    }
+
+    /** The constant holding the record a constant construct on {@code field} builds. */
+    private static String constantFieldName(String field) {
+        return field.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toUpperCase(java.util.Locale.ROOT) + "_VALUE";
     }
 
     /**

@@ -407,6 +407,13 @@ class BuildContext {
     java.util.Set<String> constructOwned = java.util.Set.of();
 
     /**
+     * The fields carrying a {@code @construct}, by coordinate, as the store states them
+     * ({@link no.sikt.graphitron.emit.ConstructEmission#constructs}): on an {@code @error} type such a
+     * field is the store's, its fetcher returning the constant the construct builds.
+     */
+    java.util.Set<String> constructFields = java.util.Set.of();
+
+    /**
      * The fields the store binds to the id of a node another subgraph owns, by schema coordinate,
      * each with the owner's typeId and the parent table's key columns. Empty where the build was
      * handed none.

@@ -4211,12 +4211,19 @@ class FieldBuilder {
      * <p>{@code path} and {@code message} are graphitron's own synthesised reads and take no
      * direction: their values are a GraphQL path and a message string, neither of which is a node
      * key.
+     *
+     * <p>A field carrying a {@code @construct} is the store's: its every slot filled by a text, it
+     * returns the one record the construct builds whatever the error is.
      */
     private GraphitronField classifyChildFieldOnErrorType(GraphQLFieldDefinition fieldDef, String parentTypeName) {
         String name = fieldDef.getName();
         SourceLocation location = locationOf(fieldDef);
+        if (ctx.constructFields.contains(parentTypeName + "." + name)) {
+            return new StoreOwnedField(parentTypeName, name, location);
+        }
         if (!isScalarOrEnum(fieldDef)) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.invalidSchema("fields on @error types must be scalar or enum"));
+            return new UnclassifiedField(parentTypeName, name, location, Rejection.invalidSchema(
+                "fields on @error types must be scalar or enum, or an object a @construct of texts builds"));
         }
         boolean builtIn = ErrorType.BUILT_IN_FIELD_NAMES.contains(name);
         var wire = builtIn

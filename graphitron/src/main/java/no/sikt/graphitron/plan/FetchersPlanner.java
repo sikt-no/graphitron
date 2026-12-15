@@ -70,6 +70,13 @@ public final class FetchersPlanner {
                 rows.add(new TypeUnitCommand.FetchersUnit(name, units.fetchers(name)));
             }
         }
+        // A type a construct builds that no nesting field reaches, as one only constant constructs on
+        // @error types build, hosts its fields' fetchers, which the store renders off the record.
+        for (var name : ownership.constructedTypeFields().keySet()) {
+            if (hosting.add(name)) {
+                rows.add(new TypeUnitCommand.FetchersUnit(name, units.fetchers(name)));
+            }
+        }
         // The @error population gets its own arm: its rows carry the ErrorMappings and
         // ErrorRouter refs the emitted message() body names when the type declares a
         // client-message override. The

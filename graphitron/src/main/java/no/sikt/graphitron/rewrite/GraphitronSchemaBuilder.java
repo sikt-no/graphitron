@@ -303,6 +303,7 @@ public class GraphitronSchemaBuilder {
         bctx.constructOwned = constructs.types().values().stream()
             .flatMap(t -> t.fields().stream().map(f -> t.name() + "." + f.field()))
             .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        bctx.constructFields = java.util.Set.copyOf(constructs.constructs().keySet());
         var foreign = new java.util.LinkedHashMap<String, no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign>();
         foreignNodeIds.forEach(id -> foreign.put(id.coordinate(), id));
         bctx.foreignNodeIds = java.util.Map.copyOf(foreign);

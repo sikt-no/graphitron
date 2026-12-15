@@ -115,13 +115,15 @@ public final class GraphitronSchemaClassGenerator {
      * {@code generatedScalarNames} itself, so the schema class calls its {@code register} once and its
      * own scalar loop leaves those names to it; {@code null} and empty for a graph declaring none.
      * {@code entityDispatch} says the plan committed the entity dispatch, which a federation-linked
-     * build's {@code _entities} then resolves through.
+     * build's {@code _entities} then resolves through. Each {@code @error} type's constant construct
+     * fields, as {@code constructs} states them, are registered to the fetcher its fetchers class renders.
      */
     public static List<TypeSpec> generate(GraphitronSchema schema, GraphQLSchema assembled,
                                           List<no.sikt.graphitron.command.TypeUnitCommand.SchemaShapeUnit> rows,
                                           String outputPackage, boolean federationLink, ClassName connections,
                                           ClassName vouchers, ClassName generatedScalars,
-                                          java.util.Set<String> generatedScalarNames, boolean entityDispatch) {
+                                          java.util.Set<String> generatedScalarNames, boolean entityDispatch,
+                                          no.sikt.graphitron.emit.ConstructEmission constructs) {
         String schemaPackage = outputPackage + ".schema";
 
         boolean hasQuery = false, hasMutation = false, hasSubscription = false;
@@ -262,7 +264,8 @@ public final class GraphitronSchemaClassGenerator {
             .filter(e -> e.getValue() instanceof ErrorType)
             .sorted(Map.Entry.comparingByKey())
             .forEach(e -> body.add(buildErrorTypeFieldFetchers(
-                (ErrorType) e.getValue(), schema.errorFieldReads(e.getKey()), outputPackage)));
+                (ErrorType) e.getValue(), schema.errorFieldReads(e.getKey()), constructs.constantsOn(e.getKey()),
+                outputPackage)));
 
         body.addStatement("$T schemaBuilder = $T.newSchema()", SCHEMA_BUILDER, GRAPHQL_SCHEMA);
 
@@ -495,7 +498,8 @@ public final class GraphitronSchemaClassGenerator {
      * only wires the {@code <ErrorType>Fetchers::path} / {@code ::message} references.
      */
     private static CodeBlock buildErrorTypeFieldFetchers(ErrorType errorType,
-            List<no.sikt.graphitron.rewrite.model.ErrorFieldRead> reads, String outputPackage) {
+            List<no.sikt.graphitron.rewrite.model.ErrorFieldRead> reads,
+            List<no.sikt.graphitron.emit.ConstructEmission.Constant> constants, String outputPackage) {
         String typeName       = errorType.name();
         var FIELD_COORDINATES = ClassName.get("graphql.schema", "FieldCoordinates");
         var PROPERTY_FETCHER  = ClassName.get("graphql.schema", "PropertyDataFetcher");
@@ -524,6 +528,12 @@ public final class GraphitronSchemaClassGenerator {
                     }
                 }
             }
+        }
+        // A constant construct: the record it builds, the same whatever the error, is a reified
+        // read on the type's fetchers class, wired as path / message are.
+        for (var constant : constants) {
+            cb.addStatement("codeRegistry.dataFetcher($T.coordinates($S, $S), $T::$L)",
+                FIELD_COORDINATES, typeName, constant.field(), fetchers, constant.field());
         }
         return cb.build();
     }

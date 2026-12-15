@@ -9,8 +9,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_LITERAL_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_COMPONENT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 
@@ -20,8 +23,12 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
  * stays a nesting field whose fetcher builds the record; the fields of a type a construct builds are
  * the store's whole, under every parent reaching the type.
  *
+ * <p>A construct whose every slot a text fills is a constant: it reads nothing from its parent, so its
+ * value is one record instance whatever parent it is read under, which is what lets a field of an
+ * {@code @error} type carry one.
+ *
  * <p>Cost: the population is the graph's construct fields and the types they return, small by
- * construction, read in three queries.
+ * construction, read in four queries.
  */
 public final class ConstructEmission {
 
@@ -71,17 +78,34 @@ public final class ConstructEmission {
         }
     }
 
-    private static final ConstructEmission NONE = new ConstructEmission(Map.of(), Map.of(), Map.of());
+    /**
+     * A construct field whose every slot a text fills: the field's name on its declaring type, the type
+     * it builds, and the texts in the order of the type's record components.
+     */
+    public record Constant(String field, Type type, List<String> texts) {
+        public Constant {
+            Objects.requireNonNull(field, "field");
+            Objects.requireNonNull(type, "type");
+            texts = List.copyOf(texts);
+        }
+    }
+
+    private static final ConstructEmission NONE = new ConstructEmission(Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
 
     private final Map<String, String> constructs;
     private final Map<String, String> declaringTypes;
+    private final Map<String, String> fieldNames;
     private final Map<String, Type> types;
+    private final Map<String, List<String>> constants;
 
     private ConstructEmission(Map<String, String> constructs, Map<String, String> declaringTypes,
-                              Map<String, Type> types) {
+                              Map<String, String> fieldNames, Map<String, Type> types,
+                              Map<String, List<String>> constants) {
         this.constructs = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(constructs));
         this.declaringTypes = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(declaringTypes));
+        this.fieldNames = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(fieldNames));
         this.types = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(types));
+        this.constants = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(constants));
     }
 
     /** No construct, for a plan that reads no store. */
@@ -109,6 +133,25 @@ public final class ConstructEmission {
         return Optional.ofNullable(constructs.get(coordinate)).map(types::get);
     }
 
+    /**
+     * The texts the construct field {@code coordinate} fills its type's record with, in component order,
+     * where every slot of the type is filled by a text; empty for any other field.
+     */
+    public List<String> constantOf(String coordinate) {
+        return constants.getOrDefault(coordinate, List.of());
+    }
+
+    /** The constant construct fields {@code declaringType} declares, in coordinate order. */
+    public List<Constant> constantsOn(String declaringType) {
+        var out = new ArrayList<Constant>();
+        constants.forEach((coordinate, texts) -> {
+            if (declaringType.equals(declaringTypes.get(coordinate))) {
+                out.add(new Constant(fieldNames.get(coordinate), types.get(constructs.get(coordinate)), texts));
+            }
+        });
+        return out;
+    }
+
     /** Whether the field {@code coordinate} is a field of a type a construct builds, whose fetcher the store emits. */
     public boolean owns(String coordinate) {
         int dot = coordinate.indexOf('.');
@@ -121,8 +164,9 @@ public final class ConstructEmission {
         var f = GRAPHITRON_FIELD;
         var constructs = new LinkedHashMap<String, String>();
         var declaringTypes = new LinkedHashMap<String, String>();
+        var fieldNames = new LinkedHashMap<String, String>();
         store.dsl()
-            .select(f.COORDINATE, f.NAMED_TYPE, f.TYPE_NAME)
+            .select(f.COORDINATE, f.NAMED_TYPE, f.TYPE_NAME, f.FIELD_NAME)
             .from(bc)
             .join(f).on(f.GRAPH_NAME.eq(bc.GRAPH_NAME), f.COORDINATE.eq(bc.COORDINATE))
             .where(bc.GRAPH_NAME.eq(store.graphName()), bc.KIND.eq("CONSTRUCT"))
@@ -130,6 +174,7 @@ public final class ConstructEmission {
             .forEach(r -> {
                 constructs.put(r.value1(), r.value2());
                 declaringTypes.put(r.value1(), r.value3());
+                fieldNames.put(r.value1(), r.value4());
             });
         if (constructs.isEmpty()) {
             return NONE;
@@ -175,6 +220,48 @@ public final class ConstructEmission {
                     : new ComponentRead(sl.field(), sl.slots().getFirst())));
             types.put(type, new Type(type, components.getOrDefault(type, List.of()), reads));
         }
-        return new ConstructEmission(constructs, declaringTypes, types);
+        return new ConstructEmission(constructs, declaringTypes, fieldNames, types, constants(store, constructs, types));
+    }
+
+    /**
+     * The texts of each construct field whose every record component a text fills, by component
+     * position: each slot pair of the construct whose right-hand side is a text, through the slot's
+     * spelling to the component of the built type it fills. A construct some component of which no
+     * text fills reads that slot from its parent, and is no constant.
+     */
+    private static Map<String, List<String>> constants(StoreHandle store, Map<String, String> constructs,
+                                                       Map<String, Type> types) {
+        var cs = GRAPHITRON_CONSTRUCT_SLOT;
+        var p = GRAPHITRON_ARGMAPPING_PAIR;
+        var le = GRAPHITRON_AST_ARGMAPPING_LITERAL_ENTRY;
+        var s = GRAPHITRON_ELEMENT_SLOT;
+        var ef = GRAPHITRON_FIELD;
+        var cc = GRAPHITRON_CONSTRUCT_COMPONENT;
+        var texts = new LinkedHashMap<String, java.util.TreeMap<Integer, String>>();
+        store.dsl()
+            .select(cs.COORDINATE, cc.POSITION, le.TEXT)
+            .from(cs)
+            .join(p).on(p.GRAPH_NAME.eq(cs.GRAPH_NAME), p.COORDINATE.eq(cs.COORDINATE),
+                p.DIRECTIVE_NAME.eq(cs.DIRECTIVE_NAME), p.ORDINAL.eq(cs.ORDINAL), p.OWNER.eq(cs.OWNER),
+                p.TARGET_KIND.eq(cs.TARGET_KIND), p.TARGET_NAME.eq(cs.TARGET_NAME))
+            .join(le).on(le.GRAPH_NAME.eq(p.GRAPH_NAME), le.SOURCE_NAME.eq(p.SOURCE_NAME),
+                le.SOURCE_LINE.eq(p.SOURCE_LINE), le.SOURCE_COLUMN.eq(p.SOURCE_COLUMN), le.POSITION.eq(p.POSITION))
+            .join(s).on(s.GRAPH_NAME.eq(cs.GRAPH_NAME), s.COORDINATE.eq(cs.ELEMENT_COORDINATE),
+                s.POSITION.eq(cs.POSITION))
+            .join(ef).on(ef.GRAPH_NAME.eq(cs.GRAPH_NAME), ef.COORDINATE.eq(cs.ELEMENT_COORDINATE))
+            .join(cc).on(cc.GRAPH_NAME.eq(ef.GRAPH_NAME), cc.TYPE_NAME.eq(ef.TYPE_NAME), cc.SLOT.eq(s.SPELLING))
+            .where(cs.GRAPH_NAME.eq(store.graphName()), cs.COORDINATE.in(constructs.keySet()),
+                p.CONTEXT.eq("LITERAL"))
+            .orderBy(cs.COORDINATE, cc.POSITION)
+            .forEach(r -> texts.computeIfAbsent(r.value1(), k -> new java.util.TreeMap<>())
+                .put(r.value2(), r.value3()));
+        var constants = new LinkedHashMap<String, List<String>>();
+        texts.forEach((coordinate, byPosition) -> {
+            var type = types.get(constructs.get(coordinate));
+            if (byPosition.size() == type.components().size()) {
+                constants.put(coordinate, List.copyOf(byPosition.values()));
+            }
+        });
+        return constants;
     }
 }

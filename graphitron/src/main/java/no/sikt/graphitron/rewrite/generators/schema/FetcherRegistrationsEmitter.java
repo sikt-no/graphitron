@@ -123,6 +123,13 @@ public final class FetcherRegistrationsEmitter {
                 // cannot reference a method the class (built under a different anchor's
                 // representative) does not carry.
                 var wiring = reach.wiringFor(name);
+                var constructedTypeFields = ownership.constructedTypeFields().get(name);
+                if (wiring == null && constructedTypeFields != null) {
+                    // A type a construct builds that no nesting field reaches: each field registered
+                    // to the fetcher reading the record, which the store renders into its class.
+                    result.put(name, payloadBody(name, constructedTypeFields, fetchersClass(units, name)));
+                    continue;
+                }
                 if (wiring == null) {
                     throw new IllegalStateException(
                         "schema-shape row for '" + name + "' is flagged registersFetchers but the"

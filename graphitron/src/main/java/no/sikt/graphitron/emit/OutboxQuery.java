@@ -74,9 +74,41 @@ public final class OutboxQuery {
     /**
      * Where a payload key comes from. {@code ERROR} is the error a failed call was claimed as, on an
      * {@code ERROR} message only: its path is {@code __typename} or a field every member of the
-     * field's errors field declares.
+     * field's errors field declares. {@code ERROR_CONSTRUCT} is a field of the error a
+     * {@code @construct} of texts builds on every member, read whole as a JSON object, and
+     * {@code ERROR_CONSTRUCT_FIELD} one field of that object.
      */
-    public enum LeafKind { ARGUMENT, RESULT_ROOT, RESULT_NODE_ID, RESULT_COLUMN, RESULT_MEMBER, SCOPE, SESSION, ERROR }
+    public enum LeafKind {
+        ARGUMENT, RESULT_ROOT, RESULT_NODE_ID, RESULT_COLUMN, RESULT_MEMBER, SCOPE, SESSION, ERROR,
+        ERROR_CONSTRUCT, ERROR_CONSTRUCT_FIELD;
+
+        /** Whether the key reads the error a failed call was claimed as. */
+        public boolean readsError() {
+            return this == ERROR || this == ERROR_CONSTRUCT || this == ERROR_CONSTRUCT_FIELD;
+        }
+    }
+
+    /**
+     * What an {@code ERROR_CONSTRUCT} or {@code ERROR_CONSTRUCT_FIELD} key reads of the claimed error:
+     * the error's field holding the record a construct built, the type it builds, and the record's components the key
+     * reads, each under the name of the constructed type's field reading it, in the type's field order;
+     * one for a key reading one field.
+     */
+    public record Constructed(String field, String type, List<ConstructedComponent> components) {
+        public Constructed {
+            Objects.requireNonNull(field, "field");
+            Objects.requireNonNull(type, "type");
+            components = List.copyOf(components);
+        }
+    }
+
+    /** One component of a constructed record a key reads: the field reading it, and its accessor on the record. */
+    public record ConstructedComponent(String field, String accessor) {
+        public ConstructedComponent {
+            Objects.requireNonNull(field, "field");
+            Objects.requireNonNull(accessor, "accessor");
+        }
+    }
 
     /** The moment a message is written at: before the call writes, once it committed, or once it rolled back. */
     public enum Outcome { BEGIN, SUCCESS, ERROR }
@@ -113,11 +145,26 @@ public final class OutboxQuery {
      * its path lands on, the node id where a key column is named past one; {@code lists} the
      * positions above that landing whose value is a list, each read once per element; and
      * {@code landingIsList} whether the landing's own value is one. The steps and the lists are empty,
-     * and the landing no list, for every other kind.
+     * and the landing no list, for every other kind. {@code constructed} is what an
+     * {@code ERROR_CONSTRUCT} or {@code ERROR_CONSTRUCT_FIELD} key reads of the claimed error, null
+     * for every other kind.
      */
     public record Leaf(String key, Origin origin, LeafKind kind, String path, Column column,
                        String nodeType, Integer keyPosition, List<Accessor> accessors,
-                       List<String> steps, Set<Integer> lists, boolean landingIsList) {
+                       List<String> steps, Set<Integer> lists, boolean landingIsList, Constructed constructed) {
+        public Leaf(String key, Origin origin, LeafKind kind, String path, Column column,
+                    String nodeType, Integer keyPosition, List<Accessor> accessors,
+                    List<String> steps, Set<Integer> lists, boolean landingIsList) {
+            this(key, origin, kind, path, column, nodeType, keyPosition, accessors, steps, lists, landingIsList,
+                null);
+        }
+
+        /** The same key, reading {@code constructed} of the claimed error. */
+        public Leaf withConstructed(Constructed constructed) {
+            return new Leaf(key, origin, kind, path, column, nodeType, keyPosition, accessors, steps, lists,
+                landingIsList, constructed);
+        }
+
         public Leaf {
             Objects.requireNonNull(key, "key");
             Objects.requireNonNull(origin, "origin");
@@ -288,7 +335,7 @@ public final class OutboxQuery {
                 throw new IllegalStateException(typeName + "." + fieldName + " carries no message");
             }
             boolean readsError = messages.stream().flatMap(m -> m.leaves().stream())
-                .anyMatch(l -> l.kind() == LeafKind.ERROR);
+                .anyMatch(l -> l.kind().readsError());
             if (readsError && errors.isEmpty()) {
                 throw new IllegalStateException(typeName + "." + fieldName
                     + " reads $error but states no errors field to read it from");
@@ -387,10 +434,49 @@ public final class OutboxQuery {
             return Rows.empty();
         }
         var rows = new java.util.ArrayList<Row>();
-        coordinates(store, target.get()).forEach(r -> rows.add(r.withBegin(begin(store, r))));
-        services(store, target.get()).forEach(r -> rows.add(r.withBegin(begin(store, r))));
+        var constructs = ConstructEmission.read(store);
+        coordinates(store, target.get()).forEach(r -> rows.add(withConstructed(r, constructs).withBegin(begin(store, r))));
+        services(store, target.get()).forEach(r -> rows.add(withConstructed(r, constructs).withBegin(begin(store, r))));
         rows.sort(java.util.Comparator.comparing(Row::typeName).thenComparing(Row::fieldName));
         return new Rows(rows);
+    }
+
+    /**
+     * {@code row} with what each of its keys reading a constructed field of the claimed error reads:
+     * the record the construct on the path's first field builds on every member of the errors field,
+     * the store having admitted the key only where that is one type, and of it the whole record or the
+     * field the path names next.
+     */
+    private static Row withConstructed(Row row, ConstructEmission constructs) {
+        if (row.errors().isEmpty()) {
+            return row;
+        }
+        var member = row.errors().get().memberTypes().getFirst();
+        var messages = row.messages().stream().map(m -> new Message(m.ordinal(), m.outcome(), m.writtenIn(),
+            m.event(), m.leaves().stream().map(l -> {
+                if (l.kind() != LeafKind.ERROR_CONSTRUCT && l.kind() != LeafKind.ERROR_CONSTRUCT_FIELD) {
+                    return l;
+                }
+                int dot = l.path().indexOf('.');
+                String field = dot < 0 ? l.path() : l.path().substring(0, dot);
+                var type = constructs.constructOf(member + "." + field).orElseThrow(() -> new IllegalStateException(
+                    "the store keys $error." + l.path() + " on " + row.typeName() + "." + row.fieldName()
+                        + " and states no construct on " + member + "." + field));
+                var components = type.fields().stream()
+                    .filter(read -> dot < 0 || read.field().equals(l.path().substring(dot + 1)))
+                    .map(read -> switch (read) {
+                        case ConstructEmission.ComponentRead c -> new ConstructedComponent(c.field(),
+                            ProjectionEmitter.componentName(type.component(c.slot())));
+                        case ConstructEmission.ForeignNodeIdRead id -> throw new IllegalStateException(
+                            "the store keys $error." + l.path() + " on " + row.typeName() + "." + row.fieldName()
+                                + " over the foreign node id " + type.name() + "." + id.field()
+                                + ", which no text fills");
+                    })
+                    .toList();
+                return l.withConstructed(new Constructed(field, type.name(), components));
+            }).toList())).toList();
+        return new Row(row.typeName(), row.fieldName(), row.producer(), row.at(), row.target(), messages,
+            row.nodeKeys(), row.errors(), row.begin());
     }
 
     /**
@@ -504,6 +590,7 @@ public final class OutboxQuery {
         var o = GRAPHITRON_OUTBOX_MESSAGE.as("message");
         var l = GRAPHITRON_OUTBOX_KEY;
         Field<String> kind = when(l.FILL.eq("RESULT"), concat(inline("RESULT_"), l.READS))
+            .when(l.FILL.eq("ERROR").and(l.READS.isNotNull()), concat(inline("ERROR_"), l.READS))
             .when(l.FILL.eq("SESSION_MEMBER"), inline("SESSION"))
             .otherwise(l.FILL);
         Field<String> none = DSL.castNull(String.class);
@@ -708,6 +795,7 @@ public final class OutboxQuery {
         var rc = SQL_COLUMN.as("result_column");
         // What fills the key, in the emitter's terms: a result key by what it reads of the result.
         Field<String> kind = when(l.FILL.eq("RESULT"), concat(inline("RESULT_"), l.READS))
+            .when(l.FILL.eq("ERROR").and(l.READS.isNotNull()), concat(inline("ERROR_"), l.READS))
             .when(l.FILL.eq("SESSION_MEMBER"), inline("SESSION"))
             .otherwise(l.FILL);
         return multiset(

@@ -344,7 +344,7 @@ public final class OutboxEmitter {
             .addParameter(Object.class, "claimed")
             .addJavadoc("The statements of {@link #$L}, on the transaction it opened.\n", failedMethodName(row));
         statements.addCode(prelude(row));
-        if (anyLeaf(row, l -> l.kind() == LeafKind.ERROR)) {
+        if (anyLeaf(row, l -> l.kind().readsError())) {
             var source = row.errors().orElseThrow();
             statements.addStatement("$T errorType = claimed == null ? null : $L", String.class,
                 source.polymorphic()
@@ -570,6 +570,8 @@ public final class OutboxEmitter {
                 .build();
             case ARGUMENT -> argumentLeaf(row, leaf, entries, key, local, outputPackage);
             case ERROR -> errorLeaf(row, leaf, entries, key, local, runtime);
+            case ERROR_CONSTRUCT, ERROR_CONSTRUCT_FIELD ->
+                constructedErrorLeaf(row, leaf, entries, key, local, outputPackage, runtime);
             case RESULT_COLUMN -> CodeBlock.builder()
                 .addStatement("$L.add($L.value($L))", entries, key,
                     listResult ? CodeBlock.of("$T.jsonbArrayAgg(t.$L)", DSL, leaf.column().javaName())
@@ -652,6 +654,39 @@ public final class OutboxEmitter {
         }
         b.add("default -> null;\n").unindent().add("};\n");
         b.addStatement("$L.add($L.value($L($L)))", entries, key, JSON_VALUE_HELPER, local);
+        return b.endControlFlow().build();
+    }
+
+    /**
+     * An {@code $error} key reading a field a {@code @construct} of texts builds on every member:
+     * absent when nothing claimed the failure, else the record the claimed error's type's field
+     * returns, read the way that fetcher reads it, as a JSON object of its components keyed by the
+     * constructed type's field names, or the one component the key names. Every such component is a
+     * text, so every value is a JSON string.
+     */
+    private static CodeBlock constructedErrorLeaf(Row row, Leaf leaf, String entries, CodeBlock key, String local,
+                                                  String outputPackage, Runtime runtime) {
+        var constructed = Objects.requireNonNull(leaf.constructed(), "the constructed read of " + leaf.key());
+        var record = ProjectionEmitter.constructRecordClass(outputPackage, constructed.type());
+        String value = local + "Record";
+        var b = CodeBlock.builder().beginControlFlow("if (errorType != null)");
+        var source = row.errors().orElseThrow();
+        b.add("$T $L = switch (errorType) {\n", Object.class, local).indent();
+        for (var member : source.memberTypes()) {
+            b.add("case $S -> $L;\n", member,
+                runtime.errorReads().fieldRead(member, constructed.field(), "claimed", "env"));
+        }
+        b.add("default -> null;\n").unindent().add("};\n");
+        b.beginControlFlow("if ($L instanceof $T $L)", local, record, value);
+        if (leaf.kind() == LeafKind.ERROR_CONSTRUCT) {
+            b.addStatement("$L.add($L.value($T.jsonbObject($L)))", entries, key, DSL, CodeBlock.join(
+                constructed.components().stream().map(c -> CodeBlock.of("$T.key($S).value($L.$L())", DSL,
+                    c.field(), value, c.accessor())).toList(), ", "));
+        } else {
+            var component = constructed.components().getFirst();
+            b.addStatement("$L.add($L.value($L.$L()))", entries, key, value, component.accessor());
+        }
+        b.endControlFlow();
         return b.endControlFlow().build();
     }
 

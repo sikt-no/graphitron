@@ -654,7 +654,7 @@ public class GraphQLRewriteGenerator {
                     plan.sessionIdentity(), connections, vouchers, generatedScalars, generatedScalarNames,
                     voucherRoles,
                     plan.outboxes().rows().stream().anyMatch(row -> !row.failureMessages().isEmpty()),
-                    entityDispatch),
+                    entityDispatch, plan.projections().flip().constructs()),
                 emittedThisRun);
         }
         for (var unit : fixedRuntime) {
@@ -781,7 +781,8 @@ public class GraphQLRewriteGenerator {
                                         com.palantir.javapoet.ClassName generatedScalars,
                                         java.util.Set<String> generatedScalarNames,
                                         no.sikt.graphitron.emit.VoucherRuntime.Roles voucherRoles,
-                                        boolean failureMessages, boolean entityDispatch) {
+                                        boolean failureMessages, boolean entityDispatch,
+                                        no.sikt.graphitron.emit.ConstructEmission constructs) {
         boolean vouches = voucherRoles.any();
         return switch (command.kind()) {
             case GRAPHITRON_VALUES -> GraphitronValuesClassGenerator.generate();
@@ -817,7 +818,8 @@ public class GraphQLRewriteGenerator {
                 + " is written by FixedRuntimeEmitter and never planned");
             case ERROR_MAPPINGS -> ErrorMappingsClassGenerator.generate(schema, outputPackage, errorChannels);
             case SCHEMA_CLASS -> GraphitronSchemaClassGenerator.generate(schema, assembled, schemaShapeRows, outputPackage,
-                federationLink, connections, vouchers, generatedScalars, generatedScalarNames, entityDispatch);
+                federationLink, connections, vouchers, generatedScalars, generatedScalarNames, entityDispatch,
+                constructs);
             case QUERY_NODE_FETCHER -> QueryNodeFetcherClassGenerator.generate(store);
             case FACADE -> GraphitronFacadeGenerator.generate(schema, outputPackage, federationLink,
                 no.sikt.graphitron.model.schema.OneOfDirectiveSdl.usesOneOf(assembled), sessionIdentity, vouches,
