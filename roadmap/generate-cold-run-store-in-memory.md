@@ -53,8 +53,8 @@ Checked against the tree, confirming the issue's reading:
   module, of two kinds:
   - **the next `mvn` invocation without `clean`**, the warm rerun the reporter measured (21.0 s);
   - **later executions in the same build**, which the issue did not measure.
-    `graphitron-sakila-example` binds eleven `generate` executions in one module, ten of them under
-    the module's artifactId as graph name, so executions two to eleven of a cold reactor build are
+    `graphitron-sakila-example` binds twelve `generate` executions in one module, eleven of them under
+    the module's artifactId as graph name, so executions two to twelve of a cold reactor build are
     warm today: each reopens the file the one before it wrote and skips the classpath entries and
     catalog the previous capture vouched (`ClasspathSourceCapture`, `JooqFactCapture`),
     source-keyed rows being shared across graphs. A consumer binding `validate` and `generate` in
@@ -264,7 +264,7 @@ For the Done gate's retirement sweep, over javadoc, comments, `.adoc` and roadma
   pins `CaptureMojo`'s home against the dev home and keeps passing through the override; a case
   beside it pins that `GenerateMojo` and `ValidateMojo` resolve no home, which is now the value the
   shared opener reads to decide.
-* **Compilation and execution tiers, unchanged:** `graphitron-sakila-example`'s eleven executions
+* **Compilation and execution tiers, unchanged:** `graphitron-sakila-example`'s twelve executions
   now generate from in-memory stores, and its compile and `GraphQLQueryTest` runs are the evidence
   that output is unaffected on the multi-execution shape.
 * No pipeline-tier test: no relation, rule or defect changes.
@@ -376,3 +376,42 @@ but not committed once the pricing returned the item to Spec:
    `GraphitronStore`; `captureModel` stays for `DevMojo`'s session rounds only. The build goals
    gain the ownership check, a no-op in memory and on `capture`'s per-module file.
 3. **`captured(Path, ...)`'s javadoc states null's meaning.** *Adopted.*
+
+## Reviewer findings
+
+Spec → Ready review (session_01FY5UvvazRzDRMc4qF2FHrW), 2026-12-15: request revisions, questions 1 and 2.
+
+Every symbol, test, IT, doc passage and item the spec names exists as named. Two stale counts are
+corrected in this commit: `graphitron-sakila-example` binds twelve `generate` executions now, eleven
+under its artifactId.
+
+1. **Question 1: the goal states the gains and not the cost it accepted.** The Goal's consumer
+   changes are the cold saving, no store-open failures, `capture` as the diagnostic path, and heap.
+   It does not say that a module's next run without `clean`, and a module's second and later
+   executions, lose their warm start, though this spec measured that (+4.7 s on 19.4 s for subject
+   3, +8.5 s for subject 2) and accepted it. The Goal's "that exchange loses even when it pays out"
+   is the reporter's reading; this repository's says the opposite, and a reader of the Goal alone
+   cannot tell. The decision of 2026-12-14 is also worded as accepting the regression "for this
+   repository's twelve-execution fixture", but subject 3 is one execution rerun without `clean`,
+   which is any consumer's local `mvn compile` loop outside `dev`, not a shape of the fixture.
+   Satisfied by a Goal that names this cost beside the others, with the numbers, and a decision
+   whose wording covers the one-execution rerun (confirmed by Filip if it was not meant to). Whether
+   the manual's draft says it is the author's call.
+
+2. **Question 2: the Implementation section describes the shape the take-up consultation
+   replaced.** Implementation's first bullet has `runGenerator` and `runCapture` open through a new
+   opener and then capture; the take-up consultation, which the spec says "stands", has them call
+   `GraphitronStore.captured(ctx)`, makes that opener private, deletes `capturedInMemory` and keeps
+   `captureModel` for `DevMojo` alone. An implementer has to merge the two by hand. The take-up
+   shape also carries consequences no plan section states: `capturedInMemory` is missing from
+   Retired vocabulary, though point 1 says it belongs there, and its name has to leave
+   `InlineCaptures`' arm list; and `capture` gains `refuseIfOwnedElsewhere`, a refusal it does not
+   make today. That check is not a no-op on `capture`'s per-module file in every case: a `target/`
+   carried to another checkout path (a CI cache restored under a different workspace directory)
+   records another base directory for the same graph name, and the run would be refused with the
+   message about two modules claiming one name. Satisfied by folding the take-up shape into
+   Implementation, adding `capturedInMemory` to Retired vocabulary, and stating under Implementation
+   and Tests whether `capture` is meant to gain that refusal and what pins it.
+
+Ready once the Goal states the accepted cost and Implementation is the shape to build.
+
