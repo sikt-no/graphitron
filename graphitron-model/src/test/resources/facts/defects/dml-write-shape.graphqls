@@ -18,9 +18,10 @@
 # - An insert returning a table with no primary key, re-read by a key it lacks:
 #   KEY_TABLE_WITHOUT_PRIMARY_KEY, the detail the table.
 # - A write payload's errors field with two types handling VALIDATION (ERRORS_FIELD_VALIDATION_TWICE,
-#   the detail the count), or two DATABASE handlers matching the same failures
+#   the detail the count), or two DATABASE or two GENERIC handlers matching the same failures
 #   (ERRORS_FIELD_HANDLERS_REPEATED, the detail the handler kind). addFilmPayload's channel tells its
-#   handlers apart and draws nothing. The two rules bind every errors field, a @service's too
+#   handlers apart and draws nothing, and so does genericApart's, two GENERIC handlers naming one
+#   class and differing only in matches. The two rules bind every errors field, a @service's too
 #   (lookupTwice).
 # - A @condition on a write's own field: READ_SURFACE_ON_WRITE at the @condition.
 # - A read directive on a field of the payload a write returns: WRITE_DATA_FIELD_DIRECTIVE at the
@@ -40,10 +41,17 @@ type InvalidAgain @error(handlers: [{handler: VALIDATION}]) { path: [String!]! m
 union AddError = DbAny | DbFk | Invalid
 union TwiceValidated = Invalid | InvalidAgain
 union TwiceHandled = DbAny | DbAnyAgain
+type StateGone @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException", matches: "gone"}]) { path: [String!]! message: String! }
+type StateGoneAgain @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException", matches: "gone"}]) { path: [String!]! message: String! }
+type StateMissing @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException", matches: "missing"}]) { path: [String!]! message: String! }
+union GenericTwice = StateGone | StateGoneAgain
+union GenericApart = StateGone | StateMissing
 
 type FilmPayload { film: Film errors: [AddError] }
 type ValidatedTwicePayload { film: Film errors: [TwiceValidated] }
 type HandledTwicePayload { film: Film errors: [TwiceHandled] }
+type GenericTwicePayload { film: Film errors: [GenericTwice] }
+type GenericApartPayload { film: Film errors: [GenericApart] }
 type ServiceTwicePayload { title: String errors: [TwiceValidated] }
 type ConditionedArgPayload { film(title: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"})): Film }
 type ConditionedDataPayload { film: Film @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"}) errors: [AddError] }
@@ -117,6 +125,8 @@ type Mutation {
   noPrimaryKey(in: FilmListInput!): FilmList @mutation(typeName: INSERT)
   validatedTwice(in: FilmInput!): ValidatedTwicePayload @mutation(typeName: INSERT)
   handledTwice(in: FilmInput!): HandledTwicePayload @mutation(typeName: INSERT)
+  genericTwice(in: FilmInput!): GenericTwicePayload @mutation(typeName: INSERT)
+  genericApart(in: FilmInput!): GenericApartPayload @mutation(typeName: INSERT)
   conditionOnField(in: FilmInput!): Film @mutation(typeName: INSERT) @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"})
   conditionedData(in: FilmInput!): ConditionedDataPayload @mutation(typeName: INSERT)
   conditionedArg(in: FilmInput!): ConditionedArgPayload @mutation(typeName: INSERT)
@@ -145,6 +155,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   KEY_TABLE_WITHOUT_PRIMARY_KEY,  Mutation.noPrimaryKey
   ERRORS_FIELD_VALIDATION_TWICE,  ValidatedTwicePayload.errors
   ERRORS_FIELD_HANDLERS_REPEATED, HandledTwicePayload.errors
+  ERRORS_FIELD_HANDLERS_REPEATED, GenericTwicePayload.errors
   ERRORS_FIELD_VALIDATION_TWICE,  ServiceTwicePayload.errors
   READ_SURFACE_ON_WRITE,          Mutation.conditionOnField
   WRITE_DATA_FIELD_DIRECTIVE,     ConditionedDataPayload.film
@@ -167,6 +178,7 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
   ERRORS_FIELD_VALIDATION_TWICE,  2
   ERRORS_FIELD_VALIDATION_TWICE,  2
   ERRORS_FIELD_HANDLERS_REPEATED, DATABASE
+  ERRORS_FIELD_HANDLERS_REPEATED, GENERIC
   WRITE_DATA_FIELD_DIRECTIVE,     condition
   WRITE_DATA_FIELD_DIRECTIVE,     condition
   """)
