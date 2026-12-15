@@ -199,3 +199,22 @@ All three findings taken, each by extending a mechanism already in the tree.
 3. `FilmWriteInvalid` gains `navn` with the other two members of `FilmInsertError`, and a planner test and the execution query now cover the type that only constant constructs reach.
 
 The reviewer's non-blocking note is taken too: the plan rewords the opening sentence of `construct.adoc` § "Where the parent's row comes from".
+
+### Round 2: Spec → Ready, request revisions (session_01FY5UvtWs6BBS7WDwbRCb4r, 2026-12-15)
+
+Question 1 holds, as round 1 found. Round 1's three findings are answered: `ERROR_FIELD_UNREADABLE` now skips by directive name, which its stage can see; the emission seams the plan names (`BuildContext.constructOwned`, `ConstructEmission.constructs()` and `types()`, `ProjectionFlip.requireEveryConstructEmitted`, `FetcherOwnership.payloadFields()`, the planners' payload arms, `TypeFetcherGenerator`'s unclassified-row throw, `FetcherRegistrationsEmitter.payloadBody`, the encoded-field read pair in `ErrorTypeFetcherClassGenerator`, `OutboxEmitter.ErrorReads.fieldRead`) exist and do what the plan says they do; and `FilmWriteInvalid` gains `navn`.
+
+Question 2 fails on one point, and it is the point the constant record stands on.
+
+1. **A literal fill never reaches `graphitron_construct_component`, so a type only constant constructs build has no components.** The plan says `graphitron_construct_component.java_type` "gives `java.lang.String` for a literal fill" and that "the existing `NESTING_SLOT_TYPES_DIFFER` refuses" a slot a literal fills in one construct and a non-`String` column fills in another. Neither holds of the rules in the tree. `occurrence-values/graphitron_construct_component_rule.sql` and `occurrence-values/graphitron_occurrence_nesting_slot_entry_defect_rule.sql` both derive a slot's Java type from one source only: `graphitron_occurrence_nesting` joined to its child occurrences' `graphitron_occurrence_slot_fill_column` and that column's `sql_column.binding_type`. A literal fills no column, so it adds no row to either. What follows:
+   - For `Feilnavn`, reached only from literal constructs, `graphitron_construct_component` holds no row, so `ConstructEmission.Type.components()` is empty. `ProjectionEmitter.constructRecord` then renders a record with no components, `ProjectionEmitter.componentFetcher` throws at `Type.component("nb")` ("The store states no component nb of Feilnavn"), and `constantOf` has no component order to place the texts in.
+   - For a type a literal fills in one construct and an `Int` column fills in another, the component takes the column's type alone and no defect is raised, so the generated constant passes a `String` where the record takes an `Integer`.
+
+   Neither rule reads a construct's pairs today; the `occurrence-values` stage (47) declares reads of `binding-claims`, `macro-expansion`, `occurrence-bindings`, `occurrence-depths` and `occurrences`, not of `argmapping-pairs`, where the plan's `LITERAL` context lives.
+
+   What would satisfy this: the Implementation section names how a literal fill becomes a fill of its slot in both rules, from `graphitron_construct_slot` and the pair whose context is `LITERAL`, giving `java.lang.String`, beside the column fills under nesting occurrences; restates the component relation's grain where it now says "under every nesting occurrence of the type"; adds the stage read the new arm needs; and adds a defect document for the mixed literal/column slot, which the Tests section does not have today (its `Int` slot case is `ARGMAPPING_SOURCE_MISFIT`, a different refusal).
+
+Non-blocking:
+
+- The revision was handed over without a `principles-architect` consultation, which CLAUDE.md asks for before a handover to review. The author should consult it on the next revision, which touches a relation's grain.
+- `OutboxEmitter.errorLeaf` passes the field's read through `JSON_VALUE_HELPER` today. The plan's whole-object arm builds the JSON object itself, which is right: that helper turns a map, an iterable, an enum or a scalar into JSON, and a construct record is none of them.
