@@ -29,7 +29,7 @@ import java.util.stream.Collectors;
  * have to be converted, and at those sites no conversion is generated.
  *
  * <p>Sibling to {@link ReflectionError} / {@link UpdateRowsError}
- * / {@link DeleteRowsError} / {@link ErrorChannelWalkerError}: each typed arm carries the
+ * / {@link DeleteRowsError}: each typed arm carries the
  * structural data its diagnostic message needs and a stable {@link #lspCode()} under the
  * {@code graphitron.wire-coercion.} namespace so the LSP {@code Diagnostic} projector reads the
  * wire code without a separate dispatch table (see {@code Diagnostics.lspCodeOf}). Adding a permit

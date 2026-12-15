@@ -368,13 +368,6 @@ class RejectionResidueCoverageTest {
             return new no.sikt.graphitron.model.diagnostics.FailOnMissingError.UnsupportedVerb(
                 "UPDATE", List.of("DELETE"));
         }
-        // ErrorChannelWalkerError sub-seal of AuthorError. One sample per arm; the residue loader's
-        // switch on Rejection.AuthorError catches the whole sub-family uniformly (Error severity), and
-        // lspCodeOf forwards each arm's stable graphitron.error-channel.* code.
-        if (permit == no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError.NonNullableSuccessProjectionField.class) {
-            return new no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError.NonNullableSuccessProjectionField(
-                "FilmPayload", "film");
-        }
         // WireCoercionError sub-seal of AuthorError. One sample per arm; the residue loader's
         // switch on Rejection.AuthorError catches them uniformly (Error severity), and lspCodeOf
         // forwards each arm's stable graphitron.wire-coercion.* code.

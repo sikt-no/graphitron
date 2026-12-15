@@ -10,9 +10,8 @@ package no.sikt.graphitron.rewrite.model;
  * derives it from the same {@code BuildContext.buildWrapper} on the same field definition.
  *
  * <p>The answer is only consulted for a data field of a payload with an errors field. {@link #NONE}
- * on any other field is legal and never read; beside an errors field it is the classifier's
- * {@link no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError.NonNullableSuccessProjectionField}
- * rejection.
+ * on any other field is legal and never read; beside an errors field the store refuses it as
+ * {@code OUTCOME_FIELD_NON_NULL} before the walk runs.
  */
 public enum ErrorArmAnswer {
     /** A nullable field answers {@code null}. */

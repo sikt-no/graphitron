@@ -146,9 +146,8 @@ public sealed interface ParentSourceBinding {
      * {@code form}'s envelope: {@code null} for {@link ErrorArmAnswer#NULL}, the empty list for
      * {@link ErrorArmAnswer#EMPTY_LIST}. Shared by {@link OutcomeRecord#prelude} and the leaf-level
      * envelope narrowing in {@code FetcherEmitter}, so the error arm has one spelling.
-     * {@link ErrorArmAnswer#NONE} throws: the classifier rejects a data field without an answer
-     * ({@code FieldBuilder}'s {@code NonNullableSuccessProjectionField} check), so a leaf reaching
-     * here with one is a generator bug.
+     * {@link ErrorArmAnswer#NONE} throws: the store refuses a data field without an answer as
+     * {@code OUTCOME_FIELD_NON_NULL}, so a leaf reaching here with one is a generator bug.
      */
     static CodeBlock errorArmEscape(String coordinate, ErrorArmAnswer answer, EscapeForm form) {
         return switch (answer) {
@@ -157,7 +156,7 @@ public sealed interface ParentSourceBinding {
             case NONE -> throw new IllegalStateException(
                 "Graphitron generator bug (outcome error arm): data field '" + coordinate
                 + "' has no error-arm answer; a non-null single or connection beside an errors"
-                + " field is rejected at classify time");
+                + " field is refused by the store as OUTCOME_FIELD_NON_NULL before the walk reads it");
         };
     }
 

@@ -57,7 +57,6 @@ class RejectionResidueDrainageTest {
         "DeleteRowsError.OverrideConditionNotSupported", "DeleteRowsError.IdempotentDeleteNeedsPrimaryKey",
         "DeleteRowsError.IdempotentDeleteEchoUnencodable", "DeleteRowsError.FailOnMissingNeedsKey",
         "FailOnMissingError.UnsupportedVerb",
-        "ErrorChannelWalkerError.NonNullableSuccessProjectionField",
         "WireCoercionError.Assignability", "WireCoercionError.EnumConstantDivergence",
         "WireCoercionError.ConditionBeanAtInputField",
         "WireCoercionError.ConditionJooqRecordCarrier",

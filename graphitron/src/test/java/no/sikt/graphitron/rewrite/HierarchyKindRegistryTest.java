@@ -13,7 +13,6 @@ import no.sikt.graphitron.rewrite.model.DialectRequirement;
 import no.sikt.graphitron.rewrite.model.DmlReturnExpression;
 import no.sikt.graphitron.rewrite.model.DomainReturnType;
 import no.sikt.graphitron.rewrite.model.ErrorChannel;
-import no.sikt.graphitron.model.diagnostics.ErrorChannelWalkerError;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
 import no.sikt.graphitron.rewrite.model.FilterBinding;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
@@ -267,7 +266,6 @@ class HierarchyKindRegistryTest {
         // The walk's error channel: minted by the gathering pass, keyed by location plus code.
         Map.entry(Rejection.class, HierarchyKind.ERROR_CHANNEL),
         Map.entry(DeleteRowsError.class, HierarchyKind.ERROR_CHANNEL),
-        Map.entry(ErrorChannelWalkerError.class, HierarchyKind.ERROR_CHANNEL),
         Map.entry(FailOnMissingError.class, HierarchyKind.ERROR_CHANNEL),
         Map.entry(PivotError.class, HierarchyKind.ERROR_CHANNEL),
         Map.entry(ReflectionError.class, HierarchyKind.ERROR_CHANNEL),

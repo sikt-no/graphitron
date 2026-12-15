@@ -35,8 +35,7 @@ import java.util.List;
  *       field answers {@code null} on the error arm and a non-null list answers {@code []}; a
  *       non-null single or connection has no empty value, and a {@code null} there raises
  *       {@code NonNullableFieldWasNullError} and bubbles up, dropping the sibling errors field.
- *       Rejected at classify time as
- *       {@code ErrorChannelWalkerError.NonNullableSuccessProjectionField}.</li>
+ *       The store refuses it as {@code OUTCOME_FIELD_NON_NULL}.</li>
  * </ul>
  *
  * <p>Emitted as plain classes with accessors rather than a sealed interface with {@code record}
