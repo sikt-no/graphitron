@@ -14,7 +14,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 
 | ID | Item | Status | Updated | Plan |
 |---|---|---|---|---|
-| `R1270` | An object-typed @reference on a @discriminate participant is a reference, also when a base-table column shares its name | Spec | 2026-12-15 | [plan](discriminated-participant-object-reference.md) |
+| `R1270` | An object-typed @reference on a @discriminate participant is a reference, also when a base-table column shares its name | Ready | 2026-12-15 | [plan](discriminated-participant-object-reference.md) |
 | `R876` | Expensive derived reads are a modelling defect: every rule needs an owner, and once ownership is computed the derivation gatherer is unearned and meta_materialize has no subject | In Progress | 2026-11-12 <sub>created 2026-08-28</sub> | [plan](derived-read-cost-is-a-shape-problem.md) |
 | `R1228` | Generated code is emitted from the store, each emitter owning its query and its side of every seam | In Progress | 2026-12-12 <sub>created 2026-12-01</sub> | [plan](emitters-read-the-store.md) |
 | `R857` | A dev round refreshes what the edit touched <sub>blocked by: [warm-capture-empties-unpartitioned-catalog-relations](warm-capture-empties-unpartitioned-catalog-relations.md)</sub> | Spec | 2026-09-04 <sub>created 2026-08-27</sub> | [plan](refresh-what-the-edit-touched.md) |
@@ -458,7 +458,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 ### classification-model
 
-- `R1270` [**An object-typed @reference on a @discriminate participant is a reference, also when a base-table column shares its name**](discriminated-participant-object-reference.md) — Spec, bug
+- `R1270` [**An object-typed @reference on a @discriminate participant is a reference, also when a base-table column shares its name**](discriminated-participant-object-reference.md) — Ready, bug
 - `R234` [**Support jOOQ embedded and UDT records as non-table input backings**](jooq-embedded-and-udt-input-backings.md) — Backlog, architecture
 - `R846` [**A field returning an author-declared connection type has no scope table**](authored-connection-type-scope-silence.md) — Backlog, bug
 - `R523` [**Carry field SourceLocations through the tenant-binding fold rejections**](tenant-fold-rejection-source-locations.md) — Backlog, tech-debt
