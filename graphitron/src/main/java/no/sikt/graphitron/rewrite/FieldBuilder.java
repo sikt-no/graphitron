@@ -139,7 +139,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.DIR_REFERENCE;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_REFERENCE_FOR;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_SERVICE;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_SPLIT_QUERY;
-import static no.sikt.graphitron.rewrite.BuildContext.DIR_TENANT_FAN_OUT;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_ROUTINE;
 import static no.sikt.graphitron.rewrite.BuildContext.argString;
 import static no.sikt.graphitron.rewrite.BuildContext.asMap;
@@ -1436,7 +1435,6 @@ class FieldBuilder {
                 || returnType.wrapper() instanceof FieldWrapper.Connection
                 || routedByVoucher(parentTypeName, name);
             boolean hasLookupKey  = hasLookupKeyAnywhere(fieldDef);
-            boolean isList = returnType.wrapper().isList();
             // Synthesise the step-0 parent correlation once per carrier — both inline and
             // split-rows arms below read this through their @reference-carrying record header.
             // The split-query batch grain is a projection off this arm
@@ -1445,13 +1443,12 @@ class FieldBuilder {
             var tbtParentCorrelation = ctx.tableParentCorrelation(
                 referencePath.elements(), parentTableType.table());
             // A same-table field with no @reference and no one self-referencing key to infer has an
-            // empty path and so no correlation: the batch a split anchor keys on each parent's
-            // correlation to the child has nothing to key on. Rejected ahead of the lookup gate so the plain and lookup reads share one
-            // diagnostic, and so the batched leaf never sees a null correlation.
+            // empty path and so no correlation, which the store refuses; the batched leaf never sees
+            // a null correlation.
             if (hasSplitQuery && tbtParentCorrelation == null) {
-                return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                    uncorrelatedSameTableSplitMessage(fieldDef, parentTypeName, elementTypeName,
-                        returnType.table().tableName())));
+                throw new IllegalStateException("the split field " + parentTypeName + "." + name
+                    + " has no correlation to its parent, which the store refuses as NO_ROUTE_TO_TARGET"
+                    + " before the walk reads it");
             }
             // The lookup gate routes and rejects (connection on either arm; single-cardinality
             // split); the mint below is the same fetch leaf either way, with the resolution
@@ -1474,18 +1471,11 @@ class FieldBuilder {
                     tbtParentCorrelation);
             }
             // A same-table field with no @reference whose table has no self-referencing key: the
-            // path is empty, so the read has no correlation to the parent. Two @table types on one
-            // table are a join the author has not stated, so it is rejected whatever its arguments
-            // filter, which narrows the rows read but pairs none with the parent; the parent's own
-            // row is the primary-key @reference, which classifies as an ordinary TableField above.
+            // path is empty, so the read has no correlation to the parent, whatever its arguments.
             if (referencePath.elements().isEmpty() && tbtParentCorrelation == null) {
-                boolean argumentFree = fieldDef.getArguments().isEmpty()
-                    && tfc.orderBy() instanceof OrderBySpec.None
-                    && tfc.pagination() == null;
-                return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                    uncorrelatedSameTableMessage(parentTypeName, elementTypeName,
-                        returnType.table().tableName(), isList, argumentFree,
-                        ctx.catalog.primaryKeyName(returnType.table().tableName(), false))));
+                throw new IllegalStateException("the field " + parentTypeName + "." + name
+                    + " reads its parent's table with no path, which the store refuses as NO_ROUTE_TO_TARGET"
+                    + " before the walk reads it");
             }
             return new TableField(parentTypeName, name, location,
                 returnType, referencePath.elements(), tfc.filters(), tfc.orderBy(), tfc.pagination(),
@@ -5688,67 +5678,6 @@ class FieldBuilder {
      */
     private boolean routedByVoucher(String parentTypeName, String fieldName) {
         return ctx.vouchedRoutes.contains(parentTypeName + "." + fieldName);
-    }
-
-    /**
-     * The author error for a split-delivered field whose return type is bound to its parent's
-     * table with no {@code @reference}: the path is empty, so the batch has no parent key. Names
-     * the delivery markers the coordinate actually carries (the union {@link #forcesSplitDelivery}
-     * reads) and the remedies with their preconditions; the validator prefixes the field
-     * coordinate.
-     */
-    private String uncorrelatedSameTableSplitMessage(GraphQLFieldDefinition fieldDef,
-            String parentTypeName, String returnTypeName, String tableName) {
-        var row = ctx.facts.delivery().rowFor(fieldDef);
-        var markers = new ArrayList<String>();
-        if (row.isPresent() && row.get().splitQuery()) markers.add("@" + DIR_SPLIT_QUERY);
-        if (row.isPresent() && row.get().tenantFanOut()) markers.add("@" + DIR_TENANT_FAN_OUT);
-        if (routedByVoucher(parentTypeName, fieldDef.getName())) markers.add("@requiresVoucher");
-        String applied = String.join(" and ", markers);
-        String verb = markers.size() == 1 ? "fetches" : "fetch";
-        var primaryKey = ctx.catalog.primaryKeyName(tableName, false);
-        return applied + " " + verb
-            + " the child in a batch keyed on each parent's correlation to it, but '"
-            + returnTypeName + "' is bound to the same table as '" + parentTypeName + "' ('"
-            + tableName + "') and the field has no @reference, so there is no parent key to"
-            + " batch on."
-            + primaryKey.map(pk -> " To return the parent's own row from a single-cardinality"
-                + " field, name the table's primary key with @reference(path: [{key: \"" + pk
-                + "\"}]), which gives the batch the parent's key to batch on;").orElse("")
-            + " to read rows of '" + tableName + "' related to the parent, state the correlation"
-            + " with @reference(path: [{condition: ...}]).";
-    }
-
-    /**
-     * The author error for an inline field whose return type is bound to its parent's table,
-     * with no {@code @reference} and no one self-referencing key to infer. Putting {@code @table}
-     * on the return type says its row is reached by a join, and two {@code @table} types on one
-     * table describe a self-join with no default, so the author states it; arguments narrow the
-     * rows read but pair none with the parent. Covers the three shapes: single and argument-free,
-     * a list, and a single field with arguments.
-     * The single-valued shapes are offered dropping {@code @table} (a plain nested object reads
-     * the parent's own row) and the table's primary key in {@code @reference}, or a
-     * {@code condition:} where the table has none; a list is offered a self-referencing key or a
-     * {@code condition:}. The sibling of {@link #uncorrelatedSameTableSplitMessage}; the validator
-     * prefixes the field coordinate.
-     */
-    private static String uncorrelatedSameTableMessage(String parentTypeName, String returnTypeName,
-            String tableName, boolean isList, boolean argumentFree, Optional<String> primaryKey) {
-        String head = "'" + returnTypeName + "' is bound to the same table as '" + parentTypeName
-            + "' ('" + tableName + "') and the field has no @reference: two @table types on one"
-            + " table are a join, and the field does not say which rows it pairs.";
-        if (isList) {
-            return head + " To read rows of '" + tableName + "' related to the parent, state the"
-                + " self-referencing key with @reference(path: [{key: ...}]), or the correlation"
-                + " with @reference(path: [{condition: ...}]).";
-        }
-        String shape = argumentFree ? "" : " The field's arguments may narrow the rows it reads,"
-            + " but pair none of them with the parent.";
-        String join = primaryKey
-            .map(pk -> "name the table's primary key with @reference(path: [{key: \"" + pk + "\"}])")
-            .orElse("state the correlation with @reference(path: [{condition: ...}])");
-        return head + shape + " To read the parent's own row, drop @table from '" + returnTypeName
-            + "' if nothing else returns it as a table type, or " + join + ".";
     }
 
     /**

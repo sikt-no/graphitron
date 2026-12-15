@@ -4,7 +4,6 @@ import no.sikt.graphitron.command.CallWrap;
 import no.sikt.graphitron.command.Contribution;
 import no.sikt.graphitron.command.LaunchSource;
 import no.sikt.graphitron.command.PresenceProbe;
-import no.sikt.graphitron.model.diagnostics.ValidationError;
 import no.sikt.graphitron.plan.ConditionCommands;
 import no.sikt.graphitron.plan.LauncherCommands;
 import no.sikt.graphitron.rewrite.model.ChildField;
@@ -103,25 +102,6 @@ class TableChildNullContractPipelineTest {
             assertThat(p.alias()).isEqualTo("__p_Film$languageSplit");
             assertThat(p.terms()).singleElement().isInstanceOfSatisfying(no.sikt.graphitron.command.PresenceProbe.ProbeTerm.Exists.class, t -> assertThat(t.reach().size()).isEqualTo(1));
         });
-    }
-
-    @Test
-    void sharedNestedType_sameTableSiteWithoutReference_rejects() {
-        // Inner.film is a reference under Content and, under Film, a @table child on its parent's
-        // own table with no @reference. That site is rejected as an unstated self-join, so one
-        // nested field can no longer read its parent's own row at one site and probe at another;
-        // the pair fails the build at the site that does not say which rows it pairs.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String wrap: Wrap }
-            type Inner { film: Film }
-            type Wrap { inner: Inner }
-            type Content @table(name: "content") { wrap: Wrap }
-            type Query { a: Content b: Film }
-            """);
-        assertThat(new GraphitronSchemaValidator().validate(schema).stream().map(ValidationError::message))
-            .anySatisfy(m -> assertThat(m)
-                .startsWith("Field 'Film.wrap': nested type 'Wrap' field 'inner': nested type 'Inner' field 'film':")
-                .contains("'Film' is bound to the same table as 'Inner' ('film') and the field has no @reference"));
     }
 
     private static final String COMPUTED_SDL = """

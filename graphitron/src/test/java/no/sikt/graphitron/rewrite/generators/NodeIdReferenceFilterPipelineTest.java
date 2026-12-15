@@ -111,20 +111,4 @@ class NodeIdReferenceFilterPipelineTest {
             TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE);
         }).doesNotThrowAnyException();
     }
-
-    @Test
-    void inlineReferenceField_conditionOnlyFilter_sameTableWithoutPath_refused() {
-        // bar has no self-referencing key, so a same-table list with nothing written has no path
-        // to the parent; its condition-only filter narrows the rows read but correlates none.
-        var schema = TestSchemaHelper.buildSchema(CONDITION_ONLY_INPUT + """
-            type Bar implements Node @table(name: "bar") @node {
-                id: ID! name: String
-                related(filter: BarFilter): [Bar!]
-            }
-            type Query { bar: Bar }
-            """, FIXTURE_CTX);
-
-        assertThat(schema.field("Bar", "related"))
-            .isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField.class);
-    }
 }
