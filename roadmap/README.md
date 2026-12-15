@@ -56,11 +56,11 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R810` | Transitional surfaces say so where a reader arrives, and say why | Spec | 2026-08-22 | [plan](transitional-surfaces-say-so.md) |
 | `R1251` | A facet value can carry the row its key references <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Ready | 2026-12-10 | [plan](facet-value-carries-referenced-row.md) |
 | `R1137` | A rejected @error type cascades into misleading diagnostics on the types around it | Ready | 2026-10-31 <sub>created 2026-10-30</sub> | [plan](rejected-type-cascades-into-secondary-diagnostics.md) |
-| `R1266` | An @error type carries a localized, user-facing name that clients and @outbox(on: ERROR) can read | Ready | 2026-12-15 <sub>created 2026-12-14</sub> | [plan](error-type-localized-name.md) |
 | `R1217` | An argMapping binds a node id as sent with encoded(...) | Ready | 2026-11-30 | [plan](argmapping-binds-encoded-node-id.md) |
 | `R555` | Deprecate @externalField: fold the computed-field shape into @service | Ready | 2026-08-06 <sub>created 2026-07-28</sub> | [plan](deprecate-externalfield-fold-into-service.md) |
 | `R467` | Upgrade graphql-java 25.0 -> 26.0 | Ready | 2026-08-08 <sub>created 2026-07-10</sub> | [plan](upgrade-graphql-java-26.md) |
 | `R1131` | A clean build runs in under five minutes <sub>blocked by: [tests-read-shared-fact-stores](tests-read-shared-fact-stores.md)</sub> | In Progress | 2026-12-08 <sub>created 2026-10-30</sub> | [plan](clean-build-under-five-minutes.md) |
+| `R1266` | An @error type carries a localized, user-facing name that clients and @outbox(on: ERROR) can read | In Progress | 2026-12-15 <sub>created 2026-12-14</sub> | [plan](error-type-localized-name.md) |
 | `R1160` | Every schema a test captures is a fact document, and the test strategy is rebuilt on them | In Progress | 2026-12-02 <sub>created 2026-11-06</sub> | [plan](tests-read-shared-fact-stores.md) |
 | `R1107` | Two foreign keys to a node type resolve to the one whose referenced columns are the node key | In Progress | 2026-12-10 <sub>created 2026-10-27</sub> | [plan](fk-ambiguity-resolved-by-node-key-columns.md) |
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
@@ -646,7 +646,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R423` [**redaction reference id derives from OTel trace_id (via MDC) when present**](redaction-reference-id-from-otel-traceid.md) — Backlog, enhancement
 - `R1147` [**A claimed exception with no message nulls the whole errors list**](claimed-error-without-message-nulls-errors.md) — Backlog, bug
 - `R397` [**Let bare-entity query fields host @error so decode and other client errors route through handlers**](error-directive-on-query-fields.md) — Backlog, architecture
-- `R1266` [**An @error type carries a localized, user-facing name that clients and @outbox(on: ERROR) can read**](error-type-localized-name.md) — Ready, feature
+- `R1266` [**An @error type carries a localized, user-facing name that clients and @outbox(on: ERROR) can read**](error-type-localized-name.md) — In Progress, feature
 - `R778` [**Collapse the four verbatim copies of the CamelCase to SCREAMING_SNAKE transform**](screaming-snake-transform-single-spelling.md) — Backlog, cleanup
 - `R536` [**Retire the always-empty ErrorChannel.Mapped slots on the polymorphic and table-interface @service variants**](always-empty-service-channel-slots.md) — Backlog, cleanup
 - `R1254` [**A ruling says where a predicate a consumer hook asks is stated: on the class that owns the fact, or on the hook interface**](consumer-hook-predicate-placement.md) — Backlog, architecture
