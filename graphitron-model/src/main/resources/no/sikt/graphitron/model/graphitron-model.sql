@@ -12263,6 +12263,8 @@ CREATE TABLE graphitron_occurrence_producer_connection (
   -- The connection type it builds, whose class it constructs.
   FOREIGN KEY (graph_name, connection_type_name)
     REFERENCES graphitron_connection (graph_name, type_name) ON DELETE CASCADE,
+  -- So a subset of faceted connections can pin its rows to faceted ones.
+  UNIQUE (graph_name, coordinate, faceted),
   CHECK (shape = 'CONNECTION')
 );
 COMMENT ON TABLE graphitron_occurrence_producer_connection IS 'A producer whose result is a connection, the connection type it builds and whether it fills that type''s count and facets, each produced from this occurrence''s own facts: one row per connection-producing occurrence. For example Query.films returning FilmsConnection, which declares totalCount, counts and carries no facets, and a nested type''s connection field has a row per place it is reached.';
@@ -12272,6 +12274,21 @@ COMMENT ON COLUMN graphitron_occurrence_producer_connection.shape IS 'always CON
 COMMENT ON COLUMN graphitron_occurrence_producer_connection.connection_type_name IS 'the connection type the occurrence''s declared field returns, graphitron_field_target''s wrapper, which names the class util.Connections holds for it: the shape the occurrence fills';
 COMMENT ON COLUMN graphitron_occurrence_producer_connection.counts IS 'whether the occurrence fills a count: an occurrence under it is of a field whose fetcher is a COUNT producer, counting the occurrence''s own statement';
 COMMENT ON COLUMN graphitron_occurrence_producer_connection.faceted IS 'whether the occurrence fills facets: an occurrence under it is of a field whose fetcher is a FACETS producer, bucketing the occurrence''s own statement by the facets graphitron_occurrence_producer_facet lists for it';
+
+CREATE TABLE graphitron_occurrence_table_facets (
+  graph_name VARCHAR   NOT NULL,
+  coordinate VARCHAR   NOT NULL,
+  faceted    BOOLEAN   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  -- The connection producer, a faceted one.
+  FOREIGN KEY (graph_name, coordinate, faceted)
+    REFERENCES graphitron_occurrence_producer_connection (graph_name, coordinate, faceted) ON DELETE CASCADE,
+  CHECK (faceted)
+);
+COMMENT ON TABLE graphitron_occurrence_table_facets IS 'A faceted connection-producing occurrence at the root of Query or under a parent, whose facets group the rows of one table, read by a statement graphitron writes: one row per such occurrence. For example Query.customers and Store.customers, each over customer, and Query.contents over a @discriminate interface on content, and none for Query.people, over a union, or for a faceted connection read through a @routine.';
+COMMENT ON COLUMN graphitron_occurrence_table_facets.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_table_facets.coordinate IS 'the producing occurrence, the whole key: one row per such producer';
+COMMENT ON COLUMN graphitron_occurrence_table_facets.faceted IS 'always true, pinned so the foreign key holds the row to a connection producer that fills facets';
 
 CREATE TABLE graphitron_occurrence_producer_facet_filter (
   graph_name           VARCHAR   NOT NULL,
@@ -14578,6 +14595,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-depths', 'graphitron_join_path'),
   ('occurrence-depths', 'graphitron_occurrence_lift'),
   ('occurrence-depths', 'graphitron_occurrence_reader'),
+  ('occurrence-depths', 'graphitron_occurrence_table_facets'),
   ('occurrence-depths', 'graphitron_join_path_claimed'),
   ('occurrence-depths', 'graphitron_path_need_inherited_claim'),
   ('occurrence-depths', 'graphitron_path_need_followed_claim'),
@@ -14991,6 +15009,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-depths', 'field-targets'),
   ('occurrence-depths', 'macro-expansion'),
   ('occurrence-depths', 'nodes'),
+  ('occurrence-depths', 'occurrence-participants'),
   ('occurrence-depths', 'occurrence-producers'),
   ('occurrence-depths', 'occurrence-source-claims'),
   ('occurrence-depths', 'occurrences'),
@@ -17293,6 +17312,10 @@ INSERT INTO meta_relation VALUES
    'A field occurrence that reads from what its parent holds there, and how: one row per occurrence.',
    'For example Film.blurb.description reads a COLUMN of film''s row, and Query.filmBlurbHolder.blurb.description reads the FilmBlurb its parent hands over through an ACCESSOR.',
    'graphitron_reader states one read per field and none for a field of a type held both as a ROW and as an OBJECT, though each occurrence of it is read one way: off the row where a table-bound parent nests it, off the object where a producer hands it over. Stated per occurrence, the shape read from is the type''s where it holds one, so every occurrence reads as graphitron_reader states for its field and the two agree wherever both have a row, and the occurrence''s source where it holds both, a TABLE source a ROW and an OBJECT source an OBJECT; an occurrence of such a type with no source reads nothing yet. The vocabulary and the arms deciding it are graphitron_reader''s, a producer and a field claiming a producer''s kind left out. Owned by occurrence-depths and written after its last depth, since the source, which the field-keyed reader lacks, is complete only then. A reader asking how a member is read where it is reached joins it on the coordinate.'),
+  ('graphitron_occurrence_table_facets', 'graph-occurrence', 'graphitron',
+   'A faceted connection-producing occurrence at the root of Query or under a parent, whose facets group the rows of one table, read by a statement graphitron writes: one row per such occurrence.',
+   'For example Query.customers and Store.customers, each over customer, and Query.contents over a @discriminate interface on content, and none for Query.people, over a union, or for a faceted connection read through a @routine.',
+   'The set the facet defect rules each judged by spelling it again: the carrier rule''s FACETED_CONNECTION_UNSUPPORTED arm refused a faceted producer outside it, and both arms of the reference rule raised their codes only inside it, three readers repeating one predicate over the producer, its start, the root operation, the element''s table binding, the participants told apart by table and the routine steps of its path. Membership only: which of the other sets a faceted producer is in, routine-read or refused, is already two stored facts or a defect, and the element''s table is definition-keyed, reached by the one reader needing it. Owned by occurrence-depths and written after its last depth, since its last input, graphitron_join_path_step_routine, is written by the depth loop.'),
   ('graphitron_join_path', 'path-need', 'graphitron',
    'The table a join path reaches: one row per path of kind JOIN.',
    'For example Customer.address reaches address, and Film.title, an empty path, reaches film, where it starts.',

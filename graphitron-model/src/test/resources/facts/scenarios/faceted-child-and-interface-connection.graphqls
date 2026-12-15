@@ -89,3 +89,12 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   FACET_REFERENCE_WITHOUT_PRIMARY_KEY,      Store.customers
   FACET_REFERENCE_UNDER_CONDITION_OVERRIDE, Store.customers
   """)
+
+# Each is a connection whose facets are generated, the nested batched child among them.
+extend schema @expectEquals(relation: "graphitron_occurrence_table_facets", rows: """
+  coordinate
+  Film.contents
+  Query.contents
+  Store.customers
+  Store.summary.customers
+  """)

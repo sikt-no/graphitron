@@ -45,3 +45,12 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   FACETED_ROUTINE_CONNECTION_UNSUPPORTED, Actor.recentFilmsByLanguage
   FACETED_ROUTINE_CONNECTION_UNSUPPORTED, FilmCast.castFilms
   """)
+
+# A routine-read connection is no connection whose facets are generated, whatever its element.
+extend schema @assertAbsent(relation: "graphitron_occurrence_table_facets", rows: """
+  coordinate
+  Actor.films
+  Actor.recentFilms
+  Actor.recentFilmsByLanguage
+  FilmCast.castFilms
+  """)

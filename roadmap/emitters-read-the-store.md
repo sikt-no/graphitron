@@ -622,7 +622,10 @@ consider an sql query a private thing and each emitter should have its own").
       base carries the known-value restriction, from it as well. The flip reshapes that query rather
       than reading it as it stands: its facet steps take records of their own rather than
       `RootQuery`'s pairs and join method, the column pairs folded per step with a multiset, and the
-      per-field collapse `LauncherCommands` does over it goes with the launcher rows.
+      per-field collapse `LauncherCommands` does over it goes with the launcher rows. The reshaped
+      query starts from `graphitron_occurrence_table_facets`, the connections whose facets are
+      generated, and lifting `FACETED_ROUTINE_CONNECTION_UNSUPPORTED` widens that relation's rule (or
+      adds a sibling relation for facets grouped over a call) and deletes the carrier rule's routine arm.
     * **A root's condition call and its compile edges read the store's rows** `open`. The callers'
       condition signatures and `PlanCompileGraph`'s edges to the conditions classes still come off the
       walk's `ConditionCommand` rows while the classes are rendered from the store; until they move, the

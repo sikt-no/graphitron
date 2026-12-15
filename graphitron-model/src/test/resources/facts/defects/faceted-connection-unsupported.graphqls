@@ -62,3 +62,12 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   FACETED_CONNECTION_UNSUPPORTED, Query.occupants
   FACETED_CONNECTION_UNSUPPORTED, Query.people
   """)
+
+# The connections whose facets are generated, each a row; the two refused draw none.
+extend schema @expectEquals(relation: "graphitron_occurrence_table_facets", rows: """
+  coordinate
+  Film.contents
+  Query.contents
+  Query.customers
+  Store.customers
+  """)

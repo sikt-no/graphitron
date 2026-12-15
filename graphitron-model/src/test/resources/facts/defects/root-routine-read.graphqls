@@ -258,3 +258,10 @@ extend schema @expectEquals(relation: "graphitron_occurrence_row_input",
   Query.byCycledFilter(filter.title:), films_for_actor
   Query.byTitleFilter(title:),        films_for_actor
   """)
+
+# A root routine read's faceted connection is no connection whose facets are generated.
+extend schema @assertAbsent(relation: "graphitron_occurrence_table_facets", rows: """
+  coordinate
+  Query.filmsForActorByFilm
+  Query.filmsForActorFaceted
+  """)
