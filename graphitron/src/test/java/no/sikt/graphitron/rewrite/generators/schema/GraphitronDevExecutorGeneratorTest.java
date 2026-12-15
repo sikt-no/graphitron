@@ -59,7 +59,8 @@ class GraphitronDevExecutorGeneratorTest {
             resolved.put(arg.name(), arg);
         }
         return new GraphitronSchema(Map.of(), Map.of(), Map.of(), Map.of(), List.of(),
-            new ContextArgumentClassifier.Classification(resolved), List.of());
+            new ContextArgumentClassifier.Classification(resolved), List.of(), Map.of(),
+            null, null, null, null, null);
     }
 
     private static TypeSpec generate(GraphitronSchema schema, SessionIdentityRows identity) {

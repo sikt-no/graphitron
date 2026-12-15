@@ -5,7 +5,6 @@ import graphql.language.InterfaceTypeDefinition;
 import graphql.language.ListType;
 import graphql.language.NonNullType;
 import graphql.language.ObjectTypeDefinition;
-import graphql.language.OperationTypeDefinition;
 import graphql.language.Type;
 import graphql.language.TypeDefinition;
 import graphql.schema.FieldCoordinates;
@@ -14,7 +13,6 @@ import no.sikt.graphitron.model.test.CorpusDocuments;
 import no.sikt.graphitron.rewrite.classifieddsl.ClassifiedHarness;
 import no.sikt.graphitron.rewrite.generators.GeneratorCoverageTest;
 import no.sikt.graphitron.rewrite.model.OutputField;
-import no.sikt.graphitron.rewrite.model.Source;
 import no.sikt.graphitron.rewrite.model.Target;
 import no.sikt.graphitron.rewrite.model.TargetShape;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
@@ -31,36 +29,21 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The wrapper-algebra invariant, made executable rather than prose.
  *
  * <p>The pivot keeps cardinality as a <em>wrapper bound to an endpoint</em>, never a free
- * {@code One} / {@code Many} enum: the {@link Source} arm is the field's arrival cardinality and the
- * {@link Target} arm is its output cardinality. This test pins the two-position algebra the
- * {@code source} and {@code target} axes encode (the wrapper algebra), walking every field the
+ * {@code One} / {@code Many} enum: the {@link Target} arm is the field's output cardinality. This
+ * test pins the algebra the {@code target} axis encodes (the wrapper algebra), walking every field the
  * spec-by-example corpus demonstrates ({@link CorpusDocuments}), the same corpus-mirror shape
  * {@link SourceShapeProjectionTest} uses for the source-shape projection.
  *
- * <p>Two halves, each cross-checked against an <em>independent</em> source of truth rather than against
- * the producer that built the arm:
- *
- * <ul>
- *   <li><b>Target half</b> ({@link #targetWrapperEqualsTheFieldsOwnOutputWrapper()}): {@code target.wrapper}
- *       equals the field's own GraphQL output wrapper. The independent truth is the field's return type
- *       read straight off the parsed SDL ({@link TypeDefinitionRegistry}), <em>not</em> the
- *       {@link OutputField#target()} switch the model builds. Connections are the one principled
- *       asymmetry and are excluded from this mirror: a native Relay connection (SDL {@code FooConnection},
- *       non-list) and an {@code @asConnection}-promoted field (SDL {@code [Foo]}, list) both collapse to
- *       {@code Single(Connection(...))}, their many-ness riding the {@code edges} / {@code nodes} fields,
- *       so they are governed by the decomposition law ({@link #connectionTargetIsAlwaysSingleWrapped()})
- *       rather than the SDL-list mirror.</li>
- *   <li><b>Source half</b> ({@link #sourceWrapperIsTheFoldOfAncestorTargetWrappers()}): {@code source.wrapper}
- *       is the fold of the ancestors' target wrappers ({@link Source.Root} the empty product,
- *       {@link Source.OnlyChild} the {@code One} identity, {@link Source.Child} the {@code Many} absorber),
- *       computed as the ancestor-product arrival index read through {@code GraphitronSchema.sourceOf}.
- *       Reimplementing the fold test-side would be a drifting second copy, and a simplified one would be
- *       vacuous, so instead it pins the laws that stay independently checkable: the <em>Root law</em> (a
- *       field on an SDL root operation type folds the empty product, {@code Root}), the <em>grain law</em>
- *       (arrival is a function of the parent typename alone, so every {@link OutputField} on one parent
- *       carries the same arrival arm), and a <em>coverage floor</em> requiring {@link Source.OnlyChild},
- *       {@link Source.Child}, and a {@link Source.Root} arm all observed across the corpus.</li>
- * </ul>
+ * <p>The target wrapper is cross-checked against an <em>independent</em> source of truth rather
+ * than against the producer that built the arm ({@link #targetWrapperEqualsTheFieldsOwnOutputWrapper()}):
+ * {@code target.wrapper} equals the field's own GraphQL output wrapper. The independent truth is the
+ * field's return type read straight off the parsed SDL ({@link TypeDefinitionRegistry}), <em>not</em>
+ * the {@link OutputField#target()} switch the model builds. Connections are the one principled
+ * asymmetry and are excluded from this mirror: a native Relay connection (SDL {@code FooConnection},
+ * non-list) and an {@code @asConnection}-promoted field (SDL {@code [Foo]}, list) both collapse to
+ * {@code Single(Connection(...))}, their many-ness riding the {@code edges} / {@code nodes} fields, so
+ * they are governed by the decomposition law ({@link #connectionTargetIsAlwaysSingleWrapped()}) rather
+ * than the SDL-list mirror.
  */
 @PipelineTier
 class WrapperAlgebraTest {
@@ -143,46 +126,6 @@ class WrapperAlgebraTest {
             .isTrue();
     }
 
-    @Test
-    void sourceWrapperIsTheFoldOfAncestorTargetWrappers() {
-        var observedSources = new HashSet<Class<?>>();
-        for (var example : CorpusDocuments.documents()) {
-            var registry = TestSchemaHelper.parseRegistryWithPrelude(example.sdl());
-            var roots = rootOperationTypeNames(registry);
-            var schema = ClassifiedHarness.classify(example.sdl()).schema();
-
-            // The arrival arm observed per parent type: the grain law requires it to be uniform.
-            var armByParent = new java.util.LinkedHashMap<String, Class<? extends Source>>();
-            schema.fields().forEach((coord, field) -> {
-                if (!(field instanceof OutputField)) return;
-                Source source = schema.sourceOf(coord);
-                observedSources.add(source.getClass());
-                boolean onRoot = roots.contains(coord.getTypeName());
-                if (onRoot) {
-                    assertThat(source)
-                        .as("%s: a field on a root operation type folds the empty product -> Source.Root", coord)
-                        .isInstanceOf(Source.Root.class);
-                } else {
-                    assertThat(source)
-                        .as("%s: a nested field's arrival is OnlyChild or Child, never Root", coord)
-                        .isInstanceOfAny(Source.OnlyChild.class, Source.Child.class);
-                }
-                var prior = armByParent.putIfAbsent(coord.getTypeName(), source.getClass());
-                if (prior != null) {
-                    assertThat(source.getClass())
-                        .as("%s: arrival is parent-grain, so every field on '%s' must carry the same arrival arm",
-                            coord, coord.getTypeName())
-                        .isEqualTo(prior);
-                }
-            });
-        }
-        assertThat(observedSources)
-            .as("the corpus must exercise the Root (empty product), OnlyChild (One identity), and Child "
-                + "(Many absorber) arms of the arrival fold")
-            .contains(Source.OnlyChild.class, Source.Child.class)
-            .containsAnyOf(Source.Root.Query.class, Source.Root.Mutation.class);
-    }
-
     /**
      * Whether the field at {@code coord} returns a GraphQL list, read directly off the parsed SDL (the
      * independent truth for the target-wrapper mirror). {@link Optional#empty()} when the coordinate has
@@ -206,20 +149,5 @@ class WrapperAlgebraTest {
     private static boolean unwrapsToList(Type<?> type) {
         if (type instanceof NonNullType nn) return unwrapsToList(nn.getType());
         return type instanceof ListType;
-    }
-
-    /**
-     * The SDL's root operation type names: an explicit {@code schema { query: ... }} block if present,
-     * else the graphql-java conventional defaults. The independent truth for "is this an arrival root".
-     */
-    private static Set<String> rootOperationTypeNames(TypeDefinitionRegistry registry) {
-        var explicit = registry.schemaDefinition()
-            .map(s -> s.getOperationTypeDefinitions().stream()
-                .map(OperationTypeDefinition::getTypeName)
-                .map(graphql.language.TypeName::getName)
-                .collect(java.util.stream.Collectors.toSet()))
-            .orElse(Set.of());
-        if (!explicit.isEmpty()) return explicit;
-        return Set.of("Query", "Mutation", "Subscription");
     }
 }

@@ -6,7 +6,6 @@ import no.sikt.graphitron.model.test.CorpusDocuments.Document;
 import no.sikt.graphitron.rewrite.model.OperationMember;
 import no.sikt.graphitron.rewrite.model.OperationMembers;
 import no.sikt.graphitron.rewrite.model.OutputField;
-import no.sikt.graphitron.rewrite.model.Source;
 import no.sikt.graphitron.rewrite.model.SourceShape;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
@@ -32,20 +31,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * The spec-by-example corpus. Each fixture is an annotated schema; the harness classifies
  * it with today's classifier and checks every {@code @classified} / {@code @classifiedType} coordinate
- * against its declared dimensional verdict (read through the schema's {@code sourceOf} /
- * {@code operationMembersOf} seams and the leaf's {@code target()}).
+ * against its declared dimensional verdict (read through the schema's {@code operationMembersOf}
+ * seam and the leaf's {@code sourceShape()} / {@code target()}).
  *
- * <p>The meta-tests pin the coverage obligations over the {@code (source, operations, target)} axes:
+ * <p>The meta-tests pin the coverage obligations over the {@code (sourceShape, operations, target)} axes:
  * <ul>
- *   <li><b>Verdict totality</b> is compiler-enforced for the leaf-derived axes: the {@code source()} /
- *       {@code target()} producers on each root ({@code QueryField} / {@code MutationField} /
- *       {@code ChildField}) switch exhaustively over that root's sealed leaves, so a new leaf without a
+ *   <li><b>Verdict totality</b> is compiler-enforced for the leaf-derived axes: the
+ *       {@code sourceShape()} / {@code target()} producers ({@code ChildField}, and {@code target()}
+ *       on {@code QueryField} / {@code MutationField}) switch exhaustively over that root's sealed leaves, so a new leaf without a
  *       verdict fails the build. The member rows are fenced per leaf by
  *       {@code OperationMembers.DECLARED_SHAPES} (totality against the sealed leaves is
  *       {@code OperationMemberProjectionTest}'s). No runtime test can strengthen that, so none is
  *       written.</li>
- *   <li><b>Value exercise</b>, {@link #everyDimensionValueIsExercised()}: every {@link Source} wrapper
- *       arm, {@link OperationMember} leaf arm, {@link no.sikt.graphitron.rewrite.model.Target} wrapper
+ *   <li><b>Value exercise</b>, {@link #everyDimensionValueIsExercised()}: every
+ *       {@link OperationMember} leaf arm, {@link no.sikt.graphitron.rewrite.model.Target} wrapper
  *       arm, {@link no.sikt.graphitron.rewrite.model.TargetShape} arm, and {@link SourceShape} value is
  *       either produced by some fixture (member arms on declared-and-agreeing rows) or, for the
  *       modeled-but-unpopulated arms, on an explicit known-gap list with a stated reason.</li>
@@ -53,7 +52,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       declared {@code operations:} list is judged against the classified leaf's declared
  *       co-occurrence shape, production-independently, so an authored list the grammar rejects fails
  *       even when the production agrees with it.</li>
- *   <li><b>SDL-vs-Java mirrors</b>: the SDL {@code SourceWrapper} / {@code Member} /
+ *   <li><b>SDL-vs-Java mirrors</b>: the SDL {@code Member} /
  *       {@code TargetWrapper} / {@code TargetShape} / {@code SourceShape} enums equal the sealed-arm sets
  *       the field model produces.</li>
  *   <li><b>TypeVerdict mirror</b>: the SDL {@code TypeVerdict} enum equals the non-failure
@@ -80,7 +79,7 @@ class ClassifiedDslTest {
 
         for (var fc : result.fields()) {
             assertThat(fc.actual())
-                .as("%s.%s classifies to its declared (source, operations, target)", fc.parentType(), fc.fieldName())
+                .as("%s.%s classifies to its declared (sourceShape, operations, target)", fc.parentType(), fc.fieldName())
                 .isEqualTo(fc.expected());
         }
         for (var tc : result.types()) {
@@ -213,21 +212,13 @@ class ClassifiedDslTest {
     }
 
     /**
-     * Source wrapper arms the model declares but no fixture reaches, each with the reason. Empty:
-     * every source wrapper arm ({@code Query} / {@code Mutation} / {@code OnlyChild} /
-     * {@code Child}) is exercised by a corpus fixture. An arm that becomes unreachable rejoins
-     * this list with its reason; an entry a fixture exercises must be removed (asserted below).
-     */
-    private static final Map<String, String> SOURCE_KNOWN_GAPS = Map.of();
-
-    /**
-     * One corpus coordinate's classified position on the five axes; {@code sourceShape} is null
-     * on Root rows (the shape exists only on the nested source arms). Extracted once and shared
+     * One corpus coordinate's classified position on the three axes; {@code sourceShape} is null
+     * on root-field rows (the shape exists only on child fields). Extracted once and shared
      * by {@link #everyDimensionValueIsExercised()} and {@link #axisPairCensusIsDerivable()} so
      * the two instruments cannot drift on what an axis value is.
      */
     private record CoordinateAxes(
-        String source, SourceShape sourceShape, String targetWrapper, String targetShape) {}
+        SourceShape sourceShape, String targetWrapper, String targetShape) {}
 
     private static List<CoordinateAxes> corpusAxes;
 
@@ -236,15 +227,8 @@ class ClassifiedDslTest {
             var rows = new ArrayList<CoordinateAxes>();
             for (var document : CorpusDocuments.documents()) {
                 for (var fc : ClassifiedHarness.classify(document.sdl()).fields()) {
-                    Source source = fc.actual().source();
-                    SourceShape shape = switch (source) {
-                        case Source.OnlyChild(var s) -> s;
-                        case Source.Child(var s) -> s;
-                        case Source.Root ignored -> null;
-                    };
                     rows.add(new CoordinateAxes(
-                        source.getClass().getSimpleName(),
-                        shape,
+                        fc.actual().sourceShape(),
                         fc.actual().target().wrapper().getSimpleName(),
                         fc.actual().target().shape().getSimpleName()));
                 }
@@ -256,13 +240,11 @@ class ClassifiedDslTest {
 
     @Test
     void everyDimensionValueIsExercised() {
-        var sourceArms = new HashSet<String>();
         var sourceShapes = EnumSet.noneOf(SourceShape.class);
         var targetWrappers = new HashSet<String>();
         var targetShapes = new HashSet<String>();
 
         for (var row : corpusAxes()) {
-            sourceArms.add(row.source());
             if (row.sourceShape() != null) {
                 sourceShapes.add(row.sourceShape());
             }
@@ -278,22 +260,10 @@ class ClassifiedDslTest {
             .as("every TargetShape arm must be exercised by the corpus")
             .containsExactlyInAnyOrderElementsOf(ClassifiedHarness.targetShapeArmSimpleNames());
 
-        // Both source shapes are exercised on the nested (Child / OnlyChild) arms.
+        // Both source shapes are exercised on child fields.
         assertThat(sourceShapes)
-            .as("both source-shape values must be exercised by nested-source rows")
+            .as("both source-shape values must be exercised by child-field rows")
             .containsExactlyInAnyOrder(SourceShape.values());
-
-        // Source wrapper arms: every arm exercised or on the known-gap list.
-        var unexercisedSource = new HashSet<>(ClassifiedHarness.sourceWrapperArmSimpleNames());
-        unexercisedSource.removeAll(sourceArms);
-        unexercisedSource.removeAll(SOURCE_KNOWN_GAPS.keySet());
-        assertThat(unexercisedSource)
-            .as("every source wrapper arm must be exercised by a fixture or listed in SOURCE_KNOWN_GAPS "
-                + "with a stated reason; these are neither")
-            .isEmpty();
-        assertThat(SOURCE_KNOWN_GAPS.keySet())
-            .as("a known-gap source arm that a fixture now exercises must be removed from SOURCE_KNOWN_GAPS")
-            .doesNotContainAnyElementsOf(sourceArms);
 
         // The operation axis, at member grain: every OperationMember leaf arm reached by a
         // declared-and-agreeing corpus row or exempt with a typed reason. The known-gap map
@@ -357,16 +327,13 @@ class ClassifiedDslTest {
      * distinction, not by provenance and not by this census.
      *
      * <p>Mechanics: denominators use corpus-observed values only, so a known-gap arm (never
-     * observed) cannot inflate a product. Pairs involving the source shape exclude Root rows,
-     * where no shape exists; source-wrapper-by-source-shape is skipped outright because the
-     * shape is a component of the nested wrapper arms, a containment rather than two independent
-     * axes. The assertion is non-vacuity; the measured matrix prints to the test output as the
+     * observed) cannot inflate a product. Pairs involving the source shape exclude root-field
+     * rows, where no shape exists. The assertion is non-vacuity; the measured matrix prints to the test output as the
      * re-derivable figure.
      */
     @Test
     void axisPairCensusIsDerivable() {
         Map<String, Function<CoordinateAxes, String>> axes = new LinkedHashMap<>();
-        axes.put("source", CoordinateAxes::source);
         axes.put("sourceShape", row -> row.sourceShape() == null ? null : row.sourceShape().name());
         axes.put("targetWrapper", CoordinateAxes::targetWrapper);
         axes.put("targetShape", CoordinateAxes::targetShape);
@@ -378,9 +345,6 @@ class ClassifiedDslTest {
         List<String> names = List.copyOf(axes.keySet());
         for (int i = 0; i < names.size(); i++) {
             for (int j = i + 1; j < names.size(); j++) {
-                if (names.get(i).equals("source") && names.get(j).equals("sourceShape")) {
-                    continue; // containment, not a pair of independent axes
-                }
                 var first = axes.get(names.get(i));
                 var second = axes.get(names.get(j));
                 var firstValues = new TreeSet<String>();
@@ -419,14 +383,13 @@ class ClassifiedDslTest {
      * member-kind occupancy histogram, the per-leaf admissible-versus-observed combination gap
      * (admissible is the image of the leaf's declared shape, the required kinds plus the
      * powerset of the payload-gated optionals; observed is the distinct member-kind sets corpus
-     * coordinates actually produce), and the member-kind-by-source / by-target-wrapper /
-     * by-target-shape pairs in the axis-pair census's print form, so every retired
-     * operation-column pair has a member-grain successor here. The assertion is non-vacuity; the
+     * coordinates actually produce), and the member-kind-by-target-wrapper / by-target-shape
+     * pairs in the axis-pair census's print form. The assertion is non-vacuity; the
      * measured figures print as the re-derivable data the dissolution slices consume.
      */
     @Test
     void memberGrainCensusIsDerivable() {
-        record MemberRow(Class<?> leaf, Set<OperationMember.Kind> kinds, String source,
+        record MemberRow(Class<?> leaf, Set<OperationMember.Kind> kinds,
                          String targetWrapper, String targetShape) {}
         var rows = new ArrayList<MemberRow>();
         for (var document : CorpusDocuments.documents()) {
@@ -438,9 +401,7 @@ class ClassifiedDslTest {
                 var kinds = schema.operationMembersOf(entry.getKey()).stream()
                     .map(OperationMember::kind)
                     .collect(Collectors.toCollection(() -> EnumSet.noneOf(OperationMember.Kind.class)));
-                var source = schema.sourceOf(entry.getKey());
                 rows.add(new MemberRow(leaf.getClass(), kinds,
-                    source == null ? "?" : source.getClass().getSimpleName(),
                     leaf.target().getClass().getSimpleName(),
                     leaf.target().shape().getClass().getSimpleName()));
             }
@@ -472,12 +433,9 @@ class ClassifiedDslTest {
                 new TreeSet<>(e.getValue().required()), new TreeSet<>(e.getValue().optional()));
         }
 
-        // Member-kind pairs against the coordinate axes, one observation per member row. These
-        // three pairs are the operation axis's share of the retired coordinate-grain pair census
-        // (whose operation column dropped with the single-token fold); the coordinate-grain
-        // census keeps measuring the source and target axes against each other.
+        // Member-kind pairs against the target axes, one observation per member row; the
+        // coordinate-grain census measures the source-shape and target axes against each other.
         Map<String, Function<MemberRow, String>> pairAxes = new LinkedHashMap<>();
-        pairAxes.put("source", MemberRow::source);
         pairAxes.put("targetWrapper", MemberRow::targetWrapper);
         pairAxes.put("targetShape", MemberRow::targetShape);
         for (var axis : pairAxes.entrySet()) {
@@ -495,15 +453,6 @@ class ClassifiedDslTest {
                 .isNotEmpty();
         }
     }
-
-    @Test
-    void sourceWrapperMirrorsAdapterValues() {
-        assertThat(ClassifiedHarness.sourceWrapperEnumConstants())
-            .as("the SDL SourceWrapper enum must mirror the sealed Source leaf arms; "
-                + "adding an arm to one side without the other fails here")
-            .containsExactlyInAnyOrderElementsOf(ClassifiedHarness.sourceWrapperArmSimpleNames());
-    }
-
 
     @Test
     void memberMirrorsTheOperationMemberArms() {
@@ -566,7 +515,6 @@ class ClassifiedDslTest {
         // nested leaf reusing a name within one seal would silently conflate two leaves and let the mirror
         // pass while a real leaf goes unmirrored. (Table / Record / Interface reused *across* SourceShape
         // and TargetShape is safe: the two seals are never folded into one name set.)
-        assertThat(ClassifiedHarness.sourceWrapperArmSimpleNames()).as("Source arm names").doesNotHaveDuplicates();
         assertThat(ClassifiedHarness.memberArmSimpleNames()).as("OperationMember arm names").doesNotHaveDuplicates();
         assertThat(ClassifiedHarness.targetWrapperArmSimpleNames()).as("Target wrapper arm names").doesNotHaveDuplicates();
         assertThat(ClassifiedHarness.targetShapeArmSimpleNames()).as("TargetShape arm names").doesNotHaveDuplicates();

@@ -449,11 +449,6 @@ public class GraphitronSchemaBuilder {
         var classifiedFields = ctx.fieldRegistry.entries();
         Map<String, EntityResolution> entitiesByType =
             EntityResolutionBuilder.build(ctx.typeRegistry, classifiedFields, rebuiltAssembled);
-        // The ancestor-product arrival fold, computed once over the assembled (pre-connection-
-        // promotion) SDL. Pure SDL fact (list-ness needs no classification), independent of walk
-        // order; threaded onto the schema for OutputField.source(Arrival) consumers to read
-        // through GraphitronSchema.sourceOf.
-        var arrivals = ArrivalIndex.compute(ctx.schema, ctx.nodeDeclaration).byName();
         // The reachable-source-shape fold: per-coordinate source-shape union for every type
         // reached through more than one source shape (a directiveless type reached both as a
         // nesting projection and as a producer-backed result). Pure fold over the classified
@@ -489,7 +484,7 @@ public class GraphitronSchemaBuilder {
         NodeIdDecodeNotReached.sweep(ctx.schema, ctx.fieldRegistry, ctx.decodeLedger());
         var model = new GraphitronSchema(
             ctx.types, Collections.unmodifiableMap(classifiedFields), entitiesByType, ctx.warnings(),
-            ctx.diagnostics(), arrivals, reachableSourceShapes, ctx.tenantScopes, tenantBindings,
+            ctx.diagnostics(), reachableSourceShapes, ctx.tenantScopes, tenantBindings,
             connectionSynthesis, operationMembers, deliveryFacts, ctx.contextKeys);
         return new BuildResult(model, rebuiltAssembled);
     }

@@ -49,7 +49,6 @@ import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.model.ReturnTypeRef;
 import no.sikt.graphitron.rewrite.model.RootField;
 import no.sikt.graphitron.rewrite.model.ScalarResolution;
-import no.sikt.graphitron.rewrite.model.Source;
 import no.sikt.graphitron.rewrite.model.TableExpr;
 import no.sikt.graphitron.rewrite.model.Target;
 import no.sikt.graphitron.rewrite.model.TargetShape;
@@ -149,8 +148,7 @@ class HierarchyKindRegistryTest {
         Map.entry(FilterBinding.class, HierarchyKind.WALKED_FACT),
         // Walked, with the synthesised-permit impurity carried in SYNTHESISED_TYPE_PERMITS.
         Map.entry(GraphitronType.class, HierarchyKind.WALKED_FACT),
-        // The three classification axes and their shapes.
-        Map.entry(Source.class, HierarchyKind.WALKED_FACT),
+        // The classification target axis and its shapes.
         Map.entry(Target.class, HierarchyKind.WALKED_FACT),
         Map.entry(TargetShape.class, HierarchyKind.WALKED_FACT),
         Map.entry(FieldWrapper.class, HierarchyKind.WALKED_FACT),

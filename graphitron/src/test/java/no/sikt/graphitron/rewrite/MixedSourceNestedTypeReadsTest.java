@@ -32,7 +32,7 @@ class MixedSourceNestedTypeReadsTest {
 
         // A pure nesting target registers a NestingType and no coordinate is dual-reached.
         assertThat(schema.type("FilmDetails")).isInstanceOf(GraphitronType.NestingType.class);
-        assertThat(schema.mixedSourceCoordinates()).isEmpty();
+        assertThat(schema.reachableSourceShapes()).isEmpty();
         // The derived singleton for a pure nesting coordinate.
         assertThat(schema.reachableSourceShapes("FilmDetails", "rating"))
             .isEqualTo(Set.of(ReachableSourceShape.NESTING_RECORD));

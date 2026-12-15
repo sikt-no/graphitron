@@ -1,13 +1,13 @@
 type FilmStats {
-  count: Int @classified(source: Child, operations: [], target: Single, targetShape: Field, sourceShape: Record)
+  count: Int @classified(operations: [], target: Single, targetShape: Field, sourceShape: Record)
 }
 
 type FilmDetails {
-  stats: FilmStats @classified(source: Child, operations: [], target: Single, targetShape: Field, sourceShape: Record)
+  stats: FilmStats @classified(operations: [], target: Single, targetShape: Field, sourceShape: Record)
 }
 
 type Film @table(name: "film") {
-  title: String @classified(source: OnlyChild, operations: [Select], target: Single, targetShape: Column)
+  title: String @classified(operations: [Select], target: Single, targetShape: Column)
   details: FilmDetails
 }
 

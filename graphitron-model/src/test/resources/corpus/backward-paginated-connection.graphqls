@@ -1,11 +1,11 @@
 type Film @table(name: "film") @classifiedType(as: TableType) {
-  title: String @classified(source: Child, operations: [Select], target: Single, targetShape: Column)
+  title: String @classified(operations: [Select], target: Single, targetShape: Column)
 }
 
 extend type Query {
   "A carrier whose author paginates backwards. The expansion appends the forward pair beside the author's own."
   recentFilms(last: Int, before: String): [Film!]! @asConnection @defaultOrder(primaryKey: true)
-    @classified(source: Query, operations: [OrderBy, Paginate, Select], target: Single, targetShape: Connection)
+    @classified(operations: [OrderBy, Paginate, Select], target: Single, targetShape: Connection)
 
 }
 

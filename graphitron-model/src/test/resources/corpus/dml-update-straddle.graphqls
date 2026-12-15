@@ -41,7 +41,7 @@ input ShelveCatalogueItemInput {
 type Mutation {
   repointCatalogueItem(in: RepointCatalogueItemInput!): CatalogueItem
     @mutation(typeName: UPDATE)
-    @classified(source: Mutation, operations: [Update, Reentry], target: Single, targetShape: Table)
+    @classified(operations: [Update, Reentry], target: Single, targetShape: Table)
 
   shelveCatalogueItem(in: ShelveCatalogueItemInput!): CatalogueItem
     @mutation(typeName: UPDATE)

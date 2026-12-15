@@ -1,11 +1,11 @@
 type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
 extend type Query {
   "Relay's own entry point: one global id at a time."
-  node(id: ID!): Node @classified(source: Query, operations: [NodeResolve], target: Single, targetShape: Interface)
+  node(id: ID!): Node @classified(operations: [NodeResolve], target: Single, targetShape: Interface)
   "The list form of the same signature."
-  nodes(ids: [ID!]!): [Node] @classified(source: Query, operations: [NodeResolve], target: List, targetShape: Interface)
+  nodes(ids: [ID!]!): [Node] @classified(operations: [NodeResolve], target: List, targetShape: Interface)
   "Not named `node`, and classified as one anyway: the signature is the trigger."
-  internalFilmNode(id: ID): Node @classified(source: Query, operations: [NodeResolve], target: Single, targetShape: Interface)
+  internalFilmNode(id: ID): Node @classified(operations: [NodeResolve], target: Single, targetShape: Interface)
 }
 
 {

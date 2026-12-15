@@ -198,6 +198,7 @@ class ArchitectureDocSymbolGuardTest {
         exempt.put("FilmSort", "schema: worked-example GraphQL sort enum");
         exempt.put("Foo", "schema: placeholder type in a worked example");
         exempt.put("Int", "schema: GraphQL built-in scalar");
+        exempt.put("Mutation", "schema: the GraphQL mutation root a worked example's coordinate names");
         exempt.put("ExternalCodeReference", "schema: the directives schema's shared input type");
 
         // rejected: a name the page gives to something deliberately not built. The citation is

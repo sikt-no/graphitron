@@ -7,5 +7,5 @@ type Mutation {
   rentFilm(inventoryId: Int!, customerId: Int!): [Rental!]!
     @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
     @reference(path: [{table: "rental"}])
-    @classified(source: Mutation, operations: [RoutineWrite], target: List, targetShape: Table)
+    @classified(operations: [RoutineWrite], target: List, targetShape: Table)
 }

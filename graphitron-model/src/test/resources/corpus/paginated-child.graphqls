@@ -1,16 +1,16 @@
 type City @table(name: "city") @classifiedType(as: TableType) {
-  city: String @classified(source: Child, operations: [Select], target: Single, targetShape: Column)
+  city: String @classified(operations: [Select], target: Single, targetShape: Column)
 }
 
 type Country @table(name: "country") @classifiedType(as: TableType) {
   "A batched child that also paginates: @splitQuery opened the statement the page needs."
   cities: [City!]! @splitQuery @asConnection @defaultOrder(primaryKey: true)
-    @classified(source: OnlyChild, operations: [Join, OrderBy, Paginate, Select], target: Single, targetShape: Connection)
+    @classified(operations: [Join, OrderBy, Paginate, Select], target: Single, targetShape: Connection)
 
 }
 
 extend type Query {
-  country: Country @classified(source: Query, operations: [Select], target: Single, targetShape: Table)
+  country: Country @classified(operations: [Select], target: Single, targetShape: Table)
 
 }
 

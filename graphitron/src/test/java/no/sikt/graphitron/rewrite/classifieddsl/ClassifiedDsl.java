@@ -12,14 +12,15 @@ import no.sikt.graphitron.model.test.CorpusDocuments;
  * graphql-java's {@code SchemaGenerator.makeExecutableSchema} accepts the applications (an
  * undeclared directive application fails schema assembly).
  *
- * <p>The enums make the assertion validated SDL-side: a typo in a {@code source}, {@code operations}, or
- * {@code target} value is a parse/assembly error graphql-java rejects before the harness runs.
+ * <p>The enums make the assertion validated SDL-side: a typo in an {@code operations}, {@code target}
+ * or {@code sourceShape} value is a parse/assembly error graphql-java rejects before the harness runs.
  *
  * <ul>
  *   <li>{@code @classified} on output field definitions asserts the {@link DimensionTuple} the
- *       field classifies to; each endpoint is a wrapper plus a shape, and the enums mirror the
- *       field model's sealed-arm sets ({@code GraphitronSchema.sourceOf} /
- *       {@code GraphitronSchema.operationMembersOf} / {@code OutputField.target()}). The
+ *       field classifies to; the target is a wrapper plus a shape, a child field's source is a
+ *       shape, and the enums mirror the field model's sealed-arm sets
+ *       ({@code ChildField.sourceShape()} / {@code GraphitronSchema.operationMembersOf} /
+ *       {@code OutputField.target()}). The
  *       {@code operations:} list asserts the coordinate's operation-member rows as a multiset of
  *       sealed-arm tokens ({@code Member} mirrors the {@code OperationMember} leaves): arm
  *       identity and row count, never payloads or the condition rows' table keys.</li>

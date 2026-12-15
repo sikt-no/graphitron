@@ -74,13 +74,13 @@ class ReFetchDerivationTest {
     @Test
     void recordSourceCarrier_reFetches() {
         // The @service payload carrier's @table data field collapsed into BatchedTableField —
-        // a Source.Child(Record) field projecting a Table target, so holds-records x Table target ->
+        // a record-sourced child field projecting a Table target, so holds-records x Table target ->
         // re-fetch. Both the single and the list (bulk) carrier re-fetch (the source=target re-projection).
         GraphitronSchema single = TestSchemaHelper.buildSchema(RECORD_SOURCE_SINGLE);
         OutputField film = (OutputField) single.field("FilmPayload", "film");
         assertThat(film).isInstanceOf(no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField.class);
         assertThat(film.requiresReFetch())
-            .as("a Source.Child(Record) x Table-target carrier re-fetches (holds a produced record, R305)")
+            .as("a record-sourced x Table-target carrier re-fetches (holds a produced record, R305)")
             .isTrue();
 
         GraphitronSchema list = TestSchemaHelper.buildSchema(RECORD_SOURCE_LIST);

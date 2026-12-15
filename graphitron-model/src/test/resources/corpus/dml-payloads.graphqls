@@ -3,7 +3,7 @@ type FilmInsertBulkPayload { films: [Film!] }
 type FilmUpdatePayload {
   "The data field owns the read-back, a new keyed query off the written record's keys."
   film: Film
-    @classified(source: OnlyChild, operations: [Reentry, Select], target: Single, targetShape: Table, sourceShape: Record)
+    @classified(operations: [Reentry, Select], target: Single, targetShape: Table, sourceShape: Record)
 
 }
 type FilmUpdateBulkPayload { films: [Film!] }
@@ -15,11 +15,11 @@ type Mutation {
     @mutation(typeName: INSERT)
   updateFilmPayload(in: FilmUpdateInput!): FilmUpdatePayload
     @mutation(typeName: UPDATE)
-    @classified(source: Mutation, operations: [Update], target: Single, targetShape: Record)
+    @classified(operations: [Update], target: Single, targetShape: Record)
   "The bulk UPDATE carrier, the list sibling of the payload above."
   updateFilmsPayload(in: [FilmUpdateInput!]!): FilmUpdateBulkPayload
     @mutation(typeName: UPDATE)
-    @classified(source: Mutation, operations: [Update], target: Single, targetShape: Record)
+    @classified(operations: [Update], target: Single, targetShape: Record)
 }
 
 mutation {

@@ -1,6 +1,6 @@
 type PojoBacked @classifiedType(as: Backed) { id: ID }
 type JavaRecordBacked @classifiedType(as: JavaRecordType) {
-  name: String @classified(source: OnlyChild, operations: [], target: Single, targetShape: Field, sourceShape: Record)
+  name: String @classified(operations: [], target: Single, targetShape: Field, sourceShape: Record)
 }
 type JooqTableRecordBacked @classifiedType(as: JooqTableRecordType) { title: String }
 extend type Query {

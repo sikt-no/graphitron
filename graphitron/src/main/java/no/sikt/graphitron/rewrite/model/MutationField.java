@@ -43,9 +43,6 @@ public sealed interface MutationField extends RootField, WithErrorChannel
         }
     }
 
-    /** The root is the empty product; {@code parentArrival} is ignored. */
-    @Override default Source source(Arrival parentArrival) { return new Source.Root.Mutation(); }
-
     @Override default Target target() {
         return switch (this) {
             // The return-shape slot (DmlReturnExpression) encodes both wrapper and shape: Column

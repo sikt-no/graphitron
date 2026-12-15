@@ -1,14 +1,12 @@
 package no.sikt.graphitron.rewrite;
 
 import graphql.schema.FieldCoordinates;
-import no.sikt.graphitron.rewrite.model.Arrival;
 import no.sikt.graphitron.rewrite.model.EntityResolution;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.OutputField;
 import no.sikt.graphitron.rewrite.model.Presence;
 import no.sikt.graphitron.rewrite.model.ReachableSourceShape;
-import no.sikt.graphitron.rewrite.model.Source;
 import no.sikt.graphitron.rewrite.model.TenantScopes;
 
 import java.util.ArrayList;
@@ -39,12 +37,6 @@ import no.sikt.graphitron.model.diagnostics.ValidationError;
  * {@link ValidationError} stream it emits, so a verdict read after the walk equals the verdict
  * classification produced. Empty for every test-constructed schema and every error-free build.
  *
- * <p>{@link #arrivals} is the ancestor-product arrival fold, a typename-keyed index computed
- * once over the assembled SDL ({@code ArrivalIndex}). It is the ancestor fact {@link #sourceOf}
- * threads into {@link OutputField#source(Arrival)}; arrival is a parent-typename-grain fact, so
- * it lives here rather than as a per-leaf component. Empty for test-constructed schemas, which
- * then fold every nested field to the conservative absorbing {@link Arrival#MANY}.
- *
  * <p>{@link #reachableSourceShapes} is the per-{@link FieldCoordinates} reachable-source-shape
  * fact ({@code MixedSourceReachIndex}), computed once post-walk. It carries an entry only for a
  * coordinate reached through more than one source shape; single-reach coordinates are absent and
@@ -70,7 +62,6 @@ public record GraphitronSchema(
     List<BuildWarning> warnings,
     ContextArgumentClassifier.Classification contextArguments,
     List<ValidationError> diagnostics,
-    Map<String, Arrival> arrivals,
     Map<FieldCoordinates, Set<ReachableSourceShape>> reachableSourceShapes,
     TenantScopes tenantScopes,
     TenantBindingIndex tenantBindings,
@@ -94,7 +85,7 @@ public record GraphitronSchema(
      * build) or the coordinate carries no arm (a rejected unroutable field, a node dispatch such as
      * {@code Query.node}, whose dispatcher reads each node's tenant off its key, or a coordinate
      * that is not a classified {@link OutputField}). The single seam consumers read the
-     * per-field arm through, mirroring {@link #sourceOf(FieldCoordinates)}.
+     * per-field arm through.
      */
     public no.sikt.graphitron.rewrite.model.TenantBinding tenantBindingOf(FieldCoordinates coord) {
         return tenantBindings.byCoordinate().get(coord);
@@ -124,124 +115,27 @@ public record GraphitronSchema(
     /**
      * Two-arg convenience constructor: groups fields by {@code parentTypeName} automatically,
      * preserving insertion order (declaration order when the fields map is a {@link LinkedHashMap}).
-     * No entity resolutions, no warnings, empty arrival index (every nested field folds to
-     * {@link Arrival#MANY}).
+     * No entity resolutions, no warnings.
      */
     public GraphitronSchema(Map<String, GraphitronType> types, Map<FieldCoordinates, GraphitronField> fields) {
         this(types, fields, groupByType(fields), Map.of(), List.of(),
-            ContextArgumentClassifier.classify(List.of()), List.of(), Map.of(), Map.of(),
+            ContextArgumentClassifier.classify(List.of()), List.of(), Map.of(),
             TenantScopes.None.INSTANCE, TenantBindingIndex.EMPTY,
             ConnectionSynthesisRelation.EMPTY, OperationMemberRelation.EMPTY,
             DeliveryFactRelation.EMPTY);
     }
 
     /**
-     * Convenience constructor: same field-grouping as the two-arg form but preserves the
-     * {@code warnings}, {@code diagnostics}, and {@code arrivals} components.
+     * The {@link GraphitronSchemaBuilder} constructor: groups fields by type and classifies the
+     * context keys the store states the {@code @service} and {@code @condition} calls read
+     * ({@link no.sikt.graphitron.emit.FillQuery#contextKeys}), which
+     * {@link ContextArgumentClassifier} folds.
      */
     public GraphitronSchema(Map<String, GraphitronType> types,
                             Map<FieldCoordinates, GraphitronField> fields,
                             Map<String, EntityResolution> entitiesByType,
                             List<BuildWarning> warnings,
                             List<ValidationError> diagnostics,
-                            Map<String, Arrival> arrivals,
-                            Map<FieldCoordinates, Set<ReachableSourceShape>> reachableSourceShapes) {
-        this(types, fields, entitiesByType, warnings, diagnostics, arrivals, reachableSourceShapes,
-            TenantScopes.None.INSTANCE, TenantBindingIndex.EMPTY);
-    }
-
-    /**
-     * The {@link GraphitronSchemaBuilder} constructor: the seven-arg field-grouping form plus
-     * {@code tenantScopes} and {@code tenantBindings}. Defaults the connection-synthesis relation
-     * empty.
-     */
-    public GraphitronSchema(Map<String, GraphitronType> types,
-                            Map<FieldCoordinates, GraphitronField> fields,
-                            Map<String, EntityResolution> entitiesByType,
-                            List<BuildWarning> warnings,
-                            List<ValidationError> diagnostics,
-                            Map<String, Arrival> arrivals,
-                            Map<FieldCoordinates, Set<ReachableSourceShape>> reachableSourceShapes,
-                            TenantScopes tenantScopes,
-                            TenantBindingIndex tenantBindings) {
-        this(types, fields, entitiesByType, warnings, diagnostics, arrivals, reachableSourceShapes,
-            tenantScopes, tenantBindings, ConnectionSynthesisRelation.EMPTY);
-    }
-
-    /**
-     * The {@link GraphitronSchemaBuilder} constructor with the connection-synthesis relation
-     * ({@link ConnectionSynthesisRelation}), the classify walk's coordinate-keyed sidecar.
-     * Defaults the minted operation member relation to its not-computed sentinel.
-     */
-    public GraphitronSchema(Map<String, GraphitronType> types,
-                            Map<FieldCoordinates, GraphitronField> fields,
-                            Map<String, EntityResolution> entitiesByType,
-                            List<BuildWarning> warnings,
-                            List<ValidationError> diagnostics,
-                            Map<String, Arrival> arrivals,
-                            Map<FieldCoordinates, Set<ReachableSourceShape>> reachableSourceShapes,
-                            TenantScopes tenantScopes,
-                            TenantBindingIndex tenantBindings,
-                            ConnectionSynthesisRelation connectionSynthesis) {
-        this(types, fields, entitiesByType, warnings, diagnostics, arrivals, reachableSourceShapes,
-            tenantScopes, tenantBindings, connectionSynthesis,
-            OperationMemberRelation.EMPTY);
-    }
-
-    /**
-     * The {@link GraphitronSchemaBuilder} constructor with the minted operation member relation
-     * ({@link OperationMemberRelation}), the post-walk trigger-fact fold. Defaults the delivery
-     * fact relation to its not-computed sentinel.
-     */
-    public GraphitronSchema(Map<String, GraphitronType> types,
-                            Map<FieldCoordinates, GraphitronField> fields,
-                            Map<String, EntityResolution> entitiesByType,
-                            List<BuildWarning> warnings,
-                            List<ValidationError> diagnostics,
-                            Map<String, Arrival> arrivals,
-                            Map<FieldCoordinates, Set<ReachableSourceShape>> reachableSourceShapes,
-                            TenantScopes tenantScopes,
-                            TenantBindingIndex tenantBindings,
-                            ConnectionSynthesisRelation connectionSynthesis,
-                            OperationMemberRelation operationMembers) {
-        this(types, fields, entitiesByType, warnings, diagnostics, arrivals, reachableSourceShapes,
-            tenantScopes, tenantBindings, connectionSynthesis,
-            operationMembers, DeliveryFactRelation.EMPTY);
-    }
-
-    /**
-     * The {@link GraphitronSchemaBuilder} constructor with the materialized delivery fact
-     * relation ({@link DeliveryFactRelation}), the post-walk delivery fold beside the member
-     * relation. Classifies no service context keys.
-     */
-    public GraphitronSchema(Map<String, GraphitronType> types,
-                            Map<FieldCoordinates, GraphitronField> fields,
-                            Map<String, EntityResolution> entitiesByType,
-                            List<BuildWarning> warnings,
-                            List<ValidationError> diagnostics,
-                            Map<String, Arrival> arrivals,
-                            Map<FieldCoordinates, Set<ReachableSourceShape>> reachableSourceShapes,
-                            TenantScopes tenantScopes,
-                            TenantBindingIndex tenantBindings,
-                            ConnectionSynthesisRelation connectionSynthesis,
-                            OperationMemberRelation operationMembers,
-                            DeliveryFactRelation deliveryFacts) {
-        this(types, fields, entitiesByType, warnings, diagnostics, arrivals, reachableSourceShapes,
-            tenantScopes, tenantBindings, connectionSynthesis, operationMembers, deliveryFacts, List.of());
-    }
-
-    /**
-     * The {@link GraphitronSchemaBuilder} constructor with the context keys the store states the
-     * {@code @service} and {@code @condition} calls read
-     * ({@link no.sikt.graphitron.emit.FillQuery#contextKeys}), which {@link ContextArgumentClassifier}
-     * folds.
-     */
-    public GraphitronSchema(Map<String, GraphitronType> types,
-                            Map<FieldCoordinates, GraphitronField> fields,
-                            Map<String, EntityResolution> entitiesByType,
-                            List<BuildWarning> warnings,
-                            List<ValidationError> diagnostics,
-                            Map<String, Arrival> arrivals,
                             Map<FieldCoordinates, Set<ReachableSourceShape>> reachableSourceShapes,
                             TenantScopes tenantScopes,
                             TenantBindingIndex tenantBindings,
@@ -251,36 +145,8 @@ public record GraphitronSchema(
                             List<no.sikt.graphitron.emit.FillQuery.ContextKey> contextKeys) {
         this(types, fields, groupByType(fields), Map.copyOf(entitiesByType), List.copyOf(warnings),
             ContextArgumentClassifier.classify(contextKeys), List.copyOf(diagnostics),
-            Map.copyOf(arrivals), Map.copyOf(reachableSourceShapes), tenantScopes, tenantBindings,
+            Map.copyOf(reachableSourceShapes), tenantScopes, tenantBindings,
             connectionSynthesis, operationMembers, deliveryFacts);
-    }
-
-    /**
-     * Five-arg convenience constructor for tests: no arrival index, so every nested field folds
-     * to the conservative {@link Arrival#MANY}.
-     */
-    public GraphitronSchema(Map<String, GraphitronType> types,
-                            Map<FieldCoordinates, GraphitronField> fields,
-                            Map<String, EntityResolution> entitiesByType,
-                            List<BuildWarning> warnings,
-                            List<ValidationError> diagnostics) {
-        this(types, fields, entitiesByType, warnings, diagnostics, Map.of(), Map.of());
-    }
-
-    /**
-     * Seven-arg convenience constructor for tests that supply a pre-grouped {@code fieldsByType}
-     * and an explicit {@link ContextArgumentClassifier.Classification}: no arrival index.
-     */
-    public GraphitronSchema(Map<String, GraphitronType> types,
-                            Map<FieldCoordinates, GraphitronField> fields,
-                            Map<String, List<GraphitronField>> fieldsByType,
-                            Map<String, EntityResolution> entitiesByType,
-                            List<BuildWarning> warnings,
-                            ContextArgumentClassifier.Classification contextArguments,
-                            List<ValidationError> diagnostics) {
-        this(types, fields, fieldsByType, entitiesByType, warnings, contextArguments, diagnostics, Map.of(), Map.of(),
-            TenantScopes.None.INSTANCE, TenantBindingIndex.EMPTY, ConnectionSynthesisRelation.EMPTY,
-            OperationMemberRelation.EMPTY, DeliveryFactRelation.EMPTY);
     }
 
     private static Map<String, List<GraphitronField>> groupByType(Map<FieldCoordinates, GraphitronField> fields) {
@@ -303,25 +169,6 @@ public record GraphitronSchema(
      */
     public GraphitronType type(String typeName) {
         return types.get(typeName);
-    }
-
-    /**
-     * The field's {@link Source} arm, folding the parent type's ancestor-product {@link Arrival}
-     * into {@link OutputField#source(Arrival)}. The single seam consumers read the arrival arm
-     * through. A missing arrival entry folds to the absorbing {@link Arrival#MANY}, so an
-     * incompletely indexed schema can never mint a spurious {@link Source.OnlyChild}. Returns
-     * {@code null} when the coordinate is absent or does not classify to an {@link OutputField}.
-     */
-    public Source sourceOf(FieldCoordinates coord) {
-        if (!(fields.get(coord) instanceof OutputField out)) {
-            return null;
-        }
-        return out.source(arrivals.getOrDefault(coord.getTypeName(), Arrival.MANY));
-    }
-
-    /** {@link #sourceOf(FieldCoordinates)} keyed by type/field name. */
-    public Source sourceOf(String typeName, String fieldName) {
-        return sourceOf(FieldCoordinates.coordinates(typeName, fieldName));
     }
 
     /**
@@ -402,15 +249,6 @@ public record GraphitronSchema(
     /** {@link #reachableSourceShapes(FieldCoordinates)} keyed by type/field name. */
     public Set<ReachableSourceShape> reachableSourceShapes(String typeName, String fieldName) {
         return reachableSourceShapes(FieldCoordinates.coordinates(typeName, fieldName));
-    }
-
-    /**
-     * Read-only view of the reified index: every coordinate reached through more than one source
-     * shape, keyed to its shape-set union. Single-reach coordinates are absent. Consumed by the
-     * validator's shape-set rule and the mixed-source pipeline tests.
-     */
-    public Map<FieldCoordinates, Set<ReachableSourceShape>> mixedSourceCoordinates() {
-        return reachableSourceShapes;
     }
 
     /**
@@ -558,16 +396,4 @@ public record GraphitronSchema(
     public JoinedTableReprojection joinedTableReprojectionOf(String typeName) {
         return JoinedTableReprojection.of(this, typeName);
     }
-
-    /**
-     * Returns the federation entity-resolution metadata for {@code typeName}, or {@code null}
-     * if the type carries no {@code @key}. The classifier records
-     * one entry here per type whose SDL declaration carries at least one resolvable
-     * {@code @key} alternative; the runtime entity dispatcher consumes these to wire the
-     * {@code _entities} fetcher.
-     */
-    public EntityResolution entityResolution(String typeName) {
-        return entitiesByType.get(typeName);
-    }
-
 }

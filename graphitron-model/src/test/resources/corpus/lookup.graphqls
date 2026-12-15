@@ -2,13 +2,13 @@ type Actor @table(name: "actor") { firstName: String @field(name: "first_name") 
 type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
 type FilmActor @table(name: "film_actor") {
   actors(actor_id: [Int!]! @lookupKey): [Actor!]!
-    @classified(source: OnlyChild, operations: [Join, Lookup, OrderBy, Select], target: List, targetShape: Table)
+    @classified(operations: [Join, Lookup, OrderBy, Select], target: List, targetShape: Table)
 }
 extend type Query {
   filmActor: FilmActor
   "Films fetched by a caller-supplied list of ids, one row back per id."
   filmById(film_id: [ID] @lookupKey): [Film]!
-    @classified(source: Query, operations: [Lookup, OrderBy, Select], target: List, targetShape: Table)
+    @classified(operations: [Lookup, OrderBy, Select], target: List, targetShape: Table)
 
 }
 

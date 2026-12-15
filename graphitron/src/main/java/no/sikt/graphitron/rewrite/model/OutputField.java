@@ -36,27 +36,6 @@ public sealed interface OutputField extends GraphitronField permits RootField, C
     DomainReturnType domainReturnType();
 
     /**
-     * The {@code source} dimension: the field's <em>arrival endpoint</em>, a wrapper around a
-     * {@link SourceShape} whose arm is the arrival cardinality. A <em>storage-free, derived</em> view of
-     * the field's identity plus the {@code parentArrival} the caller supplies ({@link QueryField} →
-     * {@link Source.Root.Query}, {@link MutationField} → {@link Source.Root.Mutation}, both ignoring the
-     * argument since a root is the empty product; {@link ChildField} → {@link Source.OnlyChild} when the
-     * parent's arrival is {@link Arrival#ONE}, else {@link Source.Child}). The {@code Query} /
-     * {@code Mutation} split under {@link Source.Root} is the legality gate over the coordinate's
-     * operation member rows (write members only on {@code Mutation},
-     * {@link OperationMember.NodeResolve} only on {@code Query}).
-     * The arm is the emit-strategy dispatch ({@link Source.Child} → DataLoader,
-     * {@link Source.Root} / {@link Source.OnlyChild} → direct).
-     *
-     * <p>Arrival is a parent-typename-grain fact: every field on one parent folds the same arm,
-     * so it is passed in rather than stored per-leaf (a parent-grain fact copied to child grain is the
-     * derived-fact drift smell). Consumers read the fold through {@link no.sikt.graphitron.rewrite.GraphitronSchema#sourceOf sourceOf}, which
-     * threads the pre-computed {@code ArrivalIndex}; a leaf holding no ancestor fact cannot compute its
-     * own arm.
-     */
-    Source source(Arrival parentArrival);
-
-    /**
      * The {@code target} dimension: the field's <em>projection endpoint</em>, a
      * {@link Target} wrapper ({@link Target.Single} / {@link Target.List}) around the
      * {@link TargetShape} it projects. Built by the leaf producers from the return wrapper plus
@@ -70,8 +49,7 @@ public sealed interface OutputField extends GraphitronField permits RootField, C
      * <strong>Derived</strong> from a bare catalog {@link TargetShape.Table} target combined with
      * <em>holds-records</em>, not switched on leaf identity. "Holds records" is two cases on the
      * catalog-vs-domain split: the source <em>received</em> a record (a {@link ChildField} whose
-     * {@link ChildField#sourceShape()} is {@link SourceShape#Record}, which the {@link Source.OnlyChild} /
-     * {@link Source.Child} arm wraps regardless of arrival), or a service-call / DML-write
+     * {@link ChildField#sourceShape()} is {@link SourceShape#Record}), or a service-call / DML-write
      * member <em>produced</em> one mid-field. Either way the field re-projects the table by
      * correlating the record's keys to the catalog rows (mechanically a {@code VALUES(idx, key...)} join
      * with {@code ORDER BY idx}).
@@ -95,10 +73,8 @@ public sealed interface OutputField extends GraphitronField permits RootField, C
         if (!(target().shape() instanceof TargetShape.Table)) {
             return false;
         }
-        // Read the received-record fact off the leaf's own source shape rather than off source():
-        // the OnlyChild vs Child arrival split is irrelevant here, so requiresReFetch does not
-        // need the ancestor arrival that source() depends on. A RootField has no source shape and
-        // never received a record.
+        // Read the received-record fact off the leaf's own source shape. A RootField has no
+        // source shape and never received a record.
         boolean receivedRecord = this instanceof ChildField cf && cf.sourceShape() == SourceShape.Record;
         // The produced-record half is a member-presence read: each member arm answers
         // OperationMember#producesRecord totally, so no summary-arm switch (and no default arm)

@@ -1,7 +1,7 @@
 type Customer @table(name: "customer") { firstName: String @field(name: "FIRST_NAME") }
 type Store @table(name: "store") {
   customers(customer_id: ID! @lookupKey): [Customer!]! @splitQuery
-    @classified(source: OnlyChild, operations: [Join, Lookup, OrderBy, Select], target: List, targetShape: Table)
+    @classified(operations: [Join, Lookup, OrderBy, Select], target: List, targetShape: Table)
 
 }
 extend type Query { store: Store }

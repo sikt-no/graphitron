@@ -3,7 +3,7 @@
 # The leading underscore keeps this file out of the document glob, so the prelude is a document the
 # loader reads and never one the corpus asserts over.
 #
-# The enums make an assertion validated SDL-side: a typo in a source, operations or target value is a
+# The enums make an assertion validated SDL-side: a typo in an operations, target or source-shape value is a
 # parse or assembly error graphql-java rejects before the harness runs. Each mirrors a sealed arm set
 # in the field model, and ClassifiedDslTest fails the build if the two sides ever drift.
 #
@@ -21,12 +21,10 @@
 # reader shares is what keeps the two halves of an example talking about the same schema.
 #
 # CorpusAnchor binds `category`, deliberately a table no document uses: the anchor is present in every
-# document, so a table any document reached would change that document's arrival fold by existing.
+# document, so a table any document reached would change what that document asserts by existing.
 # Being present in every document, it also appears in every document's expectation blocks, one bound
 # table and one inferred column claim. That is the prelude being part of what each document means, and
 # the alternative, a harness that masks the anchor out, would be a skip-list coordinating two passes.
-
-enum SourceWrapper { Query Mutation OnlyChild Child }
 
 enum Member {
   Select Join OnReturnTable OnParticipant OrderBy PolymorphicOrderBy Paginate Lookup
@@ -54,11 +52,11 @@ enum SynthesisedType { ConnectionType EdgeType PageInfoType FacetsType FacetValu
 
 input Mint { name: String!, as: SynthesisedType! }
 
-# Asserts the dimensional tuple a field classifies to: each endpoint is a wrapper plus a shape, and
-# the operations: list asserts the coordinate's operation-member rows as a multiset of sealed-arm
+# Asserts the dimensional tuple a field classifies to: the target is a wrapper plus a shape, a child
+# field's source is a shape (Table when omitted; a root field declares none), and the operations: list asserts the coordinate's operation-member rows as a multiset of sealed-arm
 # tokens (arm identity and row count, never payloads or the condition rows' table keys).
 directive @classified(
-  source: SourceWrapper!, operations: [Member!]!, target: TargetWrapper!, targetShape: TargetShape!
+  operations: [Member!]!, target: TargetWrapper!, targetShape: TargetShape!
   sourceShape: SourceShape
 ) on FIELD_DEFINITION
 

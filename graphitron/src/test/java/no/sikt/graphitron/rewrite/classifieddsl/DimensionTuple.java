@@ -1,8 +1,9 @@
 package no.sikt.graphitron.rewrite.classifieddsl;
 
+import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.OperationMember;
 import no.sikt.graphitron.rewrite.model.OutputField;
-import no.sikt.graphitron.rewrite.model.Source;
+import no.sikt.graphitron.rewrite.model.SourceShape;
 import no.sikt.graphitron.rewrite.model.Target;
 import no.sikt.graphitron.rewrite.model.TargetShape;
 
@@ -10,18 +11,18 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * The classification verdict the corpus asserts: a {@link Source} (arrival endpoint), the
- * coordinate's {@link OperationMember} rows (the operation axis, asserted as an arm-token
- * multiset), and a {@link Target} (projection endpoint), the dimensional fingerprint the
+ * The classification verdict the corpus asserts: a child field's {@link SourceShape} (null on a
+ * root field), the coordinate's {@link OperationMember} rows (the operation axis, asserted as an
+ * arm-token multiset), and a {@link Target} (projection endpoint), the dimensional fingerprint the
  * {@code @classified} directive carries, exposed by the field model through
- * {@code GraphitronSchema.sourceOf} / {@code GraphitronSchema.operationMembersOf} /
+ * {@link ChildField#sourceShape()} / {@code GraphitronSchema.operationMembersOf} /
  * {@link OutputField#target()}.
  *
  * <p>Each axis is compared at the altitude the {@code @classified} directive can express, the
  * <em>classification coordinate</em> (arm identity), not the payload:
  * <ul>
- *   <li><b>source</b>: full structural equality; {@link Source} carries no heavy payload and is
- *       fully reconstructible from the {@code source:} / {@code sourceShape:} directive arguments.</li>
+ *   <li><b>sourceShape</b>: equality with the {@code sourceShape:} directive argument, which
+ *       defaults to {@link SourceShape#Table} on a child field and is absent on a root field.</li>
  *   <li><b>operations</b>: the {@link OperationMember} arm type tokens, one list entry per member
  *       row, sorted by simple name (a multiset: the condition kind's per-table row count is
  *       voiced, the table keys are not). The row payloads (a condition member's filters, a
@@ -39,7 +40,7 @@ import java.util.List;
  * new-query) and orthogonal slots (FK path, fetcher / loader mechanism, error channel) live beside
  * these axes, so two leaves differing only in a slot share one tuple.
  */
-public record DimensionTuple(Source source,
+public record DimensionTuple(SourceShape sourceShape,
                              List<Class<? extends OperationMember>> operations,
                              TargetVerdict target) {
 
@@ -56,13 +57,17 @@ public record DimensionTuple(Source source,
 
     /**
      * The verdict the field model produces for {@code field}, the {@code actual} side of a corpus
-     * assertion. The {@code source} arm is a parent-grain fact the leaf cannot compute alone, and
-     * the member rows are the relation's, not the leaf's, so the caller supplies both through the
-     * schema seams every consumer reads ({@code GraphitronSchema.sourceOf} /
-     * {@code GraphitronSchema.operationMembersOf}); the {@code target} arm is leaf-derived.
+     * assertion. The member rows are the relation's, not the leaf's, so the caller supplies them
+     * through the schema seam every consumer reads ({@code GraphitronSchema.operationMembersOf});
+     * the source shape and the {@code target} arm are leaf-derived.
      */
-    public static DimensionTuple of(OutputField field, Source source, List<OperationMember> members) {
-        return new DimensionTuple(source, memberArmsOf(members), TargetVerdict.of(field.target()));
+    public static DimensionTuple of(OutputField field, List<OperationMember> members) {
+        return new DimensionTuple(sourceShapeOf(field), memberArmsOf(members), TargetVerdict.of(field.target()));
+    }
+
+    /** The field's source shape: a child field's {@link ChildField#sourceShape()}, null on a root field. */
+    public static SourceShape sourceShapeOf(OutputField field) {
+        return field instanceof ChildField child ? child.sourceShape() : null;
     }
 
     /**

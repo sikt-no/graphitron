@@ -9,7 +9,7 @@ extend type Query {
     "One of two carriers sharing a connection name, tagged for a stable contract and shareable. The shared types carry only the tag both carriers carry, and are shareable because this one is."
     stableFilms(filter: FilmFilter): [Film!]! @asConnection(connectionName: "FilmConnection") @defaultOrder(primaryKey: true)
         @tag(name: "public") @tag(name: "stable") @shareable
-        @classified(source: Query, operations: [OnReturnTable, OrderBy, Paginate, Select], target: Single, targetShape: Connection)
+        @classified(operations: [OnReturnTable, OrderBy, Paginate, Select], target: Single, targetShape: Connection)
 
         @synthesises(mints: [
             {name: "FilmConnection", as: ConnectionType},
@@ -20,7 +20,7 @@ extend type Query {
     "The other carrier, tagged for an experimental contract and not shareable."
     experimentalFilms(filter: FilmFilter): [Film!]! @asConnection(connectionName: "FilmConnection") @defaultOrder(primaryKey: true)
         @tag(name: "public") @tag(name: "experimental")
-        @classified(source: Query, operations: [OnReturnTable, OrderBy, Paginate, Select], target: Single, targetShape: Connection)
+        @classified(operations: [OnReturnTable, OrderBy, Paginate, Select], target: Single, targetShape: Connection)
 
         @synthesises(mints: [
             {name: "FilmConnection", as: ConnectionType},

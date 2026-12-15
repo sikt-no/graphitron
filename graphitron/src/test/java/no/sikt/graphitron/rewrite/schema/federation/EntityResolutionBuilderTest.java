@@ -45,7 +45,7 @@ class EntityResolutionBuilderTest {
                 id: ID! @nodeId
             }
             """);
-        assertThat(schema.entityResolution("Customer"))
+        assertThat(schema.entitiesByType().get("Customer"))
             .as("a node with no key is Query.node's, not an entity")
             .isNull();
     }
@@ -58,7 +58,7 @@ class EntityResolutionBuilderTest {
                 id: ID! @nodeId
             }
             """);
-        var resolution = schema.entityResolution("Customer");
+        var resolution = schema.entitiesByType().get("Customer");
         assertThat(resolution).as("the minted id key makes the node an entity").isNotNull();
         assertThat(resolution.alternatives()).hasSize(1);
         var alt = resolution.alternatives().get(0);
@@ -78,7 +78,7 @@ class EntityResolutionBuilderTest {
                 id: ID! @nodeId
             }
             """);
-        var resolution = schema.entityResolution("Customer");
+        var resolution = schema.entitiesByType().get("Customer");
         assertThat(resolution).isNotNull();
         assertThat(resolution.alternatives()).hasSize(1);
         var alt = resolution.alternatives().get(0);
@@ -97,7 +97,7 @@ class EntityResolutionBuilderTest {
                 name: String
             }
             """);
-        var resolution = schema.entityResolution("Language");
+        var resolution = schema.entitiesByType().get("Language");
         assertThat(resolution).isNotNull();
         assertThat(resolution.alternatives()).hasSize(1);
         var alt = resolution.alternatives().get(0);
@@ -128,7 +128,7 @@ class EntityResolutionBuilderTest {
     @Test
     void multipleKeyDirectives_produceMultipleAlternatives() {
         var resolution = TestSchemaHelper.buildSchema(FEDERATION_DIRECTIVES + FILM_WITH_TWO_KEYS)
-            .entityResolution("Film");
+            .entitiesByType().get("Film");
         assertThat(resolution).isNotNull();
         assertThat(resolution.alternatives())
             .as("a node's authored keys alone are its alternatives where no id key is minted")
@@ -139,7 +139,7 @@ class EntityResolutionBuilderTest {
 
     @Test
     void multipleKeyDirectives_onANodeInAFederationLinkedGraph_addTheMintedIdKeyLast() {
-        var resolution = buildFederated(FILM_WITH_TWO_KEYS).entityResolution("Film");
+        var resolution = buildFederated(FILM_WITH_TWO_KEYS).entitiesByType().get("Film");
         assertThat(resolution).isNotNull();
         assertThat(resolution.alternatives())
             .extracting(a -> a.requiredFields().toString())
@@ -158,7 +158,7 @@ class EntityResolutionBuilderTest {
                 id: ID! @nodeId
             }
             """);
-        var resolution = schema.entityResolution("Customer");
+        var resolution = schema.entitiesByType().get("Customer");
         assertThat(resolution).isNotNull();
         assertThat(resolution.alternatives())
             .as("@node + explicit @key(fields: \"id\") dedups to one alternative")
@@ -184,7 +184,7 @@ class EntityResolutionBuilderTest {
                 inventoryId: Int @field(name: "inventory_id")
             }
             """);
-        var resolution = schema.entityResolution("Rental");
+        var resolution = schema.entitiesByType().get("Rental");
         assertThat(resolution).isNotNull();
         assertThat(resolution.alternatives()).hasSize(1);
         var alt = resolution.alternatives().get(0);
@@ -207,7 +207,7 @@ class EntityResolutionBuilderTest {
                 id: ID! @nodeId
             }
             """);
-        var alt = schema.entityResolution("Customer").alternatives().get(0);
+        var alt = schema.entitiesByType().get("Customer").alternatives().get(0);
         assertThat(alt).isInstanceOf(KeyAlternative.NodeId.class);
         assertThat(alt.requiredFields())
             .as("NodeId.requiredFields() is the derived constant [id], not stored state")
@@ -222,7 +222,7 @@ class EntityResolutionBuilderTest {
                 languageId: Int @field(name: "language_id")
             }
             """);
-        var resolution = schema.entityResolution("Language");
+        var resolution = schema.entitiesByType().get("Language");
         assertThat(resolution).isNotNull();
         assertThat(resolution.alternatives()).hasSize(1);
         assertThat(resolution.alternatives().get(0).resolvable())
@@ -249,7 +249,7 @@ class EntityResolutionBuilderTest {
                 name: String
             }
             """);
-        var resolution = schema.entityResolution("Film");
+        var resolution = schema.entitiesByType().get("Film");
         assertThat(resolution)
             .as("a key another subgraph resolves by, over a path field or a nested selection, keeps the type an entity")
             .isNotNull();
@@ -271,7 +271,7 @@ class EntityResolutionBuilderTest {
                 languageId: Int @field(name: "language_id")
             }
             """);
-        assertThat(schema.entityResolution("Language")).isNull();
+        assertThat(schema.entitiesByType().get("Language")).isNull();
     }
 
     @Test
@@ -292,7 +292,7 @@ class EntityResolutionBuilderTest {
         assertThat(schema.type("FooRec"))
             .as("reference-only stub stays classified, not demoted")
             .isNotInstanceOf(UnclassifiedType.class);
-        assertThat(schema.entityResolution("FooRec"))
+        assertThat(schema.entitiesByType().get("FooRec"))
             .as("no entity resolution is built for a reference-only stub")
             .isNull();
     }

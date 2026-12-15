@@ -1,8 +1,8 @@
 package no.sikt.graphitron.rewrite.model;
 
 /**
- * The shape of what arrives at {@code env.getSource()} for a nested-source field (a {@link Source.OnlyChild}
- * / {@link Source.Child} arm): the source-side endpoint of the field's edge, on the same mirror/reflect
+ * The shape of what arrives at {@code env.getSource()} for a nested-source field (a
+ * {@link ChildField}): the source-side endpoint of the field's edge, on the same mirror/reflect
  * vocabulary the {@link TargetShape} base shapes use for the output.
  *
  * <ul>
@@ -19,8 +19,8 @@ package no.sikt.graphitron.rewrite.model;
  * </ul>
  *
  * <p>Source-shape is a projection of the parent producer's {@link OutputField#domainReturnType()}
- * (the catalog-vs-domain split), materialised onto the {@link Source.OnlyChild} / {@link Source.Child}
- * arm at the classify boundary, not a second independently-classified fact. {@link Source.Root} fields
+ * (the catalog-vs-domain split), read off the classified {@link ChildField} leaf
+ * ({@link ChildField#sourceShape()}), not a second independently-classified fact. Root fields
  * ({@code Query} / {@code Mutation}) have no source and therefore no source-shape.
  */
 public enum SourceShape {

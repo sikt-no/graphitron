@@ -28,20 +28,6 @@ public sealed interface ChildField extends OutputField
             ChildField.ErrorsField {
 
     /**
-     * The source arrives wrapping this field's {@link #sourceShape()}: {@link Source.OnlyChild}
-     * when exactly one source object reaches the fetcher (direct SQL), else the
-     * {@link Source.Child} absorbing arm (DataLoader-batched, correct as a one-element batch).
-     * The arm is a derived view of a parent-grain fact the caller supplies, not a stored per-leaf
-     * component; see {@link OutputField#source(Arrival)} and
-     * {@link no.sikt.graphitron.rewrite.GraphitronSchema#sourceOf sourceOf}.
-     */
-    @Override default Source source(Arrival parentArrival) {
-        return parentArrival == Arrival.ONE
-            ? new Source.OnlyChild(sourceShape())
-            : new Source.Child(sourceShape());
-    }
-
-    /**
      * The shape of what arrives at {@code env.getSource()} for this field: a projection of the
      * parent type's backing. A {@code @table}-backed parent puts a table row
      * ({@link SourceShape#Table}); a {@code @service} / DML payload or DTO parent hands back a
@@ -462,8 +448,7 @@ public sealed interface ChildField extends OutputField
      *
      * <p>"Batched" names what distinguishes this leaf from the inline {@link TableField}: the
      * field launches its own keyed, DataLoader-batched re-query anchor (the {@link BatchKeyField}
-     * capability sense; distinct from the arrival-cardinality sense in which {@link Source.Child}
-     * fetchers are DataLoader-batched, which applies to arrival, not to this leaf axis).
+     * capability sense).
      *
      * @param sourceShape the source gate: {@link SourceShape#Table} for a catalog table-row
      *     parent (the {@code @splitQuery} shape), {@link SourceShape#Record} for a

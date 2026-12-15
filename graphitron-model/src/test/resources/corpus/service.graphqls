@@ -2,7 +2,7 @@ type Language @table(name: "language") { name: String }
 
 type FilmDetails {
   "A terminal record read: the property comes off the record the producer handed back, so there is no operation at all."
-  title: String @classified(source: Child, operations: [], target: Single, targetShape: Field, sourceShape: Record)
+  title: String @classified(operations: [], target: Single, targetShape: Field, sourceShape: Record)
 }
 
 type Film @table(name: "film") {

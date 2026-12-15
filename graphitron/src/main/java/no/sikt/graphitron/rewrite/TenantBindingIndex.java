@@ -50,7 +50,7 @@ import no.sikt.graphitron.model.diagnostics.ValidationError;
  * The per-field tenant-binding fold: assigns every classified {@link OutputField} its
  * {@link TenantBinding} arm, and every federation entity type its
  * {@link TenantBinding.EntityRepBound}, from the column mappings the classification already
- * carries. Computed once post-walk (an ancestor-context fact, like {@code ArrivalIndex});
+ * carries. Computed once post-walk (an ancestor-context fact);
  * threaded onto {@link GraphitronSchema#tenantBindings()} for the validator and the
  * tenant-routing emitters to read one fact.
  *

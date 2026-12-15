@@ -19,11 +19,11 @@ import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.GraphitronSchemaBuilder;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.generators.GeneratorCoverageTest;
+import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.OperationMember;
 import no.sikt.graphitron.rewrite.model.OutputField;
-import no.sikt.graphitron.rewrite.model.Source;
 import no.sikt.graphitron.rewrite.model.SourceShape;
 import no.sikt.graphitron.rewrite.model.Target;
 import no.sikt.graphitron.rewrite.model.TargetShape;
@@ -42,7 +42,7 @@ import java.util.stream.Collectors;
  * Drives the spec-by-example corpus: parses an annotated fixture schema, runs <em>today's</em>
  * classifier, and for each {@code @classified} / {@code @classifiedType} coordinate compares the
  * directive's declared verdict against what the classifier produces (read off the field model's
- * {@code sourceOf} / {@code operationMembersOf} schema seams and the leaf's {@code target()} for fields, off the sealed leaf's
+ * {@code operationMembersOf} schema seam and the leaf's {@code target()} for fields, off the sealed leaf's
  * simple name for types).
  *
  * <p>The fixture's test-only directives ({@link CorpusDocuments#prelude()}) are prepended before the
@@ -240,13 +240,11 @@ public final class ClassifiedHarness {
                 + "OutputField (got " + (field == null ? "null" : field.getClass().getSimpleName())
                 + "); the corpus asserts successful classification only.");
         }
-        DimensionTuple expected = new DimensionTuple(sourceArg(d), operationsArg(d), targetArg(d));
-        // The arrival arm is the parent-type ancestor-product fold and the member rows are the
-        // minted relation's, both read through the schema seams every consumer reads (a leaf
-        // cannot compute its own arm, and the corpus asserts the production, not the leaf-derived
-        // comparison side). target stays leaf-derived.
-        DimensionTuple actual = DimensionTuple.of(out, schema.sourceOf(parentType, fieldName),
-            schema.operationMembersOf(parentType, fieldName));
+        DimensionTuple expected = new DimensionTuple(sourceShapeArg(d, out), operationsArg(d), targetArg(d));
+        // The member rows are the minted relation's, read through the schema seam every consumer
+        // reads (the corpus asserts the production, not a leaf-derived comparison side). The
+        // source shape and target stay leaf-derived.
+        DimensionTuple actual = DimensionTuple.of(out, schema.operationMembersOf(parentType, fieldName));
         return new FieldCase(parentType, fieldName, expected, actual, out.getClass());
     }
 
@@ -257,32 +255,17 @@ public final class ClassifiedHarness {
     }
 
     /**
- * The {@code source:} arrival wrapper, reconstructed in full from the directive: the flat
-     * {@code SourceWrapper} enum names the wrapper arm ({@link Source.Root.Query} / {@link Source.Root.Mutation}
-     * / {@link Source.OnlyChild} / {@link Source.Child}), and the nested arms take their {@link SourceShape}
-     * from {@code sourceShape:}. {@link Source} carries no heavy payload, so the whole value is asserted by
-     * structural equality against {@link OutputField#source()}.
+     * The child field's source-shape. Defaults to {@link SourceShape#Table} (the common
+     * catalog-backed case) on a child field when the arg is absent, so only the record-source rows
+     * declare {@code sourceShape: Record} explicitly; a root field has none. A row that should be
+     * {@code Record} but omits the arg fails loudly, and so does a root field declaring one.
      */
-    private static Source sourceArg(Directive d) {
-        String w = enumArg(d, "source");
-        return switch (w) {
-            case "Query" -> new Source.Root.Query();
-            case "Mutation" -> new Source.Root.Mutation();
-            case "OnlyChild" -> new Source.OnlyChild(sourceShapeArg(d));
-            case "Child" -> new Source.Child(sourceShapeArg(d));
-            default -> throw new AssertionError("@classified: unknown source wrapper '" + w + "'");
-        };
-    }
-
-    /**
- * The nested-arm source-shape. Defaults to {@link SourceShape#Table} (the common
-     * catalog-backed case) when the arg is absent, so only the record-source rows declare
-     * {@code sourceShape: Record} explicitly. A row that should be {@code Record} but omits the arg
-     * fails loudly: the expected {@code Child(Table)} mismatches the actual {@code Child(Record)}.
-     */
-    private static SourceShape sourceShapeArg(Directive d) {
+    private static SourceShape sourceShapeArg(Directive d, OutputField field) {
         Argument a = d.getArgument("sourceShape");
-        return a == null ? SourceShape.Table : SourceShape.valueOf(((EnumValue) a.getValue()).getName());
+        if (a != null) {
+            return SourceShape.valueOf(((EnumValue) a.getValue()).getName());
+        }
+        return field instanceof ChildField ? SourceShape.Table : null;
     }
 
     /**
@@ -413,20 +396,6 @@ public final class ClassifiedHarness {
     /** The {@code TypeVerdict} enum constants as declared in {@link CorpusDocuments#prelude()}. */
     public static Set<String> typeVerdictEnumConstants() {
         return preludeEnumConstants("TypeVerdict");
-    }
-
-    /** The {@code SourceWrapper} enum constants as declared in {@link CorpusDocuments#prelude()}. */
-    public static Set<String> sourceWrapperEnumConstants() {
-        return preludeEnumConstants("SourceWrapper");
-    }
-
-    /**
-     * The simple names of the sealed {@link Source} leaf arms (the live arrival-wrapper set). Uses the
-     * recursive leaf walker so {@link Source.Root} flattens to its {@code Query} / {@code Mutation} leaves,
-     * matching the flat {@code SourceWrapper} SDL enum.
-     */
-    public static List<String> sourceWrapperArmSimpleNames() {
-        return sealedLeafSimpleNames(Source.class);
     }
 
     /** The {@code Member} enum constants as declared in {@link CorpusDocuments#prelude()}. */

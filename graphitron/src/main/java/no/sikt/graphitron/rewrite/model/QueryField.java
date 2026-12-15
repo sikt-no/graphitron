@@ -27,12 +27,6 @@ public sealed interface QueryField extends RootField
             QueryField.QueryTableInterfaceField, QueryField.QueryInterfaceField,
             QueryField.QueryUnionField {
 
-    /**
-     * Every {@code QueryField} leaf is on the {@code Query} root, so the source is
-     * {@link Source.Root.Query}; the root is the empty product and ignores {@code parentArrival}.
-     */
-    @Override default Source source(Arrival parentArrival) { return new Source.Root.Query(); }
-
     @Override default Target target() {
         return switch (this) {
             // Catalog table reads: wrap(...) keeps the Connection -> Single(Connection) decomposition.

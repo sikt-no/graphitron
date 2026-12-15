@@ -1,7 +1,7 @@
 enum Severity { LOW HIGH }
 type ExtraFieldError @error(handlers: [{handler: GENERIC, className: "no.sikt.graphitron.codereferences.dummyreferences.SeverityException"}])
     @classifiedType(as: ErrorType) {
-  path: [String!]! @classified(source: Child, operations: [], target: List, targetShape: Field, sourceShape: Record)
+  path: [String!]! @classified(operations: [], target: List, targetShape: Field, sourceShape: Record)
   message: String!
   severity: Severity!
 }

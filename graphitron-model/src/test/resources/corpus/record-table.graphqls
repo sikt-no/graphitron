@@ -2,13 +2,13 @@ type Language @table(name: "language") { name: String }
 
 type FilmDetails {
   language: Language @reference(path: [{key: "film_language_id_fkey"}])
-    @classified(source: Child, operations: [Join, Reentry, Select], target: Single, targetShape: Table, sourceShape: Record)
+    @classified(operations: [Join, Reentry, Select], target: Single, targetShape: Table, sourceShape: Record)
 
 }
 
 type Film @table(name: "film") {
   language: Language @reference(path: [{key: "film_language_id_fkey"}])
-    @classified(source: OnlyChild, operations: [Join, Select], target: Single, targetShape: Table)
+    @classified(operations: [Join, Select], target: Single, targetShape: Table)
   details: FilmDetails
 }
 

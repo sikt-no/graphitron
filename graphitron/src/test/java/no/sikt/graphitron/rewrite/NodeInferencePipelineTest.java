@@ -1,7 +1,6 @@
 package no.sikt.graphitron.rewrite;
 
 import graphql.schema.GraphQLObjectType;
-import no.sikt.graphitron.rewrite.model.Arrival;
 import no.sikt.graphitron.rewrite.model.CallSiteCompaction;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
@@ -210,18 +209,6 @@ class NodeInferencePipelineTest {
             .as("returned by no field, reached only as a seed")
             .contains("Foo");
         assertThat(bundle(sdl).model().types()).containsKey("Foo");
-    }
-
-    @Test
-    void anInferredNodeFoldsToManyInTheArrivalIndex() {
-        // Node lookups arrive batched, so a node is Many regardless of how many field edges reach
-        // it. Foo has exactly one non-list reaching edge, which would fold to One without the seed.
-        var assembled = walkBundle("""
-            type Foo implements Node @table(name: "bar") { id: ID! name: String }
-            type Query { foo: Foo }
-            """).assembled();
-
-        assertThat(ArrivalIndex.compute(assembled, fixtureNodes()).of("Foo")).isEqualTo(Arrival.MANY);
     }
 
     @Test

@@ -2,14 +2,14 @@ type Film @table(name: "film") { title: String }
 type Actor @table(name: "actor") { firstName: String @field(name: "FIRST_NAME") }
 union FilmOrActor @classifiedType(as: UnionType) = Film | Actor
 type FilmActor @table(name: "film_actor") {
-  related: FilmOrActor @classified(source: OnlyChild, operations: [Select], target: Single, targetShape: Union)
+  related: FilmOrActor @classified(operations: [Select], target: Single, targetShape: Union)
   "The batched half of the union child; the film_actor foreign-key columns sit inside its primary key, which is what makes the parent-holds-FK side list-valued."
-  relatedList: [FilmOrActor!]! @classified(source: OnlyChild, operations: [Select], target: List, targetShape: Union)
+  relatedList: [FilmOrActor!]! @classified(operations: [Select], target: List, targetShape: Union)
 }
 extend type Query {
   filmActor: FilmActor
   "The union root, same Select verdict as the child."
-  search: FilmOrActor @classified(source: Query, operations: [Select], target: Single, targetShape: Union)
+  search: FilmOrActor @classified(operations: [Select], target: Single, targetShape: Union)
 }
 
 { filmActor { related { ... on Film { title } ... on Actor { firstName } } } }

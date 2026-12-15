@@ -26,7 +26,7 @@ import static no.sikt.graphitron.model.grammar.DirectiveArgs.argString;
  * several consumers read the directive straight off SDL and stayed consistent with the classifier
  * by coincidence. Inference splits the two, and each of those consumers is a place an inferred node
  * and an explicit one would otherwise behave differently: reachability seeding
- * ({@code SchemaReachability}), arrival folding ({@code ArrivalIndex}), federation entity membership
+ * ({@code SchemaReachability}), federation entity membership
  * ({@link no.sikt.graphitron.model.schema.federation.KeyNodeSynthesiser}). They all call this
  * instead.
  *

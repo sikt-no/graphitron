@@ -1,15 +1,15 @@
 extend type Query @classifiedType(as: RootType) {
   "A single film, fetched by primary key."
-  film: Film @classified(source: Query, operations: [Select], target: Single, targetShape: Table)
+  film: Film @classified(operations: [Select], target: Single, targetShape: Table)
 
   "The same table as a Relay connection: the window and the order it needs are operations of their own."
-  films: [Film!]! @asConnection @classified(source: Query, operations: [OrderBy, Paginate, Select], target: Single, targetShape: Connection)
+  films: [Film!]! @asConnection @classified(operations: [OrderBy, Paginate, Select], target: Single, targetShape: Connection)
 
 }
 
 type Film @table(name: "film") @classifiedType(as: TableType) {
   "The film's display title."
-  title: String @classified(source: Child, operations: [Select], target: Single, targetShape: Column)
+  title: String @classified(operations: [Select], target: Single, targetShape: Column)
 }
 
 {

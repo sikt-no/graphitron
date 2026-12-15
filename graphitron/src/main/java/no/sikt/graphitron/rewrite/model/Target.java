@@ -2,16 +2,14 @@ package no.sikt.graphitron.rewrite.model;
 
 /**
  * The {@code target} axis: the field's <em>projection endpoint</em>, a wrapper around a
- * {@link TargetShape} whose arm is the field's own output cardinality. The same {@code wrapper(shape)}
- * form as {@link Source}, at the other end of the field's edge: {@link Single} | {@link List} wrapping
- * the shape the field projects.
+ * {@link TargetShape} whose arm is the field's own output cardinality: {@link Single} | {@link List}
+ * wrapping the shape the field projects.
  *
  * <p>The wrapper is read straight off the field's GraphQL return type ({@code field.getType()} /
  * {@link FieldWrapper}): the value the retired {@code SourceKey.Cardinality} computed from
  * {@code wrapper().isList()}. Keeping cardinality <em>as a wrapper bound to this endpoint</em>, never a
- * free {@code One} / {@code Many} enum, is the structural fix the wrapper algebra exists to hold: the
- * same {@code {One, Many}} values appear on the {@link Source} wrapper (accumulated) and here (local), so
- * a detached cardinality value would be ambiguous. A Relay connection is {@code Single(Connection(inner))}
+ * free {@code One} / {@code Many} enum, is the structural fix the wrapper algebra exists to hold: a
+ * detached cardinality value would be ambiguous between the two ends of the field's edge. A Relay connection is {@code Single(Connection(inner))}
  * (the windowed read is the coordinate's {@link OperationMember.Paginate} member, not a wrapper fact).
  *
  * <p>{@code target()} is the projection-axis primitive; the {@code mapping} axis was later retired and

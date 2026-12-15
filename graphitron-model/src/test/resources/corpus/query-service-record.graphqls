@@ -1,6 +1,6 @@
 type FilmDetails {
   "A terminal record read: the property comes off the record the producer handed back."
-  title: String @classified(source: OnlyChild, operations: [], target: Single, targetShape: Field, sourceShape: Record)
+  title: String @classified(operations: [], target: Single, targetShape: Field, sourceShape: Record)
 }
 extend type Query {
   "A root @service into a record-backed type: the call produces the record, which is materialized rather than projected from the catalog. The root analog of a scalar service child, with the producer's reflected return type binding the payload."
