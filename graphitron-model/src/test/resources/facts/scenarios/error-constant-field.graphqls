@@ -1,0 +1,112 @@
+# An @error type carries an object that is the same for every error of the type, here a name for the
+# kind of error in three languages: a field returning the author's own type, built by a @construct
+# whose every slot a text fills. The texts are captured beside their entries, and the pairs' context is
+# LITERAL, a text being looked up nowhere. The construct is a CONSTRUCT claim like any other, and the
+# slots its texts fill are LITERAL rows of graphitron_field_slot_fill_type, java.lang.String, so the
+# type the construct builds holds three String components, though no nesting occurrence reaches it.
+#
+# The construct reads nothing from its parent, an exception rather than a row, so it is no
+# CONSTRUCT_SOURCE_UNSUPPORTED; and the field is read from no getter of the handler's class, so it is
+# no ERROR_FIELD_UNREADABLE either. The graph draws no defect.
+#
+# An @outbox(on: ERROR) reads the constructed field of whichever error was claimed, every member of the
+# union building it: whole, a CONSTRUCT key, or one field of it, a CONSTRUCT_FIELD key.
+
+extend schema @withConfiguration(outboxTable: "outbox")
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+}
+
+input FilmInput { title: String }
+
+"A name for a kind of error, in each language the schema writes one in."
+type Feilnavn {
+  nb: String!
+  nn: String!
+  en: String!
+}
+
+type FilmLanguageMissing @error(handlers: [{handler: DATABASE, sqlState: "23503"}]) {
+  path: [String!]!
+  message: String!
+  navn: Feilnavn! @construct(argMapping: """
+    nb: "Språket finnes ikke",
+    nn: "Språket finst ikkje",
+    en: "The language does not exist"
+  """)
+}
+
+type FilmGone @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException"}]) {
+  path: [String!]!
+  message: String!
+  navn: Feilnavn! @construct(argMapping: """nb: "Filmen, borte", nn: "Filmen, borte", en: "The film, gone" """)
+}
+
+union FilmInsertError = FilmLanguageMissing | FilmGone
+
+type FilmInsertPayload {
+  film: Film
+  errors: [FilmInsertError]
+}
+
+type Mutation {
+  createFilm(in: FilmInput!): FilmInsertPayload
+    @mutation(typeName: INSERT, table: "film")
+    @outbox(on: ERROR, event: "FilmFailed", argMapping: "feilnavn: $error.navn, navnNb: $error.navn.nb")
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+extend schema @expectEquals(relation: "graphitron_ast_argmapping_literal_entry", rows: """
+  position, text
+  0,        Språket finnes ikke
+  1,        Språket finst ikkje
+  2,        The language does not exist
+  0,        "Filmen, borte"
+  1,        "Filmen, borte"
+  2,        "The film, gone"
+  """)
+
+extend schema @expectEquals(relation: "graphitron_argmapping_pair", where: "directive_name = 'construct'", rows: """
+  coordinate,               target_name, context
+  FilmLanguageMissing.navn, nb,          LITERAL
+  FilmLanguageMissing.navn, nn,          LITERAL
+  FilmLanguageMissing.navn, en,          LITERAL
+  FilmGone.navn,            nb,          LITERAL
+  FilmGone.navn,            nn,          LITERAL
+  FilmGone.navn,            en,          LITERAL
+  """)
+
+extend schema @expectEquals(relation: "graphitron_binding_claim", where: "kind = 'CONSTRUCT'", rows: """
+  coordinate,               kind
+  FilmLanguageMissing.navn, CONSTRUCT
+  FilmGone.navn,            CONSTRUCT
+  """)
+
+extend schema @expectEquals(relation: "graphitron_field_slot_fill_type", rows: """
+  coordinate,               element_coordinate, position, value_type,       kind
+  FilmLanguageMissing.navn, Feilnavn.nb,        0,        java.lang.String, LITERAL
+  FilmLanguageMissing.navn, Feilnavn.nn,        0,        java.lang.String, LITERAL
+  FilmLanguageMissing.navn, Feilnavn.en,        0,        java.lang.String, LITERAL
+  FilmGone.navn,            Feilnavn.nb,        0,        java.lang.String, LITERAL
+  FilmGone.navn,            Feilnavn.nn,        0,        java.lang.String, LITERAL
+  FilmGone.navn,            Feilnavn.en,        0,        java.lang.String, LITERAL
+  """)
+
+extend schema @expectEquals(relation: "graphitron_construct_component", rows: """
+  type_name, slot, position, java_type
+  Feilnavn,  nb,   0,        java.lang.String
+  Feilnavn,  nn,   1,        java.lang.String
+  Feilnavn,  en,   2,        java.lang.String
+  """)
+
+extend schema @expectEquals(relation: "graphitron_outbox_key", where: "coordinate = 'Mutation.createFilm'", rows: """
+  key_name, fill,  reads,           source_path, outcome_type_name, errors_field_name
+  feilnavn, ERROR, CONSTRUCT,       navn,        FilmInsertPayload, errors
+  navnNb,   ERROR, CONSTRUCT_FIELD, navn.nb,     FilmInsertPayload, errors
+  """)

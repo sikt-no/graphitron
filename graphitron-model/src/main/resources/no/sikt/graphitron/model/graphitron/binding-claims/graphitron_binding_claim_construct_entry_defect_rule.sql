@@ -106,3 +106,25 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
                     WHERE d.graph_name = tf.graph_name AND d.coordinate = tf.coordinate
                       AND d.directive_name IN ('reference', 'splitQuery', 'externalField', 'service', 'routine', 'mutation'))))
  GROUP BY da.graph_name, da.source_name, da.source_line, da.source_column
+UNION ALL
+-- A text filling a slot of the type a @construct builds that a field other than a plain String one
+-- reads, as graphitron_construct_slot pairs them: a text is a String, and a foreign @nodeId or a field
+-- of another type reads its slot as something else. At the mapping, once per mapping, the detail the
+-- first such slot and the field reading it.
+SELECT p.graph_name, p.source_name, p.source_line, p.source_column,
+       'ARGMAPPING_SOURCE_MISFIT',
+       MIN(p.target_name || ': a text fills only a String field, and ' || tf.coordinate || ' is ' || tf.type_sdl),
+       'binding-claims'
+  FROM graphitron_construct_slot cs
+  JOIN graphitron_argmapping_pair p
+    ON p.graph_name = cs.graph_name AND p.coordinate = cs.coordinate
+   AND p.directive_name = cs.directive_name AND p.ordinal = cs.ordinal AND p.owner = cs.owner
+   AND p.target_kind = cs.target_kind AND p.target_name = cs.target_name
+  JOIN graphitron_field tf
+    ON tf.graph_name = cs.graph_name AND tf.coordinate = cs.element_coordinate
+ WHERE cs.graph_name = ?1 AND (p.context = 'LITERAL'
+   AND (tf.named_type <> 'String' OR tf.list_depth > 0
+        OR EXISTS (SELECT 1 FROM graphitron_binding_claim c
+                    WHERE c.graph_name = tf.graph_name AND c.coordinate = tf.coordinate
+                      AND c.kind = 'FOREIGN_NODE_ID')))
+ GROUP BY p.graph_name, p.source_name, p.source_line, p.source_column

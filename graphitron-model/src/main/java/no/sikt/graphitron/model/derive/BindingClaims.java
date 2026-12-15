@@ -11,6 +11,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM_CONTAINER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_SLOT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_SLOT_FILL_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT_SLOT;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.name;
@@ -99,6 +100,12 @@ public final class BindingClaims {
         RuleText.stage(dsl, cs, constructKey, List.of(cs.GRAPH_NAME, cs.COORDINATE, cs.ELEMENT_COORDINATE,
                 cs.POSITION, cs.DIRECTIVE_NAME, cs.ORDINAL, cs.OWNER, cs.TARGET_KIND, cs.TARGET_NAME),
             noCondition(), "graphitron", STAGE, "graphitron_construct_slot_rule", graph);
+        // The slots each construct fills with a text, after the construct slots they read.
+        var ft = GRAPHITRON_FIELD_SLOT_FILL_TYPE;
+        var fillTypeKey = List.<Field<?>>of(ft.GRAPH_NAME, ft.COORDINATE, ft.ELEMENT_COORDINATE, ft.POSITION,
+            ft.VALUE_TYPE, ft.KIND);
+        RuleText.stage(dsl, ft, fillTypeKey, fillTypeKey, ft.KIND.eq("LITERAL"), "graphitron", STAGE,
+            "graphitron_field_slot_fill_literal_type_rule", graph);
         EntryDefects.derive(dsl, graph, EntryDefects.BINDING_CLAIMS, EntryDefects.BINDING_CLAIM_FOREIGNS,
             EntryDefects.BINDING_CLAIM_CONSTRUCTS);
     }

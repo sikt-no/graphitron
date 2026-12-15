@@ -192,7 +192,8 @@ UNION ALL
 -- class; an enum is not compared, since a getter may hand graphql-java the enum's name or a constant
 -- of any Java enum, which it writes by its name. A field carrying @nodeId is not judged here: it
 -- encodes what the getter yields into the id, so the getter has to yield the node's key column,
--- which is known from node-key-columns on, and binding-claims judges it. Each handler's class is
+-- which is known from node-key-columns on, and binding-claims judges it. Nor is a field carrying
+-- @construct, which is built from its mapping and read from no getter. Each handler's class is
 -- read off graphitron_error_handler_source; a handler resolving to no class is judged nowhere. The
 -- detail is the class.
 SELECT DISTINCT hs.graph_name, el.source_name, el.source_line, el.source_column,
@@ -215,6 +216,9 @@ SELECT DISTINCT hs.graph_name, el.source_name, el.source_line, el.source_column,
  WHERE hs.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphql_directive_application nid
                     WHERE nid.graph_name = f.graph_name AND nid.coordinate = f.coordinate
                       AND nid.directive_name = 'nodeId')
+   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application ca
+                    WHERE ca.graph_name = f.graph_name AND ca.coordinate = f.coordinate
+                      AND ca.directive_name = 'construct')
    AND NOT EXISTS (SELECT 1 FROM code_read_slot s
                     WHERE hs.kind = 'CLASS' AND s.source_name = hs.class_source_name
                       AND s.class_name = hs.class_name

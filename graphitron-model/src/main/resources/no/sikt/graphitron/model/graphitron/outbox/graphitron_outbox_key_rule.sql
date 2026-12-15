@@ -287,7 +287,10 @@ UNION ALL
 -- An $error path on an ERROR message, resolved against the errors field graphitron_producer_outcome
 -- names for the field: __typename, the error type's name, which no type declares as a field; or a
 -- field every error type the errors field holds declares, with one type among them, so the payload
--- has one shape whichever error it was.
+-- has one shape whichever error it was. A field whose type is an object is read only where a
+-- @construct builds it on every such error type: whole, as the object it builds, or one step deeper,
+-- the path's second name a String field of that object. A construct on an @error type is one of texts,
+-- so its object holds texts only.
 SELECT r.graph_name,
        r.coordinate,
        r.ordinal,
@@ -295,7 +298,26 @@ SELECT r.graph_name,
        r.origin,
        r.position,
        'ERROR' AS fill,
-       CAST(NULL AS VARCHAR) AS reads,
+       CASE WHEN LOCATE('.', SUBSTRING(r.bound_to, 8)) > 0 THEN 'CONSTRUCT_FIELD'
+            WHEN EXISTS (SELECT 1
+                           FROM (SELECT er.graph_name, er.type_name, er.field_name, tm.member_type_name
+                                  FROM graphitron_errors_field er
+                                  JOIN graphitron_type_member tm
+                                    ON tm.graph_name = er.graph_name AND tm.container_name = er.container_name
+                                   AND tm.member_kind = 'OBJECT'
+                                 WHERE er.graph_name = ?1
+                                UNION ALL
+                                SELECT er.graph_name, er.type_name, er.field_name, er.container_name
+                                  FROM graphitron_errors_field er
+                                  JOIN graphitron_type t ON t.graph_name = er.graph_name AND t.type_name = er.container_name
+                                 WHERE er.graph_name = ?1 AND t.kind = 'OBJECT')
+                               em (graph_name, type_name, field_name, member_type_name)
+                           JOIN graphitron_binding_claim c
+                             ON c.graph_name = em.graph_name AND c.kind = 'CONSTRUCT'
+                            AND c.coordinate = em.member_type_name || '.' || SUBSTRING(r.bound_to, 8)
+                          WHERE em.graph_name = po.graph_name AND em.type_name = po.outcome_type_name
+                            AND em.field_name = po.errors_field_name)
+              THEN 'CONSTRUCT' END AS reads,
        SUBSTRING(r.bound_to, 8) AS source_path,
        CAST(NULL AS VARCHAR) AS landing_coordinate,
        CAST(NULL AS VARCHAR) AS column_name,
@@ -312,7 +334,7 @@ SELECT r.graph_name,
  WHERE r.graph_name = ?1 AND (r.origin = 'MESSAGE' AND m.outcome = 'ERROR' AND LEFT(r.bound_to, 7) = '$error.'
    AND (SUBSTRING(r.bound_to, 8) = '__typename'
         -- The error types the errors field holds: the members of the union or interface it is typed
-        -- as, or the one @error type itself.
+        -- as, or the one @error type itself. Each declares the path's first field.
         OR (NOT EXISTS (SELECT 1
                           FROM (SELECT er.graph_name, er.type_name, er.field_name, tm.member_type_name
                                   FROM graphitron_errors_field er
@@ -331,22 +353,73 @@ SELECT r.graph_name,
                            AND NOT EXISTS (SELECT 1 FROM graphitron_field ef
                                             WHERE ef.graph_name = em.graph_name
                                               AND ef.type_name = em.member_type_name
-                                              AND ef.field_name = SUBSTRING(r.bound_to, 8)))
+                                              AND ef.field_name = CASE WHEN LOCATE('.', SUBSTRING(r.bound_to, 8)) = 0 THEN SUBSTRING(r.bound_to, 8) ELSE LEFT(SUBSTRING(r.bound_to, 8), LOCATE('.', SUBSTRING(r.bound_to, 8)) - 1) END))
+            -- with one type among them
             AND (SELECT COUNT(DISTINCT ef.type_sdl)
                    FROM (SELECT er.graph_name, er.type_name, er.field_name, tm.member_type_name
-                               FROM graphitron_errors_field er
-                               JOIN graphitron_type_member tm
-                                 ON tm.graph_name = er.graph_name AND tm.container_name = er.container_name
-                                AND tm.member_kind = 'OBJECT'
-                              WHERE er.graph_name = ?1
-                             UNION ALL
-                             SELECT er.graph_name, er.type_name, er.field_name, er.container_name
-                               FROM graphitron_errors_field er
-                               JOIN graphitron_type t ON t.graph_name = er.graph_name AND t.type_name = er.container_name
-                              WHERE er.graph_name = ?1 AND t.kind = 'OBJECT')
-                            em (graph_name, type_name, field_name, member_type_name)
+                                  FROM graphitron_errors_field er
+                                  JOIN graphitron_type_member tm
+                                    ON tm.graph_name = er.graph_name AND tm.container_name = er.container_name
+                                   AND tm.member_kind = 'OBJECT'
+                                 WHERE er.graph_name = ?1
+                                UNION ALL
+                                SELECT er.graph_name, er.type_name, er.field_name, er.container_name
+                                  FROM graphitron_errors_field er
+                                  JOIN graphitron_type t ON t.graph_name = er.graph_name AND t.type_name = er.container_name
+                                 WHERE er.graph_name = ?1 AND t.kind = 'OBJECT')
+                               em (graph_name, type_name, field_name, member_type_name)
                    JOIN graphitron_field ef
                      ON ef.graph_name = em.graph_name AND ef.type_name = em.member_type_name
-                    AND ef.field_name = SUBSTRING(r.bound_to, 8)
+                    AND ef.field_name = CASE WHEN LOCATE('.', SUBSTRING(r.bound_to, 8)) = 0 THEN SUBSTRING(r.bound_to, 8) ELSE LEFT(SUBSTRING(r.bound_to, 8), LOCATE('.', SUBSTRING(r.bound_to, 8)) - 1) END
                   WHERE em.graph_name = po.graph_name AND em.type_name = po.outcome_type_name
-                    AND em.field_name = po.errors_field_name) = 1)))
+                    AND em.field_name = po.errors_field_name) = 1
+            -- and, where that type is an object, a @construct building it on every one of them, the
+            -- path ending there or on a String field of it.
+            AND (SELECT COUNT(*)
+                   FROM (SELECT er.graph_name, er.type_name, er.field_name, tm.member_type_name
+                                  FROM graphitron_errors_field er
+                                  JOIN graphitron_type_member tm
+                                    ON tm.graph_name = er.graph_name AND tm.container_name = er.container_name
+                                   AND tm.member_kind = 'OBJECT'
+                                 WHERE er.graph_name = ?1
+                                UNION ALL
+                                SELECT er.graph_name, er.type_name, er.field_name, er.container_name
+                                  FROM graphitron_errors_field er
+                                  JOIN graphitron_type t ON t.graph_name = er.graph_name AND t.type_name = er.container_name
+                                 WHERE er.graph_name = ?1 AND t.kind = 'OBJECT')
+                               em (graph_name, type_name, field_name, member_type_name)
+                   JOIN graphitron_field ef
+                     ON ef.graph_name = em.graph_name AND ef.type_name = em.member_type_name
+                    AND ef.field_name = CASE WHEN LOCATE('.', SUBSTRING(r.bound_to, 8)) = 0 THEN SUBSTRING(r.bound_to, 8) ELSE LEFT(SUBSTRING(r.bound_to, 8), LOCATE('.', SUBSTRING(r.bound_to, 8)) - 1) END
+                   JOIN graphitron_type et ON et.graph_name = ef.graph_name AND et.type_name = ef.named_type
+                  WHERE em.graph_name = po.graph_name AND em.type_name = po.outcome_type_name
+                    AND em.field_name = po.errors_field_name AND et.kind = 'OBJECT'
+                    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim c
+                                     WHERE c.graph_name = ef.graph_name AND c.coordinate = ef.coordinate
+                                       AND c.kind = 'CONSTRUCT')) = 0
+            AND (NOT (LOCATE('.', SUBSTRING(r.bound_to, 8)) > 0)
+                 OR EXISTS (SELECT 1
+                              FROM (SELECT er.graph_name, er.type_name, er.field_name, tm.member_type_name
+                                  FROM graphitron_errors_field er
+                                  JOIN graphitron_type_member tm
+                                    ON tm.graph_name = er.graph_name AND tm.container_name = er.container_name
+                                   AND tm.member_kind = 'OBJECT'
+                                 WHERE er.graph_name = ?1
+                                UNION ALL
+                                SELECT er.graph_name, er.type_name, er.field_name, er.container_name
+                                  FROM graphitron_errors_field er
+                                  JOIN graphitron_type t ON t.graph_name = er.graph_name AND t.type_name = er.container_name
+                                 WHERE er.graph_name = ?1 AND t.kind = 'OBJECT')
+                               em (graph_name, type_name, field_name, member_type_name)
+                              JOIN graphitron_field ef
+                                ON ef.graph_name = em.graph_name AND ef.type_name = em.member_type_name
+                               AND ef.field_name = CASE WHEN LOCATE('.', SUBSTRING(r.bound_to, 8)) = 0 THEN SUBSTRING(r.bound_to, 8) ELSE LEFT(SUBSTRING(r.bound_to, 8), LOCATE('.', SUBSTRING(r.bound_to, 8)) - 1) END
+                              JOIN graphitron_binding_claim c
+                                ON c.graph_name = ef.graph_name AND c.coordinate = ef.coordinate
+                               AND c.kind = 'CONSTRUCT'
+                              JOIN graphitron_field tf
+                                ON tf.graph_name = ef.graph_name AND tf.type_name = ef.named_type
+                               AND tf.field_name = SUBSTRING(SUBSTRING(r.bound_to, 8), LOCATE('.', SUBSTRING(r.bound_to, 8)) + 1)
+                             WHERE em.graph_name = po.graph_name AND em.type_name = po.outcome_type_name
+                               AND em.field_name = po.errors_field_name
+                               AND tf.named_type = 'String' AND NOT tf.is_list)))))

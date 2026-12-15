@@ -1,0 +1,82 @@
+# The refusals around a construct of texts on an @error type.
+#
+# A text is a String, so it fills only a slot a plain String field reads: FilmGone.code's text fills
+# Code.value, an Int, ARGMAPPING_SOURCE_MISFIT at the mapping, the detail the slot and the field.
+#
+# A construct on an @error type reads nothing of its parent but its texts, the parent being an
+# exception rather than a row: FilmGone.mixed fills one slot with a text and one with a path, so it is
+# CONSTRUCT_SOURCE_UNSUPPORTED at the @construct, as a construct of paths alone is. FilmGone.partial
+# fills nb with a text and leaves en unfilled, which is PARAMETER_UNFILLED as at any construct, and no
+# CONSTRUCT_SOURCE_UNSUPPORTED: a slot no entry names is filled from nothing, not from the parent.
+#
+# Every value filling one slot has one Java type, whichever field fills it: Label.label is filled by a
+# text, a String, under FilmGone.label, and by the Int column language_id under Film.label, so the
+# slot has no component and NESTING_SLOT_TYPES_DIFFER is reported at both fields.
+
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+  label: Label @construct(argMapping: "label: language_id")
+}
+
+input FilmInput { title: String }
+
+type Code { value: Int }
+
+type Pair {
+  nb: String
+  en: String
+}
+
+type Label { label: String }
+
+type FilmGone @error(handlers: [{handler: DATABASE, sqlState: "23503"}]) {
+  path: [String!]!
+  message: String!
+  code: Code @construct(argMapping: """value: "x" """)
+  mixed: Pair @construct(argMapping: """nb: "x", en: message""")
+  label: Label @construct(argMapping: """label: "x" """)
+  partial: Pair @construct(argMapping: """nb: "x" """)
+}
+
+type FilmInsertPayload {
+  film: Film
+  errors: [FilmGone]
+}
+
+type Query { films: [Film!]! }
+
+type Mutation {
+  createFilm(in: FilmInput!): FilmInsertPayload
+    @mutation(typeName: INSERT, table: "film")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  code IN ('ARGMAPPING_SOURCE_MISFIT', 'CONSTRUCT_SOURCE_UNSUPPORTED', 'NESTING_SLOT_TYPES_DIFFER',
+           'PARAMETER_UNFILLED')
+  """, rows: """
+  coordinate,     code
+  FilmGone.code,  ARGMAPPING_SOURCE_MISFIT
+  FilmGone.mixed, CONSTRUCT_SOURCE_UNSUPPORTED
+  FilmGone.partial, PARAMETER_UNFILLED
+  FilmGone.label, NESTING_SLOT_TYPES_DIFFER
+  Film.label,     NESTING_SLOT_TYPES_DIFFER
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
+  code IN ('ARGMAPPING_SOURCE_MISFIT', 'NESTING_SLOT_TYPES_DIFFER')
+  """, rows: """
+  code,                      detail
+  ARGMAPPING_SOURCE_MISFIT,  "value: a text fills only a String field, and Code.value is Int"
+  NESTING_SLOT_TYPES_DIFFER, label: java.lang.String
+  NESTING_SLOT_TYPES_DIFFER, label: java.lang.Integer
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_construct_component", rows: """
+  type_name, slot
+  Label,     label
+  """)

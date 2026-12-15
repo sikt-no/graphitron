@@ -6,6 +6,7 @@ import org.jooq.Field;
 
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_SLOT_FILL_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SLOT_FILL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SLOT_FILL_COLUMN;
 import static org.jooq.impl.DSL.field;
@@ -15,7 +16,8 @@ import static org.jooq.impl.DSL.noCondition;
 /**
  * Writes {@code graphitron_occurrence_slot_fill_column} and the {@code COLUMN} rows of
  * {@code graphitron_occurrence_slot_fill} it hangs under: the column of the parent's row filling each
- * slot a field of a nesting type reads, from the stage's rule file, staged.
+ * slot a field of a nesting type reads, from the stage's rule file, staged; and the {@code COLUMN} rows
+ * of {@code graphitron_field_slot_fill_type}, the Java types those columns fill each slot with.
  *
  * <p>A step of {@link OccurrenceBindings}, after the column and foreign node id bindings it reads.
  */
@@ -46,6 +48,12 @@ public final class OccurrenceSlotFills {
         RuleText.prune(dsl, f, fillKey, f.KIND.eq(COLUMN), graph);
         RuleText.merge(dsl, f, fillKey, fillKey, fillColumns, graph);
         RuleText.merge(dsl, c, columnKey, columnKey, columns, graph);
+        // The Java types each nesting field fills a slot with, after the column fills they type.
+        var t = GRAPHITRON_FIELD_SLOT_FILL_TYPE;
+        List<Field<?>> typeKey = List.of(t.GRAPH_NAME, t.COORDINATE, t.ELEMENT_COORDINATE, t.POSITION, t.VALUE_TYPE,
+            t.KIND);
+        RuleText.stage(dsl, t, typeKey, typeKey, t.KIND.eq(COLUMN), "graphitron", "occurrence-bindings",
+            "graphitron_field_slot_fill_column_type_rule", graph);
     }
 
     /** {@code column} of the staged subtype, which names the fill's columns as the fill does. */

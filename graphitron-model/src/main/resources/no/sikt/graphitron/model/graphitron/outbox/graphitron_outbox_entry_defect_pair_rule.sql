@@ -5,7 +5,8 @@
 -- a member whose yield JSON cannot carry, a landed $result path that reads no node id, column or
 -- value the message can take, $result or $error on a begin message, written before the field
 -- writes, $result on a message written before or after the call's value exists, $error on a SUCCESS one, or an $error the field's errors field does not resolve, or a
--- field without one. A source not found is a defect of its sigil, raised where its facts are, and a
+-- field without one; the deeper reading the detail names is a field of an object a @construct of
+-- texts builds on every error type. A source not found is a defect of its sigil, raised where its facts are, and a
 -- name past a node id that is no key column of it is the key column's, ARGMAPPING_KEY_COLUMN_UNRESOLVED.
 -- The detail is the entry and why.
 SELECT u.graph_name,
@@ -29,7 +30,8 @@ SELECT u.graph_name,
                    THEN 'the error whole is no value a payload key carries'
                  WHEN LEFT(u.bound_to, 7) = '$error.'
                    THEN 'neither __typename nor a field every error type of ' || u.errors_field
-                        || ' declares with one type'
+                        || ' declares with one type, a @construct building it on each where it is an'
+                        || ' object, nor a String field of such an object'
                  WHEN u.bound_to = '$session' THEN hf.class_name
                  WHEN LEFT(u.bound_to, 9) = '$session.'
                    THEN (SELECT MAX(cs.slot_type) FROM graphitron_spelled_session_member sm

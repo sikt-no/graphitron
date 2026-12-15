@@ -415,6 +415,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_construct_slot", Arm.DERIVED);
         registrations.put("graphitron_occurrence_slot_fill", Arm.DERIVED);
         registrations.put("graphitron_occurrence_slot_fill_column", Arm.DERIVED);
+        registrations.put("graphitron_field_slot_fill_type", Arm.DERIVED);
         registrations.put("graphitron_construct_component", Arm.DERIVED);
         registrations.put("graphitron_claim", Arm.DERIVED);
         registrations.put("graphitron_claim_contender", Arm.DERIVED);

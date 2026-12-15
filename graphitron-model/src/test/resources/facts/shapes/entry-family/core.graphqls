@@ -139,10 +139,15 @@ type FilmError @error(handlers: [
 ]) {
   path: [String]
   message: String
+  label: FilmErrorLabel @construct(argMapping: """text: "The film is gone" """)
 }
 
 enum FilmOrder @enum(enumReference: {className: "no.example.FilmOrderEnum"}) {
   TITLE @order(fields: [{name: "title", collate: "xdanish_ai", direction: DESC}])
   RELEASED @index(name: "idx_film_released")
   RATING @field(name: "rating_code")
+}
+
+type FilmErrorLabel {
+  text: String
 }

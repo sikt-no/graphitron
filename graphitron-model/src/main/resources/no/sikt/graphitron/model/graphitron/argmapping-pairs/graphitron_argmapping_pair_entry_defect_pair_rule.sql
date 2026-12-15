@@ -175,12 +175,9 @@ SELECT p.graph_name,
   FROM graphitron_argmapping_pair p
  WHERE p.graph_name = ?1 AND p.context = 'LITERAL'
    AND NOT (p.directive_name = 'construct'
-            AND EXISTS (SELECT 1 FROM graphql_field f
-                          JOIN graphql_directive_application e
-                            ON e.graph_name = f.graph_name AND e.coordinate = f.type_name
-                           AND e.directive_name = 'error'
-                         WHERE f.graph_name = p.graph_name
-                           AND f.type_name || '.' || f.field_name = p.coordinate))
+            AND EXISTS (SELECT 1 FROM graphql_directive_application e
+                         WHERE e.graph_name = p.graph_name AND e.directive_name = 'error'
+                           AND e.coordinate = LEFT(p.coordinate, LOCATE('.', p.coordinate) - 1)))
 UNION ALL
 -- $parentKeys under any directive but @condition: no other site has a batch it could mean. The
 -- detail is the pair's right side as written.

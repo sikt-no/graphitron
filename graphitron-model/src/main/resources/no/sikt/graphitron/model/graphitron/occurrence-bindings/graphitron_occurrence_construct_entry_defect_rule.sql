@@ -3,7 +3,8 @@
 -- from the columns of its parent's row, and from an object a service hands back, read through its
 -- accessors, not yet; no other source is a construct's. Reported at the @construct, once however
 -- many such occurrences its field has, the detail what the source is: an instance of the class the
--- parent hands back, or no row or object where the occurrence has no source.
+-- parent hands back, or no row or object where the occurrence has no source. A construct whose every
+-- slot a text fills reads nothing from its parent, so whatever the source it is not judged here.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
        'CONSTRUCT_SOURCE_UNSUPPORTED' AS code,
        MIN(CASE WHEN s.kind = 'OBJECT' THEN 'an instance of ' || COALESCE(so.class_name, 'an unknown class')
@@ -17,5 +18,13 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
   LEFT JOIN graphitron_occurrence_source_object so
     ON so.graph_name = s.graph_name AND so.coordinate = s.coordinate
  WHERE da.graph_name = ?1 AND (da.directive_name = 'construct' AND da.source_line IS NOT NULL
-   AND (s.kind IS NULL OR s.kind <> 'TABLE'))
+   AND (s.kind IS NULL OR s.kind <> 'TABLE')
+   AND NOT (EXISTS (SELECT 1 FROM graphitron_argmapping_pair lp
+                     WHERE lp.graph_name = da.graph_name AND lp.coordinate = da.coordinate
+                       AND lp.directive_name = da.directive_name AND lp.ordinal = da.ordinal
+                       AND lp.context = 'LITERAL')
+            AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair pp
+                             WHERE pp.graph_name = da.graph_name AND pp.coordinate = da.coordinate
+                               AND pp.directive_name = da.directive_name AND pp.ordinal = da.ordinal
+                               AND pp.context <> 'LITERAL')))
  GROUP BY da.graph_name, da.source_name, da.source_line, da.source_column
