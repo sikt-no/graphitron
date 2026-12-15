@@ -9,7 +9,9 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import no.sikt.graphitron.model.grammar.ArgMappingSigil;
+import no.sikt.graphitron.model.selection.GraphQLSelectionParseException;
 
 /**
  * Unit-tier rule-table pin for {@link ArgMappingSigil}, the shared owner of the argMapping
@@ -304,5 +306,76 @@ class ArgMappingSigilTest {
         var throughScan = (ArgBindingMap.ParsedArgMapping.Ok) ArgBindingMap.parseArgMapping(
             "kvote: input.kvoteId", ArgMappingSigil.Site.SERVICE);
         assertThat(throughScan.overrides()).isEqualTo(plain.overrides());
+    }
+
+    // ===== texts: a quoted right-hand side =====
+
+    @Test
+    void commaAndDotInsideAText_belongToIt() {
+        var entries = ArgMappingSigil.entries("nb: \"Mangelen, finnes. ikke\", nn: \"x\", id: input.id");
+        assertThat(entries).containsExactly(
+            new ArgMappingSigil.Entry("nb", "\"Mangelen, finnes. ikke\""),
+            new ArgMappingSigil.Entry("nn", "\"x\""),
+            new ArgMappingSigil.Entry("id", "input.id"));
+        assertThat(entries.get(0).literal()).isEqualTo("Mangelen, finnes. ikke");
+        assertThat(entries.get(2).literal()).isNull();
+    }
+
+    @Test
+    void everyJsonEscape_isUndone() {
+        assertThat(ArgMappingSigil.literalValue("\"q\\\" b\\\\ s\\/ \\b\\f\\n\\r\\t \\u00e6\""))
+            .isEqualTo("q\" b\\ s/ \b\f\n\r\t \u00e6");
+        // An escaped quote keeps a comma after it inside the text.
+        assertThat(ArgMappingSigil.entries("a: \"x\\\", y\"")).containsExactly(
+            new ArgMappingSigil.Entry("a", "\"x\\\", y\""));
+    }
+
+    @Test
+    void anUnknownEscape_doesNotParse() {
+        assertThatThrownBy(() -> ArgMappingSigil.entries("a: \"x\\q\""))
+            .isInstanceOf(GraphQLSelectionParseException.class)
+            .hasMessageContaining("\\q");
+        assertThatThrownBy(() -> ArgMappingSigil.literalValue("\"\\u12\""))
+            .isInstanceOf(GraphQLSelectionParseException.class);
+    }
+
+    @Test
+    void anUnterminatedText_doesNotParse() {
+        assertThatThrownBy(() -> ArgMappingSigil.entries("a: \"open, b: input.b"))
+            .isInstanceOf(GraphQLSelectionParseException.class)
+            .hasMessageContaining("not closed");
+        assertThatThrownBy(() -> ArgMappingSigil.entries("a: \"closed\" trailing"))
+            .isInstanceOf(GraphQLSelectionParseException.class);
+    }
+
+    @Test
+    void aBlockStringMappingAcrossLines_readsEachText() {
+        var entries = ArgMappingSigil.entries("""
+
+              nb: "Mangelen finnes ikke",
+              nn: "Mangelen finst ikkje",
+              en: "The deficiency does not exist"
+            """);
+        assertThat(entries).extracting(ArgMappingSigil.Entry::parameter, ArgMappingSigil.Entry::literal)
+            .containsExactly(
+                org.assertj.core.groups.Tuple.tuple("nb", "Mangelen finnes ikke"),
+                org.assertj.core.groups.Tuple.tuple("nn", "Mangelen finst ikkje"),
+                org.assertj.core.groups.Tuple.tuple("en", "The deficiency does not exist"));
+    }
+
+    @Test
+    void aTextAtAnySiteThisParseServes_isRefused() {
+        var result = ArgMappingSigil.scan("label: \"x\", id: input.id", ArgMappingSigil.Site.SERVICE);
+        assertThat(result).isInstanceOfSatisfying(ArgMappingSigil.ScanResult.Rejected.class, rejected ->
+            assertThat(rejected.message()).isEqualTo(
+                ArgMappingSigil.literalSiteUnsupportedMessage("\"x\"", ArgMappingSigil.Site.SERVICE)));
+    }
+
+    @Test
+    void spans_overASingleQuotedStringsEscaping_readAnEscapedQuoteAsAQuote() {
+        // A single-quoted GraphQL string as the language server holds it: nb: \"x, y\", b: c
+        String escaped = "a: \\\"x, y\\\", b: c";
+        assertThat(ArgMappingSigil.spans(escaped, true))
+            .containsExactly(new ArgMappingSigil.Span(0, 11), new ArgMappingSigil.Span(12, 17));
     }
 }

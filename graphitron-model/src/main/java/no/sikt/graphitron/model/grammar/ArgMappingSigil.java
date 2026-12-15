@@ -1,5 +1,6 @@
 package no.sikt.graphitron.model.grammar;
 
+import no.sikt.graphitron.model.selection.GraphQLSelectionParseException;
 import no.sikt.graphitron.model.selection.GraphQLSelectionParser;
 import no.sikt.graphitron.model.selection.ParsedEntry;
 
@@ -262,17 +263,27 @@ public final class ArgMappingSigil {
      * verbatim (including anything malformed, which keeps its ordinary parse rejection).
      */
     public static ScanResult scan(String raw, Site site) {
-        if (raw == null || raw.isBlank() || raw.indexOf('$') < 0) {
+        if (raw == null || raw.isBlank() || (raw.indexOf('$') < 0 && raw.indexOf('"') < 0)) {
             return new ScanResult.Ok(Map.of(), Map.of(), raw);
         }
         var sigils = new LinkedHashMap<String, Binding>();
         var positions = new LinkedHashMap<String, Integer>();
         var residual = new StringBuilder();
         int index = -1;
-        for (String piece : raw.split(",", -1)) {
+        for (String piece : pieces(raw)) {
             index++;
             int colon = piece.indexOf(':');
             String rhs = colon < 0 ? "" : piece.substring(colon + 1).strip();
+            // A text is a value only @construct gives a meaning, and no site this parse serves is
+            // that one: the store refuses it at every other, and so does this parse.
+            if (colon >= 0 && rhs.startsWith(LITERAL_QUOTE)) {
+                try {
+                    literalValue(rhs);
+                } catch (GraphQLSelectionParseException e) {
+                    return new ScanResult.Rejected(e.getMessage());
+                }
+                return new ScanResult.Rejected(literalSiteUnsupportedMessage(rhs, site));
+            }
             // A $tenant entry names the call's tenant and fills no parameter: the store reads it, and
             // judges where it may stand, so nothing here parses it.
             if (colon >= 0 && TENANT_TARGET.equals(piece.substring(0, colon).strip())) {
@@ -381,6 +392,131 @@ public final class ArgMappingSigil {
         public boolean tenant() {
             return TENANT_TARGET.equals(parameter);
         }
+
+        /**
+         * The text the entry's right-hand side writes, unescaped, where that side is a literal; NULL
+         * where it is a path or a sigil. {@link #entries} admits only a well-formed literal.
+         */
+        public String literal() {
+            return boundTo.startsWith(LITERAL_QUOTE) ? literalValue(boundTo) : null;
+        }
+    }
+
+    /** What opens and closes a literal right-hand side: a text written as a JSON string. */
+    public static final String LITERAL_QUOTE = "\"";
+
+    /** One entry's place in a mapping: from {@code start} up to, not including, {@code end}. */
+    public record Span(int start, int end) {}
+
+    /**
+     * Where each entry of {@code text} lies: the stretches between the commas that stand outside a
+     * literal, so a comma a text holds belongs to it. One more span than there are such commas, so a
+     * trailing comma leaves an empty last span. Inside a literal a backslash escapes the character
+     * after it; a literal left open runs to the end, which {@link #literalValue} then refuses.
+     */
+    public static List<Span> spans(String text) {
+        return spans(text, false);
+    }
+
+    /**
+     * {@link #spans(String)} over {@code text} as a reader of the source holds it: where
+     * {@code graphqlEscaped}, the content of a single-quoted GraphQL string, still in that string's
+     * escaping, so {@code \"} is a quote and {@code \\} a backslash, and every span points into the
+     * text as written. A block string's content is what it says and needs no such reading.
+     */
+    public static List<Span> spans(String text, boolean graphqlEscaped) {
+        var spans = new ArrayList<Span>();
+        boolean inLiteral = false;
+        boolean escapeNext = false;
+        int start = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (graphqlEscaped && c == '\\' && i + 1 < text.length()
+                && (text.charAt(i + 1) == '"' || text.charAt(i + 1) == '\\')) {
+                c = text.charAt(++i);
+            }
+            if (escapeNext) {
+                escapeNext = false;
+            } else if (inLiteral) {
+                if (c == '\\') {
+                    escapeNext = true;
+                } else if (c == '"') {
+                    inLiteral = false;
+                }
+            } else if (c == '"') {
+                inLiteral = true;
+            } else if (c == ',') {
+                spans.add(new Span(start, i));
+                start = i + 1;
+            }
+        }
+        spans.add(new Span(start, text.length()));
+        return spans;
+    }
+
+    private static List<String> pieces(String raw) {
+        return spans(raw).stream().map(span -> raw.substring(span.start(), span.end())).toList();
+    }
+
+    /**
+     * The text a literal right-hand side writes, its JSON escapes undone: {@code "a\"b"} is
+     * {@code a"b}. The side must be one JSON string and nothing after it.
+     *
+     * @throws GraphQLSelectionParseException where it is not: left open, an unknown escape, or a
+     *         control character written as itself
+     */
+    public static String literalValue(String rhs) {
+        if (rhs == null || !rhs.startsWith(LITERAL_QUOTE)) {
+            throw new GraphQLSelectionParseException("'" + rhs + "' is not a text; a text is written in double quotes");
+        }
+        var out = new StringBuilder();
+        for (int i = 1; i < rhs.length(); i++) {
+            char c = rhs.charAt(i);
+            if (c == '"') {
+                if (i != rhs.length() - 1) {
+                    throw new GraphQLSelectionParseException("The text " + rhs.substring(0, i + 1)
+                        + " is followed by '" + rhs.substring(i + 1) + "'; an entry's text is the whole right-hand side");
+                }
+                return out.toString();
+            }
+            if (c < 0x20) {
+                throw new GraphQLSelectionParseException("The text " + rhs
+                    + " holds a control character; write it as an escape, such as \\n");
+            }
+            if (c != '\\') {
+                out.append(c);
+                continue;
+            }
+            if (++i >= rhs.length()) {
+                break;
+            }
+            char escaped = rhs.charAt(i);
+            switch (escaped) {
+                case '"', '\\', '/' -> out.append(escaped);
+                case 'b' -> out.append('\b');
+                case 'f' -> out.append('\f');
+                case 'n' -> out.append('\n');
+                case 'r' -> out.append('\r');
+                case 't' -> out.append('\t');
+                case 'u' -> {
+                    if (i + 4 >= rhs.length() || !rhs.substring(i + 1, i + 5).matches("[0-9A-Fa-f]{4}")) {
+                        throw new GraphQLSelectionParseException("The text " + rhs
+                            + " has a \\u escape without four hex digits");
+                    }
+                    out.append((char) Integer.parseInt(rhs.substring(i + 1, i + 5), 16));
+                    i += 4;
+                }
+                default -> throw new GraphQLSelectionParseException("The text " + rhs + " has the escape \\"
+                    + escaped + ", which JSON does not know; the escapes are \\\", \\\\, \\/, \\b, \\f, \\n, \\r, \\t and \\uXXXX");
+            }
+        }
+        throw new GraphQLSelectionParseException("The text " + rhs + " is not closed; end it with a double quote");
+    }
+
+    /** Canonical message for a text at a site that gives it no meaning, every site but {@code @construct}. */
+    public static String literalSiteUnsupportedMessage(String raw, Site site) {
+        return "The text " + raw + " is not supported in " + site.description() + "; a text fills only a"
+            + " slot of a @construct on a field of an @error type.";
     }
 
     /**
@@ -407,14 +543,18 @@ public final class ArgMappingSigil {
         }
         var lifted = new LinkedHashMap<Integer, Entry>();
         var residual = new StringBuilder();
-        String[] pieces = raw.split(",", -1);
-        for (int index = 0; index < pieces.length; index++) {
-            String piece = pieces[index];
+        List<String> pieces = pieces(raw);
+        for (int index = 0; index < pieces.size(); index++) {
+            String piece = pieces.get(index);
             int colon = piece.indexOf(':');
             String rhs = colon < 0 ? "" : piece.substring(colon + 1).strip();
-            // A sigil on either side is not a GraphQL name, so the entry is lifted as written.
+            // A sigil on either side is not a GraphQL name, and a text is no name at all, so the entry
+            // is lifted as written; a text that is not one well-formed literal does not parse.
             String lhs = colon < 0 ? "" : piece.substring(0, colon).strip();
-            if (colon >= 0 && (rhs.startsWith("$") || lhs.startsWith("$"))) {
+            if (colon >= 0 && rhs.startsWith(LITERAL_QUOTE)) {
+                literalValue(rhs);
+            }
+            if (colon >= 0 && (rhs.startsWith("$") || lhs.startsWith("$") || rhs.startsWith(LITERAL_QUOTE))) {
                 lifted.put(index, new Entry(lhs, rhs));
                 continue;
             }
@@ -425,7 +565,7 @@ public final class ArgMappingSigil {
         }
         var parsed = GraphQLSelectionParser.parseEntries(residual.toString()).iterator();
         var entries = new ArrayList<Entry>();
-        for (int index = 0; index < pieces.length; index++) {
+        for (int index = 0; index < pieces.size(); index++) {
             if (lifted.containsKey(index)) {
                 entries.add(lifted.get(index));
             } else if (parsed.hasNext()) {

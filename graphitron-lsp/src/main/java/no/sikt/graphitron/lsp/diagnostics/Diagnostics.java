@@ -14,6 +14,7 @@ import no.sikt.graphitron.lsp.state.FileSnapshot;
 import no.sikt.graphitron.lsp.facts.ClassMemberSlots;
 import no.sikt.graphitron.lsp.facts.TypeMemberScope;
 import no.sikt.graphitron.lsp.trace.LspTrace;
+import no.sikt.graphitron.model.grammar.ArgMappingSigil;
 import no.sikt.graphitron.model.read.StoreHandle;
 import no.sikt.graphitron.model.reference.DefectReferencePage;
 import no.sikt.graphitron.model.grammar.ConstantReferenceGrammar;
@@ -674,7 +675,7 @@ public final class Diagnostics {
         String content = raw.substring(quote, raw.length() - quote);
         int contentStart = valueNode.getStartByte() + quote;
 
-        var entries = ArgMapping.parse(content);
+        var entries = ArgMapping.parse(content, quote == 1);
         if (entries.isEmpty()) return; // blank content is identity for every parameter
 
         var target = ArgMappingSupport.siblingMethodTarget(
@@ -986,6 +987,8 @@ public final class Diagnostics {
     ) {
         if (fieldArgs.isEmpty()) return; // no field args known (pre-build or argument-less field)
         String value = graphql.text();
+        // A text names no argument.
+        if (value.startsWith(ArgMappingSigil.LITERAL_QUOTE) || value.startsWith("\\" + ArgMappingSigil.LITERAL_QUOTE)) return;
         int dot = value.indexOf('.');
         String head = dot >= 0 ? value.substring(0, dot) : value;
         if (head.isEmpty() || fieldArgs.contains(head)) return;

@@ -1,5 +1,7 @@
 package no.sikt.graphitron.lsp.parsing;
 
+import no.sikt.graphitron.model.grammar.ArgMappingSigil;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -66,14 +68,21 @@ public final class ArgMapping {
      * produces empties the diagnostics flag as extra commas.
      */
     public static List<Entry> parse(String content) {
+        return parse(content, false);
+    }
+
+    /**
+     * {@link #parse(String)} over the content of a single-quoted GraphQL string, still in its escaping,
+     * where {@code graphqlEscaped}: an escaped quote is a quote, so a text's quotes are seen as quotes
+     * and every offset still points into the source.
+     */
+    public static List<Entry> parse(String content, boolean graphqlEscaped) {
         if (content == null || content.isBlank()) return List.of();
         var entries = new ArrayList<Entry>();
-        int start = 0;
-        for (int i = 0; i <= content.length(); i++) {
-            if (i == content.length() || content.charAt(i) == ',') {
-                entries.add(entryOf(content, start, i));
-                start = i + 1;
-            }
+        // A comma inside a text (a quoted right-hand side) belongs to the text, so the spans are the
+        // model's own reading of where entries lie.
+        for (var span : ArgMappingSigil.spans(content, graphqlEscaped)) {
+            entries.add(entryOf(content, span.start(), span.end()));
         }
         return List.copyOf(entries);
     }
@@ -100,9 +109,14 @@ public final class ArgMapping {
      * span a completion should replace. Empty for a blank content (no entries).
      */
     public static Optional<Cursor> locate(String content, int offset) {
+        return locate(content, offset, false);
+    }
+
+    /** {@link #locate(String, int)} over content still in a single-quoted string's escaping, where {@code graphqlEscaped}. */
+    public static Optional<Cursor> locate(String content, int offset, boolean graphqlEscaped) {
         if (content == null) return Optional.empty();
         int clamped = Math.max(0, Math.min(offset, content.length()));
-        var entries = parseSpans(content);
+        var entries = parse(content, graphqlEscaped);
         if (entries.isEmpty()) {
             // Blank content: a single implicit left-side entry at the cursor.
             return Optional.of(new Cursor(0, Side.LEFT, emptyAt(content, clamped)));
@@ -124,10 +138,6 @@ public final class ArgMapping {
             return Optional.of(new Cursor(idx, Side.LEFT, tokenAtCursor(content, entry.java(), clamped)));
         }
         return Optional.empty();
-    }
-
-    private static List<Entry> parseSpans(String content) {
-        return parse(content);
     }
 
     private static int indexOfColon(String content, int start, int end) {

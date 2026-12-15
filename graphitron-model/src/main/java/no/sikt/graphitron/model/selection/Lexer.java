@@ -115,7 +115,12 @@ class Lexer {
         return new Token(TokenKind.NAME, input.substring(start, pos));
     }
 
-    /** Reads a double-quoted string with basic escape sequences. */
+    /**
+     * Reads a double-quoted string with basic escape sequences. This only tokenizes: no parse here
+     * takes a string as a value, and an argMapping's text is read by
+     * {@link no.sikt.graphitron.model.grammar.ArgMappingSigil#literalValue}, which is the reading a
+     * parse taking string values should share.
+     */
     private Token readString() {
         pos++; // opening "
         StringBuilder sb = new StringBuilder();

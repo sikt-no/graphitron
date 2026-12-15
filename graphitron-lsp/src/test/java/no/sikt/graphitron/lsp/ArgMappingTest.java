@@ -108,4 +108,20 @@ class ArgMappingTest {
         assertThat(cursor.side()).isEqualTo(ArgMapping.Side.LEFT);
         assertThat(cursor.token().isEmpty()).isTrue();
     }
+
+    @Test
+    void aCommaInsideATextBelongsToIt() {
+        var entries = ArgMapping.parse("nb: \"a, b\", en: \"c\"");
+        assertThat(entries).hasSize(2);
+        assertThat(entries.get(0).graphql().text()).isEqualTo("\"a, b\"");
+        assertThat(entries.get(1).java().text()).isEqualTo("en");
+    }
+
+    @Test
+    void aSingleQuotedStringsEscapedQuotesKeepTheirOffsets() {
+        String content = "nb: \\\"a, b\\\", en: x";
+        var entries = ArgMapping.parse(content, true);
+        assertThat(entries).hasSize(2);
+        assertThat(entries.get(1).java().start()).isEqualTo(content.indexOf("en"));
+    }
 }

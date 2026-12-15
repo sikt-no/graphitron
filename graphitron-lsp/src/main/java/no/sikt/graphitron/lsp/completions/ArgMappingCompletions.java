@@ -78,7 +78,7 @@ public final class ArgMappingCompletions {
         int offset = cursorByte - contentStartByte;
         if (offset < 0 || offset > content.length()) return List.of();
 
-        var cursorOpt = ArgMapping.locate(content, offset);
+        var cursorOpt = ArgMapping.locate(content, offset, quote == 1);
         if (cursorOpt.isEmpty()) return List.of();
         var cursor = cursorOpt.get();
         Range replaceRange = rangeFor(source, contentStartByte, cursor.token());
