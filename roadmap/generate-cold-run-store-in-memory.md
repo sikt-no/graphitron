@@ -5,7 +5,7 @@ status: Spec
 bucket: dx
 priority: 4
 theme: dev-loop
-depends-on: [cold-capture-near-warm]
+depends-on: []
 created: 2026-12-10
 last-updated: 2026-12-14
 ---
