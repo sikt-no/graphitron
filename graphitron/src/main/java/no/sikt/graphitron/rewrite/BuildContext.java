@@ -1032,14 +1032,9 @@ class BuildContext {
         for (var f : payloadObj.getFieldDefinitions()) {
             var errorTypes = detectErrorsFieldShape(f);
             if (errorTypes != null) {
-                // Channel-level rules: rule 7 (handler cardinality) and rule 8 (duplicate
-                // match criteria). Test fixtures pin the wording, so the diagnostic family is
-                // preserved through the structural scan.
-                String handlerCardinality = FieldBuilder.checkChannelLevelHandlerRules(errorTypes);
-                if (handlerCardinality != null) {
-                    return new DmlPayloadScan.Reject(
-                        "errors-shaped carrier field '" + f.getName() + "': " + handlerCardinality);
-                }
+                // Channel-level rule 8 (duplicate match criteria). Two VALIDATION handlers on one
+                // channel are the store's ERRORS_FIELD_VALIDATION_TWICE, refused before the walk
+                // reads the payload.
                 String duplicateMatchCriteria = FieldBuilder.checkDuplicateMatchCriteria(errorTypes);
                 if (duplicateMatchCriteria != null) {
                     return new DmlPayloadScan.Reject(
