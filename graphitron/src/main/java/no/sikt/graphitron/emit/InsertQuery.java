@@ -148,7 +148,7 @@ public final class InsertQuery {
                           boolean handsMany, LiftQuery.Table table, List<LiftQuery.KeyColumn> key,
                           String typeKind) {}
 
-    private record PayloadField(String parent, String coordinate, String fieldName, boolean list, int ordinal,
+    record PayloadField(String parent, String coordinate, String fieldName, boolean list, int ordinal,
                                 boolean errors) {}
 
     /**
@@ -242,11 +242,11 @@ public final class InsertQuery {
         var nodesByName = new HashMap<String, NodeIdEncoderQuery.Node>();
         NodeIdEncoderQuery.read(store).forEach(n -> nodesByName.put(n.typeName(), n));
         var nodes = nodeTypes(store);
-        var fields = payloadFields(store);
+        var fields = payloadFields(store, "INSERT");
         var lengths = lengths(store);
         var validating = validating(store);
         var sharedPayloads = sharedPayloads(store);
-        var returning = returning(store);
+        var returning = returning(store, "INSERT");
         var targets = new HashMap<String, String>();
         lifts.forEach((coordinate, lift) -> targets.put(coordinate, lift.targetType()));
         var discriminated = DiscriminatedQuery.read(store, targets);
@@ -314,7 +314,7 @@ public final class InsertQuery {
         return value;
     }
 
-    private static NodeIdEncoderQuery.Node node(Map<String, String> nodes, Map<String, NodeIdEncoderQuery.Node> byName,
+    static NodeIdEncoderQuery.Node node(Map<String, String> nodes, Map<String, NodeIdEncoderQuery.Node> byName,
                                                 String coordinate) {
         return required(byName, required(nodes, coordinate, "node type"), "node");
     }
@@ -359,17 +359,17 @@ public final class InsertQuery {
     }
 
     /**
-     * The columns each insert's RETURNING carries, by the insert, in the written table's column order:
+     * The columns each write of {@code kind}'s RETURNING carries, by the write, in the written table's column order:
      * the primary key, and the key of a node whose id is encoded off the written row.
      */
-    private static Map<String, List<LiftQuery.KeyColumn>> returning(StoreHandle store) {
+    static Map<String, List<LiftQuery.KeyColumn>> returning(StoreHandle store, String kind) {
         var wr = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RETURNING;
         var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
         var c = SQL_COLUMN;
         var out = new HashMap<String, List<LiftQuery.KeyColumn>>();
         store.dsl().select(wr.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE)
             .from(wr)
-            .join(w).on(w.GRAPH_NAME.eq(wr.GRAPH_NAME), w.COORDINATE.eq(wr.COORDINATE), w.KIND.eq("INSERT"))
+            .join(w).on(w.GRAPH_NAME.eq(wr.GRAPH_NAME), w.COORDINATE.eq(wr.COORDINATE), w.KIND.eq(kind))
             .join(c).on(c.SOURCE_NAME.eq(wr.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(wr.TABLE_SCHEMA),
                 c.TABLE_NAME.eq(wr.TABLE_NAME), c.COLUMN_NAME.eq(wr.COLUMN_NAME))
             .where(wr.GRAPH_NAME.eq(store.graphName()))
@@ -380,7 +380,7 @@ public final class InsertQuery {
     }
 
     /** The node grain: the node type each occurrence's id names, by coordinate. */
-    private static Map<String, String> nodeTypes(StoreHandle store) {
+    static Map<String, String> nodeTypes(StoreHandle store) {
         var n = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE;
         var out = new HashMap<String, String>();
         store.dsl().select(n.COORDINATE, n.NODE_TYPE_NAME)
@@ -390,8 +390,8 @@ public final class InsertQuery {
         return out;
     }
 
-    /** The payload field grain: the fields of each payload an insert returns, by the insert. */
-    private static Map<String, List<PayloadField>> payloadFields(StoreHandle store) {
+    /** The payload field grain: the fields of each payload a write of {@code kind} returns, by the write. */
+    static Map<String, List<PayloadField>> payloadFields(StoreHandle store, String kind) {
         var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
         var r = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
         var o = GRAPHITRON_OCCURRENCE;
@@ -404,7 +404,7 @@ public final class InsertQuery {
             .join(o).on(o.GRAPH_NAME.eq(w.GRAPH_NAME), o.PARENT_COORDINATE.eq(w.COORDINATE), o.KIND.eq("FIELD"))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .leftJoin(e).on(e.GRAPH_NAME.eq(f.GRAPH_NAME), e.TYPE_NAME.eq(f.TYPE_NAME), e.FIELD_NAME.eq(f.FIELD_NAME))
-            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq("INSERT"))
+            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq(kind))
             .orderBy(w.COORDINATE, f.ORDINAL)
             .forEach(rec -> out.computeIfAbsent(rec.value1(), k -> new ArrayList<>()).add(new PayloadField(
                 rec.value1(), rec.value2(), rec.value3(), rec.value4(), rec.value5(), rec.value6() != null)));

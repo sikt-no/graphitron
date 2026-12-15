@@ -64,8 +64,8 @@ SELECT s.graph_name,
            AND c.call = 'producer'
          WHERE oc.graph_name = ?1
         UNION ALL
-        -- Under an insert, an input field written into the table the insert writes, as the walk of the
-        -- input object builds the row it inserts.
+        -- Under an insert or a delete, an input field bound to the table it writes, as the walk of the
+        -- input object builds the row it inserts or names the rows it deletes.
         SELECT DISTINCT oc.graph_name, w.coordinate, oc.coordinate || ' ' || oc.bound || ' column', 'COLUMN',
                oc.coordinate, CAST(NULL AS INT)
           FROM graphitron_occurrence_column oc
@@ -75,7 +75,7 @@ SELECT s.graph_name,
           JOIN graphitron_occurrence o
             ON o.graph_name = oc.graph_name AND o.coordinate = oc.coordinate AND o.kind = 'INPUT_FIELD'
           JOIN graphitron_occurrence_producer_write w
-            ON w.graph_name = o.graph_name AND w.coordinate = o.field_coordinate AND w.kind = 'INSERT'
+            ON w.graph_name = o.graph_name AND w.coordinate = o.field_coordinate AND w.kind IN ('INSERT', 'DELETE')
            AND w.table_source_name = oc.table_source_name AND w.table_schema = oc.table_schema
            AND w.table_name = oc.table_name
          WHERE oc.graph_name = ?1
@@ -95,7 +95,7 @@ SELECT s.graph_name,
          WHERE oc.graph_name = ?1
         UNION ALL
         -- A node id argument or input field whose node's key holds the tenant column, under the @service
-        -- call, the root read or the insert of the field it is read by.
+        -- call, the root read, the insert or the delete of the field it is read by.
         SELECT n.graph_name, p.coordinate, n.coordinate || ' ' || n.bound || ' ' || n.position,
                'NODE_ID_KEY', n.coordinate, n.position
           FROM graphitron_occurrence_node_id n
@@ -110,6 +110,6 @@ SELECT s.graph_name,
            AND (EXISTS (SELECT 1 FROM graphitron_occurrence_call c
                          WHERE c.graph_name = p.graph_name AND c.coordinate = p.coordinate AND c.call_kind = 'SERVICE'
                            AND c.call = 'producer')
-                OR p.start = 'ROOT' AND p.kind IN ('SELECT', 'LOOKUP', 'INSERT'))
+                OR p.start = 'ROOT' AND p.kind IN ('SELECT', 'LOOKUP', 'INSERT', 'DELETE'))
        ) s (graph_name, producer_coordinate, slot, kind, coordinate, key_position)
  WHERE s.graph_name = ?1

@@ -35,6 +35,7 @@ input FilmInput { title: String }
 input FilmTitleInput { title: String }
 input FilmUpsertInput { title: String }
 input FilmKeyInput { filmId: Int! @field(name: "film_id"), title: String }
+input FilmDeleteKeyInput { filmId: Int! @field(name: "film_id") }
 
 type Cast @table(name: "actor") {
   either(minLength: Int!): [FilmOrActor!]
@@ -55,7 +56,7 @@ type Mutation {
   insertEither(in: FilmTitleInput!): FilmOrActor @mutation(typeName: INSERT, table: "film")
   insertNamed(in: FilmTitleInput!): Named @mutation(typeName: INSERT, table: "film")
   updateEither(in: FilmKeyInput!): [FilmOrActor!]! @mutation(typeName: UPDATE, table: "film")
-  deleteNamed(in: FilmKeyInput!): Named @mutation(typeName: DELETE, table: "film")
+  deleteNamed(in: FilmDeleteKeyInput!): Named @mutation(typeName: DELETE, table: "film")
   upsertEither(in: FilmUpsertInput!): FilmOrActor @mutation(typeName: UPSERT, table: "film")
   insertFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
   insertContent(in: ContentInput!): Content @mutation(typeName: INSERT, table: "content")

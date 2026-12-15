@@ -1,0 +1,39 @@
+# A write handing many rows to a field declaring one. A delete whose input covers no key, with
+# @mutation(multiRow: true), hands every row its filter matches: Mutation.dropFilmsOfYear declares one
+# ID, and Mutation.dropFilmsOfYearPayload's payload one ID field, each MANY_KEYS_INTO_ONE at that field.
+# A list argument hands one row per element, whatever multiRow says: Mutation.dropFilmsByKeys, and
+# Mutation.dropFilmsByKeysPayload's single ID field.
+#
+# The near misses draw nothing: a list under the broadcast, Mutation.dropFilmsOfYearList; a single input
+# keyed by the primary key returning a list, Mutation.dropFilmListed, one row in a list; and multiRow
+# on an input covering the primary key, Mutation.dropFilmKeyed, which matches one row.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId }
+
+type Query { films: [Film!]! }
+
+input FilmKeyInput { filmId: Int! @field(name: "film_id") }
+input FilmYearInput { releaseYear: Int! @field(name: "release_year") }
+
+type FilmIdPayload { id: ID }
+type FilmKeyedIdPayload { id: ID }
+
+type Mutation {
+  dropFilmsOfYear(in: FilmYearInput!): ID @mutation(typeName: DELETE, table: "film", multiRow: true)
+  dropFilmsOfYearPayload(in: FilmYearInput!): FilmIdPayload @mutation(typeName: DELETE, table: "film", multiRow: true)
+  dropFilmsByKeys(in: [FilmKeyInput!]!): ID @mutation(typeName: DELETE, table: "film", multiRow: true)
+  dropFilmsByKeysPayload(in: [FilmKeyInput!]!): FilmKeyedIdPayload @mutation(typeName: DELETE, table: "film")
+
+  dropFilmsOfYearList(in: FilmYearInput!): [ID!]! @mutation(typeName: DELETE, table: "film", multiRow: true)
+  dropFilmListed(in: FilmKeyInput!): [ID!]! @mutation(typeName: DELETE, table: "film")
+  dropFilmKeyed(in: FilmKeyInput!): ID @mutation(typeName: DELETE, table: "film", multiRow: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,               coordinate
+  MANY_KEYS_INTO_ONE, Mutation.dropFilmsOfYear
+  MANY_KEYS_INTO_ONE, FilmIdPayload.id
+  MANY_KEYS_INTO_ONE, Mutation.dropFilmsByKeys
+  MANY_KEYS_INTO_ONE, FilmKeyedIdPayload.id
+  """)

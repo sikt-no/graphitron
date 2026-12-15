@@ -209,6 +209,13 @@ public final class EntryDefects {
         Rule.file("graphitron", "occurrence-lookup-keys", "graphitron_occurrence_lookup_key_entry_defect_rule");
 
     /**
+     * The identifying write defects' rule, {@link OccurrenceLookupKeys}: a delete whose input covers no
+     * key, or whose key matching no row has no reading, and what its input or the ids it hands cannot be.
+     */
+    public static final Rule IDENTIFYING_WRITES =
+        Rule.file("graphitron", "occurrence-lookup-keys", "graphitron_occurrence_identifying_write_entry_defect_rule");
+
+    /**
      * The ordering defects' rule, {@link OccurrenceOrderings}. The stage raises its read order family
      * from a rule of its own beside it, so no rule nests a union deeper than seven.
      */

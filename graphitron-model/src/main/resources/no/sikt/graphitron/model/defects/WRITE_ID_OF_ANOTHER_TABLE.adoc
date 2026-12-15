@@ -1,0 +1,5 @@
+Reported at the `ID` field, the detail naming the table its node lies on.
+
+An `ID` a `@mutation` write hands, on its own field or on a field of the object it returns, is the node id of a row it wrote, encoded off the keys its statement returns. An `@nodeId(typeName:)` naming a node of another table asks for an id those rows do not carry the key of: you would be returning ids of a different entity than the one the write acted on.
+
+*Next step.* Drop `@nodeId(typeName:)` so the id encodes the written table's node, or name a node of the table the write writes. See xref:directives/mutation.adoc[`@mutation`].

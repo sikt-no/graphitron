@@ -3,7 +3,7 @@
 -- graphitron_occurrence_tenant_slot_rule. For example Mutation.rateFilmsAsRecords(input.film:), a
 -- Film id whose key is film_id, the tenant column.
 -- A node id argument or input field whose node's key holds the tenant column, under the @service
--- call, the root read or the insert of the field it is read by.
+-- call, the root read, the insert or the delete of the field it is read by.
 SELECT n.graph_name,
        p.coordinate AS producer_coordinate,
        n.coordinate || ' ' || n.bound || ' ' || n.position AS slot,
@@ -23,4 +23,4 @@ SELECT n.graph_name,
    AND (EXISTS (SELECT 1 FROM graphitron_occurrence_call c
                  WHERE c.graph_name = p.graph_name AND c.coordinate = p.coordinate AND c.call_kind = 'SERVICE'
                    AND c.call = 'producer')
-        OR p.start = 'ROOT' AND p.kind IN ('SELECT', 'LOOKUP', 'INSERT'))
+        OR p.start = 'ROOT' AND p.kind IN ('SELECT', 'LOOKUP', 'INSERT', 'DELETE'))

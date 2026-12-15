@@ -6,6 +6,8 @@ import org.jooq.DSLContext;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_INPUT_ORDER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
 import static org.jooq.impl.DSL.noCondition;
@@ -15,7 +17,11 @@ import static org.jooq.impl.DSL.noCondition;
  * {@code graphitron_occurrence_lookup_key}, from its rule file over the whole graph, staged; then the
  * producers owing their answer in the order of their input, into
  * {@code graphitron_occurrence_input_order}, a list {@code @lookupKey} among them read off the keys just
- * staged; last, the defects of a {@code @lookupKey} those keys cannot state, from the stage's own rule.
+ * staged; then the columns each delete's input binds and their roles, into
+ * {@code graphitron_occurrence_identifying_write_column}, and the key the input covers with what a key
+ * matching no row reads as, into {@code graphitron_occurrence_identifying_write}, read off the columns just
+ * staged; last, the defects of a {@code @lookupKey} those keys cannot state and of a delete whose input
+ * names no row or admits no reading of a miss, from the stage's own rules.
  *
  * <p>After {@link OccurrenceBindings}, since a key is an argument's or input field's column or node id
  * binding at the table the list's own binding reads, or a node id {@link OccurrenceNodeIdCarriedColumns}
@@ -43,6 +49,16 @@ public final class OccurrenceLookupKeys {
         RuleText.stage(dsl, io, List.of(io.GRAPH_NAME, io.COORDINATE),
             List.of(io.GRAPH_NAME, io.COORDINATE, io.ARGUMENT_COORDINATE, io.DECLARED_BY),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_input_order_rule", graph);
-        EntryDefects.derive(dsl, graph, EntryDefects.LOOKUP_KEYS);
+        var wc = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_COLUMN;
+        RuleText.stage(dsl, wc, List.of(wc.GRAPH_NAME, wc.COORDINATE, wc.INPUT_COORDINATE, wc.COLUMN_NAME),
+            List.of(wc.GRAPH_NAME, wc.COORDINATE, wc.INPUT_COORDINATE, wc.COLUMN_NAME, wc.ROLE, wc.POSITION,
+                wc.TABLE_SOURCE_NAME, wc.TABLE_SCHEMA, wc.TABLE_NAME),
+            noCondition(), "graphitron", STAGE, "graphitron_occurrence_identifying_write_column_rule", graph);
+        var iw = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE;
+        RuleText.stage(dsl, iw, List.of(iw.GRAPH_NAME, iw.COORDINATE),
+            List.of(iw.GRAPH_NAME, iw.COORDINATE, iw.KEY_CONSTRAINT, iw.ON_MISS, iw.TABLE_SOURCE_NAME,
+                iw.TABLE_SCHEMA, iw.TABLE_NAME),
+            noCondition(), "graphitron", STAGE, "graphitron_occurrence_identifying_write_rule", graph);
+        EntryDefects.derive(dsl, graph, EntryDefects.LOOKUP_KEYS, EntryDefects.IDENTIFYING_WRITES);
     }
 }

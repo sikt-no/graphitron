@@ -237,7 +237,7 @@ public final class BuildQuery {
     }
 
     /**
-     * Every argument an insert builds into the table's jOOQ record, by the argument's occurrence: the
+     * Every argument an insert or a delete builds into the table's jOOQ record, by the argument's occurrence: the
      * record {@code graphitron_occurrence_built_class} states for it, made on the column axis.
      */
     public static Map<String, Result> writes(StoreHandle store) {
@@ -252,7 +252,7 @@ public final class BuildQuery {
         store.dsl().select(c.COORDINATE, c.CLASS_NAME)
             .from(c)
             .join(a).on(a.GRAPH_NAME.eq(c.GRAPH_NAME), a.COORDINATE.eq(c.COORDINATE), a.KIND.eq("FIELD_ARGUMENT"))
-            .join(w).on(w.GRAPH_NAME.eq(a.GRAPH_NAME), w.COORDINATE.eq(a.PARENT_COORDINATE), w.KIND.eq("INSERT"))
+            .join(w).on(w.GRAPH_NAME.eq(a.GRAPH_NAME), w.COORDINATE.eq(a.PARENT_COORDINATE), w.KIND.in("INSERT", "DELETE"))
             .where(c.GRAPH_NAME.eq(store.graphName()), c.RECORD_TABLE.isNotNull())
             .forEach(r -> out.put(r.value1(),
                 build(r.value1(), r.value2(), children, constructions, catalog, builds, new ArrayList<>())));

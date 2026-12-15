@@ -1,0 +1,59 @@
+# An insert into a tenant's table, under a database-per-tenant build whose tenant column is film_id,
+# whose input writes the tenant column with no required value: inventory holds film_id, and
+# Mutation.stockInventory's film id may be left out, so nothing says which tenant's database the new
+# row goes to, and the insert is refused at its field. A delete is the same: Mutation.dropInventory keys
+# inventory by inventory_id with an optional film id, and Mutation.dropInventoryUnnamed by
+# inventory_id alone, so neither says which tenant's database to delete from, each UNROUTED_WRITE.
+#
+# The near miss draws nothing: Mutation.stockInventoryRouted takes the same row with a required film
+# id, which routes the insert to that tenant's database, and Mutation.dropInventoryRouted deletes by a
+# required film id beside the key. Mutation.addLanguage writes language, which no tenant column
+# scopes, and runs on the connection with no tenant.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+interface Node { id: ID! }
+type Inventory implements Node @table(name: "inventory") @node { id: ID! @nodeId storeId: Int @field(name: "store_id") }
+type Language @table(name: "language") { name: String }
+
+input InventoryOptionalInput {
+  filmId: Int @field(name: "film_id")
+  storeId: Int! @field(name: "store_id")
+}
+
+input InventoryRoutedInput {
+  filmId: Int! @field(name: "film_id")
+  storeId: Int! @field(name: "store_id")
+}
+
+input LanguageInput { name: String! }
+
+input InventoryOptionalKeyInput {
+  inventoryId: Int! @field(name: "inventory_id")
+  filmId: Int @field(name: "film_id")
+}
+
+input InventoryRoutedKeyInput {
+  inventoryId: Int! @field(name: "inventory_id")
+  filmId: Int! @field(name: "film_id")
+}
+
+input InventoryKeyInput { inventoryId: Int! @field(name: "inventory_id") }
+
+type Query { languages: [Language!]! }
+
+type Mutation {
+  stockInventory(in: InventoryOptionalInput!): Inventory @mutation(typeName: INSERT)
+  stockInventoryRouted(in: InventoryRoutedInput!): Inventory @mutation(typeName: INSERT)
+  addLanguage(in: LanguageInput!): Language @mutation(typeName: INSERT)
+  dropInventory(in: InventoryOptionalKeyInput!): ID @mutation(typeName: DELETE, table: "inventory", failOnMissing: true)
+  dropInventoryUnnamed(in: InventoryKeyInput!): ID @mutation(typeName: DELETE, table: "inventory")
+  dropInventoryRouted(in: InventoryRoutedKeyInput!): ID @mutation(typeName: DELETE, table: "inventory", failOnMissing: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,           coordinate
+  UNROUTED_WRITE, Mutation.stockInventory
+  UNROUTED_WRITE, Mutation.dropInventory
+  UNROUTED_WRITE, Mutation.dropInventoryUnnamed
+  """)

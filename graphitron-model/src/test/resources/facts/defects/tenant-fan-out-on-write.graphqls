@@ -1,18 +1,25 @@
 # @tenantFanOut on an insert, under a database-per-tenant build whose tenant column is film_id: the
 # marker reads every tenant the request may see with a statement graphitron writes once per tenant,
 # and an insert is one statement on the one tenant's connection its input names, so the marked insert
-# is refused at its marker, under the code a marked service draws.
+# is refused at its marker, under the code a marked service draws. A delete is one statement on one
+# connection too, and Mutation.dropInventoryEverywhere is refused alike.
 #
 # The near miss draws nothing: Mutation.stockInventory is the same insert with no marker, routed by
-# its required film id.
+# its required film id, and Mutation.dropInventory, the delete with no marker.
 
 extend schema @withConfiguration(tenantColumn: "film_id")
 
-type Inventory @table(name: "inventory") { storeId: Int @field(name: "store_id") }
+interface Node { id: ID! }
+type Inventory implements Node @table(name: "inventory") @node { id: ID! @nodeId storeId: Int @field(name: "store_id") }
 
 input InventoryInput {
   filmId: Int! @field(name: "film_id")
   storeId: Int! @field(name: "store_id")
+}
+
+input InventoryKeyInput {
+  inventoryId: Int! @field(name: "inventory_id")
+  filmId: Int! @field(name: "film_id")
 }
 
 type Query { inventories(filmId: Int! @field(name: "film_id")): [Inventory!]! }
@@ -20,9 +27,13 @@ type Query { inventories(filmId: Int! @field(name: "film_id")): [Inventory!]! }
 type Mutation {
   stockInventory(in: InventoryInput!): Inventory @mutation(typeName: INSERT)
   stockInventoryEverywhere(in: InventoryInput!): [Inventory!]! @mutation(typeName: INSERT) @tenantFanOut
+  dropInventory(in: InventoryKeyInput!): ID @mutation(typeName: DELETE, table: "inventory", failOnMissing: true)
+  dropInventoryEverywhere(in: InventoryKeyInput!): ID
+    @mutation(typeName: DELETE, table: "inventory", failOnMissing: true) @tenantFanOut
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   code,                      coordinate
   TENANT_FAN_OUT_ON_SERVICE, Mutation.stockInventoryEverywhere
+  TENANT_FAN_OUT_ON_SERVICE, Mutation.dropInventoryEverywhere
   """)

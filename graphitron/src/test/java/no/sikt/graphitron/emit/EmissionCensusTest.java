@@ -56,6 +56,7 @@ class EmissionCensusTest {
     private static Map<String, RootQuery.Result> roots;
     private static List<OrderMethodQuery.Order> orders;
     private static List<InsertQuery.Row> inserts;
+    private static DeleteQuery.Rows deletes;
     private static List<NodeIdEncoderQuery.Node> nodes;
     /** The multi-tenant example's root reads, under the tenant column its build configures. */
     private static Map<String, RootQuery.Result> tenantRoots;
@@ -76,6 +77,7 @@ class EmissionCensusTest {
                 roots = RootQuery.read(handle);
                 orders = OrderMethodQuery.read(handle);
                 inserts = InsertQuery.read(handle);
+                deletes = DeleteQuery.framed(handle);
                 nodes = NodeIdEncoderQuery.read(handle);
                 return null;
             });
@@ -929,6 +931,60 @@ class EmissionCensusTest {
             "Mutation.insertEndorsementOverlap", "Mutation.insertEndorsementsNestedOverlap",
             "Mutation.insertFilmReportingFailure", "Mutation.scopeInsertMarker", "Mutation.scopeInsertMarkerPayload");
         assertThat(census).as("every insert of the example schema is emitted").containsOnlyKeys(EMITTED);
+    }
+
+    @Test
+    void theCensusOfTheExampleSchemasDeletes() {
+        var host = ClassName.get("census", "Deletes");
+        var type = TypeSpec.classBuilder(host).addModifiers(Modifier.PUBLIC);
+        var units = new java.util.HashMap<String, TypeSpec>();
+        var outbox = new OutboxEmitter.Runtime(ClassName.get("census", "EmitException"),
+            (member, coordinate) -> com.palantir.javapoet.CodeBlock.of("null"),
+            new OutboxEmitter.ErrorReads() {
+                @Override
+                public com.palantir.javapoet.CodeBlock typeChoice(String containerName, String sourceLocal, String envLocal) {
+                    return com.palantir.javapoet.CodeBlock.of("null");
+                }
+
+                @Override
+                public com.palantir.javapoet.CodeBlock fieldRead(String memberType, String field, String sourceLocal,
+                                                                 String envLocal) {
+                    return com.palantir.javapoet.CodeBlock.of("null");
+                }
+            });
+        var runtime = new DeleteEmitter.Runtime("census",
+            new NodeIdDecodeEmitter.Runtime(ClassName.get("census.util", NodeIdEncoderClassGenerator.CLASS_NAME), "census"),
+            outbox);
+        var emitted = new java.util.TreeSet<String>();
+        for (var row : deletes.rows()) {
+            // Without its @outbox companions, which the outbox emitters' own censuses cover.
+            var rendered = DeleteEmitter.render(row, java.util.Optional.empty(), runtime);
+            emitted.add(row.coordinate());
+            type.addMethod(rendered.body());
+            rendered.helpers().forEach(type::addMethod);
+            rendered.payloadFields().values().forEach(type::addMethod);
+        }
+        units.put(host.canonicalName(), type.build());
+        units.put("census.schema.OwnedConnections", LiftEmitterPipelineTest.ownedConnectionsStub());
+        for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(nodes, "census", List.of())) {
+            units.put("census.util." + spec.name(), spec);
+        }
+        for (TypeSpec spec : ColumnValuesClassGenerator.generate()) {
+            units.put("census.util." + spec.name(), spec);
+        }
+        for (TypeSpec spec : GraphitronClientExceptionClassGenerator.generate()) {
+            units.put("census.schema." + spec.name(), spec);
+        }
+        for (TypeSpec spec : no.sikt.graphitron.rewrite.generators.schema.ZeroRowsMatchedExceptionClassGenerator.generate()) {
+            units.put("census.schema." + spec.name(), spec);
+        }
+        for (TypeSpec spec : no.sikt.graphitron.rewrite.generators.util.GraphitronTransactionProviderGenerator.generate("census")) {
+            units.put("census.schema." + spec.name(), spec);
+        }
+        EmittedCodeHarness.compileStrictly(units).close();
+        assertThat(emitted).as("the deletes the store emits").isNotEmpty();
+        assertThat(emitted).as("every delete of the example schema is emitted")
+            .containsExactlyInAnyOrderElementsOf(deletes.fields());
     }
 
     /**

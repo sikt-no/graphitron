@@ -22,9 +22,9 @@ UNION ALL
 -- A @tenantFanOut on a field a @service answers, at the marker, root or child and whatever the graph
 -- configures: the marker reads every tenant the request may see with a statement graphitron writes,
 -- and a service is one call on one connection, which no frame runs once per tenant yet. Refused so
--- the marker is never taken as a route a service does not run on. A @mutation(typeName: INSERT) is one
--- statement on the one connection its input routes it to, and is refused beside it under the same code:
--- a write fanned out over every tenant the request may see is not generated.
+-- the marker is never taken as a route a service does not run on. A @mutation insert, update or delete is
+-- one statement on the one connection its input routes it to, and is refused beside it under the same
+-- code: a write fanned out over every tenant the request may see is not generated.
 -- And one on a field with a @lookupKey argument, root or child alike, TENANT_FAN_OUT_ON_LOOKUP: a
 -- lookup answers one row per key, and read once per tenant it answers up to one per tenant per key.
 -- Keyed on the argument rather than the LOOKUP producer, which a table-bound child of a record-backed
@@ -32,7 +32,7 @@ UNION ALL
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
        CASE WHEN EXISTS (SELECT 1 FROM graphitron_producer p
                           WHERE p.graph_name = f.graph_name AND p.type_name = f.type_name
-                            AND p.field_name = f.field_name AND p.kind IN ('SERVICE', 'INSERT'))
+                            AND p.field_name = f.field_name AND p.kind IN ('SERVICE', 'INSERT', 'UPDATE', 'DELETE'))
             THEN 'TENANT_FAN_OUT_ON_SERVICE' ELSE 'TENANT_FAN_OUT_ON_LOOKUP' END AS code,
        CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM graphitron_directive_application_authored da
@@ -41,7 +41,7 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
  WHERE da.graph_name = ?1 AND (da.directive_name = 'tenantFanOut'
    AND (EXISTS (SELECT 1 FROM graphitron_producer p
                  WHERE p.graph_name = f.graph_name AND p.type_name = f.type_name
-                   AND p.field_name = f.field_name AND p.kind IN ('SERVICE', 'INSERT'))
+                   AND p.field_name = f.field_name AND p.kind IN ('SERVICE', 'INSERT', 'UPDATE', 'DELETE'))
         OR EXISTS (SELECT 1 FROM graphitron_argument a
                      JOIN graphitron_directive_application k
                        ON k.graph_name = a.graph_name AND k.coordinate = a.coordinate

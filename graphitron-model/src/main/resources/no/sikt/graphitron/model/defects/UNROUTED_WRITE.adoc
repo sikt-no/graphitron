@@ -1,0 +1,7 @@
+Reported at the mutation field.
+
+In a database-per-tenant build each tenant's rows live in that tenant's database. A `@mutation(typeName: INSERT)` writes a new row, so there is no existing row to name its tenant: only the input it writes can. A `@mutation(typeName: DELETE)` runs on one connection before it matches any row, so its input must name the tenant too. An input field binding the tenant column, or a node id whose key holds that column, names it. With none required, nothing says which tenant's database the statement runs on. A node id of an interface or union over several node types names no one tenant either, since each member decodes it with its own key.
+
+A write to a global table runs on the connection with no tenant and is not reported here.
+
+*Next step.* Bind the tenant column with a required input field, or take a node id whose key holds it, naming one node type with `@nodeId(typeName:)`. See xref:../how-to/tenant-scoping.adoc[How-to: Tenant scoping].

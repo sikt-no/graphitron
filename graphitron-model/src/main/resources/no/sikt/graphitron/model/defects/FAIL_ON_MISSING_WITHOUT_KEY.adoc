@@ -1,0 +1,5 @@
+Reported at the mutation field.
+
+`@mutation(multiRow: true)` on a `DELETE` whose input covers no primary key or unique key removes whatever its filter matches. It names no key, so no key can match no row, and `failOnMissing: true` has nothing to fail on.
+
+*Next step.* Remove `failOnMissing`, or bind every column of a key so the input names its rows. See xref:directives/mutation.adoc#when-a-key-matches-no-row[When a DELETE key matches no row].

@@ -1,0 +1,84 @@
+# Every shape of a delete the store renders: the input built into the written table's record, one
+# statement for every input row, the rows deleted matched back to the inputs by the key the input
+# covers, the rows answered handed to what the field returns.
+# - An ID return, one or a list, encoded from the rows deleted, a key matching no row answered with
+#   the input that named it (dropFilm, dropFilms).
+# - The strict twin, a key matching no row failing the call (dropFilmsStrict), and a delete by a
+#   unique key that is not the primary key, which takes failOnMissing (dropBinByCode).
+# - A payload: an ID field encoded from the rows deleted, one or a list (dropFilmPayload,
+#   dropFilmsPayload), and an errors field beside them (dropFilmsWithErrors).
+# - A delete whose input covers no key, with multiRow: true, deleting every row its filter matches and
+#   answering them all, a list of filters in one statement (dropFilmsOfTitle).
+# - A composite key carried by a node id (dropFilmActors).
+# - A node whose key is more than the written table's primary key: inventory's node is keyed on
+#   inventory_id and store_id, the store_id the id carries dropped from the filter, so a deleted row's
+#   id carries the store_id the row held and a miss's the one the input sent (dropInventoryUnits).
+# The store states every shape and no defect, and graphitron generates each from the store.
+
+interface Node { id: ID! }
+
+type Film implements Node @node @table(name: "film") {
+  id: ID!
+  title: String
+}
+
+type FilmActor implements Node @node(keyColumns: ["actor_id", "film_id"]) @table(name: "film_actor") {
+  id: ID!
+}
+
+type InventoryUnit implements Node @node(keyColumns: ["inventory_id", "store_id"]) @table(name: "inventory") {
+  id: ID!
+}
+
+type StorageBin implements Node @node @table(name: "storage_bin") {
+  id: ID!
+}
+
+type DbAny @error(handlers: [{handler: DATABASE}]) { path: [String!]! message: String! }
+
+type FilmIdPayload { id: ID @nodeId(typeName: "Film") }
+type FilmIdsPayload { ids: [ID!] @nodeId(typeName: "Film") }
+type FilmIdsWithErrorsPayload { ids: [ID!] @nodeId(typeName: "Film") errors: [DbAny] }
+
+input FilmKeyInput { filmId: Int! @field(name: "film_id") }
+input FilmTitleInput { title: String! }
+input FilmActorKeyInput { id: ID! @nodeId(typeName: "FilmActor") }
+input InventoryUnitKeyInput { id: ID! @nodeId(typeName: "InventoryUnit") }
+input BinCodeInput { code: String! }
+
+type Query { node(id: ID!): Node }
+
+type Mutation {
+  dropFilm(in: FilmKeyInput!): ID @mutation(typeName: DELETE, table: "film")
+  dropFilms(in: [FilmKeyInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film")
+  dropFilmsStrict(in: [FilmKeyInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film", failOnMissing: true)
+  dropBinByCode(in: BinCodeInput!): ID @mutation(typeName: DELETE, table: "storage_bin", failOnMissing: true)
+  dropFilmPayload(in: FilmKeyInput!): FilmIdPayload @mutation(typeName: DELETE, table: "film")
+  dropFilmsPayload(in: [FilmKeyInput!]!): FilmIdsPayload @mutation(typeName: DELETE, table: "film")
+  dropFilmsWithErrors(in: [FilmKeyInput!]!): FilmIdsWithErrorsPayload @mutation(typeName: DELETE, table: "film")
+  dropFilmsOfTitle(in: [FilmTitleInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film", multiRow: true)
+  dropFilmActors(in: [FilmActorKeyInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film_actor")
+  dropInventoryUnits(in: [InventoryUnitKeyInput!]!): [ID!]! @mutation(typeName: DELETE, table: "inventory")
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write", rows: """
+  coordinate,                  key_constraint,        on_miss
+  Mutation.dropFilm,           film_pkey,             ANSWER_INPUT_KEY
+  Mutation.dropFilms,          film_pkey,             ANSWER_INPUT_KEY
+  Mutation.dropFilmsStrict,    film_pkey,             FAIL
+  Mutation.dropBinByCode,      storage_bin_code_key,  FAIL
+  Mutation.dropFilmPayload,    film_pkey,             ANSWER_INPUT_KEY
+  Mutation.dropFilmsPayload,   film_pkey,             ANSWER_INPUT_KEY
+  Mutation.dropFilmsWithErrors, film_pkey,            ANSWER_INPUT_KEY
+  Mutation.dropFilmActors,     film_actor_pkey,       ANSWER_INPUT_KEY
+  Mutation.dropInventoryUnits, inventory_pkey,        ANSWER_INPUT_KEY
+  """)
+
+extend schema @assertContains(relation: "graphitron_occurrence_identifying_write_column", rows: """
+  coordinate,                  column_name,  role
+  Mutation.dropFilmsOfTitle,   title,        FILTER
+  Mutation.dropInventoryUnits, inventory_id, KEY
+  Mutation.dropInventoryUnits, store_id,     DROPPED
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

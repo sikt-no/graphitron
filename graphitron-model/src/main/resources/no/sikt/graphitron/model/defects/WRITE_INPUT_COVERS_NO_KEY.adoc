@@ -1,0 +1,5 @@
+Reported at the mutation field.
+
+A `@mutation(typeName: DELETE)` names the rows it removes by a key of the table it writes: every column of the primary key, or of a unique key, bound by its input, directly or through a node id. An input covering no key is a filter, and a filter can match any number of rows, so a field written to remove one row could remove many.
+
+*Next step.* Bind every column of a primary key or unique key, or set `@mutation(multiRow: true)` to remove every row the filter matches. See xref:directives/mutation.adoc[`@mutation`].

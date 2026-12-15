@@ -1,0 +1,5 @@
+Reported at the input field.
+
+A `@mutation(typeName: DELETE)` reads its key and its filter one value per column from each input object. An input field that is a list of values for one column, such as `filmIds: [Int!] @field(name: "film_id")`, is not read as a key or a filter yet.
+
+*Instead.* Take a list of input objects, one per row: `deleteFilms(in: [FilmDeleteInput!]!)` with `FilmDeleteInput { filmId: Int! }`. See xref:directives/mutation.adoc[`@mutation`].
