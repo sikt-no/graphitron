@@ -2276,6 +2276,28 @@ COMMENT ON COLUMN graphitron_ast_argmapping_pair_entry.argument_name IS 'the app
 COMMENT ON COLUMN graphitron_ast_argmapping_pair_entry.argument_index IS 'the string''s index in its argument''s list, NULL where the argument is no list: the path element whose reference it is a field of';
 COMMENT ON COLUMN graphitron_ast_argmapping_pair_entry.path_index IS 'the string''s index in a path below its argument, NULL where it sits in none';
 
+CREATE TABLE graphitron_ast_argmapping_literal_entry (
+  graph_name    VARCHAR NOT NULL,
+  source_name   VARCHAR NOT NULL,
+  source_line   INT     NOT NULL,
+  source_column INT     NOT NULL,
+  position      INT     NOT NULL,
+  text          VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, source_name, source_line, source_column, position),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
+  -- The entry the text is the right-hand side of, which holds it as written, quotes and escapes.
+  FOREIGN KEY (graph_name, source_name, source_line, source_column, position)
+    REFERENCES graphitron_ast_argmapping_pair_entry (graph_name, source_name, source_line, source_column, position)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_ast_argmapping_literal_entry IS 'One literal right-hand side of an argMapping entry as one document wrote it: at this position in this mapping, this parameter is bound to this text. For example argMapping: """nb: "Mangelen finnes ikke", id: input.id""" gives one row, the text Mangelen finnes ikke at position 0, and none for the path at 1.';
+COMMENT ON COLUMN graphitron_ast_argmapping_literal_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
+COMMENT ON COLUMN graphitron_ast_argmapping_literal_entry.source_name IS 'the file the mapping was written in';
+COMMENT ON COLUMN graphitron_ast_argmapping_literal_entry.source_line IS 'source line of the string the mapping was written as, 1-based per the graphql-java convention';
+COMMENT ON COLUMN graphitron_ast_argmapping_literal_entry.source_column IS 'source column of the same';
+COMMENT ON COLUMN graphitron_ast_argmapping_literal_entry.position IS 'the entry''s 0-based position in the mapping as written; with the four before it, the key of the graphitron_ast_argmapping_pair_entry row whose right-hand side this is';
+COMMENT ON COLUMN graphitron_ast_argmapping_literal_entry.text IS 'the text, its JSON escapes undone: the right-hand side "a\"b" is a"b. The entry''s bound_to keeps it as written';
+
 CREATE TABLE graphitron_ast_argmapping_unparsed_entry (
   graph_name    VARCHAR   NOT NULL,
   source_name   VARCHAR   NOT NULL,
@@ -4018,9 +4040,11 @@ CREATE TABLE graphitron_argmapping_pair (
   target_name    VARCHAR   NOT NULL,
   bound_to       VARCHAR   NOT NULL,
   -- Where the path is looked up: a written sigil, else the directive's default context, which is
-  -- the field's arguments except at @construct, whose default is the parent's row.
+  -- the field's arguments except at @construct, whose default is the parent's row. A text is looked
+  -- up nowhere.
   context        VARCHAR   GENERATED ALWAYS AS
-    (CASE WHEN LEFT(bound_to, 1) <> '$' THEN CASE WHEN directive_name = 'construct' THEN 'ROW' ELSE 'ARGUMENT' END
+    (CASE WHEN LEFT(bound_to, 1) = '"' THEN 'LITERAL'
+          WHEN LEFT(bound_to, 1) <> '$' THEN CASE WHEN directive_name = 'construct' THEN 'ROW' ELSE 'ARGUMENT' END
           WHEN REGEXP_LIKE(bound_to, '^\$source(\.|$)')
             THEN CASE WHEN directive_name = 'construct' THEN 'ROW' ELSE 'SOURCE' END
           WHEN REGEXP_LIKE(bound_to, '^\$result(\.|$)') THEN 'RESULT'
@@ -4032,15 +4056,19 @@ CREATE TABLE graphitron_argmapping_pair (
           WHEN REGEXP_LIKE(bound_to, '^\$tenant(\.|$)') THEN 'TENANT'
           ELSE 'UNKNOWN' END) NOT NULL,
   context_origin VARCHAR   GENERATED ALWAYS AS
-    (CASE WHEN LEFT(bound_to, 1) = '$' THEN 'WRITTEN' ELSE 'DEFAULT' END) NOT NULL,
+    (CASE WHEN LEFT(bound_to, 1) IN ('$', '"') THEN 'WRITTEN' ELSE 'DEFAULT' END) NOT NULL,
   -- The path the right-hand side names, any leading sigil taken off, in its parts; a bare sigil
-  -- names no path.
+  -- names no path, and neither does a text, whatever dots it holds.
   path_segments  INT       GENERATED ALWAYS AS
-    (CASE WHEN REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', '') = '' THEN 0
+    (CASE WHEN LEFT(bound_to, 1) = '"' THEN 0
+          WHEN REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', '') = '' THEN 0
           ELSE CHAR_LENGTH(REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', '')) - CHAR_LENGTH(REPLACE(REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', ''), '.', '')) + 1 END) NOT NULL,
-  path_head      VARCHAR   GENERATED ALWAYS AS (REGEXP_REPLACE(REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', ''), '\..*$', '')) NOT NULL,
+  path_head      VARCHAR   GENERATED ALWAYS AS
+    (CASE WHEN LEFT(bound_to, 1) = '"' THEN ''
+          ELSE REGEXP_REPLACE(REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', ''), '\..*$', '') END) NOT NULL,
   path_rest      VARCHAR   GENERATED ALWAYS AS
-    (CASE WHEN POSITION('.' IN REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', '')) = 0 THEN ''
+    (CASE WHEN LEFT(bound_to, 1) = '"' THEN ''
+          WHEN POSITION('.' IN REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', '')) = 0 THEN ''
           ELSE SUBSTRING(REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', ''), POSITION('.' IN REGEXP_REPLACE(bound_to, '^\$[A-Za-z]+(\.|$)', '')) + 1) END) NOT NULL,
   source_name    VARCHAR   NOT NULL,
   source_line    INT       NOT NULL,
@@ -4065,8 +4093,8 @@ COMMENT ON COLUMN graphitron_argmapping_pair.owner IS 'what the mapping is writt
 COMMENT ON COLUMN graphitron_argmapping_pair.target_kind IS 'what the pair''s left side is, as on graphitron_ast_argmapping_pair_entry; with its name, the pair''s part of the key';
 COMMENT ON COLUMN graphitron_argmapping_pair.target_name IS 'the pair''s left side, the parameter or key it binds, completing the key: a mapping names one target once, and of two naming one the first written is kept';
 COMMENT ON COLUMN graphitron_argmapping_pair.bound_to IS 'the right-hand side as written, an argument path or a sigil';
-COMMENT ON COLUMN graphitron_argmapping_pair.context IS 'where the path is looked up: ARGUMENT, the field''s arguments, for a bare name at a directive defaulting to them; ROW, the parent''s row, for a bare name or $source. at @construct; SOURCE for $source. elsewhere; RESULT, ERROR, SESSION, SCOPE, CONTEXT, PARENT_KEYS or TENANT for that sigil; UNKNOWN for a $ the grammar knows no sigil by';
-COMMENT ON COLUMN graphitron_argmapping_pair.context_origin IS 'WRITTEN where the right-hand side spells its sigil, DEFAULT where the context is the directive''s default';
+COMMENT ON COLUMN graphitron_argmapping_pair.context IS 'where the path is looked up: ARGUMENT, the field''s arguments, for a bare name at a directive defaulting to them; ROW, the parent''s row, for a bare name or $source. at @construct; SOURCE for $source. elsewhere; RESULT, ERROR, SESSION, SCOPE, CONTEXT, PARENT_KEYS or TENANT for that sigil; UNKNOWN for a $ the grammar knows no sigil by; LITERAL for a text in double quotes, which is looked up nowhere and names no path';
+COMMENT ON COLUMN graphitron_argmapping_pair.context_origin IS 'WRITTEN where the right-hand side spells its sigil or is a text, DEFAULT where the context is the directive''s default';
 COMMENT ON COLUMN graphitron_argmapping_pair.path_segments IS 'how many dot-separated names the path has, a leading sigil not counted: input.ids has two, $result.film.id two, a bare $result none';
 COMMENT ON COLUMN graphitron_argmapping_pair.path_head IS 'the path''s first name, a leading sigil taken off: input for input.ids, film for $result.film.id, empty for a bare sigil';
 COMMENT ON COLUMN graphitron_argmapping_pair.path_rest IS 'what follows the path''s first name and its dot, empty where the path is one name: ids for input.ids';
@@ -16664,6 +16692,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'An argMapping names $tenant, or @tenant marks an argument or input field, where nothing routes by it yet: the tenant is named for a root @service''s call, so write $tenant in that @service''s argMapping, or mark a value it or a Query @routine reads. A child service runs on its parent''s tenant, and a query binds it through @field(name:) on the tenant column.'),
   ('CONTEXT_SITE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_CONTEXT_SITE_UNSUPPORTED',
    'An argMapping binds a parameter to $context.<key> under @condition, @routine, @outbox, @construct, a @reference path step''s condition or @record, whose generated code does not read it yet: on @service write the pair; elsewhere name the key in contextArguments where the directive takes them, which fills the parameter of the same name.'),
+  ('LITERAL_SITE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_LITERAL_SITE_UNSUPPORTED',
+   'An argMapping binds a name to a text in double quotes somewhere other than a @construct on a field of an @error type, the one place a text fills something yet: there it fills a slot of an object that is the same for every error of the type. Elsewhere bind the name to an argument path or a sigil, or carry the text on the @error type''s field.'),
   ('PARENT_KEYS_SITE_UNSUPPORTED', 'error', 'GRAPHITRON', 'GRAPHITRON_PARENT_KEYS_SITE_UNSUPPORTED',
    'An argMapping binds a parameter to $parentKeys under a directive other than @condition, and only a @condition is folded into a statement graphitron builds for a batch of parents, whose keys the sigil names: write it in the @condition argMapping of a @splitQuery field or a child connection.'),
   ('CONDITION_PARENT_KEYS_WITHOUT_BATCH', 'error', 'GRAPHITRON', 'GRAPHITRON_CONDITION_PARENT_KEYS_WITHOUT_BATCH',
@@ -17845,6 +17875,10 @@ INSERT INTO meta_relation VALUES
    'One entry of an argMapping as one document wrote it: at this position in this mapping, this parameter is bound to this.',
    'For example argMapping: "customerId: input.customerId, session: $session" gives two rows, customerId bound to input.customerId at position 0 and session to $session at 1.',
    'The mapping @routine, @service, @externalField and @condition all take, read once and one way. Each site used to read the string for itself, so what one site supported another did not. The string is the transcription''s already, verbatim at its own position, so this holds what a parse of it says and keys to that position: which directive or reference wrote it is a join, and the raw text is not repeated. Which strings are mappings is the vocabulary''s answer, by name, any argument or input field it calls argMapping. A sigil is recorded as written, admission being a rule about the site. A string that does not parse writes no rows, the transcription keeping it.'),
+  ('graphitron_ast_argmapping_literal_entry', 'sdl-argmapping-pair', 'graphitron',
+   'One literal right-hand side of an argMapping entry as one document wrote it: at this position in this mapping, this parameter is bound to this text.',
+   'For example argMapping: """nb: "Mangelen finnes ikke", id: input.id""" gives one row, the text Mangelen finnes ikke at position 0, and none for the path at 1.',
+   'A text an author writes as a right-hand side is not a path, so it has none of a path''s parts and a value of its own: a subtype of the entry rather than a nullable column on it, its key the entry''s (fact-model.adoc, Entry facts are what the author said). The entry keeps the text as written, quotes included, so the entry stays what the author wrote and this holds what it says. Recorded wherever it is written; which sites give a text a meaning is a rule about the site.'),
   ('graphitron_ast_argmapping_unparsed_entry', 'sdl-argmapping-string', 'graphitron',
    'An argMapping one document wrote that does not parse, and what the parse said: one row per such string, which writes no entries.',
    'For example argMapping: "payload: input, oops" gives one row, its message that the entry key oops is not followed by a colon.',

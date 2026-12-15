@@ -1,0 +1,59 @@
+# A text in double quotes fills something only as a slot of a @construct on a field of an @error
+# type. Anywhere else it is LITERAL_SITE_UNSUPPORTED at the entry, its detail the text as written:
+# in a @service's mapping, in an @outbox's, and in a @construct on a table type's field, whose
+# parent is a row. The entry and its text are captured wherever written, and its pair's context is
+# LITERAL, a text being looked up nowhere. A detail cell is CSV, so the text's quotes are doubled
+# there, and escaped from the block string around it.
+
+extend schema @withConfiguration(outboxTable: "outbox")
+
+type Film @table(name: "film") {
+  title: String
+  stub: LanguageStub @construct(argMapping: """language_id: "1" """)
+}
+
+"A type bound to no table, with one slot."
+type LanguageStub {
+  languageId: String @field(name: "language_id")
+}
+
+input FilmInput { title: String }
+
+type Query {
+  films: [Film!]!
+  labelled: String @service(service: {className: "example.Ref", method: "m", argMapping: """label: "x" """})
+}
+
+type Mutation {
+  createFilm(in: FilmInput!): Film
+    @mutation(typeName: INSERT, table: "film")
+    @outbox(event: "FilmCreated", argMapping: """version: "2", title: in.title""")
+}
+
+extend schema @expectEquals(relation: "graphitron_ast_argmapping_literal_entry", rows: """
+  position, text
+  0,        1
+  0,        x
+  0,        2
+  """)
+
+extend schema @expectEquals(relation: "graphitron_argmapping_pair", where: "context = 'LITERAL'", rows: """
+  coordinate,          directive_name, target_name, context_origin, path_segments
+  Film.stub,           construct,      language_id, WRITTEN,        0
+  Query.labelled,      service,        label,       WRITTEN,        0
+  Mutation.createFilm, outbox,         version,     WRITTEN,        0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'LITERAL_SITE_UNSUPPORTED'", rows: """
+  coordinate,          code
+  Film.stub,           LITERAL_SITE_UNSUPPORTED
+  Query.labelled,      LITERAL_SITE_UNSUPPORTED
+  Mutation.createFilm, LITERAL_SITE_UNSUPPORTED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'LITERAL_SITE_UNSUPPORTED'", rows: """
+  code,                    detail,part
+  LITERAL_SITE_UNSUPPORTED,\"""1\""",0
+  LITERAL_SITE_UNSUPPORTED,\"""x\""",0
+  LITERAL_SITE_UNSUPPORTED,\"""2\""",0
+  """)

@@ -144,8 +144,10 @@ class RelationRegistrationGateTest {
             "graphitron_ast_condition_entry",
             // Every entry of every argMapping, read off the vocabulary's name for one; pinned by the
             // fact document argmapping-pair.graphqls, one mapping per directive that takes one. A
-            // string that does not parse instead, pinned by argmapping-unparseable.graphqls.
+            // string that does not parse instead, pinned by argmapping-unparseable.graphqls. An
+            // entry's text, pinned by error-constant-field.graphqls.
             "graphitron_ast_argmapping_pair_entry", "graphitron_ast_argmapping_unparsed_entry",
+            "graphitron_ast_argmapping_literal_entry",
             // The path family, read off every application of the two directives that carry a path
             // rather than off a site: the application, every element at its index, one relation per
             // thing an element names, and @referenceFor's participant. GraphitronFieldEntriesTest pins

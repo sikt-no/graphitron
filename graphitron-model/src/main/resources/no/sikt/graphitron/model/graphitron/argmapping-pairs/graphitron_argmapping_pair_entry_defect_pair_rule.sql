@@ -160,6 +160,28 @@ SELECT p.graph_name,
                       AND s.source_line = p.source_line AND s.source_column = p.source_column
                       AND s.directive_name = 'service' AND s.owner = 'service'))
 UNION ALL
+-- A text anywhere but a @construct on a field of an @error type: only there does a text fill
+-- something, the slot of a constant the error type carries. The error type is read off the
+-- application as captured, this stage running before the applications are anchored. The detail is
+-- the pair's right side as written.
+SELECT p.graph_name,
+       p.source_name,
+       p.source_line,
+       p.source_column,
+       p.position,
+       'LITERAL_SITE_UNSUPPORTED' AS code,
+       'argmapping-pairs' AS stage,
+       p.bound_to AS detail
+  FROM graphitron_argmapping_pair p
+ WHERE p.graph_name = ?1 AND p.context = 'LITERAL'
+   AND NOT (p.directive_name = 'construct'
+            AND EXISTS (SELECT 1 FROM graphql_field f
+                          JOIN graphql_directive_application e
+                            ON e.graph_name = f.graph_name AND e.coordinate = f.type_name
+                           AND e.directive_name = 'error'
+                         WHERE f.graph_name = p.graph_name
+                           AND f.type_name || '.' || f.field_name = p.coordinate))
+UNION ALL
 -- $parentKeys under any directive but @condition: no other site has a batch it could mean. The
 -- detail is the pair's right side as written.
 SELECT p.graph_name,

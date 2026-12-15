@@ -9,13 +9,15 @@ import org.jooq.Rows;
 import java.util.ArrayList;
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_LITERAL_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_PAIR_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_UNPARSED_ENTRY;
 import static org.jooq.impl.DSL.val;
 
 /**
  * The writer of {@code graphitron_ast_argmapping_pair_entry}: every entry of every argMapping a
- * document writes, at the string it was written as; and of
+ * document writes, at the string it was written as; of {@code graphitron_ast_argmapping_literal_entry},
+ * the text of every entry whose right-hand side is one; and of
  * {@code graphitron_ast_argmapping_unparsed_entry}, every such string that does not parse.
  *
  * <p>Which strings are mappings is the vocabulary's answer, by name: an argument or an input field
@@ -83,6 +85,16 @@ final class GraphitronArgMappingEntries {
             pair -> val(pair.trail().pathIndex(), t.PATH_INDEX)));
         stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.POSITION,
             t.TARGET_KIND, t.TARGET_NAME, t.BOUND_TO, t.ARGUMENT_NAME, t.ARGUMENT_INDEX, t.PATH_INDEX), rows);
+        var l = GRAPHITRON_AST_ARGMAPPING_LITERAL_ENTRY;
+        var literalRows = pairs.stream().filter(pair -> pair.entry().literal() != null).collect(Rows.toRowList(
+            pair -> val(graph, l.GRAPH_NAME),
+            pair -> GraphQLAstEntries.sourceName(pair.mapping()),
+            pair -> GraphQLAstEntries.sourceLine(pair.mapping()),
+            pair -> GraphQLAstEntries.sourceColumn(pair.mapping()),
+            pair -> val(pair.position(), l.POSITION),
+            pair -> val(pair.entry().literal(), l.TEXT)));
+        stage.add(l, List.of(l.GRAPH_NAME, l.SOURCE_NAME, l.SOURCE_LINE, l.SOURCE_COLUMN, l.POSITION, l.TEXT),
+            literalRows);
         var u = GRAPHITRON_AST_ARGMAPPING_UNPARSED_ENTRY;
         var unparsedRows = unparsed.stream().collect(Rows.toRowList(
             entry -> val(graph, u.GRAPH_NAME),

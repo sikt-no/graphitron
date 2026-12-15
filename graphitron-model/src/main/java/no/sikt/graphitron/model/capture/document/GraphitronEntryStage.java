@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_LITERAL_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_PAIR_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_UNPARSED_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_BINDING_ENTRY;
@@ -106,7 +107,8 @@ final class GraphitronEntryStage {
         GRAPHITRON_AST_REFERENCE_TABLE_STEP_ENTRY, GRAPHITRON_AST_REFERENCE_KEY_STEP_ENTRY,
         GRAPHITRON_AST_REFERENCE_FOR_ENTRY,
         GRAPHITRON_AST_FIELD_PATH_ENTRY, GRAPHITRON_AST_PATH_ENTRY,
-        GRAPHITRON_AST_ARGMAPPING_PAIR_ENTRY, GRAPHITRON_AST_ARGMAPPING_UNPARSED_ENTRY));
+        GRAPHITRON_AST_ARGMAPPING_PAIR_ENTRY, GRAPHITRON_AST_ARGMAPPING_LITERAL_ENTRY,
+        GRAPHITRON_AST_ARGMAPPING_UNPARSED_ENTRY));
 
     /** One relation's staged rows, by key, in the order its columns were given. */
     private record Staged(List<Field<?>> columns, Map<List<Object>, Object[]> byKey) {}

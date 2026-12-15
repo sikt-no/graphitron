@@ -1,0 +1,5 @@
+Reported at the `argMapping` entry. Valid: a text in double quotes, written as in JSON, fills the slot of a `@construct` on a field of an `@error` type, so the error type carries an object that is the same for every error of the type.
+
+Only there does a text fill something yet. Under `@service`, `@routine`, `@condition`, `@outbox` and `@record` a text would bind a parameter or a payload key to a fixed value, which none of their generated code reads, and a `@construct` on any other type's field is read off the parent's row, a path the text has not been wired through.
+
+*Instead.* Bind the name to an argument path or a sigil, or carry the text on an `@error` type's field. See xref:directives/construct.adoc#a-text-as-a-slots-value[a text as a slot's value].
