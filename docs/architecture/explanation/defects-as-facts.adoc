@@ -100,13 +100,10 @@ document declares.
 A schema graphitron cannot generate yet, though it is valid, is a deferral: a defect whose code has
 `basis` `UNSUPPORTED`, stored and reported like any other, so the editor shows what the build refuses.
 That holds for the generator's own gaps too: "the generator cannot emit this yet" is a deferral in the
-store, never a refusal the generator raises in Java at generate time (Alf, 2026-11-13). One refusal is
-the generator's all the same, because the verdict it rests on is not stored: a `@construct` under a
-parent whose projection unit `ProjectionFlip` holds back. Which units the store emits is decided in
-the generator from the emitter's own results, and the construct's record is built from slot columns
-only such a unit selects, so the refusal names the reason the unit is held. It can stop only a schema
-that has just taken up `@construct`, never one that generated before. A deferral is
-shed when the generator learns the shape, its code going with it. A deferral is not owed to a shape
+store, never a refusal the generator raises in Java at generate time (Alf, 2026-11-13). The generator
+refusing a schema the model admits is a bug in the model: where a verdict it rests on is still decided
+in Java, the generator throws as on any broken invariant, and the fix is to store the verdict and raise
+the deferral there. A deferral is shed when the generator learns the shape, its code going with it. A deferral is not owed to a shape
 the walk merely never supported: where stating the gap costs about as much as supporting the shape,
 writing the deferral is a choice made against supporting it, not a default (Alf, 2026-11-18).
 
@@ -407,7 +404,8 @@ the same fix, as the redundant `@splitQuery` did (Alf, 2026-11-19).
 
 Some rule families still judge in Java outside the defect family, the ones `StoreDetections`
 gathers; their violations join the walk's errors once the verdict has accepted the graph. They are
-what remains to move into the family. The walk's `Deferred` rejections and the generator's Java refusals of a field it does not emit
-from the store yet are among them: each is a deferral, and moves into the family as one.
+what remains to move into the family. The walk's `Deferred` rejections are among them, each a
+deferral that moves into the family as one; a refusal the generator still raises in Java is a model
+bug in the sense above, and moves into the family the same way.
 
 xref:index.adoc[← Explanation index]

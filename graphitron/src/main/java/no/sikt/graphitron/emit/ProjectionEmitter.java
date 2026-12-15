@@ -262,7 +262,7 @@ public final class ProjectionEmitter {
             type.addField(FieldSpec.builder(String.class, constant, Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
                 .initializer("$S", absenceAlias(unit.type(), nesting.chain()))
                 .build());
-            project.addStatement("fields.add($T.field($L).as($L))", DSL, absence(nesting), constant);
+            project.addStatement("fields.add($T.field($L).as($L))", DSL, absenceCondition(nesting), constant);
         }
         // Each construct occurrence's slots, whatever the selection: its fetcher builds its record of them.
         for (var construct : constructs(unit.arms())) {
@@ -271,7 +271,7 @@ public final class ProjectionEmitter {
                 type.addField(FieldSpec.builder(String.class, constant, Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
                     .initializer("$S", slotAlias(unit.type(), construct.chain(), slot.slot()))
                     .build());
-                project.addStatement("fields.add(table.$L.as($L))", slot.column().javaName(), constant);
+                project.addStatement("fields.add($L.as($L))", slotColumn(slot), constant);
             }
         }
         type.addMethod(project
@@ -383,6 +383,14 @@ public final class ProjectionEmitter {
         };
     }
 
+    /**
+     * The column filling {@code slot}, read off the unit's {@code table} local: what the unit selects under
+     * the slot's alias, rendered here so a test can run it alone.
+     */
+    static CodeBlock slotColumn(ProjectionQuery.Slot slot) {
+        return CodeBlock.of("table.$L", slot.column().javaName());
+    }
+
     /** The construct arms among {@code arms} and beneath them, each before those it nests. */
     private static List<ProjectionQuery.Arm> constructs(List<ProjectionQuery.Arm> arms) {
         var found = new ArrayList<ProjectionQuery.Arm>();
@@ -413,7 +421,7 @@ public final class ProjectionEmitter {
      * member absent where any of its parent-row columns is null, a {@code NESTING} member by its own
      * absence; joined by {@code or} under {@code ANY}, by {@code and} under {@code ALL}.
      */
-    private static CodeBlock absence(ProjectionQuery.Arm arm) {
+    static CodeBlock absenceCondition(ProjectionQuery.Arm arm) {
         var absence = arm.absence();
         var members = new ArrayList<CodeBlock>();
         for (var field : arm.nested()) {
@@ -424,7 +432,7 @@ public final class ProjectionEmitter {
                     throw new IllegalStateException("The store states " + field.coordinate()
                         + " is proved by its own absence, but states none for it");
                 }
-                members.add(absence(field));
+                members.add(absenceCondition(field));
             } else {
                 var nulls = member.columns().stream().map(c -> CodeBlock.of("table.$L.isNull()", c.javaName())).toList();
                 members.add(nulls.size() == 1 ? nulls.get(0) : CodeBlock.of("$T.or($L)", DSL, CodeBlock.join(nulls, ", ")));

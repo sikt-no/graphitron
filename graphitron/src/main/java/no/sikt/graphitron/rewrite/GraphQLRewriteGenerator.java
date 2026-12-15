@@ -399,51 +399,9 @@ public class GraphQLRewriteGenerator {
         if (!errors.isEmpty() || !projection.emit()) {
             return new Captured(walkErrors, errors, null, warnings);
         }
-        var plan = EmitPlan.produce(schema, federationLink, bundle.usesOneOf(), outputPackage,
-            store, FetcherOwnership.of(services, constructs));
-        var heldConstructs = heldConstructs(schema, plan.projections().flip());
-        if (!heldConstructs.isEmpty()) {
-            return new Captured(walkErrors, heldConstructs, null, warnings);
-        }
-        return new Captured(walkErrors, errors, plan, warnings);
-    }
-
-    /**
-     * The generator's one refusal of {@code @construct}: a nesting field reaching a type a construct
-     * builds whose parent's unit the store does not emit. The record is built from slot columns only the
-     * store's unit selects, and the reason the store holds the unit back is decided here, off the
-     * emitter's results, not stored (see "Defects as facts" in the architecture docs).
-     */
-    private static List<ValidationError> heldConstructs(GraphitronSchema schema, no.sikt.graphitron.emit.ProjectionFlip flip) {
-        var built = flip.constructs().types();
-        if (built.isEmpty()) {
-            return List.of();
-        }
-        var refused = new ArrayList<ValidationError>();
-        var nestings = new ArrayList<no.sikt.graphitron.rewrite.model.ChildField.NestingField>();
-        schema.fields().values().forEach(field -> collectNestings(field, nestings));
-        for (var nesting : nestings) {
-            String type = nesting.returnType().returnTypeName();
-            if (!built.containsKey(type) || flip.nesting(nesting.qualifiedName()).isPresent()) {
-                continue;
-            }
-            String reason = flip.hold(nesting.parentTypeName()).map(no.sikt.graphitron.emit.ProjectionFlip::describe)
-                .orElse("it has none");
-            refused.add(ValidationError.forField(nesting.qualifiedName(), Rejection.deferred(
-                "Graphitron does not generate a field reaching " + type + ", which a @construct builds, where the store "
-                    + "does not emit the projection unit of " + nesting.parentTypeName() + ": " + reason),
-                nesting.location()));
-        }
-        return List.copyOf(refused);
-    }
-
-    /** {@code field} and every nesting field beneath it that is a nesting field, into {@code into}. */
-    private static void collectNestings(GraphitronField field,
-                                        List<no.sikt.graphitron.rewrite.model.ChildField.NestingField> into) {
-        if (field instanceof no.sikt.graphitron.rewrite.model.ChildField.NestingField nesting) {
-            into.add(nesting);
-            nesting.nestedFields().forEach(child -> collectNestings(child, into));
-        }
+        return new Captured(walkErrors, errors,
+            EmitPlan.produce(schema, federationLink, bundle.usesOneOf(), outputPackage,
+                store, FetcherOwnership.of(services, constructs)), warnings);
     }
 
     private GraphIdentity graphIdentity() {

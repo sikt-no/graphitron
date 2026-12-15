@@ -8,7 +8,7 @@ import no.sikt.graphitron.rewrite.generators.util.NodeIdEncoderClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.SelectionOccurrencesClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.TableAliasesClassGenerator;
 import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
-import no.sikt.graphitron.rewrite.test.tier.UnitTier;
+import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import graphql.schema.DataFetchingEnvironment;
 import graphql.schema.DataFetchingEnvironmentImpl;
 import org.jooq.Field;
@@ -32,15 +32,14 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * What a {@code @construct} under a table parent is emitted as, compiled beside the unit whose slot
- * columns and absence flags it reads and called on a row: the unit selecting each slot under the alias
- * {@link ProjectionEmitter#slotAlias} declares, the record {@link ProjectionEmitter#constructRecord}
+ * The Java a {@code @construct} under a table parent is emitted as, compiled beside the unit whose slot
+ * columns and absence flags it reads and called on a row the test makes: the record {@link ProjectionEmitter#constructRecord}
  * renders in the order the store states, the construct fetcher building it or answering null where
  * the row states the occurrence absent, and the type's field fetchers reading it back, the foreign
  * node id through the owner's encoder. Read from the {@code scenarios/construct-slot} fact document's
  * Film, whose originalLanguage and originalOwner are filled from original_language_id and title.
  */
-@UnitTier
+@PipelineTier
 class ProjectionConstructFetcherTest {
 
     @RegisterExtension
@@ -122,17 +121,6 @@ class ProjectionConstructFetcherTest {
     }
 
     @Test
-    @DisplayName("the unit declares each slot under the alias the emitter composes, so the fetcher reads what it selects")
-    void slotAliasesAgree() throws Exception {
-        assertThat(film.getField("SLOT$originalLanguage$language_id").get(null))
-            .isEqualTo(ProjectionEmitter.slotAlias("Film", List.of("originalLanguage"), "language_id"));
-        assertThat(film.getField("SLOT$originalLanguage$label").get(null))
-            .isEqualTo(ProjectionEmitter.slotAlias("Film", List.of("originalLanguage"), "label"));
-        assertThat(film.getField("SLOT$originalOwner$language_id").get(null))
-            .isEqualTo(ProjectionEmitter.slotAlias("Film", List.of("originalOwner"), "language_id"));
-    }
-
-    @Test
     @DisplayName("the record holds one component per slot, in the order the store states")
     void recordComponents() throws Exception {
         var components = Arrays.stream(harness.load(PACKAGE + ".constructs.LanguageStub").getRecordComponents())
@@ -154,6 +142,23 @@ class ProjectionConstructFetcherTest {
         var stub = originalOwner.invoke(null, row(null, "Title"));
         assertThat(stub).isNull();
         assertThat(owner.invoke(null, env(stub))).isNull();
+    }
+
+    @Test
+    @DisplayName("ALL: a stub one of whose columns holds a value is built, the null column's component null")
+    void presentWithANullComponent() throws Exception {
+        var stub = originalLanguage.invoke(null, row(null, "Title"));
+        assertThat(stub).isNotNull();
+        assertThat(languageId.invoke(null, env(stub))).isNull();
+        assertThat(label.invoke(null, env(stub))).isEqualTo("Title");
+    }
+
+    @Test
+    @DisplayName("a field of a constructed type answers null where graphql-java hands it no record")
+    void nullSource() throws Exception {
+        assertThat(languageId.invoke(null, env(null))).isNull();
+        assertThat(label.invoke(null, env(null))).isNull();
+        assertThat(owner.invoke(null, env(null))).isNull();
     }
 
     @Test

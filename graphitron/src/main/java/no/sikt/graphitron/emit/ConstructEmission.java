@@ -71,13 +71,16 @@ public final class ConstructEmission {
         }
     }
 
-    private static final ConstructEmission NONE = new ConstructEmission(Map.of(), Map.of());
+    private static final ConstructEmission NONE = new ConstructEmission(Map.of(), Map.of(), Map.of());
 
     private final Map<String, String> constructs;
+    private final Map<String, String> declaringTypes;
     private final Map<String, Type> types;
 
-    private ConstructEmission(Map<String, String> constructs, Map<String, Type> types) {
+    private ConstructEmission(Map<String, String> constructs, Map<String, String> declaringTypes,
+                              Map<String, Type> types) {
         this.constructs = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(constructs));
+        this.declaringTypes = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(declaringTypes));
         this.types = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(types));
     }
 
@@ -89,6 +92,11 @@ public final class ConstructEmission {
     /** The construct fields by coordinate, each with the type it builds, in coordinate order. */
     public Map<String, String> constructs() {
         return constructs;
+    }
+
+    /** The type declaring each construct field, by the field's coordinate. */
+    public Map<String, String> declaringTypes() {
+        return declaringTypes;
     }
 
     /** The types a construct builds, by name. */
@@ -112,13 +120,17 @@ public final class ConstructEmission {
         var bc = GRAPHITRON_BINDING_CLAIM;
         var f = GRAPHITRON_FIELD;
         var constructs = new LinkedHashMap<String, String>();
+        var declaringTypes = new LinkedHashMap<String, String>();
         store.dsl()
-            .select(f.COORDINATE, f.NAMED_TYPE)
+            .select(f.COORDINATE, f.NAMED_TYPE, f.TYPE_NAME)
             .from(bc)
             .join(f).on(f.GRAPH_NAME.eq(bc.GRAPH_NAME), f.COORDINATE.eq(bc.COORDINATE))
             .where(bc.GRAPH_NAME.eq(store.graphName()), bc.KIND.eq("CONSTRUCT"))
             .orderBy(f.COORDINATE)
-            .forEach(r -> constructs.put(r.value1(), r.value2()));
+            .forEach(r -> {
+                constructs.put(r.value1(), r.value2());
+                declaringTypes.put(r.value1(), r.value3());
+            });
         if (constructs.isEmpty()) {
             return NONE;
         }
@@ -163,6 +175,6 @@ public final class ConstructEmission {
                     : new ComponentRead(sl.field(), sl.slots().getFirst())));
             types.put(type, new Type(type, components.getOrDefault(type, List.of()), reads));
         }
-        return new ConstructEmission(constructs, types);
+        return new ConstructEmission(constructs, declaringTypes, types);
     }
 }

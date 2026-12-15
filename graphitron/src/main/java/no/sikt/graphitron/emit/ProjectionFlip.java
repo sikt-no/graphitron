@@ -219,6 +219,7 @@ public final class ProjectionFlip {
                 }
             }
         }
+        requireEveryConstructEmitted(units, heldUnits, nestings, constructs);
         var nestingTypes = new ArrayList<String>();
         var held = new TreeMap<String, Reason>();
         reachedBy.forEach((nestingType, reaching) -> {
@@ -238,6 +239,33 @@ public final class ProjectionFlip {
             java.util.Collections.unmodifiableMap(nestings), List.copyOf(nestingTypes),
             java.util.Collections.unmodifiableMap(held), java.util.Collections.unmodifiableMap(heldUnits), constructs,
             java.util.Collections.unmodifiableMap(built));
+    }
+
+    /**
+     * Throws where a nesting field reaching a type a construct builds sits in a unit the store holds back,
+     * or a construct field's declaring type has no unit: the record is built from slot columns only a unit
+     * the store emits selects, and the model admitting such a construct is a bug in the model, not a
+     * refusal the generator owns. Which units the store emits is decided here until it is a stored verdict.
+     */
+    private static void requireEveryConstructEmitted(Map<String, ProjectionQuery.Unit> units, Map<String, Hold> heldUnits,
+                                                     Map<String, Nesting> nestings, ConstructEmission constructs) {
+        var held = new ArrayList<String>();
+        heldUnits.forEach((type, hold) -> walk(units.get(type).arms(), arm -> {
+            if (arm.nesting() && constructs.types().containsKey(arm.targetType())) {
+                held.add(arm.coordinate() + " reaches " + arm.targetType() + " in the unit of " + type + ", held since "
+                    + describe(hold));
+            }
+        }));
+        constructs.declaringTypes().forEach((coordinate, type) -> {
+            if (!nestings.containsKey(coordinate) && !units.containsKey(type)) {
+                held.add(coordinate + " reaches " + constructs.constructs().get(coordinate) + " from " + type
+                    + ", which has no projection unit");
+            }
+        });
+        if (!held.isEmpty()) {
+            throw new IllegalStateException("Graphitron model bug (construct): the store admits a @construct whose "
+                + "parent's query it does not emit: " + String.join("; ", held));
+        }
     }
 
     /** The graph's construct fields and the types they build. */

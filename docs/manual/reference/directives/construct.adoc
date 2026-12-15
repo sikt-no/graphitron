@@ -6,7 +6,7 @@ Builds the annotated field's object from its parent's row. The field returns a s
 
 The field runs no query of its own: its values are columns of the row its parent is read from, selected in the parent's query.
 
-The slot columns are selected by the parent's query as graphitron renders it from the fact store, which it does for many `@table` types read by root fields, though not yet for all: not where the query reads a session value, nests a nesting field inside another, or is reached other than through such queries. Where the parent's query is not rendered so, the build refuses the construct when it generates, naming the field and the reason; `graphitron:validate` and the editor do not report that refusal, since it rests on how the generator renders the parent's query. A plain nesting field returning a type a `@construct` builds is generated the same way, each slot filled from the parent's column of the slot's own name.
+The slot columns are selected by the parent's query as graphitron renders it from the fact store, which it does for many `@table` types read by root fields, though not yet for all: not where the query reads a session value, nests a nesting field inside another, or is reached other than through such queries. A construct under such a parent is not generated yet, and neither the editor nor `graphitron:validate` reports it; the build stops with a Graphitron error naming the field and why the parent's query is not rendered so. A plain nesting field returning a type a `@construct` builds is generated the same way, each slot filled from the parent's column of the slot's own name.
 
 == SDL signature
 
