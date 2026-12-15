@@ -63,10 +63,10 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R467` | Upgrade graphql-java 25.0 -> 26.0 | Ready | 2026-08-08 <sub>created 2026-07-10</sub> | [plan](upgrade-graphql-java-26.md) |
 | `R1131` | A clean build runs in under five minutes <sub>blocked by: [tests-read-shared-fact-stores](tests-read-shared-fact-stores.md)</sub> | In Progress | 2026-12-08 <sub>created 2026-10-30</sub> | [plan](clean-build-under-five-minutes.md) |
 | `R1160` | Every schema a test captures is a fact document, and the test strategy is rebuilt on them | In Progress | 2026-12-02 <sub>created 2026-11-06</sub> | [plan](tests-read-shared-fact-stores.md) |
-| `R1267` | The faceted connections graphitron generates facets for are a stored fact <sub>blocked by: [faceted-child-and-table-interface-connections](faceted-child-and-table-interface-connections.md)</sub> | In Progress | 2026-12-15 <sub>created 2026-12-14</sub> | [plan](faceted-connection-sets-are-stored.md) |
 | `R1107` | Two foreign keys to a node type resolve to the one whose referenced columns are the node key | In Progress | 2026-12-10 <sub>created 2026-10-27</sub> | [plan](fk-ambiguity-resolved-by-node-key-columns.md) |
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
+| `R1267` | The faceted connections graphitron generates facets for are a stored fact <sub>blocked by: [faceted-child-and-table-interface-connections](faceted-child-and-table-interface-connections.md)</sub> | In Review | 2026-12-15 <sub>created 2026-12-14</sub> | [plan](faceted-connection-sets-are-stored.md) |
 | `R1129` | A consumer hook that runs first in every mutation transaction on an owned connection | Spec | 2026-12-15 <sub>created 2026-10-29</sub> | [plan](mutation-transaction-hook.md) |
 | `R730` | The javadoc reference gate reaches test sources, and the capture-API residue it missed | Ready | 2026-08-19 | [plan](capture-api-residue-after-nodehood-move.md) |
 | `R393` | Declare the joined-table base-to-detail join on @discriminator(reference:) | Spec | 2026-08-13 <sub>created 2026-06-26</sub> | [plan](joined-table-base-detail-fk-override.md) |
@@ -658,7 +658,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 - `R1246` [**@asFacet on batched child connections and table-interface connections**](faceted-child-and-table-interface-connections.md) — In Review, feature
 - `R1251` [**A facet value can carry the row its key references**](facet-value-carries-referenced-row.md) — Ready, feature, blocked by [emitters-read-the-store](emitters-read-the-store.md)
-- `R1267` [**The faceted connections graphitron generates facets for are a stored fact**](faceted-connection-sets-are-stored.md) — In Progress, architecture, blocked by [faceted-child-and-table-interface-connections](faceted-child-and-table-interface-connections.md)
+- `R1267` [**The faceted connections graphitron generates facets for are a stored fact**](faceted-connection-sets-are-stored.md) — In Review, architecture, blocked by [faceted-child-and-table-interface-connections](faceted-child-and-table-interface-connections.md)
 - `R297` [**Collapse the shareable boolean on ConnectionType/EdgeType/PageInfoType; read federation flags off schemaType()**](collapse-connection-shareable-boolean.md) — Backlog, tech-debt
 - `R10` [**Drop the assembled-schema rebuild in favour of per-variant graphql-java forms**](drop-assembled-schema-rebuild.md) — Backlog, cleanup
 - `R208` [**Retire the @asConnection(connectionName:) deprecated argument**](retire-connection-name-override.md) — Backlog, cleanup

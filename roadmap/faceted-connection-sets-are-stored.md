@@ -1,7 +1,7 @@
 ---
 id: R1267
 title: "The faceted connections graphitron generates facets for are a stored fact"
-status: In Progress
+status: In Review
 bucket: architecture
 priority: 5
 theme: pagination
