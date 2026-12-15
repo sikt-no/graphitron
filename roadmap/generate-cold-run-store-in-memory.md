@@ -7,7 +7,7 @@ priority: 4
 theme: dev-loop
 depends-on: []
 created: 2026-12-10
-last-updated: 2026-12-14
+last-updated: 2026-12-15
 ---
 
 # graphitron:generate and graphitron:validate hold their fact store in memory
@@ -131,9 +131,8 @@ to do, not the classpath and catalog readings this spec named under "What reads 
 store today". That matters to the first option under Open forks: cheaper cold capture would have to
 start with `CodeCapture` and `GraphitronAstCapture`.
 
-**Decided (Filip, 2026-12-10): make cold capture cheaper first.** R1255 carries that work and
-this item depends on it; when R1255 lands, this item's pricing is run again and, if subjects 2 and 3
-no longer regress, the plan below ships as written. The numbers the decision was made on: Subject 2 is this repository's own
+**Decided (Filip, 2026-12-10): make cold capture cheaper first.** R1255 carried that work (Done
+2026-12-15); the decision of 2026-12-14 below replaces its "price again, then ship" step. The numbers the decision was made on: Subject 2 is this repository's own
 verification build (`graphitron-sakila-example`) and would cost it about 21 s; subject 3 is a local
 rerun without `clean`; subject 1 is a CI build of a one-execution module, the reporter's case.
 
@@ -147,6 +146,16 @@ option under Open forks: accept the regression for this repository's twelve-exec
 
 The implementation below was written at take-up and held back, not committed. Its shape (and the
 take-up consultation recorded at the end) stands, the decision being to accept the regression.
+
+**Signed off (Filip, 2026-12-15): the three questions this spec left open.**
+
+* The candidate text under User documentation is the rule for `mojo-configuration.adoc` § "Where the
+  fact store lives", with the page's other edits listed there. The page states it in its own voice
+  when this item lands, and that commit's message records the ruling.
+* R919 is discarded: the change that lands this item deletes its file and records the discard in the
+  changelog, with this item as the reason (Relation to other items).
+* Heap takes the recommendation under Open forks: the `-T 1C` peak is a handover reading, not a gate,
+  and the manual says the cost in one sentence, as the candidate text does.
 
 ## Implementation
 
@@ -186,8 +195,7 @@ take-up consultation recorded at the end) stands, the decision being to accept t
 The rule on `docs/manual/reference/mojo-configuration.adoc` § "Where the fact store lives" changes:
 it says all four goals keep a store and there is nothing to configure. Changing a reference page's
 rule is a ruling for Alf or Filip to sign off (`roadmap/workflow.adoc`, "Capturing a ruling is a
-decision"); the issue asks for exactly this decision. Until signed off, the candidate text lives
-here:
+decision"); the issue asks for exactly this decision. Filip signed off the text below on 2026-12-15:
 
 > Every goal reads a fact store: the database of facts about your schema, your jOOQ catalog and
 > your classpath that the generator answers from. Where it lives depends on whether anything reads
@@ -286,7 +294,7 @@ the module's last, so the store would live until JVM exit, which under `mvnd` is
 **An opt-in parameter (the issue's option 2).** Not recommended: it contradicts the manual's
 "nothing to configure", and the reporter's numbers show in-memory winning on a warm rerun too.
 
-**Heap (open question for Alf and Filip).** Maven's JVM keeps its default heap, so a consumer
+**Heap (decided, Filip, 2026-12-15: the recommendation).** Maven's JVM keeps its default heap, so a consumer
 building several Graphitron modules with `-T` pays for each module's store at once, without being
 told. Recommendation: the `-T 1C` peak is recorded in the handover but is not a gate, and the manual
 says the cost in one sentence (the draft above does). The alternative is to make a bound on that
@@ -302,13 +310,12 @@ If it lands and a build goal should get its payoff, that decision revisits this 
   paying it.
 * **R917** (store too large to service): build goals can no longer meet such a store, so its scope
   narrows to `dev`, `capture` and a pinned `-Dgraphitron.store.directory`. No conflict.
-* **R919** (two processes in one checkout both keep a warm store): **proposed for discard in this
-  change, for Alf and Filip to sign off.** Its goal is that `graphitron:dev` beside `quarkus:dev`
+* **R919** (two processes in one checkout both keep a warm store): **discarded in this change,
+  signed off by Filip on 2026-12-15.** Its goal is that `graphitron:dev` beside `quarkus:dev`
   "gets a warm start in both". `quarkus:dev` runs the module's `graphitron:generate`, and this item
   rules that `generate` never starts warm, so that goal becomes unreachable by decision rather than
-  narrowed. If signed off, the change that lands this item deletes R919's file and records the
-  discard in the changelog with this item as the reason; if not, R919 needs a new goal before it
-  can be specced.
+  narrowed. The change that lands this item deletes R919's file and records the discard in the
+  changelog with this item as the reason.
 * **R937** (compaction on every close): removes every `graphitron:generate` from its exposure,
   leaving `dev`, `capture` and the language-server and MCP shutdowns.
 * **R938** (view count at every open): an in-memory open executes the DDL every run, as a cold
