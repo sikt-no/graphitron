@@ -1976,9 +1976,8 @@ class BuildContext {
     }
 
     /**
-     * The FK-orientation-and-pairing core, shared by {@link #synthesizeFkJoin} (the join path) and the
-     * record-population FK resolver ({@link #resolveRecordFkTargetColumns}). Given a catalog
-     * {@link ForeignKey} and the SQL name of the side treated as the join/population <em>source</em>,
+     * The FK-orientation-and-pairing core of {@link #synthesizeFkJoin} (the join path). Given a catalog
+     * {@link ForeignKey} and the SQL name of the side treated as the join <em>source</em>,
      * returns the FK's column pairs as {@link JoinSlot.FkSlot}s oriented so each slot's
      * {@link JoinSlot#sourceSide()} is the column on the source table and {@link JoinSlot#targetSide()}
      * is the column on the other table. The FK-direction question (which end of the FK sits on the
@@ -2125,14 +2124,6 @@ class BuildContext {
          * {@code fkName} is the SQL constraint name the caller asked for.
          */
         record UnknownForeignKey(String fkName) implements FkJoinResolution {}
-
-        /**
-         * Project to {@link Optional}{@code <JoinStep.Hop>} for callers that ignore the failure
-         * sub-taxonomy. Diagnostic-bearing callers must switch on the variant instead.
-         */
-        default Optional<JoinStep.Hop> asHop() {
-            return this instanceof Resolved r ? Optional.of(r.hop()) : Optional.empty();
-        }
     }
 
     /**
@@ -4030,101 +4021,6 @@ class BuildContext {
                 .toList();
         }
         return List.of();
-    }
-
-    /**
-     * Outcome of resolving the FK child columns <em>on a record</em> that a cross-table
-     * {@code @nodeId} reference loads its decoded values into. {@link Resolved} carries the
-     * target columns aligned to node-key (decode) order; {@link Rejected} carries a formatted reason.
-     */
-    sealed interface RecordFkTargets {
-        record Resolved(List<ColumnRef> targetColumns) implements RecordFkTargets {}
-        record Rejected(String message) implements RecordFkTargets {}
-    }
-
-    /**
-     * Resolves the FK child columns on {@code recordTable} that a cross-table FK-reference
-     * {@code @nodeId} populates: the decoded node-key values load into the foreign key's child
-     * columns on the record.
-     *
-     * <p>FK selection: an explicit {@code @reference(key:)} ({@code explicitFkKey}) names the FK
-     * verbatim via {@link JooqCatalog#findForeignKey(String, String)} (scoped by the record table);
-     * otherwise the FK is <em>deduced</em> as the
-     * single foreign key whose source side is {@code recordTable} and which references
-     * {@code nodeTableSqlName} (the same directional deduction
-     * {@link JooqCatalog#findOutgoingFkToTable} performs, inlined here and materialised to the FK
-     * object). Zero or multiple such FKs reject through {@link #fkCountMessage}, asking the
-     * author to add {@code @reference(key:)}.
-     *
-     * <p>Column reconciliation is <em>by column identity, not position</em>: the decoded values
-     * arrive in node-key order ({@code nodeKeyColumns}), while {@link #resolveFkSlots} returns the
-     * pairs in the FK's own declaration order. For each node key column, the slot whose parent
-     * ({@code targetSide}) column equals it contributes its child ({@code sourceSide}) column, so the
-     * returned {@code targetColumns} align with the decode order. A positional zip would mis-assign
-     * every value on a reordered FK (the {@code reordered_fk_child} fixture). A node key column not
-     * covered by the chosen FK rejects.
-     */
-    RecordFkTargets resolveRecordFkTargetColumns(TableRef recordTable, String nodeTableSqlName,
-            List<ColumnRef> nodeKeyColumns, Optional<String> explicitFkKey) {
-        ForeignKey<?, ?> fk;
-        if (explicitFkKey.isPresent()) {
-            // Split an optional schema qualifier off the author value, then scope by both the
-            // qualifier (hard) and the record's own table (soft) so a colliding constraint name
-            // resolves to this record's schema; an unresolved collision surfaces as a typed
-            // Ambiguous rejection. A malformed (stray-dot) value falls back to unqualified.
-            var qfk = JooqCatalog.parseQualifiedForeignKeyName(explicitFkKey.get())
-                .orElseGet(() -> new JooqCatalog.QualifiedForeignKeyName(Optional.empty(), explicitFkKey.get()));
-            var fkLookup = catalog.findForeignKey(qfk.name(), recordTable.tableName(), qfk.schema().orElse(null));
-            if (fkLookup instanceof JooqCatalog.ForeignKeyLookup.NotInCatalog) {
-                return new RecordFkTargets.Rejected("@reference(key: \"" + explicitFkKey.get()
-                    + "\") could not be resolved in the jOOQ catalog"
-                    + candidateHint(explicitFkKey.get(), catalog.allForeignKeySqlNames()));
-            }
-            if (fkLookup instanceof JooqCatalog.ForeignKeyLookup.Ambiguous amb) {
-                return new RecordFkTargets.Rejected(
-                    ambiguousForeignKeyRejection(explicitFkKey.get(), amb.schemas()).message());
-            }
-            fk = ((JooqCatalog.ForeignKeyLookup.Resolved) fkLookup).fk();
-            // Same connection invariant as the {key:} path element, lifted here so the enforcer is
-            // uniform: a schema-qualified key can now name an FK in a different schema than the
-            // record's table, making "resolves but does not touch" reachable at this site too.
-            var connectionRejection = foreignKeyConnectionRejection(fk, recordTable.tableName());
-            if (connectionRejection.isPresent()) {
-                return new RecordFkTargets.Rejected(connectionRejection.get());
-            }
-        } else {
-            var directional = catalog.findForeignKeysBetweenTables(recordTable.tableName(), nodeTableSqlName)
-                .stream()
-                .filter(k -> catalog.foreignKeyOnSource(k, recordTable.tableName(), /*selfRefHint=*/true))
-                .toList();
-            if (directional.size() != 1) {
-                return new RecordFkTargets.Rejected(
-                    fkCountMessage(recordTable.tableName(), nodeTableSqlName, directional, /*directiveAbsent=*/false));
-            }
-            fk = directional.get(0);
-        }
-        // Orient the FK against the record table as source: slot.sourceSide is the FK child column on
-        // the record, slot.targetSide is the referenced (node-key) column. selfRefFkOnSource
-        // matters when the FK is a self-FK (record table == node table, e.g. CAMPUS's
-        // CAMPUS_EIER_CAMPUS_FK), the table-name comparison cannot decide orientation, so the
-        // selfRefFkOnSource=true hint places the FK on the record (source) side and the decoded
-        // node-key values land on the self-FK's child columns rather than the record's own PK.
-        var slots = resolveFkSlots(fk, catalog.foreignKeyOnSource(fk, recordTable.tableName(), /*selfRefHint=*/true));
-        var targetColumns = new ArrayList<ColumnRef>(nodeKeyColumns.size());
-        for (var nodeKeyCol : nodeKeyColumns) {
-            var match = slots.stream()
-                .filter(s -> s.targetSide().sqlName().equalsIgnoreCase(nodeKeyCol.sqlName()))
-                .findFirst();
-            if (match.isEmpty()) {
-                String referenced = slots.stream().map(s -> s.targetSide().sqlName())
-                    .collect(Collectors.joining(", "));
-                return new RecordFkTargets.Rejected("node key column '" + nodeKeyCol.sqlName()
-                    + "' is not covered by foreign key '" + fk.getName() + "' (referenced columns: "
-                    + referenced + ") — the NodeType's key is not fully mapped by this FK");
-            }
-            targetColumns.add(match.get().sourceSide());
-        }
-        return new RecordFkTargets.Resolved(List.copyOf(targetColumns));
     }
 
 }

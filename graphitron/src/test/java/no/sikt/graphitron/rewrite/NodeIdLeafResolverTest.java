@@ -16,7 +16,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Optional;
 
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_OUTPUT_PACKAGE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -430,13 +429,10 @@ class NodeIdLeafResolverTest {
     }
 
     @Test
-    void selfFkReference_classifierAndRecordPaths_landIdenticalChildColumns() {
-        // "same-table + @reference => self-FK, not identity" lives as a one-line
-        // predicate at two sites: the classifier path (NodeIdLeafResolver.resolve) and the
-        // @service jOOQ-record path (BuildContext.resolveRecordFkTargetColumns). Both must map the
-        // decoded Email key onto the SAME self-FK child columns. Feed the resolver's own node keys into
-        // the record path so the two are pinned against one shared input; drift would show as differing
-        // target columns. (The without-@reference identity contrast is staysOwnPkIdentity above.)
+    void selfFkReference_landsOnTheSelfFkChildColumns() {
+        // Same table plus @reference is the self-FK, not identity: the decoded Email key lands on the
+        // self-FK's child columns, never the row's own key. (The without-@reference identity contrast
+        // is staysOwnPkIdentity above.)
         String sdl = """
             type Email implements Node @table(name: "email") @node { id: ID! }
             type Query {
@@ -458,29 +454,14 @@ class NodeIdLeafResolverTest {
         // Classifier path: decoded keys land on the self-FK child columns.
         assertThat(direct.liftedSourceColumns()).extracting(c -> c.sqlName())
             .containsExactly("mailbox_id", "in_reply_to_no");
-
-        // Record-population path: the same self-FK, fed the resolver's own node keys, lands the
-        // decode on the identical child columns (never the record's own PK mailbox_id, message_no).
-        var recordTargets = bctx.resolveRecordFkTargetColumns(
-            emailTable, "email", direct.keyColumns(), Optional.of("email_in_reply_to_fk"));
-        assertThat(recordTargets).isInstanceOf(BuildContext.RecordFkTargets.Resolved.class);
-        assertThat(((BuildContext.RecordFkTargets.Resolved) recordTargets).targetColumns())
-            .extracting(c -> c.sqlName())
-            .containsExactly("mailbox_id", "in_reply_to_no")
-            .isEqualTo(direct.liftedSourceColumns().stream().map(c -> c.sqlName()).toList());
     }
 
     @Test
-    void reorderedFk_classifierAndRecordPaths_reconcileIdentically_offIdentityPermutation() {
-        // Reconciliation anti-drift, OFF the identity permutation. The email self-FK declares its
-        // child columns in node-key order, so the email anti-drift test above exercises both paths
-        // only on the identity permutation. Orientation is shared via resolveFkSlots, but
-        // reconciliation (aligning FK child columns to node-key decode order) is genuinely
-        // duplicated: the classifier path lands each key column by name, the record path matches
-        // via a targetSide-name loop. The reordered_fk_child -> reordered_pk_parent FK
-        // references the parent PK in (pk_b, pk_c, pk_a) order while the node keys are
-        // (pk_a, pk_b, pk_c), forcing a NON-identity permutation through both implementations;
-        // they must still land identical child columns (fk_a, fk_b, fk_c).
+    void reorderedFk_reconcilesOffTheIdentityPermutation() {
+        // The reordered_fk_child -> reordered_pk_parent FK references the parent key in
+        // (pk_b, pk_c, pk_a) order while the node keys are (pk_a, pk_b, pk_c), so landing each key
+        // column by name is exercised off the identity permutation: the child columns still arrive in
+        // node-key order (fk_a, fk_b, fk_c).
         String sdl = """
             type ReorderedPkParent implements Node @table(name: "reordered_pk_parent") @node { id: ID! }
             type ReorderedChild @table(name: "reordered_fk_child") {
@@ -503,17 +484,6 @@ class NodeIdLeafResolverTest {
         // each key position carrying whichever column landed on it.
         assertThat(direct.liftedSourceColumns()).extracting(c -> c.sqlName())
             .containsExactly("fk_a", "fk_b", "fk_c");
-
-        // Record-path reconciliation: the targetSide-name match loop, fed the resolver's own node
-        // keys, lands the identical child columns, proving the two duplicated reconciliations
-        // agree off the identity permutation, not just on it.
-        var recordTargets = bctx.resolveRecordFkTargetColumns(
-            childTable, "reordered_pk_parent", direct.keyColumns(), Optional.empty());
-        assertThat(recordTargets).isInstanceOf(BuildContext.RecordFkTargets.Resolved.class);
-        assertThat(((BuildContext.RecordFkTargets.Resolved) recordTargets).targetColumns())
-            .extracting(c -> c.sqlName())
-            .containsExactly("fk_a", "fk_b", "fk_c")
-            .isEqualTo(direct.liftedSourceColumns().stream().map(c -> c.sqlName()).toList());
     }
 
     // ===== A federation stub decodes on its own tiers, under its own name =====

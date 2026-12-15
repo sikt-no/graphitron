@@ -543,36 +543,6 @@ class JooqCatalogMultiSchemaTest {
         assertThat(result).isInstanceOf(BuildContext.FkJoinResolution.Resolved.class);
     }
 
-    @Test
-    void fkJoinResolution_unknownForeignKey_carriesFkNameAndProjectsToEmpty() {
-        // The UnknownForeignKey arm covers the structural case where findForeignKeyRef returns
-        // NotInCatalog despite a non-null input FK, defensive against catalog-vs-FK mismatch.
-        // Every production caller resolves the FK by identity before reaching synthesizeFkJoin,
-        // so the arm is unreachable from the current call graph; the taxonomy keeps the shape so
-        // new call sites must handle it.
-        var resolution = new BuildContext.FkJoinResolution.UnknownForeignKey("fabricated_fk");
-        assertThat(resolution.fkName()).isEqualTo("fabricated_fk");
-        assertThat(resolution.asHop()).isEmpty();
-    }
-
-    @Test
-    void fkJoinResolution_resolved_projectsToOptionalOfHop() {
-        var ctx = new BuildContext(null, multi(), stubRunContext());
-        var fk = fkByName("gadget_widget_id_fkey");
-        var result = ctx.synthesizeFkJoin(fk, "gadget", "fieldName", 0, null, /*selfRefFkOnSource=*/false);
-        assertThat(result.asHop()).isPresent();
-    }
-
-    @Test
-    void fkJoinResolution_unknownTable_projectsToEmpty() {
-        // The defensive UnknownTable arm is unreachable through synthesizeFkJoin (both endpoints
-        // resolve by class), so the projection is pinned on a directly-constructed instance, the
-        // same shape as fkJoinResolution_unknownForeignKey above.
-        var resolution = new BuildContext.FkJoinResolution.UnknownTable(
-            "fabricated", new JooqCatalog.TableResolution.NotInCatalog());
-        assertThat(resolution.asHop()).isEmpty();
-    }
-
     // ---- FK source-side identity primitives (schema-qualified / case-mismatched @table) ----
     //
     // The signal→widget FK (signal_widget_id_fkey) lives entirely in multischema_a. jOOQ renders
@@ -830,44 +800,6 @@ class JooqCatalogMultiSchemaTest {
         assertThat(withSource).isInstanceOf(JooqCatalog.ForeignKeyLookup.Resolved.class);
         assertThat(((JooqCatalog.ForeignKeyLookup.Resolved) withSource).fk()
             .getTable().getName()).isEqualToIgnoringCase("dup_one");
-    }
-
-    // ---- The explicit record-FK author site (resolveRecordFkTargetColumns) ----
-    //
-    // The second author-facing @reference(key:) site. The "does not connect" check applies here
-    // too (enforcer symmetry with the {key:} path element), so a schema-qualified key naming an FK
-    // in the wrong schema rejects cleanly rather than degrading to a worse
-    // column-reconciliation-miss message.
-
-    private static no.sikt.graphitron.model.jooq.TableRef tableRef(String qualifiedName) {
-        return multi().findTable(qualifiedName).asEntry().orElseThrow().toTableRef(qualifiedName);
-    }
-
-    @Test
-    void resolveRecordFkTargetColumns_qualifiedKey_correctSchema_resolves() {
-        var ctx = new BuildContext(null, multi(), stubRunContext());
-        var eventKeys = tableRef("multischema_a.event").primaryKeyColumns();
-        var result = ctx.resolveRecordFkTargetColumns(
-            tableRef("multischema_a.note"), "multischema_a.event", eventKeys,
-            Optional.of("multischema_a.note_event_fk"));
-        assertThat(result).isInstanceOf(BuildContext.RecordFkTargets.Resolved.class);
-        assertThat(((BuildContext.RecordFkTargets.Resolved) result).targetColumns())
-            .extracting(no.sikt.graphitron.model.jooq.ColumnRef::sqlName)
-            .containsExactly("event_id");
-    }
-
-    @Test
-    void resolveRecordFkTargetColumns_qualifiedKey_wrongSchema_rejectsWithDoesNotConnect() {
-        var ctx = new BuildContext(null, multi(), stubRunContext());
-        var eventKeys = tableRef("multischema_a.event").primaryKeyColumns();
-        // multischema_b.note_event_fk resolves (hard qualifier) but does not touch multischema_a.note;
-        // the connection check rejects it here, symmetric to the {key:} path element.
-        var result = ctx.resolveRecordFkTargetColumns(
-            tableRef("multischema_a.note"), "multischema_a.event", eventKeys,
-            Optional.of("multischema_b.note_event_fk"));
-        assertThat(result).isInstanceOf(BuildContext.RecordFkTargets.Rejected.class);
-        assertThat(((BuildContext.RecordFkTargets.Rejected) result).message())
-            .contains("does not connect to table 'multischema_a.note'");
     }
 
     @Test
