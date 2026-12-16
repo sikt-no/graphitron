@@ -1,7 +1,7 @@
 ---
 id: R1274
 title: "A joined-table discriminated interface is read from the store: correct, accepted as consumers declare it, and fast at a hundred and fifty participants"
-status: Ready
+status: In Progress
 bucket: feature
 priority: 1
 theme: classification-model
