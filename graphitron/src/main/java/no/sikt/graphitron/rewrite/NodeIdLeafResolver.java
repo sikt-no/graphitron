@@ -323,8 +323,11 @@ final class NodeIdLeafResolver {
 
         var targetKeys = ctx.resolveTargetKeys(targetObj, refTypeName, targetTableName);
         if (!(targetKeys instanceof BuildContext.TargetKeys.Resolved keys)) {
-            return new Resolved.Rejected(Rejection.structural(
-                ((BuildContext.TargetKeys.Rejected) targetKeys).message()));
+            // A target that is no node is NODE_ID_TYPE_NAME_NOT_NODE (or, over a table publishing
+            // node metadata, NODE_ID_TYPE_NAME_UNDECLARED_STUB); one carrying @node that did not
+            // classify carries its own defect.
+            throw new IllegalStateException(((BuildContext.TargetKeys.Rejected) targetKeys).message()
+                + " The store refuses this before the walk reads it.");
         }
         // jOOQ's typed Record/Row tops out at arity 22 (Record22 / Row22). A NodeType with more
         // than 22 key columns cannot be expressed as a typed Record<N>, so the decode helper's

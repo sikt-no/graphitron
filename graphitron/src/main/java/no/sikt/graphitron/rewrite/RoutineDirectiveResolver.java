@@ -291,7 +291,9 @@ final class RoutineDirectiveResolver {
         argumentOverrides.keySet().removeAll(columns.keySet());
         var bindingResult = ArgBindingMap.of(slotTypes, argumentOverrides);
         if (bindingResult instanceof ArgBindingMap.Result.Failure f) {
-            return new NodeResolved.Rejected(Rejection.structural("@routine " + f.message()));
+            throw new IllegalStateException("@routine on " + parentTypeName + "." + fieldDef.getName()
+                + ": " + f.message() + ", which the store refuses as ARGMAPPING_PATH_UNRESOLVED"
+                + " before the walk reads it");
         }
         // of() keys its identity entries by unclaimed *slot*, which is the opposite direction from
         // a routine's parameter list: the resolver knows its parameters up front and asks which

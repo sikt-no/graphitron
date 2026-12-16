@@ -68,19 +68,4 @@ class ReferencePathTerminalTargetTest {
             """, "Film", "soloActor");
         assertThat(f).isNotInstanceOf(UnclassifiedField.class);
     }
-
-    @Test
-    void midPathDisconnect_isRejected_preExistingBehaviour() {
-        var f = field("""
-            type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
-            type Film @table(name: "film") {
-                broken: Actor @reference(path: [
-                    {key: "film_language_id_fkey"},
-                    {key: "film_actor_actor_id_fkey"}
-                ])
-            }
-            type Query { film: Film }
-            """, "Film", "broken");
-        assertThat(f).isInstanceOf(UnclassifiedField.class);
-    }
 }

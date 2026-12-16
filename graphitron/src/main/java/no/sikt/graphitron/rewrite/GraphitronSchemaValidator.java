@@ -1183,8 +1183,6 @@ public class GraphitronSchemaValidator {
             if (rf instanceof ChildField.ColumnBackedField rcf && of instanceof ChildField.ColumnBackedField ocf) {
                 var repSql = rcf.columns().stream().map(no.sikt.graphitron.model.jooq.ColumnRef::sqlName).toList();
                 var otherSql = ocf.columns().stream().map(no.sikt.graphitron.model.jooq.ColumnRef::sqlName).toList();
-                var repClasses = rcf.columns().stream().map(no.sikt.graphitron.model.jooq.ColumnRef::columnClass).toList();
-                var otherClasses = ocf.columns().stream().map(no.sikt.graphitron.model.jooq.ColumnRef::columnClass).toList();
                 if (!repSql.equals(otherSql)) {
                     errors.add(new ValidationError(
                         coord,
@@ -1194,16 +1192,9 @@ public class GraphitronSchemaValidator {
                             + String.join(", ", otherSql) + "' on the second"),
                         other.location()
                     ));
-                } else if (!repClasses.equals(otherClasses)) {
-                    errors.add(new ValidationError(
-                        coord,
-            Rejection.structural("Nested type '" + nestedTypeName + "' shared across '" + repParent
-                            + "' and '" + otherParent + "': field '" + name
-                            + "' has Java type '" + String.join(", ", repClasses) + "' on the first but '"
-                            + String.join(", ", otherClasses) + "' on the second"),
-                        other.location()
-                    ));
                 }
+                // Same columns, different Java types is the store's NESTING_SLOT_TYPES_DIFFER,
+                // refused before the walk reads the nesting type.
             } else if (rf instanceof ChildField.TableField rtf && of instanceof ChildField.TableField otf) {
                 // TableField's join topology is safe to share across parents: each parent's $project
                 // emits its own DSL.multiset arm (per-parent joinPath / orderBy / pagination are

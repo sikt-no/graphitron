@@ -57,26 +57,6 @@ class ScalarReferenceClosurePipelineTest {
     }
 
     @Test
-    void misconfiguredScalar_isReportedOnceByTheClassifier_notAgainByTheGuard() {
-        var schema = TestSchemaHelper.buildSchema("""
-            scalar Money @scalarType(scalar: "does.not.exist.Class.FIELD")
-            type Film @table(name: "film") { rentalRate: Money }
-            type Query { films: [Film!]! @asConnection @defaultOrder(primaryKey: true) }
-            """);
-
-        // The scalar demoted to UnclassifiedType, so it has no ScalarType row and the emitted
-        // schema does reference it. That demotion carries the author-actionable report (the
-        // validator's unclassified-type pass turns it into the build error); the guard suppresses
-        // the name so "report this generator defect" does not bury it.
-        assertThat(schema.types().get("Money"))
-            .isInstanceOfSatisfying(GraphitronType.UnclassifiedType.class, u ->
-                assertThat(u.reason()).contains("Money").contains("codegen classpath"));
-        assertThat(schema.diagnostics())
-            .as("the author-caused arm keeps its own report and gains no closure diagnostic")
-            .noneMatch(e -> e.message().contains("generator defect"));
-    }
-
-    @Test
     void modelRowReferencingAnUnregisteredBuiltIn_isReportedAsAGeneratorDefect() {
         // No @asConnection anywhere, so nothing demands Int and the assembled schema, whose SDL
         // never names Int either, does not carry it. Registering a row whose form references Int

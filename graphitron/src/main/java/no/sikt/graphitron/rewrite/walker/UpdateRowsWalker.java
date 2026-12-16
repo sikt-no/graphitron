@@ -413,8 +413,7 @@ public final class UpdateRowsWalker {
                                     "written by @mutation(typeName: UPDATE)")));
                     }
                 }
-                case InputField.ConditionOwnedField c ->
-                    errors.add(new UpdateRowsError.OverrideConditionNotSupported(c.name(), c.location()));
+                case InputField.ConditionOwnedField c -> throw conditionOnWrite(c.name());
                 case InputField.UnboundField u ->
                     errors.add(new UpdateRowsError.UnsupportedInputFieldShape(
                         u.name(), "UnboundField",
@@ -428,10 +427,7 @@ public final class UpdateRowsWalker {
                             + "!]') on @mutation(typeName: UPDATE) fields are not yet supported; "
                             + "a list grouping has no obvious meaning when flattening onto one outer row."));
                     } else if (n.condition().isPresent()) {
-                        errors.add(new UpdateRowsError.UnsupportedInputFieldShape(
-                            n.name(), "NestingField with @condition",
-                            "@condition on a nested grouping input is not supported on "
-                            + "@mutation(typeName: UPDATE); the filter would not be applied. Remove the directive."));
+                        throw conditionOnWrite(n.name());
                     } else {
                         var childPrefix = new ArrayList<>(prefix);
                         childPrefix.add(n.name());
@@ -466,11 +462,8 @@ public final class UpdateRowsWalker {
     }
 
     /**
-     * Reshape an admitted column carrier into a {@link Contribution}, unless it carries a
-     * field-level {@code @condition}. Input-field conditions are not emitted on UPDATE, so a
-     * condition would be silently dropped, the same footgun {@link UpdateRowsError.OverrideConditionNotSupported}
-     * makes honest; reject rather than admit. An {@code override: true} condition reports through
-     * that arm; any other condition (e.g. {@code override: false}) reports as an unsupported shape.
+     * Reshape an admitted column carrier into a {@link Contribution}. A field-level
+     * {@code @condition} is the store's READ_SURFACE_ON_WRITE, refused before the walk runs.
      */
     private void classifyColumnCarrier(
         String name, boolean list, List<ColumnRef> columns, CallSiteExtraction extraction,
@@ -485,17 +478,18 @@ public final class UpdateRowsWalker {
             return;
         }
         if (condition.isPresent()) {
-            if (condition.get().override()) {
-                errors.add(new UpdateRowsError.OverrideConditionNotSupported(name, location));
-            } else {
-                errors.add(new UpdateRowsError.UnsupportedInputFieldShape(
-                    name, "column carrier with @condition",
-                    "@condition on a @mutation(typeName: UPDATE) input field is not supported; the "
-                    + "filter would not be applied. Remove the directive."));
-            }
-            return;
+            throw conditionOnWrite(name);
         }
         contributions.add(new Contribution(name, columns, extraction, role, nonNull, location, bound));
+    }
+
+    /**
+     * A {@code @condition} on an UPDATE's input field, which a write never applies: the store's
+     * READ_SURFACE_ON_WRITE, refused before the walk reads the input.
+     */
+    private static IllegalStateException conditionOnWrite(String name) {
+        return new IllegalStateException("UPDATE input field '" + name + "' carries a @condition, which"
+            + " the store refuses as READ_SURFACE_ON_WRITE before the walk reads it");
     }
 
     /** One column of one contribution, with the decode slot it sits at: a straddler's in-key column

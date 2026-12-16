@@ -684,8 +684,7 @@ final class OrderByResolver {
             if (!value.hasAppliedDirective("order") && !value.hasAppliedDirective("index")) {
                 // A value with no ordering directive would be silently skipped, generating an
                 // empty ORDER BY when a request selects only such values (nondeterministic keyset
-                // pagination). Accumulate every missing value and reject after the loop; the docs
-                // already promise this per-value build failure.
+                // pagination), which is why the store refuses it as ORDER_VALUE_UNORDERED.
                 missingOrder.add(value.getName());
                 continue;
             }
@@ -694,7 +693,9 @@ final class OrderByResolver {
             namedOrders.add(new OrderBySpec.NamedOrder(value.getName(), order));
         }
         if (!missingOrder.isEmpty()) {
-            return new Resolved.Rejected(Rejection.sortEnumMissingOrder(sortEnum.getName(), missingOrder));
+            throw new IllegalStateException("sort enum '" + sortEnum.getName() + "' has values with no"
+                + " @order or @index (" + String.join(", ", missingOrder) + "), which the store refuses"
+                + " as ORDER_VALUE_UNORDERED before the walk reads it");
         }
         var baseResolved = completed(resolveDefaultOrderSpec(fieldDef, tableSqlName, scope), identity);
         if (baseResolved instanceof Resolved.Rejected r) return r;

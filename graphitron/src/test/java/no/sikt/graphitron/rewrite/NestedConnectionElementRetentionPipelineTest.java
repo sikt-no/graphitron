@@ -36,13 +36,13 @@ class NestedConnectionElementRetentionPipelineTest {
                 @reference(path: [{key: "customer_store_id_fkey"}])
                 @defaultOrder(primaryKey: true)
         }
-        type Customer implements Node @table(name: "customer") {
+        type Customer implements Node @table(name: "customer") @node {
             id: ID! @nodeId
             payments: [Payment!]!
                 @reference(path: [{key: "payment_customer_id_fkey"}])
                 @defaultOrder(primaryKey: true)
         }
-        type Payment implements Node @table(name: "payment") {
+        type Payment implements Node @table(name: "payment") @node {
             id: ID! @nodeId
             amount: String @field(name: "AMOUNT")
         }
@@ -76,13 +76,13 @@ class NestedConnectionElementRetentionPipelineTest {
                 @reference(path: [{key: "customer_store_id_fkey"}])
                 @defaultOrder(primaryKey: true)
         }
-        type Customer implements Node @table(name: "customer") {
+        type Customer implements Node @table(name: "customer") @node {
             id: ID! @nodeId
             payments: [Payment!]! @asConnection @splitQuery
                 @reference(path: [{key: "payment_customer_id_fkey"}])
                 @defaultOrder(primaryKey: true)
         }
-        type Payment implements Node @table(name: "payment") {
+        type Payment implements Node @table(name: "payment") @node {
             id: ID! @nodeId
             amount: String @field(name: "AMOUNT")
         }

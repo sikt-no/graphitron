@@ -1,16 +1,11 @@
 package no.sikt.graphitron.emit;
 
-import graphql.schema.FieldCoordinates;
-import no.sikt.graphitron.model.test.Scenario;
 import no.sikt.graphitron.model.test.FactGraphs;
-import no.sikt.graphitron.rewrite.TestSchemaHelper;
-import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.List;
-import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -85,8 +80,7 @@ class RoutineWriteAdmissionTest {
      * returned keys beside its re-read, and a non-null single re-read with no errors field. Each is a
      * stored deferral at the field, {@code defects/routine-write-unrendered} pinning the codes; the
      * node id also draws NODE_ID_LANDS_ON_TABLE, the node-id rule not yet taking a routine result's
-     * name-matched keys as the path to the node's table. The walk refuses the first three too; the
-     * non-null re-read is the store's alone.
+     * name-matched keys as the path to the node's table.
      */
     private static final String UNRENDERED = "defects/routine-write-unrendered";
 
@@ -102,12 +96,6 @@ class RoutineWriteAdmissionTest {
                 entry("Mutation.nonNull", RoutineWriteQuery.Unrendered.NON_NULL_SINGLE_RE_READ));
             return null;
         });
-        Map<FieldCoordinates, GraphitronField> classified = TestSchemaHelper.walkBundle(Scenario.load(UNRENDERED).composed()).model().fields();
-        for (String field : List.of("lifted", "twice", "withId")) {
-            assertThat(classified.get(FieldCoordinates.coordinates("Mutation", field)))
-                .as("the walk refuses Mutation." + field + ", so no generated schema states it")
-                .isInstanceOf(GraphitronField.UnclassifiedField.class);
-        }
     }
 
     /** Every row, one string per row: the coordinate, the result shape and the type it returns. */

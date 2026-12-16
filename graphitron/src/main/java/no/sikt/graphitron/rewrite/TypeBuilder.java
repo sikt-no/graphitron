@@ -1347,14 +1347,16 @@ class TypeBuilder {
         return switch (resolution) {
             case ScalarResolution.Successful ignored ->
                 throw new IllegalStateException("asRejection invoked on Successful");
-            case ScalarResolution.Rejected.ClassNotFound r -> Rejection.structural(
+            case ScalarResolution.Rejected.ClassNotFound r -> throw new IllegalStateException(
                 "scalar '" + scalarName + "': @scalarType references class '" + r.fqn()
-                    + "' which is not on the codegen classpath.");
+                    + "', not on the codegen classpath, which the store refuses as"
+                    + " SCALAR_TYPE_CLASS_NOT_READ before the walk reads it");
             case ScalarResolution.Rejected.UndeclaredClass r -> Rejection.structural(
                 "scalar '" + scalarName + "': @scalarType " + r.reason());
-            case ScalarResolution.Rejected.FieldNotFound r -> Rejection.structural(
+            case ScalarResolution.Rejected.FieldNotFound r -> throw new IllegalStateException(
                 "scalar '" + scalarName + "': @scalarType references field '" + r.fieldName()
-                    + "' on '" + r.className() + "' which does not exist.");
+                    + "' on '" + r.className() + "', which does not exist, which the store refuses"
+                    + " as SCALAR_TYPE_CONSTANT_NOT_FOUND before the walk reads it");
             case ScalarResolution.Rejected.FieldNotAccessible r -> Rejection.structural(
                 "scalar '" + scalarName + "': @scalarType references '" + r.className() + "."
                     + r.fieldName() + "' which is not public static (isPublic=" + r.isPublic()

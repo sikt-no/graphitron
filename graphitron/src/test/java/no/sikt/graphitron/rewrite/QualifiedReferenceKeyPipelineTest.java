@@ -88,18 +88,6 @@ class QualifiedReferenceKeyPipelineTest {
     }
 
     @Test
-    void qualifiedKey_wrongSchema_rejectsWithDoesNotConnect() {
-        // multischema_b.note_event_fk is a real FK in multischema_b, but it does not touch the
-        // multischema_a.note source: the qualifier is hard (resolves to the b-schema FK), then the
-        // connection invariant fires.
-        var field = eventField(
-            "event: Event @reference(path: [{key: \"multischema_b.note_event_fk\"}])");
-        assertThat(field).isInstanceOf(UnclassifiedField.class);
-        assertThat(((UnclassifiedField) field).reason())
-            .contains("does not connect to table 'multischema_a.note'");
-    }
-
-    @Test
     void qualifiedKey_schemaWithNoSuchFk_rejectsAsUnresolved() {
         // signal_widget_id_fkey exists only in multischema_a; qualifying it with multischema_b names
         // a schema that holds no such FK, so it is unresolved (not a silent fall-through).

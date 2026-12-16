@@ -434,28 +434,6 @@ class NodeIdPipelineTest {
                 assertThat(skip.decodeMethod().methodName()).isNotEqualTo("decode10154");
             }),
 
-        R377_MULTI_NODE_REJECTS(
-            "two @node types with distinct typeIds on one table, plus a directive-less `id` input "
-                + "naming the node id. The table cannot say which of the two is meant, so the "
-                + "consumer rejects at build time naming `typeName:` as the fix rather than picking "
-                + "one silently. Sibling to MULTIPLE_NODE_TYPES_PER_TABLE_ALLOWED, which pins that "
-                + "both types still classify as NodeType.",
-            """
-            type FooA implements Node @table(name: "bar") @node(typeId: "FooA") { id: ID! }
-            type FooB implements Node @table(name: "bar") @node(typeId: "FooB") { id: ID! }
-            input Selector { id: ID! }
-            type Query { a: FooA b: FooB bars(in: Selector): [FooA!] }
-            """,
-            schema -> {
-                var f = (GraphitronField.UnclassifiedField) schema.field("Query", "bars");
-                assertThat(TestSchemaHelper.diagnosticMessages(schema))
-                    .contains("backs multiple node types")
-                    .contains("FooA, FooB")
-                    // The fix has to be named: this is the case that keeps the implicit input
-                    // reading honest about not silently picking one of the two.
-                    .contains("@nodeId(typeName: T)");
-            }),
-
         EXPLICIT_TYPENAME_DISAMBIGUATES_MULTI_NODE_TABLE(
             "an explicit @nodeId(typeName:) naming one of two @node types on a shared table "
                 + "resolves off that type's own @node, not off a reverse table → type lookup. "
@@ -562,21 +540,10 @@ class NodeIdPipelineTest {
                 assertThat(leafDecodeMethodName(bp)).isEqualTo("decodeLevelA");
             }),
 
-        TARGET_NOT_A_NODE_TYPE(
-            "input `relatedId: ID! @nodeId(typeName: 'Qux')` where Qux is not a NodeType → consuming field rejects",
-            """
-            type Qux @table(name: "qux") { name: String }
-            type Bar @table(name: "bar") { name: String }
-            input Foo { relatedId: ID! @nodeId(typeName: "Qux") }
-            type Query { bars(in: Foo): [Bar!] }
-            """,
-            schema -> assertThat(schema.field("Query", "bars"))
-                .isInstanceOf(GraphitronField.UnclassifiedField.class)),
-
         LIST_VARIANT(
             "list `[ID!]!` with @nodeId(typeName:) and no FK from source to target → consuming field rejects (no FK from 'qux' to 'baz')",
             """
-            type Baz @table(name: "baz") { id: ID! }
+            type Baz implements Node @table(name: "baz") @node { id: ID! }
             type Qux @table(name: "qux") { name: String }
             input Foo { relatedId: [ID!]! @nodeId(typeName: "Baz") }
             type Query { quxes(in: Foo): [Qux!] }
@@ -587,7 +554,7 @@ class NodeIdPipelineTest {
         NO_FK_PATH(
             "input `relatedId: ID! @nodeId(typeName: 'Baz')` where no FK from qux to baz → consuming field rejects (path resolver rejects)",
             """
-            type Baz @table(name: "baz") { id: ID! }
+            type Baz implements Node @table(name: "baz") @node { id: ID! }
             type Qux @table(name: "qux") { name: String }
             input Foo { relatedId: ID! @nodeId(typeName: "Baz") }
             type Query { quxes(in: Foo): [Qux!] }
@@ -672,19 +639,6 @@ class NodeIdPipelineTest {
                 var skip = (CallSiteExtraction.ThrowOnMismatch) leafExtraction(bp);
                 assertThat(skip.decodeMethod().methodName()).isEqualTo("decodeBaz");
             }),
-
-        SAME_TABLE_TARGET_NOT_NODE(
-            "same-table reference where target table has no @node metadata → consuming field "
-                + "rejects (no PK columns to encode)",
-            """
-            type Qux @table(name: "qux") { name: String }
-            input QuxFilterInput {
-              ids: [ID!] @nodeId(typeName: "Qux")
-            }
-            type Query { quxes(in: QuxFilterInput): [Qux!] }
-            """,
-            schema -> assertThat(schema.field("Query", "quxes"))
-                .isInstanceOf(GraphitronField.UnclassifiedField.class)),
 
         BARE_LIST_NODE_ID_INFERS_TYPE_NAME(
             "bare `[ID!] @nodeId` infers typeName from the unique @table-matching object type → "

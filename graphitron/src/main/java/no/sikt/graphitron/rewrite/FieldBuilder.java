@@ -2540,8 +2540,8 @@ class FieldBuilder {
                 Rejection.structural("@orderBy input type '" + typeName + "' has no sort enum field (no enum values with @order)"));
         }
         if (directionFieldName == null) {
-            return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                Rejection.structural("@orderBy input type '" + typeName + "' has no direction field"));
+            throw new IllegalStateException("@orderBy input type '" + typeName + "' has no direction"
+                + " field, which the store refuses as ORDER_INPUT_SHAPE before the walk reads it");
         }
         return new ArgumentRef.OrderByArg(name, typeName, nonNull, list, sortFieldName, directionFieldName);
     }
@@ -3879,10 +3879,11 @@ class FieldBuilder {
             ? ctx.connectionElementTypeName(rawTypeName) : rawTypeName;
         var returnType = ctx.resolveReturnType(elementTypeName, buildWrapper(fieldDef));
         // A @table-bound return with no hop is the direct shape minus its chain: no carrier,
-        // and no re-read anchor either, so it stays in the deferral.
+        // and no re-read anchor either.
         if (returnType instanceof ReturnTypeRef.TableBoundReturnType) {
-            return new UnclassifiedField(parentTypeName, name, location,
-                Rejection.deferred(MUTATION_SINGLE_NODE_ROUTINE_DEFERRAL));
+            throw new IllegalStateException("the routine write " + parentTypeName + "." + name
+                + " returns a @table type with no step out of its routine's result, which the store"
+                + " defers as ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED before the walk reads it");
         }
         return switch (ctx.scanStructuralRoutineCarrierPayload(elementTypeName)) {
             case BuildContext.DmlPayloadScan.Admit admit ->
@@ -3946,12 +3947,11 @@ class FieldBuilder {
         var binding = routineEmittedBinding(payloadName);
         if (binding.isEmpty()) {
             // Grounding skipped. A routine result lacking a column of the data field's key is the
-            // store's NO_ROUTE_TO_TARGET, refused before the walk runs; anything else left the
-            // record class unloadable, a catalog-integrity fault.
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                "@routine mutation field '" + name + "' returns carrier '" + payloadName
-                + "', but no producer binding grounded for it — the data field's @table record "
-                + "class did not load from the jOOQ catalog"));
+            // store's NO_ROUTE_TO_TARGET; anything else left the record class unloadable, a
+            // catalog-integrity fault.
+            throw new IllegalStateException("@routine mutation field '" + parentTypeName + "." + name
+                + "' returns carrier '" + payloadName + "', but no producer binding grounded for it,"
+                + " which the store refuses as NO_ROUTE_TO_TARGET before the walk reads it");
         }
         var routineEmitted = binding.get();
 
@@ -4004,10 +4004,10 @@ class FieldBuilder {
             case ChainWalk.Rejected r ->
                 new UnclassifiedField(parentTypeName, name, location, r.rejection());
             case ChainWalk.Ok walk -> {
-                var verdict = routineChainVerdict(name, walk.tb().returnType(),
-                    walk.terminusTable(), walk.terminusIsRoutine());
-                if (verdict != null) {
-                    yield new UnclassifiedField(parentTypeName, name, location, verdict);
+                if (!routineChainLands(walk)) {
+                    throw new IllegalStateException("the @routine chain on '" + parentTypeName + "." + name
+                        + "' ends on '" + walk.terminusTable().tableName() + "' rather than its return's"
+                        + " table, which the store refuses as NO_ROUTE_TO_TARGET before the walk reads it");
                 }
                 if (hasLookupKeyAnywhere(fieldDef)) {
                     yield new UnclassifiedField(parentTypeName, name, location, Rejection.deferred(
@@ -4149,7 +4149,10 @@ class FieldBuilder {
             var inferred = ctx.inferRoutineResultHop(tb.returnType().table().tableName(),
                 tb.resultTable().tableName(), name, stepIndex);
             if (inferred.hasError()) {
-                return new ChainWalk.Rejected(Rejection.structural(inferred.errorMessage()));
+                throw new IllegalStateException("the @routine chain on '" + parentTypeName + "." + name
+                    + "' cannot step from its routine's result to its return's table ("
+                    + inferred.errorMessage() + "), which the store refuses as NO_ROUTE_TO_TARGET"
+                    + " before the walk reads it");
             }
             steps.addAll(inferred.hops());
         }
@@ -4157,42 +4160,26 @@ class FieldBuilder {
     }
 
     /**
-     * The chain-level composition verdict, evaluated once over the <em>landed</em> chain: the
-     * terminus rule, that the chain's last node is the field's {@code @table} type. Returns
-     * {@code null} when the chain passes. Deciding here keeps the routine-node resolver
-     * position-agnostic; the leaf compact constructors re-assert the terminus mechanically.
-     *
-     * <p>Pagination is not decided here. A Connection return used to reject from this shared
-     * seat on a premise about the routine result ("carries no ordering contract"), which
-     * conflated carrying no <em>default</em> ordering with being unorderable; the root read
-     * paginates like any other read now, and a child connection pages through the batched leaf.
-     * What remains is per-seat and stated at each seat: the two Mutation write seats carry their
-     * own Connection deferrals, each about that seat's own machinery rather than about the routine.
+     * The terminus rule, evaluated once over the <em>landed</em> chain: the chain's last node is
+     * the field's {@code @table} type. A chain ending elsewhere is the store's to refuse, as
+     * NO_ROUTE_TO_TARGET or, at a write ending on its routine,
+     * ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED, before the walk reads the field; the leaf
+     * compact constructors re-assert the terminus mechanically.
      */
-    private static Rejection routineChainVerdict(String fieldName,
-            ReturnTypeRef.TableBoundReturnType returnType, TableRef terminusTable,
-            boolean terminusIsRoutine) {
-        if (!terminusTable.denotesSameTableAs(returnType.table())) {
-            return Rejection.structural(terminusIsRoutine
-                ? "@routine could not be resolved — the field's @table type ('" + returnType.table().tableName()
-                    + "') does not match the routine's result table ('" + terminusTable.tableName() + "')"
-                : new BuildContext.TerminalTargetVerdict.Mismatch(fieldName, terminusTable.tableName(),
-                    returnType.table().tableName()).diagnostic());
-        }
-        return null;
+    private static boolean routineChainLands(ChainWalk.Ok walk) {
+        return walk.terminusTable().denotesSameTableAs(walk.tb().returnType().table());
     }
 
     /**
      * The terminus rule at the Mutation root, where the store judges it before the walk reads the
      * field: a chain ending elsewhere than the field's {@code @table} type is NO_ROUTE_TO_TARGET, at
      * the last {@code @reference}; a write with no step out of the routine's result is
-     * ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED. The child seat keeps {@link #routineChainVerdict};
-     * a query root routine read is the store's whole and never walked.
+     * ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED. A query root routine read is the store's whole
+     * and never walked.
      */
     private static void requireRootRoutineChainLands(String parentTypeName, String fieldName,
             ChainWalk.Ok walk) {
-        if (routineChainVerdict(fieldName, walk.tb().returnType(), walk.terminusTable(),
-                walk.terminusIsRoutine()) != null) {
+        if (!routineChainLands(walk)) {
             String code = walk.terminusIsRoutine()
                 ? "ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED" : "NO_ROUTE_TO_TARGET";
             throw new IllegalStateException("the @routine chain on '" + parentTypeName + "." + fieldName
@@ -4497,18 +4484,15 @@ class FieldBuilder {
         String producerTableSqlName = producerTable.tableName();
         return switch (resolution) {
             case IdEncoderResolution.Resolved ignored -> null;
-            case IdEncoderResolution.UnknownNodeType u ->
+            case IdEncoderResolution.UnknownNodeType u -> throw new IllegalStateException(
                 "@service-carrier payload field '" + payloadTypeName + "." + fieldName
-                    + "' carries @nodeId(typeName: \"" + u.typeName()
-                    + "\") but no @node type by that name exists in the schema";
-            case IdEncoderResolution.TableMismatch m ->
+                    + "' names @nodeId(typeName: \"" + u.typeName() + "\"), no @node type, which the"
+                    + " store refuses as NODE_ID_TYPE_NAME_NOT_NODE before the walk reads it");
+            case IdEncoderResolution.TableMismatch m -> throw new IllegalStateException(
                 "@service-carrier payload field '" + payloadTypeName + "." + fieldName
-                    + "'s @nodeId encoder pins to table '" + m.nodeType().table().tableName()
-                    + "', which does not match the @service producer's record table '"
-                    + producerTableSqlName
-                    + "'; returning IDs of a different entity than the service produced is not "
-                    + "supported (point @nodeId(typeName:) at the @node type backed by the "
-                    + "producer's record table)";
+                    + "' encodes ids of table '" + m.nodeType().table().tableName() + "' over the"
+                    + " producer's records of '" + producerTableSqlName + "', which the store refuses"
+                    + " as SERVICE_RETURN_MISMATCH before the walk reads it");
             case IdEncoderResolution.NoNodeForTable ignored ->
                 "@service-carrier payload field '" + payloadTypeName + "." + fieldName
                     + "' is an ID-element data field but no @node type is declared for the "
@@ -5233,11 +5217,10 @@ class FieldBuilder {
             if (lift != null) return lift;
             if (resolvedReturnType instanceof ReturnTypeRef.TableBoundReturnType tb) {
                 if (!binding.tableRef().equals(tb.table())) {
-                    return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                        "@mutation payload field '" + parentTypeName + "." + name
-                        + "' returns @table '" + tb.table().tableName()
-                        + "' which does not match the input @table '" + binding.tableRef().tableName()
-                        + "'; payload-returning DML mutations require child @table-bound fields to bind to the input table"));
+                    throw new IllegalStateException("@mutation payload field '" + parentTypeName + "." + name
+                        + "' returns @table '" + tb.table().tableName() + "' over a write to '"
+                        + binding.tableRef().tableName() + "', which the store refuses as"
+                        + " WRITE_TABLES_DISAGREE before the walk reads it");
                 }
                 // The DML payload carrier collapses into a record-sourced BatchedTableField — a source=target
                 // re-fetch. The producer hands back the RETURNING record on env.getSource(); the
@@ -6460,7 +6443,9 @@ class FieldBuilder {
         if (fieldDef.hasAppliedDirective(DIR_EXTERNAL_FIELD)) {
             var externalPath = ctx.parsePath(fieldDef, name, tableType.table().tableName(), null);
             if (externalPath.hasError()) {
-                return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(externalPath.errorMessage()));
+                throw new IllegalStateException("@externalField '" + parentTypeName + "." + name
+                    + "' carries a @reference, which the store refuses as EXTERNAL_FIELD_PATH_UNSUPPORTED"
+                    + " before the walk reads it");
             }
             return switch (externalFieldResolver.resolve(fieldDef, tableType.table())) {
                 case ExternalFieldDirectiveResolver.Resolved.Rejected r ->
@@ -6511,10 +6496,9 @@ class FieldBuilder {
                     && NODE_INTERFACE_ID_FIELD.equals(name)
                     && !(GraphQLTypeUtil.unwrapNonNull(fieldDef.getType()) instanceof GraphQLList)
                     && "ID".equals(((GraphQLNamedType) GraphQLTypeUtil.unwrapAll(fieldDef.getType())).getName())) {
-                return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                    "field '" + parentTypeName + "." + name + "': `typeName:` is not allowed on the `id` field of"
-                    + " node type '" + parentTypeName + "', which is its own node identity by construction."
-                    + " Remove the argument; a bare `@nodeId` (or no directive at all) says the same thing."));
+                throw new IllegalStateException("field '" + parentTypeName + "." + name + "' names a"
+                    + " `typeName:` on node type '" + parentTypeName + "''s own id, which the store refuses"
+                    + " as NODE_ID_TYPE_NAME_ON_OWN_ID before the walk reads it");
             }
             if (typeName.isPresent()) {
                 var target = resolveNodeIdTarget(typeName.get());
@@ -6534,11 +6518,9 @@ class FieldBuilder {
                 // the directive has nothing to inherit and the message names the argument that
                 // supplies one explicitly.
                 if (!(tableType instanceof NodeType nodeType)) {
-                    return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                        "@nodeId requires the containing type to be a node type (via @node or KjerneJooqGenerator"
-                        + " metadata); bare `@nodeId` inherits its node from the enclosing type and '" + parentTypeName
-                        + "' is not one. Add `typeName:` to name the node this field identifies, or make '"
-                        + parentTypeName + "' a node type."));
+                    throw new IllegalStateException("field '" + parentTypeName + "." + name + "' carries a"
+                        + " bare @nodeId on a type that is no node, which the store refuses as"
+                        + " NODE_ID_CONTAINING_TYPE_NOT_NODE before the walk reads it");
                 }
                 return buildNodeIdOutputCarrier(parentTypeName, name, location, nodeType);
             }
@@ -6650,17 +6632,10 @@ class FieldBuilder {
      * Resolves a written {@code @nodeId(typeName:)} target.
      *
      * <p>The node fact comes from the pure {@code NodeIndex} (a fixed point, not the in-progress
-     * registry). An absent index entry that nonetheless names an existing SDL object is the
-     * "does not have @node" rejection; an absent entry naming nothing is the "does not exist in
-     * the schema" rejection. SDL presence ({@code getType != null}) is read-free and covers every
-     * classified target (objects, interfaces, scalars alike). A typeId collision is the store's
-     * {@code NODE_TYPE_ID_SHARED}, which stops the build before the walk.
-     *
-     * <p>The "did you mean" candidate set is sourced off the schema, not {@code ctx.types.keySet()}:
-     * under the single classify-and-emit walk the registry is only partially populated when a field
-     * classifies (its as-yet-unvisited siblings are not registered), so the partial registry would
-     * make this hint walk-order dependent. The schema's declared type names are a stable,
-     * registry-free, order-independent source.
+     * registry). An absent index entry that nonetheless names an existing SDL type is the
+     * "does not have @node" rejection; a name naming no type at all is the store's
+     * NODE_ID_TYPE_NAME_NOT_NODE, refused before the walk reads it. A typeId collision is the
+     * store's {@code NODE_TYPE_ID_SHARED}, which stops the build before the walk.
      */
     private NodeIdTarget resolveNodeIdTarget(String typeName) {
         var targetNode = ctx.nodes.forName(typeName);
@@ -6671,13 +6646,8 @@ class FieldBuilder {
             return new NodeIdTarget.Refused(Rejection.structural(
                 "@nodeId(typeName:) type '" + typeName + "' does not have @node"));
         }
-        var candidates = ctx.schema.getAllTypesAsList().stream()
-            .map(graphql.schema.GraphQLNamedType::getName)
-            .filter(n -> !n.startsWith("__"))
-            .toList();
-        return new NodeIdTarget.Refused(Rejection.unknownTypeName(
-            "@nodeId(typeName:) type '" + typeName + "' does not exist in the schema",
-            typeName, candidates));
+        throw new IllegalStateException("@nodeId(typeName:) type '" + typeName + "' does not exist in"
+            + " the schema, which the store refuses as NODE_ID_TYPE_NAME_NOT_NODE before the walk reads it");
     }
 
     /**

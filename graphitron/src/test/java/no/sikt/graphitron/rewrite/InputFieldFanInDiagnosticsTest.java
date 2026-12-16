@@ -285,15 +285,6 @@ class InputFieldFanInDiagnosticsTest {
                 Rejection.AuthorError.Structural.class,
                 "a consequence, not a cause: the causes are minted at the nested fields"),
 
-            new ProducerCase("circular nesting",
-                """
-                input A { b: B }
-                input B { a: A }
-                """ + FILM + "type Query { films(filter: A): [Film!]! }\n",
-                "A.b", "circular input type reference detected",
-                Rejection.AuthorError.Structural.class,
-                "genuinely structural: a cycle names nothing to look up"),
-
             new ProducerCase("malformed shape (@condition(override: false) with no column)",
                 """
                 input PlainFilter {

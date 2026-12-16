@@ -156,17 +156,7 @@ class NodeInferencePipelineTest {
         assertThat(oneNode.field("Query", "bars"))
             .as("one node backs the table: the implicit decode helper resolves")
             .isNotInstanceOf(GraphitronField.UnclassifiedField.class);
-
-        var twoNodes = schema("""
-            type FooA implements Node @table(name: "bar") @node(typeId: "FooA") { id: ID! }
-            type FooB implements Node @table(name: "bar") { name: String id: ID! }
-            input Selector { id: ID! }
-            type Query { a: FooA b: FooB bars(in: Selector): [FooA!] }
-            """);
-        assertThat(twoNodes.field("Query", "bars")).isInstanceOf(GraphitronField.UnclassifiedField.class);
-        assertThat(TestSchemaHelper.diagnosticMessages(twoNodes))
-            .contains("backs multiple node types")
-            .contains("@nodeId(typeName: T)");
+        // A second node over the table makes the site the store's NODE_ID_TARGET_AMBIGUOUS.
     }
 
     @Test
@@ -392,53 +382,6 @@ class NodeInferencePipelineTest {
     // checking for agreement would legitimise the spelling by rejecting only half of it.
 
     @Test
-    void typeNameOnNodeIdIsRejectedEvenWhenItAgrees() {
-        var schema = schema("""
-            type Baz implements Node @table(name: "baz") @node { id: ID! @nodeId(typeName: "Baz") }
-            type Query { baz: Baz }
-            """);
-
-        var id = (GraphitronField.UnclassifiedField) schema.field("Baz", "id");
-        assertThat(id.reason())
-            .contains("field 'Baz.id'")
-            .contains("`typeName:` is not allowed")
-            .contains("node type 'Baz'")
-            // The remedy is a deletion, so the message has to say so; an author who reads only
-            // "not allowed" would otherwise go looking for a replacement spelling.
-            .contains("Remove the argument");
-        assertThat(new GraphitronSchemaValidator().validate(schema)).isNotEmpty();
-    }
-
-    @Test
-    void typeNameOnNodeIdIsRejectedWhenItContradicts() {
-        // The half that is unambiguously a bug: the field is Baz's identity by construction and
-        // the author has named a different node. Same verdict, same message, no special case.
-        var schema = schema("""
-            type Baz implements Node @table(name: "baz") @node { id: ID! @nodeId(typeName: "Foo") }
-            type Foo implements Node @table(name: "bar") @node { id: ID! }
-            type Query { baz: Baz foo: Foo }
-            """);
-
-        assertThat(((GraphitronField.UnclassifiedField) schema.field("Baz", "id")).reason())
-            .contains("`typeName:` is not allowed");
-    }
-
-    @Test
-    void theRejectionCarriesASourceLocationTheEditorCanPointAt() {
-        // The rejection is minted classifier-side and drained through UnclassifiedField, which is
-        // what carries the location into the validator's report. Pinned because the location is
-        // the whole reason the diagnostic is actionable in an editor rather than just in a log.
-        var schema = schema("""
-            type Baz implements Node @table(name: "baz") @node { id: ID! @nodeId(typeName: "Baz") }
-            type Query { baz: Baz }
-            """);
-
-        assertThat(schema.field("Baz", "id").location()).isNotNull();
-        assertThat(new GraphitronSchemaValidator().validate(schema))
-            .allSatisfy(e -> assertThat(e.location()).isNotNull());
-    }
-
-    @Test
     void typeNameStaysLegalOnEveryCoordinateThatIsNotNodeId() {
         // The rejection is scoped to the one coordinate whose target is already settled. An input
         // field and a non-`id` output field both still need the argument, and a reference field
@@ -454,21 +397,6 @@ class NodeInferencePipelineTest {
         assertThat(new GraphitronSchemaValidator().validate(schema))
             .as("an input field's target is not its own enclosing type, so it still needs naming")
             .isEmpty();
-    }
-
-    @Test
-    void bareNodeIdOnANonNodeTypeNamesTheArgumentThatWouldFixIt() {
-        // Rule 2's rejection already existed; what it lacked was the remedy. Bare `@nodeId`
-        // inherits its node from the enclosing type, so the fix is either to name one or to make
-        // the enclosing type a node.
-        var schema = schema("""
-            type Zed @table(name: "baz") { id: ID! @nodeId }
-            type Query { zed: Zed }
-            """);
-
-        assertThat(((GraphitronField.UnclassifiedField) schema.field("Zed", "id")).reason())
-            .contains("@nodeId requires the containing type to be a node type")
-            .contains("Add `typeName:`");
     }
 
     @Test
@@ -566,16 +494,8 @@ class NodeInferencePipelineTest {
         assertThat(bare.type("Qux")).isInstanceOf(GraphitronType.TableType.class);
         assertThat(((GraphitronField.UnclassifiedField) bare.field("Qux", "id")).reason())
             .contains("column 'id' could not be resolved");
-
-        // Spelling (3): `@nodeId` written on a non-node type. A different message, and the two are
-        // kept apart on purpose — this one is about the containing type, that one about a column.
-        var pinned = schema("""
-            type Qux implements Node @table(name: "qux") { id: ID! @nodeId }
-            type Query { qux: Qux }
-            """);
-        assertThat(pinned.type("Qux")).isInstanceOf(GraphitronType.TableType.class);
-        assertThat(((GraphitronField.UnclassifiedField) pinned.field("Qux", "id")).reason())
-            .contains("@nodeId requires the containing type to be a node type");
+        // Spelling (3), `@nodeId` written on a non-node type, is the store's
+        // NODE_ID_CONTAINING_TYPE_NOT_NODE.
     }
 
     @Test
@@ -583,22 +503,8 @@ class NodeInferencePipelineTest {
         // Every `implements Node @table` declaration without `@node` in this repository is over a
         // sakila table that publishes no metadata, so inference fires for none of them. They are
         // green because of that, not because the directive is always present; adding metadata to
-        // one of those tables would flip them. Asserted on the field, and then on the validator,
-        // because the pipeline bundle helper the host tests use runs neither.
-        var pinned = TestSchemaHelper.buildSchema("""
-            type Customer implements Node @table(name: "customer") { id: ID! @nodeId }
-            type Payment implements Node @table(name: "payment") { id: ID! @nodeId }
-            type Query { customer: Customer payment: Payment }
-            """);
-        assertThat(pinned.type("Customer")).isInstanceOf(GraphitronType.TableType.class);
-        assertThat(((GraphitronField.UnclassifiedField) pinned.field("Customer", "id")).reason())
-            .contains("@nodeId requires the containing type to be a node type");
-        assertThat(new GraphitronSchemaValidator().validate(pinned))
-            .as("the shape has always been rejected; this item does not change that")
-            .isNotEmpty();
-
-        // The bare-`id` sibling shape, whose rejection names the column instead. The two messages
-        // are kept apart deliberately: one is about the containing type, the other about a column.
+        // one of those tables would flip them. A bare `@nodeId` on such a type is the store's
+        // NODE_ID_CONTAINING_TYPE_NOT_NODE; the bare-`id` shape's rejection names the column.
         var bare = TestSchemaHelper.buildSchema("""
             type Film implements Node @table(name: "film") { id: ID! }
             type Query { film: Film }

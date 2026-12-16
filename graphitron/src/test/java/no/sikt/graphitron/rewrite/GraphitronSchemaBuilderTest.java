@@ -526,15 +526,7 @@ class GraphitronSchemaBuilderTest {
                 assertThat(field.columns().get(0)).isNotNull();
                 assertThat(field.compaction())
                     .isInstanceOf(no.sikt.graphitron.rewrite.model.CallSiteCompaction.NodeIdEncodeKeys.class);
-            }),
-
-        WITHOUT_NODE_DIRECTIVE(
-            "@nodeId on a type without @node — classified as UnclassifiedField",
-            """
-            type Film @table(name: "film") { id: ID! @nodeId }
-            type Query { film: Film }
-            """,
-            schema -> assertThat(schema.field("Film", "id")).isInstanceOf(UnclassifiedField.class));
+            });
 
         final String sdl;
         final Consumer<GraphitronSchema> assertions;
@@ -581,16 +573,6 @@ class GraphitronSchemaBuilderTest {
             type Language @table(name: "language") { name: String }
             type Film @table(name: "film") {
               languageId: ID! @nodeId(typeName: "Language")
-            }
-            type Query { film: Film }
-            """,
-            schema -> assertThat(schema.field("Film", "languageId")).isInstanceOf(UnclassifiedField.class)),
-
-        UNRESOLVED_TYPE_DOES_NOT_EXIST(
-            "typeName pointing to a type that does not exist at all → UnclassifiedField",
-            """
-            type Film @table(name: "film") {
-              languageId: ID! @nodeId(typeName: "NoSuchType")
             }
             type Query { film: Film }
             """,
@@ -3511,67 +3493,6 @@ class GraphitronSchemaBuilderTest {
         tc.assertions.accept(build(tc.sdl));
     }
 
-    /**
-     * A sort enum bound to {@code @orderBy} with one value carrying {@code @order} and one
-     * carrying no ordering directive rejects with a build error naming the unannotated value. The
-     * unannotated value would otherwise be silently skipped by {@code OrderByResolver}, generating
-     * an empty ORDER BY (nondeterministic keyset pagination); the docs promise this
-     * per-value build failure.
-     */
-    @Test
-    void r453_partiallyAnnotatedSortEnumRejectsNamingUnannotatedValue() {
-        var schema = build("""
-            enum ActorOrderField { FIRST_NAME @order(index: "IDX_ACTOR_LAST_NAME") LAST_NAME }
-            enum Direction { ASC DESC }
-            input ActorOrder { sortField: ActorOrderField! direction: Direction! }
-            type Actor @table(name: "actor") { name: String }
-            type FilmActor @table(name: "film_actor") {
-                actors(order: ActorOrder @orderBy): [Actor!]!
-            }
-            type Query { filmActor: FilmActor }
-            """);
-        var errors = new GraphitronSchemaValidator().validate(schema);
-        assertThat(errors)
-            .extracting(ValidationError::message)
-            .as("expected a build error naming the unannotated sort-enum value")
-            .anyMatch(m -> m.contains("ActorOrderField")
-                && m.contains("LAST_NAME")
-                && m.contains("no ordering directive"));
-    }
-
-    /**
-     * Two or more unannotated values accumulate into a single rejection listing every
-     * missing value, rather than failing fast on the first. Pins the accumulate-all behaviour.
-     */
-    @Test
-    void r453_multipleUnannotatedValuesAccumulateIntoOneRejection() {
-        var schema = build("""
-            enum ActorOrderField { FIRST_NAME @order(index: "IDX_ACTOR_LAST_NAME") LAST_NAME LAST_UPDATE }
-            enum Direction { ASC DESC }
-            input ActorOrder { sortField: ActorOrderField! direction: Direction! }
-            type Actor @table(name: "actor") { name: String }
-            type FilmActor @table(name: "film_actor") {
-                actors(order: ActorOrder @orderBy): [Actor!]!
-            }
-            type Query { filmActor: FilmActor }
-            """);
-        var errors = new GraphitronSchemaValidator().validate(schema);
-        var missingOrderRejections = errors.stream()
-            .map(ValidationError::rejection)
-            .filter(r -> r instanceof no.sikt.graphitron.model.diagnostics.Rejection.AuthorError.SortEnumMissingOrder)
-            .map(r -> (no.sikt.graphitron.model.diagnostics.Rejection.AuthorError.SortEnumMissingOrder) r)
-            .toList();
-        assertThat(missingOrderRejections)
-            .as("both unannotated values must ride a single rejection, not fail-fast on the first")
-            .hasSize(1);
-        // The validator threads a "Field '<parent>.<field>': " prefix onto enumTypeName via
-        // prefixedWith (the RecordBindingMultiProducer precedent); the typed missingValues list
-        // stays clean for downstream tooling.
-        assertThat(missingOrderRejections.get(0).enumTypeName()).contains("ActorOrderField");
-        assertThat(missingOrderRejections.get(0).missingValues())
-            .containsExactly("LAST_NAME", "LAST_UPDATE");
-    }
-
     // ===== P4: InputType classification =====
 
     enum InputTypeCase implements ClassificationCase {
@@ -4139,120 +4060,6 @@ class GraphitronSchemaBuilderTest {
         var hasGcf = qtf.filters().stream().anyMatch(GeneratedConditionFilter.class::isInstance);
         assertThat(hasGcf).isFalse();
         assertThat(qtf.filters().stream().filter(ConditionFilter.class::isInstance).count()).isEqualTo(1L);
-    }
-
-    /**
-     * #6 — {@code @condition} on a mutation input field rejects. The mutation classifier
-     * catches the {@code @condition(override: false)} arm at SDL walk time; the resulting
-     * UnclassifiedField surfaces in the validator's output as a ValidationError. The
-     * {@code @condition(override: true)} arm admits on UPDATE (see test 7).
-     */
-    @Test
-    void r215_validatorRejectsConditionOverrideFalseOnMutationInputField() {
-        var schema = build("""
-            input FilmUpdate {
-              filmId: Int! @field(name: "film_id")
-              title: String
-                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "inputColumnCondition"})
-            }
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId filmId: Int! @field(name: "film_id") }
-            type Mutation {
-              updateFilm(in: FilmUpdate!): ID @mutation(typeName: UPDATE, table: "film")
-            }
-            type Query { x: String }
-            """);
-        // The title column carries a @condition the walker cannot emit, so it rejects with
-        // UpdateRowsError.UnsupportedInputFieldShape naming the field.
-        var uf = (UnclassifiedField) schema.field("Mutation", "updateFilm");
-        assertThat(uf.reason()).contains("title");
-        assertThat(uf.reason()).contains("@condition", "not supported");
-    }
-
-    /**
-     * {@code @mutation(typeName: UPDATE) + @condition(override: true)} on
-     * a non-key input field is rejected by {@code UpdateRowsWalker}: the shape has no emit-side
-     * wiring, so admitting it would let the author's filter silently never run. The walker makes
-     * the deferral honest with a typed {@code UpdateRowsError.OverrideConditionNotSupported}
-     * rather than dropping the filter at emit.
-     */
-    @Test
-    void r246_mutationUpdateConditionOverrideTrueOnNonPkFieldRejects() {
-        var schema = build("""
-            input FilmUpdate {
-              filmId: Int! @field(name: "film_id")
-              title: String
-              syntheticName: String
-                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "syntheticNameCondition"}, override: true)
-            }
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId filmId: Int! @field(name: "film_id") }
-            type Mutation {
-              updateFilm(in: FilmUpdate!): ID @mutation(typeName: UPDATE, table: "film")
-            }
-            type Query { x: String }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "updateFilm");
-        assertThat(f.rejection()).isInstanceOf(
-            no.sikt.graphitron.model.diagnostics.UpdateRowsError.OverrideConditionNotSupported.class);
-        assertThat(((no.sikt.graphitron.model.diagnostics.UpdateRowsError.OverrideConditionNotSupported) f.rejection())
-            .fieldName()).isEqualTo("syntheticName");
-    }
-
-    /**
-     * The {@code @condition(override: true)} deferral on a non-key input field falls out for
-     * the payload-returning UPDATE shape exactly as it does for the direct-return shape: both
-     * forks run the same {@code UpdateRowsWalker}, so {@code classifyUpdatePayloadField} surfaces the
-     * same typed {@code UpdateRowsError.OverrideConditionNotSupported}. This test pins that the
-     * shared walker rejection is reached on the payload path, not silently dropped.
-     */
-    @Test
-    void r258_mutationUpdatePayloadConditionOverrideTrueOnNonKeyFieldRejects() {
-        var schema = build("""
-            input FilmUpdate {
-              filmId: Int! @field(name: "film_id")
-              title: String
-              syntheticName: String
-                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "syntheticNameCondition"}, override: true)
-            }
-            type Film @table(name: "film") { title: String }
-            type FilmPayload { film: Film }
-            type Mutation {
-              updateFilmPayload(in: FilmUpdate!): FilmPayload @mutation(typeName: UPDATE)
-            }
-            type Query { x: String }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "updateFilmPayload");
-        assertThat(f.rejection()).isInstanceOf(
-            no.sikt.graphitron.model.diagnostics.UpdateRowsError.OverrideConditionNotSupported.class);
-        assertThat(((no.sikt.graphitron.model.diagnostics.UpdateRowsError.OverrideConditionNotSupported) f.rejection())
-            .fieldName()).isEqualTo("syntheticName");
-    }
-
-    /**
-     * Sibling — a non-key input field carrying a non-override {@code @condition} (a shape the
-     * walker cannot emit) rejects the payload-returning UPDATE with
-     * {@code UpdateRowsError.UnsupportedInputFieldShape}, the same way the direct-return shape does
-     * (see {@code r215_validatorRejectsConditionOverrideFalseOnMutationInputField}). Confirms the
-     * structural-payload scan admits first and the shared walker owns the field-shape rejection.
-     */
-    @Test
-    void r258_mutationUpdatePayloadConditionNonOverrideOnNonKeyFieldRejects() {
-        var schema = build("""
-            input FilmUpdate {
-              filmId: Int! @field(name: "film_id")
-              title: String
-                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "inputColumnCondition"})
-            }
-            type Film @table(name: "film") { title: String }
-            type FilmPayload { film: Film }
-            type Mutation {
-              updateFilmPayload(in: FilmUpdate!): FilmPayload @mutation(typeName: UPDATE)
-            }
-            type Query { x: String }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "updateFilmPayload");
-        assertThat(f.rejection()).isInstanceOf(
-            no.sikt.graphitron.model.diagnostics.UpdateRowsError.UnsupportedInputFieldShape.class);
-        assertThat(f.reason()).contains("title");
     }
 
     /**
@@ -4957,19 +4764,6 @@ class GraphitronSchemaBuilderTest {
                 var t = (UnclassifiedType) schema.type("String");
                 assertThat(t.rejection()).isInstanceOf(Rejection.InvalidSchema.DirectiveConflict.class);
                 assertThat(t.reason()).contains("not allowed on the GraphQL spec built-in 'String'");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(); }
-        },
-
-        DIRECTIVE_CLASS_NOT_FOUND_REJECTS(
-            "@scalarType pointing at a missing class → UnclassifiedType with ClassNotFound-derived reason",
-            """
-            scalar Money @scalarType(scalar: "does.not.exist.Class.FIELD")
-            type Query { x: Money }
-            """,
-            schema -> {
-                var t = (UnclassifiedType) schema.type("Money");
-                assertThat(t.reason()).contains("not on the codegen classpath");
             }) {
             @Override public Set<Class<?>> variants() { return Set.of(); }
         },
@@ -5744,35 +5538,6 @@ class GraphitronSchemaBuilderTest {
 
     // ===== hasLookupKeyAnywhere() depth guard =====
 
-    /**
-     * Verifies that {@code hasLookupKeyAnywhere()} does not recurse infinitely on circular
-     * input type references. A depth limit of 10 in {@code inputTypeHasLookupKey()} is the
-     * guard. A plain-input arg whose chain contains a circular reference rejects
-     * loudly as {@code UnclassifiedField} (the inner classifier surfaces the
-     * "circular input type reference detected" diagnostic); the assertion here is that the
-     * build terminates rather than stack-overflowing.
-     */
-    @Test
-    void lookupKeySearch_depthGuardPreventsInfiniteRecursionOnCircularInputTypes() {
-        // A → B → A … circular reference; no @lookupKey anywhere in the chain.
-        // The classifier's circular guard surfaces an Unresolved which the plain-input
-        // resolver lifts as Rejected → UnclassifiedField. The build terminates.
-        var schema = build("""
-            input A { b: B }
-            input B { a: A }
-            type Film @table(name: "film") { title: String }
-            type Query { films(filter: A): [Film!]! }
-            """);
-
-        assertThat(schema.field("Query", "films"))
-            .as("circular input chain rejects loudly as UnclassifiedField; build terminates")
-            .isInstanceOf(UnclassifiedField.class);
-        var uf = (UnclassifiedField) schema.field("Query", "films");
-        assertThat(uf.reason()).contains("1 input field could not be resolved");
-        assertThat(TestSchemaHelper.diagnosticMessages(schema))
-            .contains("circular input type reference detected");
-    }
-
     // ===== Registry validation =====
 
     @Test
@@ -6400,25 +6165,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void childRoutineEndingThePathRejectsWhereTheReturnTableCannotBeReachedByName() {
-        // The inferred step needs the return table's key among the routine result's columns:
-        // films_for_actor exposes film_id, not actor_id, so it cannot reach actor.
-        var schema = build("""
-            type Actor @table(name: "actor") { firstName: String }
-            type Film @table(name: "film") {
-              castFilms(minLength: Int!): [Actor!]
-                @reference(path: [{table: "film_actor"}])
-                @routine(name: "films_for_actor",
-                         argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
-            }
-            type Query { film: Film }
-            """);
-        var f = (UnclassifiedField) schema.field("Film", "castFilms");
-        assertThat(f.rejection()).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(f.reason()).contains("is not exposed by name on 'films_for_actor'");
-    }
-
-    @Test
     void childRoutineWithAColumnBoundParameterClassifiesAsLateralTableField() {
         // The correlated single-node chain: pEnv binds to the parent's `title` column
         // (named in argMapping), the remaining params to field arguments. Classifies onto the inline
@@ -6505,47 +6251,6 @@ class GraphitronSchemaBuilderTest {
             """);
         assertThat(schema.field("Film", "tilganger")).isInstanceOf(ChildField.TableField.class);
         assertThat(TestSchemaHelper.diagnosticMessages(schema)).isEmpty();
-    }
-
-    @Test
-    void routineArgMappingUnknownHeadSegmentRejectsWithTheSharedWording() {
-        // Validator-mirrors-classifier: the head slot is unknown, and the message is the shared
-        // one every directive renders, listing the arguments actually in scope. The retired
-        // routine-only rejection named no candidates at all.
-        var schema = build(TILGANG_TYPE + TILGANG_INPUT + """
-            type Film @table(name: "film") {
-              title: String
-              tilganger(input: TilgangInput!, feideId: String!): [Tilgang!]
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
-                         argMapping: "pEnv: inputs.env, pServiceId: input.serviceId, pFeideId: feideId")
-            }
-            type Query { film: Film }
-            """);
-        var f = (UnclassifiedField) schema.field("Film", "tilganger");
-        assertThat(f.reason())
-            .contains("references GraphQL argument 'inputs'")
-            .contains("available arguments are")
-            .contains("'input'");
-    }
-
-    @Test
-    void routineArgMappingUnknownTailSegmentRejectsWithCandidateHint() {
-        // The schema walk's own rejection, reached from the routine side for the first time:
-        // the head resolves, a tail segment does not, and the message names the input type plus
-        // the near-miss candidate.
-        var schema = build(TILGANG_TYPE + TILGANG_INPUT + """
-            type Film @table(name: "film") {
-              title: String
-              tilganger(input: TilgangInput!, feideId: String!): [Tilgang!]
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
-                         argMapping: "pEnv: input.envv, pServiceId: input.serviceId, pFeideId: feideId")
-            }
-            type Query { film: Film }
-            """);
-        var f = (UnclassifiedField) schema.field("Film", "tilganger");
-        assertThat(f.reason())
-            .contains("segment 'envv' does not exist on input type 'TilgangInput'")
-            .contains("env");
     }
 
     @Test
@@ -6757,26 +6462,6 @@ class GraphitronSchemaBuilderTest {
         assertThat(f.chain().terminus().tableName()).isEqualToIgnoringCase("rental");
         assertThat(f.returnType().table().tableName()).isEqualToIgnoringCase("rental");
         assertThat(f.errorChannel()).isEmpty();
-    }
-
-    @Test
-    void mutationSingleNodeRoutineDefersToResultShapesFollowUp() {
-        // D2 — the hop-less @routine on Mutation with a direct @table return has no @reference
-        // hop and no payload data field to carry one, so it stays a typed Deferred from
-        // classifyMutationField's @routine fork, its summary worded around the anchor's seat
-        // and naming the shapes the result-shapes follow-up carries (void / scalar /
-        // OUT-parameter binding / non-carrier Objects).
-        var schema = build("""
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type Query { rental: Rental }
-            type Mutation {
-              rentFilm(inventoryId: Int!, customerId: Int!): Rental
-                @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "rentFilm");
-        assertThat(f.rejection()).isInstanceOf(Rejection.Deferred.class);
-        assertThat(f.reason()).contains("no payload data field");
     }
 
     // ===== The @routine payload carrier (the hop-less form) =====

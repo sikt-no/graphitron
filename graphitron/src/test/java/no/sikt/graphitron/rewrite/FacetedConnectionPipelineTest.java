@@ -192,7 +192,7 @@ class FacetedConnectionPipelineTest {
     @Test
     void asFacetWithNodeIdCoOccurrence_rejected() {
         var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
+            type Film @table(name: "film") @node { title: String }
             input FilmFilter {
                 ids: [ID!] @field(name: "film_id") @nodeId(typeName: "Film") @asFacet
             }

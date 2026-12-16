@@ -818,18 +818,6 @@ class JooqCatalogMultiSchemaTest {
 
     // D2 membership enforcer: the {key:} path rejects an FK that does not touch the current source.
 
-    @Test
-    void parsePathElement_keyNotTouchingSource_rejectsBeforeSynthesis() {
-        var ctx = new BuildContext(null, multi(), stubRunContext());
-        // signal_widget_id_fkey touches signal/widget, not gadget; standing on gadget the {key:}
-        // membership check (foreignKeyTouchesTable) rejects before synthesizeFkJoin is entered.
-        var parsed = ctx.parsePath(
-            fieldWithKeyReference("signal_widget_id_fkey"), "f", "gadget", "widget");
-        assertThat(parsed.errorMessage())
-            .contains("signal_widget_id_fkey")
-            .contains("does not connect to table 'gadget'");
-    }
-
     /** A field carrying {@code @reference(path: [{key: fkName}])} for driving {@code parsePath}. */
     private static graphql.schema.GraphQLFieldDefinition fieldWithKeyReference(String fkName) {
         var keyField = graphql.schema.GraphQLInputObjectField.newInputObjectField()

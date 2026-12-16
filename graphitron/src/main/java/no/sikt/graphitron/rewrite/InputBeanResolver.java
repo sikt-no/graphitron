@@ -368,9 +368,9 @@ final class InputBeanResolver {
     }
 
     /**
-     * The rejections a grouping input can hit before its fields are hoisted: an authored binding
-     * claim that resolves to no member (binding rule 3) and a list-shaped group. A cyclic one is the
-     * store's INPUT_CYCLE_EXPANDED.
+     * The rejections a grouping input can hit before its fields are hoisted: a list-shaped group.
+     * An authored {@code @nodeId} on it is the store's NODE_ID_NOT_ID_TYPE and a cyclic one its
+     * INPUT_CYCLE_EXPANDED.
      * Returns {@code null} when the group may be descended into.
      */
     private Rejection groupingGate(GraphQLInputObjectField f, List<String> path,
@@ -378,13 +378,12 @@ final class InputBeanResolver {
             Class<?> beanClass, String where) {
         // @field(name:) names a column on the condition's input, not a member, so only @nodeId is
         // a binding claim here.
+        // A grouping input is input-object typed, so a @nodeId on it sits on a type that is no ID:
+        // the store's NODE_ID_NOT_ID_TYPE.
         if (f.hasAppliedDirective(DIR_NODE_ID)) {
-            return Rejection.structural(where + ": nested input field '" + dottedPath(path)
-                + "' carries @nodeId, binding it to Java member '" + f.getName()
-                + "', but bean class '" + beanClass.getName() + "' has no such member — a nested"
-                + " input field with no matching member flattens onto the bean only when it makes no"
-                + " binding claim of its own. Add the member, correct the directive, or drop the"
-                + " directive to let the field flatten as a grouping input");
+            throw new IllegalStateException(where + ": nested input field '" + dottedPath(path)
+                + "' carries @nodeId on an input object type, which the store refuses as"
+                + " NODE_ID_NOT_ID_TYPE before the walk reads it");
         }
         if (list) {
             return Rejection.structural(where + ": nested input field '" + dottedPath(path)
@@ -444,14 +443,11 @@ final class InputBeanResolver {
         // whose value would otherwise be dropped on the way to the canonical constructor.
         for (var e : sdlByBindingKey.entrySet()) {
             if (!consumedKeys.contains(e.getKey())) {
-                return new Built.Fail(Rejection.structural(
-                    "parameter '" + paramName + "' on method '" + methodName + "' in class '"
-                    + className + "': SDL input field '" + dottedPath(e.getValue().path())
-                    + "' (binding key '"
-                    + e.getKey() + "') on type '" + iot.getName() + "' names no component of record '"
-                    + beanClass.getName() + "': every field of a record-backed"
-                    + " @condition parameter's input must bind to a component (else its value is"
-                    + " silently dropped); remove the field, or add a component named after it"));
+                throw new IllegalStateException("parameter '" + paramName + "' on method '" + methodName
+                    + "' in class '" + className + "': SDL input field '" + dottedPath(e.getValue().path())
+                    + "' on type '" + iot.getName() + "' names no component of record '"
+                    + beanClass.getName() + "', which the store refuses as MEMBER_UNKNOWN before the"
+                    + " walk reads it");
             }
         }
         return new Built.Ok(new CallSiteExtraction.InputBean(
@@ -461,8 +457,7 @@ final class InputBeanResolver {
 
     /**
      * JavaBean arm: setters are applied independently. Each SDL field whose binding key names a
-     * setter binds. The empty-bindings rejection fires only when no field matches any setter by
-     * name, the "this bean does not mirror this input" case.
+     * setter binds.
      *
      * <p>An input field nothing takes is a defect (Alf, 2026-11-17), but this arm does not judge
      * it: the fact store refuses it as {@code MEMBER_UNKNOWN}, once at the outermost unbound field,
@@ -491,10 +486,10 @@ final class InputBeanResolver {
             bindings.add(((FieldResult.Ok) r).binding());
         }
         if (bindings.isEmpty()) {
-            return new Built.Fail(Rejection.structural(
-                "parameter '" + paramName + "' on method '" + methodName + "' in class '"
-                + className + "': bean class '" + beanClass.getName()
-                + "' has no fields matching the SDL input type '" + iot.getName() + "'"));
+            throw new IllegalStateException("parameter '" + paramName + "' on method '" + methodName
+                + "' in class '" + className + "': bean class '" + beanClass.getName()
+                + "' has no setter matching a field of '" + iot.getName() + "', which the store"
+                + " refuses as MEMBER_UNKNOWN before the walk reads it");
         }
         return new Built.Ok(new CallSiteExtraction.InputBean(
             ClassName.get(beanClass),

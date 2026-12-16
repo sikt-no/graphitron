@@ -592,20 +592,6 @@ class UpdateRowsWalkerTest {
     }
 
     @Test
-    void overrideConditionField_rejectsWithOverrideConditionNotSupported() {
-        var loc = new SourceLocation(7, 3);
-        var result = walker.walk(null, table("film"), List.of(
-            conditionOwnedFieldAt("syntheticName", loc)
-        ), PUBLIC, "input");
-
-        var err = only(result);
-        assertThat(err).isInstanceOf(UpdateRowsError.OverrideConditionNotSupported.class);
-        var override = (UpdateRowsError.OverrideConditionNotSupported) err;
-        assertThat(override.fieldName()).isEqualTo("syntheticName");
-        assertThat(override.conditionLocation()).isEqualTo(loc);
-    }
-
-    @Test
     void tableWithNoKeys_rejectsWithNoUniqueKeyCoverageAndEmptyCandidates() {
         var result = walker.walk(null, table("film_list"), List.of(
             columnField("title", col(PUBLIC, "film_list", "title")),

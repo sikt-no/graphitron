@@ -266,17 +266,6 @@ class NestingFieldValidationTest {
     }
 
     @Test
-    void multiParentCompat_differentJavaType_reported() {
-        var schema = twoParentSchema(
-            List.of(titleOn("FilmDetails", "title", "java.lang.String")),
-            List.of(titleOn("FilmDetails", "title", "java.lang.Integer")));
-        assertThat(validate(schema))
-            .extracting(ValidationError::message)
-            .containsExactly(
-                "Nested type 'FilmDetails' shared across 'Film' and 'Advertisement': field 'title' has Java type 'java.lang.String' on the first but 'java.lang.Integer' on the second");
-    }
-
-    @Test
     void multiParentCompat_nestedNestingWithDivergentInnerColumn_reported() {
         // Two parents share a nested type FilmDetails whose `meta` is itself a NestingField.
         // The inner FilmMeta has one field `label` that resolves to different columns on each

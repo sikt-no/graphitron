@@ -1465,27 +1465,6 @@ class BuildContext {
     }
 
     /**
-     * The connection invariant both author-facing {@code @reference(key:)} sites share: a resolved
-     * FK must have an endpoint on the table the author is standing on. A {@code key:} value
-     * can schema-qualify to an FK in a <em>different</em> schema than the source (see
-     * {@link JooqCatalog#findForeignKey(String, String, String)}), so "the FK resolves but does not
-     * touch this table" is reachable at both the {@code {key:}} path element and the explicit
-     * record-FK site; the check lives here as the single enforcer.
-     *
-     * <p>Returns the "does not connect" rejection message when {@code fk} misses
-     * {@code sourceSqlName}; empty when it connects, or when {@code sourceSqlName} is {@code null}
-     * (source not table-backed, where connectivity cannot be asserted).
-     */
-    private Optional<String> foreignKeyConnectionRejection(ForeignKey<?, ?> fk, String sourceSqlName) {
-        if (sourceSqlName == null || catalog.foreignKeyTouchesTable(fk, sourceSqlName)) {
-            return Optional.empty();
-        }
-        return Optional.of("key '" + fk.getName() + "' does not connect to table '" + sourceSqlName + "'"
-            + candidateHint(sourceSqlName,
-                List.of(fk.getTable().getName(), fk.getKey().getTable().getName())));
-    }
-
-    /**
      * Resolves a jOOQ {@code Table} + {@code Field} list to a list of {@link ColumnRef}s for FK
      * source/target column population. Returns an empty list when the catalog is unavailable.
      */
@@ -2257,10 +2236,18 @@ class BuildContext {
             }
             var f = ((JooqCatalog.ForeignKeyLookup.Resolved) fkLookup).fk();
             String fkSideTable  = f.getTable().getName();
-            var connectionRejection = foreignKeyConnectionRejection(f, currentSourceSqlName);
-            if (connectionRejection.isPresent()) {
-                errors.add(connectionRejection.get());
-                return;
+            // A key: can schema-qualify to a foreign key in another schema than the source, so one
+            // that resolves yet does not touch the table stood on is reachable from the SDL; it is
+            // the store's NO_ROUTE_FROM_DEPARTURE, refused before the walk reads the path.
+            if (currentSourceSqlName != null && !catalog.foreignKeyTouchesTable(f, currentSourceSqlName)) {
+                // After an earlier element of the path failed, the source stood on is stale; that
+                // element's error is the one to report.
+                if (!errors.isEmpty()) {
+                    return;
+                }
+                throw new IllegalStateException("key '" + f.getName() + "' on '" + fieldName
+                    + "' does not connect to table '" + currentSourceSqlName + "', which the store"
+                    + " refuses as NO_ROUTE_FROM_DEPARTURE before the walk reads it");
             }
             String effectiveSourceSqlName = currentSourceSqlName != null ? currentSourceSqlName : fkSideTable;
             JoinConditionRef whereFilter = null;
@@ -3107,15 +3094,6 @@ class BuildContext {
         }
     }
 
-    /** {@link #recordImplicitDisposition}'s refusal half. */
-    private void recordImplicitRefusal(ClassifyContext ctx, String parentTypeName, String name,
-                                       Rejection rejection) {
-        var at = ctx.coordinateOf(parentTypeName, name);
-        if (at != null) {
-            decodeLedger.recordRefusal(at, rejection);
-        }
-    }
-
     private InputFieldResolution classifyInputFieldInternal(
             GraphQLInputObjectField field, String parentTypeName, TableRef resolvedTable,
             ClassifyContext ctx, List<InputFieldConditionFailure> conditionFailures) {
@@ -3224,8 +3202,9 @@ class BuildContext {
         var baseType = GraphQLTypeUtil.unwrapAll(type);
         if (baseType instanceof GraphQLInputObjectType nestedInputType) {
             if (ctx.isExpanding(typeName)) {
-                return unresolved(field, name, Rejection.structural(
-                    "circular input type reference detected while expanding '" + typeName + "'"));
+                throw new IllegalStateException("input field '" + parentTypeName + "." + name
+                    + "' expands '" + typeName + "' inside itself, which the store refuses as"
+                    + " INPUT_CYCLE_EXPANDED before the walk reads it");
             }
             // Read the field's own @condition override flag (cheap, no errors side effects)
             // so the recursive descent threads the cascade through nested fields. The classifier
@@ -3296,13 +3275,10 @@ class BuildContext {
                     writeBound(field, resolvedTable, node.nodeKeyColumns(), extraction)));
             }
             if (nodesOnTable.size() > 1) {
-                var ambiguous = Rejection.structural(
-                    "input field '" + parentTypeName + "." + name + "' names the node id of table '"
-                    + tableName + "', but that table backs multiple node types ("
-                    + nodesOnTable.stream().map(NodeType::name).sorted().collect(java.util.stream.Collectors.joining(", "))
-                    + "). Add `@nodeId(typeName: T)` to say which one.");
-                recordImplicitRefusal(ctx, parentTypeName, name, ambiguous);
-                return unresolved(field, name, ambiguous);
+                throw new IllegalStateException("input field '" + parentTypeName + "." + name
+                    + "' names the node id of table '" + tableName + "', which several node types"
+                    + " declare themselves over, which the store refuses as NODE_ID_TARGET_AMBIGUOUS"
+                    + " before the walk reads it");
             }
             // No node backs the table: an `id` field here is an ordinary column, per the rule that
             // `ID` without `@nodeId` is a plain scalar. Falls through to the column lookup.

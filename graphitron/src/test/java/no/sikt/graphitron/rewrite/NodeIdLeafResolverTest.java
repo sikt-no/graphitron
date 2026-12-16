@@ -585,26 +585,6 @@ class NodeIdLeafResolverTest {
     }
 
     @Test
-    void tableOnlyTarget_isRefusedNamingBothRemedies() {
-        String sdl = """
-            type Qux @table(name: "qux") { name: String }
-            type Query {
-                quxesByIds(ids: [ID!]! @nodeId(typeName: "Qux")): [Qux!]!
-            }
-            """;
-        var bctx = buildBuildContext(sdl);
-        var arg = ((GraphQLObjectType) bctx.schema.getType("Query"))
-            .getFieldDefinition("quxesByIds").getArgument("ids");
-
-        var resolved = bctx.nodeIdLeafResolver().resolve(arg, "ids", bctx.resolveTable("qux").orElseThrow(),
-            /*participant=*/null, /*authorOwnedPredicate=*/false);
-
-        assertThat(resolved).isInstanceOfSatisfying(NodeIdLeafResolver.Resolved.Rejected.class,
-            rejected -> assertThat(rejected.message())
-                .contains("which is not a node type: write @node on it, or @node(resolvable: false)"));
-    }
-
-    @Test
     void targetKeys_answerForANodeResolvableOrNotAndRefuseTheRest() {
         // Bar's table publishes node metadata, but without @node it is no node: the store refuses
         // naming it as NODE_ID_TYPE_NAME_UNDECLARED_STUB, and the walk agrees.

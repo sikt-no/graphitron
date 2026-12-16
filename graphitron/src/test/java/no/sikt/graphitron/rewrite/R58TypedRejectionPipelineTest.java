@@ -53,28 +53,6 @@ class R58TypedRejectionPipelineTest {
         assertThat(unknown.candidates()).anyMatch(c -> c.equalsIgnoreCase("title"));
     }
 
-    @Test
-    void unknownTypeName_onNodeIdReferenceTypedShape() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Query { films: [Film] }
-            type Film @table(name: "film") {
-                title: String
-                refToBogus: ID @nodeId(typeName: "BogusNonExistentType")
-            }
-            """);
-
-        var field = schema.field("Film", "refToBogus");
-        assertThat(field).isInstanceOf(UnclassifiedField.class);
-
-        var rejection = ((UnclassifiedField) field).rejection();
-        assertThat(rejection).isInstanceOf(Rejection.AuthorError.UnknownName.class);
-
-        var unknown = (Rejection.AuthorError.UnknownName) rejection;
-        assertThat(unknown.attemptKind()).isEqualTo(Rejection.AttemptKind.TYPE_NAME);
-        assertThat(unknown.attempt()).isEqualTo("BogusNonExistentType");
-        assertThat(unknown.candidates()).isNotEmpty();
-    }
-
     // The typed directives list on a @service x @mutation conflict is asserted by the store-backed
     // detection's test over graphitron-model's defects/claims-conflict document, off the
     // ValidationError's rejection: the conflict is no builder tombstone.

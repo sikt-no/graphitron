@@ -93,38 +93,6 @@ class SingleRecordTableFieldServiceProducerPipelineTest {
             .isEqualTo(no.sikt.graphitron.rewrite.model.SourceEnvelope.DIRECT);
     }
 
-    /**
-     * Encoder failure at the field edge: {@code @nodeId(typeName:)} names
-     * a type that is {@code @table}-bound (so the binding grounds and the payload promotes)
-     * but not {@code @node}-registered; the data field rejects with the unknown-node
-     * diagnostic while the payload type itself survives (no dangling {@code typeRef}).
-     */
-    @Test
-    void serviceProducer_idElementCarrier_targetNotNode_rejectsDataField() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            type DbErr @error(handlers: [{handler: DATABASE}]) {
-                path: [String!]!
-                message: String!
-            }
-            union FilmError = DbErr
-            type FilmIdsPayload {
-                filmIds: [ID] @nodeId(typeName: "Film")
-                errors: [FilmError]
-            }
-            type Query { x: String }
-            type Mutation {
-                deleteFilms: FilmIdsPayload
-                    @service(service: {className: "no.sikt.graphitron.rewrite.TestServiceStub", method: "getFilmsAsList"})
-            }
-            """);
-
-        var dataField = schema.field("FilmIdsPayload", "filmIds");
-        assertThat(dataField).isInstanceOf(UnclassifiedField.class);
-        assertThat(((UnclassifiedField) dataField).rejection().message())
-            .contains("FilmIdsPayload.filmIds", "no @node type");
-    }
-
     /** MANY / single-PK admission: @service returning {@code List<FilmRecord>}. */
     @Test
     void serviceProducer_many_singlePk_admitsAsBatchedTableField() {
