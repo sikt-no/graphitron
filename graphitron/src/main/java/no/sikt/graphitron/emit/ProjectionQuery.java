@@ -522,7 +522,10 @@ public final class ProjectionQuery {
             .join(na).on(na.GRAPH_NAME.eq(pm.GRAPH_NAME), na.COORDINATE.eq(pm.NESTING_COORDINATE))
             .join(o).on(o.GRAPH_NAME.eq(pm.GRAPH_NAME), o.COORDINATE.eq(pm.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
-            .where(pm.GRAPH_NAME.eq(store.graphName()), na.MODE.eq("ALL").or(f.NON_NULL))
+            // A VALUES proof is a member of a construct under a service's object, which reads accessors
+            // rather than parent-row columns; ConstructEmission reads those.
+            .where(pm.GRAPH_NAME.eq(store.graphName()), pm.PROOF.in("COLUMNS", "NESTING"),
+                na.MODE.eq("ALL").or(f.NON_NULL))
             .orderBy(pm.NESTING_COORDINATE, pm.COORDINATE)
             .forEach(row -> members.computeIfAbsent(row.value1(), x -> new LinkedHashMap<>())
                 .put(row.value2(), new Member(row.value3(), columns.getOrDefault(row.value2(), List.of()))));

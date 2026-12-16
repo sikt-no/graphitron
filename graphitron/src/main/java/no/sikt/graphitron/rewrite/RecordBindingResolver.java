@@ -411,12 +411,16 @@ final class RecordBindingResolver {
      * and a list of one {@code @error} type by its directive. This runs during the binding phase,
      * before the error index exists, so it reads {@code ctx.schema} directly. The {@code @table}-typed object data
      * field (the single-level carrier) is skipped so that shape keeps its {@code BindsWrapper} +
-     * {@code ServiceEmitted} grounding.
+     * {@code ServiceEmitted} grounding. A field carrying a {@code @construct}, as the store states
+     * them ({@link BuildContext#constructFields}), is skipped too: it builds its object from the
+     * payload rather than being fed by the producer, so a payload whose only object field is one is
+     * a plain result the producer's class backs, never a carrier.
      */
     private GraphQLFieldDefinition singleNonTableObjectDataField(String payloadSdl) {
         if (!(ctx.schema.getType(payloadSdl) instanceof GraphQLObjectType payloadObj)) return null;
         GraphQLFieldDefinition found = null;
         for (var f : payloadObj.getFieldDefinitions()) {
+            if (ctx.constructFields.contains(payloadSdl + "." + f.getName())) continue;
             String unwrapped = unwrappedTypeName(f.getType());
             if (unwrapped == null) continue;
             if (!(ctx.schema.getType(unwrapped) instanceof GraphQLObjectType fieldObj)) continue;

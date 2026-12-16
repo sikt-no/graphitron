@@ -1664,13 +1664,15 @@ class FieldBuilder {
             newExpanding.add(elementTypeName);
             var nestedFields = new ArrayList<ChildField>();
             var storeOwned = new ArrayList<StoreOwnedField>();
-            for (var nestedDef : graphQLObjectType.getFieldDefinitions()) {
+            // A type a @construct builds is the store's whole: its fields read the record the construct's
+            // fetcher builds under every parent, its fetchers class and registrations the store's, so
+            // the walk classifies none of its fields.
+            var nestedDefs = ctx.constructedTypes.contains(elementTypeName)
+                ? List.<GraphQLFieldDefinition>of() : graphQLObjectType.getFieldDefinitions();
+            for (var nestedDef : nestedDefs) {
                 // A nested @service is the store's whole, as at any other depth; it rides beside the
                 // projected children rather than among them, being no projection off the parent row.
-                // So does a field of a type a @construct builds, which reads the record the construct's
-                // fetcher builds under every parent, not a column of this one's row.
-                if (nestedDef.hasAppliedDirective(DIR_SERVICE)
-                        || ctx.constructOwned.contains(elementTypeName + "." + nestedDef.getName())) {
+                if (nestedDef.hasAppliedDirective(DIR_SERVICE)) {
                     storeOwned.add(new StoreOwnedField(elementTypeName, nestedDef.getName(), locationOf(nestedDef)));
                     continue;
                 }
@@ -3623,6 +3625,12 @@ class FieldBuilder {
         // its fetcher and its defects are the only refusals it has, so the walk resolves nothing of
         // it and answers with a leaf that carries nothing.
         if (fieldDef.hasAppliedDirective(DIR_SERVICE)) {
+            return new StoreOwnedField(parentTypeName, name, location);
+        }
+
+        // A @construct under a service's object is the store's whole in the same way: its fetcher reads
+        // the parent object's accessors the store states, and the store's defects are its refusals.
+        if (ctx.objectConstructs.contains(parentTypeName + "." + name)) {
             return new StoreOwnedField(parentTypeName, name, location);
         }
 

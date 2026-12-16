@@ -82,8 +82,7 @@ public final class FetcherRegistrationsEmitter {
         var reach = schema.nestingReach();
 
         var names = new java.util.TreeSet<>(schema.types().keySet());
-        names.addAll(ownership.payloadFields().keySet());
-        names.addAll(ownership.constructedTypeFields().keySet());
+        names.addAll(ownership.storeRenderedTypes().keySet());
         var result = new TreeMap<String, CodeBlock>();
         for (var name : names) {
             body(schema, name, units, outputPackage, nestedTypeMap, reach, ownership)
@@ -95,8 +94,9 @@ public final class FetcherRegistrationsEmitter {
     private static Optional<CodeBlock> body(GraphitronSchema schema, String name,
             no.sikt.graphitron.plan.GeneratedUnits units, String outputPackage,
             Map<String, NestedTypeWiring> nestedTypeMap, NestingReach reach, FetcherOwnership ownership) {
-        // A payload is the store's whole, whatever the classified model made of it.
-        var payloadFields = ownership.payloadFields().get(name);
+        // A payload or a type a @construct builds is the store's whole, whatever the classified model
+        // made of it.
+        var payloadFields = ownership.storeRenderedTypes().get(name);
         if (payloadFields != null) {
             return Optional.of(payloadBody(name, payloadFields, fetchersClass(units, name)));
         }
@@ -119,27 +119,24 @@ public final class FetcherRegistrationsEmitter {
                 typeBody(schema, name, units, outputPackage, nestedTypeMap.get(name), ownership);
             case GraphitronType.ResultType ignored ->
                 typeBody(schema, name, units, outputPackage, nestedTypeMap.get(name), ownership);
-            case null, default -> nestedOrConstructedBody(schema, name, reach, units, outputPackage, ownership);
+            case null, default -> nestedBody(schema, name, reach, units, outputPackage, ownership);
         };
     }
 
     /**
-     * The body of a type a nesting field reaches, else of one only a construct builds. A nested body
-     * follows the reach fold's representative selection, the same wiring the emitted
-     * {@code <Type>Fetchers} class was built from, so a registration cannot reference a method the
-     * class (built under a different anchor's representative) does not carry.
+     * The body of a type a nesting field reaches. It follows the reach fold's representative
+     * selection, the same wiring the emitted {@code <Type>Fetchers} class was built from, so a
+     * registration cannot reference a method the class (built under a different anchor's
+     * representative) does not carry.
      */
-    private static Optional<CodeBlock> nestedOrConstructedBody(GraphitronSchema schema, String name,
+    private static Optional<CodeBlock> nestedBody(GraphitronSchema schema, String name,
             NestingReach reach, no.sikt.graphitron.plan.GeneratedUnits units, String outputPackage, FetcherOwnership ownership) {
         var wiring = reach.wiringFor(name);
-        if (wiring != null) {
-            return nestedBody(schema, new NestedTypeWiring(name, NestingReach.wiredFields(wiring),
-                wiring.returnType().table()), units, outputPackage, ownership);
+        if (wiring == null) {
+            return Optional.empty();
         }
-        // Each field registered to the fetcher reading the record the construct builds, which the
-        // store renders into the type's class.
-        return Optional.ofNullable(ownership.constructedTypeFields().get(name))
-            .map(fields -> payloadBody(name, fields, fetchersClass(units, name)));
+        return nestedBody(schema, new NestedTypeWiring(name, NestingReach.wiredFields(wiring),
+            wiring.returnType().table()), units, outputPackage, ownership);
     }
 
     private static Optional<CodeBlock> typeBody(GraphitronSchema schema, String typeName,
@@ -191,8 +188,8 @@ public final class FetcherRegistrationsEmitter {
     }
 
     /**
-     * A payload a query root routine read returns: each re-reading field registered to the fetcher of
-     * its name the store renders into the type's fetchers class.
+     * A type the store renders whole, a payload or a type a {@code @construct} builds: each field the
+     * store renders registered to the fetcher of its name in the type's fetchers class.
      */
     private static CodeBlock payloadBody(String typeName, List<String> fields, ClassName fetchersClass) {
         var body = CodeBlock.builder().add("codeRegistry").indent();

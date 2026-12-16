@@ -27,20 +27,17 @@ public final class FetcherOwnership {
 
     /** No store: nothing owned, every classified field keeps its classified fetcher. */
     public static final FetcherOwnership NONE = new FetcherOwnership(coordinate -> false, coordinate -> {},
-        java.util.Map.of(), java.util.Map.of());
+        java.util.Map.of());
 
     private final Predicate<String> owns;
     private final Consumer<String> requireOwnedWhereFetched;
     private final java.util.Map<String, java.util.List<String>> payloadFields;
-    private final java.util.Map<String, java.util.List<String>> constructedTypeFields;
 
     private FetcherOwnership(Predicate<String> owns, Consumer<String> requireOwnedWhereFetched,
-                             java.util.Map<String, java.util.List<String>> payloadFields,
-                             java.util.Map<String, java.util.List<String>> constructedTypeFields) {
+                             java.util.Map<String, java.util.List<String>> payloadFields) {
         this.owns = Objects.requireNonNull(owns, "owns");
         this.requireOwnedWhereFetched = Objects.requireNonNull(requireOwnedWhereFetched, "requireOwnedWhereFetched");
         this.payloadFields = java.util.Map.copyOf(payloadFields);
-        this.constructedTypeFields = java.util.Collections.unmodifiableMap(new java.util.TreeMap<>(constructedTypeFields));
     }
 
     /**
@@ -60,31 +57,20 @@ public final class FetcherOwnership {
         services.inserts().payloadFields().forEach(payloads::putIfAbsent);
         services.deletes().payloadFields().forEach(payloads::putIfAbsent);
         services.updates().payloadFields().forEach(payloads::putIfAbsent);
-        var constructedTypeFields = new java.util.TreeMap<String, java.util.List<String>>();
-        constructs.types().forEach((name, type) -> constructedTypeFields.put(name,
-            type.fields().stream().map(no.sikt.graphitron.emit.ConstructEmission.FieldRead::field).toList()));
+        constructs.typeFields().forEach(payloads::putIfAbsent);
         return new FetcherOwnership(c -> services.owns(c) || services.rendersRoutineRead(c)
-                || services.rendersWrite(c) || constructs.owns(c),
-            services::requireOwnedWhereFetched, payloads, constructedTypeFields);
+                || services.rendersWrite(c) || constructs.owns(c) || constructs.objectConstructs().containsKey(c),
+            services::requireOwnedWhereFetched, payloads);
     }
 
     /**
-     * Each type a construct builds, with its fields, whose fetchers the store renders off the record
-     * the construct builds: a type no nesting field reaches, as one only constant constructs on
-     * {@code @error} types build, gets a fetchers class and a registrations body from these, and a
-     * type a nesting field also reaches keeps the nesting path's, which renders the same fetchers.
-     */
-    public java.util.Map<String, java.util.List<String>> constructedTypeFields() {
-        return constructedTypeFields;
-    }
-
-    /**
-     * The payload types a query root routine read returns, each with its re-reading fields, and the
-     * payload types only inserts, updates or deletes return, each with all its fields, whose fetchers the store renders:
+     * The types the store renders whole, each with the fields whose fetchers it renders: the payload
+     * types a query root routine read returns, each with its re-reading fields, the payload types only
+     * inserts, updates or deletes return, and the types a {@code @construct} builds, each with all its fields:
      * each such type gets a fetchers class and a registrations body registering those fields,
      * whatever the classified model made of it.
      */
-    public java.util.Map<String, java.util.List<String>> payloadFields() {
+    public java.util.Map<String, java.util.List<String>> storeRenderedTypes() {
         return payloadFields;
     }
 

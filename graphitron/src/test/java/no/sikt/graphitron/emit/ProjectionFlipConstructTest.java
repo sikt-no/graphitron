@@ -64,6 +64,18 @@ class ProjectionFlipConstructTest {
     }
 
     @Test
+    @DisplayName("a construct under a service's object needs no unit for its parent: the flip admits it beside the row's")
+    void objectParentNeedsNoUnit() {
+        var object = FACTS.read("defects/construct-object-accessor", graph -> new Read(ProjectionQuery.read(graph.handle()),
+            RootQuery.read(graph.handle()), ProjectionSessionQuery.read(graph.handle()),
+            ProjectionQuery.reaches(graph.handle()), ConstructEmission.read(graph.handle())));
+        assertThat(object.units()).doesNotContainKey("LanguageHolder");
+        assertThat(object.constructs().objectConstructs()).containsKey("LanguageHolder.stub");
+        var flip = object.flip(object.sessionTypes());
+        assertThat(flip.builds("Language.stub")).isPresent();
+    }
+
+    @Test
     @DisplayName("a construct under a held unit is a model bug: the flip throws, naming every construct it holds and why")
     void heldParentIsAModelBug() {
         assertThatThrownBy(() -> read.flip(Set.of("Film")))

@@ -409,11 +409,19 @@ class BuildContext {
         no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals.none();
 
     /**
-     * The fields of the types a {@code @construct} builds, by coordinate, as the store states them
-     * ({@link no.sikt.graphitron.emit.ConstructEmission#owns}): the store emits their fetchers under every
-     * parent reaching the type, so a nesting field leaves them beside its projected children.
+     * The types a {@code @construct} builds, as the store states them
+     * ({@link no.sikt.graphitron.emit.ConstructEmission#types}): the store emits their fields' fetchers,
+     * their fetchers class and its registrations under every parent reaching them, so a nesting field
+     * reaching one classifies none of its fields.
      */
-    java.util.Set<String> constructOwned = java.util.Set.of();
+    java.util.Set<String> constructedTypes = java.util.Set.of();
+
+    /**
+     * The construct fields under a service's object, by coordinate
+     * ({@link no.sikt.graphitron.emit.ConstructEmission#objectConstructs}): the store's whole, its
+     * fetcher reading the parent object, so the walk classifies none of them.
+     */
+    java.util.Set<String> objectConstructs = java.util.Set.of();
 
     /**
      * The fields carrying a {@code @construct}, by coordinate, as the store states them

@@ -175,6 +175,13 @@ public class TypeFetcherGenerator {
                 result.add(generatePayloadType(row.typeName(), services.routinePayloads(), outputPackage));
                 continue;
             }
+            // A type a @construct builds hosts only the reads of its record's components, which the
+            // store renders whatever the classified model made of the type.
+            var constructed = projectionFlip.constructs().types().get(row.typeName());
+            if (constructed != null) {
+                result.add(generateConstructType(constructed, outputPackage));
+                continue;
+            }
             if (type instanceof GraphitronType.TableType || type instanceof GraphitronType.NodeType
                     || type instanceof GraphitronType.RootType || type instanceof GraphitronType.ResultType) {
                 result.add(generateForType(schema, row.typeName(), assembled, outputPackage,
@@ -182,13 +189,6 @@ public class TypeFetcherGenerator {
                     errorChannels, outboxes, recordAccessors, services, connectionKeyShape, projectionFlip));
             } else {
                 var wiring = reach.wiringFor(row.typeName());
-                // A type a construct builds that no nesting field reaches, as one only constant
-                // constructs on @error types build: its fields read the record the construct made.
-                if (wiring == null && ownership.constructedTypeFields().containsKey(row.typeName())) {
-                    result.add(generateConstructType(projectionFlip.constructs().types().get(row.typeName()),
-                        outputPackage));
-                    continue;
-                }
                 if (wiring == null) {
                     throw new IllegalStateException(
                         "Graphitron generator bug (fetchers fold): row for type '" + row.typeName()
@@ -1922,9 +1922,9 @@ public class TypeFetcherGenerator {
     }
 
     /**
-     * The fetchers class of a type a construct builds that no nesting field reaches: each field's
-     * fetcher reads the record the construct built, as {@link no.sikt.graphitron.emit.ProjectionEmitter#componentFetcher}
-     * renders it under every parent.
+     * The fetchers class of a type a {@code @construct} builds, under whatever parents: each field's
+     * fetcher reads its component off the record the construct built, as
+     * {@link no.sikt.graphitron.emit.ProjectionEmitter#componentFetcher} renders it.
      */
     private static TypeSpec generateConstructType(no.sikt.graphitron.emit.ConstructEmission.Type type,
                                                   String outputPackage) {
@@ -2342,14 +2342,14 @@ public class TypeFetcherGenerator {
      */
     private static boolean emitFromStore(TypeFetcherEmissionContext ctx, TypeSpec.Builder builder,
                                          GraphitronField field, String outputPackage) {
-        // A field of a type a construct builds reads the record the construct's fetcher made.
-        var constructs = ctx.projectionFlip().constructs();
-        if (constructs.owns(field.qualifiedName())) {
-            var type = constructs.types().get(field.parentTypeName());
-            var read = type.fields().stream().filter(r -> r.field().equals(field.name())).findFirst()
-                .orElseThrow(() -> new IllegalStateException("Graphitron generator bug (construct): the store "
-                    + "states no read of " + field.qualifiedName() + " off the record of " + type.name()));
-            builder.addMethod(no.sikt.graphitron.emit.ProjectionEmitter.componentFetcher(outputPackage, type, read));
+        // A @construct under a service's object builds its record from the parent object's
+        // accessors; the construct field is the store's whole.
+        var objectConstruct = ctx.projectionFlip().constructs().objectConstructs().get(field.qualifiedName());
+        if (objectConstruct != null) {
+            var constructs = ctx.projectionFlip().constructs();
+            builder.addMethod(no.sikt.graphitron.emit.ObjectConstructEmitter.fetcher(outputPackage, objectConstruct,
+                constructs.types().get(objectConstruct.type()),
+                className(new no.sikt.graphitron.plan.GeneratedUnits(outputPackage).outcome())));
             return true;
         }
         // A service's @outbox row, and its begin message, where the store states one: a mutation

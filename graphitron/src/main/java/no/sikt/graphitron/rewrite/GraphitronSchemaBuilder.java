@@ -325,9 +325,8 @@ public class GraphitronSchemaBuilder {
         bctx.contextKeys = java.util.List.copyOf(contextKeys);
         bctx.generatedScalars = java.util.Set.copyOf(generatedScalars);
         bctx.enumLiterals = enumLiterals;
-        bctx.constructOwned = constructs.types().values().stream()
-            .flatMap(t -> t.fields().stream().map(f -> t.name() + "." + f.field()))
-            .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        bctx.constructedTypes = java.util.Set.copyOf(constructs.types().keySet());
+        bctx.objectConstructs = java.util.Set.copyOf(constructs.objectConstructs().keySet());
         bctx.constructFields = java.util.Set.copyOf(constructs.constructs().keySet());
         var foreign = new java.util.LinkedHashMap<String, no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign>();
         foreignNodeIds.forEach(id -> foreign.put(id.coordinate(), id));

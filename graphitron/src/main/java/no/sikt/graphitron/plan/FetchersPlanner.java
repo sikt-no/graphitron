@@ -63,16 +63,10 @@ public final class FetchersPlanner {
                 rows.add(new TypeUnitCommand.FetchersUnit(name, units.fetchers(name)));
             }
         }
-        // A payload a query root routine read returns hosts its re-reading field's fetcher, which the
-        // store renders, whatever the classified model made of the type.
-        for (var name : ownership.payloadFields().keySet()) {
-            if (hosting.add(name)) {
-                rows.add(new TypeUnitCommand.FetchersUnit(name, units.fetchers(name)));
-            }
-        }
-        // A type a construct builds that no nesting field reaches, as one only constant constructs on
-        // @error types build, hosts its fields' fetchers, which the store renders off the record.
-        for (var name : ownership.constructedTypeFields().keySet()) {
+        // A type the store renders whole, a payload a query root routine read or an insert returns or a
+        // type a @construct builds, hosts the fetchers of the fields the store renders, whatever the
+        // classified model made of the type.
+        for (var name : ownership.storeRenderedTypes().keySet()) {
             if (hosting.add(name)) {
                 rows.add(new TypeUnitCommand.FetchersUnit(name, units.fetchers(name)));
             }
