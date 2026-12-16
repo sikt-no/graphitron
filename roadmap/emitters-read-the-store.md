@@ -498,7 +498,7 @@ consider an sql query a private thing and each emitter should have its own").
       order: every `Ordered` carrier is an `Ordered.Page`, paging and seeking typed inside it, and
       cursors are unchanged. A root under `@orderBy` keeps today's helper until the helper node
       dispatches to the carriers' pages.
-    * **A connection page selects an own column under its own name** `open`. A regression of the
+    * **A connection page selects an own column under its own name** `done` (`bad6e8660`). A regression of the
       node above, reported by a subgraph (Alf, 2026-12-16): the carrier put every sort field under
       `__cursor_<i>`, so a jOOQ computed column, which ORDER BY names bare and the select list must
       alias by its own name, failed on PostgreSQL in its default order while the `@orderBy` path,
@@ -507,6 +507,15 @@ consider an sql query a private thing and each emitter should have its own").
       that a key on the table's own column is its cursor column bare and a path key is aliased, and
       hands the carrier its cursor columns; the `@orderBy` helper's move onto the order methods, which
       lets `OrderKeys` go, stays with the helper node.
+    * **Execution tests are consumers of the shared database** `done` (`a816c37ed` and the two
+      before it), taken up beside this node because its probe raced a writer. Ruled (Alf,
+      2026-12-16): tests do not own the database and assume concurrent writers; a test may commit
+      only rows it created; all tests run against the one database; a tenant is a connection, not a
+      database. Open: `TenantFanOutExecutionTest` and `TenantDivinedRoutingExecutionTest` still
+      create databases, since they read rows that differ per tenant through SQL with no tenant
+      predicate; converting them needs per-connection row visibility in the fixture (row-level
+      security keyed to a connection setting, say), after which the tenant-database helpers go and
+      `SakilaDatabaseGuardTest` can refuse `CREATE DATABASE`.
     * **`@orderBy` on an inline list is accepted** `blocked`, on "The projection units are rendered
       from the store". The store's inline list applies a client's choice; the walk's multiset
       renders no order for one, so `ORDER_CHOICE_ON_INLINE_LIST` holds until no inline list is the
