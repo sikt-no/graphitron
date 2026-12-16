@@ -14,14 +14,15 @@ last-updated: 2026-12-16
 
 ## Goal
 
-A discriminated interface whose participants each live on a detail table of their own (joined-table inheritance) is read from the fact store, under a root field and under a child connection, and gives the right rows with every field a participant declares, at the size a real consumer has: FS hendelseslogg's `SakshendelseNy`, 153 participants on 26 detail tables, under `Sak.hendelser`. Today the walk generates it, builds green and answers wrong (filters dropped, references failing at runtime, ambiguous columns), refuses the consumer's real keys and paths, and plans slowly. When this lands the store owns the shape, every defect below is fixed or refused at build, and the query strategy stays fast however many participants the interface has. It is wanted in RC67, together with `@construct` under such participants.
+A discriminated interface whose participants each live on a detail table of their own (joined-table inheritance) is read from the fact store, under a root field and under a child connection, and gives the right rows with every field a participant declares, at the size a real consumer has: FS hendelseslogg's `SakshendelseNy`, 153 participants on 26 detail tables, under `Sak.hendelser`. Today the walk generates it, builds green and answers wrong (filters dropped, references failing at runtime, ambiguous columns), refuses the consumer's real keys and paths, and plans slowly. When this lands the store owns the shape, every defect below is fixed or refused at build, and the read stays fast however many participants the interface has, since it never joins a detail table: it reads a page from the base table and then each detail table on the page in one batched lookup. It is wanted in RC67, together with `@construct` under such participants.
 
 ## Rulings
 
 * 2026-12-16, Alf: solved in the store, as a step toward where the generator is going, coordinated with R1228 (emitters read the store); the walk is not patched beyond refusing a silent wrong answer.
-* 2026-12-16, Alf: the subgraph's needs are met in RC67, and performance matters. Above a bound on the number of participants a query would join, the read switches from the join strategy to a multi-query strategy.
+* 2026-12-16, Alf: the subgraph's needs are met in RC67, and performance matters.
 * 2026-12-16, Alf: worked by a new cloud session, for capacity.
 * 2026-12-16, Alf (relayed by the hendelseslogg session): the design direction is a two-stage read, below.
+* 2026-12-16, Alf: one strategy, no bound: "vi forenkler og sier at vi alltid skal kjøre en sidespørring mot base-tabellen og deretter batch-oppslag for ytterligere henting." The read is always a page query on the base table followed by batched lookups; there is no join strategy and no participant bound to switch on.
 
 ## What the consumer found
 
@@ -58,7 +59,7 @@ Alf's diagnosis: the defects share one root, a single greedy statement that join
 
 What it removes by construction: the ambiguous shared columns (each detail table read once per row); the failing participant references (ordinary resolution off the detail row); the dropped `@condition` and the refused child path (the connection is a base-table query); the detail-key-equals-foreign-key refusal (stage 2 needs only the detail key from the base row, so a foreign key containing it suffices); `@construct` on a participant (its parent is the detail row); and the planning cost (no statement joins a detail table that is not on the page). `JoinedTableReprojection` should have no counterpart: a joined-table interface becomes a single-table first stage plus a multi-table-style second stage.
 
-Cost: 1 + k round trips, k the detail tables on the page. Merging stage 2 into one statement that joins only the detail tables stage 1 found is an optimization for later, not a prerequisite; Alf's earlier ruling of a participant bound above which the read goes multi-query is met by always reading in two stages, and a join strategy under a bound is a measured optimization on top, if the round trips show.
+Cost: 1 + k round trips, k the detail tables on the page. This is the only strategy: no join strategy, no bound on participants. Merging stage 2 into one statement is outside this item.
 
 ### Still to settle at Spec
 
