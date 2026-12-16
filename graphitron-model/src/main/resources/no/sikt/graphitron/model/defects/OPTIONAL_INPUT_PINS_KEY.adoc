@@ -1,0 +1,5 @@
+Reported at the input field, the detail naming a key column only it names.
+
+A `@nodeId` reference of another table a `@mutation(typeName: UPDATE)` takes is carried back through a foreign key of the written table. Where some of the columns it carries are in the key the input names the row by and some are not, the update sets those outside the key and names the row by those in it. A nullable reference can be left out, and where it is the only input naming one of those key columns, a call leaving it out leaves nothing to find the row by. Another input naming the column, present on every call, pins it, and the reference is then admitted, an explicit null on it clearing the columns it sets.
+
+*Next step.* Give the key column an input field present on every call, or make the reference non-null (`ID!`). See xref:directives/mutation.adoc[`@mutation`].

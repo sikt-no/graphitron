@@ -1,0 +1,47 @@
+# An update setting the tenant column, under a database-per-tenant build whose tenant column is
+# film_id: a row lives in its tenant's database, and no update moves it to another one. Mutation.refilmInventory
+# keys inventory by inventory_id and sets its film_id from a required film id, which names another
+# tenant than the row's own: WRITE_SETS_TENANT_COLUMN at the input field, the detail the column. Its
+# input names the row by no tenant column either, so it is UNROUTED_WRITE at its field.
+#
+# The near miss draws neither: Mutation.repointScene keys film_scene by its own id, film_id among the
+# key, and points it at a sibling scene through film_scene's foreign key to itself, which sets film_id
+# and parent_scene_no; the film_id it sets is the one the row was found by, only restated, and the id
+# routes the update.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+interface Node { id: ID! }
+type Inventory implements Node @table(name: "inventory") @node { id: ID! @nodeId storeId: Int @field(name: "store_id") }
+type FilmScene implements Node @table(name: "film_scene") @node(keyColumns: ["film_id", "scene_no"]) {
+  id: ID! @nodeId
+  label: String
+}
+
+input InventoryRefilmInput {
+  inventoryId: Int! @field(name: "inventory_id")
+  filmId: Int! @field(name: "film_id")
+}
+
+input SceneRepointInput {
+  id: ID! @nodeId(typeName: "FilmScene")
+  parent: ID! @nodeId(typeName: "FilmScene") @reference(path: [{key: "film_scene_parent_fk"}])
+}
+
+type Query { inventories(filmId: Int! @field(name: "film_id")): [Inventory!]! }
+
+type Mutation {
+  refilmInventory(in: InventoryRefilmInput!): ID @mutation(typeName: UPDATE, table: "inventory")
+  repointScene(in: SceneRepointInput!): ID @mutation(typeName: UPDATE, table: "film_scene")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                     coordinate
+  WRITE_SETS_TENANT_COLUMN, InventoryRefilmInput.filmId
+  UNROUTED_WRITE,           Mutation.refilmInventory
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'WRITE_SETS_TENANT_COLUMN'", rows: """
+  code,                     detail
+  WRITE_SETS_TENANT_COLUMN, film_id
+  """)

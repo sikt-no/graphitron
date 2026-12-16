@@ -1,14 +1,15 @@
 -- Identifying write defect rule: the rows the occurrence-lookup-keys stage writes into
--- graphitron_entry_defect, for a delete read against the columns and the key just staged.
--- A delete whose input covers no key of the written table, at the field, where each of its input fields
--- binds something: without
--- @mutation(multiRow: true) a filter that is no key could delete more rows than the input names.
+-- graphitron_entry_defect, for a delete or an update read against the columns and the key just staged.
+-- A delete or an update whose input covers no key of the written table, at the field, where each of its
+-- input fields binds something: without @mutation(multiRow: true) a filter that is no key could delete
+-- or set more rows than the input names. An update written multiRow is
+-- graphitron_occurrence_identifying_write_set_entry_defect_rule's.
 SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
        'WRITE_INPUT_COVERS_NO_KEY' AS code, CAST(NULL AS VARCHAR) AS detail, 'occurrence-lookup-keys' AS stage
   FROM graphitron_occurrence_producer_write w
   JOIN graphitron_occurrence o ON o.graph_name = w.graph_name AND o.coordinate = w.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
- WHERE w.graph_name = ?1 AND w.kind = 'DELETE' AND w.matches = 'ONE'
+ WHERE w.graph_name = ?1 AND w.kind IN ('UPDATE', 'DELETE') AND w.matches = 'ONE'
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column c
                     WHERE c.graph_name = w.graph_name AND c.coordinate = w.coordinate AND c.role = 'KEY')
    -- Every leaf of the input binds something: an input field binding nothing has a defect of its own,
@@ -79,9 +80,10 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write iw
                     WHERE iw.graph_name = w.graph_name AND iw.coordinate = w.coordinate)
 UNION ALL
--- A list-typed input field binding a column of the table a delete writes, at the input field: a
--- delete names its rows one input object at a time, and a list of values for one column inside one
--- object is not read as a key yet. A list of input objects under the argument is GROUPING_LIST's.
+-- A list-typed input field binding a column of the table a delete or an update writes, at the input
+-- field: such a write names its rows one input object at a time, and a list of values for one column
+-- inside one object is read as neither a key nor a value to set yet. A list of input objects under the
+-- argument is GROUPING_LIST's.
 SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
        'WRITE_INPUT_LIST_UNSUPPORTED', CAST(NULL AS VARCHAR), 'occurrence-lookup-keys'
   FROM graphitron_occurrence_producer_write w
@@ -90,7 +92,7 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate AND f.is_list
   JOIN graphitron_type t ON t.graph_name = f.graph_name AND t.type_name = f.named_type AND t.kind <> 'INPUT_OBJECT'
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
- WHERE w.graph_name = ?1 AND w.kind = 'DELETE'
+ WHERE w.graph_name = ?1 AND w.kind IN ('UPDATE', 'DELETE')
 UNION ALL
 -- An id a write hands, on its own field or a field of the object it returns, that the node id
 -- decisions place on a node of another table than the one it writes, at that field: an id a write

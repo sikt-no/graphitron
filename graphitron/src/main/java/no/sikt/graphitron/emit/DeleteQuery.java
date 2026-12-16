@@ -234,7 +234,8 @@ public final class DeleteQuery {
                 continue;
             }
             var columnRoles = roles.getOrDefault(delete.coordinate(), List.of());
-            var match = columnRoles.stream().filter(r -> !r.role().equals("DROPPED")).map(Role::column).toList();
+            var match = columnRoles.stream().filter(r -> r.role().equals("KEY") || r.role().equals("FILTER"))
+                .map(Role::column).toList();
             var key = columnRoles.stream().filter(r -> r.role().equals("KEY")).map(Role::column).toList();
             var onMiss = Optional.ofNullable(misses.get(delete.coordinate())).map(OnMiss::valueOf);
             if (!key.isEmpty() && onMiss.isEmpty() || match.isEmpty()) {
@@ -324,7 +325,7 @@ public final class DeleteQuery {
             .from(ic)
             .join(c).on(c.SOURCE_NAME.eq(ic.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(ic.TABLE_SCHEMA),
                 c.TABLE_NAME.eq(ic.TABLE_NAME), c.COLUMN_NAME.eq(ic.COLUMN_NAME))
-            .where(ic.GRAPH_NAME.eq(store.graphName()))
+            .where(ic.GRAPH_NAME.eq(store.graphName()), ic.KIND.eq("DELETE"))
             .orderBy(ic.COORDINATE, c.ORDINAL)
             .forEach(r -> {
                 var roles = out.computeIfAbsent(r.value1(), k -> new ArrayList<>());

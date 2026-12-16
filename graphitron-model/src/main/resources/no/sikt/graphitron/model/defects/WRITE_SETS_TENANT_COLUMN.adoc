@@ -1,0 +1,5 @@
+Reported at the input field, the detail naming the tenant column.
+
+In a database-per-tenant build each tenant's rows live in that tenant's database. A `@mutation(typeName: UPDATE)` whose input sets the tenant column would name another tenant than the one holding the row, and no update moves a row between databases. A column the input also names the row by is only restated, the value the row was found by, and is not this.
+
+*Next step.* Remove the field, or delete the row and insert it again. See xref:../how-to/tenant-scoping.adoc[How-to: Tenant scoping].

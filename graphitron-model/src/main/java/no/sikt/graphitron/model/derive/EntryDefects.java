@@ -209,11 +209,20 @@ public final class EntryDefects {
         Rule.file("graphitron", "occurrence-lookup-keys", "graphitron_occurrence_lookup_key_entry_defect_rule");
 
     /**
-     * The identifying write defects' rule, {@link OccurrenceLookupKeys}: a delete whose input covers no
-     * key, or whose key matching no row has no reading, and what its input or the ids it hands cannot be.
+     * The identifying write defects' rule, {@link OccurrenceLookupKeys}: a delete or an update whose input
+     * covers no key, a delete whose key matching no row has no reading, and what its input or the ids it
+     * hands cannot be.
      */
     public static final Rule IDENTIFYING_WRITES =
         Rule.file("graphitron", "occurrence-lookup-keys", "graphitron_occurrence_identifying_write_entry_defect_rule");
+
+    /**
+     * What an update's input names its row by and sets, raised by {@link OccurrenceLookupKeys} beside
+     * {@link #IDENTIFYING_WRITES} rather than as arms of it: a filter where a key is needed, no column
+     * set, part of the row's own id set, or a key column only an optional input names.
+     */
+    public static final Rule IDENTIFYING_WRITE_SETS =
+        Rule.file("graphitron", "occurrence-lookup-keys", "graphitron_occurrence_identifying_write_set_entry_defect_rule");
 
     /**
      * The ordering defects' rule, {@link OccurrenceOrderings}. The stage raises its read order family
@@ -287,6 +296,13 @@ public final class EntryDefects {
      */
     public static final Rule TENANTS =
         Rule.file("graphitron", "occurrence-tenants", "graphitron_occurrence_tenant_entry_defect_rule");
+
+    /**
+     * An update of a tenant's table naming its row by no required value of the tenant column, or
+     * setting that column.
+     */
+    public static final Rule WRITE_TENANTS =
+        Rule.file("graphitron", "occurrence-tenants", "graphitron_occurrence_write_tenant_entry_defect_rule");
 
     /** An argument or input field nothing reads. */
     public static final Rule ARGUMENT_READS =

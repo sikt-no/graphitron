@@ -1,0 +1,156 @@
+# What an update's input names its row by, and what it sets. The store states each column an update's
+# input binds with its role: KEY, a column of the key the input covers; DROPPED, a column of the row's
+# own node id beyond that key; SET, every other column, the value written. A node id carried back
+# through the written table's foreign key to itself points at a sibling row, so it sets every column it
+# carries and names no key. Each refusal below is the field's own, or its input field's:
+#
+# - Mutation.retitleFilmsOfYear names films by release_year, no key, without multiRow:
+#   WRITE_INPUT_COVERS_NO_KEY. Mutation.replyUnkeyed names an email only by the reply it points at, a
+#   reference to another email, which pins no key of its own row: WRITE_INPUT_COVERS_NO_KEY too.
+# - Mutation.retitleFilmsOfYearBroadcast sets multiRow on the same filter: an update sets the rows its
+#   input names by a key, and only a delete matches rows by a filter, WRITE_BY_FILTER_UNSUPPORTED.
+# - Mutation.touchFilm binds film_id and nothing beside it: WRITE_SETS_NO_COLUMN.
+# - ShelfCodeItemInput.id is a node id of the item's own node keyed by tenant_id and catalog_code: its
+#   tenant_id is half the key the input covers, and setting catalog_code from it would move the row,
+#   WRITE_SETS_PART_OF_OWN_ID.
+# - ShelveItemInput.shelf is an optional shelf id whose foreign key carries tenant_id, half the item's
+#   key, and shelf_code beside it, and no other input names tenant_id: OPTIONAL_INPUT_PINS_KEY, the
+#   detail the column.
+# - FilmTitlesInput.titles is a list of titles inside one input object: WRITE_INPUT_LIST_UNSUPPORTED.
+# - FilmTitleTwiceInput binds title by two plain fields, both SET, and the update builds one record of
+#   the input: MEMBER_FILLED_TWICE at one of the two fields, the detail the column.
+#
+# The near misses draw nothing: Mutation.retitleFilm keys by film_id and sets the title;
+# Mutation.retitleFilmMultiRow is the same with multiRow, which matches one row by each input whatever
+# multiRow says; Mutation.restockInventoryUnit keys by an InventoryUnit id whose store_id is dropped and
+# sets store_id from a field of its own; Mutation.repointItem takes the optional shelf beside a required
+# catalogue id carrying the same tenant_id, which pins it; and Mutation.reply keys an email by its own
+# id and sets both columns of the reply it points at, mailbox_id among them, the value the row was
+# found by.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
+type InventoryUnit implements Node @table(name: "inventory") @node(keyColumns: ["inventory_id", "store_id"]) {
+  id: ID! @nodeId
+}
+type Catalogue implements Node @table(name: "catalogue") @node { id: ID! @nodeId }
+type CatalogueShelf implements Node @table(name: "catalogue_shelf") @node { id: ID! @nodeId }
+type CatalogueItem implements Node @table(name: "catalogue_item") @node { id: ID! @nodeId }
+type ShelvedItem implements Node @table(name: "catalogue_item") @node(keyColumns: ["tenant_id", "catalog_code"]) { id: ID! @nodeId }
+type Email implements Node @table(name: "email") @node(keyColumns: ["mailbox_id", "message_no"]) {
+  id: ID! @nodeId
+  subject: String
+}
+
+type Query { films: [Film!]! }
+
+input FilmTitleInput { filmId: Int! @field(name: "film_id") title: String }
+input FilmYearInput { releaseYear: Int! @field(name: "release_year") title: String }
+input FilmKeyInput { filmId: Int! @field(name: "film_id") }
+input FilmTitleTwiceInput {
+  filmId: Int! @field(name: "film_id")
+  title: String
+  name: String @field(name: "title")
+}
+input FilmTitlesInput { filmId: Int! @field(name: "film_id") titles: [String!] @field(name: "title") }
+input InventoryUnitInput { id: ID! @nodeId(typeName: "InventoryUnit") storeId: Int @field(name: "store_id") }
+input ShelfCodeItemInput {
+  id: ID! @nodeId(typeName: "ShelvedItem")
+  itemNo: Int! @field(name: "item_no")
+  itemName: String @field(name: "item_name")
+}
+input ShelveItemInput {
+  itemNo: Int! @field(name: "item_no")
+  itemName: String @field(name: "item_name")
+  shelf: ID @nodeId(typeName: "CatalogueShelf")
+}
+input RepointItemInput {
+  itemNo: Int! @field(name: "item_no")
+  catalogue: ID! @nodeId(typeName: "Catalogue")
+  shelf: ID @nodeId(typeName: "CatalogueShelf")
+}
+input ReplyInput {
+  id: ID! @nodeId(typeName: "Email")
+  inReplyTo: ID! @nodeId(typeName: "Email") @reference(path: [{key: "email_in_reply_to_fk"}])
+}
+input ReplyUnkeyedInput {
+  inReplyTo: ID! @nodeId(typeName: "Email") @reference(path: [{key: "email_in_reply_to_fk"}])
+  subject: String
+}
+
+type Mutation {
+  retitleFilmsOfYear(in: FilmYearInput!): [Film!] @mutation(typeName: UPDATE)
+  replyUnkeyed(in: ReplyUnkeyedInput!): Email @mutation(typeName: UPDATE)
+  retitleFilmsOfYearBroadcast(in: FilmYearInput!): [Film!] @mutation(typeName: UPDATE, multiRow: true)
+  touchFilm(in: FilmKeyInput!): Film @mutation(typeName: UPDATE)
+  reshelveItem(in: ShelfCodeItemInput!): CatalogueItem @mutation(typeName: UPDATE)
+  shelveItem(in: ShelveItemInput!): CatalogueItem @mutation(typeName: UPDATE)
+  retitleFilms(in: FilmTitlesInput!): Film @mutation(typeName: UPDATE)
+  retitleFilmTwice(in: FilmTitleTwiceInput!): Film @mutation(typeName: UPDATE)
+
+  retitleFilm(in: FilmTitleInput!): Film @mutation(typeName: UPDATE)
+  retitleFilmMultiRow(in: FilmTitleInput!): Film @mutation(typeName: UPDATE, multiRow: true)
+  restockInventoryUnit(in: InventoryUnitInput!): InventoryUnit @mutation(typeName: UPDATE)
+  repointItem(in: RepointItemInput!): CatalogueItem @mutation(typeName: UPDATE)
+  reply(in: ReplyInput!): Email @mutation(typeName: UPDATE)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                         coordinate
+  WRITE_INPUT_COVERS_NO_KEY,    Mutation.retitleFilmsOfYear
+  WRITE_INPUT_COVERS_NO_KEY,    Mutation.replyUnkeyed
+  WRITE_BY_FILTER_UNSUPPORTED,  Mutation.retitleFilmsOfYearBroadcast
+  WRITE_SETS_NO_COLUMN,         Mutation.touchFilm
+  WRITE_SETS_PART_OF_OWN_ID,    ShelfCodeItemInput.id
+  OPTIONAL_INPUT_PINS_KEY,      ShelveItemInput.shelf
+  WRITE_INPUT_LIST_UNSUPPORTED, FilmTitlesInput.titles
+  MEMBER_FILLED_TWICE,          FilmTitleTwiceInput.title
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('WRITE_BY_FILTER_UNSUPPORTED', 'OPTIONAL_INPUT_PINS_KEY', 'MEMBER_FILLED_TWICE')", rows: """
+  code,                        detail
+  WRITE_BY_FILTER_UNSUPPORTED, UPDATE
+  OPTIONAL_INPUT_PINS_KEY,     tenant_id
+  MEMBER_FILLED_TWICE,         title
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_column", rows: """
+  coordinate,                           input_coordinate,                                      column_name,    role,    kind,   position
+  Mutation.retitleFilmsOfYear,          Mutation.retitleFilmsOfYear(in.releaseYear:),          release_year,   SET,     UPDATE,
+  Mutation.retitleFilmsOfYear,          Mutation.retitleFilmsOfYear(in.title:),                title,          SET,     UPDATE,
+  Mutation.replyUnkeyed,                Mutation.replyUnkeyed(in.inReplyTo:),                  in_reply_to_no, SET,     UPDATE, 1
+  Mutation.replyUnkeyed,                Mutation.replyUnkeyed(in.inReplyTo:),                  mailbox_id,     SET,     UPDATE, 0
+  Mutation.replyUnkeyed,                Mutation.replyUnkeyed(in.subject:),                    subject,        SET,     UPDATE,
+  Mutation.retitleFilmsOfYearBroadcast, Mutation.retitleFilmsOfYearBroadcast(in.releaseYear:), release_year,   SET,     UPDATE,
+  Mutation.retitleFilmsOfYearBroadcast, Mutation.retitleFilmsOfYearBroadcast(in.title:),       title,          SET,     UPDATE,
+  Mutation.touchFilm,                   Mutation.touchFilm(in.filmId:),                        film_id,        KEY,     UPDATE,
+  Mutation.reshelveItem,                Mutation.reshelveItem(in.id:),                         catalog_code,   SET,     UPDATE, 1
+  Mutation.reshelveItem,                Mutation.reshelveItem(in.id:),                         tenant_id,      KEY,     UPDATE, 0
+  Mutation.reshelveItem,                Mutation.reshelveItem(in.itemName:),                   item_name,      SET,     UPDATE,
+  Mutation.reshelveItem,                Mutation.reshelveItem(in.itemNo:),                     item_no,        KEY,     UPDATE,
+  Mutation.shelveItem,                  Mutation.shelveItem(in.itemName:),                     item_name,      SET,     UPDATE,
+  Mutation.shelveItem,                  Mutation.shelveItem(in.itemNo:),                       item_no,        KEY,     UPDATE,
+  Mutation.shelveItem,                  Mutation.shelveItem(in.shelf:),                        shelf_code,     SET,     UPDATE, 1
+  Mutation.shelveItem,                  Mutation.shelveItem(in.shelf:),                        tenant_id,      KEY,     UPDATE, 0
+  Mutation.retitleFilms,                Mutation.retitleFilms(in.filmId:),                     film_id,        KEY,     UPDATE,
+  Mutation.retitleFilms,                Mutation.retitleFilms(in.titles:),                     title,          SET,     UPDATE,
+  Mutation.retitleFilmTwice,            Mutation.retitleFilmTwice(in.filmId:),                 film_id,        KEY,     UPDATE,
+  Mutation.retitleFilmTwice,            Mutation.retitleFilmTwice(in.name:),                   title,          SET,     UPDATE,
+  Mutation.retitleFilmTwice,            Mutation.retitleFilmTwice(in.title:),                  title,          SET,     UPDATE,
+  Mutation.retitleFilm,                 Mutation.retitleFilm(in.filmId:),                      film_id,        KEY,     UPDATE,
+  Mutation.retitleFilm,                 Mutation.retitleFilm(in.title:),                       title,          SET,     UPDATE,
+  Mutation.retitleFilmMultiRow,         Mutation.retitleFilmMultiRow(in.filmId:),              film_id,        KEY,     UPDATE,
+  Mutation.retitleFilmMultiRow,         Mutation.retitleFilmMultiRow(in.title:),               title,          SET,     UPDATE,
+  Mutation.restockInventoryUnit,        Mutation.restockInventoryUnit(in.id:),                 inventory_id,   KEY,     UPDATE, 0
+  Mutation.restockInventoryUnit,        Mutation.restockInventoryUnit(in.id:),                 store_id,       DROPPED, UPDATE, 1
+  Mutation.restockInventoryUnit,        Mutation.restockInventoryUnit(in.storeId:),            store_id,       SET,     UPDATE,
+  Mutation.repointItem,                 Mutation.repointItem(in.catalogue:),                   catalog_code,   SET,     UPDATE, 1
+  Mutation.repointItem,                 Mutation.repointItem(in.catalogue:),                   tenant_id,      KEY,     UPDATE, 0
+  Mutation.repointItem,                 Mutation.repointItem(in.itemNo:),                      item_no,        KEY,     UPDATE,
+  Mutation.repointItem,                 Mutation.repointItem(in.shelf:),                       shelf_code,     SET,     UPDATE, 1
+  Mutation.repointItem,                 Mutation.repointItem(in.shelf:),                       tenant_id,      KEY,     UPDATE, 0
+  Mutation.reply,                       Mutation.reply(in.id:),                                mailbox_id,     KEY,     UPDATE, 0
+  Mutation.reply,                       Mutation.reply(in.id:),                                message_no,     KEY,     UPDATE, 1
+  Mutation.reply,                       Mutation.reply(in.inReplyTo:),                         in_reply_to_no, SET,     UPDATE, 1
+  Mutation.reply,                       Mutation.reply(in.inReplyTo:),                         mailbox_id,     SET,     UPDATE, 0
+  """)

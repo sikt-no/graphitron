@@ -1,0 +1,5 @@
+Reported at the mutation field, the detail naming the kind of write.
+
+A `@mutation(typeName: UPDATE)` sets the columns of the rows its input names by a key of the table it writes: every column of the primary key, or of a unique key, bound by its input, directly or through a node id. With `multiRow: true` and an input covering no key, the input is a filter, and the update would set every row the filter matches. Only a `@mutation(typeName: DELETE)` matches rows by a filter. An update whose input covers a key matches one row by each input, `multiRow` or not, and is not this.
+
+*Next step.* Bind every column of a primary key or unique key. See xref:directives/mutation.adoc[`@mutation`].

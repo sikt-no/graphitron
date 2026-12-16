@@ -340,9 +340,10 @@ Define a graphitron-generated mutation field.
 one database row. When the input's filter columns cover no primary key or unique key, the
 build rejects the DELETE (WRITE_INPUT_COVERS_NO_KEY) so a non-unique filter cannot silently
 broadcast; `multiRow: true` opts into that broadcast deliberately. Rejected on
-`typeName: INSERT` (INSERT has no WHERE clause to multiply over), on `typeName: UPDATE`
-(broadcast UPDATE is not supported; cover a PK or UK), and on `typeName: UPSERT` (refused under
-the new regime; see R145).
+`typeName: INSERT` (INSERT has no WHERE clause to multiply over) and on `typeName: UPSERT` (itself
+refused, MUTATION_UPSERT). On `typeName: UPDATE` an input covering a key matches one row by
+each input whatever `multiRow` says, and one covering no key is rejected
+(WRITE_BY_FILTER_UNSUPPORTED): broadcast UPDATE is not supported; cover a PK or UK.
 
 `failOnMissing`: on a `@mutation(typeName: DELETE)`, makes a key that matches no row fail the
 call instead of counting as already deleted. By default a DELETE treats such a key as already

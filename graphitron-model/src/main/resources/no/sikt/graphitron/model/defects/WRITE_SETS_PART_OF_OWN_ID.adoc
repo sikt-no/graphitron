@@ -1,0 +1,5 @@
+Reported at the input field.
+
+A node id of the written table's own node, taken by a `@mutation(typeName: UPDATE)`, names the row it was encoded from. Where some of its key columns are in the key the input names the row by and some are not, the update would set those outside the key from the id, which writes part of the row's own identity and so moves the row rather than updating it. An id whose key columns are the whole key and more names the row by the key and leaves the rest alone, and is not this.
+
+*Next step.* Split the field into fields of their own, or, where the id points at another row of the table, give it a `@reference` through the table's foreign key so it re-points that row instead. See xref:directives/mutation.adoc[`@mutation`].
