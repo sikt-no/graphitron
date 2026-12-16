@@ -254,10 +254,7 @@ resolutions and links built beside it are gone.
   start and keys, columns and stops read it again after the fixpoint, about 9 rule evaluations per
   capture and 1.4 to 1.6 s on sis at load 5 to 13; a round that steps only the steps the last one
   added, and writes their keys, columns and stops as it goes, reads each step once.
-* **A broken or refused path is a defect at its position** `open`. A walk that stops, ends at the wrong
-  table or has no source, an element naming nothing, and `@reference` beside `@referenceFor` or
-  `@referenceFor` on a non-abstract type each draw a code at their position. No source means
-  neither a result table nor a key row starts the walk.
+* **A broken or refused path is a defect at its position** `open`. Where a path breaks the store says so already; what the walk alone still refuses is the path grammar on inputs, arguments and object parents, each a code `path-claims` writes. `REFERENCE_PATH_EMPTY` for `path: []`, `INPUT_REFERENCE_REPEATED_UNSUPPORTED` for `@reference` repeated on an input field, `NODE_ID_PATH_CONDITION` beside `SORT_KEY_PATH_CONDITION` for a condition step in a `@nodeId` leaf's path, and `PATH_FIRST_STEP_CONDITION_UNDER_OBJECT` for a first step led or filtered by a condition off a parent with no table (`BuildContext.buildParentCorrelation`); `@referenceFor` without `@nodeId` is "Each node-id rule is an entry defect"'s.
 * **Nothing resolves a path but the walk** `open`. The step hops and `graphitron_condition_method_route`
   are gone; `graphitron_path_element_*` goes last, and the `@reference` page says a path is read from
   source to target only. Its readers move with it: `graphitron_join_path_step_rule`,
@@ -285,9 +282,6 @@ retired, the argument step targets, `graphitron_field_path` with its methods and
 step hops, were among the costliest statements the build planned, about 265 CPU-seconds of
 preparation over a `graphitron` test phase (`roadmap/audits/2026-11-02-where-the-build-spends-its-cpu.md`).
 
-* **A single-table implementer without its own `@table` is a defect** `open`. The manual requires
-  an implementer of a `@table` interface to carry the same `@table`; without one it has no
-  `graphitron_tabletype` row and its fields no source, and nothing says so.
 * **A connection is recognised by the specification's shape** `open`. The Relay Cursor
   Connections specification states the shape: a connection has `edges` and `pageInfo` and may have
   more fields, an edge has `node` and `cursor` and may have more, and `PageInfo` has
@@ -447,6 +441,7 @@ The terms *result set*, *page*, *cursor position* and *how the result set was pr
   * the participant set: a name no consumer's participants carry, and a consumer returning a single
     table, at the input-field and the argument site;
   * a `@referenceFor` on a slot without `@nodeId`, which only the walk refuses today.
+  * the walk's other `@referenceFor` refusals: a type that is no participant of the polymorphic field (`REFERENCE_FOR_NOT_A_PARTICIPANT`), a blank type (`REFERENCE_FOR_TYPE_UNKNOWN`), and `@referenceFor` beside `@reference` on one `@nodeId` leaf (`REFERENCE_FOR_BESIDE_REFERENCE`).
 
   The slot and container rules are already entry defects, the `NODE_ID_` codes over
   `graphitron_occurrence_node_id_slot`, with the members a container defect names in
@@ -649,11 +644,6 @@ static method needs no holder.
   the element's grain, extending `graphitron_field_first_key` and `graphitron_join_path_key_move`,
   where E's first-key work started stating a key per written element, and the sort key's hop reads
   it as it reads a `key:` element's.
-* **A `@pivot` is resolved against the catalog** `open`, off the critical path. The attribute table, its on and value
-  columns as `sql_column` rows, and each slot's token, where today the entry holds the strings
-  written and the slots bind no column. Deferred past the flip: no FS-plattform graph uses `@pivot`,
-  so the flip states it as a deferral, a stored defect of basis `UNSUPPORTED`, until this lands
-  (Alf, 2026-11-13).
 * **What a filter means does not depend on where it is written** `open`, off the critical path.
   Today an empty list drops its predicate where a polymorphic participant's all-foreign ids answer
   `falseCondition()`, the lenient node-id decode drops a malformed id with one of another type, a
@@ -816,15 +806,6 @@ static method needs no holder.
   2026-11-14), so a request entered with `newExecutionInput(dsl, ...)` fails there, clearly, rather
   than at whichever routed or unscoped field first acquires a key and finds no carrier.
 * **A $context pair on @condition fills its parameter** `open`: the walk's `@condition` parse (`ArgMappingSigil.scan` at `Site.CONDITION`, read by `BuildContext.readConditionDirective`) rejects every `$context` pair, its errors on a condition are not silenced, and where `ConditionEmitter` defers the walk emits the condition with a context argument read by parameter name, so a pair keyed apart from its parameter has no walk equivalent. Once the walk stops judging and emitting conditions the node is one commit of two store changes. First, in `graphitron_occurrence_condition_parameter_rule` the `CONTEXT_KEY` rule's test that no pair is written for the parameter (`graphitron_call_written_parameter.bound_to` null) passes over a pair bound to `$context.%`; a key already ranks as written, ahead of an element of its name, and the written row keeps the element and by-type rules off that parameter. Second, `CONTEXT_SITE_UNSUPPORTED`, in both rules that raise it, exempts `directive_name` `condition` with `owner` `condition` beside `@service`, a reference step's condition staying refused; its statement and the manual follow. `ConditionEmitter` already emits a `CONTEXT_KEY` fill. Where the walk still emits a condition, its `ServiceCatalog` ranks an element of a parameter's name ahead of a `contextArguments` key, which the store no longer does; no field of FS main or the sakila example has both.
-* **A @reference written beside a child @service is refused under a code of its own** `open`, off
-  the critical path. `Film.language: Language @service(...) @reference(path: [{key: "film_language_id_fkey"}])`,
-  the service handing back language records, was accepted by the walk, which walked the key from
-  film. The store refuses it as `NO_ROUTE_TO_TARGET`: a child whose own service hands back its
-  target's records starts where they land, on language, and the written key has no route from there.
-  Alf, 2026-11-23: refuse it, under a code that says the path has no meaning beside a service, not
-  `NO_ROUTE_TO_TARGET`. A new code raises it at the `@reference`, a fact document pins it with the
-  near miss of a `@reference` on a field with no `@service`, and `NO_ROUTE_TO_TARGET` stops firing
-  there. FS main writes neither on one field.
 * **A batched child @service reads the session handle through its guard, pinned by a test** `open`,
   off the critical path. The store states the batched child's `SESSION_MEMBER` fill
   (`occurrence-call-parameter`, `Film.sessionLabel`), but the guarded accessor `ArgCallEmitter` emits
@@ -835,16 +816,9 @@ static method needs no holder.
   projection `ProjectionCommands` derives from it lost its test with the walk's service tests;
   `ServiceKeyProjectionTest` covers the nesting case only. A plan-tier case for a direct table-parent
   child, `Film.titleUppercase`, asserts the projection is exactly `film_id`.
-* **A removed `@multitableReference` is refused in the store** `open`, off the critical path.
-  `FieldBuilder.classifyFieldInner` refuses it as no longer supported; the store reads nothing of it.
-* **A list field over an accessor returning one record is refused in the store** `open`, off the
-  critical path. `FieldBuilder.collectAccessorMatches` refuses it; `LIST_OVER_ONE_VALUE` covers
-  service and write producers only.
-* **A hop-0 filter on a record parent's split query is refused in the store** `open`, off the
-  critical path. `BuildContext.buildParentCorrelation` refuses a `condition:` filter on the first
-  hop where the parent is no catalog table; the store has no code for it.
+* **A field read off a class-backed parent's member is judged in the store** `open`, off the critical path. The walk refuses a member whose return type is not the field's and a list field over a member returning one record, where the store judges only an `@error` type's member (`ERROR_FIELD_UNREADABLE`) and a service's or a write's list (`LIST_OVER_ONE_VALUE`); `MEMBER_TYPE_DISAGREES` and `LIST_OVER_ONE_VALUE` widened, at `occurrence-depth-defects`, state both.
 * **A stored defect offers its fix as an editor action** `open`, off the critical path. The walk's lints carry a `LintFix` the language server offers as a code action, deleting a bare redundant directive among them; a stored defect has its message and guidance and no edit. The redundant `@splitQuery` under a class-backed parent lost its action when it became `SPLIT_QUERY_REDUNDANT` (Alf, 2026-11-19: "It's ok to remove"). An edit at the defect's position needs where the directive application ends, which `graphql_ast_entry` does not capture; that input fact comes first, then an edit stated at the code's grain, which the language server and the MCP server both read.
-* **A payload's data field bound to another table than its service's records is refused in the store** `open`, off the critical path. A `@service` handing back a table's records into a payload whose data field's type carries `@table` lifts them for that field by their keys, which holds only where the two tables are one. The walk refuses the other case at the carrier; in the store `SERVICE_RETURN_MISMATCH` checks a bound type only and `SERVICE_PAYLOAD_IN_A_LIST` its own list case, and no rule compares the data field's table with the records'. A document first finds what, if anything, fires there; then one rule raises it at the data field.
+* **A call's payload or `argMapping` the walk refuses is a code a stage writes** `open`, off the critical path. A `@service` payload whose `@table` data field is another table than the records the service hands back draws `SERVICE_PAYLOAD_TABLE_DISAGREES` at the data field from `occurrence-producers`, once a document finds what fires there today (`SERVICE_RETURN_MISMATCH` checks a bound type only, `NO_KEY_FROM_PARENT` may fire), and an `argMapping` written where nothing binds a parameter, on `@enum(enumReference:)` or `@externalField(reference:)`, draws `ARGMAPPING_SITE_INERT` at `argmapping-sites`; a routine write's payload refusals are "A routine write's refusals are codes a stage writes"'s.
 * **An empty routed answer over a non-lifted jOOQ Result names its table** `open`, off the critical path. `ConnectionQuery` builds a service's empty `RESULT` answer over the producer result's table, which is its lift. Since a service is lifted only where its field's type is (Alf, 2026-11-18), a `Result` of a table's records under a type without `@table` has a `RESULT` row and no lifted table, so a call naming no tenant would build its empty answer over nothing. No document reaches it yet (a type without `@table` is unscoped unless `$tenant` names one); the record's own table, read off its class, is what the empty answer needs.
 * **A routine step's argument coordinate is stated once** `open`, off the critical path.
   `graphitron_join_path_step_parameter` splits into a column and an argument subtype (Alf,
@@ -990,7 +964,10 @@ pass and no stratum that clears and recomputes.
     leads on is the path family's to judge, `NO_ROUTE_TO_TARGET` at a landing or a payload data
     field no hop reaches and `REFERENCE_WITHOUT_TARGET_TABLE` at a path on a payload return, so
     only what a write alone refuses is a code of its own, and `RoutineWriteQuery`'s verdict and
-    the walk's routine refusals go as each lands.
+    the walk's routine refusals go as each lands. The walk's own are a re-read path on a payload's
+    `@table` data field (`ROUTINE_WRITE_RE_READ_PATH_UNSUPPORTED`, beside the read's
+    `ROUTINE_READ_RE_READ_PATH_UNSUPPORTED`) and a hop-less return that is no carrier
+    (`WRITE_RETURN_UNSUPPORTED` and `WRITE_DATA_FIELD_DIRECTIVE` widened to `ROUTINE`).
     A records result whose path takes a step joining by no column pair, a `@routine` step or a
     condition method alone, is admitted neither as a lift nor as a stated deferral: the walk
     serves it today, and the store states it, as a deferral or emitted, before the routine path
@@ -999,22 +976,8 @@ pass and no stratum that clears and recomputes.
       write's result as records of the return's table re-read by its key in a statement of their
       own, a write's statement joining nothing onward since it holds its locks, and the emitter
       refuses the shape only because it has no lift for a write.
-  * **A table write's refusals are codes a stage writes** `open`. `UpdateRowsWalker` and
-    `DeleteRowsWalker` refuse what `MutationInputResolver` admits, `@condition(override: true)` on
-    an UPDATE or DELETE input, beside their own key and shape rules: `NoUniqueKeyCoverage`,
-    `NoSetFields`, `MixedCarrierKeyMembership`, `NullableStraddlingReference`,
-    `PlainColumnCollision`, `FailOnMissingNeedsKey`, the idempotent delete's key and echo, and
-    `UnsupportedInputFieldShape`. Each becomes a stored defect before the walkers go, or the shape
-    is admitted silently. `MutationInputResolver.validateReturnType` also refuses a `@splitQuery` on
-    a write payload's data field, a valid schema since the store admits it with the warning
-    `SPLIT_QUERY_REDUNDANT` (Alf, 2026-11-19); that refusal goes with the walk, not into the store.
-  * **A child routine step's refusals are codes a stage writes** `open`. At a root every refusal of
-    a `@routine`'s parameters is stored where the call's fills are, and the walk's
-    `RoutineDirectiveResolver` judges a child step's alone: a `$source` column whose class is not
-    the parameter's, `$source` under a parent with no catalog table, `@field` or `@condition` on an
-    input the step binds, a path through a list and a coercing extraction. Each becomes a stored
-    defect read off `graphitron_join_path_step_parameter`, where the step's parameters are, before
-    the walk's child routine path goes.
+  * **An UPDATE's refusals are codes a stage writes** `open`, the first step of the UPDATE slice of R1228's "A DML write's fetcher is emitted from the store", as they were for INSERT and for DELETE, whose walker went in `59330d7052`. `UpdateRowsWalker`'s become `WRITE_INPUT_COVERS_NO_KEY` and `WRITE_INPUT_LIST_UNSUPPORTED` widened to UPDATE, `UPDATE_MULTI_ROW_UNSUPPORTED` beside `INSERT_MULTI_ROW`, `UPDATE_SETS_NOTHING`, `UPDATE_CARRIER_STRADDLES_KEY`, `UPDATE_NULLABLE_REFERENCE_UNPINNED`, `WRITE_NODE_ID_REMOTE_UNSUPPORTED` and a code for `@condition(override: true)` on its input, with `TABLE_UNRESOLVED` at `@mutation(table:)` and the payload `ID` carrier's `NODE_ID_TARGET_UNRESOLVED` and `NODE_ID_TARGET_AMBIGUOUS`, so the walk's `NoNodeForTable` and `Ambiguous` carrier arms go; `validateReturnType`'s `@splitQuery` refusal goes with the walk, the store warning `SPLIT_QUERY_REDUNDANT` (Alf, 2026-11-19).
+  * **A child routine step's refusals are codes a stage writes** `open`. At a root every refusal of a `@routine`'s parameters is stored where the call's fills are, and the walk judges a child step's alone: `PARAMETER_MISMATCH`, `ROUTINE_BOUND_INPUT_FILTERED` and `ARGMAPPING_PARAMETER_UNKNOWN` widen to a step's parameters, read off `graphitron_join_path_step_parameter`, and `$source` under a parent with no catalog table, a parameter bound through a list, a chain with two `@routine`s below the root and a step under a parent with no table are deferrals as `ROUTINE_STEP_NODE_ID_UNSUPPORTED` is (`ROUTINE_SOURCE_OFF_TABLE_UNSUPPORTED`, `ROUTINE_STEP_ARGUMENT_PATH_UNSUPPORTED`, `MULTIPLE_ROUTINE_NODES` widened, `ROUTINE_STEP_UNDER_OBJECT_UNSUPPORTED`). Each lands before the walk's child routine path goes; the converting extraction the walk also refuses is one the store accepts, ruled in "What the store accepts and the walk refuses is ruled shape by shape".
   * **What a producer's object result holds is judged by the families it is stated in** `open`.
     The walk's single-channel rules for the type a write, a routine or a service returns are no
     rule of the model: each field under the result is an occurrence with its own lift off its parent, so two
@@ -1298,44 +1261,22 @@ before `generate` does.
 * **A refusal of what capture injected reaches the author** `open`. A declaration the mint or the
   configuration injected that the emitted schema's assembly refuses is recorded where the written
   schema's refusals are, and the log names it.
-* **Each rule the walk enforces is a located defect** `open`. Every walk rejection becomes a code
-  written by the stage whose facts it judges, and the walk's hand-built validation test for it
-  becomes a fact document or goes with its rule. When the walk's produced-type nesting refusal
-  goes, pin a plain type reached both as a routine's row and as a nested row (the hover's case 4
-  in `OccurrenceSourceReadersTest`).
-  The walk's restatements of refusals the store already states are gone, each cluster deleted
-  where a fact document pins the store's code at the walk test's shape: lookup keys, ordering
-  arity, node ids, paths and references, tables and type shape, root routines and writes, list
-  filters and condition methods, tenant markers, and the refusals no schema could reach. Where the
-  walk still reaches a refused shape it throws an invariant naming the store's code. What remains
-  is of three kinds. Rules the store does not state yet: the table-write walkers and
-  `@mutation` inputs, `@tenantFanOut` rungs, child routine steps, `@pivot` shape, error-channel
-  members, shared nested types, facets, and `@mutation(table:)` naming no table. Refusals the
-  store states only in part, kept because a shape reaching them is one the store admits: a
-  same-table child under a service or write parent, the child seats of a routine chain's terminus
-  and of a routine with `@lookupKey`, an ambiguous `@nodeId` target that is itself a node, `@nodeId`
-  shadowing on nesting types, order positions compared by SQL type, the unshaped `@orderBy` input
-  over a list, `@condition` parameters on input types no call builds, roots named but not bound as
-  roots, and the walk's own column miss, which a minted voucher field reaches. And refusals dead
-  by the rule but pinned by no fact document yet: `@lookupKey` on a non-table root return, the
-  write result holding only keys, a `@condition` bean's grouping list, a child routine
-  `argMapping` path, and a field-level `@condition`'s unresolved `argMapping`. A store gap the
-  walk still covers: `NODE_ID_CONTAINER_NOT_AT_A_SLOT` is silent on a `@routine` or
-  `@externalField` field's arguments, so `@nodeId(typeName:)` naming an interface or union there
-  is refused only by the walk. Two shapes the store admits and the walk refuses, left to go with
-  the flips rather than patched in the walk: an argument-level `@condition` `argMapping` whose head
-  names a field of the argument's input type, and a single-cardinality child `@lookupKey` that
-  identifies its row.
-  * **A DELETE payload's `ID` carrier binds against the written table** `open`. The carrier's
-    `ID` element under a write takes the written table's one node as a write's bare `ID` return
-    does, so `NODE_ID_TARGET_UNRESOLVED` and `NODE_ID_TARGET_AMBIGUOUS` state its refusals and the
-    walk's `NoNodeForTable` and `Ambiguous` carrier arms go; `@nodeId(typeName:)` naming a node over
-    another table is a rule of its own and gets its own code.
+* **Each rule the walk enforces is a located defect** `open`. Every walk refusal becomes a code written by the stage whose facts it judges and pinned by a fact document, or goes as a guard of the walk's own emission, and the walk's test for it goes with it (Alf, 2026-12-16: the walk goes, and the store is the only thing that refuses a schema). The children are what the census of 2026-12-16 left, one node per theme beside those already elsewhere: "A broken or refused path is a defect at its position", "Each node-id rule is an entry defect", "A field read off a class-backed parent's member is judged in the store", "A call's payload or `argMapping` the walk refuses is a code a stage writes", and the routine write, UPDATE and child routine step nodes under "A defect is written by the stage whose facts it judges, and swept by its gatherer".
+  * **The store's refusals the walk duplicates are pinned for every site** `open`. Each of the 47 walk sites whose refusal the store already states gets its shape in a fact document beside the store's code, and the walk's copy goes: the `@orderBy` input shapes, a `@lookupKey` input's unresolved field, a write payload's record-element field, `MANY_KEYS_INTO_ONE` over a member, a polymorphic field's broken or uninferable routes, an input bean's built class, fills and slots, a scalar's constant reference, the method references of `@condition`, `@service` and sort keys, the minted types, and `UpdateRowsWalker`'s column, fill and grouping refusals. When the walk's produced-type nesting refusal goes, a plain type reached both as a routine's row and as a nested row is pinned too (the hover's case 4 in `OccurrenceSourceReadersTest`).
+  * **A polymorphic field's refusals are codes a stage writes** `open`. A joined-table participant's are R1274's, whose participant join replaces the walk's detail-join refusals, and the `@referenceFor` ones are "Each node-id rule is an entry defect"'s; the rest are codes `occurrence-participants` and `occurrence-depth-defects` write, or deferrals R1228's "L5. A polymorphic child is one load" lifts instead. `PARTICIPANT_HUB_UNRESOLVED` for a class-backed or record parent with no hub, `KEY_ROW_AMBIGUOUS`, `MANY_KEYS_INTO_ONE` and `KEY_TABLE_WITHOUT_PRIMARY_KEY` widened to a polymorphic child (the last taking back the keyless parent `graphitron_occurrence_producer_lift_selected_rule` hands to the walk), `PARTICIPANT_KEYS_DIFFER_IN_TYPE` comparing the bound Java type, `UNION_MEMBER_UNBOUND`, `CONDITION_NODE_ID_SEVERAL_TYPES`, `NODE_ID_PARTICIPANT_CONTRACTS_SPLIT`, `PARTICIPANT_REFERENCE_COLUMN_ON_SHARED_TABLE`, and the deferrals `PARTICIPANT_FILTER_SHAPE_UNSUPPORTED`, `PARTICIPANT_PARENT_HOLDS_KEY_LIST_UNSUPPORTED`, `REFERENCE_FOR_FIRST_STEP_FILTER_UNSUPPORTED`, `CHILD_DISCRIMINATED_FILTER_UNSUPPORTED`, `DISCRIMINATED_PROJECTIONS_DIFFER_UNSUPPORTED` and `DISCRIMINATED_CHILD_PATH_UNSUPPORTED`.
+  * **A nesting type the walk cannot emit is a code a stage writes, or no refusal** `open`. The walk emits one class per nesting type, so it refuses a list of one, a leaf it cannot wire under one, `@splitQuery` on or inside one, and a type shared by parents that read it differently (`NESTING_FIELD_LIST`, `NESTING_LEAF_UNSUPPORTED`, `SPLIT_QUERY_ON_NESTING_UNSUPPORTED`, `NESTING_SHARED_SPLIT_UNSUPPORTED`, and `NESTING_*_DIFFER_UNSUPPORTED` over filters, presence, slot columns, leaf classes, reference landings and node-id orientation). Each is a deferral `occurrence-depth-defects` writes, `NESTING_SLOT_TYPES_DIFFER` at `occurrence-values` widened to a projected leaf, or goes where the per-occurrence units of R1228's "A nesting type and the units that nest it are emitted from the store, censused" emit the shape.
+  * **A `@pivot`'s shape is refused in the store** `open`, R1228's "P4. A pivot's author errors are stored defects", over the pivot its P1 and P2 state at the occurrence. The walk's are `PIVOT_LIST_RETURN`, `PIVOT_PROJECTION_NOT_OBJECT`, `PIVOT_PROJECTION_BOUND`, `PIVOT_WITHOUT_PATH`, `PIVOT_PATH_UNSUPPORTED` for a path that is not one plain foreign-key hop, `PIVOT_COLUMN_UNRESOLVED` (or `COLUMN_UNRESOLVED` widened) for `on:` and `value:`, `PIVOT_SLOT_NON_NULL`, `PIVOT_SLOT_NOT_SCALAR`, `PIVOT_SLOT_TYPES_DIFFER`, `PIVOT_SLOT_TOKEN_REPEATED`, `PIVOT_SLOT_NOT_IN_VOCABULARY`, `PIVOT_VALUE_TYPE_MISMATCH`, `PIVOT_VOCABULARY_NOT_ENUM`, and `PIVOT_AT_ROOT` widened to a parent with no row.
+  * **A key past jOOQ's typed rows or over an array column is refused in the store** `open`. Beside `LOOKUP_KEY_TOO_WIDE_UNSUPPORTED`, the stage stating each key writes the walk's caps: `NODE_ID_KEY_TOO_WIDE_UNSUPPORTED` and `NODE_KEY_TOO_WIDE_UNSUPPORTED` for a node id, its carrier or a reference carrier past 22 columns, `POLYMORPHIC_CHILD_PARENT_KEY_TOO_WIDE_UNSUPPORTED` past 21 with the index, `WRITE_RE_READ_KEY_TOO_WIDE_UNSUPPORTED`, and `BATCH_KEY_COLUMN_ARRAY` and `NODE_KEY_COLUMN_ARRAY` for a batch or node key over an array column. A list element's cap goes instead, at "A list element compares any number of fields", as does any cap the store's emitters do not share.
+  * **A scalar, an enum filter or an `@error` type the walk refuses is a code a stage writes** `open`. At `anchor`, beside the scalar reference codes: `SCALAR_TYPE_MISSING`, `SCALAR_TYPE_ON_BUILT_IN` and `SCALAR_TYPE_INPUT_UNRESOLVED`, the last read off `code_scalar_constant`, which tells an erased coercing apart from the other silences, and `ERROR_TYPE_SHAPE` and `ERROR_HANDLER_SHAPE` for an `@error` type's fields and handlers, with R1228's "The `@error` handlers are stated"; where they bind, `ENUM_CONSTANT_MISSING` widened to a filter on a jOOQ enum column (or `FILTER_ENUM_MISMATCH`) and to a condition bean's member, and `ERROR_FIELD_UNREADABLE` widened to an `@error` field of an object type with no `@construct`. A non-enum filter on such a column is one the store accepts, ruled with the others in "What the store accepts and the walk refuses is ruled shape by shape".
+  * **A lookup the walk refuses is a code `occurrence-lookup-keys` writes** `open`. `LOOKUP_CARDINALITY_DISAGREES` where the keys' list-ness and the return's disagree, or what R1228's "L8. A lookup is a plural identifying field" makes of it, `ORDER_ON_LOOKUP`, `LOOKUP_KEY_REFERENCE_UNSUPPORTED` for an input field reaching its column through `@reference`, and `ROUTINE_LOOKUP_DEFERRED` widened from a split child to an inline or connection child whose chain carries a `@routine`.
+  * **A `@nodeId` the walk cannot decode or encode is a code a stage writes** `open`. At `occurrence-bindings` and `occurrence-builds`: `IMPLICIT_NODE_ID_COMPOSITE_UNSUPPORTED` for a directive-less `id: ID` over a composite key, `NODE_ID_CONDITION_PATH_UNSUPPORTED`, `NODE_ID_READ_TYPE_DISAGREES` and `NODE_ID_READ_KEY_NOT_ONE_COLUMN` widening `ERROR_FIELD_UNREADABLE`'s arms from an `@error` type to any class-backed or record parent, `NODE_ID_TARGET_UNRESOLVED` widened to a condition bean's member, `NODE_ID_CONTAINER_NOT_AT_A_SLOT` widened to a `@routine` or `@externalField` field's arguments, `NODE_ID_REFERENCE_UNSUPPORTED` for an encode down a path that does not mirror the node's key, and a code of its own for a write payload's `@nodeId(typeName:)` naming a node over another table.
+  * **A connection's or facet's shape the walk refuses is a code a stage writes** `open`. `MINTED_TYPE_DECLARED_SHORT` widened to a connection whose `totalCount` is not `Int`, and at `occurrence-producers`, beside `FACET_SURFACED_NOWHERE`, `FACET_NAME_REPEATED` for the duplicate facet name the store counts before the walk's first-wins dedup and hands back to it today, `FACET_NAME_SHADOWS_FILTER`, and `FACET_BINDING_MALFORMED` for `@asFacet` beside `@condition` or `@nodeId`, without a column, non-null or on an input object.
+  * **A generated name two elements contest is a code, or goes with the walk's naming** `open`. `PROJECTION_UNIT_NAME_CONTESTED` beside `MINTED_NAME_CONTESTED` at `macro-expansion` for two projection units minting one case-folded class, and `LAUNCHER_METHOD_NAME_CONTESTED_UNSUPPORTED` for two fields minting one launcher method; each goes instead where R1228's emitters name what they emit without the clash.
+  * **The walk's remaining one-off refusals are codes a stage writes** `open`. `@tenantFanOut`'s rungs (`TENANT_FAN_OUT_*`, or `TENANT_ROUTES_NOTHING` widened) and `SESSION_CONDITION_UNDER_FAN_OUT_UNSUPPORTED` at `occurrence-routes`; `CODE_REFERENCE_METHOD_UNFIT` widened at `code-references` to a `@condition` method that is not static or takes no table and an `@externalField` method returning a raw `Field`, with `EXTERNAL_FIELD_WITHOUT_CLASS`; `INTERNAL_TYPE_REFERENCED` for a field typed as a directive's support type; and `CONDITION_BEAN_AT_INPUT_FIELD_UNSUPPORTED`.
+  * **What the store accepts and the walk refuses is ruled shape by shape** `open`, Alf's. Each gets a code the store writes, or the walk's refusal goes: a nesting type reaching itself; an argument with `@nodeId` and `@field(name:)`, beside "A `@nodeId` beside `@field(name:)` names a target of the decode's shape"; an argument repeating `@reference`; an argument naming no column, directly or by path, that its own non-override `@condition` takes; a filter input field under `@condition(override: false)` naming no column; a root-only shape on a type named `Query` or `Mutation` the schema does not bind, R1228's "A type named like a root that the schema does not bind generates as an ordinary type"; an UPDATE payload with two re-reads or an `ID` element, both ruled supported for an INSERT (Alf, 2026-12-14); a root lookup over non-null elements; a single-cardinality child `@lookupKey`; `@referenceFor` on a filter input field without `@nodeId`; a non-enum filter on a jOOQ enum column; a table class declaring half the node metadata, and `@node(keyColumns:)` differing from it; an argument-level `@condition` `argMapping` whose head is not the argument; a `@routine` parameter needing a converting extraction; and a `@condition` bean over an input some `@service` builds into a record.
   * **A select's condition, paging and ordering are keyed to its producer** `open`. The
     modifiers are stated over `graphitron_producer`, so the operation rules are written over them
     once.
-  * **A scalar constant says why it has no input type** `open`. `code_scalar_constant` tells an
-    erased coercing apart from the other silences, so the erased-coercing rule reads the store.
 * **`validate` reads its verdict from the store** `blocked`, on "Each rule the walk enforces is a located defect" and "What the model admits the emitters follow". Node-id decode coverage is restated over store facts or goes, and
   `GraphQLRewriteGenerator.validate` and the `VALIDATE` projection go.
 
