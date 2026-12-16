@@ -14,7 +14,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 
 | ID | Item | Status | Updated | Plan |
 |---|---|---|---|---|
-| `R1274` | A joined-table discriminated interface is read from the store: correct, accepted as consumers declare it, and fast at a hundred and fifty participants | Ready | 2026-12-16 | [plan](joined-table-interfaces-from-the-store.md) |
+| `R1274` | A joined-table discriminated interface is read from the store: correct, accepted as consumers declare it, and fast at a hundred and fifty participants | Spec | 2026-12-16 | [plan](joined-table-interfaces-from-the-store.md) |
 | `R1270` | An object-typed @reference on a @discriminate participant is a reference, also when a base-table column shares its name | Ready | 2026-12-15 | [plan](discriminated-participant-object-reference.md) |
 | `R876` | Expensive derived reads are a modelling defect: every rule needs an owner, and once ownership is computed the derivation gatherer is unearned and meta_materialize has no subject | In Progress | 2026-11-12 <sub>created 2026-08-28</sub> | [plan](derived-read-cost-is-a-shape-problem.md) |
 | `R1228` | Generated code is emitted from the store, each emitter owning its query and its side of every seam | In Progress | 2026-12-12 <sub>created 2026-12-01</sub> | [plan](emitters-read-the-store.md) |
@@ -66,7 +66,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
 | `R730` | The javadoc reference gate reaches test sources, and the capture-API residue it missed | Ready | 2026-08-19 | [plan](capture-api-residue-after-nodehood-move.md) |
 | `R1129` | A build can have every mutation field write a begin message, with or without @outbox | In Review | 2026-12-16 <sub>created 2026-10-29</sub> | [plan](mutation-transaction-hook.md) |
-| `R393` | Declare the joined-table base-to-detail join on @discriminator(reference:) | Spec | 2026-08-13 <sub>created 2026-06-26</sub> | [plan](joined-table-base-detail-fk-override.md) |
 | `R92` | Surface database CHECK constraints as Jakarta validation rules | Spec | 2026-08-06 | [plan](catalog-check-constraint-validation.md) |
 | `R427` | Type-ahead search backed by native database indexes | Ready | 2026-08-06 <sub>created 2026-07-02</sub> | [plan](relevance-ranked-search.md) |
 | `R1275` | Accepting types in one graph may vouch for differently shaped values | Spec | 2026-12-16 | [plan](vouched-for-shape-per-accepting-type.md) |
@@ -457,7 +456,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 ### classification-model
 
-- `R1274` [**A joined-table discriminated interface is read from the store: correct, accepted as consumers declare it, and fast at a hundred and fifty participants**](joined-table-interfaces-from-the-store.md) — Ready, feature
+- `R1274` [**A joined-table discriminated interface is read from the store: correct, accepted as consumers declare it, and fast at a hundred and fifty participants**](joined-table-interfaces-from-the-store.md) — Spec, feature
 - `R1270` [**An object-typed @reference on a @discriminate participant is a reference, also when a base-table column shares its name**](discriminated-participant-object-reference.md) — Ready, bug
 - `R234` [**Support jOOQ embedded and UDT records as non-table input backings**](jooq-embedded-and-udt-input-backings.md) — Backlog, architecture
 - `R846` [**A field returning an author-declared connection type has no scope table**](authored-connection-type-scope-silence.md) — Backlog, bug
@@ -585,7 +584,6 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R854` [**LSP argMapping completions and diagnostics answer the bindable-target question from the census with no per-directive reservation**](lsp-argmapping-bindable-target-projection.md) — Backlog, architecture
 - `R1253` [**A discriminated participant's one-hop scalar reads through its projection unit, with no cross columns**](participant-one-hop-reference-special-case-retired.md) — Backlog, cleanup
 - `R278` [**Polymorphic type classification: sealed union-type variants over ParticipantRef**](polymorphic-type-sealed-variants.md) — Backlog, structural-refactor
-- `R393` [**Declare the joined-table base-to-detail join on @discriminator(reference:)**](joined-table-base-detail-fk-override.md) — Spec, feature
 - `R76` [**Emit per-participant fieldsJoin and orderBy; replace SelectJoinStep mutation in interface fetchers**](participant-fieldsjoin-helpers.md) — Backlog, cleanup
 - `R1012` [**A single-valued child over a multi-table interface or union queries once per parent row, where its list form batches**](single-polymorphic-child-queries-per-row.md) — Backlog, bug
 
