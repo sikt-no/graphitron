@@ -1,7 +1,7 @@
 ---
 id: R1248
 title: "graphitron:generate and graphitron:validate hold their fact store in memory"
-status: In Review
+status: Ready
 bucket: dx
 priority: 4
 theme: dev-loop
@@ -469,6 +469,66 @@ under its artifactId.
 
 Ready once the Goal states the accepted cost and Implementation is the shape to build.
 
+In Review → Done review (session_01FY5UvrjV4Sv2PhXHdxCZ1R), 2026-12-16: request rework, question 2,
+with one retirement-sweep miss.
+
+Question 1 holds. The delivered tree is the Implementation section's shape, with no substitutions:
+`runGenerator` and `runCapture` both go through `GraphitronStore.captured(ctx)`, the null-home
+branch sits in one private `opened(Path)`, the base `resolveStoreDirectory` answers `null`,
+`CaptureMojo` and `DevMojo` override it, and `capturedInMemory`, `refuseIfOwnedElsewhere`,
+`storeFor`, `observation()` and `DevMojo`'s dead null branches are gone. `captured` closes the store
+when the capture throws, so a refused `generate` drops its in-memory database (`dropOnClose` issues
+`SHUTDOWN`) rather than leaving it to `DB_CLOSE_DELAY=-1`, which matters under `mvnd`. The
+reference page states the signed-off text verbatim, `dev-loop.adoc` and `fact-model.adoc` follow
+it, R919 is deleted with its changelog line, and the user-facing-doc check is clean (no item ids,
+phases or slugs in the three `.adoc` changes). No delivered test asserts on generated method
+bodies. The verification build, `mvn install -Plocal-db -T 1C` on `f89b24c` plus two roadmap-only
+commits, was green apart from one `graphitron-model` failure that this item does not cause and
+that passed on rerun: `FactGraphsTest.aNestedReadSeesItsOwnCapture`, which fails when other
+classes sharing the population have already captured every document beside
+`scenarios/field-key-row`. All 13 invoker ITs passed, `basic-generate`'s new assertion and
+`capture-only`'s store among them.
+
+1. **Question 2: the acceptance evidence the spec named does not show subject 2 inside the
+   accepted bound, and the handover hands the reading on rather than settling it.** Acceptance
+   evidence says subjects 2 and 3 "may regress by as much as R1255's acceptance result measured
+   (... or the same share of the file store's figure on another), and not by more outside the
+   spread". Subject 2 measured +12.1 s, per-pair [+9.2 to +15.7]. The same-share bound is
+   8.5/66.9 of 69.4 s, so 8.8 s, and every one of the four pairs is over it. The handover scales
+   the bound to 9.6 s for the thirteenth execution, which is a reasonable adjustment but is not in
+   the spec; even under it, the median is 2.5 s over and only the lowest pair falls inside. The
+   handover says itself that this "is for the reviewer and for Filip to weigh". The bound
+   is the number Filip accepted on 2026-12-14, and the decision rule under "Pricing first" sends a
+   regression beyond it to Alf and Filip. A reviewer reading +12.1 s as accepted would be making
+   that ruling for them. Subject 1 (-6.4 s, outside the spread) and subject 3 (+3.8 s, inside the
+   accepted 24%) hold. Satisfied by either of two things: Filip's ruling on the measured subject 2
+   figure (or on the scaled bound), recorded in this body under the decisions with its date,
+   which is the expected path since nothing in the code would change; or a re-pricing of subject
+   2 whose regression sits within the bound under the spec's own reading. If Filip rules, the Goal's
+   "8.5 s on 66.9 s" for the twelve-execution module should give the figure he accepted, since
+   the Goal is what a consumer reads.
+
+2. **Retirement sweep: "the three build goals" survives in `graphitron-maven-plugin/pom.xml`.**
+   The surefire `systemPropertyVariables` comment says "The three build goals put their store under
+   the module's build directory and ignore this". That is a declared retired term, and the
+   sentence is false now: `generate` and `validate` put no store anywhere. The conclusion (they
+   ignore the property) still holds, so the fix is prose only. In the same file, the invoker
+   comment beside it says "each is cloned to its own directory and keeps its store there" and "Every IT
+   runs generate or capture, whose store is the module's own build output under the clone's
+   target/". That paraphrases the retired mechanism: most of those ITs run `generate`, which keeps
+   no store, and only `capture-only` checks where a store goes. A paraphrase in a touched area
+   is something the sweep is meant to catch. Not blocking alone; fix it in the same pass as 1.
+   Lower priority, since it describes `openAt` and is arguably still true of `capture` and `dev`:
+   `GraphitronModelStore`'s class javadoc still says a file's sharing "covers a reactor build's
+   modules (they run in the Maven JVM)", which no build goal's store now does.
+
+Corrected in passing: the handover named the execution added since the acceptance figure as
+`rewrite-generate-outbox-begin`. That execution existed before. The one `882b51f` added is
+`rewrite-generate-outbox-every-mutation`.
+
+Done once Filip's ruling on subject 2 is in this body (or a re-pricing lands within the bound) and
+the `pom.xml` comments say what is true.
+
 ## Implementation handover (2026-12-16)
 
 Landed in `f4df813` (session_01FY5UvvNjF6Yo1kVv3JwX8d), on the Implementation section's shape. Full
@@ -532,7 +592,7 @@ every run of both arms.
 * **Subject 2 costs more than the acceptance figure, and this is for the reviewer and for Filip
   to weigh, not settled here.** It costs 12.1 s (17% of the file figure). The decision accepted
   +8.5 s on 66.9 s (13%), which is 8.8 s on this machine's file figure. The module has gained a
-  thirteenth `generate` execution since (`rewrite-generate-outbox-begin`, `882b51f`): the warm start
+  thirteenth `generate` execution since (`rewrite-generate-outbox-every-mutation`, `882b51f`): the warm start
   is lost on every execution after the first, so the accepted figure was for eleven warm
   executions and this measures twelve. Scaled for that, the bound is 9.6 s. That sits inside the
   per-pair spread (+9.2 to +15.7); the unscaled 8.8 s sits just below its low end. The median
