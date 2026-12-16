@@ -33,11 +33,15 @@ import java.util.stream.IntStream;
  *
  * <p>Every carrier is an {@code Ordered.Page}, which a connection's page reads without naming the
  * order's keys or arity: {@code page(select, backward, cursor)} is the three steps above, reversed for a
- * backward page, and {@code cursorFields()} are the values its cursor is written from, each position's
- * sort field under the connection helper's positional cursor alias ({@link #CURSOR_ALIAS_PREFIX} and
- * the position), so a key keeps its own value beside a selected column of the same name, a key read
- * down a path, which jOOQ names after its subquery, among them. A position whose element the database writes stays unaliased: the connection
- * helper selects its text under that same positional alias in its place.
+ * backward page, and {@code cursorFields()} are the values its cursor is written from, the cursor
+ * columns the order method passes in beside its sort terms, one per position. A key on the table's own
+ * column, and the completion, is the column itself, selected under its own name: a computed column,
+ * database-side or client-side, that jOOQ renders by name in {@code ORDER BY} needs a select-list alias of
+ * that name, and selecting the column is what gives it one. A key read down a path is its subselect under
+ * {@link OrderKeys#cursorAlias}, so it keeps its own value beside a selected column of the name jOOQ gives
+ * the subselect or of its leaf column. A position whose element the database writes reads its sort field
+ * bare instead: the connection helper selects its text under the helper's positional alias in its place.
+ * The carrier passes its cursor columns through {@code reversed()} unchanged.
  *
  * <pre>{@code
  * var order = FilmOrders.filmSort$TITLE(film);
@@ -47,9 +51,9 @@ import java.util.stream.IntStream;
  *     page.backward() ? page.before() : page.after()).limit(page.limit()).fetch();
  * }</pre>
  *
- * <p>The cursor is written from, decoded against and sought on the same sort field, so the three
- * agree. A collated key's field is the collated value, whose text is the column's own, so its cursor
- * is the one written from the column alone.
+ * <p>The cursor is decoded against and sought on the same sort field, and written from the position's
+ * cursor column, which reads the value that field sorts on: a collated key's cursor column is the column
+ * alone, whose text is the collated value's.
  *
  * <p>{@code reversed()} flips each term's direction and its stated null placement, keeping its type, so a
  * backward page is the exact reverse of the forward one. {@code after(cursor)} decodes the cursor with
@@ -75,13 +79,6 @@ public final class OrderedEmitter {
 
     /** The interface every carrier implements, which a connection's page reads. */
     public static final String PAGE = "Page";
-
-    /**
-     * The prefix of the positional alias a cursor position is selected under, the position following
-     * it: the connection helper's own, under which it selects a database-written position's text and
-     * reads each position back, restated here rather than imported across tiers.
-     */
-    public static final String CURSOR_ALIAS_PREFIX = "__cursor_";
 
     private static final ClassName SORT_FIELD = ClassName.get("org.jooq", "SortField");
     private static final ClassName FIELD = ClassName.get("org.jooq", "Field");
@@ -134,6 +131,7 @@ public final class OrderedEmitter {
         var fields = new ArrayList<CodeBlock>();
         var narrowed = new ArrayList<CodeBlock>();
         var cursorFields = new ArrayList<CodeBlock>();
+        var cursorColumns = new ArrayList<CodeBlock>();
         var seekTerms = new ArrayList<CodeBlock>();
         var seekValues = new ArrayList<CodeBlock>();
         for (int i = 1; i <= arity; i++) {
@@ -148,9 +146,15 @@ public final class OrderedEmitter {
             reversed.add(CodeBlock.of("reverse(s$L)", i));
             fields.add(CodeBlock.of("s$L.$$field()", i));
             narrowed.add(CodeBlock.of("narrow(decoded[$L], s$L)", i - 1, i));
-            cursorFields.add(CodeBlock.of("cursorField(s$L.$$field(), $L)", i, i - 1));
+            cursorFields.add(CodeBlock.of("cursorField(s$L, c$L)", i, i));
+            cursorColumns.add(CodeBlock.of("c$L", i));
             seekTerms.add(CodeBlock.of("order.s$L", i));
             seekValues.add(CodeBlock.of("from.field$L()", i));
+        }
+        for (int i = 1; i <= arity; i++) {
+            var column = ParameterizedTypeName.get(FIELD, types.get(i - 1));
+            cls.addField(column, "c" + i, Modifier.PRIVATE, Modifier.FINAL);
+            constructor.addParameter(column, "c" + i).addStatement("this.c$L = c$L", i, i);
         }
         cls.addMethod(constructor.build());
         var terms = IntStream.rangeClosed(1, arity).mapToObj(i -> CodeBlock.of("s$L", i)).toList();
@@ -164,7 +168,8 @@ public final class OrderedEmitter {
         cls.addMethod(MethodSpec.methodBuilder("reversed")
             .addModifiers(Modifier.PUBLIC)
             .returns(self)
-            .addStatement("return new Of$L<>($L)", arity, CodeBlock.join(reversed, ", "))
+            .addStatement("return new Of$L<>($L, $L)", arity, CodeBlock.join(reversed, ", "),
+                CodeBlock.join(cursorColumns, ", "))
             .build());
         var fieldWildcard = ParameterizedTypeName.get(FIELD, WildcardTypeName.subtypeOf(Object.class));
         var row = ParameterizedTypeName.get(ClassName.get("org.jooq", "Row" + arity), types.toArray(TypeName[]::new));
@@ -212,8 +217,12 @@ public final class OrderedEmitter {
                 .returns(SORT_FIELD_LIST)
                 .build())
             .addMethod(MethodSpec.methodBuilder("cursorFields")
-                .addJavadoc("The values a row's cursor is written from, one per sort field in order, each under its\n"
-                    + "position's cursor alias where Java writes its element.\n")
+                .addJavadoc("The values a row's cursor is written from, one per sort field in order: a key on the\n"
+                    + "table's own column, and the completion, as the column itself under its own name, since a\n"
+                    + "computed column rendered by name in {@code ORDER BY} needs a select-list alias of that\n"
+                    + "name; a key down a path as its subselect under an alias of its own; and a position whose\n"
+                    + "element the database writes as its sort field bare, the connection helper selecting its\n"
+                    + "text in its place.\n")
                 .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
                 .returns(FIELD_LIST)
                 .build())
@@ -232,18 +241,19 @@ public final class OrderedEmitter {
     }
 
     /**
-     * {@code cursorField(Field<?>, int)}: a sort field as the cursor reads it at {@code position}, under
-     * the position's alias where Java writes its element, and bare where the database does, the
-     * connection helper then selecting its text under that alias in its place.
+     * {@code cursorField(SortField<?>, Field<?>)}: a position as the cursor reads it, the order method's
+     * cursor column where Java writes its element, and the sort field bare where the database does, the
+     * connection helper then selecting its text under its positional alias in its place.
      */
     private static MethodSpec cursorField(ClassName columnValues) {
+        var sortWildcard = ParameterizedTypeName.get(SORT_FIELD, WildcardTypeName.subtypeOf(Object.class));
         return MethodSpec.methodBuilder("cursorField")
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
             .returns(FIELD_WILDCARD)
-            .addParameter(FIELD_WILDCARD, "field")
-            .addParameter(int.class, "position")
-            .addStatement("return $T.writtenByDatabase(field.getDataType()) ? field : field.as($S + position)",
-                columnValues, CURSOR_ALIAS_PREFIX)
+            .addParameter(sortWildcard, "term")
+            .addParameter(FIELD_WILDCARD, "column")
+            .addStatement("return $T.writtenByDatabase(term.$$field().getDataType()) ? term.$$field() : column",
+                columnValues)
             .build();
     }
 

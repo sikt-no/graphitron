@@ -24,20 +24,22 @@ import java.util.List;
 /**
  * Writes one {@code <Table>Orders} class per table an order is read against, holding one
  * {@code public static} method per order: the order's sort fields over the table passed in, its
- * written keys and then the row-key columns completing it, in an {@link OrderedEmitter} carrier typed by
- * each key's column. An order's fields, path, collation, null placement, direction and tiebreak are
- * written here once, and every reader of the order calls its method.
+ * written keys and then the row-key columns completing it, and beside them each position's cursor
+ * column, in an {@link OrderedEmitter} carrier typed by each key's column. An order's fields, path,
+ * collation, null placement, direction and tiebreak are written here once, and every reader of the order
+ * calls its method.
  *
  * <pre>{@code
  * public static Ordered.Of2<String, Integer> filmSort$TITLE(Film table) {
- *     return new Ordered.Of2<>(table.TITLE.asc(), table.FILM_ID.asc());
+ *     return new Ordered.Of2<>(table.TITLE.asc(), table.FILM_ID.asc(), table.TITLE, table.FILM_ID);
  * }
  * public static Ordered.Of2<String, Integer> filmSort$TITLE(Film table, SortOrder dir) {
- *     return new Ordered.Of2<>(table.TITLE.sort(dir), table.FILM_ID.sort(dir));
+ *     return new Ordered.Of2<>(table.TITLE.sort(dir), table.FILM_ID.sort(dir), table.TITLE, table.FILM_ID);
  * }
  * public static Ordered.Of2<BigDecimal, Integer> filmSort$RATE_DESC(Film table, SortOrder dir) {
  *     return new Ordered.Of2<>(table.RENTAL_RATE.sort(dir == SortOrder.DESC ? SortOrder.ASC : SortOrder.DESC),
- *         table.FILM_ID.sort(dir == SortOrder.DESC ? SortOrder.ASC : SortOrder.DESC));
+ *         table.FILM_ID.sort(dir == SortOrder.DESC ? SortOrder.ASC : SortOrder.DESC), table.RENTAL_RATE,
+ *         table.FILM_ID);
  * }
  * }</pre>
  *
@@ -48,6 +50,12 @@ import java.util.List;
  * method is typed on the generated table class, so a call on another table does not compile. A key
  * that may be {@code NULL} sorts its {@code NULL} rows last either way. A key read down a path is one
  * correlated scalar subquery over its hops, each hop's table aliased after the table passed in.
+ *
+ * <p>Whether a position's cursor column is bare or aliased is decided here, from the store: a key on the
+ * table's own column, and each completion column, is the column itself, uncollated, so the page selects it
+ * under its own name, which a computed column jOOQ renders by name in {@code ORDER BY} needs; a key read
+ * down a path is its subquery under {@link OrderKeys#cursorAlias}, keyed by its ordinal among the order's
+ * path keys, so it keeps its own value beside a selected column of its names.
  */
 public final class OrderMethodEmitter {
 
@@ -162,14 +170,20 @@ public final class OrderMethodEmitter {
         }
         var columns = new ArrayList<ColumnRef>();
         var terms = new ArrayList<CodeBlock>();
+        var cursorColumns = new ArrayList<CodeBlock>();
+        int pathKeys = 0;
         for (var key : order.keys()) {
             columns.add(key.column());
-            terms.add(term(read(key), key.nullable(), key.direction(), directed));
+            var value = value(key);
+            terms.add(term(collated(value, key), key.nullable(), key.direction(), directed));
+            cursorColumns.add(key.path().isEmpty() ? value
+                : CodeBlock.of("$L.as($S)", value, OrderKeys.cursorAlias(pathKeys++)));
         }
         for (var column : order.completion()) {
             columns.add(column);
-            terms.add(term(CodeBlock.of("$L.$L", TABLE, column.javaName()), false, order.completionDirection(),
-                directed));
+            var value = CodeBlock.of("$L.$L", TABLE, column.javaName());
+            terms.add(term(value, false, order.completionDirection(), directed));
+            cursorColumns.add(value);
         }
         var carrier = OrderedEmitter.carrier(utilPackage, arity);
         var method = MethodSpec.methodBuilder(methodName(order.choice()))
@@ -179,7 +193,8 @@ public final class OrderMethodEmitter {
         if (directed) {
             method.addParameter(SORT_ORDER, "dir");
         }
-        return method.addStatement("return new $T<>($L)", carrier, CodeBlock.join(terms, ", ")).build();
+        return method.addStatement("return new $T<>($L, $L)", carrier, CodeBlock.join(terms, ", "),
+            CodeBlock.join(cursorColumns, ", ")).build();
     }
 
     /**
@@ -202,11 +217,15 @@ public final class OrderMethodEmitter {
         return nullable ? CodeBlock.of("$L.nullsLast()", sorted) : sorted;
     }
 
-    /** The value a key sorts by over the table passed in, collated where the key states a collation. */
-    private static CodeBlock read(Key key) {
-        var value = key.path().isEmpty()
+    /** The value a key reads over the table passed in: the table's own column, or its path's subquery. */
+    private static CodeBlock value(Key key) {
+        return key.path().isEmpty()
             ? CodeBlock.of("$L.$L", TABLE, key.column().javaName())
             : pathValue(key.path(), key.column());
+    }
+
+    /** What a key sorts by: its value, collated where the key states a collation. */
+    private static CodeBlock collated(CodeBlock value, Key key) {
         return key.collation() == null ? value : CodeBlock.of("$L.collate($S)", value, key.collation());
     }
 

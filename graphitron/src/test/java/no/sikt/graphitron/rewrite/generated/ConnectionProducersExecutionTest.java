@@ -11,6 +11,7 @@ import no.sikt.graphitron.generated.facts.connection_producers.fetchers.QueryFet
 import no.sikt.graphitron.generated.facts.connection_producers.orders.public_.FilmOrders;
 import no.sikt.graphitron.generated.facts.connection_producers.util.ConnectionHelper;
 import no.sikt.graphitron.generated.facts.connection_producers.util.Connections;
+import no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator;
 import no.sikt.graphitron.rewrite.test.db.TestDatabase;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
@@ -92,7 +93,7 @@ class ConnectionProducersExecutionTest {
 
     /**
      * A node's film key: the root reads its default order, the film key alone, through the order's
-     * carrier, so the node carries the key under the carrier's cursor field.
+     * carrier, so the node carries the key under the carrier's cursor field, the column itself.
      */
     private static Integer filmKeyOf(Record node) {
         return (Integer) node.get(FilmOrders.query$films(FILM).cursorFields().get(0));
@@ -101,6 +102,27 @@ class ConnectionProducersExecutionTest {
     private static int keyOf(String cursor, Field<Integer> column) {
         Field<?>[] seek = ConnectionHelper.decodeCursor(cursor, List.of(column));
         return (Integer) ((Param<?>) seek[0]).getValue();
+    }
+
+    /**
+     * The root pages in its default order, the film key, a plain column of the table, and the client
+     * selects no node field: the page still selects the key, and under the column's own name, not a
+     * positional alias, since a computed column rendered by name in {@code ORDER BY} needs a select-list
+     * alias of that name.
+     */
+    @Test
+    void aRootConnectionInItsDefaultOrderSelectsItsPlainOrderColumnUnderItsOwnName() {
+        var arguments = new HashMap<String, Object>();
+        arguments.put("filmIds", List.of(1, 2, 3));
+        arguments.put("first", 2);
+        var dsl = TestDatabase.dsl();
+        Connections.FilmsConnection page = QueryFetchers.rowsFilms(dsl, env(dsl, arguments));
+
+        assertThat(page.nodes()).hasSize(2).allSatisfy(node ->
+            assertThat(node.fields()).extracting(Field::getName).contains(FILM.FILM_ID.getName())
+                .noneMatch(name -> name.startsWith(ConnectionHelperClassGenerator.CURSOR_TEXT_PREFIX)));
+        assertThat(page.nodes()).extracting(node -> node.get(FILM.FILM_ID.getName(), Integer.class))
+            .containsExactly(1, 2);
     }
 
     @Test

@@ -16,7 +16,9 @@ import no.sikt.graphitron.rewrite.test.db.TestDatabase;
 import no.sikt.graphitron.rewrite.test.jooq.public_.Tables;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.jooq.SortField;
+import org.jooq.impl.QOM;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -45,7 +47,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * cursor, in the request's direction, across a key's {@code NULL} rows, down a path beside selected
  * columns of its names, collated, over a column the database writes in a cursor, over two tables of one
  * name in two schemas through units of their own, from a cursor written before the page read its
- * carrier, and refused for a cursor of another order's arity. Read over the {@code scenarios/order-methods} fact document.
+ * carrier, and refused for a cursor of another order's arity. Each order's cursor fields are the
+ * table's own columns bare and a path key's value under an alias, as its method decides them. Read
+ * over the {@code scenarios/order-methods} fact document.
  */
 @ExecutionTier
 class OrderMethodEmitterTest {
@@ -62,6 +66,8 @@ class OrderMethodEmitterTest {
     private static Method sortValues;
     private static Method events;
     private static Method besideNamesakes;
+    private static Method cursorFields;
+    private static Method pageSelect;
 
     @BeforeAll
     static void emit() throws Exception {
@@ -101,6 +107,8 @@ class OrderMethodEmitterTest {
         events = cls.getMethod("events", DSLContext.class, String.class, int.class);
         besideNamesakes = cls.getMethod("filmsBesideNamesakes", DSLContext.class, String.class, boolean.class,
             int.class);
+        cursorFields = cls.getMethod("cursorFields", String.class);
+        pageSelect = cls.getMethod("pageSelect", String.class);
     }
 
     @AfterAll
@@ -162,6 +170,26 @@ class OrderMethodEmitterTest {
                 String valueName = order.s1().$field().getName();
                 List<Field<?>> also = List.of(FILM.TITLE.as("name"), FILM.DESCRIPTION.as(valueName));
                 return page(dsl, FILM, FILM.FILM_ID, order, also, cursor, backward, size);
+            }
+
+            /** The cursor fields of a film order or a sort-value order, as the order's method returns them. */
+            public static List<Field<?>> cursorFields(String order) {
+                return anyOrder(order).cursorFields();
+            }
+
+            /** The fields a page of {@code order} selects beside a selection of nothing else. */
+            public static List<Field<?>> pageSelect(String order) {
+                var page = anyOrder(order);
+                return ConnectionHelper.pageRequest(2, null, null, null, 2, page.sortFields(), page.cursorFields(),
+                    List.of()).selectFields();
+            }
+
+            private static Ordered.Page anyOrder(String order) {
+                return switch (order) {
+                    case "NUMBERS" -> CursorSortValueOrders.sortValueSort$NUMBERS(CURSOR_SORT_VALUE);
+                    case "AT_TIME" -> CursorSortValueOrders.sortValueSort$AT_TIME(CURSOR_SORT_VALUE);
+                    default -> filmOrder(order, null);
+                };
             }
 
             private static Ordered.Page filmOrder(String order, String dir) {
@@ -460,13 +488,51 @@ class OrderMethodEmitterTest {
         assertThat(page(events, "multischema_b", 10).ids()).containsExactly(20);
     }
 
+    @SuppressWarnings("unchecked")
+    private static List<Field<?>> fields(Method probe, String order) throws Exception {
+        try {
+            return (List<Field<?>>) probe.invoke(null, order);
+        } catch (InvocationTargetException e) {
+            throw e.getCause() instanceof Exception cause ? cause : e;
+        }
+    }
+
     /**
-     * The carrier selects a position its cursor reads under the connection helper's own positional
-     * alias, which it restates rather than imports: one scheme, spelled twice.
+     * The order method decides each position's cursor column from the store: a key on the table's own
+     * column and the completion are the column itself, so the page selects each under its own name, the
+     * select-list alias a computed column rendered by name in {@code ORDER BY} needs; a key down a path is
+     * its subquery under the path keys' alias.
      */
     @Test
-    void theCarriersCursorAliasIsTheConnectionHelpersPositionalAlias() {
-        assertThat(OrderedEmitter.CURSOR_ALIAS_PREFIX).isEqualTo(ConnectionHelperClassGenerator.CURSOR_TEXT_PREFIX);
+    void anOwnColumnIsItsOwnCursorFieldAndAPathKeyIsAliased() throws Exception {
+        assertThat(fields(cursorFields, "TITLE"))
+            .containsExactly(Tables.FILM.TITLE, Tables.FILM.FILM_ID)
+            .extracting(Field::getName).containsExactly("title", "film_id");
+        assertThat(fields(cursorFields, "TITLE_C")).as("a collated key's cursor field is the column alone")
+            .containsExactly(Tables.FILM.TITLE, Tables.FILM.FILM_ID);
+
+        var language = fields(cursorFields, "ORIGINAL_LANGUAGE");
+        assertThat(language).hasSize(2);
+        assertThat(language.get(0)).isInstanceOf(QOM.FieldAlias.class)
+            .extracting(Field::getName).isEqualTo(OrderKeys.cursorAlias(0));
+        assertThat(((QOM.FieldAlias<?>) language.get(0)).$aliased()).isInstanceOf(QOM.ScalarSubquery.class);
+        assertThat(language.get(1)).isEqualTo(Tables.FILM.FILM_ID);
+        assertThat(language.get(1).getName()).isEqualTo("film_id");
+    }
+
+    /**
+     * The connection helper's positional alias is the one cursor alias left for text the database writes:
+     * at such a position the carrier hands over its sort field bare, and the page selects the database's
+     * text under the helper's alias beside it. A position Java writes selects no such text.
+     */
+    @Test
+    void onlyTextTheDatabaseWritesIsSelectedUnderThePositionalAlias() throws Exception {
+        var t = Tables.CURSOR_SORT_VALUE;
+        assertThat(fields(cursorFields, "NUMBERS")).containsExactly(t.NUMBERS, t.ROW_ID);
+        assertThat(fields(pageSelect, "NUMBERS")).extracting(Field::getName)
+            .containsExactly(ConnectionHelperClassGenerator.CURSOR_TEXT_PREFIX + "0", "row_id");
+        assertThat(fields(pageSelect, "TITLE")).extracting(Field::getName).containsExactly("title", "film_id")
+            .noneMatch(name -> name.startsWith(ConnectionHelperClassGenerator.CURSOR_TEXT_PREFIX));
     }
 
     @Test
