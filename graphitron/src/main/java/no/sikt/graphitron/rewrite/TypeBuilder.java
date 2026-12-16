@@ -1401,14 +1401,8 @@ class TypeBuilder {
         Optional<TableRef> tableOpt = requireBoundTable(name, tableName);
         TableRef tableRef = tableOpt.get();
 
-        // Platform-id synthesis. The malformed-metadata diagnostic runs unconditionally so SDL
-        // authors see the issue even when they try to override values with explicit @node.
-        Optional<String> metadataDiagnostic = ctx.catalog.nodeIdMetadataDiagnostic(tableRef.tableName());
-        if (metadataDiagnostic.isPresent()) {
-            return new UnclassifiedType(name, location, Rejection.structural(
-                "KjerneJooqGenerator metadata on table '" + tableRef.tableName() + "' is malformed: "
-                + metadataDiagnostic.get()));
-        }
+        // Platform-id synthesis. Malformed metadata reads as none: the store warns of it as
+        // NODE_METADATA_UNREADABLE and falls back the same way.
         Optional<JooqCatalog.NodeIdMetadata> metadata = ctx.catalog.nodeIdMetadata(tableRef.tableName());
 
         // `implements Node` is the author's SDL-level declaration of nodehood; @node supplies or
