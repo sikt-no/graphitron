@@ -253,7 +253,9 @@
                 <executions>
                     <execution>
                         <id>drop-stale-generated-classes</id>
-                        <phase>process-sources</phase>
+                        <!-- initialize, not process-sources: the directory also holds this module's resources,
+                             and Maven 4 orders process-resources independently of process-sources. -->
+                        <phase>initialize</phase>
                         <goals>
                             <goal>clean</goal>
                         </goals>
