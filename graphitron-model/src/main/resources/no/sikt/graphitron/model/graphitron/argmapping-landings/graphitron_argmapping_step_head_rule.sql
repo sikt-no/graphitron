@@ -3,7 +3,8 @@
 --
 -- The head. On a field it names one of the field's arguments; on an argument or an input field it
 -- names a field of what that opens into, or the call's own name, which the coordinate's own name
--- wins where an input field shares it.
+-- wins where an input field shares it. A @construct's path is looked up in its field's parent, not
+-- among the field's arguments, and takes no step here.
 SELECT e.graph_name,
        e.coordinate,
        e.directive_name,
@@ -26,7 +27,7 @@ SELECT e.graph_name,
   JOIN graphitron_occurrence c ON c.graph_name = e.graph_name AND c.coordinate = e.call_coordinate
   JOIN graphitron_occurrence o
     ON o.graph_name = e.graph_name AND o.parent_coordinate = e.call_coordinate AND o.name = p.path_head
- WHERE e.graph_name = ?1 AND (LEFT(p.bound_to, 8) <> '$result.'
+ WHERE e.graph_name = ?1 AND (LEFT(p.bound_to, 8) <> '$result.' AND e.directive_name <> 'construct'
    AND ((c.kind = 'FIELD' AND o.kind = 'FIELD_ARGUMENT')
         OR (c.kind <> 'FIELD' AND o.kind = 'INPUT_FIELD' AND p.path_head <> c.name)))
 UNION ALL

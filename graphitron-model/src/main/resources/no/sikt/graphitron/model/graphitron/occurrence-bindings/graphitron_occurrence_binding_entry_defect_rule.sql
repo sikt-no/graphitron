@@ -216,7 +216,7 @@ SELECT u.graph_name,
             ON n.graph_name = k.graph_name AND n.coordinate = k.landing_coordinate AND n.bound = k.bound
            AND n.position = k.position
           -- The landing of the pair written where the defect is.
-          JOIN graphitron_argmapping_landing l
+          JOIN graphitron_argmapping_landing_occurrence l
             ON l.graph_name = k.graph_name AND l.landing_coordinate = k.landing_coordinate
           JOIN graphitron_argmapping_pair pr
             ON pr.graph_name = l.graph_name AND pr.coordinate = l.coordinate
@@ -283,11 +283,11 @@ SELECT da.graph_name,
                       AND ce.source_line = dc.source_line AND ce.source_column = dc.source_column
                     WHERE dc.graph_name = cl.graph_name AND dc.coordinate = cl.coordinate
                       AND dc.directive_name = 'condition' AND ce.override)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_occurrence l
                     WHERE l.graph_name = o.graph_name AND l.landing_coordinate = o.coordinate)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_occurrence l
                     WHERE l.graph_name = o.graph_name AND l.landing_coordinate = o.parent_coordinate)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_occurrence l
                     WHERE l.graph_name = o.graph_name AND l.landing_coordinate = o.argument_coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence fo
                      JOIN graphitron_claim pc

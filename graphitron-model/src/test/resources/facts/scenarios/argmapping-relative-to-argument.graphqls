@@ -23,7 +23,7 @@ type Query {
         @defaultOrder(primaryKey: true)
 }
 
-extend schema @expectEquals(relation: "graphitron_argmapping_landing", rows: """
+extend schema @expectEquals(relation: "graphitron_argmapping_landing_occurrence", rows: """
   coordinate,                            directive_name, owner,     target_name, call_coordinate,                       landing_coordinate,                           trailing_name, repeats_own_name
   Query.filmsByRelativePrefix(filter:),  condition,      condition, titlePrefix, Query.filmsByRelativePrefix(filter:),  Query.filmsByRelativePrefix(filter.prefix:),  ,              FALSE
   Query.filmsByRepeatedPrefix(filter:),  condition,      condition, titlePrefix, Query.filmsByRepeatedPrefix(filter:),  Query.filmsByRepeatedPrefix(filter.prefix:),  ,              TRUE

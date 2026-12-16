@@ -183,12 +183,12 @@ class SupertypeSignatureGateTest {
         // to ride the key, and an inferred and a matched key carry that kind alone beside the key their
         // foreign keys pin, what each says beyond it being a catalog row it references.
         // What fills a nesting type's slot is one too: its payload is the kind of value filling it,
-        // the column or value each kind names its subtype's. So is the Java type a field fills a slot
-        // with, whose kind says which source answered, a column's fill or a construct's text. And
-        // where the schema says a field's value comes from: its payload is the kind alone, a field
-        // having one source and no kind carrying columns of its own.
+        // the column or value each kind names its subtype's. And where the schema says a field's value comes from: its payload is the kind alone, a field
+        // having one source and no kind carrying columns of its own. So is where an argMapping entry
+        // lands, whose kind says what it lands on, each kind's columns its subtype's.
         Set.of("graphitron_occurrence_binding", "graphitron_occurrence_node_id_slot_member",
-            "graphitron_occurrence_slot_fill", "graphitron_field_slot_fill_type",
+            "graphitron_argmapping_landing",
+            "graphitron_occurrence_slot_fill",
             "graphitron_payload_data_field", "graphitron_producer_candidate",
             "graphitron_ast_generated_scalar_entry", "graphitron_occurrence_ordering_choice",
             "graphitron_occurrence_ordering_choice_value", "graphitron_defect",
@@ -198,6 +198,10 @@ class SupertypeSignatureGateTest {
         // stated before the pin that decides which call exists, so it cannot key into the call, and
         // the call keeps the kind its subtypes key on. Two grains, not one fact under two keys.
         Set.of("graphitron_occurrence_call", "graphitron_occurrence_call_candidate"),
+        // The column a @construct entry lands on and the column binding of a field reading its slot:
+        // the binding under a construct is taken from the landing, two grains, one per pair and
+        // construct occurrence and one per field occurrence, not one fact under two keys.
+        Set.of("graphitron_argmapping_landing_column", "graphitron_occurrence_column"),
         // Three payloads named version that are three things: the federation specification version a
         // link's URL names, the count of writes an entry's code rows have had, and that count as a
         // classpath's class derivation last read it. The last two are one fact at two grains, the reading

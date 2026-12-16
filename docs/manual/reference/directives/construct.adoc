@@ -41,9 +41,12 @@ The mapping closes the scope: every slot is filled by the entry naming it, and a
 
 == Where the parent's row comes from
 
-A construct whose every slot a text fills reads nothing from its parent, so it needs no row; see <<a-text-as-a-slots-value>>. Any other construct is built from a table row: its field is on a xref:table.adoc[`@table`] type, or on a nesting type read off one, and the mapping's right-hand sides name columns of that row's table. A construct reached where no table row is read, under an object a xref:service.adoc[`@service`] returns or with no source at all, is not generated yet (xref:../defects.adoc#construct-source-unsupported[`CONSTRUCT_SOURCE_UNSUPPORTED`], at the `@construct`, the detail what the source is).
+A construct whose every slot a text fills reads nothing from its parent, so it needs no row; see <<a-text-as-a-slots-value>>. Any other construct is built from its parent: from a table row, where its field is on a xref:table.adoc[`@table`] type, or on a nesting type read off one, and the mapping's right-hand sides name columns of that row's table; or from an object a xref:service.adoc[`@service`] returns, where the right-hand sides name chains of the object's accessors. Some parents are not generated yet, and refused at the `@construct` (xref:../defects.adoc#construct-source-unsupported[`CONSTRUCT_SOURCE_UNSUPPORTED`]), the detail what the source is:
 
-A right-hand side naming no column of the parent's table, by its SQL or its jOOQ name, or a path of more than one name, which names nothing in a row, is refused at the mapping (xref:../defects.adoc#argmapping-path-unresolved[`ARGMAPPING_PATH_UNRESOLVED`]), the detail the right-hand side as written.
+* no source at all, or an object of a class the graph does not know;
+* a table row under one parent and an object under another.
+
+A right-hand side that lands nowhere in the parent is refused at the mapping (xref:../defects.adoc#argmapping-path-unresolved[`ARGMAPPING_PATH_UNRESOLVED`]), the detail the right-hand side as written: under a table row, one naming no column of the parent's table, by its SQL or its jOOQ name, or a path of more than one name, which names nothing in a row; under an object a `@service` hands back, one naming no chain of the object's members, the detail then naming the object's class as well. Every entry is judged, whether or not a field of the built type reads the slot it names.
 
 [#a-text-as-a-slots-value]
 == A text as a slot's value

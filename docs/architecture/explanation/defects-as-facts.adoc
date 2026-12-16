@@ -314,7 +314,7 @@ walk's condition glue meanwhile hands a one-column key's value to such a paramet
 rule: nothing new is built on it, and a refusal whose message changes before the flip names the
 projection as its remedy.
 
-That fact is `graphitron_argmapping_landing.receives`, and it covers a payload key as well as a
+That fact is `graphitron_argmapping_landing_occurrence.receives`, and it covers a payload key as well as a
 parameter (Alf, 2026-11-13). An `@outbox` payload key carries what the API's clients see, so a path
 ending on a node id there hands over the encoded id whole, through an input object or not and
 whatever the key, and a list of them an array; only a key column named past the id projects, decoded,

@@ -5,7 +5,8 @@
 -- @generatedScalar entry. Past anything else, a String, an enum, an ID declaring no @nodeId, an
 -- input object with no field of that name or a generated scalar's name that is none of its kind's
 -- components, one name more opens nothing: there is no landing, and the stage's defect rule raises
--- the path where it is written.
+-- the path where it is written. Only an argument or $result path takes steps, so every landing here
+-- is on an occurrence.
 SELECT s.graph_name,
        s.coordinate,
        s.directive_name,
@@ -14,6 +15,7 @@ SELECT s.graph_name,
        s.target_kind,
        s.target_name,
        s.call_coordinate,
+       'OCCURRENCE' AS kind,
        s.step_coordinate AS landing_coordinate,
        CASE WHEN s.consumed = s.segments THEN CAST(NULL AS VARCHAR) ELSE s.rest END AS trailing_name,
        s.repeats_own_name,

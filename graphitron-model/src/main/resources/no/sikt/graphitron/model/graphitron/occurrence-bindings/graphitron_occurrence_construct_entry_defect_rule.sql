@@ -2,8 +2,10 @@
 -- A @construct whose field graphitron cannot fill at every occurrence: its slots are filled from the
 -- columns of its parent's row, or from an object a service hands back, read through the accessors its
 -- mapping names, and from nothing else, so an occurrence with no row or object, or an object of a
--- class the graph does not know, has nothing to fill from. A field reached both under a row and under
--- an object is not filled yet either: one fetcher would read the slots from two kinds of parent.
+-- class the graph does not know, has nothing to fill from. Not filled yet either: a field reached both
+-- under a row and under an object, one fetcher reading the slots from two kinds of parent. A field
+-- handed objects of several classes is refused at its type, TYPE_BACKING_CONTESTED, so it is not
+-- judged here.
 -- Reported at the @construct, once however many such occurrences its field has, the detail what the
 -- source is: no row or object, an instance of an unknown class, or a table row beside an instance of
 -- the class the object's parent hands back.

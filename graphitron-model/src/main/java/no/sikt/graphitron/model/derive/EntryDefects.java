@@ -89,10 +89,11 @@ public final class EntryDefects {
 
     /**
      * occurrence-bindings' parts: a {@code $parentKeys} pair no batch fills, or fills in no key shape,
-     * and a {@code @construct} path naming no column of its parent's row.
+     * and a {@code @construct} entry landing nowhere in its parent, the construct entries' slice of the
+     * refusal {@link #ARGMAPPING_LANDING_PARTS} makes of an argument path.
      */
-    public static final Parts CONDITION_PARENT_KEY_PARTS = new Parts("occurrence-bindings", "graphitron",
-        "graphitron_occurrence_condition_parent_keys_entry_defect_pair_rule");
+    public static final Parts OCCURRENCE_BINDING_PARTS = new Parts("occurrence-bindings", "graphitron",
+        "graphitron_occurrence_binding_entry_defect_pair_rule");
 
     /**
      * The type-backings stage's parts: a type its populations back with more than one class, a part

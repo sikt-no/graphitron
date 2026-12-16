@@ -62,7 +62,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
 # A $result path lands on the occurrences of the fields it names, nested under the call while what it
 # returns has no table, and on the bound type's own field once it reaches Film. A path through a list
 # lands as any other: what it may read there is its reader's to judge. A name no field has lands nowhere.
-extend schema @expectEquals(relation: "graphitron_argmapping_landing", where: "directive_name = 'outbox'", rows: """
+extend schema @expectEquals(relation: "graphitron_argmapping_landing_occurrence", where: "directive_name = 'outbox'", rows: """
   coordinate,    target_name, landing_coordinate
   Mutation.blurb, text,          Mutation.blurb.holder.blurb.description
   Mutation.blurb, whole,         Mutation.blurb.holder.blurb

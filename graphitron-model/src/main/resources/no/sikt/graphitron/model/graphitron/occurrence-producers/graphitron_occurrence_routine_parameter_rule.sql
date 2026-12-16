@@ -16,7 +16,7 @@ SELECT oc.graph_name,
   FROM graphitron_occurrence_call oc
   JOIN graphitron_occurrence_call_declared_parameter d
     ON d.graph_name = oc.graph_name AND d.coordinate = oc.coordinate AND d.call = oc.call
-  LEFT JOIN graphitron_argmapping_landing l
+  LEFT JOIN graphitron_argmapping_landing_occurrence l
     ON l.graph_name = oc.graph_name AND l.coordinate = oc.application_coordinate
    AND l.directive_name = oc.application_directive AND l.ordinal = oc.application_ordinal
    AND l.owner = oc.application_owner

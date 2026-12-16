@@ -95,7 +95,7 @@ type Mutation {
 }
 
 # Whether each written path descends past the slot it opens, and so what it hands over.
-extend schema @expectEquals(relation: "graphitron_argmapping_landing",
+extend schema @expectEquals(relation: "graphitron_argmapping_landing_occurrence",
     where: "directive_name = 'condition'", rows: """
   call_coordinate,     landing_coordinate,              trailing_name, descends, receives
   Query.filmsByNamed,  Query.filmsByNamed(id:),         film_id,       FALSE,    COLUMN
@@ -137,7 +137,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter_pair
 # A pair naming a key column past the node id at a routine parameter takes that column; the plain
 # inventoryId beside it takes its value. Descending through actorFilmsFiltered's filter changes
 # neither.
-extend schema @expectEquals(relation: "graphitron_argmapping_landing",
+extend schema @expectEquals(relation: "graphitron_argmapping_landing_occurrence",
     where: "directive_name = 'routine'", rows: """
   target_name,  landing_coordinate,                  trailing_name, descends, receives
   pInventoryId, Mutation.rentFilmProjected(inventoryId:), ,              FALSE,    WHOLE

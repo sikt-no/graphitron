@@ -136,7 +136,7 @@ type Mutation {
     @reference(path: [{table: "film_endorsement"}])
 }
 
-extend schema @assertContains(relation: "graphitron_argmapping_landing", rows: """
+extend schema @assertContains(relation: "graphitron_argmapping_landing_occurrence", rows: """
   call_coordinate,       target_name, landing_coordinate,          trailing_name, receives
   Query.startOf,         marker,      Query.startOf(path:),        startType,     COMPONENT
   Query.along,           steps,       Query.along(path:),          path,          COMPONENT

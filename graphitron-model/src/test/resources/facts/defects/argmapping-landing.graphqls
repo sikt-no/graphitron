@@ -32,7 +32,7 @@ type Query {
   keyed(key: FilmKey): [String] @service(service: {className: "example.Ref", method: "m", argMapping: "p: key.filmId.film_id"})
 }
 
-extend schema @expectEquals(relation: "graphitron_argmapping_landing", rows: """
+extend schema @expectEquals(relation: "graphitron_argmapping_landing_occurrence", rows: """
   coordinate,              directive_name, owner,     target_name, call_coordinate,         landing_coordinate,               trailing_name, repeats_own_name
   Query.byIds,             service,        service,   a,              Query.byIds,             Query.byIds(input.ids:),          ,              FALSE
   Query.byIds,             service,        service,   b,              Query.byIds,             Query.byIds(input.ref.key:),      ,              FALSE

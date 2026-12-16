@@ -195,11 +195,11 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
                  WHERE ft.graph_name = o.graph_name AND ft.coordinate = o.coordinate
                    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_overridden ov
                                     WHERE ov.graph_name = ft.graph_name AND ov.coordinate = ft.coordinate))
-    OR NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+    OR NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_occurrence l
                         WHERE l.graph_name = o.graph_name AND l.landing_coordinate = o.coordinate)
-       AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+       AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_occurrence l
                         WHERE l.graph_name = o.graph_name AND l.landing_coordinate = o.parent_coordinate)
-       AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+       AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_occurrence l
                         WHERE l.graph_name = o.graph_name AND l.landing_coordinate = o.argument_coordinate)
        AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence fo
                          JOIN graphitron_claim pc

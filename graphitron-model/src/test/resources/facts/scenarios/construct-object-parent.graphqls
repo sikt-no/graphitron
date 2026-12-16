@@ -1,0 +1,108 @@
+# A @construct under an object a service hands back, its mapping's right-hand sides naming chains of
+# the object's members. Query.holder's service hands back a LanguageHolder, and LanguageHolder.stub
+# builds a LanguageStub from it, as Language.stub builds the same LanguageStub from a row beside it.
+# Under the object each field under the construct reads the slot its pair fills with a chain of the
+# object's members: label one step, label(); languageId two, ref() and then LanguageRef's languageId();
+# number one, languageNumber(), an int. None reads a member of its own name, so none is
+# MEMBER_UNRESOLVED, though LanguageHolder has no languageId or number. Under the row the same slots
+# read language's columns. The components agree across both parents: language_id and number an
+# Integer, the int boxed, label a String. Every value fill is a provable member of the stub, which is
+# absent where all of them are null, the stub's fields being nullable. The graph draws no defect, and
+# generates: the holder's fetchers host the construct's own, which builds the stub off the holder's
+# accessors.
+
+type Language @table(name: "language") {
+  name: String
+  stub: LanguageStub @construct(argMapping: "language_id: $source.language_id, number: language_id, label: name")
+}
+
+type LanguageHolder {
+  label: String
+  stub: LanguageStub @construct(argMapping: "language_id: ref.languageId, number: languageNumber, label: label")
+}
+
+"A type bound to no table, its slots filled from a row under Language and from an object under LanguageHolder."
+type LanguageStub {
+  languageId: Int @field(name: "language_id")
+  number: Int
+  label: String
+}
+
+type Query {
+  languages: [Language!]!
+  holder(languageId: Int): LanguageHolder
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.LanguageHolderService", method: "byId"})
+}
+
+extend schema @expectEquals(relation: "graphitron_path", where: "coordinate = 'Query.holder.stub'", rows: """
+  coordinate,        target_type,  kind,     origin
+  Query.holder.stub, LanguageStub, ACCESSOR, EMPTY
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_slot_fill", where: "coordinate LIKE 'Query.holder.stub.%'", rows: """
+  coordinate,                   position, kind
+  Query.holder.stub.label,      0,        VALUE
+  Query.holder.stub.languageId, 0,        VALUE
+  Query.holder.stub.number,     0,        VALUE
+  """)
+
+# Each pair of the mapping lands once under the construct occurrence, as a chain of members on the
+# holder, whether or not a field reads its slot; the value fills above are those landings, joined by
+# the slot each pair fills.
+
+extend schema @expectEquals(relation: "graphitron_argmapping_landing", where: "call_coordinate = 'Query.holder.stub'", rows: """
+  coordinate,          target_name, call_coordinate,   kind
+  LanguageHolder.stub, label,       Query.holder.stub, ACCESSOR
+  LanguageHolder.stub, language_id, Query.holder.stub, ACCESSOR
+  LanguageHolder.stub, number,      Query.holder.stub, ACCESSOR
+  """)
+
+extend schema @expectEquals(relation: "graphitron_argmapping_landing_accessor", where: "call_coordinate = 'Query.holder.stub'", rows: """
+  target_name, start_class,                                              declared_type,     target_class_name
+  label,       no.sikt.graphitron.rewrite.test.services.LanguageHolder, java.lang.String,  java.lang.String
+  language_id, no.sikt.graphitron.rewrite.test.services.LanguageHolder, java.lang.Integer, java.lang.Integer
+  number,      no.sikt.graphitron.rewrite.test.services.LanguageHolder, int,               int
+  """)
+
+extend schema @expectEquals(relation: "graphitron_argmapping_landing_accessor_step", where: "call_coordinate = 'Query.holder.stub'", rows: """
+  target_name, position, slot_class_name,                                          slot_method_name
+  label,       0,        no.sikt.graphitron.rewrite.test.services.LanguageHolder, label
+  language_id, 0,        no.sikt.graphitron.rewrite.test.services.LanguageHolder, ref
+  language_id, 1,        no.sikt.graphitron.rewrite.test.services.LanguageRef,    languageId
+  number,      0,        no.sikt.graphitron.rewrite.test.services.LanguageHolder, languageNumber
+  """)
+
+# Under the row the same mapping lands on columns of language.
+
+extend schema @expectEquals(relation: "graphitron_argmapping_landing_column", where: "call_coordinate = 'Language.stub'", rows: """
+  target_name, table_name, column_name
+  label,       language,   name
+  language_id, language,   language_id
+  number,      language,   language_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_construct_component", where: "type_name = 'LanguageStub'", rows: """
+  slot,        position, java_type
+  language_id, 0,        java.lang.Integer
+  number,      1,        java.lang.Integer
+  label,       2,        java.lang.String
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_provable_member", where: "coordinate LIKE 'Query.holder.stub.%'", rows: """
+  coordinate,                   proof
+  Query.holder.stub.label,      VALUES
+  Query.holder.stub.languageId, VALUES
+  Query.holder.stub.number,     VALUES
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_absence_value", where: "coordinate LIKE 'Query.holder.stub.%'", rows: """
+  coordinate,                   position
+  Query.holder.stub.label,      0
+  Query.holder.stub.languageId, 0
+  Query.holder.stub.number,     0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_nesting_absence", where: "coordinate = 'Query.holder.stub'", rows: """
+  coordinate,        mode
+  Query.holder.stub, ALL
+  """)

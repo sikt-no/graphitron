@@ -66,7 +66,7 @@ class ProjectionFlipConstructTest {
     @Test
     @DisplayName("a construct under a service's object needs no unit for its parent: the flip admits it beside the row's")
     void objectParentNeedsNoUnit() {
-        var object = FACTS.read("defects/construct-object-accessor", graph -> new Read(ProjectionQuery.read(graph.handle()),
+        var object = FACTS.read("scenarios/construct-object-parent", graph -> new Read(ProjectionQuery.read(graph.handle()),
             RootQuery.read(graph.handle()), ProjectionSessionQuery.read(graph.handle()),
             ProjectionQuery.reaches(graph.handle()), ConstructEmission.read(graph.handle())));
         assertThat(object.units()).doesNotContainKey("LanguageHolder");

@@ -532,6 +532,9 @@ one whose instances graphitron can build; its public methods are service methods
 static method needs no holder.
 
 * **The argMapping readers read the landing, and the candidate and match go** `open`, E's. R1099's step 2 stored where an argument path lands, `graphitron_argmapping_landing`, under each occurrence of its call; what follows is its readers.
+  Since R1232 the landing is a supertype by what a path lands on, and an argument path's landing is its
+  `graphitron_argmapping_landing_occurrence` subtype, which every reader here reads; a `@construct`'s
+  entries land on a column or an accessor chain beside it and take no part in this node.
   `graphitron_outbox_key` reads the landing, and `graphitron_argmapping_candidate`, its stage and
   `graphitron_argmapping_match` go. The node-id readers (`ResolvedKeyProjections`, the
   `intent_argmapping_` key-column chain and its projection defects), with the store counterparts

@@ -29,7 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The Java a {@code @construct} under a service's object is emitted as, compiled and called on a real
  * {@link LanguageHolder}: the record of LanguageStub built off the holder's accessors, the key through
  * {@code ref().languageId()}, the number off the primitive {@code languageNumber()}, the label off
- * {@code label()}. Read from the {@code defects/construct-object-accessor} fact document's
+ * {@code label()}. Read from the {@code scenarios/construct-object-parent} fact document's
  * LanguageHolder.stub, whose stated absence is ALL over all three values. Two variants of that stated
  * construct reach what the document does not state: the absence ANY over the key alone, as the store
  * states it where the key's field is non-null, and the holder arriving as the {@code Outcome} its
@@ -52,12 +52,12 @@ class ObjectConstructFetcherTest {
 
     @BeforeAll
     static void emit() throws Exception {
-        var constructs = FACTS.read("defects/construct-object-accessor", graph -> ConstructEmission.read(graph.handle()));
+        var constructs = FACTS.read("scenarios/construct-object-parent", graph -> ConstructEmission.read(graph.handle()));
         var stated = constructs.objectConstructs().get("LanguageHolder.stub");
         var type = constructs.types().get(stated.type());
-        var any = new ConstructEmission.ObjectConstruct("LanguageHolder.anyStub", stated.type(), stated.parentClass(),
-            false, "ANY", stated.slots(), List.of(List.of("language_id")));
-        var outcome = new ConstructEmission.ObjectConstruct("LanguageHolder.outcomeStub", stated.type(),
+        var any = new ConstructEmission.ObjectConstruct("LanguageHolder.anyStub", "anyStub", stated.type(),
+            stated.parentClass(), false, "ANY", stated.slots(), List.of(List.of("language_id")));
+        var outcome = new ConstructEmission.ObjectConstruct("LanguageHolder.outcomeStub", "outcomeStub", stated.type(),
             stated.parentClass(), true, stated.mode(), stated.slots(), stated.members());
         var outcomeClass = ClassName.get(PACKAGE + ".schema", OutcomeClassGenerator.CLASS_NAME);
         var fetchers = TypeSpec.classBuilder("LanguageHolderFetchers").addModifiers(Modifier.PUBLIC);

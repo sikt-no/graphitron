@@ -292,6 +292,10 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_argmapping_step", Arm.DERIVED);
         registrations.put("graphitron_argmapping_pair", Arm.DERIVED);
         registrations.put("graphitron_argmapping_landing", Arm.DERIVED);
+        registrations.put("graphitron_argmapping_landing_occurrence", Arm.DERIVED);
+        registrations.put("graphitron_argmapping_landing_column", Arm.DERIVED);
+        registrations.put("graphitron_argmapping_landing_accessor", Arm.DERIVED);
+        registrations.put("graphitron_argmapping_landing_accessor_step", Arm.DERIVED);
         registrations.put("graphitron_argmapping_landing_deferral", Arm.DERIVED);
         registrations.put("graphitron_call_context_key", Arm.DERIVED);
         registrations.put("graphitron_call_context_key_type", Arm.DERIVED);
@@ -424,8 +428,6 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_slot_fill", Arm.DERIVED);
         registrations.put("graphitron_occurrence_slot_fill_column", Arm.DERIVED);
         registrations.put("graphitron_field_slot_fill_type", Arm.DERIVED);
-        registrations.put("graphitron_occurrence_slot_fill_value", Arm.DERIVED);
-        registrations.put("graphitron_occurrence_slot_fill_value_step", Arm.DERIVED);
         registrations.put("graphitron_construct_component", Arm.DERIVED);
         registrations.put("graphitron_claim", Arm.DERIVED);
         registrations.put("graphitron_claim_contender", Arm.DERIVED);

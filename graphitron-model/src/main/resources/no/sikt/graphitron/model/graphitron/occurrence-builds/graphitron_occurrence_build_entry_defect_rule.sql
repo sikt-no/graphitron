@@ -170,7 +170,7 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
                     WHERE p.graph_name = fo.graph_name AND p.coordinate = fo.element_coordinate
                       AND p.directive_name = 'externalField')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_occurrence l
                     WHERE l.graph_name = o.graph_name AND l.landing_coordinate = o.coordinate
                       AND l.directive_name = 'routine' AND l.receives = 'COLUMN')
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
@@ -307,7 +307,7 @@ SELECT kt.graph_name, kt.source_name, kt.source_line, kt.source_column, kt.code,
       ON spp.graph_name = ss.graph_name AND spp.coordinate = ss.step_coordinate
      AND spp.target_type = ss.target_type AND spp.position = ss.position
      AND spp.parameter_position = ss.parameter_position
-    JOIN graphitron_argmapping_landing l
+    JOIN graphitron_argmapping_landing_occurrence l
       ON l.graph_name = spp.graph_name AND l.coordinate = spp.pair_coordinate
      AND l.directive_name = spp.directive_name AND l.ordinal = spp.ordinal AND l.owner = spp.owner
      AND l.target_kind = spp.target_kind AND l.target_name = spp.target_name
@@ -328,7 +328,7 @@ SELECT kt.graph_name, kt.source_name, kt.source_line, kt.source_column, kt.code,
   -- The same at a $tenant pair, whose value is read as the tenant column's: at the pair.
   SELECT DISTINCT l.graph_name, pr.source_name, pr.source_line, pr.source_column, 'NODE_ID_COLUMN_UNNAMED',
          '$tenant', 'occurrence-builds'
-    FROM graphitron_argmapping_landing l
+    FROM graphitron_argmapping_landing_occurrence l
     JOIN graphitron_argmapping_pair pr
       ON pr.graph_name = l.graph_name AND pr.coordinate = l.coordinate
      AND pr.directive_name = l.directive_name AND pr.ordinal = l.ordinal AND pr.owner = l.owner

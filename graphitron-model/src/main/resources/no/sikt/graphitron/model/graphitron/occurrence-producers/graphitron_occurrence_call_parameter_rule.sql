@@ -35,7 +35,7 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, 'ARGUMENT',
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
   JOIN graphitron_occurrence_call_declared_parameter p
     ON p.graph_name = m.graph_name AND p.coordinate = m.coordinate AND p.call = m.call
-  JOIN graphitron_argmapping_landing l
+  JOIN graphitron_argmapping_landing_occurrence l
     ON l.graph_name = oc.graph_name AND l.coordinate = oc.application_coordinate
    AND l.directive_name = oc.application_directive AND l.ordinal = oc.application_ordinal
    AND l.owner = oc.application_owner

@@ -2,9 +2,7 @@
 -- stage raises the string's defect once per code from these rows, each row's detail a part of that
 -- defect's, at the entry's position. The $parentKeys entries first; where the fill rule wrote a
 -- SOURCE fill, the pair is judged off graphitron_condition_parent_keys_fill, which the stage stores
--- first. Last a @construct's entries, each path looked up on the table its occurrence's row is read
--- from, beside the bindings that resolve it the same way, or as a chain of accessors on the object a
--- service hands back, off the value fills the stage stores first.
+-- first. Last a @construct's entries that land nowhere, off the landings the stage stores first.
 -- One row per entry and code, the detail the least of the code's at the entry.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, d.code,
        'occurrence-bindings' AS stage, MIN(d.detail) AS detail
@@ -111,43 +109,31 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, 
   )
   UNION ALL
   (
-  -- A @construct's right-hand side naming no column of the table its occurrence's row is read from:
-  -- the path is looked up in the parent's row, where one name is a column and anything else names
-  -- nothing. Judged only where the occurrence reads a table row, the arm below judging an object and
-  -- CONSTRUCT_SOURCE_UNSUPPORTED the rest. The detail is the right-hand side as written.
-  SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
-         'ARGMAPPING_PATH_UNRESOLVED', p.bound_to
-    FROM graphitron_argmapping_pair p
-    JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.element_coordinate = p.coordinate
-    JOIN graphitron_occurrence_source_table st ON st.graph_name = o.graph_name AND st.coordinate = o.coordinate
-   WHERE p.graph_name = ?1 AND p.directive_name = 'construct' AND p.context = 'ROW'
-     AND NOT (COALESCE(p.path_segments, 0) = 1
-              AND EXISTS (SELECT 1 FROM sql_column_spelling c
-                           WHERE c.source_name = st.table_source_name AND c.table_schema = st.table_schema
-                             AND c.table_name = st.table_name AND c.spelling_upper = UPPER(p.path_head)))
-  UNION ALL
-  -- A @construct's right-hand side naming no chain of accessors on the object its occurrence reads:
-  -- under a service's object each name is a member of the class the one before delivers, the first of
-  -- the object's own class, which graphitron_occurrence_slot_fill_value states wherever it resolves.
-  -- Judged at the slots a field under the construct reads, where a fill would sit; a pair no field
-  -- reads fills nothing. The detail is the right-hand side as written and the object's class.
-  SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
-         'ARGMAPPING_PATH_UNRESOLVED', p.bound_to || ' on ' || so.class_name
-    FROM graphitron_argmapping_pair p
-    JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.element_coordinate = p.coordinate
-    JOIN graphitron_occurrence_source_object so ON so.graph_name = o.graph_name AND so.coordinate = o.coordinate
-    JOIN graphitron_construct_slot cs
-      ON cs.graph_name = p.graph_name AND cs.coordinate = p.coordinate AND cs.directive_name = p.directive_name
-     AND cs.ordinal = p.ordinal AND cs.owner = p.owner AND cs.target_kind = p.target_kind
-     AND cs.target_name = p.target_name
-    JOIN graphitron_occurrence m
-      ON m.graph_name = o.graph_name AND m.parent_coordinate = o.coordinate
-     AND m.element_coordinate = cs.element_coordinate
-   WHERE p.graph_name = ?1 AND p.directive_name = 'construct' AND p.context = 'ROW'
-     AND so.class_name IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_slot_fill_value v
-                      WHERE v.graph_name = m.graph_name AND v.coordinate = m.coordinate
-                        AND v.position = cs.position)
+  -- A @construct's entry landing nowhere in the parent of an occurrence of its field, as
+  -- graphitron_argmapping_landing states where each entry lands: the construct entries' slice of the
+  -- refusal argmapping-landings makes of an argument path, judged here because a construct's landings
+  -- are written here, once the depths have said what each parent is. Judged where the parent is one
+  -- table's row or an object of a class the graph reads: no source or an unknown class is
+  -- CONSTRUCT_SOURCE_UNSUPPORTED's, and a row of several tables is not judged. The detail is the
+  -- right-hand side as written, and under an object the object's class.
+  SELECT c.graph_name, p.source_name, p.source_line, p.source_column, p.position,
+         'ARGMAPPING_PATH_UNRESOLVED', p.bound_to || COALESCE(' on ' || so.class_name, '')
+    FROM graphitron_argmapping_entry_call c
+    JOIN graphitron_argmapping_pair p
+      ON p.graph_name = c.graph_name AND p.coordinate = c.coordinate AND p.directive_name = c.directive_name
+     AND p.ordinal = c.ordinal AND p.owner = c.owner AND p.target_kind = c.target_kind
+     AND p.target_name = c.target_name
+    JOIN graphitron_occurrence_source s
+      ON s.graph_name = c.graph_name AND s.coordinate = c.call_coordinate
+    LEFT JOIN graphitron_occurrence_source_object so
+      ON so.graph_name = s.graph_name AND so.coordinate = s.coordinate
+   WHERE c.graph_name = ?1 AND c.directive_name = 'construct'
+     AND (so.class_name IS NOT NULL OR s.tables = 'ONE')
+     AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+                      WHERE l.graph_name = c.graph_name AND l.coordinate = c.coordinate
+                        AND l.directive_name = c.directive_name AND l.ordinal = c.ordinal
+                        AND l.owner = c.owner AND l.target_kind = c.target_kind
+                        AND l.target_name = c.target_name AND l.call_coordinate = c.call_coordinate)
   )
   ) d
  WHERE d.graph_name = ?1

@@ -4117,8 +4117,9 @@ COMMENT ON COLUMN graphitron_spelled_session_member.graph_name IS 'the owning gr
 COMMENT ON COLUMN graphitron_spelled_session_member.spelling IS 'the right-hand side as written, $session. and the member; what a pair''s bound_to or a payload entry''s bound_to is joined on';
 COMMENT ON COLUMN graphitron_spelled_session_member.member_name IS 'what follows $session., the property of the handle it reads, as graphitron_session_handle_member names one; matched against the handle''s members by its readers, since a member name is deliberately not unique there';
 
--- Each written argMapping entry binding a parameter to an argument path, under each occurrence of its
--- call, which the argmapping-landings stage's step heads and its unresolved-path refusal both start from.
+-- Each written argMapping entry binding a parameter or a slot to a path, under each occurrence of its
+-- call, which the argmapping-landings stage's step heads, the @construct landings of occurrence-bindings
+-- and the unresolved-path refusals of both stages start from.
 CREATE TABLE graphitron_argmapping_entry_call (
   graph_name      VARCHAR   NOT NULL,
   coordinate      VARCHAR   NOT NULL,
@@ -4138,15 +4139,15 @@ CREATE TABLE graphitron_argmapping_entry_call (
   FOREIGN KEY (graph_name, call_coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_argmapping_entry_call IS 'One written argMapping entry binding a parameter to an argument path, under one occurrence of its call: one row per entry and call occurrence, whether the path resolves there or not. For example input.ids on @service at Query.filmsByPath is taken under Query.filmsByPath, and so would a misspelt input.idz be.';
+COMMENT ON TABLE graphitron_argmapping_entry_call IS 'One written argMapping entry binding a parameter or a slot to a path, under one occurrence of its call: one row per entry and call occurrence, whether the path resolves there or not. For example input.ids on @service at Query.filmsByPath is taken under Query.filmsByPath, and so would a misspelt input.idz be; languageId: original_language_id on @construct at Film.originalLanguage is taken under each occurrence of Film.originalLanguage, the construct field being its call.';
 COMMENT ON COLUMN graphitron_argmapping_entry_call.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_argmapping_entry_call.coordinate IS 'the element the mapping''s application is on; with the directive, the ordinal, the owner and the parameter, its graphitron_argmapping_pair';
-COMMENT ON COLUMN graphitron_argmapping_entry_call.directive_name IS 'the mapping''s directive, one of service, routine, condition and outbox, a mapping of any other binding no argument path';
+COMMENT ON COLUMN graphitron_argmapping_entry_call.directive_name IS 'the mapping''s directive, one of service, routine, condition, outbox and construct, a mapping of any other binding no path';
 COMMENT ON COLUMN graphitron_argmapping_entry_call.ordinal IS 'its application''s ordinal';
 COMMENT ON COLUMN graphitron_argmapping_entry_call.owner IS 'what the mapping is written under in its application, always its root: a path element''s mapping binds a table';
 COMMENT ON COLUMN graphitron_argmapping_entry_call.target_kind IS 'what the pair''s left side is, as on graphitron_ast_argmapping_pair_entry; with its name, the pair''s part of the key';
-COMMENT ON COLUMN graphitron_argmapping_entry_call.target_name IS 'the pair''s left side, completing the pair''s key. Only a pair whose right-hand side is an argument path, or an @outbox''s $result path, has rows: any other sigil binds something else';
-COMMENT ON COLUMN graphitron_argmapping_entry_call.call_coordinate IS 'the occurrence of the field, argument or input field the directive is written on that the path is taken under, completing the key: an element reached once per parent has one row per occurrence';
+COMMENT ON COLUMN graphitron_argmapping_entry_call.target_name IS 'the pair''s left side, completing the pair''s key. Only a pair whose right-hand side is an argument path, an @outbox''s $result path or a @construct''s path in its parent has rows: any other sigil binds something else';
+COMMENT ON COLUMN graphitron_argmapping_entry_call.call_coordinate IS 'the occurrence of the field, argument or input field the directive is written on that the path is taken under, completing the key: an element reached once per parent has one row per occurrence, and a @construct''s path is looked up in that occurrence''s parent';
 
 -- Each step a written argMapping path takes through the occurrences under its call, stored so a
 -- graph's steps are taken over its own rows: a recursive view is evaluated whole, every graph's
@@ -4195,6 +4196,11 @@ COMMENT ON COLUMN graphitron_argmapping_step.rest IS 'the names not yet consumed
 COMMENT ON COLUMN graphitron_argmapping_step.step_coordinate IS 'the occurrence the consumed names reach';
 COMMENT ON COLUMN graphitron_argmapping_step.repeats_own_name IS 'whether the head was the call''s own name rather than something it opens into';
 
+-- Where each written argMapping entry lands under each occurrence of its call: a supertype, one subtype
+-- per thing a path can land on, each written by the stage that can see it. An argument path lands on an
+-- occurrence, stated by argmapping-landings; a @construct's right-hand side lands in its parent, a
+-- column of the parent's row or a chain of accessors on the parent's object, stated by
+-- occurrence-bindings once the depths have said what the parent is.
 CREATE TABLE graphitron_argmapping_landing (
   graph_name         VARCHAR   NOT NULL,
   coordinate         VARCHAR   NOT NULL,
@@ -4204,27 +4210,22 @@ CREATE TABLE graphitron_argmapping_landing (
   target_kind        VARCHAR   NOT NULL,
   target_name        VARCHAR   NOT NULL,
   call_coordinate    VARCHAR   NOT NULL,
-  landing_coordinate VARCHAR   NOT NULL,
-  trailing_name      VARCHAR,
-  repeats_own_name   BOOLEAN   NOT NULL,
-  descends           BOOLEAN   NOT NULL,
-  receives           VARCHAR   NOT NULL,
-  component_kind     VARCHAR,
+  kind               VARCHAR   NOT NULL,
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
                call_coordinate),
-  CHECK (receives IN ('WHOLE', 'COLUMN', 'COMPONENT')),
-  CHECK ((component_kind IS NOT NULL) = (receives = 'COMPONENT')),
+  -- What a subtype references, so a subtype row can only hang under a landing of its own kind.
+  UNIQUE (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
+          call_coordinate, kind),
+  CHECK (kind IN ('OCCURRENCE', 'COLUMN', 'ACCESSOR')),
   -- The pair, so a landing cannot outlive what an author wrote.
   FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name)
     REFERENCES graphitron_argmapping_pair (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name)
     ON DELETE CASCADE,
-  -- The call's occurrence and the landing's, so a place the corpus no longer reaches takes its rows.
+  -- The call's occurrence, so a place the corpus no longer reaches takes its rows.
   FOREIGN KEY (graph_name, call_coordinate)
-    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
-  FOREIGN KEY (graph_name, landing_coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_argmapping_landing IS 'Where one written argMapping entry''s argument path lands under one occurrence of its call: one row per entry and call occurrence whose path resolves. For example input.ids on @service at Query.filmsByPath lands on Query.filmsByPath(input.ids:).';
+COMMENT ON TABLE graphitron_argmapping_landing IS 'Where one written argMapping entry''s path lands under one occurrence of its call, and what it lands on: one row per entry and call occurrence whose path resolves. For example input.ids on @service at Query.filmsByPath lands on an occurrence, Query.filmsByPath(input.ids:), and languageId: original_language_id on @construct at Film.originalLanguage on the column film.original_language_id under each occurrence of Film.originalLanguage.';
 COMMENT ON COLUMN graphitron_argmapping_landing.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_argmapping_landing.coordinate IS 'the element the mapping''s application is on; with the directive, the ordinal, the owner and the parameter, its graphitron_argmapping_pair';
 COMMENT ON COLUMN graphitron_argmapping_landing.directive_name IS 'the mapping''s directive';
@@ -4233,15 +4234,179 @@ COMMENT ON COLUMN graphitron_argmapping_landing.owner IS 'what the mapping is wr
 COMMENT ON COLUMN graphitron_argmapping_landing.target_kind IS 'what the pair''s left side is, as on graphitron_ast_argmapping_pair_entry; with its name, the pair''s part of the key';
 COMMENT ON COLUMN graphitron_argmapping_landing.target_name IS 'the pair''s left side, completing the pair''s key';
 COMMENT ON COLUMN graphitron_argmapping_landing.call_coordinate IS 'the occurrence of the field, argument or input field the directive is written on, completing the key: a field of a nested type is reached once per parent, and the path resolves under each';
-COMMENT ON COLUMN graphitron_argmapping_landing.landing_coordinate IS 'the argument or input-field occurrence the path names; what it is, its column, table or node identity, is that occurrence''s own binding, not restated here';
-COMMENT ON COLUMN graphitron_argmapping_landing.trailing_name IS 'the path''s last name where it names nothing under the landing, NULL where every name was consumed: what the value at the landing opens into. Past a node id, whose element claims NODE_ID, a key column of it, which the landing''s binding resolves and judges; past a generated scalar, one of the components its kind decodes a value into, as graphitron_generated_scalar_component lists them. A name past anything else, or past a generated scalar naming none of its components, lands nowhere';
-COMMENT ON COLUMN graphitron_argmapping_landing.descends IS 'whether the path goes past the slot it opens, an argument of a field-level call or the argument or input field the directive is written on, rather than stopping on it';
-COMMENT ON COLUMN graphitron_argmapping_landing.receives IS 'what the landing hands over: COMPONENT, the one component of a generated scalar''s decoded value that trailing_name names; for a node id COLUMN, the one key column the path names past the id; WHOLE otherwise, the value as it arrives, for a node id the whole key wherever the path stops on it or descends onto it, the encoded id at an @outbox payload key, whose clients see the id as the API does';
-COMMENT ON COLUMN graphitron_argmapping_landing.component_kind IS 'at COMPONENT, the generated scalar''s kind, which with trailing_name keys the component in graphitron_generated_scalar_component, the class it is decoded as among its facts; NULL otherwise';
-COMMENT ON COLUMN graphitron_argmapping_landing.repeats_own_name IS 'whether the path began with the call''s own name, as an argument-level or input-field-level argMapping was once required to: a spelling that still resolves';
-CREATE INDEX graphitron_argmapping_landing_landing_ix
-  ON graphitron_argmapping_landing (graph_name, landing_coordinate);
-COMMENT ON INDEX graphitron_argmapping_landing_landing_ix IS 'A reader holding an occurrence asks whether an argMapping entry hands it to a call, by the occurrence''s coordinate, and the primary key, led by the entry, serves none of that.';
+COMMENT ON COLUMN graphitron_argmapping_landing.kind IS 'what the path lands on, the column identifying the subtype: OCCURRENCE, an argument, input field or result field, graphitron_argmapping_landing_occurrence; COLUMN, a column of the parent''s row under a @construct, graphitron_argmapping_landing_column; ACCESSOR, a chain of members on the parent''s object under a @construct, graphitron_argmapping_landing_accessor';
+
+CREATE TABLE graphitron_argmapping_landing_occurrence (
+  graph_name         VARCHAR   NOT NULL,
+  coordinate         VARCHAR   NOT NULL,
+  directive_name     VARCHAR   NOT NULL,
+  ordinal            INT       NOT NULL,
+  owner              VARCHAR   NOT NULL,
+  target_kind        VARCHAR   NOT NULL,
+  target_name        VARCHAR   NOT NULL,
+  call_coordinate    VARCHAR   NOT NULL,
+  kind               VARCHAR   NOT NULL,
+  landing_coordinate VARCHAR   NOT NULL,
+  trailing_name      VARCHAR,
+  repeats_own_name   BOOLEAN   NOT NULL,
+  descends           BOOLEAN   NOT NULL,
+  receives           VARCHAR   NOT NULL,
+  component_kind     VARCHAR,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
+               call_coordinate),
+  CHECK (kind = 'OCCURRENCE'),
+  CHECK (receives IN ('WHOLE', 'COLUMN', 'COMPONENT')),
+  CHECK ((component_kind IS NOT NULL) = (receives = 'COMPONENT')),
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
+               call_coordinate, kind)
+    REFERENCES graphitron_argmapping_landing (graph_name, coordinate, directive_name, ordinal, owner,
+                                              target_kind, target_name, call_coordinate, kind)
+    ON DELETE CASCADE,
+  -- The landing's occurrence, so a place the corpus no longer reaches takes its rows.
+  FOREIGN KEY (graph_name, landing_coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_argmapping_landing_occurrence IS 'The occurrence one written argMapping entry''s argument path lands on under one occurrence of its call: one row per entry and call occurrence whose argument path resolves. For example input.ids on @service at Query.filmsByPath lands on Query.filmsByPath(input.ids:).';
+COMMENT ON COLUMN graphitron_argmapping_landing_occurrence.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_argmapping_landing_occurrence.coordinate IS 'the element the mapping''s application is on; with the directive, the ordinal, the owner and the parameter, its graphitron_argmapping_pair';
+COMMENT ON COLUMN graphitron_argmapping_landing_occurrence.directive_name IS 'the mapping''s directive';
+COMMENT ON COLUMN graphitron_argmapping_landing_occurrence.ordinal IS 'its application''s ordinal';
+COMMENT ON COLUMN graphitron_argmapping_landing_occurrence.owner IS 'what the mapping is written under in its application';
+COMMENT ON COLUMN graphitron_argmapping_landing_occurrence.target_kind IS 'what the pair''s left side is, as on graphitron_ast_argmapping_pair_entry; with its name, the pair''s part of the key';
+COMMENT ON COLUMN graphitron_argmapping_landing_occurrence.target_name IS 'the pair''s left side, completing the pair''s key';
+COMMENT ON COLUMN graphitron_argmapping_landing_occurrence.call_coordinate IS 'the occurrence of the field, argument or input field the directive is written on, completing the key';
+COMMENT ON COLUMN graphitron_argmapping_landing_occurrence.kind IS 'always OCCURRENCE, pinned so the foreign key holds the row to a landing of that kind';
+COMMENT ON COLUMN graphitron_argmapping_landing_occurrence.landing_coordinate IS 'the argument or input-field occurrence the path names; what it is, its column, table or node identity, is that occurrence''s own binding, not restated here';
+COMMENT ON COLUMN graphitron_argmapping_landing_occurrence.trailing_name IS 'the path''s last name where it names nothing under the landing, NULL where every name was consumed: what the value at the landing opens into. Past a node id, whose element claims NODE_ID, a key column of it, which the landing''s binding resolves and judges; past a generated scalar, one of the components its kind decodes a value into, as graphitron_generated_scalar_component lists them. A name past anything else, or past a generated scalar naming none of its components, lands nowhere';
+COMMENT ON COLUMN graphitron_argmapping_landing_occurrence.descends IS 'whether the path goes past the slot it opens, an argument of a field-level call or the argument or input field the directive is written on, rather than stopping on it';
+COMMENT ON COLUMN graphitron_argmapping_landing_occurrence.receives IS 'what the landing hands over: COMPONENT, the one component of a generated scalar''s decoded value that trailing_name names; for a node id COLUMN, the one key column the path names past the id; WHOLE otherwise, the value as it arrives, for a node id the whole key wherever the path stops on it or descends onto it, the encoded id at an @outbox payload key, whose clients see the id as the API does';
+COMMENT ON COLUMN graphitron_argmapping_landing_occurrence.component_kind IS 'at COMPONENT, the generated scalar''s kind, which with trailing_name keys the component in graphitron_generated_scalar_component, the class it is decoded as among its facts; NULL otherwise';
+COMMENT ON COLUMN graphitron_argmapping_landing_occurrence.repeats_own_name IS 'whether the path began with the call''s own name, as an argument-level or input-field-level argMapping was once required to: a spelling that still resolves';
+CREATE INDEX graphitron_argmapping_landing_occurrence_landing_ix
+  ON graphitron_argmapping_landing_occurrence (graph_name, landing_coordinate);
+COMMENT ON INDEX graphitron_argmapping_landing_occurrence_landing_ix IS 'A reader holding an occurrence asks whether an argMapping entry hands it to a call, by the occurrence''s coordinate, and the primary key, led by the entry, serves none of that.';
+
+CREATE TABLE graphitron_argmapping_landing_column (
+  graph_name        VARCHAR   NOT NULL,
+  coordinate        VARCHAR   NOT NULL,
+  directive_name    VARCHAR   NOT NULL,
+  ordinal           INT       NOT NULL,
+  owner             VARCHAR   NOT NULL,
+  target_kind       VARCHAR   NOT NULL,
+  target_name       VARCHAR   NOT NULL,
+  call_coordinate   VARCHAR   NOT NULL,
+  kind              VARCHAR   NOT NULL,
+  table_source_name VARCHAR   NOT NULL,
+  table_schema      VARCHAR   NOT NULL,
+  table_name        VARCHAR   NOT NULL,
+  column_name       VARCHAR   NOT NULL,
+  matched_by        VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
+               call_coordinate),
+  CHECK (kind = 'COLUMN'),
+  CHECK (directive_name = 'construct'),
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
+               call_coordinate, kind)
+    REFERENCES graphitron_argmapping_landing (graph_name, coordinate, directive_name, ordinal, owner,
+                                              target_kind, target_name, call_coordinate, kind)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_argmapping_landing_column IS 'The column of the parent''s row one @construct mapping entry names under one occurrence of the construct field: one row per entry and construct occurrence whose row is read from one table and whose one-name path names exactly one of its columns. For example languageId: original_language_id on @construct at Film.originalLanguage lands on public.film.original_language_id under each occurrence of Film.originalLanguage.';
+COMMENT ON COLUMN graphitron_argmapping_landing_column.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_argmapping_landing_column.coordinate IS 'the construct field, as the pair spells it; with the directive, the ordinal, the owner and the slot, its graphitron_argmapping_pair';
+COMMENT ON COLUMN graphitron_argmapping_landing_column.directive_name IS 'always construct';
+COMMENT ON COLUMN graphitron_argmapping_landing_column.ordinal IS 'its application''s ordinal';
+COMMENT ON COLUMN graphitron_argmapping_landing_column.owner IS 'what the mapping is written under in its application';
+COMMENT ON COLUMN graphitron_argmapping_landing_column.target_kind IS 'what the pair''s left side is; with its name, the pair''s part of the key';
+COMMENT ON COLUMN graphitron_argmapping_landing_column.target_name IS 'the pair''s left side, the slot it fills';
+COMMENT ON COLUMN graphitron_argmapping_landing_column.call_coordinate IS 'the occurrence of the construct field the path is looked up under, completing the key: the row it is read from is where the path looks';
+COMMENT ON COLUMN graphitron_argmapping_landing_column.kind IS 'always COLUMN, pinned so the foreign key holds the row to a landing of that kind';
+COMMENT ON COLUMN graphitron_argmapping_landing_column.table_source_name IS 'the catalog source of the table the construct occurrence''s row is read from, as graphitron_occurrence_source_table names it';
+COMMENT ON COLUMN graphitron_argmapping_landing_column.table_schema IS 'that table''s schema';
+COMMENT ON COLUMN graphitron_argmapping_landing_column.table_name IS 'that table';
+COMMENT ON COLUMN graphitron_argmapping_landing_column.column_name IS 'the one column the path''s name reaches on it, as sql_column_spelling resolves a spelling';
+COMMENT ON COLUMN graphitron_argmapping_landing_column.matched_by IS 'which of the column''s names the spelling met, as sql_column_spelling states it: what a column binding filled from the landing records';
+
+CREATE TABLE graphitron_argmapping_landing_accessor (
+  graph_name              VARCHAR   NOT NULL,
+  coordinate              VARCHAR   NOT NULL,
+  directive_name          VARCHAR   NOT NULL,
+  ordinal                 INT       NOT NULL,
+  owner                   VARCHAR   NOT NULL,
+  target_kind             VARCHAR   NOT NULL,
+  target_name             VARCHAR   NOT NULL,
+  call_coordinate         VARCHAR   NOT NULL,
+  kind                    VARCHAR   NOT NULL,
+  start_class             VARCHAR   NOT NULL,
+  declared_type           VARCHAR   NOT NULL,
+  target_class_name       VARCHAR   NOT NULL,
+  target_class_source_ref VARCHAR,
+  target_class_name_ref   VARCHAR,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
+               call_coordinate),
+  CHECK (kind = 'ACCESSOR'),
+  CHECK (directive_name = 'construct'),
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
+               call_coordinate, kind)
+    REFERENCES graphitron_argmapping_landing (graph_name, coordinate, directive_name, ordinal, owner,
+                                              target_kind, target_name, call_coordinate, kind)
+    ON DELETE CASCADE,
+  CHECK ((target_class_source_ref IS NULL) = (target_class_name_ref IS NULL)),
+  CHECK (target_class_name_ref IS NULL OR target_class_name_ref = target_class_name)
+);
+COMMENT ON TABLE graphitron_argmapping_landing_accessor IS 'The chain of members on the parent''s object one @construct mapping entry names under one occurrence of the construct field: one row per entry and construct occurrence whose parent is a service''s object and whose path names one member a name. For example languageId: ref.languageId on @construct at LanguageHolder.owner calls ref() on the LanguageHolder, then languageId() on what it delivers, declared java.lang.Integer.';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor.coordinate IS 'the construct field, as the pair spells it; with the directive, the ordinal, the owner and the slot, its graphitron_argmapping_pair';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor.directive_name IS 'always construct';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor.ordinal IS 'its application''s ordinal';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor.owner IS 'what the mapping is written under in its application';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor.target_kind IS 'what the pair''s left side is; with its name, the pair''s part of the key';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor.target_name IS 'the pair''s left side, the slot it fills';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor.call_coordinate IS 'the occurrence of the construct field the path is looked up under, completing the key: its parent''s object is where the chain starts';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor.kind IS 'always ACCESSOR, pinned so the foreign key holds the row to a landing of that kind';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor.start_class IS 'the class of the parent''s object, as graphitron_occurrence_source_object names it, the chain''s first member being called on it';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor.declared_type IS 'the type the chain''s last member declares, as declared: a primitive stays primitive, int, and is boxed only where a slot''s Java type is stated';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor.target_class_name IS 'the class the chain reaches: its last member''s element class where it delivers a container, else its erased class, else the type it declares';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor.target_class_source_ref IS 'the classpath entry half of the class''s code_class key, nullable so the class''s removal sets the reference null rather than cascading; null where none of the graph''s entries declares the class, a primitive among them';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor.target_class_name_ref IS 'the name half of the class''s key, equal to target_class_name while the class stands';
+
+CREATE TABLE graphitron_argmapping_landing_accessor_step (
+  graph_name       VARCHAR   NOT NULL,
+  coordinate       VARCHAR   NOT NULL,
+  directive_name   VARCHAR   NOT NULL,
+  ordinal          INT       NOT NULL,
+  owner            VARCHAR   NOT NULL,
+  target_kind      VARCHAR   NOT NULL,
+  target_name      VARCHAR   NOT NULL,
+  call_coordinate  VARCHAR   NOT NULL,
+  position         INT       NOT NULL,
+  slot_source_name VARCHAR   NOT NULL,
+  slot_class_name  VARCHAR   NOT NULL,
+  slot_method_name VARCHAR   NOT NULL,
+  slot_descriptor  VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
+               call_coordinate, position),
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
+               call_coordinate)
+    REFERENCES graphitron_argmapping_landing_accessor (graph_name, coordinate, directive_name, ordinal, owner,
+                                                       target_kind, target_name, call_coordinate)
+    ON DELETE CASCADE,
+  CHECK (position >= 0)
+);
+COMMENT ON TABLE graphitron_argmapping_landing_accessor_step IS 'One member call an accessor landing makes: one row per landing and position. For example languageId: ref.languageId on @construct at LanguageHolder.owner calls ref() at 0 and languageId() at 1.';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.coordinate IS 'the construct field; with the six columns after it and call_coordinate, the accessor landing';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.directive_name IS 'always construct';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.ordinal IS 'its application''s ordinal';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.owner IS 'what the mapping is written under in its application';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.target_kind IS 'what the pair''s left side is';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.target_name IS 'the pair''s left side';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.call_coordinate IS 'the construct occurrence, completing the landing''s key';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.position IS 'the call''s place in the chain, 0 for the member called on the parent''s object, completing the key';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.slot_source_name IS 'the classpath entry of the member called';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.slot_class_name IS 'the class declaring the member, the one the step before delivers';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.slot_method_name IS 'the member''s method';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.slot_descriptor IS 'the member''s descriptor, completing its code_read_slot key';
 
 -- A generated scalar's component landing where its call is still rendered without the store: stated
 -- once by occurrence-producers, which writes the routine calls it reads, for the generated scalar
@@ -4259,7 +4424,7 @@ CREATE TABLE graphitron_argmapping_landing_deferral (
                call_coordinate),
   FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
                call_coordinate)
-    REFERENCES graphitron_argmapping_landing (graph_name, coordinate, directive_name, ordinal, owner,
+    REFERENCES graphitron_argmapping_landing_occurrence (graph_name, coordinate, directive_name, ordinal, owner,
                                               target_kind, target_name, call_coordinate)
     ON DELETE CASCADE,
   CHECK (directive_name IN ('condition', 'routine'))
@@ -7420,8 +7585,18 @@ INSERT INTO graphitron_generated_scalar_component VALUES
   ('TYPE_NAME',   'name',      'java.lang.String');
 
 -- A landing on a component names one of these, which is declared after the landing.
-ALTER TABLE graphitron_argmapping_landing ADD FOREIGN KEY (component_kind, trailing_name)
+ALTER TABLE graphitron_argmapping_landing_occurrence ADD FOREIGN KEY (component_kind, trailing_name)
   REFERENCES graphitron_generated_scalar_component (kind, component);
+
+-- A @construct's landings name a column and a class's members, which are declared after the landings.
+-- The column, so a column the catalog no longer has takes the landing with it.
+ALTER TABLE graphitron_argmapping_landing_column ADD FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
+  REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE;
+-- The class reached, through the row's own copy of its key, where the reading read the class at all.
+ALTER TABLE graphitron_argmapping_landing_accessor ADD FOREIGN KEY (target_class_source_ref, target_class_name_ref)
+  REFERENCES code_class (source_name, class_name) ON DELETE SET NULL;
+ALTER TABLE graphitron_argmapping_landing_accessor_step ADD FOREIGN KEY (slot_source_name, slot_class_name, slot_method_name, slot_descriptor)
+  REFERENCES code_read_slot (source_name, class_name, method_name, descriptor) ON DELETE CASCADE;
 
 CREATE TABLE graphitron_scalar_class (
   graph_name VARCHAR   NOT NULL,
@@ -9437,7 +9612,7 @@ CREATE TABLE graphitron_join_path_step_parameter_pair (
     ON DELETE CASCADE,
   -- The pair's landing under the step's occurrence, so the two cannot drift.
   FOREIGN KEY (graph_name, pair_coordinate, directive_name, ordinal, owner, target_kind, target_name, coordinate)
-    REFERENCES graphitron_argmapping_landing
+    REFERENCES graphitron_argmapping_landing_occurrence
       (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate)
     ON DELETE CASCADE,
   CHECK (directive_name = 'routine')
@@ -10469,7 +10644,7 @@ CREATE TABLE graphitron_argmapping_landing_key_column (
                bound),
   -- The landing it projects, so a projection cannot outlive the path that wrote it.
   FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate)
-    REFERENCES graphitron_argmapping_landing
+    REFERENCES graphitron_argmapping_landing_occurrence
       (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate)
     ON DELETE CASCADE,
   -- The key column of the node binding at the landing, so a binding that changes takes it.
@@ -10615,7 +10790,7 @@ COMMENT ON TABLE graphitron_occurrence_slot_fill IS 'One slot a field of a nesti
 COMMENT ON COLUMN graphitron_occurrence_slot_fill.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_slot_fill.coordinate IS 'the occurrence of the field reading the slot, at its nested coordinate, its parent a nesting occurrence';
 COMMENT ON COLUMN graphitron_occurrence_slot_fill.position IS 'the slot''s position among the field''s slots, as graphitron_element_slot states it';
-COMMENT ON COLUMN graphitron_occurrence_slot_fill.kind IS 'what fills it: COLUMN, a column of the parent''s row; VALUE, an accessor chain read off the object a service handed back. The column identifying the fill''s subtype';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill.kind IS 'what fills it: COLUMN, a column of the parent''s row, detailed by graphitron_occurrence_slot_fill_column; VALUE, an accessor chain read off the object a service handed back, which is the accessor landing of the @construct pair filling the slot, graphitron_argmapping_landing_accessor, and so has no subtype of its own';
 
 CREATE TABLE graphitron_occurrence_slot_fill_column (
   graph_name        VARCHAR NOT NULL,
@@ -10643,52 +10818,6 @@ COMMENT ON COLUMN graphitron_occurrence_slot_fill_column.table_schema IS 'the pa
 COMMENT ON COLUMN graphitron_occurrence_slot_fill_column.table_name IS 'the parent''s table';
 COMMENT ON COLUMN graphitron_occurrence_slot_fill_column.column_name IS 'the column filling the slot, as the column or foreign node id binding of the occurrence resolved it, under a @construct the one its mapping names';
 
-CREATE TABLE graphitron_occurrence_slot_fill_value (
-  graph_name    VARCHAR NOT NULL,
-  coordinate    VARCHAR NOT NULL,
-  position      INT     NOT NULL,
-  kind          VARCHAR NOT NULL,
-  start_class   VARCHAR NOT NULL,
-  declared_type VARCHAR NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, position),
-  FOREIGN KEY (graph_name, coordinate, position, kind)
-    REFERENCES graphitron_occurrence_slot_fill (graph_name, coordinate, position, kind) ON DELETE CASCADE,
-  CHECK (kind = 'VALUE')
-);
-COMMENT ON TABLE graphitron_occurrence_slot_fill_value IS 'The accessor chain filling a slot off the object a service handed back: one row per field occurrence and slot position a value fills. For example LanguageHolder.stub.languageId, under a @construct mapping language_id to languageId, fills its slot at 0 by calling languageId() on the LanguageHolder, declared java.lang.Integer.';
-COMMENT ON COLUMN graphitron_occurrence_slot_fill_value.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_slot_fill_value.coordinate IS 'the occurrence of the field reading the slot; with the position the fill';
-COMMENT ON COLUMN graphitron_occurrence_slot_fill_value.position IS 'the slot''s position among the field''s slots, completing the key';
-COMMENT ON COLUMN graphitron_occurrence_slot_fill_value.kind IS 'always VALUE, pinned so the foreign key holds the row to a fill of that kind';
-COMMENT ON COLUMN graphitron_occurrence_slot_fill_value.start_class IS 'the class of the parent''s object, as graphitron_occurrence_source_object names it, the chain''s first member being called on it';
-COMMENT ON COLUMN graphitron_occurrence_slot_fill_value.declared_type IS 'the type the chain''s last member declares, as declared: a primitive stays primitive, int, and is boxed only where graphitron_construct_component states the component';
-
-CREATE TABLE graphitron_occurrence_slot_fill_value_step (
-  graph_name       VARCHAR NOT NULL,
-  coordinate       VARCHAR NOT NULL,
-  position         INT     NOT NULL,
-  step             INT     NOT NULL,
-  slot_source_name VARCHAR NOT NULL,
-  slot_class_name  VARCHAR NOT NULL,
-  slot_method_name VARCHAR NOT NULL,
-  slot_descriptor  VARCHAR NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, position, step),
-  FOREIGN KEY (graph_name, coordinate, position)
-    REFERENCES graphitron_occurrence_slot_fill_value (graph_name, coordinate, position) ON DELETE CASCADE,
-  FOREIGN KEY (slot_source_name, slot_class_name, slot_method_name, slot_descriptor)
-    REFERENCES code_read_slot (source_name, class_name, method_name, descriptor) ON DELETE CASCADE,
-  CHECK (step >= 0)
-);
-COMMENT ON TABLE graphitron_occurrence_slot_fill_value_step IS 'One member call in the chain filling a slot off a service''s object: one row per field occurrence, slot position and step. For example LanguageHolder.owner.owner, under a @construct mapping language_id to ref.languageId, calls ref() at 0 and languageId() at 1.';
-COMMENT ON COLUMN graphitron_occurrence_slot_fill_value_step.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_slot_fill_value_step.coordinate IS 'the occurrence of the field reading the slot; with the position its value fill';
-COMMENT ON COLUMN graphitron_occurrence_slot_fill_value_step.position IS 'the slot''s position among the field''s slots';
-COMMENT ON COLUMN graphitron_occurrence_slot_fill_value_step.step IS 'the call''s place in the chain, 0 for the member called on the parent''s object, completing the key';
-COMMENT ON COLUMN graphitron_occurrence_slot_fill_value_step.slot_source_name IS 'the classpath entry of the member called';
-COMMENT ON COLUMN graphitron_occurrence_slot_fill_value_step.slot_class_name IS 'the class declaring the member, the one the step before delivers';
-COMMENT ON COLUMN graphitron_occurrence_slot_fill_value_step.slot_method_name IS 'the member''s method';
-COMMENT ON COLUMN graphitron_occurrence_slot_fill_value_step.slot_descriptor IS 'the member''s descriptor, completing its code_read_slot key';
-
 -- The values a type a @construct builds holds, one per slot its fields read, each as the Java type
 -- every fill of the slot agrees on: what the record the construct builds is made of.
 CREATE TABLE graphitron_field_slot_fill_type (
@@ -10698,10 +10827,10 @@ CREATE TABLE graphitron_field_slot_fill_type (
   position           INT     NOT NULL,
   value_type         VARCHAR NOT NULL,
   kind               VARCHAR NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, element_coordinate, position, value_type),
-  -- What every writer merges on: a stage stating a fill another stage stated as the other kind finds
-  -- no row of its own kind and fails on the primary key, rather than taking the other's row as its own.
-  UNIQUE (graph_name, coordinate, element_coordinate, position, value_type, kind),
+  -- Keyed by kind too, which is what every writer merges on: each writer states its own kind's rows,
+  -- so a field filling a slot with one type from a column and from an accessor chain has a row of each
+  -- kind, and a reader asking which types a slot is filled with takes the distinct types.
+  PRIMARY KEY (graph_name, coordinate, element_coordinate, position, value_type, kind),
   -- The slot filled, so a slot the type no longer reads takes its fills with it.
   FOREIGN KEY (graph_name, element_coordinate, position)
     REFERENCES graphitron_element_slot (graph_name, coordinate, position) ON DELETE CASCADE,
@@ -10711,13 +10840,13 @@ CREATE TABLE graphitron_field_slot_fill_type (
   CHECK (position >= 0),
   CHECK (kind IN ('COLUMN', 'VALUE', 'LITERAL'))
 );
-COMMENT ON TABLE graphitron_field_slot_fill_type IS 'One Java type a field fills one slot of the type it returns with: at this field, the slot this element reads at this position is filled with a value of this Java type. For example Film.originalLanguage, mapping language_id to original_language_id, fills LanguageStub.languageId''s slot at 0 with a java.lang.Integer, a COLUMN row, and a construct writing nb: "Mangelen finnes ikke" fills Feilnavn.nb''s with a java.lang.String, a LITERAL row.';
+COMMENT ON TABLE graphitron_field_slot_fill_type IS 'One Java type a field fills one slot of the type it returns with from one kind of source: at this field, the slot this element reads at this position is filled with a value of this Java type, from a column, an accessor chain or a text. For example Film.originalLanguage, mapping language_id to original_language_id, fills LanguageStub.languageId''s slot at 0 with a java.lang.Integer, a COLUMN row, and a construct writing nb: "Mangelen finnes ikke" fills Feilnavn.nb''s with a java.lang.String, a LITERAL row.';
 COMMENT ON COLUMN graphitron_field_slot_fill_type.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_field_slot_fill_type.coordinate IS 'the field filling the slot: a nesting field, whose occurrences fill it from their parent''s row or off a service''s object, or a field carrying a @construct whose mapping fills it with a text';
 COMMENT ON COLUMN graphitron_field_slot_fill_type.element_coordinate IS 'the field of the returned type reading the slot; with the position, its graphitron_element_slot';
 COMMENT ON COLUMN graphitron_field_slot_fill_type.position IS 'the slot''s position among the ones that field reads';
 COMMENT ON COLUMN graphitron_field_slot_fill_type.value_type IS 'the Java type the slot is filled with: a column''s binding type, after any converter it carries, which is what the fetcher reads; for an accessor chain the type its last member declares, a primitive boxed, so an int accessor and an INTEGER column agree; or java.lang.String for a text. A field whose occurrences fill one slot with columns of several types has a row for each, which the slot''s readers refuse';
-COMMENT ON COLUMN graphitron_field_slot_fill_type.kind IS 'which source the fill comes from, and so which stage states the row: COLUMN, a column of the parent''s row under a nesting occurrence of the field, stated by occurrence-bindings from graphitron_occurrence_slot_fill_column; VALUE, an accessor chain off the object a service handed back under a nesting occurrence of the field, stated by occurrence-bindings from graphitron_occurrence_slot_fill_value; LITERAL, a text the field''s @construct writes, stated by binding-claims from graphitron_construct_slot. A type a column and a value both give, a field reached under a row and an object, is stated once, as COLUMN. No source adds columns, so there are no subtype tables';
+COMMENT ON COLUMN graphitron_field_slot_fill_type.kind IS 'which source the fill comes from, and so which stage states the row: COLUMN, a column of the parent''s row under a nesting occurrence of the field, stated by occurrence-bindings from graphitron_occurrence_slot_fill_column; VALUE, an accessor chain off the object a service handed back under a nesting occurrence of the field, stated by occurrence-bindings from the accessor landings, graphitron_argmapping_landing_accessor, of the @construct pairs filling its slots; LITERAL, a text the field''s @construct writes, stated by binding-claims from graphitron_construct_slot. A type a column and a value both give, a field reached under a row and an object, is stated once, as COLUMN. No source adds columns, so there are no subtype tables';
 
 CREATE TABLE graphitron_construct_component (
   graph_name VARCHAR NOT NULL,
@@ -10796,7 +10925,7 @@ CREATE TABLE graphitron_occurrence_absence_value (
     REFERENCES graphitron_occurrence_provable_member (graph_name, coordinate) ON DELETE CASCADE,
   -- The value fill, which it goes with.
   FOREIGN KEY (graph_name, coordinate, position)
-    REFERENCES graphitron_occurrence_slot_fill_value (graph_name, coordinate, position) ON DELETE CASCADE
+    REFERENCES graphitron_occurrence_slot_fill (graph_name, coordinate, position) ON DELETE CASCADE
 );
 COMMENT ON TABLE graphitron_occurrence_absence_value IS 'One value off a service''s object whose null makes a field occurrence under a @construct absent: one row per occurrence and slot position. For example LanguageHolder.owner.owner is absent where the holder''s ref().languageId() is null.';
 COMMENT ON COLUMN graphitron_occurrence_absence_value.graph_name IS 'the owning graph''s partition, carried from the occurrence';
@@ -11234,7 +11363,7 @@ CREATE TABLE graphitron_occurrence_call_parameter_pair (
     ON DELETE CASCADE,
   -- The pair's landing under the call, so the two cannot drift.
   FOREIGN KEY (graph_name, pair_coordinate, directive_name, ordinal, owner, target_kind, target_name, coordinate)
-    REFERENCES graphitron_argmapping_landing
+    REFERENCES graphitron_argmapping_landing_occurrence
       (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate)
     ON DELETE CASCADE
 );
@@ -15216,6 +15345,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrences', 'graphitron_occurrence_input_type'),
   ('argmapping-landings', 'graphitron_argmapping_entry_call'),
   ('argmapping-landings', 'graphitron_argmapping_landing'),
+  ('argmapping-landings', 'graphitron_argmapping_landing_occurrence'),
   ('argmapping-landings', 'graphitron_argmapping_step'),
   ('argmapping-landings', 'graphitron_entry_defect'),
   ('argmapping-landings', 'graphitron_defect'),
@@ -15373,11 +15503,13 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_defect_detail'),
   ('occurrence-bindings', 'graphitron_occurrence_binding'),
   ('occurrence-bindings', 'graphitron_occurrence_column'),
+  ('occurrence-bindings', 'graphitron_argmapping_landing'),
+  ('occurrence-bindings', 'graphitron_argmapping_landing_column'),
+  ('occurrence-bindings', 'graphitron_argmapping_landing_accessor'),
+  ('occurrence-bindings', 'graphitron_argmapping_landing_accessor_step'),
   ('occurrence-bindings', 'graphitron_occurrence_slot_fill'),
   ('occurrence-bindings', 'graphitron_field_slot_fill_type'),
   ('occurrence-bindings', 'graphitron_occurrence_slot_fill_column'),
-  ('occurrence-bindings', 'graphitron_occurrence_slot_fill_value'),
-  ('occurrence-bindings', 'graphitron_occurrence_slot_fill_value_step'),
   ('occurrence-bindings', 'graphitron_occurrence_column_conversion'),
   ('occurrence-bindings', 'graphitron_occurrence_nesting'),
   ('occurrence-bindings', 'graphitron_occurrence_provable_member'),
@@ -15999,6 +16131,9 @@ INSERT INTO meta_stage_write_kind VALUES
   ('occurrence-tenants', 'graphitron_occurrence_binding', 'kind', 'TENANT'),
   ('occurrence-values', 'graphitron_occurrence_binding', 'kind', 'VALUE'),
   ('binding-claims', 'graphitron_field_slot_fill_type', 'kind', 'LITERAL'),
+  ('argmapping-landings', 'graphitron_argmapping_landing', 'kind', 'OCCURRENCE'),
+  ('occurrence-bindings', 'graphitron_argmapping_landing', 'kind', 'COLUMN'),
+  ('occurrence-bindings', 'graphitron_argmapping_landing', 'kind', 'ACCESSOR'),
   ('occurrence-bindings', 'graphitron_field_slot_fill_type', 'kind', 'COLUMN'),
   ('occurrence-bindings', 'graphitron_field_slot_fill_type', 'kind', 'VALUE');
 
@@ -16711,11 +16846,11 @@ INSERT INTO meta_grain VALUES
    'one slot one field of a nesting type reads under one nesting occurrence, in one graph',
    'graph_name, coordinate, position', 'sdl'),
   ('field-slot-fill-type',
-   'one Java type one field fills one slot of the type it returns with, in one graph',
-   'graph_name, coordinate, element_coordinate, position, value_type', 'sdl'),
-  ('occurrence-slot-fill-step',
-   'one member call in the chain filling one slot of one field occurrence off a service''s object, in one graph',
-   'graph_name, coordinate, position, step', 'sdl'),
+   'one Java type one field fills one slot of the type it returns with from one kind of source, in one graph',
+   'graph_name, coordinate, element_coordinate, position, value_type, kind', 'sdl'),
+  ('graph-argmapping-pair-call-position',
+   'one member call at one position of the chain one @construct mapping pair names under one occurrence of its field, in one graph',
+   'graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate, position', 'sdl'),
   ('construct-component',
    'one value one type a @construct builds holds, by its slot, in one graph',
    'graph_name, type_name, slot', 'sdl'),
@@ -18712,17 +18847,33 @@ INSERT INTO meta_relation VALUES
    'For example the filmId parameter of Query.filmsByOptionalLanguage''s condition takes the pair filmId: pick.languageRef.language_id, and a parameter its name or its type filled has no row.',
    'The provenance of a fill, stated on the derived fact: whether a written pair answered decides whether the fill can project a node id''s key column, and a reader reaches the pair''s landing by keys rather than joining back on a nullable parameter name. Written with the fills of each call kind, by the stage owning it.'),
   ('graphitron_argmapping_entry_call', 'graph-argmapping-pair-call', 'graphitron',
-   'One written argMapping entry binding a parameter to an argument path, under one occurrence of its call: one row per entry and call occurrence, whether the path resolves there or not.',
-   'For example input.ids on @service at Query.filmsByPath is taken under Query.filmsByPath, and so would a misspelt input.idz be.',
+   'One written argMapping entry binding a parameter or a slot to a path, under one occurrence of its call: one row per entry and call occurrence, whether the path resolves there or not.',
+   'For example input.ids on @service at Query.filmsByPath is taken under Query.filmsByPath, and so would a misspelt input.idz be; languageId: original_language_id on @construct at Film.originalLanguage is taken under each occurrence of Film.originalLanguage, the construct field being its call.',
    'Stated once because two rules build on it, the step heads and the refusal of a path that lands nowhere, both of the argmapping-landings stage, which each spelled it in a common table expression the rule files no longer hold. The landings and steps cannot stand in for it: they hold only the paths that resolve, and the refusal is about the ones that do not. Written by argmapping-landings ahead of its steps: the stage runs right after the one writing the occurrences, the last of its inputs to be written, and holds both readers. Carries the key alone: the path and where it was written are read off the pair, the call''s name and kind off its occurrence.'),
   ('graphitron_argmapping_landing_deferral', 'graph-argmapping-pair-call', 'graphitron',
    'A generated scalar''s component an argMapping entry lands where its call is still rendered without the store: one row per landing receiving a component under a @condition, or under a @routine that is no root''s, a child routine''s step.',
    'For example t: filter.sti.startType in the @condition on Query.filteredFilms(filter:) is one, and a pair of a query or mutation root''s @routine none.',
    'Three readers in two stages asked which component landings are deferred: the generated scalar defects of occurrence-tenants, which raise GENERATED_SCALAR_SITE_UNSUPPORTED at them and let them win over a scalar bound whole, and the undecoded check of occurrence-routes, which stands aside for them. Each spelled the routine call and its root producer again. Keyed by the landing, with a foreign key to it, so a landing the reading no longer states takes the row with it. Written by occurrence-producers, the first stage holding the routine calls, and staged.'),
   ('graphitron_argmapping_landing', 'graph-argmapping-pair-call', 'graphitron',
-   'Where one written argMapping entry''s argument path lands under one occurrence of its call: one row per entry and call occurrence whose path resolves.',
+   'Where one written argMapping entry''s path lands under one occurrence of its call, and what it lands on: one row per entry and call occurrence whose path resolves.',
+   'For example input.ids on @service at Query.filmsByPath lands on an occurrence, Query.filmsByPath(input.ids:), and languageId: original_language_id on @construct at Film.originalLanguage on the column film.original_language_id under each occurrence of Film.originalLanguage.',
+   'Whether an entry lands, stated once for every directive whose mapping names a path, so the refusal of a path that lands nowhere is one anti-join over graphitron_argmapping_entry_call whatever the path names. A supertype, one subtype per thing a path lands on, each written by the first stage holding its facts: an occurrence by argmapping-landings, right after the occurrences; a column of the parent''s row or a chain of accessors on the parent''s object by occurrence-bindings, since what the parent of a construct occurrence is, a table row or an object, is decided in the depths between the two. Each stage writes and prunes only its own kinds. A path that does not land has no row and a defect at its mapping string.'),
+  ('graphitron_argmapping_landing_occurrence', 'graph-argmapping-pair-call', 'graphitron',
+   'The occurrence one written argMapping entry''s argument path lands on under one occurrence of its call: one row per entry and call occurrence whose argument path resolves.',
    'For example input.ids on @service at Query.filmsByPath lands on Query.filmsByPath(input.ids:).',
-   'Where an author''s argument path goes, stated once per place its call is reached and nothing more: what the landing is, a column, a table or a node identity, is its occurrence''s own binding, so a reader joins the occurrence rather than finding a copy here. It replaces the candidate set, which enumerated every path an author might write at every coordinate to serve the few written. A path that does not land has no row and a defect at its mapping string.'),
+   'Where an author''s argument path goes, stated once per place its call is reached and nothing more: what the landing is, a column, a table or a node identity, is its occurrence''s own binding, so a reader joins the occurrence rather than finding a copy here. It replaces the candidate set, which enumerated every path an author might write at every coordinate to serve the few written. Every reader at or before the depths reads this subtype rather than the supertype, whose other kinds are written later. Written by argmapping-landings with its supertype rows, cascading from them.'),
+  ('graphitron_argmapping_landing_column', 'graph-argmapping-pair-call', 'graphitron',
+   'The column of the parent''s row one @construct mapping entry names under one occurrence of the construct field: one row per entry and construct occurrence whose row is read from one table and whose one-name path names exactly one of its columns.',
+   'For example languageId: original_language_id on @construct at Film.originalLanguage lands on public.film.original_language_id under each occurrence of Film.originalLanguage.',
+   'A @construct''s right-hand side is resolved once, here, per pair and construct occurrence: the column binding of a field reading the slot, the foreign node id binding packing its key slots and the refusal of a path naming no column all read it, rather than each spelling the lookup in the parent''s table again. Written by occurrence-bindings, ahead of the bindings that read it, with its supertype rows, cascading from them and from the column.'),
+  ('graphitron_argmapping_landing_accessor', 'graph-argmapping-pair-call', 'graphitron',
+   'The chain of members on the parent''s object one @construct mapping entry names under one occurrence of the construct field: one row per entry and construct occurrence whose parent is a service''s object and whose path names one member a name.',
+   'For example languageId: ref.languageId on @construct at LanguageHolder.owner calls ref() on the LanguageHolder, then languageId() on what it delivers, declared java.lang.Integer.',
+   'A @construct''s right-hand side under a service''s object, resolved once per pair and construct occurrence by the accessor-chain resolver graphitron_accessor_path shares, and shaped as that path is: the class it starts on, the class it reaches with a reference into code_class, and its member calls in order. The value fill of a slot, the slot''s Java type, the absence of a field it fills and the construct''s fetcher read it, and a pair whose path names no member has no row and a defect, whether or not a field reads its slot. Written by occurrence-bindings with its supertype rows, cascading from them.'),
+  ('graphitron_argmapping_landing_accessor_step', 'graph-argmapping-pair-call-position', 'graphitron',
+   'One member call an accessor landing makes: one row per landing and position.',
+   'For example languageId: ref.languageId on @construct at LanguageHolder.owner calls ref() at 0 and languageId() at 1.',
+   'The construct''s fetcher calls the chain member by member, null-safely, so the members are stated in order, each keyed to the code_read_slot it calls. Written by occurrence-bindings with the accessor landing, cascading from it and from the member.'),
   ('graphitron_ast_argmapping_pair_entry', 'sdl-argmapping-pair', 'graphitron',
    'One entry of an argMapping as one document wrote it: at this position in this mapping, this parameter is bound to this.',
    'For example argMapping: "customerId: input.customerId, session: $session" gives two rows, customerId bound to input.customerId at position 0 and session to $session at 1.',
@@ -19563,23 +19714,15 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_slot_fill', 'occurrence-slot-fill', 'graphitron',
    'One slot a field of a nesting type reads under one nesting occurrence, and what kind of value fills it there: one row per field occurrence and slot position.',
    'For example Film.originalLanguage.languageId, under a @construct mapping language_id to original_language_id, fills its slot at 0 with a column of the film row.',
-   'The fields of a nesting type have one fetcher each, which reads each slot as one value whatever parent fills it, so what fills a slot under each nesting occurrence is what the construct''s record is built from and what the fills of a slot must agree on. Two readers need it, the components and the slot type defect, so it is stated once here, per occurrence and slot. A supertype, one subtype per source of a fill: a column of the parent''s row, written by occurrence-bindings beside the column and foreign node id bindings it reads.'),
+   'The fields of a nesting type have one fetcher each, which reads each slot as one value whatever parent fills it, so what fills a slot under each nesting occurrence is what the construct''s record is built from and what the fills of a slot must agree on. Two readers need it, the components and the slot type defect, so it is stated once here, per occurrence and slot. A supertype, one subtype per source of a fill that adds columns: a column of the parent''s row, written by occurrence-bindings beside the column and foreign node id bindings it reads. A VALUE fill adds none, being the accessor landing of the pair filling the slot, which a reader joins through graphitron_construct_slot.'),
   ('graphitron_occurrence_slot_fill_column', 'occurrence-slot-fill', 'graphitron',
    'The column of the parent''s row filling a slot: one row per field occurrence and slot position a column fills.',
    'For example Film.originalLanguage.languageId fills its slot at 0 with public.film.original_language_id, and a foreign @nodeId field one row per key column it packs.',
    'A slot filled from the parent''s row takes the column the occurrence''s column binding resolved, or for a foreign node id field each key column its binding packs, under a @construct the one its mapping names. Stated here so a reader of the fill finds the column without knowing which binding gave it. Written by occurrence-bindings with its supertype rows, cascading from the fill and from the column.'),
   ('graphitron_field_slot_fill_type', 'field-slot-fill-type', 'graphitron',
-   'One Java type a field fills one slot of the type it returns with: at this field, the slot this element reads at this position is filled with a value of this Java type.',
+   'One Java type a field fills one slot of the type it returns with from one kind of source: at this field, the slot this element reads at this position is filled with a value of this Java type, from a column, an accessor chain or a text.',
    'For example Film.originalLanguage, mapping language_id to original_language_id, fills LanguageStub.languageId''s slot at 0 with a java.lang.Integer, a COLUMN row, and a construct writing nb: "Mangelen finnes ikke" fills Feilnavn.nb''s with a java.lang.String, a LITERAL row.',
    'A slot''s Java type was spelled twice, by the component rule and the slot type defect, each walking the nesting occurrences, their child occurrences, the column fills and the columns, and a text fills no column, so it reached neither. A construct field on an @error type has an occurrence but no path, so it is no nesting occurrence, and a per-occurrence fill would restate a definition fact once per occurrence. Stated once here, at the field, with one kind per source, each written by the stage holding its inputs: COLUMN and VALUE by occurrence-bindings after the column and value fills, LITERAL by binding-claims after the construct slots. Each writer prunes only its own kind.'),
-  ('graphitron_occurrence_slot_fill_value', 'occurrence-slot-fill', 'graphitron',
-   'The accessor chain filling a slot off the object a service handed back: one row per field occurrence and slot position a value fills.',
-   'For example LanguageHolder.stub.languageId, under a @construct mapping language_id to languageId, fills its slot at 0 by calling languageId() on the LanguageHolder, declared java.lang.Integer.',
-   'A slot filled under a service''s object takes the chain of members the construct''s mapping names, resolved against the parent''s class one name a step, the accessor-chain resolver graphitron_accessor_path shares. Stated per slot, not per field as graphitron_occurrence_binding_value states a field''s own accessor, since a foreign node id field reads one slot per key column and the chain may be several members long. Written by occurrence-bindings with its supertype rows beside the column fill, cascading from the fill.'),
-  ('graphitron_occurrence_slot_fill_value_step', 'occurrence-slot-fill-step', 'graphitron',
-   'One member call in the chain filling a slot off a service''s object: one row per field occurrence, slot position and step.',
-   'For example LanguageHolder.owner.owner, under a @construct mapping language_id to ref.languageId, calls ref() at 0 and languageId() at 1.',
-   'The construct''s fetcher calls the chain member by member, null-safely, so the members are stated in order, each keyed to the code_read_slot it calls. Written by occurrence-bindings with the value fill, cascading from it and from the member.'),
   ('graphitron_construct_component', 'construct-component', 'graphitron',
    'One value a type a @construct builds holds, by the slot its fields read it under: one row per type and slot.',
    'For example a LanguageStub whose languageId reads language_id, filled from film.original_language_id under one parent and from language.language_id under another, holds language_id as a java.lang.Integer at 0.',

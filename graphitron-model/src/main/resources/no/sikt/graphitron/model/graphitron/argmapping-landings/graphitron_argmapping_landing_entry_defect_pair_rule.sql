@@ -2,7 +2,8 @@
 -- string's defect once per code from these rows, each row's detail a part of that defect's, at the
 -- entry's position.
 --
--- An argument path that does not land under some occurrence of its call. Where it stopped at an
+-- An argument path that does not land under some occurrence of its call. A @construct's entries are
+-- the other slice of this refusal, judged by occurrence-bindings, where their landings are written. Where it stopped at an
 -- input field of an input-object type that opens into nothing, the first-visit guard left it
 -- unexpanded, its type being already on its chain, so the path goes on through a cycle, which is not
 -- supported yet; otherwise a name in it names nothing. The detail is the path as written.
@@ -41,7 +42,7 @@ SELECT DISTINCT c.graph_name,
                       AND d.directive_name = f.directive_name AND d.ordinal = f.ordinal
                       AND d.owner = f.owner AND d.target_kind = f.target_kind AND d.target_name = f.target_name
                       AND d.call_coordinate = f.call_coordinate AND d.consumed > f.consumed)
- WHERE c.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+ WHERE c.graph_name = ?1 AND (c.directive_name <> 'construct' AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
                     WHERE l.graph_name = c.graph_name AND l.coordinate = c.coordinate
                       AND l.directive_name = c.directive_name AND l.ordinal = c.ordinal
                       AND l.owner = c.owner AND l.target_kind = c.target_kind AND l.target_name = c.target_name

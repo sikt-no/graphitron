@@ -23,7 +23,7 @@ UNION
 -- A routine's parameter its argMapping binds, a child routine's step among them, which runs as a
 -- join rather than a call of its own.
 SELECT l.graph_name, l.landing_coordinate, 'PARAMETER'
-  FROM graphitron_argmapping_landing l
+  FROM graphitron_argmapping_landing_occurrence l
  WHERE l.graph_name = ?1 AND l.directive_name = 'routine'
 )
 )
@@ -58,7 +58,7 @@ SELECT c.graph_name, c.coordinate, 'TENANT'
 UNION
 -- An @outbox message's key.
 SELECT l.graph_name, l.landing_coordinate, 'OUTBOX'
-  FROM graphitron_argmapping_landing l
+  FROM graphitron_argmapping_landing_occurrence l
  WHERE l.graph_name = ?1 AND l.directive_name = 'outbox'
 )
 )

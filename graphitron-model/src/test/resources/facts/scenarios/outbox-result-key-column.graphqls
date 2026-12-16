@@ -32,7 +32,7 @@ type Mutation {
 }
 
 # Each path lands on Film.id, the name past it trailing, and hands its key the one column it names.
-extend schema @expectEquals(relation: "graphitron_argmapping_landing", where: "directive_name = 'outbox'", rows: """
+extend schema @expectEquals(relation: "graphitron_argmapping_landing_occurrence", where: "directive_name = 'outbox'", rows: """
   coordinate,           target_name, landing_coordinate, trailing_name, receives
   Mutation.createFilm,  filmId,      Film.id,            film_id,       COLUMN
   Mutation.createFilms, filmIds,     Film.id,            film_id,       COLUMN

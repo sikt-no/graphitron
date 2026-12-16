@@ -166,7 +166,7 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
                     WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate AND s.is_list)
    -- Not a component landing where a call is still rendered without the store: a @condition's, and a
    -- child @routine step's, as graphitron_argmapping_landing_deferral states.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_occurrence l
                      JOIN graphitron_argmapping_landing_deferral d
                        ON d.graph_name = l.graph_name AND d.coordinate = l.coordinate
                       AND d.directive_name = l.directive_name AND d.ordinal = l.ordinal AND d.owner = l.owner
@@ -180,7 +180,7 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_parameter bp
                     WHERE bp.graph_name = o.graph_name AND bp.coordinate = o.coordinate
                       AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter_pair pp
-                                        JOIN graphitron_argmapping_landing l
+                                        JOIN graphitron_argmapping_landing_occurrence l
                                           ON l.graph_name = pp.graph_name AND l.coordinate = pp.pair_coordinate
                                          AND l.directive_name = pp.directive_name AND l.ordinal = pp.ordinal
                                          AND l.owner = pp.owner AND l.target_kind = pp.target_kind
@@ -190,7 +190,7 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
                                          AND pp.call = bp.call AND pp.position = bp.position
                                          AND l.landing_coordinate = bp.coordinate))
    -- No routine's pair lands on it whole.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_occurrence l
                     WHERE l.graph_name = o.graph_name AND l.landing_coordinate = o.coordinate
                       AND l.directive_name = 'routine' AND l.receives <> 'COMPONENT')
    -- No parameter, member or condition takes an input object above it whole.

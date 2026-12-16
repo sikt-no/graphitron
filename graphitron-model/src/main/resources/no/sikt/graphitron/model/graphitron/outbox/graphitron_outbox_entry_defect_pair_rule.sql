@@ -101,7 +101,7 @@ SELECT u.graph_name,
                 LEFT JOIN graphitron_occurrence_source_object so_src
                   ON so_src.graph_name = st.graph_name AND so_src.coordinate = st.step_coordinate
                WHERE st.graph_name = ?1 AND (st.directive_name = 'outbox' AND LEFT(st.bound_to, 8) = '$result.'
-                 AND EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+                 AND EXISTS (SELECT 1 FROM graphitron_argmapping_landing_occurrence l
                               WHERE l.graph_name = st.graph_name AND l.coordinate = st.coordinate
                                 AND l.directive_name = st.directive_name AND l.ordinal = st.ordinal
                                 AND l.owner = st.owner AND l.target_name = st.target_name AND l.target_kind = st.target_kind
@@ -118,7 +118,7 @@ SELECT u.graph_name,
     OR u.bound_to = '$result'
     OR (LEFT(u.bound_to, 8) = '$result.' AND (rl.key_name IS NOT NULL
                                                OR u.written_in NOT IN ('FIELD_TRANSACTION', 'AFTER_SERVICE'))
-        AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+        AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_occurrence l
                          WHERE l.graph_name = u.graph_name AND l.coordinate = u.coordinate
                            AND l.directive_name = 'outbox' AND l.ordinal = u.ordinal
                            AND l.target_name = u.key_name AND l.receives = 'COLUMN'

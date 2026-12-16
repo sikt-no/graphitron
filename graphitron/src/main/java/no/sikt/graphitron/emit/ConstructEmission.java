@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING_ACCESSOR_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_LITERAL_ENTRY;
 import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
@@ -22,8 +23,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ABSENCE_VALUE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING_ABSENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PROVABLE_MEMBER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SLOT_FILL_VALUE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SLOT_FILL_VALUE_STEP;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SLOT_FILL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_OBJECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_OUTCOME;
 import static org.jooq.impl.DSL.exists;
@@ -135,15 +135,18 @@ public final class ConstructEmission {
     }
 
     /**
-     * A construct field under a service's object: the type it builds, the parent object's class,
+     * A construct field under a service's object: its coordinate and its name on the declaring type,
+     * the type it builds, the parent object's class,
      * whether the parent is a producer's outcome holding that object, each slot's accessor chain, and
      * the stated absence: {@code mode} ANY or ALL, or null where the construct is never absent, and the
      * members taking part, each by the slots whose values prove it absent.
      */
-    public record ObjectConstruct(String field, String type, String parentClass, boolean parentOutcome,
-                                  String mode, List<ValueSlot> slots, List<List<String>> members) {
+    public record ObjectConstruct(String field, String fieldName, String type, String parentClass,
+                                  boolean parentOutcome, String mode, List<ValueSlot> slots,
+                                  List<List<String>> members) {
         public ObjectConstruct {
             Objects.requireNonNull(field, "field");
+            Objects.requireNonNull(fieldName, "fieldName");
             Objects.requireNonNull(type, "type");
             Objects.requireNonNull(parentClass, "parentClass");
             slots = List.copyOf(slots);
@@ -159,7 +162,7 @@ public final class ConstructEmission {
     }
 
     private static final ConstructEmission NONE = new ConstructEmission(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-        Map.of());
+        Map.of(), java.util.Set.of());
 
     private final Map<String, String> constructs;
     private final Map<String, String> declaringTypes;
@@ -167,16 +170,19 @@ public final class ConstructEmission {
     private final Map<String, Type> types;
     private final Map<String, List<String>> constants;
     private final Map<String, ObjectConstruct> objectConstructs;
+    private final java.util.Set<String> ownedFields;
 
     private ConstructEmission(Map<String, String> constructs, Map<String, String> declaringTypes,
                               Map<String, String> fieldNames, Map<String, Type> types,
-                              Map<String, List<String>> constants, Map<String, ObjectConstruct> objectConstructs) {
+                              Map<String, List<String>> constants, Map<String, ObjectConstruct> objectConstructs,
+                              java.util.Set<String> ownedFields) {
         this.constructs = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(constructs));
         this.declaringTypes = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(declaringTypes));
         this.fieldNames = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(fieldNames));
         this.types = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(types));
         this.constants = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(constants));
         this.objectConstructs = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(objectConstructs));
+        this.ownedFields = java.util.Set.copyOf(ownedFields);
     }
 
     /** No construct, for a plan that reads no store. */
@@ -240,8 +246,7 @@ public final class ConstructEmission {
 
     /** Whether the field {@code coordinate} is a field of a type a construct builds, whose fetcher the store emits. */
     public boolean owns(String coordinate) {
-        int dot = coordinate.indexOf('.');
-        return dot > 0 && types.containsKey(coordinate.substring(0, dot));
+        return ownedFields.contains(coordinate);
     }
 
     /** The graph's construct fields and the types they build, as the store states them. */
@@ -320,7 +325,14 @@ public final class ConstructEmission {
         // A constant reads nothing of its parent, so it is no object construct whatever its parent is.
         var objectConstructs = objectConstructs(store);
         objectConstructs.keySet().removeAll(constants.keySet());
-        return new ConstructEmission(constructs, declaringTypes, fieldNames, types, constants, objectConstructs);
+        // Every field of a built type, by the coordinate the store states it at.
+        var ownedFields = new java.util.LinkedHashSet<>(store.dsl()
+            .select(f.COORDINATE)
+            .from(f)
+            .where(f.GRAPH_NAME.eq(store.graphName()), f.TYPE_NAME.in(built))
+            .fetch(f.COORDINATE));
+        return new ConstructEmission(constructs, declaringTypes, fieldNames, types, constants, objectConstructs,
+            ownedFields);
     }
 
     /**
@@ -368,7 +380,8 @@ public final class ConstructEmission {
     /**
      * Each construct field whose occurrences read a service's object, with what its fetcher reads off
      * that object. One field's occurrences under objects read the same class through the same mapping,
-     * so the first states them all.
+     * so the first states them all: a type handed back as objects of several classes is refused at
+     * the type, as {@code TYPE_BACKING_CONTESTED}, so a construct field on it never meets two.
      */
     private static Map<String, ObjectConstruct> objectConstructs(StoreHandle store) {
         var o = GRAPHITRON_OCCURRENCE;
@@ -379,9 +392,10 @@ public final class ConstructEmission {
         var po = GRAPHITRON_PRODUCER_OUTCOME;
         var m = GRAPHITRON_OCCURRENCE.as("member_occurrence");
         var mf = GRAPHITRON_FIELD.as("member_field");
-        var v = GRAPHITRON_OCCURRENCE_SLOT_FILL_VALUE;
+        var v = GRAPHITRON_OCCURRENCE_SLOT_FILL;
         var es = GRAPHITRON_ELEMENT_SLOT;
-        var st = GRAPHITRON_OCCURRENCE_SLOT_FILL_VALUE_STEP;
+        var cs = GRAPHITRON_CONSTRUCT_SLOT.as("value_slot");
+        var st = GRAPHITRON_ARGMAPPING_LANDING_ACCESSOR_STEP;
         var rs = CODE_READ_SLOT;
         var pm = GRAPHITRON_OCCURRENCE_PROVABLE_MEMBER;
         var av = GRAPHITRON_OCCURRENCE_ABSENCE_VALUE;
@@ -393,15 +407,21 @@ public final class ConstructEmission {
                 .from(st)
                 .join(rs).on(rs.SOURCE_NAME.eq(st.SLOT_SOURCE_NAME), rs.CLASS_NAME.eq(st.SLOT_CLASS_NAME),
                     rs.METHOD_NAME.eq(st.SLOT_METHOD_NAME), rs.DESCRIPTOR.eq(st.SLOT_DESCRIPTOR))
-                .where(st.GRAPH_NAME.eq(v.GRAPH_NAME), st.COORDINATE.eq(v.COORDINATE), st.POSITION.eq(v.POSITION))
-                .orderBy(st.STEP))
+                .where(st.GRAPH_NAME.eq(cs.GRAPH_NAME), st.COORDINATE.eq(cs.COORDINATE),
+                    st.DIRECTIVE_NAME.eq(cs.DIRECTIVE_NAME), st.ORDINAL.eq(cs.ORDINAL), st.OWNER.eq(cs.OWNER),
+                    st.TARGET_KIND.eq(cs.TARGET_KIND), st.TARGET_NAME.eq(cs.TARGET_NAME),
+                    st.CALL_COORDINATE.eq(o.COORDINATE))
+                .orderBy(st.POSITION))
             .convertFrom(r -> r.map(org.jooq.Records.mapping(Step::new)));
-        // Each slot a field under the construct reads, by its spelling, and the chain filling it.
+        // Each slot a field under the construct reads, by its spelling, and the chain filling it: the
+        // accessor landing, under this occurrence, of the pair the construct fills the slot with.
         var fills = multiset(select(es.SPELLING, steps)
                 .from(m)
-                .join(v).on(v.GRAPH_NAME.eq(m.GRAPH_NAME), v.COORDINATE.eq(m.COORDINATE))
+                .join(v).on(v.GRAPH_NAME.eq(m.GRAPH_NAME), v.COORDINATE.eq(m.COORDINATE), v.KIND.eq("VALUE"))
                 .join(es).on(es.GRAPH_NAME.eq(m.GRAPH_NAME), es.COORDINATE.eq(m.ELEMENT_COORDINATE),
                     es.POSITION.eq(v.POSITION))
+                .join(cs).on(cs.GRAPH_NAME.eq(m.GRAPH_NAME), cs.COORDINATE.eq(o.ELEMENT_COORDINATE),
+                    cs.ELEMENT_COORDINATE.eq(m.ELEMENT_COORDINATE), cs.POSITION.eq(v.POSITION))
                 .where(m.GRAPH_NAME.eq(o.GRAPH_NAME), m.PARENT_COORDINATE.eq(o.COORDINATE))
                 .orderBy(m.COORDINATE, v.POSITION))
             .convertFrom(r -> r.map(org.jooq.Records.mapping(ValueSlot::new)));
@@ -419,7 +439,8 @@ public final class ConstructEmission {
                 .orderBy(pm.COORDINATE, av.POSITION));
         var result = new LinkedHashMap<String, ObjectConstruct>();
         store.dsl()
-            .select(o.ELEMENT_COORDINATE, f.NAMED_TYPE, so.CLASS_NAME, parentOutcome, na.MODE, fills, members)
+            .select(o.ELEMENT_COORDINATE, f.FIELD_NAME, f.NAMED_TYPE, so.CLASS_NAME, parentOutcome, na.MODE, fills,
+                members)
             .from(o)
             .join(bc).on(bc.GRAPH_NAME.eq(o.GRAPH_NAME), bc.COORDINATE.eq(o.ELEMENT_COORDINATE), bc.KIND.eq("CONSTRUCT"))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
@@ -429,12 +450,12 @@ public final class ConstructEmission {
             .orderBy(o.ELEMENT_COORDINATE, o.COORDINATE)
             .forEach(r -> {
                 var bySlot = new LinkedHashMap<String, ValueSlot>();
-                r.value6().forEach(slot -> bySlot.putIfAbsent(slot.slot(), slot));
+                r.value7().forEach(slot -> bySlot.putIfAbsent(slot.slot(), slot));
                 var byMember = new LinkedHashMap<String, List<String>>();
-                r.value7().forEach(member -> byMember.computeIfAbsent(member.value1(), k -> new ArrayList<>())
+                r.value8().forEach(member -> byMember.computeIfAbsent(member.value1(), k -> new ArrayList<>())
                     .add(member.value2()));
-                result.putIfAbsent(r.value1(), new ObjectConstruct(r.value1(), r.value2(), r.value3(),
-                    Boolean.TRUE.equals(r.value4()), r.value5(), List.copyOf(bySlot.values()),
+                result.putIfAbsent(r.value1(), new ObjectConstruct(r.value1(), r.value2(), r.value3(), r.value4(),
+                    Boolean.TRUE.equals(r.value5()), r.value6(), List.copyOf(bySlot.values()),
                     List.copyOf(byMember.values())));
             });
         return result;

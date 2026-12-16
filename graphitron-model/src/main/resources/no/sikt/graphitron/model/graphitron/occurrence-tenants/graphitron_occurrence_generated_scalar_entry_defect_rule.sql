@@ -25,7 +25,7 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column, 'GENERAT
           FROM graphitron_occurrence_binding_parameter bp
          WHERE bp.graph_name = ?1
            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter_pair pp
-                             JOIN graphitron_argmapping_landing l
+                             JOIN graphitron_argmapping_landing_occurrence l
                                ON l.graph_name = pp.graph_name AND l.coordinate = pp.pair_coordinate
                               AND l.directive_name = pp.directive_name AND l.ordinal = pp.ordinal
                               AND l.owner = pp.owner AND l.target_kind = pp.target_kind
@@ -36,7 +36,7 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column, 'GENERAT
                               AND l.landing_coordinate = bp.coordinate)
         UNION ALL
         SELECT l.graph_name, l.landing_coordinate, 'PARAMETER'
-          FROM graphitron_argmapping_landing l
+          FROM graphitron_argmapping_landing_occurrence l
          WHERE l.graph_name = ?1 AND l.directive_name = 'routine' AND l.receives <> 'COMPONENT'
         UNION ALL
         SELECT s.graph_name, s.coordinate, t.taken_by
@@ -52,7 +52,7 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column, 'GENERAT
    -- (graphitron_argmapping_landing_deferral), each of which is its own deferral and wins over it.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step s
                     WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate AND s.is_list)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_occurrence l
                      JOIN graphitron_argmapping_landing_deferral d
                        ON d.graph_name = l.graph_name AND d.coordinate = l.coordinate
                       AND d.directive_name = l.directive_name AND d.ordinal = l.ordinal AND d.owner = l.owner

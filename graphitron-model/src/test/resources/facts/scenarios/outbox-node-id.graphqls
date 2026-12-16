@@ -35,7 +35,7 @@ type Mutation {
 
 # Each path lands on the id it names, the input field's descending past the argument it opens, and
 # each hands its key the id whole but where it names a key column.
-extend schema @expectEquals(relation: "graphitron_argmapping_landing", where: "directive_name = 'outbox'", rows: """
+extend schema @expectEquals(relation: "graphitron_argmapping_landing_occurrence", where: "directive_name = 'outbox'", rows: """
   target_name, landing_coordinate,                trailing_name, descends, receives
   film,           Mutation.recast(ref.film:),        ,              TRUE,     WHOLE
   actor,          Mutation.recast(ref.filmActor:),   ,              TRUE,     WHOLE

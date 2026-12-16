@@ -23,7 +23,7 @@ SELECT c.graph_name,
    AND b.position = c.position
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = c.graph_name AND oc.coordinate = c.coordinate AND oc.call = c.call
-  JOIN graphitron_argmapping_landing l
+  JOIN graphitron_argmapping_landing_occurrence l
     ON l.graph_name = oc.graph_name AND l.coordinate = oc.application_coordinate
    AND l.directive_name = oc.application_directive AND l.ordinal = oc.application_ordinal
    AND l.owner = oc.application_owner

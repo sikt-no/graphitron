@@ -27,7 +27,7 @@ SELECT b.graph_name,
   LEFT JOIN graphitron_occurrence_call_parameter_pair pp
     ON pp.graph_name = b.graph_name AND pp.coordinate = b.call_coordinate AND pp.call = b.call
    AND pp.position = b.position
-  LEFT JOIN graphitron_argmapping_landing al
+  LEFT JOIN graphitron_argmapping_landing_occurrence al
     ON al.graph_name = pp.graph_name AND al.coordinate = pp.pair_coordinate
    AND al.directive_name = pp.directive_name AND al.ordinal = pp.ordinal AND al.owner = pp.owner
    AND al.target_kind = pp.target_kind AND al.target_name = pp.target_name

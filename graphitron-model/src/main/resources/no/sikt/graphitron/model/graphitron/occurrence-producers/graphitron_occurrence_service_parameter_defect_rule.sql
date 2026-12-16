@@ -45,7 +45,7 @@ SELECT DISTINCT cp.graph_name,
   JOIN graphitron_occurrence_call_parameter_pair pp
     ON pp.graph_name = cp.graph_name AND pp.coordinate = cp.coordinate AND pp.call = cp.call
    AND pp.position = cp.position
-  JOIN graphitron_argmapping_landing l
+  JOIN graphitron_argmapping_landing_occurrence l
     ON l.graph_name = pp.graph_name AND l.coordinate = pp.pair_coordinate
    AND l.directive_name = pp.directive_name AND l.ordinal = pp.ordinal AND l.owner = pp.owner
    AND l.target_kind = pp.target_kind AND l.target_name = pp.target_name

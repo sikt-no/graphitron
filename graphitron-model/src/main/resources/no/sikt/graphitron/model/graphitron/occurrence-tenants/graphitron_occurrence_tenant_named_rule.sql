@@ -18,7 +18,7 @@ SELECT l.graph_name,
        pr.source_name,
        pr.source_line,
        pr.source_column
-  FROM graphitron_argmapping_landing l
+  FROM graphitron_argmapping_landing_occurrence l
   JOIN graphitron_argmapping_pair pr
     ON pr.graph_name = l.graph_name AND pr.coordinate = l.coordinate
    AND pr.directive_name = l.directive_name AND pr.ordinal = l.ordinal AND pr.owner = l.owner

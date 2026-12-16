@@ -92,7 +92,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
 # A path naming nothing past the id hands it over whole, wherever it stops; one naming a column hands
 # over that column. A child's routine step lands the same way, under the occurrence reading it, and
 # is shown by its defect above.
-extend schema @expectEquals(relation: "graphitron_argmapping_landing",
+extend schema @expectEquals(relation: "graphitron_argmapping_landing_occurrence",
     where: "target_name IN ('filmId', 'pCustomerId', 'in')", rows: """
   call_coordinate,          landing_coordinate,                                 trailing_name, receives
   Mutation.rentFilmBare,    Mutation.rentFilmBare(customerId:),                 ,              WHOLE

@@ -12,7 +12,7 @@ SELECT l.graph_name,
        l.landing_coordinate,
        n.bound,
        n.position
-  FROM graphitron_argmapping_landing l
+  FROM graphitron_argmapping_landing_occurrence l
   JOIN graphitron_occurrence_node_id n
     ON n.graph_name = l.graph_name AND n.coordinate = l.landing_coordinate
   JOIN sql_column_spelling sp

@@ -16,7 +16,8 @@ import static org.jooq.impl.DSL.noCondition;
 
 /**
  * The {@code occurrence-bindings} stage: what each occurrence binds once {@link OccurrenceDepths} has
- * resolved where every occurrence's rows come from. The producers' lifts, the node ids, the columns
+ * resolved where every occurrence's rows come from. Where each {@code @construct}'s mapping entries
+ * land in their parent ({@link ArgMappingLandings#constructs}), the producers' lifts, the node ids, the columns
  * a node id's key is carried back to through its path's one foreign key, and the key
  * columns argMapping paths project out of them, the columns and how a caller's value becomes each, the nesting fields read off their
  * parent's row, the vouchers, the {@code @externalField} expressions and their calls, the tables and
@@ -42,6 +43,10 @@ public final class OccurrenceBindings {
      * last its defects and their key columns; the session closure a depth at a time.
      */
     public static void derive(DSLContext dsl, String graph) {
+        // Where each @construct's mapping entries land in their parent, a column of its row or a chain
+        // of members on its object, now that the depths have said which: the column and foreign node
+        // id bindings under a construct and the value fills read them.
+        ArgMappingLandings.constructs(dsl, graph);
         // The nesting fields first: a producer beneath one is lifted off the row it reads.
         OccurrenceNestings.write(dsl, graph);
         OccurrenceLifts.write(dsl, graph);
@@ -83,7 +88,7 @@ public final class OccurrenceBindings {
         RuleText.stage(dsl, pk, pk.getPrimaryKey().getFields(), pk.getPrimaryKey().getFields(), noCondition(),
             "graphitron", "occurrence-bindings", "graphitron_condition_parent_keys_fill_rule", graph);
         EntryDefectKeyColumns.derive(dsl, graph, EntryDefects.BINDINGS.stage());
-        EntryDefects.derive(dsl, graph, EntryDefects.CONDITION_PARENT_KEY_PARTS, EntryDefects.BINDINGS,
+        EntryDefects.derive(dsl, graph, EntryDefects.OCCURRENCE_BINDING_PARTS, EntryDefects.BINDINGS,
             EntryDefects.METHOD_BINDINGS, EntryDefects.FIELD_READS, EntryDefects.FILTER_CONDITIONS,
             EntryDefects.NESTINGS,
             EntryDefects.CONSTRUCTS, EntryDefects.FOREIGN_NODE_IDS);

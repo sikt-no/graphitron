@@ -56,7 +56,7 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, 'ARGUMENT',
   JOIN graphitron_occurrence_call_declared_parameter_class pc
     ON pc.graph_name = p.graph_name AND pc.coordinate = p.coordinate AND pc.call = p.call
    AND pc.position = p.position
-  JOIN graphitron_argmapping_landing l
+  JOIN graphitron_argmapping_landing_occurrence l
     ON l.graph_name = oc.graph_name AND l.coordinate = oc.application_coordinate
    AND l.directive_name = oc.application_directive AND l.ordinal = oc.application_ordinal
    AND l.owner = oc.application_owner

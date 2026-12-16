@@ -44,7 +44,7 @@ SELECT DISTINCT o.graph_name,
 UNION ALL
 -- A foreign node id field under a @construct: bound at the table its parent's row is read from where
 -- every key slot is filled by a pair of the construct's mapping, as graphitron_construct_slot pairs
--- them, whose one-name path in the parent's row names exactly one column of that table.
+-- them, that lands on a column of that table, as graphitron_argmapping_landing_column states.
 SELECT DISTINCT o.graph_name,
        o.coordinate,
        n.landing_schema || '.' || n.landing_table,
@@ -70,16 +70,13 @@ SELECT DISTINCT o.graph_name,
    AND NOT EXISTS (SELECT 1 FROM graphitron_element_slot s
                     WHERE s.graph_name = o.graph_name AND s.coordinate = o.element_coordinate
                       AND NOT EXISTS (SELECT 1 FROM graphitron_construct_slot cs
-                                        JOIN graphitron_argmapping_pair p
-                                          ON p.graph_name = cs.graph_name AND p.coordinate = cs.coordinate
-                                         AND p.directive_name = cs.directive_name AND p.ordinal = cs.ordinal
-                                         AND p.owner = cs.owner AND p.target_kind = cs.target_kind
-                                         AND p.target_name = cs.target_name
-                                        JOIN sql_column_spelling c
-                                          ON c.source_name = n.landing_source_name
-                                         AND c.table_schema = n.landing_schema
-                                         AND c.table_name = n.landing_table
-                                         AND c.spelling_upper = UPPER(p.path_head) AND c.reach = 1
+                                        JOIN graphitron_argmapping_landing_column lc
+                                          ON lc.graph_name = cs.graph_name AND lc.coordinate = cs.coordinate
+                                         AND lc.directive_name = cs.directive_name AND lc.ordinal = cs.ordinal
+                                         AND lc.owner = cs.owner AND lc.target_kind = cs.target_kind
+                                         AND lc.target_name = cs.target_name AND lc.call_coordinate = po.coordinate
+                                         AND lc.table_source_name = n.landing_source_name
+                                         AND lc.table_schema = n.landing_schema
+                                         AND lc.table_name = n.landing_table
                                        WHERE cs.graph_name = s.graph_name AND cs.coordinate = po.element_coordinate
-                                         AND cs.element_coordinate = s.coordinate AND cs.position = s.position
-                                         AND p.context = 'ROW' AND p.path_segments = 1)))
+                                         AND cs.element_coordinate = s.coordinate AND cs.position = s.position)))

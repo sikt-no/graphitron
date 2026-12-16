@@ -6,7 +6,7 @@
 -- root, is rendered from the store with its arguments.
 SELECT l.graph_name, l.coordinate, l.directive_name, l.ordinal, l.owner, l.target_kind, l.target_name,
        l.call_coordinate
-  FROM graphitron_argmapping_landing l
+  FROM graphitron_argmapping_landing_occurrence l
  WHERE l.graph_name = ?1 AND l.receives = 'COMPONENT'
    AND (l.directive_name = 'condition'
         OR l.directive_name = 'routine'

@@ -23,7 +23,7 @@ import java.util.stream.Stream;
 
 import static no.sikt.graphitron.model.Tables.CODE_CONDITION_METHOD;
 import static no.sikt.graphitron.model.Tables.CODE_METHOD_PARAMETER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_SITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_PAIR_ENTRY;
@@ -1035,7 +1035,7 @@ public final class Steps {
      * call's occurrence, the application's ordinal and the parameter it names.
      */
     private static Map<List<Object>, Landing> landings(DSLContext dsl, String graph) {
-        var l = GRAPHITRON_ARGMAPPING_LANDING;
+        var l = GRAPHITRON_ARGMAPPING_LANDING_OCCURRENCE;
         var out = new java.util.HashMap<List<Object>, Landing>();
         dsl.select(l.CALL_COORDINATE, l.ORDINAL, l.TARGET_NAME, l.LANDING_COORDINATE, l.COORDINATE,
                 l.OWNER, l.TARGET_KIND).from(l)

@@ -45,7 +45,7 @@ SELECT r.graph_name,
   -- Where the key's path lands under the call, whole: every name consumed.
   LEFT JOIN (SELECT l.graph_name, l.coordinate, l.ordinal, l.target_name, MIN(l.call_coordinate),
                     MIN(l.landing_coordinate)
-               FROM graphitron_argmapping_landing l
+               FROM graphitron_argmapping_landing_occurrence l
               WHERE l.graph_name = ?1 AND l.directive_name = 'outbox' AND l.trailing_name IS NULL
               GROUP BY l.graph_name, l.coordinate, l.ordinal, l.target_name)
             ld (graph_name, coordinate, ordinal, key_name, call_coordinate, landing_coordinate)
@@ -165,7 +165,7 @@ SELECT r.graph_name,
   -- Where the key's path lands under the call, whole: every name consumed.
   LEFT JOIN (SELECT l.graph_name, l.coordinate, l.ordinal, l.target_name, MIN(l.call_coordinate),
                     MIN(l.landing_coordinate)
-               FROM graphitron_argmapping_landing l
+               FROM graphitron_argmapping_landing_occurrence l
               WHERE l.graph_name = ?1 AND l.directive_name = 'outbox' AND l.trailing_name IS NULL
               GROUP BY l.graph_name, l.coordinate, l.ordinal, l.target_name)
             ld (graph_name, coordinate, ordinal, key_name, call_coordinate, landing_coordinate)
@@ -190,7 +190,7 @@ SELECT r.graph_name,
   -- member hands back and the field lifts onto its table, through no list.
   LEFT JOIN (SELECT st.graph_name, st.coordinate, st.ordinal, st.target_name, st.step_coordinate, st.consumed
                FROM graphitron_argmapping_step st
-               JOIN graphitron_argmapping_landing la
+               JOIN graphitron_argmapping_landing_occurrence la
                  ON la.graph_name = st.graph_name AND la.coordinate = st.coordinate
                 AND la.directive_name = st.directive_name AND la.ordinal = st.ordinal AND la.owner = st.owner
                 AND la.target_kind = st.target_kind AND la.target_name = st.target_name

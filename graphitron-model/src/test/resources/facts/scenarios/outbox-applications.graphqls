@@ -71,7 +71,7 @@ extend schema @expectEquals(relation: "graphitron_ast_argmapping_pair_entry", ro
 # Each entry's path lands as a service's does, under the occurrence of the field it is written on: an
 # argument path on the argument or input field it names, a $result path on the field of what the call
 # returns, here a field of Film, which is bound to a table and so starts its own chain.
-extend schema @expectEquals(relation: "graphitron_argmapping_landing", where: "directive_name = 'outbox'", rows: """
+extend schema @expectEquals(relation: "graphitron_argmapping_landing_occurrence", where: "directive_name = 'outbox'", rows: """
   coordinate,          ordinal, target_name, call_coordinate,     landing_coordinate,              trailing_name
   Mutation.createFilm, 0,       filmId,         Mutation.createFilm, Film.id,                         
   Mutation.createFilm, 0,       title,          Mutation.createFilm, Mutation.createFilm(in.title:),  

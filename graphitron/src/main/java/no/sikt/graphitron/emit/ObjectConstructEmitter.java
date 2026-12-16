@@ -34,7 +34,7 @@ public final class ObjectConstructEmitter {
      */
     public static MethodSpec fetcher(String outputPackage, ConstructEmission.ObjectConstruct construct,
                                      ConstructEmission.Type type, ClassName outcome) {
-        String field = construct.field().substring(construct.field().indexOf('.') + 1);
+        String field = construct.fieldName();
         var parent = ClassName.bestGuess(construct.parentClass());
         var method = MethodSpec.methodBuilder(field)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)

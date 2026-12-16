@@ -56,7 +56,7 @@ type Mutation {
 
 # The landing case's calls, every landing they write, with the kind of generated scalar each component is of;
 # the mismatch case's calls land too, outside it.
-extend schema @expectEquals(relation: "graphitron_argmapping_landing",
+extend schema @expectEquals(relation: "graphitron_argmapping_landing_occurrence",
     where: "call_coordinate IN ('Query.start', 'Query.nested', 'Query.named', 'Query.misspelt', 'Query.misspeltNested', 'Query.otherKind')", rows: """
   call_coordinate, target_name, landing_coordinate,          trailing_name, receives,  component_kind
   Query.nested,    p,           Query.nested(route.sti:),    endType,       COMPONENT, SCHEMA_PATH
