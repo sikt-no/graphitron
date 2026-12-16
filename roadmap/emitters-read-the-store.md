@@ -743,8 +743,12 @@ consider an sql query a private thing and each emitter should have its own").
   * A per-parent page is cut by `LATERAL`, ordered outside by a `row_number()` ordinal the order
     method's own sort fields compute inside, so the method stays the one place keys are spelled
     (Alf, 2026-12-04). An unpaged list is a plain join. The count is its own query.
-  * A polymorphic child is one load: a narrow `UNION ALL` over the participants, each participant's
-    projection joined to it (Alf, 2026-12-03).
+  * Every interface, with a table of its own or over several tables, is read as a page query and
+    then one or more follow-up batch queries fetching the participants' own rows: the narrow page
+    stays, and the participants' projections are no longer joined to it (Alf, 2026-12-16, replacing
+    the ruling of 2026-12-03 that a polymorphic child is one load with each participant's projection
+    joined to a narrow `UNION ALL`). L5 is the half over several tables; R1274 is the half with a
+    table, and builds the slice of L3 and L4 a child connection over a joined-table interface needs.
   * `@pivot`'s projection is a SelectField; under `@splitQuery` it is a load whose projection is that
     SelectField (Alf, 2026-12-04).
   * `LOOKUP` stays a producer kind, keeping its semantics, and is rendered through the same keyed
