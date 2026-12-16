@@ -60,8 +60,12 @@ class OutboxBeginExecutionTest {
 
     @AfterAll
     static void removeWhatWasWritten() {
-        dsl.execute("delete from outbox where payload ->> 'where' like 'Mutation.begin%'"
-            + " or payload ->> 'marker' like 'outbox-begin-%' or payload ->> 'operation' like 'Begin%'");
+        // OutboxEveryMutationExecutionTest writes messages under the same field names, in
+        // transactions holding a marker of its own; those are its rows, not this class's.
+        dsl.execute("delete from outbox where (payload ->> 'where' like 'Mutation.begin%'"
+            + " or payload ->> 'marker' like 'outbox-begin-%' or payload ->> 'operation' like 'Begin%')"
+            + " and xmin::text not in"
+            + " (select xmin::text from mutation_scope_marker where marker like 'outbox-every-%')");
         dsl.execute("delete from mutation_scope_marker where marker like 'outbox-begin-%'");
         dsl.execute("delete from mutation_scope_deferred_child where marker like 'outbox-begin-%'");
     }

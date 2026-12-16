@@ -6,10 +6,9 @@ import graphql.GraphQLError;
 import no.sikt.graphitron.generated.outboxeverymutation.Graphitron;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
-import org.jooq.CloseableDSLContext;
+import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.SQLDialect;
-import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
@@ -30,27 +29,25 @@ import static org.assertj.core.api.Assertions.assertThat;
  * the begin message and its continuation alone. As there, every row records its transaction id
  * ({@code xmin}) and the WAL insert position it was written at ({@code lsn}).
  *
- * <p>The rows a committed field leaves are a subject here, read back out of band, so the class runs on a
- * database of its own ({@link SakilaDatabase#createSeededDatabase}).
+ * <p>The rows a committed field leaves are a subject here, read back out of band from the shared
+ * database, which other classes write at the same moment. Every row this class leaves is in a
+ * transaction that wrote a marker of its own ({@code outbox-every-}), so it reads only those and
+ * deletes them, and the messages in their transactions, when it ends.
  */
 @ExecutionTier
 class OutboxEveryMutationExecutionTest {
 
-    /** The database this class commits to, seeded as the shared one is and dropped when the class ends. */
-    private static final String DATABASE = "outbox_every_mutation";
-
     private static final String CLAIMS = "{\"sub\":\"test-user\"}";
 
     @AutoClose
-    static CloseableDSLContext dsl;
+    static DSLContext dsl;
     static DataSource pool;
     static GraphQL graphql;
 
     @BeforeAll
     static void start() {
-        SakilaDatabase.createSeededDatabase(DATABASE);
-        dsl = DSL.using(SakilaDatabase.tenantUrl(DATABASE), SakilaDatabase.user(), SakilaDatabase.password());
-        String url = SakilaDatabase.tenantUrl(DATABASE), user = SakilaDatabase.user(), password = SakilaDatabase.password();
+        dsl = SakilaDatabase.dsl();
+        String url = SakilaDatabase.url(), user = SakilaDatabase.user(), password = SakilaDatabase.password();
         pool = (DataSource) Proxy.newProxyInstance(OutboxEveryMutationExecutionTest.class.getClassLoader(),
             new Class<?>[] {DataSource.class},
             (proxy, method, args) -> switch (method.getName()) {
@@ -64,11 +61,10 @@ class OutboxEveryMutationExecutionTest {
     }
 
     @AfterAll
-    static void dropTheDatabase() {
-        if (dsl != null) {
-            dsl.close();
-        }
-        SakilaDatabase.dropTenantDatabase(DATABASE);
+    static void removeWhatWasWritten() {
+        dsl.execute("delete from outbox where xmin::text in"
+            + " (select xmin::text from mutation_scope_marker where marker like 'outbox-every-%')");
+        dsl.execute("delete from mutation_scope_marker where marker like 'outbox-every-%'");
     }
 
     private static String marker() {
