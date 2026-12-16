@@ -23,6 +23,11 @@ A discriminated interface whose participants each live on a detail table of thei
 * 2026-12-16, Alf: worked by a new cloud session, for capacity.
 * 2026-12-16, Alf (relayed by the hendelseslogg session): the design direction is a two-stage read, below.
 * 2026-12-16, Alf: one strategy, no bound: "vi forenkler og sier at vi alltid skal kjøre en sidespørring mot base-tabellen og deretter batch-oppslag for ytterligere henting." The read is always a page query on the base table followed by batched lookups; there is no join strategy and no participant bound to switch on.
+* 2026-12-16, Alf, answering Spec review round 1:
+  * (A) "Both single table interface (interface with @table) and multi table interface (interface without @table) should do a page query then one or more follow up batch queries fetching the respective sub types." This replaces R1228's ruling of 2026-12-03 that a polymorphic child is one load with each participant's projection joined to its narrow `UNION ALL`: the narrow page stays, the joined projections become follow-up batch queries. R1228's L5 becomes the multi-table half of the same read; this item is the half with a table.
+  * (B) This item ships the inferred base-to-detail join only. R393 is rewritten store-side later to add the declared source, `@discriminator(reference:)`.
+  * (C) This item delivers the slice of R1228's L3 and L4 it needs for `Sak.hendelser` (a base-table page under a parent, and the follow-up lookups), so RC67 does not wait on them. Alf tells the R1228 session.
+  * (D) Until this lands, a `@condition` on a joined-table connection is refused as a store defect, lifted by deleting its rule.
 
 ## What the consumer found
 
@@ -54,22 +59,60 @@ Also wanted: `@construct` reading the participant's detail row (`foer: Saksbehan
 Alf's diagnosis: the defects share one root, a single greedy statement that joins every selected participant's detail table whether or not that participant is on the page. Which participants are relevant is only known once the page is read, so a one-stage query can only be greedy. The direction:
 
 1. **Stage 1, the page, from the base table only.** The single-table interface query on the interface's `@table`: discriminator, `@condition`, `@defaultOrder`/`@orderBy`, cursor, `totalCount`, the path from the parent (`Sak.hendelser`), all against the base table, no detail joins. A selection of base fields only is the whole job.
-2. **Stage 2, details for the detail tables on the page.** The page's rows are grouped by the detail table their discriminator value maps to; one batched key lookup per detail table present (`SELECT ... FROM saksbehandlingshendelse WHERE sakshendelse_id = ANY(?)`), selecting the union of the columns the selected participants on that table need. Batched per detail table, not per participant, and across the whole request (several `Sak` parents share a lookup). Multi-table interfaces already read this way (a narrow first stage, then batched hydration per type name, `docs/manual/how-to/polymorphic-types.adoc`); stage 2 reuses that shape.
+2. **Stage 2, details for the detail tables on the page.** The page's rows are grouped by the detail table their discriminator value maps to; one batched key lookup per detail table present (`SELECT ... FROM saksbehandlingshendelse WHERE sakshendelse_id = ANY(?)`), selecting the union of the columns the selected participants on that table need. Batched per detail table, not per participant, and across the whole request (several `Sak` parents share a lookup). Per ruling A, multi-table interfaces read the same way, a narrow page then follow-up batches; that half is R1228's L5.
 3. **A participant is an ordinary `@table` type on its detail row.** `@reference`, `@construct`, `@externalField` and `@nodeId` resolve as on any `@table` type with the detail row as parent; fields inherited from the base read the stage-1 row.
 
-What it removes by construction: the ambiguous shared columns (each detail table read once per row); the failing participant references (ordinary resolution off the detail row); the dropped `@condition` and the refused child path (the connection is a base-table query); the detail-key-equals-foreign-key refusal (stage 2 needs only the detail key from the base row, so a foreign key containing it suffices); `@construct` on a participant (its parent is the detail row); and the planning cost (no statement joins a detail table that is not on the page). `JoinedTableReprojection` should have no counterpart: a joined-table interface becomes a single-table first stage plus a multi-table-style second stage.
+What it removes by construction: the ambiguous shared columns (each detail table read once per row); the failing participant references (ordinary resolution off the detail row); the dropped `@condition` and the refused child path (the connection is a base-table query); the detail-key-equals-foreign-key refusal (stage 2 needs only the detail key from the base row, so a foreign key containing it suffices); `@construct` on a participant (its parent is the detail row); and the planning cost (no statement joins a detail table that is not on the page). What it retires, the store's one-stage joined read and the walk's joined-table route, is listed below.
 
 Cost: 1 + k round trips, k the detail tables on the page. This is the only strategy: no join strategy, no bound on participants. Merging stage 2 into one statement is outside this item.
 
-### Still to settle at Spec
+### The participant's join to the base
 
-Written by the implementing session, consulting the principles architect and R1228, weighed against the code (the proposal was made from the manual and the spike, not from `JoinedTableReprojection` or `TypeBuilder`):
+A relation `graphitron_participant_detail_join`, one row per joined-table participant and the base table it specialises: "the participant type `T` on detail table `D` joins the base table `B` over these column pairs". Its pairs are a child relation at the grain of one column pair. Owner: the anchoring step of the stage that states the discriminated participants (it reads the participant facts and the catalog's foreign keys, so it runs after both). Source, per ruling B, is inferred only: a foreign key from `D` to `B` whose columns contain `D`'s primary key, so the base-to-detail join is single-valued whether the key equals the primary key or extends it (FS's `(sakshendelse_id, hendelsestype, table_name)` against primary key `sakshendelse_id`). Marked and swept with the participant facts it reads, so a participant the schema drops takes its join with it.
 
-* **The store's reading of a joined-table participant.** Where the participant, its detail table and its join to the base are stated (R393's declared join is the natural source; an FK whose columns contain the detail key is accepted), and how `DiscriminatedQuery` (which refuses a participant on a table of its own, `SERVICE_DISCRIMINATED_OWN_TABLE_UNSUPPORTED`) and the root and child emitters of R1228 take it.
-* **Filters and paths on the base.** `@condition`, argument and input-field alike, applies to the base query; a child field's path ends on the interface's base table.
-* **Participant fields.** Column fields, `@reference` fields (a key step, a condition step, both), `@construct`, `@externalField` and foreign and local `@nodeId`, each read under its participant's rows alone.
-* **Until it lands.** The walk refuses defect 1 at build (a `@condition` on a joined-table connection it would drop) so no consumer gets a silent wrong answer in the meantime; nothing else is patched in the walk.
-* **Tests.** A sakila fixture shaped like FS's: several participants per detail table sharing column names, a composite detail-to-base key containing the detail key, a child connection with `@defaultOrder` and `@condition`, participants with `@reference`, `@construct`, `@externalField` and `@nodeId`. Execution tests for each defect above; a page whose rows span several detail tables and one whose rows sit on one, counting the statements stage 2 runs; a selection of base fields only, running no stage 2.
+Defects, at the participant's `@table`:
+
+* `PARTICIPANT_JOIN_UNRESOLVED`: no foreign key from `D` to `B` contains `D`'s primary key. The detail names the candidate foreign keys between the tables. This replaces `PARTICIPANT_DETAIL_UNJOINED`, whose test was the field-order guess.
+* `PARTICIPANT_JOIN_AMBIGUOUS`: two such foreign keys. The detail names both; `@discriminator(reference:)` (R393) is the way out once it lands.
+* `PARTICIPANT_DETAIL_JOINS_DIFFER`: two participants on one detail table whose joins to the base differ, so one lookup cannot serve both. The detail names the two types.
+
+The containment rule is stated on the `@discriminate` reference page (`docs/manual/reference/directives/discriminate.adoc`), where joined-table participants are described.
+
+### The read: a page, then lookups
+
+The read is the same at a root and under a parent, per ruling A:
+
+1. **The page** is the base table alone: discriminator, `@condition` (argument and input field), `@defaultOrder`/`@orderBy`, cursor, `totalCount` and the path from the parent, rendered the way the single-table discriminated read renders today. Fields a participant inherits from the base, and the discriminator, are read off this row. A selection of base fields only runs nothing more.
+2. **The lookups**: for each detail table with rows on the page, one batched lookup by the join's key pairs, selecting the union of the columns the selected participants on that table read. A lookup is a store-side lift: a relation `graphitron_occurrence_detail_lift`, one row per interface occurrence and detail table, "the occurrence `O` reads detail table `D` by these key pairs", its pairs taken from the participants' join (which `PARTICIPANT_DETAIL_JOINS_DIFFER` guarantees agree). Its basis is `SELECTED` on `graphitron_occurrence_producer_lift`, a lift under rows graphitron selected, which R1228 already names; it is rendered through `KeyedValues` and `LiftEmitter`, not through the walk's multi-table shape (`TypeFetcherGenerator.storeMultiTableMethods`), and it has no GraphQL field of its own: the interface occurrence is its producer.
+3. **A participant field reads one of two rows.** Its residence is already stored, `graphitron_occurrence_column.table_name`: a column on `B` reads the page row, a column on `D` reads the detail lift's row. A participant's `@reference`, `@construct`, `@externalField` and `@nodeId` resolve with the detail row as parent, as on any `@table` type; a `@reference` on an inherited field resolves from the page row.
+
+### Needs land on the base table
+
+The need claim `argumentMember` (priority 70 in `graphitron_path_need_precedence`) lands an argument of a field returning an interface with a table of its own on each member's table; that is where defect 5 (`NO_ROUTE_TO_TARGET` on `Sak.hendelserNy`) and defect 1 (the dropped `@condition`, whose filter terms have no landing on the detail tables) come from. For a joined-table interface the claim lands on the interface's base table instead: the page is a base-table query, so its arguments, filter terms and the parent's path end there. The single-table case is unchanged, its members' table being the base. Pinned by fact documents for both: an argument and a `@condition` input field on a joined-table connection landing on the base, and a written path from a parent to the base table resolving.
+
+### What it retires
+
+The store's one-stage joined read goes: `RootQuery`'s `Joined`, `BaseTerm` (`Inherited`, `SharedKey`), `Reason.JOINED_DETAIL` and the method `RootQuery.joined`, with its field-order guess at the join. In `graphitron_occurrence_participant_detail_entry_defect_rule.sql`, `PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED` and `DISCRIMINATED_OWN_TABLE_SHARED_ELSEWHERE_UNSUPPORTED` go by construction (a participant's `@nodeId` resolves off its detail row; a detail table shared by several participants is one lookup), and `PARTICIPANT_DETAIL_UNJOINED` becomes `PARTICIPANT_JOIN_UNRESOLVED`. `DiscriminatedQuery`'s `SERVICE_DISCRIMINATED_OWN_TABLE_UNSUPPORTED` is lifted where the service's lift reads through the same page-then-lookups read, or kept as a deferral naming this item if that read is not reached from a service in this item; the plan's first landing says which.
+
+The walk's joined-table route goes in this item, since the store owns the shape when it lands and nothing else reads it: `JoinedTableReprojection`, `GraphitronSchemaValidator.validateJoinedTableReprojection`, `GraphitronSchema.joinedTableReprojectionOf`, `ParticipantRef.JoinedTableBound`, `LaunchSource.JoinedDetail` and `TypeBuilder.resolveJoinedTableParticipant`. R752 (the reprojection's first-wins fold) is discarded with it; R1253 is unaffected.
+
+### Scope against R1228 and RC67
+
+Per ruling C, this item builds the slice of R1228's L3 and L4 that `Sak.hendelser` needs: a child connection page over a base table, cut per parent (`LATERAL`, ordered by the order method's own sort fields, as R1228's ruling of 2026-12-04 says), and the batched detail lookups after it. It is built as the first piece of L3 and L4, in their terms and on their relations, so R1228 extends it rather than replacing it; R1228's L5 (the multi-table half) and the general batched child stay R1228's. The root case comes through the same read and takes over the discriminated root's joined path; "A discriminated root is rendered from its own query" in R1228 keeps the single-table half.
+
+### Until it lands
+
+`JOINED_TABLE_CONDITION_UNSUPPORTED`, a store defect at a `@condition` on a field returning a joined-table interface (argument or input field), so the walk's silent drop becomes a build error now. It has a `diagnostics-glossary.adoc` entry naming this item's goal in prose, and this item deletes its rule.
+
+### Tests
+
+* Fact documents, in `graphitron-model/src/test/resources/facts/scenarios/`: the participant join (a key equal to the detail primary key, one extending it, none, two candidates, two participants on one table with different joins); the detail lift per occurrence and detail table; needs landing on the base; the interim refusal and its near miss on a single-table interface.
+* A compile-and-call test for the emitted detail lift at unit tier, calling the generated method with keyed values.
+* A sakila fixture shaped like FS's: several participants per detail table sharing column names, a composite detail-to-base key containing the detail key, a child connection with `@defaultOrder` and `@condition`, participants with `@reference`, `@construct`, `@externalField` and `@nodeId`. Execution tests for each of the consumer's defects; a page spanning several detail tables and one on a single table, counting the lookups; a selection of base fields only, running none.
+
+## Retired vocabulary
+
+`RootQuery.Joined`, `RootQuery.BaseTerm` (`Inherited`, `SharedKey`), `RootQuery.Reason.JOINED_DETAIL`, `RootQuery.joined`; `PARTICIPANT_DETAIL_UNJOINED`, `PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED`, `DISCRIMINATED_OWN_TABLE_SHARED_ELSEWHERE_UNSUPPORTED`; `JoinedTableReprojection`, `GraphitronSchemaValidator.validateJoinedTableReprojection`, `GraphitronSchema.joinedTableReprojectionOf`, `ParticipantRef.JoinedTableBound`, `LaunchSource.JoinedDetail`, `TypeBuilder.resolveJoinedTableParticipant`; and, when this item lands, `JOINED_TABLE_CONDITION_UNSUPPORTED`.
 
 ## Reviewer findings
 
