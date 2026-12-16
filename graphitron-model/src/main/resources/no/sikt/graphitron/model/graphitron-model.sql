@@ -9340,6 +9340,25 @@ COMMENT ON COLUMN graphitron_payload_data_field.type_name IS 'the payload: an ob
 COMMENT ON COLUMN graphitron_payload_data_field.field_name IS 'the data field; with the type, a graphitron_field key';
 COMMENT ON COLUMN graphitron_payload_data_field.kind IS 'how the producer''s values go down to the field, a closed three-value domain: RECORDS where the field''s target is bound to a table and re-reads the records by their keys, OBJECT where its target is an object type no @table is written on, which the payload''s object passes through to, NODE_ID where it is an ID carrying @nodeId, which encodes the records'' keys. A field both RECORDS and OBJECT would describe is RECORDS';
 
+CREATE TABLE graphitron_field_value_source (
+  graph_name VARCHAR NOT NULL,
+  type_name  VARCHAR NOT NULL,
+  field_name VARCHAR NOT NULL,
+  kind       VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, type_name, field_name),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
+  -- A source is of a field the graph holds, so one whose field went goes with it; the stage's prune
+  -- removes one a reading no longer states.
+  FOREIGN KEY (graph_name, type_name, field_name)
+    REFERENCES graphitron_field (graph_name, type_name, field_name) ON DELETE CASCADE,
+  CHECK (kind IN ('PRODUCER', 'PATH', 'EXPRESSION', 'COLUMN', 'LIFT', 'NONE'))
+);
+COMMENT ON TABLE graphitron_field_value_source IS 'What the schema states an output field''s value comes from, whatever holds its parent: one row per field of an object or an interface. For example Film.title, of a type bound to film, is COLUMN, and the title field of a payload with no table, typed as a film type, under a @service handing back FilmRecords, is LIFT.';
+COMMENT ON COLUMN graphitron_field_value_source.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_field_value_source.type_name IS 'the object or interface declaring the field';
+COMMENT ON COLUMN graphitron_field_value_source.field_name IS 'the field; with the type, a graphitron_field key. A field holding both a producer claim and an expression claim has no row, the claim conflict being its defect';
+COMMENT ON COLUMN graphitron_field_value_source.kind IS 'where the value comes from, a closed six-value domain, the first that holds: PRODUCER where the field holds a producer claim, a path it writes being how the producer reaches its rows; EXPRESSION where it holds an expression claim, @externalField; PATH where it writes a path and claims neither, a child @routine a step of it; COLUMN where its parent is bound to a table, read off the parent''s row; LIFT where its target is bound to a table whose record class a producer hands its parent back as, so the field takes the producer''s records themselves and is never a member of them named like it; NONE where the schema states nothing, the value read off whatever holds the parent, a member of a class where a class does';
+
 CREATE TABLE graphitron_tenant_column_match (
   graph_name   VARCHAR   NOT NULL,
   source_name  VARCHAR   NOT NULL,
@@ -14462,27 +14481,28 @@ INSERT INTO meta_stage VALUES
   ('argmapping-landings', 'graphitron', 30, 'no.sikt.graphitron.model.derive.ArgMappingLandings'),
   ('path-claims', 'graphitron', 31, 'no.sikt.graphitron.model.derive.PathClaims'),
   ('type-backing-seeds', 'graphitron', 32, 'no.sikt.graphitron.model.derive.TypeBackings'),
-  ('type-backings', 'graphitron', 33, 'no.sikt.graphitron.model.derive.TypeBackings'),
-  ('fetchers', 'graphitron', 34, 'no.sikt.graphitron.model.derive.Fetchers'),
-  ('occurrence-participants', 'graphitron', 35, 'no.sikt.graphitron.model.derive.OccurrenceParticipants'),
-  ('occurrence-lists', 'graphitron', 36, 'no.sikt.graphitron.model.derive.OccurrenceLists'),
-  ('occurrence-overrides', 'graphitron', 37, 'no.sikt.graphitron.model.derive.OccurrenceOverrides'),
-  ('occurrence-producers', 'graphitron', 38, 'no.sikt.graphitron.model.derive.OccurrenceProducers'),
-  ('occurrence-source-claims', 'graphitron', 39, 'no.sikt.graphitron.model.derive.OccurrenceSourceClaims'),
-  ('occurrence-depths', 'graphitron', 40, 'no.sikt.graphitron.model.derive.OccurrenceDepths'),
-  ('occurrence-bindings', 'graphitron', 41, 'no.sikt.graphitron.model.derive.OccurrenceBindings'),
-  ('occurrence-lookup-keys', 'graphitron', 42, 'no.sikt.graphitron.model.derive.OccurrenceLookupKeys'),
-  ('occurrence-orderings', 'graphitron', 43, 'no.sikt.graphitron.model.derive.OccurrenceOrderings'),
-  ('occurrence-builds', 'graphitron', 44, 'no.sikt.graphitron.model.derive.OccurrenceBuilds'),
-  ('occurrence-tenants', 'graphitron', 45, 'no.sikt.graphitron.model.derive.OccurrenceTenants'),
-  ('occurrence-routes', 'graphitron', 46, 'no.sikt.graphitron.model.derive.OccurrenceRoutes'),
-  ('occurrence-depth-defects', 'graphitron', 47, 'no.sikt.graphitron.model.derive.OccurrenceDepthDefects'),
-  ('occurrence-values', 'graphitron', 48, 'no.sikt.graphitron.model.derive.OccurrenceValues'),
-  ('nodes-served-by-id', 'graphitron', 49, 'no.sikt.graphitron.model.derive.NodesServedById'),
-  ('entity-key-alternatives', 'graphitron', 50, 'no.sikt.graphitron.model.derive.EntityKeyAlternatives'),
-  ('outbox', 'graphitron', 51, 'no.sikt.graphitron.model.derive.Outboxes'),
-  ('configuration', 'graphitron', 52, 'no.sikt.graphitron.model.derive.ConfigurationDefects'),
-  ('lint-findings', 'graphitron', 53, 'no.sikt.graphitron.model.lint.LintFindingStage');
+  ('field-value-sources', 'graphitron', 33, 'no.sikt.graphitron.model.derive.FieldValueSources'),
+  ('type-backings', 'graphitron', 34, 'no.sikt.graphitron.model.derive.TypeBackings'),
+  ('fetchers', 'graphitron', 35, 'no.sikt.graphitron.model.derive.Fetchers'),
+  ('occurrence-participants', 'graphitron', 36, 'no.sikt.graphitron.model.derive.OccurrenceParticipants'),
+  ('occurrence-lists', 'graphitron', 37, 'no.sikt.graphitron.model.derive.OccurrenceLists'),
+  ('occurrence-overrides', 'graphitron', 38, 'no.sikt.graphitron.model.derive.OccurrenceOverrides'),
+  ('occurrence-producers', 'graphitron', 39, 'no.sikt.graphitron.model.derive.OccurrenceProducers'),
+  ('occurrence-source-claims', 'graphitron', 40, 'no.sikt.graphitron.model.derive.OccurrenceSourceClaims'),
+  ('occurrence-depths', 'graphitron', 41, 'no.sikt.graphitron.model.derive.OccurrenceDepths'),
+  ('occurrence-bindings', 'graphitron', 42, 'no.sikt.graphitron.model.derive.OccurrenceBindings'),
+  ('occurrence-lookup-keys', 'graphitron', 43, 'no.sikt.graphitron.model.derive.OccurrenceLookupKeys'),
+  ('occurrence-orderings', 'graphitron', 44, 'no.sikt.graphitron.model.derive.OccurrenceOrderings'),
+  ('occurrence-builds', 'graphitron', 45, 'no.sikt.graphitron.model.derive.OccurrenceBuilds'),
+  ('occurrence-tenants', 'graphitron', 46, 'no.sikt.graphitron.model.derive.OccurrenceTenants'),
+  ('occurrence-routes', 'graphitron', 47, 'no.sikt.graphitron.model.derive.OccurrenceRoutes'),
+  ('occurrence-depth-defects', 'graphitron', 48, 'no.sikt.graphitron.model.derive.OccurrenceDepthDefects'),
+  ('occurrence-values', 'graphitron', 49, 'no.sikt.graphitron.model.derive.OccurrenceValues'),
+  ('nodes-served-by-id', 'graphitron', 50, 'no.sikt.graphitron.model.derive.NodesServedById'),
+  ('entity-key-alternatives', 'graphitron', 51, 'no.sikt.graphitron.model.derive.EntityKeyAlternatives'),
+  ('outbox', 'graphitron', 52, 'no.sikt.graphitron.model.derive.Outboxes'),
+  ('configuration', 'graphitron', 53, 'no.sikt.graphitron.model.derive.ConfigurationDefects'),
+  ('lint-findings', 'graphitron', 54, 'no.sikt.graphitron.model.lint.LintFindingStage');
 
 -- The code gatherer's anchor phase, in the order CodeCapture.STAGES runs it: what it reads of the
 -- graph is store_graph_source and store_graph_dependency, which run upstream of it by declared
@@ -14711,6 +14731,7 @@ INSERT INTO meta_stage_write VALUES
   ('type-backing-seeds', 'graphitron_payload_type'),
   ('type-backing-seeds', 'graphitron_payload_data_field'),
   ('type-backing-seeds', 'graphitron_type_backing'),
+  ('field-value-sources', 'graphitron_field_value_source'),
   ('type-backings', 'graphitron_type_backing'),
   ('type-backings', 'graphitron_entry_defect'),
   ('type-backings', 'graphitron_defect'),
@@ -15054,6 +15075,14 @@ INSERT INTO meta_stage_dependency VALUES
   ('type-backing-seeds', 'producer-claims'),
   ('type-backing-seeds', 'table-types'),
   ('type-backing-seeds', 'type-claims'),
+  ('field-value-sources', 'binding-claims'),
+  ('field-value-sources', 'field-targets'),
+  ('field-value-sources', 'macro-expansion'),
+  ('field-value-sources', 'path-claims'),
+  ('field-value-sources', 'producer-claims'),
+  ('field-value-sources', 'table-types'),
+  ('field-value-sources', 'type-backing-seeds'),
+  ('type-backings', 'field-value-sources'),
   ('type-backings', 'type-backing-seeds'),
   ('type-backings', 'argmapping-sites'),
   ('type-backings', 'binding-claims'),
@@ -18924,6 +18953,10 @@ INSERT INTO meta_relation VALUES
    'A field of a payload that its producer''s values go down to, and how they go: one row per such field.',
    'For example RentFilmsPayload.rentals, the payload Mutation.rentFilms @routine(name: "rent_films") returns, re-reads the rentals the routine wrote by their keys as RECORDS.',
    'Stated once because three readers derived it inline: the producer rule''s re-read arm, the producer result''s payload flag and the type backing''s passthrough, each with its own copy of what a payload and its data field are. A derived fact the readers build on is stored at the earliest stage holding its inputs (fact-model.adoc), so it is written in type-backing-seeds, after the payloads it builds on and ahead of the passthrough reading it and the stages after it.'),
+  ('graphitron_field_value_source', 'graph-field', 'graphitron',
+   'What the schema states an output field''s value comes from, whatever holds its parent: one row per field of an object or an interface.',
+   'For example Film.title, of a type bound to film, is COLUMN, and the title field of a payload with no table, typed as a film type, under a @service handing back FilmRecords, is LIFT.',
+   'The accessor closure of graphitron_type_backing guessed that a field reads a member wherever its parent''s class has one named like it, so a payload''s data field was read off the records its producer hands back, though those are the field''s own records and are lifted. What the schema settles about a field''s value does not depend on how its parent is held at an occurrence, so it is stated once per field, ahead of the closure, which steps only along NONE, and the readers that asked for a member by the field''s name read the kind instead. One relation with a kind column rather than a supertype: a field has one source and no kind carries columns of its own. A field holding a producer and an expression claim has no row, CLAIMS_CONFLICT being its defect; a path beside either is how it reaches its rows. Written by field-value-sources, after the claims, the path claims and the type backings'' seeds it reads, and before the closure.'),
   ('graphitron_type_backing', 'type-backing', 'graphitron',
    'A Java class stands for a graph''s type, and how the store knows: one row per type, class and population.',
    'For example a type carrying @table(name: "film") is backed by FilmRecord as BOUND_TABLE, a type a @service method returns a FilmDto for is backed by FilmDto as PRODUCER, and the type of a field read off FilmDto.getActors() by ActorDto as ACCESSOR.',

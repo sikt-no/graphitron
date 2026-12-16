@@ -184,14 +184,16 @@ class SupertypeSignatureGateTest {
         // foreign keys pin, what each says beyond it being a catalog row it references.
         // What fills a nesting type's slot is one too: its payload is the kind of value filling it,
         // the column or value each kind names its subtype's. So is the Java type a field fills a slot
-        // with, whose kind says which source answered, a column's fill or a construct's text.
+        // with, whose kind says which source answered, a column's fill or a construct's text. And
+        // where the schema says a field's value comes from: its payload is the kind alone, a field
+        // having one source and no kind carrying columns of its own.
         Set.of("graphitron_occurrence_binding", "graphitron_occurrence_node_id_slot_member",
             "graphitron_occurrence_slot_fill", "graphitron_field_slot_fill_type",
             "graphitron_payload_data_field", "graphitron_producer_candidate",
             "graphitron_ast_generated_scalar_entry", "graphitron_occurrence_ordering_choice",
             "graphitron_occurrence_ordering_choice_value", "graphitron_defect",
             "graphitron_path_element_key", "graphitron_path_element_inferred_key",
-            "graphitron_path_element_matched_key"),
+            "graphitron_path_element_matched_key", "graphitron_field_value_source"),
         // A call and the methods it could make, whose payload is the call's kind alone: a candidate is
         // stated before the pin that decides which call exists, so it cannot key into the call, and
         // the call keeps the kind its subtypes key on. Two grains, not one fact under two keys.

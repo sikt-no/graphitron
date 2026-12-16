@@ -219,3 +219,13 @@ extend schema @expectEquals(relation: "diagnostic", where: "coordinate = 'Film.s
   coordinate,            defect_code,     lsp_code,                   severity, actionable
   Film.serviceAndNodeId, CLAIMS_CONFLICT, GRAPHITRON_CLAIMS_CONFLICT, error,    TRUE
   """)
+
+# A field holding a producer claim and an expression claim states no source of its value, the
+# conflict being its defect: Film.serviceAndReader has no row. A @service beside a child @routine is
+# its producer all the same, the routine a step of the path it reads along, and a lone child @routine
+# a path.
+extend schema @expectEquals(relation: "graphitron_field_value_source", where: "type_name = 'Film' AND field_name IN ('serviceAndReader', 'serviceAndLateral', 'routineOnly')", rows: """
+  type_name, field_name,        kind
+  Film,      serviceAndLateral, PRODUCER
+  Film,      routineOnly,       PATH
+  """)

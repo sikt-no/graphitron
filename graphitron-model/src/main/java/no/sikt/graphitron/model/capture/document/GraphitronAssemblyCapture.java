@@ -16,6 +16,7 @@ import no.sikt.graphitron.model.derive.Occurrences;
 import no.sikt.graphitron.model.derive.EntityKeyAlternatives;
 import no.sikt.graphitron.model.derive.EntryDefects;
 import no.sikt.graphitron.model.derive.Fetchers;
+import no.sikt.graphitron.model.derive.FieldValueSources;
 import no.sikt.graphitron.model.derive.NodeKeyColumns;
 import no.sikt.graphitron.model.derive.NodeLegacyKeyShapes;
 import no.sikt.graphitron.model.derive.NodesServedById;
@@ -153,6 +154,10 @@ public final class GraphitronAssemblyCapture {
         // resolved methods ground. The classpath was read before this gatherer ran.
         new AnchorStage("type-backing-seeds", TypeBackings.class,
             (dsl, graph, readAt) -> TypeBackings.seeds(dsl, graph)),
+        // What the schema states each output field's value comes from, off the claims, the paths and
+        // the seeds just written: the closure below steps only along a field stating nothing.
+        new AnchorStage("field-value-sources", FieldValueSources.class,
+            (dsl, graph, readAt) -> FieldValueSources.derive(dsl, graph)),
         // Then the seeds closed over the members each backed class offers.
         new AnchorStage("type-backings", TypeBackings.class,
             (dsl, graph, readAt) -> TypeBackings.derive(dsl, graph)),

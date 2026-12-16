@@ -1,0 +1,41 @@
+# What the schema states each output field's value comes from, whatever holds its parent, one kind
+# per field. Film.title is read off its table-bound parent's row, COLUMN; Film.language writes a path,
+# PATH; Film.isEnglish an @externalField, EXPRESSION; Query.filmsLifted and Query.filmsPojo hold a
+# @service's producer claim, PRODUCER. FilmsLifted.films is LIFT: FilmCarrierService.filmsByIds hands
+# FilmsLifted back as FilmRecords, the records of FilmTitle's own table, so the field takes them
+# themselves. FilmsPojo.films is NONE: its parent is handed back as CreateFilmsPayload, a class of
+# its own, whose films() the field reads. A lift whose record has a member of the field's name is
+# defects/type-backing-carrier-lift-accessor's.
+
+type Film @table(name: "film") {
+  title: String
+  language: Language @reference(path: [{key: "film_language_id_fkey"}])
+  isEnglish: Boolean
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmExtensions"})
+}
+
+type Language @table(name: "language") { name: String }
+
+type FilmTitle @table(name: "film") { title: String }
+type FilmFromPojo @table(name: "film") { title: String }
+
+type FilmsLifted { films: [FilmTitle!] }
+type FilmsPojo { films: [FilmFromPojo!]! }
+
+type Query {
+  filmsLifted(ids: [Int!]!): FilmsLifted
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  filmsPojo: [FilmsPojo!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.CreateFilmsPayloadService", method: "recentlyCreatedFilmsBatched"})
+}
+
+extend schema @expectEquals(relation: "graphitron_field_value_source", where: "type_name IN ('Film', 'FilmsLifted', 'FilmsPojo') OR field_name IN ('filmsLifted', 'filmsPojo')", rows: """
+  type_name,   field_name,  kind
+  Film,        title,       COLUMN
+  Film,        language,    PATH
+  Film,        isEnglish,   EXPRESSION
+  Query,       filmsLifted, PRODUCER
+  Query,       filmsPojo,   PRODUCER
+  FilmsLifted, films,       LIFT
+  FilmsPojo,   films,       NONE
+  """)

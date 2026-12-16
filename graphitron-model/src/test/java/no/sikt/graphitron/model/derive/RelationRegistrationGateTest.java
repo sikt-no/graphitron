@@ -403,6 +403,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_payload_type", Arm.DERIVED);
         registrations.put("graphitron_payload_data_field", Arm.DERIVED);
         registrations.put("graphitron_type_backing", Arm.DERIVED);
+        registrations.put("graphitron_field_value_source", Arm.DERIVED);
         registrations.put("code_classpath_class", Arm.DERIVED);
         registrations.put("code_class_exit", Arm.DERIVED);
         registrations.put("graphitron_argmapping_match", Arm.DERIVED);
