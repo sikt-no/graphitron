@@ -777,11 +777,12 @@ consider an sql query a private thing and each emitter should have its own").
       the `__idx__` label, the cells and the `ON` predicate, and builds rows by `Rows.toRowArray` over
       one typed key row per position; `RootReadEmitter`'s inline copy and `OrderKeys.LOOKUP_INDEX_ALIAS`
       go, and `ValuesJoinRowBuilder`'s cell and `ON` spelling delegate to it while walk callers last.
-    * **L2b. A lift reads a local `KeyedValues` table** `blocked`, on a ruling for Alf or Filip.
-      The `<Table>Source` class and `PARENT` go, `SERVICE_KEY_TOO_WIDE_UNSUPPORTED` counting the key
-      `+ 1`; `FOUND` goes only if a row gone after a filtered or to-many hop may answer nothing rather
-      than a null (`code-generation-triggers.adoc`, the routine-write paragraph), decided once on
-      `LiftQuery.Row` and pinned first by an execution test of a gone and a filtered row.
+    * **L2b. A lift reads a local `KeyedValues` table** `open`. The `<Table>Source` class, `PARENT`
+      and `FOUND` go, `SERVICE_KEY_TOO_WIDE_UNSUPPORTED` counting the key `+ 1`. A lift whose path is
+      plain to-one hops answers a `null` where no row is; one with a filtered or to-many hop answers
+      the rows found, so a row gone after such a hop answers nothing (Filip, 2026-12-16;
+      `code-generation-triggers.adoc`, the routine-write paragraph). Decided once on `LiftQuery.Row`
+      and pinned first by an execution test of a gone and a filtered row.
     * **L2c. The split query's parent input is `KeyedValues`** `open`. `BatchedRowsFragments`'
       `parentInput` and the index `SplitRowsMethodEmitter` reads move, then every mechanical walk caller,
       `ValuesJoinRowBuilder` going or listed under "Retired vocabulary"; `batch-lookups.adoc` follows.
