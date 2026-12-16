@@ -23,34 +23,23 @@ import java.util.TreeMap;
  * {@code coverage} profile's {@code report} goal at {@code target/site/jacoco/jacoco.csv})
  * into one AsciiDoc page, {@code roadmap/source-coverage.adoc}.
  *
- * <p>Complementary to {@link LeafCoverageReport}: that report measures which
- * classification-taxonomy leaves the corpus demonstrates, this one measures which source
- * lines and branches execute. The leaf-join table renders both facts side by side, one row
- * per sealed leaf, which is the view neither report can produce alone.
- *
- * <p>Backed by embedded DuckDB, following {@link LeafCoverageReport}'s shape: the connection
- * is in-memory and ephemeral. Open, register the CSVs as views via {@code read_csv_auto}
- * (one view for the combined reports, one per tier, with the tier name taken from the
- * {@code jacoco-<tier>} directory suffix), stage the small parsed {@code leaves} table and
- * the classifier-trace view, run the aggregation queries, render, close. No persisted
- * {@code .duckdb} file.
+ * <p>Backed by embedded DuckDB: the connection is in-memory and ephemeral. Open, register
+ * the CSVs as views via {@code read_csv_auto} (one view for the combined reports, one per
+ * tier, with the tier name taken from the {@code jacoco-<tier>} directory suffix), run the
+ * aggregation queries, render, close. No persisted {@code .duckdb} file.
  *
  * <p>Java-to-SQL vocabulary: a {@code row} is one JaCoCo CSV line, keyed on
  * {@code (module, pkg, cls)}; {@code module} is the pom {@code <name>} coordinate with the
  * groupId stripped, {@code pkg} the Java package, {@code cls} the class name with nested
- * separators normalised from {@code $} to {@code .} so it matches the leaf FQNs
- * {@link LeafCoverageReport#parseLeaves} produces.
+ * separators normalised from {@code $} to {@code .}.
  *
  * <p>No verify mode, deliberately: a coverage percentage is a function of an executed run and
- * its environment, so unlike the leaf-coverage and directive-support pages there is no fixed
+ * its environment, so unlike the directive-support page there is no fixed
  * point a drift gate could compare against. For the same reason no
  * {@code roadmap/source-coverage.adoc} is committed; {@code render-adoc} synthesizes a stub
  * when the file is absent.
  */
 final class SourceCoverageReport {
-
-    /** The package holding the sealed leaf hierarchies the leaf-join table keys on. */
-    static final String MODEL_PACKAGE = "no.sikt.graphitron.rewrite.model";
 
     /** The module whose per-package and per-class tables answer the pyramid question. */
     static final String GENERATOR_MODULE = "graphitron";
@@ -61,8 +50,8 @@ final class SourceCoverageReport {
     private SourceCoverageReport() {}
 
     /**
-     * Entry point invoked by {@link Main}. One argument, the repository root; the CSV globs,
-     * the model sources, the trace files, and the output path all resolve against it.
+     * Entry point invoked by {@link Main}. One argument, the repository root; the CSV globs
+     * and the output path resolve against it.
      */
     static int run(List<String> args) throws IOException {
         if (args.size() != 1) {
@@ -85,13 +74,9 @@ final class SourceCoverageReport {
             throw new BuildFailure("no coverage CSVs");
         }
 
-        Path modelDir = root.resolve("graphitron/src/main/java/no/sikt/graphitron/rewrite/model");
-        List<LeafCoverageReport.Leaf> leaves = LeafCoverageReport.parseLeaves(modelDir);
-        List<Path> traceFiles = LeafCoverageReport.findTraceFiles(root);
-
         String rendered;
         try {
-            rendered = render(combined, tiered, leaves, traceFiles);
+            rendered = render(combined, tiered);
         } catch (SQLException e) {
             throw new RuntimeException("DuckDB failure: " + e.getMessage(), e);
         }
@@ -141,8 +126,7 @@ final class SourceCoverageReport {
         });
     }
 
-    static String render(List<Path> combined, Map<String, List<Path>> tiered,
-            List<LeafCoverageReport.Leaf> leaves, List<Path> traceFiles) throws SQLException {
+    static String render(List<Path> combined, Map<String, List<Path>> tiered) throws SQLException {
         try {
             Class.forName("org.duckdb.DuckDBDriver");
         } catch (ClassNotFoundException e) {
@@ -153,9 +137,7 @@ final class SourceCoverageReport {
             for (Map.Entry<String, List<Path>> tier : tiered.entrySet()) {
                 stageCsv(conn, tierView(tier.getKey()), tier.getValue());
             }
-            LeafCoverageReport.stageLeaves(conn, leaves);
-            stageTraceOrEmpty(conn, traceFiles);
-            return renderPage(conn, List.copyOf(tiered.keySet()), leaves, !traceFiles.isEmpty());
+            return renderPage(conn, List.copyOf(tiered.keySet()));
         }
     }
 
@@ -191,27 +173,10 @@ final class SourceCoverageReport {
         }
     }
 
-    /**
-     * The leaf join reads the same classifier traces {@link LeafCoverageReport} reads. When a
-     * build ran with {@code -Dleaf-coverage.skip} there are none; an empty relation keeps the
-     * queries valid and the render notes that trace counts are unavailable rather than zero.
-     */
-    private static void stageTraceOrEmpty(Connection conn, List<Path> traceFiles) throws SQLException {
-        if (traceFiles.isEmpty()) {
-            try (Statement s = conn.createStatement()) {
-                s.execute("CREATE TABLE trace (leaf VARCHAR, op VARCHAR)");
-            }
-            return;
-        }
-        LeafCoverageReport.stageTrace(conn, traceFiles);
-    }
-
-    private static String renderPage(Connection conn, List<String> tiers,
-            List<LeafCoverageReport.Leaf> leaves, boolean tracesPresent) throws SQLException {
+    private static String renderPage(Connection conn, List<String> tiers) throws SQLException {
         StringBuilder sb = new StringBuilder();
         sb.append("= Source coverage report\n");
-        sb.append(":description: JaCoCo line/branch/method coverage per module, package, and class, ")
-          .append("joined with the classification-leaf traces. ")
+        sb.append(":description: JaCoCo line/branch/method coverage per module, package, and class. ")
           .append("Generated by `graphitron-roadmap-tool source-coverage`. Never edit by hand.\n\n");
 
         sb.append("Each module's report attributes only that module's own classes, from that ")
@@ -245,7 +210,6 @@ final class SourceCoverageReport {
         renderModuleTable(conn, sb);
         renderPackageTable(conn, sb, tiers);
         renderTopMissedTable(conn, sb);
-        renderLeafJoinTable(conn, sb, leaves, tracesPresent);
         return sb.toString();
     }
 
@@ -361,70 +325,6 @@ final class SourceCoverageReport {
             }
         }
         sb.append("|===\n\n");
-    }
-
-    /**
-     * One row per sealed leaf: the classifier-trace count from {@link LeafCoverageReport}'s
-     * dimension beside the leaf class's line coverage from this one. The two facts are
-     * orthogonal and the four quadrants are four different failure modes; only two are
-     * actionable, and neither report can see them alone.
-     */
-    private static void renderLeafJoinTable(Connection conn, StringBuilder sb,
-            List<LeafCoverageReport.Leaf> leaves, boolean tracesPresent) throws SQLException {
-        sb.append("== Classification leaves beside class coverage\n\n");
-        sb.append("One row per sealed leaf in the hierarchies the inference-axis report ")
-          .append("enumerates, joining that leaf's classifier-trace count with its implementing ")
-          .append("class's line coverage. Traces with low coverage: the classification is ")
-          .append("demonstrated while most of its class never runs. No traces and no coverage: ")
-          .append("dead weight. No traces with high coverage: the class is exercised by ")
-          .append("something other than the corpus, usually a test asserting the classifier ")
-          .append("rather than the classification. Traces with high coverage is the healthy ")
-          .append("case. Only the first two are actionable.\n\n");
-        if (!tracesPresent) {
-            sb.append("_No classifier traces were found in this build (it likely ran with ")
-              .append("`-Dleaf-coverage.skip`), so the trace column reads `-` rather than a ")
-              .append("real zero._\n\n");
-        }
-
-        Map<String, Long> traceCounts = new LinkedHashMap<>();
-        try (Statement s = conn.createStatement();
-             ResultSet rs = s.executeQuery(
-                 "SELECT leaf, COUNT(*) AS n FROM trace WHERE op = 'classify' GROUP BY leaf")) {
-            while (rs.next()) {
-                traceCounts.put(rs.getString("leaf"), rs.getLong("n"));
-            }
-        }
-        Map<String, long[]> lineByCls = new LinkedHashMap<>();
-        String sql = """
-            SELECT cls, SUM(line_missed) AS lm, SUM(line_covered) AS lc
-            FROM combined
-            WHERE module = ? AND pkg = ?
-            GROUP BY cls
-            """;
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, GENERATOR_MODULE);
-            ps.setString(2, MODEL_PACKAGE);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    lineByCls.put(rs.getString("cls"),
-                        new long[] {rs.getLong("lm"), rs.getLong("lc")});
-                }
-            }
-        }
-
-        sb.append("[cols=\"2,3,1,1\", options=\"header\"]\n|===\n");
-        sb.append("| Hierarchy | Leaf | Traces | Line\n");
-        // Iterating the parsed list rather than a staged table keeps the hierarchy-then-name
-        // ordering parseLeaves already established.
-        for (LeafCoverageReport.Leaf leaf : leaves) {
-            long[] lines = lineByCls.get(leaf.fqn());
-            sb.append("| ").append(leaf.hierarchy()).append("\n");
-            sb.append("| `").append(leaf.fqn()).append("`\n");
-            sb.append("| ").append(tracesPresent
-                ? Long.toString(traceCounts.getOrDefault(leaf.fqn(), 0L)) : "-").append("\n");
-            sb.append("| ").append(lines == null ? "-" : pct(lines[1], lines[0])).append("\n");
-        }
-        sb.append("|===\n");
     }
 
     private static String shortenPackage(String pkg) {

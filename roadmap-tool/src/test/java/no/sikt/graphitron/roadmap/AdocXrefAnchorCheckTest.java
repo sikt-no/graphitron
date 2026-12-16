@@ -270,8 +270,8 @@ class AdocXrefAnchorCheckTest {
             .contains("roadmap/some-item.md");
         assertThat(AdocXrefAnchorCheck.authoredSource("roadmap/changelog.adoc"))
             .contains("roadmap/changelog.md");
-        assertThat(AdocXrefAnchorCheck.authoredSource("roadmap/inference-axis-coverage.adoc"))
-            .contains("roadmap/inference-axis-coverage.adoc");
+        assertThat(AdocXrefAnchorCheck.authoredSource("roadmap/source-coverage.adoc"))
+            .contains("roadmap/source-coverage.adoc");
     }
 
     @Test

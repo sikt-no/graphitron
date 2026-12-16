@@ -72,7 +72,7 @@ final class DirectiveSupportReport {
      *       {@code --output} file, failing the build with a "regenerate with: ..."
      *       diagnostic on any difference instead of writing. Requires {@code --output}.
      *       This is the drift guard R346 wires into the {@code roadmap-tool} verify
-     *       phase; it mirrors {@code leaf-coverage --verify}.</li>
+     *       phase.</li>
      * </ul>
      *
      * <p>The internal report (default) stays consumer-stable: the new flags are purely
@@ -137,7 +137,7 @@ final class DirectiveSupportReport {
                 // System.exit): exec-maven-plugin's `java` goal runs in-process, so System.exit
                 // would kill the Maven JVM before it prints BUILD FAILURE. The exception lets the
                 // plugin wrap it as MojoExecutionException; the stderr above stays readable in the
-                // execution's INFO block. Mirrors LeafCoverageReport / Main.runVerify.
+                // execution's INFO block. Mirrors Main.runVerify.
                 throw new BuildFailure("directive-support report drift");
             }
             System.out.println("directive-support report is up to date: " + outputFile);
@@ -156,8 +156,8 @@ final class DirectiveSupportReport {
 
     /**
      * Project-relative regenerate command printed when {@code --verify} finds drift. Kept as a
-     * fixed, repo-root-relative string (mirroring {@code LeafCoverageReport}) so CI logs and
-     * local error prints read identically and a contributor can copy-paste it, rather than
+     * fixed, repo-root-relative string so CI logs and local error prints read identically and
+     * a contributor can copy-paste it, rather than
      * echoing the absolute {@code ${project.basedir}} paths the pinned pom execution passes.
      */
     static final String REGENERATE_COMMAND =

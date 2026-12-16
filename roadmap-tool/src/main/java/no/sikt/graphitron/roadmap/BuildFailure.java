@@ -2,7 +2,7 @@ package no.sikt.graphitron.roadmap;
 
 /**
  * Tripwire failure raised by the verify-mode entry points (README drift, front-matter
- * validation, leaf-coverage drift, markdown-table findings). The diagnostic is already
+ * validation, directive-support drift, markdown-table findings). The diagnostic is already
  * printed to stderr by the caller; this exception only needs to abort the run so
  * exec-maven-plugin can wrap it as a clean MojoExecutionException and produce the normal
  * {@code BUILD FAILURE} summary. Without it, a {@code System.exit} from one of these checks

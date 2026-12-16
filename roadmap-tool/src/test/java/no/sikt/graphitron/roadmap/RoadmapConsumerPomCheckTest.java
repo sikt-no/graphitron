@@ -50,7 +50,7 @@ class RoadmapConsumerPomCheckTest {
     void aMultiLineCommentedReferenceNeverTripsTheScan() {
         assertThat(RoadmapConsumerPomCheck.checkPom("(root pom)",
             "<project>\n<!-- the only consumer is the manual regen\n"
-                + "     documented in roadmap/inference-axis-coverage.adoc -->\n</project>"))
+                + "     documented in roadmap/source-coverage.adoc -->\n</project>"))
             .isEmpty();
     }
 

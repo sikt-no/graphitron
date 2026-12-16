@@ -17,10 +17,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * Renders from fixture CSVs written to a temp directory tree and pins the page's contract:
  * module aggregation arithmetic, AsciiDoc table structure, the stated top-N cap, tier columns
- * present exactly when tier CSVs exist, the leaf join carrying both facts per row (including
- * the two actionable quadrants), and the empty-glob diagnostic.
+ * present exactly when tier CSVs exist, and the empty-glob diagnostic.
  */
 class SourceCoverageReportTest {
+
+    private static final String MODEL_PACKAGE = "no.sikt.graphitron.rewrite.model";
 
     private static final String HEADER = "GROUP,PACKAGE,CLASS,INSTRUCTION_MISSED,"
         + "INSTRUCTION_COVERED,BRANCH_MISSED,BRANCH_COVERED,LINE_MISSED,LINE_COVERED,"
@@ -47,24 +48,18 @@ class SourceCoverageReportTest {
      */
     private static Path combinedFixture(Path dir) throws IOException {
         return writeCsv(dir, HEADER
-            + row("no.sikt:graphitron", SourceCoverageReport.MODEL_PACKAGE, "ChildField.TableField", 10, 30, 1, 1, 0, 1)
+            + row("no.sikt:graphitron", MODEL_PACKAGE, "ChildField.TableField", 10, 30, 1, 1, 0, 1)
             // Nested-class separator deliberately written the VM way to pin the $-to-. normalisation.
-            + row("no.sikt:graphitron", SourceCoverageReport.MODEL_PACKAGE, "ChildField$DeadLeaf", 20, 0, 1, 1, 0, 1)
-            + row("no.sikt:graphitron", SourceCoverageReport.MODEL_PACKAGE, "RootField.QueryField", 0, 10, 1, 1, 0, 1)
+            + row("no.sikt:graphitron", MODEL_PACKAGE, "ChildField$DeadLeaf", 20, 0, 1, 1, 0, 1)
+            + row("no.sikt:graphitron", MODEL_PACKAGE, "RootField.QueryField", 0, 10, 1, 1, 0, 1)
             + row("no.sikt:graphitron", "no.sikt.graphitron.generators", "FetcherEmitter", 50, 50, 1, 1, 0, 1)
             + row("no.sikt:graphitron-roadmap-tool", "no.sikt.graphitron.roadmap", "Main", 1, 3, 0, 0, 1, 1));
-    }
-
-    private static List<LeafCoverageReport.Leaf> leaves() {
-        return List.of(
-            new LeafCoverageReport.Leaf("ChildField", "TableField", "ChildField.TableField", "a table"),
-            new LeafCoverageReport.Leaf("ChildField", "DeadLeaf", "ChildField.DeadLeaf", ""));
     }
 
     @Test
     void moduleTable_aggregatesToHandComputedPercentages(@TempDir Path dir) throws Exception {
         String page = SourceCoverageReport.render(
-            List.of(combinedFixture(dir)), Map.of(), leaves(), List.of());
+            List.of(combinedFixture(dir)), Map.of());
 
         assertThat(page).contains("| `graphitron`\n| 52.9%\n| 50.0%\n| 100.0%\n");
         assertThat(page).contains("| `graphitron-roadmap-tool`\n| 75.0%\n| -\n| 50.0%\n");
@@ -73,13 +68,13 @@ class SourceCoverageReportTest {
     @Test
     void tables_useAdocStructuralSyntax(@TempDir Path dir) throws Exception {
         String page = SourceCoverageReport.render(
-            List.of(combinedFixture(dir)), Map.of(), leaves(), List.of());
+            List.of(combinedFixture(dir)), Map.of());
 
-        // Four tables, each an AsciiDoc block; the markdown pipe-and-dash form renders as
+        // Three tables, each an AsciiDoc block; the markdown pipe-and-dash form renders as
         // paragraph text and check-adoc-tables would reject it.
         assertThat(page).startsWith("= Source coverage report\n");
-        assertThat(page.lines().filter(l -> l.equals("|===")).count()).isEqualTo(8);
-        assertThat(page.lines().filter(l -> l.startsWith("[cols=")).count()).isEqualTo(4);
+        assertThat(page.lines().filter(l -> l.equals("|===")).count()).isEqualTo(6);
+        assertThat(page.lines().filter(l -> l.startsWith("[cols=")).count()).isEqualTo(3);
     }
 
     @Test
@@ -90,7 +85,7 @@ class SourceCoverageReportTest {
                 "Class" + String.format("%02d", i), i, 0, 0, 0, 0, 0));
         }
         String page = SourceCoverageReport.render(
-            List.of(writeCsv(dir, csv.toString())), Map.of(), leaves(), List.of());
+            List.of(writeCsv(dir, csv.toString())), Map.of());
 
         assertThat(page).contains("The " + SourceCoverageReport.TOP_MISSED_CLASSES
             + " classes with the most missed lines");
@@ -111,7 +106,7 @@ class SourceCoverageReportTest {
         tiered.put("pipeline", List.of(pipeline));
         tiered.put("unit", List.of(unit));
         String withTiers = SourceCoverageReport.render(List.of(combined),
-            sortedByTierOrder(tiered), leaves(), List.of());
+            sortedByTierOrder(tiered));
 
         assertThat(withTiers).contains("| Package | Line | Branch | Method | unit line | pipeline line\n");
         assertThat(withTiers).contains("| `generators`\n| 50.0%\n| 50.0%\n| 100.0%\n| 25.0%\n| 40.0%\n");
@@ -120,34 +115,8 @@ class SourceCoverageReportTest {
         // The slices do not silently pose as a decomposition.
         assertThat(withTiers).contains("slices, not as a decomposition");
 
-        String withoutTiers = SourceCoverageReport.render(List.of(combined), Map.of(), leaves(), List.of());
+        String withoutTiers = SourceCoverageReport.render(List.of(combined), Map.of());
         assertThat(withoutTiers).doesNotContain("unit line").doesNotContain("slices");
-    }
-
-    @Test
-    void leafJoin_carriesBothFactsIncludingTheActionableQuadrants(@TempDir Path dir) throws Exception {
-        Path traces = dir.resolve("leaf-coverage.jsonl");
-        // TableField is classified twice but three quarters of its class never runs: the
-        // demonstrated-but-unexecuted quadrant. DeadLeaf has no traces and no coverage: dead weight.
-        Files.writeString(traces, """
-            {"op":"classify","leaf":"ChildField.TableField","tier":"pipeline","source":"a.graphqls","test":"T"}
-            {"op":"classify","leaf":"ChildField.TableField","tier":"unit","source":"b.graphqls","test":"U"}
-            """);
-        String page = SourceCoverageReport.render(
-            List.of(combinedFixture(dir)), Map.of(), leaves(), List.of(traces));
-
-        assertThat(page).contains("| ChildField\n| `ChildField.TableField`\n| 2\n| 75.0%\n");
-        assertThat(page).contains("| ChildField\n| `ChildField.DeadLeaf`\n| 0\n| 0.0%\n");
-    }
-
-    @Test
-    void leafJoin_withoutTraceFiles_readsDashNotZero(@TempDir Path dir) throws Exception {
-        // A -Dleaf-coverage.skip build has no traces; a hard 0 would misread as dead weight.
-        String page = SourceCoverageReport.render(
-            List.of(combinedFixture(dir)), Map.of(), leaves(), List.of());
-
-        assertThat(page).contains("| ChildField\n| `ChildField.TableField`\n| -\n| 75.0%\n");
-        assertThat(page).contains("No classifier traces were found");
     }
 
     @Test

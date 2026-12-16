@@ -86,8 +86,8 @@ class CoverageAgentWiringCheckTest {
 
     @Test
     void failsafeWithoutExecutions_passes() {
-        // Configuration-only failsafe (as in the root pom's pluginManagement and the
-        // leaf-coverage profile) binds nothing, so it is not a second test-executing execution.
+        // Configuration-only failsafe (as in the root pom's pluginManagement) binds nothing, so
+        // it is not a second test-executing execution.
         String pom = plugin("maven-failsafe-plugin",
             "<configuration><redirectTestOutputToFile>true</redirectTestOutputToFile></configuration>");
 

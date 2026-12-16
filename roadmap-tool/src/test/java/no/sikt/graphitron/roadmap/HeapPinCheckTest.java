@@ -21,7 +21,7 @@ class HeapPinCheckTest {
 
     @Test
     void aRootDefaultForTheHeap_fails_inAProfileToo() {
-        String defaulted = root(ROOT_ARG_LINE, ROOT_ARG_LINE, "<profiles><profile><id>leaf-coverage</id>"
+        String defaulted = root(ROOT_ARG_LINE, ROOT_ARG_LINE, "<profiles><profile><id>coverage</id>"
             + "<properties><graphitron.test.heap>1g</graphitron.test.heap></properties></profile></profiles>");
 
         assertThat(HeapPinCheck.checkRoot(defaulted)).singleElement().asString().contains("defines graphitron.test.heap");

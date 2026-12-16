@@ -26,7 +26,8 @@
         <maven.javadoc.skip>true</maven.javadoc.skip>
         <version.snakeyaml>2.5</version.snakeyaml>
         <!--
-          Embedded analytical SQL engine for the leaf-coverage post-processor (R104).
+          Embedded analytical SQL engine for the source-coverage post-processor, which reads
+          the per-module JaCoCo CSVs through read_csv_auto.
           Pulls a JNI-bundled artifact; the binary covers linux-amd64, linux-arm64,
           and macOS-arm64 out of the box (the platforms graphitron-rewrite is built on).
           Roadmap-tool only; never on the production classpath.
