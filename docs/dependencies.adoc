@@ -16,6 +16,28 @@ GraphQL-Java is the reference implementation of GraphQL for Java. It parses sche
 
 *GraphQL-Java is under the hood.* You won't typically write GraphQL-Java code directly: Graphitron handles that. But understanding how it executes queries helps when reading generated code or debugging.
 
+[#importing-the-graphitron-bom]
+== Importing the Graphitron BOM
+
+Each Graphitron release, release candidates included, publishes `no.sikt:graphitron-bom`. It manages the Graphitron artifacts of that release and the `graphql-java`, `federation-graphql-java-support` and `graphql-java-extended-scalars` versions the release is built and tested against. Import it in your parent's `dependencyManagement` and drop your own pins on those three, so that upgrading Graphitron upgrades GraphQL-Java with it:
+
+[source,xml]
+----
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>no.sikt</groupId>
+            <artifactId>graphitron-bom</artifactId>
+            <version>${graphitron.version}</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+----
+
+The BOM manages nothing else. A project on Quarkus imports it *before* `quarkus-bom`: the first import that manages an artifact wins, and `quarkus-bom` manages an older `graphql-java`.
+
 == Minimum versions
 
 The generated code needs *jOOQ 3.20 or later*; it calls `Record.touched(Field)`, which jOOQ added in 3.20. `graphitron:generate`, `graphitron:dev` and `graphitron:validate` check the jOOQ your build resolves for the generated code, at any edition, and refuse below 3.20 before writing anything, naming the coordinate and version they found. To move up, raise the jOOQ version in your pom (usually a `jooq.version` property) and regenerate your jOOQ catalog with the same version's codegen, so the catalog and the runtime agree.
@@ -30,4 +52,4 @@ To make that the default rather than something you have to remember, the build s
 
 Every jOOQ edition counts, not just the open source one: the commercial and trial distributions ship the same release line under their own group ids (`org.jooq.pro`, `org.jooq.pro-java-<n>`, `org.jooq.trial`), and the warning names the coordinate your build actually resolved, so a commercial subgraph is never told to bump its way onto the open source edition. If you somehow resolve two editions at once, the warning speaks about the lower line, since that is the one holding you back.
 
-It is a nudge, not a compatibility gate. Nothing here fails a build: above the minimum below, the compiler is the bar, so if the generated code compiles against your versions, you are fine. If you are held on an older line deliberately, silence the warning by rule id like any other, `jooq-version-lag` or `graphql-java-version-lag` under `<lint><disabledRules>`. The two are separate rules so you can accept one and keep the other.
+It is a nudge, not a compatibility gate. Nothing here fails a build: above the minimum below, the compiler is the bar, so if the generated code compiles against your versions, you are fine. If you are held on an older line deliberately, silence the warning by rule id like any other, `jooq-version-lag` or `graphql-java-version-lag` under `<lint><disabledRules>`. The two are separate rules so you can accept one and keep the other. A project that imports the <<importing-the-graphitron-bom,Graphitron BOM>> resolves the GraphQL-Java its Graphitron release is built against, so `graphql-java-version-lag` does not fire for it.

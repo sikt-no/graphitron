@@ -27,6 +27,8 @@
         <module>graphitron-maven-plugin</module>
         <module>graphitron-sakila-example</module>
         <module>graphitron-lsp</module>
+        <!-- What a consumer imports: the published artifacts above and the graphql line they are built against. -->
+        <module>graphitron-bom</module>
         <module>roadmap-tool</module>
         <module>docs</module>
     </modules>

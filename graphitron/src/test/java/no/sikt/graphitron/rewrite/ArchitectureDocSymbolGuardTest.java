@@ -189,6 +189,7 @@ class ArchitectureDocSymbolGuardTest {
         exempt.put("ScatterSingleByIdxTest", "module: graphitron-sakila-example");
         exempt.put("SealedHierarchyDocCoverageTest", "module: graphitron-sakila-example");
         exempt.put("SchemaIdentifierDriftCheck", "module: roadmap-tool");
+        exempt.put("BomContentTest", "module: graphitron-maven-plugin");
         exempt.put("QuarkusTestLock", "module: graphitron-sakila-example");
         exempt.put("EncoderLoggerLevelLock", "module: graphitron-sakila-example");
         exempt.put("CursorEncodingTest", "module: graphitron-sakila-example");

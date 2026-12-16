@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>no.sikt</groupId>
+        <artifactId>graphitron-rewrite-parent</artifactId>
+        <version>10-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>graphitron-bom</artifactId>
+    <packaging>pom</packaging>
+    <name>${project.groupId}:${project.artifactId}</name>
+    <description>Bill of materials for a Graphitron consumer: the Graphitron artifacts of one release,
+        and the graphql-java, federation-graphql-java-support and graphql-java-extended-scalars
+        versions that release is built and tested against. Import it in dependencyManagement.</description>
+
+    <!--
+      What a consumer imports, and nothing else. The entries below are this module's own; the
+      parent's dependencyManagement (JUnit, Jackson, Jetty, the MCP SDK, ...) is how the reactor
+      builds, not what a consumer runs, so the published pom must not carry it. flatten-maven-plugin
+      writes the pom that is installed and deployed: the parent is dropped, this dependencyManagement
+      is kept as written with its properties resolved (interpolate reads this pom, not the effective
+      one, so nothing inherited reaches it), and the descriptive elements Maven Central asks for are
+      kept from the effective pom.
+
+      The graphql versions are the root pom's properties, the ones its own dependencyManagement
+      reads, so the BOM cannot drift from what the reactor tests. The graphitron entries are the
+      reactor modules that deploy (those without maven.deploy.skip). BomContentTest in
+      graphitron-maven-plugin reads the flattened pom, target/.flattened-pom.xml, and pins both.
+    -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>no.sikt</groupId>
+                <artifactId>graphitron-jakarta-rest</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>no.sikt</groupId>
+                <artifactId>graphitron-maven-plugin</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>no.sikt</groupId>
+                <artifactId>graphitron</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>no.sikt</groupId>
+                <artifactId>graphitron-model</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>no.sikt</groupId>
+                <artifactId>graphitron-store-functions</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>no.sikt</groupId>
+                <artifactId>graphitron-lsp</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>no.sikt</groupId>
+                <artifactId>graphitron-mcp</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.graphql-java</groupId>
+                <artifactId>graphql-java</artifactId>
+                <version>${version.com.graphql-java}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.apollographql.federation</groupId>
+                <artifactId>federation-graphql-java-support</artifactId>
+                <version>${version.com.apollographql.federation}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.graphql-java</groupId>
+                <artifactId>graphql-java-extended-scalars</artifactId>
+                <version>${version.com.graphql-java.extended-scalars}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>flatten-maven-plugin</artifactId>
+                <version>1.7.3</version>
+                <configuration>
+                    <!-- Under target, so a clean removes it and nothing lands in the source tree. -->
+                    <outputDirectory>${project.build.directory}</outputDirectory>
+                    <updatePomFile>true</updatePomFile>
+                    <flattenMode>ossrh</flattenMode>
+                    <pomElements>
+                        <parent>remove</parent>
+                        <properties>remove</properties>
+                        <dependencyManagement>extended_interpolate</dependencyManagement>
+                        <dependencies>remove</dependencies>
+                        <build>remove</build>
+                        <profiles>remove</profiles>
+                        <repositories>remove</repositories>
+                        <pluginRepositories>remove</pluginRepositories>
+                        <distributionManagement>remove</distributionManagement>
+                    </pomElements>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>flatten</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>flatten</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

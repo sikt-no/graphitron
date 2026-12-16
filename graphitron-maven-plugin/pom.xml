@@ -113,6 +113,29 @@
             <scope>test</scope>
         </dependency>
 
+        <!--
+            The published BOM, which BomContentTest reads as written to target by its flatten step.
+            The edge is for reactor order only: a pom carries no classes, and its
+            dependencyManagement is not applied to a module that depends on it, only to one that
+            imports it, which nothing in the reactor does (an import resolves while Maven builds the
+            model, before a clean reactor has built the sibling).
+        -->
+        <dependency>
+            <groupId>no.sikt</groupId>
+            <artifactId>graphitron-bom</artifactId>
+            <version>${project.version}</version>
+            <type>pom</type>
+            <scope>test</scope>
+        </dependency>
+        <!-- Only so BomContentTest can read the version the reactor resolves for the third graphql
+             artifact the BOM manages; graphql-java and the federation library arrive through
+             graphitron. Version from the root pom's dependencyManagement. -->
+        <dependency>
+            <groupId>com.graphql-java</groupId>
+            <artifactId>graphql-java-extended-scalars</artifactId>
+            <scope>test</scope>
+        </dependency>
+
         <dependency>
             <groupId>org.apache.maven</groupId>
             <artifactId>maven-plugin-api</artifactId>
@@ -167,6 +190,8 @@
                          itself. -->
                     <systemPropertyVariables>
                         <graphitron.store.directory>${project.build.directory}/test-store</graphitron.store.directory>
+                        <!-- The BOM as it is installed and deployed; BomContentTest reads it. -->
+                        <graphitron.bom.pom>${project.basedir}/../graphitron-bom/target/.flattened-pom.xml</graphitron.bom.pom>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
