@@ -6,10 +6,11 @@
 -- producer's, and an ACCESSOR row already held at the depth above or nearer is not stated again.
 -- Each arm reads a field off a backing's class: where that lands is the member the field names, its
 -- own name unless @field overrides it, read off the class for an output type and written into it for
--- an input object, and the class that member delivers. A field a producer directive supplies is not
--- read off its parent, so it is no edge; nor is a field of a type carrying @table, which its table
--- answers whatever class the type is handed back as, a key the lift reads on from. Only object and
--- input object types are landed on. The arms are a UNION, one row however many fields land on one
+-- an input object, and the class that member delivers. An output field is an edge only where
+-- graphitron_field_value_source states it NONE, its value left to whatever holds its parent: a field
+-- a producer, an expression or a path supplies is not read off its parent, nor one its table-bound
+-- parent's row answers, nor one a producer handing back its own records lifts, even where the
+-- record has a member named like it. Only object and input object types are landed on. The arms are a UNION, one row however many fields land on one
 -- type and class.
 SELECT b.graph_name, f.named_type AS type_name, sl.element_class AS class_name,
        'ACCESSOR' AS declared_via, CAST(?3 AS INT) AS depth
@@ -39,16 +40,12 @@ SELECT b.graph_name, f.named_type AS type_name, sl.element_class AS class_name,
    AND EXISTS (SELECT 1 FROM graphitron_type child
                 WHERE child.graph_name = f.graph_name AND child.type_name = f.named_type
                   AND child.kind IN ('OBJECT', 'INPUT_OBJECT') AND child.origin = 'AUTHORED')
-   -- A table-bound type's fields are read off its table, by its columns and its paths, whatever
-   -- class a producer hands it back as, so no field of it is read through a member of that class.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype pt
-                    WHERE pt.graph_name = f.graph_name AND pt.type_name = f.type_name)
-   -- Read off the stored applications rather than the reference sites: H2 evaluates a view
-   -- again for every row, and on a consumer schema that was most of the rule's time.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application x
-                    WHERE x.graph_name = f.graph_name
-                      AND x.coordinate = f.type_name || '.' || f.field_name
-                      AND x.directive_name IN ('service', 'externalField'))
+   -- Only a field whose value the schema leaves to whatever holds its parent is read off a member:
+   -- not one a producer, an expression or a path supplies, one its table-bound parent's row answers,
+   -- or one a producer handing back its own records lifts.
+   AND EXISTS (SELECT 1 FROM graphitron_field_value_source vs
+                WHERE vs.graph_name = f.graph_name AND vs.type_name = f.type_name
+                  AND vs.field_name = f.field_name AND vs.kind = 'NONE')
    AND NOT EXISTS (SELECT 1 FROM graphitron_type_backing p
                     WHERE p.graph_name = b.graph_name AND p.type_name = f.named_type
                       AND p.class_name = sl.element_class AND p.declared_via = 'PRODUCER')
@@ -112,11 +109,9 @@ SELECT b.graph_name, c.element_type, sl.element_class, 'ACCESSOR', CAST(?3 AS IN
    AND EXISTS (SELECT 1 FROM graphitron_type child
                 WHERE child.graph_name = c.graph_name AND child.type_name = c.element_type
                   AND child.kind = 'OBJECT' AND child.origin = 'AUTHORED')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype pt
-                    WHERE pt.graph_name = c.graph_name AND pt.type_name = c.type_name)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application x
-                    WHERE x.graph_name = c.graph_name AND x.coordinate = c.coordinate
-                      AND x.directive_name IN ('service', 'externalField'))
+   AND EXISTS (SELECT 1 FROM graphitron_field_value_source vs
+                WHERE vs.graph_name = c.graph_name AND vs.type_name = c.type_name
+                  AND vs.field_name = c.field_name AND vs.kind = 'NONE')
    AND NOT EXISTS (SELECT 1 FROM graphitron_type_backing p
                     WHERE p.graph_name = b.graph_name AND p.type_name = c.element_type
                       AND p.class_name = sl.element_class AND p.declared_via = 'PRODUCER')

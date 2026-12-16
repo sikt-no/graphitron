@@ -1,0 +1,70 @@
+# Records a @service answers under a payload with no table are lifted into it: the payload's data
+# field takes the lifted records themselves, not a member read off their class. So a data field
+# typed as the @table type whose record the service returns backs nothing, even where the record
+# has a getter of the field's name. FilmsTitled.title is a list carrier over FilmCarrierService's
+# List<FilmRecord>, FilmTitled.title the single carrier over its FilmRecord; FilmRecord.getTitle
+# returns a String. FilmsDescribed.description takes another column's name. Each lands on a type
+# of its own, so each shape is claimed apart. FilmsLifted.films is
+# the control: no getter of its name, no accessor today.
+#
+# The defect is FilmsPojo.films: CreateFilmsPayload is a class of its own, whose films() really
+# returns the FilmRecords handed to LanguageFromPojo, which its table binds to LanguageRecord:
+# TYPE_BACKING_TABLE_DISAGREES. FilmsPojoAgrees.films, the same member into a film type, agrees.
+
+type FilmT @table(name: "film") { title: String }
+type FilmOne @table(name: "film") { title: String }
+type FilmDescribed @table(name: "film") { title: String }
+type FilmLifted @table(name: "film") { title: String }
+type LanguageFromPojo @table(name: "language") { name: String }
+type FilmFromPojo @table(name: "film") { title: String }
+
+type FilmsTitled { title: [FilmT!] }
+type FilmTitled { title: FilmOne }
+type FilmsDescribed { description: [FilmDescribed!] }
+type FilmsLifted { films: [FilmLifted!] }
+type FilmsPojo { films: [LanguageFromPojo!]! }
+type FilmsPojoAgrees { films: [FilmFromPojo!]! }
+
+type Query {
+  filmsTitled(ids: [Int!]!): FilmsTitled
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  filmTitled(id: Int): FilmTitled
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
+  filmsDescribed(ids: [Int!]!): FilmsDescribed
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  filmsLifted(ids: [Int!]!): FilmsLifted
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  filmsPojo: [FilmsPojo!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.CreateFilmsPayloadService", method: "recentlyCreatedFilmsBatched"})
+  filmsPojoAgrees: [FilmsPojoAgrees!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.CreateFilmsPayloadService", method: "recentlyCreatedFilmsBatched"})
+}
+
+extend schema @expectEquals(relation: "graphitron_type_backing", where: "type_name IN ('FilmT', 'FilmOne', 'FilmDescribed', 'FilmLifted', 'LanguageFromPojo', 'FilmFromPojo')", rows: """
+  type_name,        class_name,                                                                 declared_via
+  FilmT,            no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord,     BOUND_TABLE
+  FilmOne,          no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord,     BOUND_TABLE
+  FilmDescribed,    no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord,     BOUND_TABLE
+  FilmLifted,       no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord,     BOUND_TABLE
+  LanguageFromPojo, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.LanguageRecord, BOUND_TABLE
+  LanguageFromPojo, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord,     ACCESSOR
+  FilmFromPojo,     no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord,     BOUND_TABLE
+  FilmFromPojo,     no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord,     ACCESSOR
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'TYPE_BACKING_%'", rows: """
+  coordinate,       code
+  LanguageFromPojo, TYPE_BACKING_TABLE_DISAGREES
+  """)
+
+# What the store already says of each data field ahead of the accessor closure: every one of them,
+# the POJO payloads' among them, is a RECORDS field the fetchers stage re-reads by key.
+extend schema @expectEquals(relation: "graphitron_payload_data_field", where: "type_name IN ('FilmsTitled', 'FilmTitled', 'FilmsDescribed', 'FilmsLifted', 'FilmsPojo', 'FilmsPojoAgrees')", rows: """
+  type_name,       field_name,  kind
+  FilmsTitled,     title,       RECORDS
+  FilmTitled,      title,       RECORDS
+  FilmsDescribed,  description, RECORDS
+  FilmsLifted,     films,       RECORDS
+  FilmsPojo,       films,       RECORDS
+  FilmsPojoAgrees, films,       RECORDS
+  """)
