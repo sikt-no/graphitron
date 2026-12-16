@@ -1,6 +1,5 @@
 package no.sikt.graphitron.model.run;
 
-import static no.sikt.graphitron.model.Tables.STORE_GRAPH;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.model.boot.GraphitronModelStore;
 import no.sikt.graphitron.model.boot.StoreUnavailableException;
@@ -76,48 +75,15 @@ public final class GraphitronStore {
      * once in the context and derived the same way by everyone who captures. Deriving them here
      * rather than at each caller is what keeps two callers from deriving them differently.
      *
-     * <p>In memory where the context names no store home, which is what a run that wants facts and
-     * keeps none asks for.
+     * <p>Where the store lives is {@link RunContext#storeDirectory}'s to say: in memory where the
+     * context names no home, which is what a run that wants facts and keeps none asks for, and in a
+     * file under the home where it names one.
      *
      * @throws StoreUnavailableException if the store cannot be opened
      */
     public static CapturedGraph captured(RunContext ctx) {
-        var graph = new GraphIdentity(ctx.graphName(), ctx.basedir());
-        var loader = ctx.codegenLoader();
-        return ctx.storeDirectory() == null
-            ? capturedInMemory(graph, SubjectConfig.of(ctx), ctx.classpathRoots(), loader)
-            : captured(ctx.storeDirectory(), graph, SubjectConfig.of(ctx), ctx.classpathRoots(),
-                loader);
-    }
-
-    /**
-     * Refuses a store that already belongs to a different checkout of the same graph name.
-     *
-     * <p>Asked at the open, because that is where every owner passes and there is nothing useful
-     * to do about it later. Two modules claiming one graph name would otherwise write over each
-     * other's partition, each reading the other's rows as its own; the run stops and says which
-     * two directories are in dispute and what to set.
-     *
-     * <p>Asked of the store's rows rather than of how the open went. A store nobody has written
-     * records no graph, so the lookup answers nothing and this returns; there is no separate
-     * question of whether the file pre-existed, and a flag saying so would be a second answer to
-     * one the rows already give.
-     *
-     * <p>It throws rather than recovering. A store that cannot be had is the caller's to handle,
-     * and the caller is a mojo, which knows how to fail a build and what to tell the person
-     * reading the log.
-     */
-    private static void refuseIfOwnedElsewhere(GraphitronModelStore store, GraphIdentity graph) {
-        String recorded = store.dsl().select(STORE_GRAPH.BASE_DIR).from(STORE_GRAPH)
-            .where(STORE_GRAPH.GRAPH_NAME.eq(graph.name()))
-            .fetchOne(0, String.class);
-        if (recorded == null || recorded.equals(graph.baseDir().toString())) {
-            return;
-        }
-        throw new StoreUnavailableException(("graphitron: graph '%s' is already recorded in the "
-            + "fact store for %s, but this run's base directory is %s. Set <graphName> so the two "
-            + "modules stop claiming one name, then run again.")
-            .formatted(graph.name(), recorded, graph.baseDir()));
+        return captured(ctx.storeDirectory(), new GraphIdentity(ctx.graphName(), ctx.basedir()),
+            SubjectConfig.of(ctx), ctx.classpathRoots(), ctx.codegenLoader());
     }
 
     /**
@@ -128,6 +94,9 @@ public final class GraphitronStore {
      * the store back rather than closing it, because reading is what the caller opened it for and
      * the reads happen after.
      *
+     * <p>A null {@code directory} names no home, and the store is a private in-memory one that dies
+     * when the caller closes it; a named home that cannot be opened fails rather than falling back.
+     *
      * <p>Whoever calls this owns the store. That is a mojo or a test and never a pass: a pass is
      * handed a {@link no.sikt.graphitron.model.read.StoreHandle} over somebody else's store, so it
      * has no home to name and nothing to open.
@@ -137,14 +106,8 @@ public final class GraphitronStore {
     public static CapturedGraph captured(Path directory, GraphIdentity graph,
                                          SubjectConfig config,
                                          List<ClasspathEntry> classpath, ClassLoader loader) {
-        if (directory == null) {
-            // No home to name is a private store that dies with the run, which is what a caller
-            // with nowhere to keep facts is asking for.
-            return capturedInMemory(graph, config, classpath, loader);
-        }
-        var store = at(directory);
+        var store = opened(directory);
         try {
-            refuseIfOwnedElsewhere(store, graph);
             return new CapturedGraph(store, graph, capture(store, graph, config, classpath, loader));
         } catch (RuntimeException | Error failure) {
             store.close();
@@ -152,17 +115,9 @@ public final class GraphitronStore {
         }
     }
 
-    /** {@link #captured} into a store that lives as long as the caller, for a run with no home. */
-    public static CapturedGraph capturedInMemory(GraphIdentity graph, SubjectConfig config,
-                                                 List<ClasspathEntry> classpath,
-                                                 ClassLoader loader) {
-        var store = inMemory();
-        try {
-            return new CapturedGraph(store, graph, capture(store, graph, config, classpath, loader));
-        } catch (RuntimeException | Error failure) {
-            store.close();
-            throw failure;
-        }
+    /** The store a capture goes into: {@link #inMemory()} for no home, {@link #at(Path)} for one. */
+    private static GraphitronModelStore opened(Path directory) {
+        return directory == null ? inMemory() : at(directory);
     }
 
     /**

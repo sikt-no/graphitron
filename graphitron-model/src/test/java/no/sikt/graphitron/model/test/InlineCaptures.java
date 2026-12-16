@@ -46,7 +46,7 @@ public final class InlineCaptures {
     private static final String ARMS = "of|ofWith|ofFiles|ofCatalog|ofCatalogWith"
         + "|ownStore|ownStoreWith|ownStoreOfCatalog|ownStoreOfCatalogWith|ownLongLivedStoreOfCatalog"
         + "|ownStoreOfFiles|tagged|configured|ofRefusedSchema|withCapturedStore|capture|captured"
-        + "|capturedInMemory|buildBundle|storeBackedPlan|storeBackedFetchers|withStoreOver|run"
+        + "|buildBundle|storeBackedPlan|storeBackedFetchers|withStoreOver|run"
         + "|ofClasspath|ofOtherCatalog|withoutCatalog|ofCodeFixtures|ofSchema|read|own|with|generate"
         + "|ownStoreOfDocument|captureDocument|captureInline|writeGraph";
 

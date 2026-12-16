@@ -66,15 +66,15 @@ import java.util.Set;
  *                       default, the module's artifactId; programmatic callers state a name once
  *                       each, because a fallback name would be an unowned name and every caller
  *                       has a natural identity to give. Required and non-blank.
- * @param storeDirectory the fact store's home, so a run starts from the previous run's rows
- *                       instead of re-walking everything that has not changed. The store appends
- *                       its own compatibility segment under whatever home it is handed. Populated
- *                       by the build mojos from the resolved per-user cache location (or the
- *                       consumer's {@code <storeDirectory>} override); {@code null} for a caller
- *                       that opens its own store and never asks this field for one, which is every
- *                       test harness. There is no in-memory fallback behind a null: a pass with
- *                       nowhere to capture stops rather than producing a result nothing can read
- *                       back. Warm or cold changes what a load costs, never what it records.
+ * @param storeDirectory the fact store's home, or {@code null} for a run that keeps no store.
+ *                       {@code null} asks for a private in-memory store that dies with the run,
+ *                       which is what {@code generate} and {@code validate} resolve; a named home
+ *                       is a file under it, which {@code capture} (the build directory) and
+ *                       {@code dev} (the per-user cache, or the consumer's
+ *                       {@code <storeDirectory>}) resolve, and a named home that cannot be opened
+ *                       fails rather than falling back to memory. The store appends its own
+ *                       compatibility segment under whatever home it is handed. Warm or cold
+ *                       changes what a load costs, never what it records.
  * @param schemaRecipe   how this run's schema files were found: the resolved recipe entries, the
  *                       effective extension filter, and the build file they were resolved from.
  *                       Capture persists it beside the graph so a currency check can re-expand it

@@ -1,7 +1,10 @@
 package no.sikt.graphitron.rewrite.maven;
 
 import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.run.CapturedSchema;
 import no.sikt.graphitron.model.run.GraphIdentity;
+import no.sikt.graphitron.model.run.GraphitronStore;
+import no.sikt.graphitron.model.run.SubjectConfig;
 import no.sikt.graphitron.lsp.state.StoreAccess;
 import no.sikt.graphitron.lsp.state.Workspace;
 import no.sikt.graphitron.rewrite.GraphQLRewriteGenerator;
@@ -178,9 +181,10 @@ public class DevMojo extends AbstractRewriteMojo {
      *
      * <p>Overridden away from the build directory because a session's store is the one that is
      * shared: its language server and MCP readers answer from it between builds, so it has to
-     * outlive a {@code mvn clean} and be reachable by a module that is not the one being built. A
-     * one-shot goal has neither need, which is why the base class puts its store in the build and
-     * this is the only override of it.
+     * outlive a {@code mvn clean} and be reachable by a module that is not the one being built.
+     * {@code generate} and {@code validate} have neither need and keep no store, and
+     * {@code CaptureMojo}'s store is the module's own build output; this is the one home that is
+     * neither in memory nor under the build directory. Never {@code null}.
      */
     @Override
     Path resolveStoreDirectory(Path basedir) {
@@ -207,10 +211,10 @@ public class DevMojo extends AbstractRewriteMojo {
      * location with a per-workspace segment, resolved by {@link #resolveStoreDirectory}; set it
      * (or pass {@code -Dgraphitron.store.directory=...}) to pin the store somewhere else.
      *
-     * <p>A dev parameter and not a build one. The one-shot goals write their store under the build
-     * directory and own it outright, so there is nothing for a consumer to point elsewhere; a
-     * session's store is shared with the readers it serves, and where it lives is a session's
-     * business.
+     * <p>A dev parameter and not a build one. {@code generate} and {@code validate} hold their
+     * store in memory and {@code capture} writes its own under the build directory, so there is
+     * nothing for a consumer to point elsewhere; a session's store is shared with the readers it
+     * serves, and where it lives is a session's business.
      */
     @Parameter(property = "graphitron.store.directory")
     String storeDirectory;
@@ -354,8 +358,11 @@ public class DevMojo extends AbstractRewriteMojo {
     // shared on purpose: the passes, the compile-facts writer and every in-process reader see each
     // round through one database, so a written round is a visible round. It is one store rather
     // than a pass's own aliased onto the same file by H2, which is what lets a reader's budget and
-    // a capture's lock timeout be settings of one session instead of two. Package-private so
-    // DevMojoTest can inject an in-memory store.
+    // a capture's lock timeout be settings of one session instead of two. The writers do hold
+    // transactions, a capture its whole round's, all on the store's one connection, so the rounds
+    // that write take turns rather than overlap (oneRound). Every pass captures into this and
+    // nothing else: a pass never opens a store of its own. Package-private so DevMojoTest can
+    // inject an in-memory store.
     GraphitronModelStore sessionStore;
     // One round at a time over sessionStore. Its one connection is one H2 session and so one
     // transaction, and each corpus's watcher runs its round on a debounce thread of its own, so two
@@ -402,12 +409,6 @@ public class DevMojo extends AbstractRewriteMojo {
     // DevMojoTest can assert what a watcher told it.
     Observation observation = Observation.rediscovering();
 
-    /** The session's observation, so a round's capture leaves alone what nothing moved under. */
-    @Override
-    Observation observation() {
-        return observation;
-    }
-
     // The paths the watchers saw, per corpus, so each round can name what it was told instead of
     // announcing only that it ran. Diagnostic: it holds paths where the observation holds folded
     // instance keys, and nothing decides anything from it.
@@ -438,8 +439,8 @@ public class DevMojo extends AbstractRewriteMojo {
     public void execute() throws MojoExecutionException {
         // First, ahead of the store open below: a plugin classloader holding a jOOQ graphitron was
         // not compiled against is refused here, in the consumer's pom terms, before anything runs
-        // on it. Any failure inside the open would reach the author reworded by openAt's fallback
-        // as another process holding the store.
+        // on it. A failure inside the open would otherwise reach the author as openAt's message,
+        // which blames another process holding the store.
         checkPluginRealm();
         // Then the consumer's jOOQ, before any generated source is written for a build that could not
         // compile it.
@@ -463,9 +464,9 @@ public class DevMojo extends AbstractRewriteMojo {
         // on the next reflection attempt. Each file-change callback (regenerate / onClasspathChange)
         // opens its own scope and is the right place to reach for a live loader.
         // The session store handle, opened before the first pass runs so that pass captures into it
-        // rather than into a store of its own. openAt falls back to a private in-memory store on
-        // any cache trouble, so this never fails the goal; either way the handle lives until
-        // cleanup() and every capture and compile round is written and readable through it.
+        // rather than into a store of its own. A home that cannot be opened fails the goal, saying
+        // what to do; the handle lives until cleanup() and every capture and compile round is
+        // written and readable through it.
         //
         // Resolved from the project rather than from a context, which is what lets the open come
         // first: the store's home is a pure function of the module's base directory and this
@@ -474,15 +475,11 @@ public class DevMojo extends AbstractRewriteMojo {
         // LONG_LIVED: the dev loop captures this store again on every edit round and reads it
         // between them, which is the repetition a statement cache pays for. The build goals open
         // theirs for one capture and keep the default.
-        this.sessionStore = storeHome != null
-            ? GraphitronModelStore.openAt(storeHome, StoreUse.LONG_LIVED)
-            : GraphitronModelStore.open(StoreUse.LONG_LIVED);
+        this.sessionStore = GraphitronModelStore.openAt(storeHome, StoreUse.LONG_LIVED);
         // What the open released from the cache home. The store's sweep runs once per home per JVM,
         // and this open is now always the session's first, so this is where the report surfaces on
         // every startup rather than only on one whose initial run was skipped.
-        if (storeHome != null) {
-            sessionStore.reaped().report(storeHome).ifPresent(getLog()::info);
-        }
+        sessionStore.reaped().report(storeHome).ifPresent(getLog()::info);
 
         // What the session watches, before the initial round rather than after it: the classpath
         // watcher is registered ahead of that round's capture, so what the capture reads is dated
@@ -742,8 +739,8 @@ public class DevMojo extends AbstractRewriteMojo {
      * than leaving that to the manual.
      *
      * <p>The console is a debug affordance, so a failure to open degrades: it warns with the reason
-     * and the session continues without one, which is {@code openAt}'s posture that trouble in a
-     * convenience costs the convenience and never correctness.
+     * and the session continues without one: trouble in a convenience costs the convenience and
+     * never the session.
      */
     StoreConsole startStoreConsole() throws MojoExecutionException {
         Integer port = resolveStoreConsole();
@@ -1312,29 +1309,31 @@ public class DevMojo extends AbstractRewriteMojo {
      */
     record PassRound(GraphQLRewriteGenerator.BuildOutput output, boolean generated) {}
 
-    // Package-private so DevMojoTest can drive the catch-arm discrimination directly
-    // (a malformed schema vs a missing file) without standing up the full watch loop.
     /**
-     * The session's store, which every pass captures into and every reader reads.
+     * Writes the families the gatherers fill from the run's own configuration, into the store the
+     * pass is about to use.
      *
-     * <p>One store for the session, opened by the session. The language server, the MCP reader and
-     * the generator are all on it, which is the point rather than a hazard: they share a process,
-     * and the only thing they can disagree about is how recently they looked. The writers do hold
-     * transactions, a capture its whole round's, all on the store's one connection, so the rounds
-     * that write take turns rather than overlap ({@link #oneRound}).
+     * <p>Before the pass, which is the only place it says anything about a build the pass refuses.
+     * These gatherers read the author's own inputs, so what they write is true whether or not a
+     * stage accepts the document, and a refusal is exactly when a reader wants to ask why. A
+     * document that will not parse is the exception: the capture ends at the parse, recording the
+     * refusal and keeping the last clean reading. The pass that follows leaves them alone: its
+     * clear disclaims the relations they declare themselves the owner of.
+     *
+     * <p>A call beside the pass's own walk and not a step inside it. The two share the store and
+     * the schemas this returns, which the gatherers built from the documents: the pass renders
+     * from them rather than building them again.
+     *
+     * <p>Under the session's {@link #observation}, so a round's capture leaves alone what nothing
+     * moved under. The one-shot goals watch nothing and open and capture in one call,
+     * {@link GraphitronStore#captured(RunContext)}.
      */
-    private GraphitronModelStore storeFor(RunContext ctx) {
-        if (sessionStore != null) {
-            return sessionStore;
-        }
-        if (ctx.storeDirectory() == null) {
-            throw new IllegalStateException(
-                "graphitron:dev: this pass has no fact store to capture into. The session opens one"
-                    + " at the configured <storeDirectory>, and there is no in-memory store to fall"
-                    + " back to: a pass that cannot open a store stops rather than producing a"
-                    + " result nothing can be read back from.");
-        }
-        return GraphitronModelStore.openAt(ctx.storeDirectory(), StoreUse.LONG_LIVED);
+    private CapturedSchema captureModel(RunContext ctx, GraphitronModelStore store) {
+        return GraphitronStore.capture(store, new GraphIdentity(ctx.graphName(), ctx.basedir()),
+            SubjectConfig.of(ctx),
+            ctx.classpathRoots(),
+            ctx.codegenLoader(),
+            observation);
     }
 
     /** The dev loop's first round, which {@link #runModulePlan} runs in generation's place. */
@@ -1444,11 +1443,13 @@ public class DevMojo extends AbstractRewriteMojo {
      * document that will not parse ends the capture, and this, at the parse.
      */
     private GraphQLRewriteGenerator capturedGenerator(RunContext ctx) {
-        var schema = captureModel(ctx, storeFor(ctx));
+        var schema = captureModel(ctx, sessionStore);
         return new GraphQLRewriteGenerator(ctx,
-            new StoreHandle(storeFor(ctx).dsl(), ctx.graphName()), schema);
+            new StoreHandle(sessionStore.dsl(), ctx.graphName()), schema);
     }
 
+    // Package-private so DevMojoTest can drive the catch-arm discrimination directly
+    // (a malformed schema vs a missing file) without standing up the full watch loop.
     PassRound runGeneratorPass(RunContext ctx, String label) {
         // Cleared up front so a failed pass never leaves a stale generation for the compile driver to
         // act on; reassigned from the pass below, which returns one only when it emitted.

@@ -6,12 +6,7 @@ import no.sikt.graphitron.model.config.WorkspaceModule;
 import no.sikt.graphitron.model.config.ClasspathEntry.Origin;
 import no.sikt.graphitron.rewrite.GraphQLRewriteGenerator;
 import no.sikt.graphitron.model.jooq.JooqCatalog;
-import no.sikt.graphitron.model.boot.GraphitronModelStore;
-import no.sikt.graphitron.model.read.StoreHandle;
-import no.sikt.graphitron.model.run.CapturedSchema;
 import no.sikt.graphitron.model.run.GraphitronStore;
-import no.sikt.graphitron.model.run.GraphIdentity;
-import no.sikt.graphitron.model.run.SubjectConfig;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 import no.sikt.graphitron.model.config.DependencyVersions;
@@ -430,9 +425,9 @@ public abstract class AbstractRewriteMojo extends AbstractMojo {
      * the versions decoded off the consumer's dependency graph and throws.
      *
      * <p>Called by {@code generate}, {@code dev} and {@code validate} before the store opens, so
-     * nothing is written for a build that could not compile it, and a build that validates is one
-     * that could generate. A precondition rather than an advisory, so not a lint rule: nothing
-     * suppresses it.
+     * nothing is captured or generated for a build that could not compile it, and a build that
+     * validates is one that could generate. A precondition rather than an advisory, so not a lint
+     * rule: nothing suppresses it.
      */
     protected final void checkDependencyFloor() throws MojoExecutionException {
         var refusal = no.sikt.graphitron.rewrite.dependency.DependencyVersionFloor.refusal(resolveDependencyVersions());
@@ -546,20 +541,19 @@ public abstract class AbstractRewriteMojo extends AbstractMojo {
     }
 
     /**
-     * The fact store's home: under the build directory, like everything else a run produces (same
-     * test-instance fallback as {@link #resolveOutputResourcesDirectory(Path)}). The store appends
-     * a compatibility-stamped subdirectory under whatever home this returns, so the value means
-     * "home", never "the directory the file sits in".
+     * The fact store's home, or {@code null} for a run that keeps no store. A goal decides here
+     * and nowhere else: {@link GraphitronStore#captured(RunContext)} reads the value off the
+     * context, a private in-memory store for {@code null} and a file under the home for a path.
      *
-     * <p>One store per module, holding that module's one graph, and it is build output: a run
-     * writes only where it already writes, {@code mvn clean} removes it, and nothing else on the
-     * machine is on the file. That is what makes the store's ownership binary rather than
-     * arbitrated. A store shared across a workspace is a dev session's, not a build's, and
-     * {@code DevMojo} overrides this to say so; the sharing is what that session exists to offer
-     * its readers, and the only place worth paying for it.
+     * <p>{@code null} by default, which is what {@code generate} and {@code validate} inherit:
+     * nothing reads their store after the run, and a CI build starting from an empty
+     * {@code target/} would pay to write one on every run. The goals whose store somebody reads
+     * afterwards override it: {@code CaptureMojo}, whose product is the store, with the build
+     * directory, and {@code DevMojo}, whose readers answer from it between rounds, with the
+     * per-user cache.
      */
     Path resolveStoreDirectory(Path basedir) {
-        return buildDirectory(basedir).resolve("graphitron-model").normalize();
+        return null;
     }
 
     /**
@@ -568,7 +562,7 @@ public abstract class AbstractRewriteMojo extends AbstractMojo {
      * {@code CodegenLoaderTest}, {@code GenerateMojoTest}). Every target-rooted resolver below
      * goes through this rather than restating the fallback.
      */
-    private Path buildDirectory(Path basedir) {
+    Path buildDirectory(Path basedir) {
         var configured = project.getBuild() != null ? project.getBuild().getDirectory() : null;
         var targetDir = configured != null ? Path.of(configured) : basedir.resolve("target");
         return targetDir.isAbsolute() ? targetDir : basedir.resolve(targetDir);
@@ -1380,10 +1374,8 @@ public abstract class AbstractRewriteMojo extends AbstractMojo {
             // business and nobody else's. The pass captures into it and the generator is handed a
             // reader over it: a goal that grows a second pass shares this store with it instead of
             // opening another, and no pass can open one at all.
-            try (var store = GraphitronModelStore.openAt(ctx.storeDirectory())) {
-                var schema = captureModel(ctx, store);
-                call.invoke(new GraphQLRewriteGenerator(ctx,
-                    new StoreHandle(store.dsl(), ctx.graphName()), schema));
+            try (var captured = GraphitronStore.captured(ctx)) {
+                call.invoke(new GraphQLRewriteGenerator(ctx, captured.handle(), captured.schema()));
             } catch (SchemaProblem e) {
                 var loaded = loadedSchemaFiles(ctx);
                 // Wrap the SchemaProblem in a null-message intermediary so Maven's
@@ -1423,45 +1415,14 @@ public abstract class AbstractRewriteMojo extends AbstractMojo {
         var holder = new RunContext[1];
         withCodegenScope(ctx -> {
             holder[0] = ctx;
-            try (var store = GraphitronModelStore.openAt(ctx.storeDirectory())) {
-                captureModel(ctx, store);
+            try {
+                // The store is the product: closing it leaves it on disk under the goal's home.
+                GraphitronStore.captured(ctx).close();
             } catch (RuntimeException e) {
                 throw new MojoExecutionException(e.getMessage(), e);
             }
         });
         return holder[0];
-    }
-
-    /**
-     * Writes the families the gatherers fill from the run's own configuration, into the store the
-     * pass is about to use.
-     *
-     * <p>Before the pass, which is the only place it says anything about a build the pass refuses.
-     * These gatherers read the author's own inputs, so what they write is true whether or not a
-     * stage accepts the document, and a refusal is exactly when a reader wants to ask why. A
-     * document that will not parse is the exception: the capture ends at the parse, recording the
-     * refusal and keeping the last clean reading. The pass
-     * that follows leaves them alone: its clear disclaims the relations they declare themselves the
-     * owner of.
-     *
-     * <p>A call beside the pass's own walk and not a step inside it. The two share the store and
-     * the schemas this returns, which the gatherers built from the documents: the pass renders
-     * from them rather than building them again.
-     */
-    CapturedSchema captureModel(RunContext ctx, GraphitronModelStore store) {
-        return GraphitronStore.capture(store, new GraphIdentity(ctx.graphName(), ctx.basedir()),
-            SubjectConfig.of(ctx),
-            ctx.classpathRoots(),
-            ctx.codegenLoader(),
-            observation());
-    }
-
-    /**
-     * What the goal watches and has seen move, which lets a capture leave alone what nothing moved
-     * under; null for a one-shot goal, which watches nothing and decides from the filesystem.
-     */
-    no.sikt.graphitron.model.sources.Observation observation() {
-        return null;
     }
 
     /**

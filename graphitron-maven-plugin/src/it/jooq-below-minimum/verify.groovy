@@ -9,5 +9,3 @@ assert log.contains("regenerate your jOOQ catalog") :
     "Expected the refusal to say what to change but got:\n${log}"
 assert !new File(basedir, "target/generated-sources/graphitron").exists() :
     "Nothing may be generated for a build below the jOOQ minimum"
-assert !new File(basedir, "target/graphitron-model").exists() :
-    "The store must not have been opened: the check runs before it"

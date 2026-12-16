@@ -45,13 +45,13 @@ import no.sikt.graphitron.model.run.GraphitronStore;
 import no.sikt.graphitron.model.run.SubjectConfig;
 
 /**
- * The persisted store's bootstrap: what survives a run, what falls back, and how two writers
+ * The persisted store's bootstrap: what survives a run, what refuses, and how two writers
  * share one file.
  *
  * <p>Every negative case here has the same answer, and that is the point. The store is shared by
  * a workspace's modules and no failure to open one deletes it: a hand-damaged file, a stamp naming
- * another DDL, a file that is not a database at all, and a file another process holds each cost this
- * run its warmth (the open falls back to a private in-memory store) and cost the file nothing, because
+ * another DDL, a file that is not a database at all, and a file another process holds each stop this
+ * run with a message saying what to do and cost the file nothing, because
  * one file is every module's warmth and no local failure earns the right to destroy it. What the
  * store does release is a different population and answers to a different rule, which the sweep case
  * at the end of this class pins across a process boundary. The
@@ -228,12 +228,10 @@ class PersistentStoreTest {
      * A run gets the store it asked for or it is told why not, and the second is an exception
      * rather than a value hung off the store, because there is no store to hang it off any more.
      * The one arm that is not trouble is a caller with no home to name: that caller asked for a
-     * private in-memory store, and asking for one is not losing one. A graph name recorded against
-     * a different directory is the trouble, and the refused run leaves the name and its partition
-     * where they were.
+     * private in-memory store, and asking for one is not losing one.
      */
     @Test
-    @DisplayName("a run gets the store it asked for, and a graph name another directory recorded is not taken over")
+    @DisplayName("a run gets the store it asked for: the file under a named home, memory under none")
     void aRunGetsTheStoreItAskedFor(@TempDir Path tmp) throws IOException {
         Path directory = tmp.resolve("graphitron-model");
         Path original = Files.createDirectories(tmp.resolve("original"));
@@ -241,8 +239,6 @@ class PersistentStoreTest {
             assertThat(store.location())
                 .as("a fresh home nobody holds is the file, not a private stand-in").isNotEmpty();
         }
-        List<String> before = typeNames(directory);
-        assertThat(before).as("the partition the colliding run must leave alone").isNotEmpty();
 
         try (var store = forRun(null, original)) {
             assertThat(store.location())
@@ -250,29 +246,6 @@ class PersistentStoreTest {
                 .isEmpty();
             assertThat(store.dsl().fetchCount(GRAPHQL_TYPE))
                 .as("and it captured the same facts the file would have").isPositive();
-        }
-
-        Path impostor = Files.createDirectories(tmp.resolve("impostor"));
-        CapturedStore.registryOf(impostor, "type Query { other: Int }");
-        assertThatThrownBy(() -> GraphitronStore.captured(directory,
-            new GraphIdentity(GRAPH_NAME, impostor), CapturedStore.corpusOf(impostor),
-            List.of(), null))
-            .as("the colliding run is refused, and told both directories and which setting "
-                + "separates the two")
-            .isInstanceOf(StoreUnavailableException.class)
-            .hasMessageContaining(GRAPH_NAME)
-            .hasMessageContaining("<graphName>")
-            .hasMessageContaining(original.toAbsolutePath().normalize().toString())
-            .hasMessageContaining(impostor.toAbsolutePath().normalize().toString());
-
-        assertThat(typeNames(directory))
-            .as("the recorded partition, byte-identical after the colliding run")
-            .isEqualTo(before);
-        try (var store = GraphitronModelStore.openAt(directory)) {
-            assertThat(store.dsl().select(STORE_GRAPH.BASE_DIR).from(STORE_GRAPH)
-                .where(STORE_GRAPH.GRAPH_NAME.eq(GRAPH_NAME)).fetchOne(0, String.class))
-                .as("the name still belongs to the directory that recorded it")
-                .isEqualTo(original.toAbsolutePath().normalize().toString());
         }
     }
 

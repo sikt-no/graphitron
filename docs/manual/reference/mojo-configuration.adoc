@@ -24,7 +24,7 @@ This page is the parameter-by-parameter reference. The xref:../tutorial/01-prere
 
 | `capture`
 | `validate`
-| Run load → attribute → classify → capture only. No checks, no Java, no verdict: the fact store is filled and the goal returns. Unlike `validate` it never fails over the schema it read, which is the point of having it; a store is most worth asking about when the schema is wrong.
+| Run load → attribute → classify → capture only. No checks, no Java, no verdict: the fact store is filled and the goal returns, and leaves it under `target/graphitron-model/`. Unlike `validate` it never fails over the schema it read, which is the point of having it; a store is most worth asking about when the schema is wrong.
 | (none; both packages are optional, a sentinel is substituted)
 
 | `dev`
@@ -38,20 +38,23 @@ The plugin coordinates are `no.sikt:graphitron-maven-plugin`; bind a goal to a `
 [#fact-store-location]
 === Where the fact store lives
 
-All four goals read and write a fact store, which is what lets a run start from the previous run's
-rows instead of re-reading every jar on your classpath. Where it lives depends on which kind of run
-it is, and on the three build goals it is not a choice you make.
+Every goal reads a fact store: the database of facts about your schema, your jOOQ catalog and
+your classpath that the generator answers from. Where it lives depends on whether anything reads
+it after the run.
 
-`generate`, `validate` and `capture` put it under the module's build directory, at
-`target/graphitron-model/`, with everything else a run produces. One store per module holding that
-module's one graph, owned outright by the build that wrote it and removed by `mvn clean`. There is
-nothing to configure and nowhere else to want it: a hermetic CI job already gets a store inside the
-workspace, and a container that discards `$HOME` never goes near one.
+`generate` and `validate` hold it in memory and discard it when the run ends. Nothing reads their
+store afterwards, and a CI build, which starts from an empty `target/`, would pay to write it on
+every run. There is nothing to configure. The store is held on the Maven JVM's heap for the
+length of the run, so a build that runs several Graphitron modules in parallel needs heap for each.
 
-`dev` puts it in your per-user cache instead, because a session's store is shared. Its language
-server and its query tools answer from the store between builds, so it has to survive a `mvn clean`
-and be reachable from a module other than the one being built. That is the one case worth a
-parameter, and xref:#dev-goal-parameters[`<storeDirectory>`] on the `dev` goal is it.
+`capture` exists to leave a store behind. It writes one under the module's build directory, at
+`target/graphitron-model/`, removed by `mvn clean`. Run it when you want to query the facts behind
+a build, for instance after `generate` refused a schema.
+
+`dev` keeps its store in your per-user cache, because a session's store is shared: its language
+server and query tools answer from it between builds, so it has to survive a `mvn clean`. That is
+the one case worth a parameter, and xref:#dev-goal-parameters[`<storeDirectory>`] on the `dev` goal
+is it.
 
 The store never holds anything that cannot be rebuilt from your sources, so deleting it is always
 safe.
@@ -203,7 +206,7 @@ blocks are overridden by environment variables instead, named in their own rows.
   else: a hermetic CI job that wants nothing written outside the workspace, or a container that
   discards `$HOME`. The store holds no state of record and is rebuilt from your sources whenever it
   cannot be read, so deleting it is always safe and never loses anything. A session parameter and not
-  a build one; xref:#fact-store-location[the note above] says why the three build goals have none.
+  a build one; xref:#fact-store-location[the note above] says why the build goals have none.
 
 | `devDatabase`
 | `DevDatabaseBinding`

@@ -291,12 +291,15 @@ class DevMojoTest {
         var mojo = new DevMojo();
         mojo.setLog(log);
 
-        var round = mojo.runGeneratorPass(contextFor(basedir, broken), "regen");
+        try (var store = FactStores.inMemory()) {
+            mojo.sessionStore = store;
+            var round = mojo.runGeneratorPass(contextFor(basedir, broken), "regen");
 
-        assertThat(round.generated()).isFalse();
-        assertThat(round.output())
-            .as("a read that refused produces no report, so the store keeps the last good round's rows")
-            .isNull();
+            assertThat(round.generated()).isFalse();
+            assertThat(round.output())
+                .as("a read that refused produces no report, so the store keeps the last good round's rows")
+                .isNull();
+        }
         assertThat(log.errorThrowables)
             .as("parse failure rides the clean surface: no stack trace logged")
             .isEmpty();
@@ -319,9 +322,12 @@ class DevMojoTest {
         var mojo = new DevMojo();
         mojo.setLog(log);
 
-        var round = mojo.runGeneratorPass(contextFor(basedir, missing), "regen");
+        try (var store = FactStores.inMemory()) {
+            mojo.sessionStore = store;
+            var round = mojo.runGeneratorPass(contextFor(basedir, missing), "regen");
 
-        assertThat(round.generated()).isFalse();
+            assertThat(round.generated()).isFalse();
+        }
         assertThat(log.errorThrowables)
             .as("genuine infrastructure failure keeps its diagnostic stack trace")
             .isNotEmpty();
@@ -946,16 +952,14 @@ class DevMojoTest {
 
     private static RunContext contextFor(Path basedir, Path schemaFile) {
         // Both failure modes occur during schema load, before any jOOQ catalog work,
-        // so the jooq package / output directory values are never exercised.
-        //
-        // A store home, because a pass captures before it reads the schema and there is no
-        // in-memory store to fall back to: a session with nowhere to capture stops.
+        // so the jooq package / output directory values are never exercised. The pass captures
+        // into the session store the test injects, so the context names no home.
         return new RunContext(
             List.of(SchemaInput.file(schemaFile)),
             basedir, "DevMojoTest",
             basedir.resolve("target/generated"),
             "com.example.generated",
-            "com.example.jooq").withStoreDirectory(basedir.resolve("target/store"));
+            "com.example.jooq");
     }
 
     /** Maven {@link org.apache.maven.plugin.logging.Log} that records error calls instead of printing. */
@@ -1042,7 +1046,7 @@ class DevMojoTest {
         Path sessionHome = withoutPinnedHome(() -> session.resolveStoreDirectory(leaf));
 
         assertThat(buildHome)
-            .as("a one-shot goal owns its store outright, so it goes where its other output goes")
+            .as("capture leaves its store behind, so it goes where its other output goes")
             .isEqualTo(leaf.resolve("target").resolve("graphitron-model"));
         assertThat(sessionHome)
             .as("a session's store is shared with its readers, so it outlives a clean")
@@ -1054,6 +1058,27 @@ class DevMojoTest {
         assertThat(sessionHome.getParent().getParent().getFileName())
             .as("under the per-user cache convention this class documents")
             .hasToString("graphitron");
+    }
+
+    /**
+     * The other half of where a store goes: {@code generate} and {@code validate} keep none, and
+     * the {@code null} they resolve is the value {@code GraphitronStore.captured} reads to hand
+     * them a private in-memory store. Overriding either with a home would put a file under
+     * {@code target/} that nothing reads after the run and a CI build pays to write every time.
+     */
+    @Test
+    void resolveStoreDirectory_isNoHomeForGenerateAndValidate(@TempDir Path leaf) {
+        var generate = new GenerateMojo();
+        generate.project = projectAt(leaf);
+        var validate = new ValidateMojo();
+        validate.project = projectAt(leaf);
+
+        assertThat(generate.resolveStoreDirectory(leaf))
+            .as("generate holds its store in memory for the length of the run")
+            .isNull();
+        assertThat(validate.resolveStoreDirectory(leaf))
+            .as("and so does validate")
+            .isNull();
     }
 
     /**

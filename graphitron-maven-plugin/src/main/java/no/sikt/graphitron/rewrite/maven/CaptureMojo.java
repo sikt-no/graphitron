@@ -5,6 +5,8 @@ import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.ResolutionScope;
 
+import java.nio.file.Path;
+
 /**
  * Fills the fact store from the build's inputs and stops: the schema documents, the jOOQ catalog,
  * the classpath and the configuration, each read by the gatherer that owns it. No lint, no
@@ -15,7 +17,8 @@ import org.apache.maven.plugins.annotations.ResolutionScope;
  * developer debugs a schema, explores it and writes the queries the rest of graphitron is made of,
  * and a broken schema is exactly when one is wanted; what the schema's own stages thought of the
  * document is in the store as rows, not in the build's exit code. The goal fails only where it
- * cannot capture.
+ * cannot capture. It is also the one build goal that leaves its store behind, under
+ * {@code target/graphitron-model/}: {@code generate} and {@code validate} hold theirs in memory.
  *
  * <p>The {@code outputPackage} and {@code jooqPackage} parameters are optional, as they are for
  * {@code validate}, so the goal runs from the command line without a configured execution block.
@@ -30,6 +33,17 @@ import org.apache.maven.plugins.annotations.ResolutionScope;
     threadSafe = true
 )
 public class CaptureMojo extends AbstractRewriteMojo {
+
+    /**
+     * Under the build directory, like everything else a run produces, and removed by
+     * {@code mvn clean}: one store per module, holding that module's one graph, left behind for
+     * whoever wants to query the facts behind the build. The store appends a
+     * compatibility-stamped subdirectory under this home.
+     */
+    @Override
+    Path resolveStoreDirectory(Path basedir) {
+        return buildDirectory(basedir).resolve("graphitron-model").normalize();
+    }
 
     @Override
     protected boolean packagesRequired() {

@@ -8,5 +8,3 @@ assert log.contains("also holds org.example.it:second-jooq:1.0 (declared under <
     "Expected the stray jar and its plugin-block entry to be named but got:\n${log}"
 assert log.contains("Remove org.example.it:second-jooq from the plugin's <dependencies>") :
     "Expected the remedy to name the entry to remove but got:\n${log}"
-assert !new File(basedir, "target/graphitron-model").exists() :
-    "The store must not have been opened: the realm check runs before it"

@@ -123,8 +123,8 @@ reading they are two relations joined on the coordinate, and only one of them is
 per-test. "Coverage becomes a query over the store" therefore needs the suite to accumulate
 somewhere, and that accumulator is the process-global shared resource this item is about. A shared H2
 file reimports the hazard with worse ergonomics: R732's H2 ruling records that a global temporary
-table shares its rows across every attached session, which is the wrong default for a store the LSP,
-the MCP server and concurrent module builds all attach to. The trace's transport, per-module and
+table shares its rows across every attached session, which is the wrong default for a store the LSP
+and the MCP server both attach to. The trace's transport, per-module and
 append-only over `O_APPEND` and unified at read time by a glob, is well matched to the aggregation
 problem and is the part worth keeping.
 

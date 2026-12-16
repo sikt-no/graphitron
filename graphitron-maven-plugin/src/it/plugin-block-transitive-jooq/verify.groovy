@@ -11,5 +11,3 @@ assert log.contains("Move org.example.it:second-jooq-carrier from the plugin's <
     "Expected the remedy to name the entry to move but got:\n${log}"
 assert log.contains("exclude org.example.it:second-jooq from it") :
     "Expected the remedy to name the jar to exclude but got:\n${log}"
-assert !new File(basedir, "target/graphitron-model").exists() :
-    "The store must not have been opened: the realm check runs before it"

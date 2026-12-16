@@ -2072,7 +2072,7 @@ real failure look like noise. The LSP test JVM crash seen once is in the two
   build; compacting between documents, or a store per document closed after each, are the options.
 * **No test stands a store up through GraphitronStore's factories** `open`. `StoreFixtureScanner`
   recognises only the `GraphitronModelStore` type, so a test opening one through
-  `GraphitronStore.inMemory`, `.at`, `.captured` or `.capturedInMemory` passes the guard
+  `GraphitronStore.inMemory`, `.at` or `.captured` passes the guard
   unexamined; widening the recogniser to those factories is the landing step, after the test files
   reaching a store that way move to the harness under a graph name of their own (Alf, 2026-11-26: a
   test makes no store and needs no clearing, each reading under its own graph in a shared store).

@@ -40,9 +40,11 @@ import java.util.function.Consumer;
  *
  * <p>Two shapes, and the difference is only where the database lives. {@link #open()} is a private
  * in-memory database that dies with the process: the shape codegen, the tests and any caller with
- * no store home want. {@link #openAt} is the same database in a file under the home it is handed
- * (a per-user cache directory shared by one workspace's modules, or wherever a consumer pinned
- * it), so the next run starts from the previous run's rows instead of an empty schema.
+ * no store home want, {@code graphitron:generate} and {@code graphitron:validate} among them.
+ * {@link #openAt} is the same database in a file under the home it is handed (a dev session's
+ * per-user cache directory shared by one workspace's modules, {@code graphitron:capture}'s build
+ * directory, or wherever a consumer pinned it), so the next run starts from the previous run's
+ * rows instead of an empty schema.
  *
  * <p>Persisting changes nothing about what the store <em>is</em>. It is never state of record,
  * which is what keeps migrations out: the DDL hash and generator version name the store's own
@@ -70,7 +72,7 @@ import java.util.function.Consumer;
  * <p>A file-backed store is held by one process at a time. Every connection inside that process
  * shares it, which covers a reactor build's modules (they run in the Maven JVM) and a session's
  * readers alike; a <em>second process</em> that meets a held file learns so from the operating
- * system in well under a second and takes the in-memory fallback. Sharing one file across
+ * system in well under a second and fails, saying so. Sharing one file across
  * processes is deliberately not offered: {@link #fileUrl} says why the flag that offered it is
  * refused.
  *
@@ -129,10 +131,10 @@ public final class GraphitronModelStore implements AutoCloseable {
     static final int RETAINED_STAMPS = 3;
 
     /**
-     * The homes this JVM has already swept, normalised. A reactor build opens the store once per
-     * module and the second sweep of a home has nothing left to find, so the sweep runs once per
-     * home per JVM. The set's check-and-set has to be atomic because CI builds the reactor with
-     * {@code -T 1C} and two modules in one Maven JVM can reach {@link #openAt} concurrently: nothing
+     * The homes this JVM has already swept, normalised. A dev session's modules open one home once
+     * each and the second sweep of a home has nothing left to find, so the sweep runs once per
+     * home per JVM. The set's check-and-set has to be atomic because a reactor built with
+     * {@code -T} puts two modules in one Maven JVM that can reach {@link #openAt} concurrently: nothing
      * unsafe follows from a double sweep, every deletion race being caught, but the count and byte
      * total would be split across two reports, and the report is the feature's whole user surface on
      * an ordinary build.
@@ -324,8 +326,8 @@ public final class GraphitronModelStore implements AutoCloseable {
 
     /**
      * Opens the store persisted under the home {@code storeDirectory}, creating it if there is
-     * none, falling back to a private in-memory store if another process already holds it, and
-     * leaving it strictly alone if it cannot be used.
+     * none, and leaving it strictly alone if it cannot be used, another process holding it among
+     * the ways it cannot.
      *
      * <p>{@code storeDirectory} is the store's <em>home</em>, at every layer that passes it; the
      * store itself appends a {@code <ddl-hash>-<version>} segment and keeps its file there. The
@@ -340,11 +342,11 @@ public final class GraphitronModelStore implements AutoCloseable {
      * which is also why a directory nobody holds any more can be released without reasoning about
      * what might still open it.
      *
-     * <p>Concurrent module builds of one workspace share the file because they share a JVM: H2
-     * gives one process one database per file and hands every further connection off it, so a
-     * reactor build's modules and a session's readers all open in milliseconds onto the rows the
-     * others committed. A second <em>process</em> is refused instead, and falls back rather than
-     * waiting; {@link #fileUrl} carries the reason that is the better trade.
+     * <p>Openers in one JVM share the file: H2 gives one process one database per file and hands
+     * every further connection off it, so a dev session's modules and its readers all open in
+     * milliseconds onto the rows the others committed. A second <em>process</em> is refused
+     * instead, and fails rather than waiting; {@link #fileUrl} carries the reason that is the
+     * better trade.
      *
      * <p>An existing file is kept only when it opens and its
      * {@code store_stamp} row names this DDL and this generator version, which under the
@@ -364,7 +366,7 @@ public final class GraphitronModelStore implements AutoCloseable {
      * which releases the stamped directories under it that nothing holds and recency does not keep.
      * The sweep lives behind this method rather than at its callers because the stamp segment is
      * this class's private knowledge, which is the same reason the segment is appended here, and
-     * because a caller-driven sweep would be a rule every opener has to remember. The fallback arms
+     * because a caller-driven sweep would be a rule every opener has to remember. The failing arms
      * sweep too: a home whose live stamp is held by a dev session is precisely a home whose older
      * stamps nobody is looking at, and the live segment is spared by name there rather than by the
      * lock probe, since this run holds nothing. {@link #reaped()} reports what was released.
@@ -512,15 +514,13 @@ public final class GraphitronModelStore implements AutoCloseable {
      * opening a directory that does not exist, booting empty, and reporting a schema with no facts
      * in it as a schema with no facts.
      *
-     * <p>Both shapes admit a second connection, and the fallback needs no special case. An
+     * <p>Both shapes admit a second connection, and neither needs a special case. An
      * in-memory database is named and lives in this JVM, so a reader attaches to it by URL like any
      * other; a file-backed one is already open in this process, and H2 hands a second connection off
      * the database this store holds without consulting the file lock at all. That is a property of
      * being in the holding process rather than of any URL flag, so it survives this store refusing
-     * cross-process sharing. That is what makes the in-memory fallback a full answer surface rather than a
-     * degraded one: a session whose cache directory was unusable still captures into its private
-     * store, and its reader still sees every row that session wrote. There is no configuration
-     * under which a caller holds a store it cannot read.
+     * cross-process sharing. There is no configuration under which a caller holds a store it
+     * cannot read.
      *
      * <p>Each call mints a fresh reader, and the caller owns it: readers do not pool, and closing
      * one leaves this store and any sibling reader untouched. Closing <em>this</em> store while a
@@ -813,7 +813,7 @@ public final class GraphitronModelStore implements AutoCloseable {
      * Whether the store behind {@code connection} names this DDL and this generator version. A
      * missing relation, a missing row, or a read that throws all count as "no", which is what
      * makes an older schema indistinguishable from a corrupt one at this level: neither is this
-     * run's to use, and the caller decides between creating the schema and falling back.
+     * run's to use, and the caller decides between creating the schema and refusing the file.
      */
     private static boolean stampMatches(Connection connection) {
         String sql = "SELECT ddl_hash, generator_version FROM store_stamp WHERE singleton = 'X'";
@@ -869,11 +869,11 @@ public final class GraphitronModelStore implements AutoCloseable {
      * {@code kill -9}'d holder whose ephemeral port some unrelated process later listens on, which
      * wedges every opener in the workspace until somebody deletes the cache directory by hand. An
      * open that cannot time out is not a cost a cache may impose on a build, and {@link #openAt}'s
-     * promise that any failure to open costs warmth and never correctness is defeated by exactly
-     * one outcome: a block, which is not a failure. Without the flag H2 writes no lock file at all
+     * promise that a store it cannot open fails the run and says why is defeated by exactly one
+     * outcome: a block, which is not a failure. Without the flag H2 writes no lock file at all
      * and takes the MVStore's own operating-system lock, which is released with the process and
-     * reports a held file as {@code 90020} in well under a second, straight into the fallback that
-     * was written for it.
+     * reports a held file as {@code 90020} in well under a second, straight into the failure that
+     * names the holder.
      *
      * <p>What that gives up is one file shared by two <em>processes</em>. Nothing inside a process
      * changes, which is where the sharing that matters lives: see {@link #openAt}.

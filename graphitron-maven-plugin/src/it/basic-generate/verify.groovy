@@ -1,4 +1,5 @@
-// Verifies the basic-generate IT: the plugin ran and produced generated sources.
+// Verifies the basic-generate IT: the plugin ran and produced generated sources, and left no fact
+// store behind: generate holds its store in memory for the length of the run.
 def generatedRoot = new File(basedir, "target/generated-sources/graphitron/no/sikt/it/generated")
 assert generatedRoot.isDirectory() :
     "Expected generated-sources directory to exist: ${generatedRoot}"
@@ -18,3 +19,6 @@ assert !buildLog.contains("jooq-version-lag") :
     "An up-to-date consumer must not be nudged about jOOQ"
 assert !buildLog.contains("graphql-java-version-lag") :
     "A consumer that does not carry graphql-java must not be nudged about it"
+
+assert !new File(basedir, "target/graphitron-model").exists() :
+    "generate must leave no fact store on disk: nothing reads it after the run"
