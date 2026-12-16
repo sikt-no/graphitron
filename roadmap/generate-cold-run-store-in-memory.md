@@ -1,7 +1,7 @@
 ---
 id: R1248
 title: "graphitron:generate and graphitron:validate hold their fact store in memory"
-status: In Progress
+status: In Review
 bucket: dx
 priority: 4
 theme: dev-loop
@@ -270,6 +270,8 @@ For the Done gate's retirement sweep, over javadoc, comments, `.adoc` and roadma
 * "the three build goals" (the `storeDirectory` row).
 * `GraphitronStore.capturedInMemory`, and `GraphitronStore.refuseIfOwnedElsewhere` with its message
   "is already recorded in the fact store for".
+* `DevMojo.storeFor` and its message "there is no in-memory store to fall back to"; the
+  `AbstractRewriteMojo.observation()` hook (added at implementation, see the handover).
 
 ## Tests
 
@@ -466,3 +468,81 @@ under its artifactId.
    consultation, "At revision".
 
 Ready once the Goal states the accepted cost and Implementation is the shape to build.
+
+## Implementation handover (2026-12-16)
+
+Landed in `f4df813` (session_01FY5UvvNjF6Yo1kVv3JwX8d), on the Implementation section's shape. Full
+`mvnd install -Plocal-db -T 1C` green on that tree (17:25 wall): all 13 invoker ITs, `DevMojoTest`
+with the new `resolveStoreDirectory_isNoHomeForGenerateAndValidate`, `PersistentStoreTest` (12).
+One comment-only rewrap in `AbstractRewriteMojo.checkDependencyFloor`'s javadoc was made while the
+build ran; it touches no `{@link}`.
+
+**Where to look for completeness.** `basic-generate/verify.groovy` (no `target/graphitron-model`
+after `generate`), `capture-only` (one `store.mv.db` under that home), the unit case above, and the
+pricing below, whose memory arm left no store directory on every one of its 32 runs.
+
+**Beyond the Implementation section, from the take-up consultation** (`principles-architect`,
+2026-12-16, on the code as it stood), each a deletion the section's own bullets imply:
+
+1. *Adopted:* `DevMojo.storeFor`'s `openAt` arm was reached only by two `DevMojoTest` cases whose
+   context named a home; they now inject an in-memory `sessionStore` as the other cases do, and
+   `storeFor` is deleted (the passes read `sessionStore`). Its sentence on the writers taking turns
+   moved onto the field's comment. Two file stores those tests opened and never closed go with it.
+2. *Adopted:* `captureModel` moved into `DevMojo`, its only caller, private, and the
+   `observation()` hook left `AbstractRewriteMojo`, so no one-shot goal can override a hook the
+   `captured(ctx)` path never consults.
+3. *Adopted as the spec said:* `RunContext.storeDirectory` keeps its nullable field, javadoc
+   rewritten.
+4. *Nothing to do:* `StoreUse.ONE_CAPTURE` still names the one-capture statement cache.
+5. *Adopted:* stale prose the list missed: `GraphitronModelStore`'s class javadoc (homes, the
+   reactor's modules), `SWEPT_HOMES`, `reader`'s "in-memory fallback" paragraph, `fileUrl`'s
+   "costs warmth" promise, `stampMatches`; `DevMojo`'s `storeDirectory` parameter and
+   `startStoreConsole` javadoc; `checkDependencyFloor`. Also `PersistentStoreTest`'s class javadoc,
+   and "concurrent module builds" in two roadmap bodies (`derived-read-cost-is-a-shape-problem`
+   loses `.capturedInMemory`, `trace-writer-disabled-for-rest-of-fork` the module builds).
+6. *Adopted:* see 5.
+7. *Not taken:* moving `openAt(Path)`'s javadoc to the two-argument overload; prose only, and the
+   one-argument overload keeps its 30 test callers.
+
+R919 is deleted and its discard recorded in the changelog, as signed off.
+
+### Acceptance pricing
+
+Method as under "Pricing first": JFR `settings=default` through `MAVEN_OPTS`, plain `mvn -o`,
+`MojoEvent` durations from `--json`, five interleaved pairs per subject with the first discarded;
+median and [range] of the other four. The arms differ only in the local repository the plugin
+resolves from: the file arm is trunk at `903a87a` (this item's In Progress commit, the code before
+it), the memory arm `f4df813`. CPU is the Maven process's user plus system seconds, heap the peak
+`jdk.GCHeapSummary` after GC. All 30 recorded runs ended in `BUILD SUCCESS`, and
+`target/generated-sources/graphitron` plus `target/generated-resources` hashed `d493cfb0882b` on
+every run of both arms.
+
+[cols="2,1,1,1,1,1,1,1"]
+|===
+| Subject | file `gen` (s) | memory `gen` (s) | per-pair difference (s) | file CPU (s) | memory CPU (s) | file heap (MB) | memory heap (MB)
+
+| 1. one execution, cold | 26.7 [25.1-28.5] | 20.2 [18.3-22.3] | -6.4 [-7.0 to -6.1] | 73.9 | 60.1 | 638 | 674
+| 2. thirteen executions, cold | 69.4 [66.4-71.5] | 81.5 [80.7-82.1] | +12.1 [+9.2 to +15.7] | 142.4 | 157.3 | 681 | 812
+| 3. one execution, rerun | 19.9 [17.6-20.5] | 23.6 [22.1-24.2] | +3.8 [+1.6 to +6.6] | 54.6 | 68.7 | 279 | 657
+|===
+
+* **Subject 1** saves 6.4 s (24%), every pair on the saving side and well outside the spread.
+* **Subject 3** costs 3.8 s (19% of the file figure), inside what the decision of 2026-12-14
+  accepts (+4.7 s on 19.4 s, 24%).
+* **Subject 2 costs more than the acceptance figure, and this is for the reviewer and for Filip
+  to weigh, not settled here.** It costs 12.1 s (17% of the file figure). The decision accepted
+  +8.5 s on 66.9 s (13%), which is 8.8 s on this machine's file figure. The module has gained a
+  thirteenth `generate` execution since (`rewrite-generate-outbox-begin`, `882b51f`): the warm start
+  is lost on every execution after the first, so the accepted figure was for eleven warm
+  executions and this measures twelve. Scaled for that, the bound is 9.6 s. That sits inside the
+  per-pair spread (+9.2 to +15.7); the unscaled 8.8 s sits just below its low end. The median
+  regression is over either bound by 2.5 to 3.3 s. The per-execution cost (about 1 s for each
+  warm execution lost) matches subject 3's 3.8 s for one lost warm start only roughly; I found no
+  separate cause and did not look for one.
+* **Heap under `-T 1C`**, a handover reading and no gate (Filip, 2026-12-15): one
+  `mvn install -Plocal-db -T 1C -DskipTests -o` per arm, docs module excluded, all 13
+  `generate` executions run in both. Peak after GC: file 2365 MB, memory 1990 MB. A second pair
+  taken with the docs module in read 2257 against 2695. The parallel compile dominates the
+  reactor's peak, so neither reading shows the stores' heap; the per-subject figures above are
+  where it shows (subject 3: 279 against 657 MB).
+
