@@ -29,8 +29,8 @@ Measured, so a Spec pass does not have to re-measure:
   (about 300 lines) exist only to serve that translation.
 * `AdocMarkdownTableCheck` is the two-markup tax surfacing as a build gate: it exists because authors write
   markdown tables into `.adoc` files, a mistake that cannot occur when there is only one table syntax.
-* 178 item files, about 19k lines, are in the corpus. The tree is already mixed: `roadmap/` carries four
-  authored `.adoc` files today (`workflow.adoc`, `inference-axis-coverage.adoc` and two search how-tos).
+* 178 item files, about 19k lines, are in the corpus. The tree is already mixed: `roadmap/` carries three
+  authored `.adoc` files today (`workflow.adoc` and two search how-tos).
 
 GitHub is not an obstacle. It renders `.adoc` natively in the web UI, which `docs/README.adoc` already
 states and the whole `docs/` tree already relies on. Item metadata arguably improves: YAML front-matter
