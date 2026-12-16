@@ -7,7 +7,7 @@ priority: 4
 theme: dev-loop
 depends-on: []
 created: 2026-12-10
-last-updated: 2026-12-15
+last-updated: 2026-12-16
 ---
 
 # graphitron:generate and graphitron:validate hold their fact store in memory
@@ -29,13 +29,19 @@ file and skips re-reading inputs it can vouch are unchanged. Today every goal op
 (`target/graphitron-model/<stamp>/` for the build goals), which makes a cold run pay H2's page reads,
 per-gatherer commits and a `SHUTDOWN COMPACT` at close, in exchange for a warm start that only the
 same module's next run could use. On the reporter's numbers that exchange loses even when it pays
-out: a warm file run took 21.0 s against 19.3 s cold in memory.
+out: a warm file run took 21.0 s against 19.3 s cold in memory. In this repository it pays, and
+losing it is the cost this item accepts.
 
-Three further changes follow for a consumer. A build goal can no longer fail on a store it cannot
-open (a directory it cannot create, a file another process holds, a file damaged by hand), because
-it opens none. The diagnostic path changes: a refused `generate` leaves no store behind to query, so
-the way to inspect the facts behind a build is `graphitron:capture`, which exists for that. And the
-in-memory store costs heap: 574 MB peak after GC against 314 MB on file on the reporter's build.
+Four further changes follow for a consumer. A run that starts warm today no longer does: a rerun
+without `clean`, and a module's second and later `generate` or `validate` executions, capture cold
+like the first. Measured here, that costs a one-execution rerun 4.7 s on 19.4 s and this
+repository's twelve-execution module 8.5 s on 66.9 s; on the reporter's build the in-memory rerun
+was the faster one, so what a consumer pays depends on what its warm start saved. A build goal can
+no longer fail on a store it cannot open (a directory it cannot create, a file another process
+holds, a file damaged by hand), because it opens none. The diagnostic path changes: a refused
+`generate` leaves no store behind to query, so the way to inspect the facts behind a build is
+`graphitron:capture`, which exists for that. And the in-memory store costs heap: 574 MB peak after
+GC against 314 MB on file on the reporter's build.
 
 ## What reads a build goal's store today
 
@@ -143,6 +149,9 @@ against 72.5 s) and subject 3 +4.7 s (24.1 s against 19.4 s, from 29.3 s against
 subject 1's saving grew to 7.4 s. What is left is the code gatherer writing about 120,000 classpath
 rows into every fresh store, which no plan or statement shape reaches, so this item takes the second
 option under Open forks: accept the regression for this repository's twelve-execution fixture.
+The acceptance covers both subjects it quotes: subject 3 is one execution rerun without `clean`,
+which is any consumer's local build outside `dev` and no property of the fixture, so the Goal states
+it as a cost to consumers.
 
 The implementation below was written at take-up and held back, not committed. Its shape (and the
 take-up consultation recorded at the end) stands, the decision being to accept the regression.
@@ -159,11 +168,25 @@ take-up consultation recorded at the end) stands, the decision being to accept t
 
 ## Implementation
 
-* **One opener, one decision.** `GraphitronStore` gains an opener keyed by a nullable home: `null`
-  is a private in-memory store (`inMemory()`), a path is `at(path)`. `GraphitronStore.captured`
-  already makes exactly this branch (`directory == null` goes to `capturedInMemory`); it moves into
-  the opener and `captured` calls it, so the branch is stated once. `runGenerator` and `runCapture`
-  both open through it with `ctx.storeDirectory()`, and differ only in what they do with the store.
+* **One composition, one decision.** `runGenerator` and `runCapture` both call
+  `GraphitronStore.captured(ctx)`, so "open, then capture" is composed once, and differ only in
+  what they do with the store it hands back (`runCapture` closes it at once). `captureModel` stays
+  for `DevMojo`'s session rounds only. `captured(ctx)` and `captured(Path, ...)` each branch on a
+  null home today (`directory == null` goes to `capturedInMemory`); the branch moves into one
+  opener private to `GraphitronStore`, keyed by a nullable home (`null` is `inMemory()`, a path is
+  `at(path)`), and both overloads call it, so the branch is stated once. `capturedInMemory`, whose
+  only callers are `GraphitronStore` itself, is deleted and its name dropped from `InlineCaptures`'
+  arm list. `captured(Path, ...)`'s javadoc states what a null home means.
+* **`captured` checks no ownership, and `refuseIfOwnedElsewhere` is deleted.** No production path
+  reaches it today: the mojos compose open and capture by hand, and `DevMojo`, whose store is the one
+  several modules write, meets a graph name recorded against another directory per partition, with
+  a warning (`CompileFacts`, `diagnostics.OwnedGraphPartition`), not with a refusal at the open.
+  Routing the mojos through `captured` would make it reachable from `capture` alone, whose
+  per-module store has one owner by construction, so it could fire only on a `target/` carried to
+  another checkout path (a CI cache restored under another workspace directory) and would blame two
+  modules for it. A capture already records the run's base directory on every reading
+  (`ModelCapture.writeGraph` upserts `store_graph.base_dir`), so `capture` in that case behaves as
+  it does today. Whether the dev store should refuse at its open is not this item's question.
 * **Each goal's decision lives in its `resolveStoreDirectory` override, and nowhere else.** The base
   `AbstractRewriteMojo.resolveStoreDirectory` answers `null` (a run that keeps no store);
   `CaptureMojo` overrides it with today's `<build directory>/graphitron-model`, as `DevMojo`
@@ -245,6 +268,8 @@ For the Done gate's retirement sweep, over javadoc, comments, `.adoc` and roadma
   start from the previous run's rows", "persists warm across builds", and a build store shared by
   "concurrent module builds" of a workspace.
 * "the three build goals" (the `storeDirectory` row).
+* `GraphitronStore.capturedInMemory`, and `GraphitronStore.refuseIfOwnedElsewhere` with its message
+  "is already recorded in the fact store for".
 
 ## Tests
 
@@ -263,10 +288,14 @@ For the Done gate's retirement sweep, over javadoc, comments, `.adoc` and roadma
 * **Unit tier:** `DevMojoTest.resolveStoreDirectory_isTheUserCacheAndNotTheBuildDirectory` already
   pins `CaptureMojo`'s home against the dev home and keeps passing through the override; a case
   beside it pins that `GenerateMojo` and `ValidateMojo` resolve no home, which is now the value the
-  shared opener reads to decide.
+  opener behind `captured(ctx)` reads to decide.
 * **Compilation and execution tiers, unchanged:** `graphitron-sakila-example`'s twelve executions
   now generate from in-memory stores, and its compile and `GraphQLQueryTest` runs are the evidence
   that output is unaffected on the multi-execution shape.
+* **The deleted refusal's pin goes with it.** `PersistentStoreTest.aRunGetsTheStoreItAskedFor`
+  ends with a colliding run under another base directory, refused with the `<graphName>` message;
+  those assertions are deleted, and the test's file and in-memory halves stay. `capture`'s
+  behaviour is unchanged, so nothing new is pinned for it.
 * No pipeline-tier test: no relation, rule or defect changes.
 
 ## Acceptance evidence
@@ -282,14 +311,14 @@ reproducible here; the issue reply asks them to re-measure on the release that c
 ## Open forks
 
 **If subject 2 or 3 regresses (decided 2026-12-10: the first option, as R1255; decided 2026-12-14,
-on what R1255 left: the second, accept it).** The options are to make per-source capture
-cheaper, so a cold classpath and catalog reading costs less than the file I/O it replaces (the
-direction R1131 already takes), or to accept the regression for our eleven-graph fixture, whose
-shape few consumers share. Reading Maven's plan to keep a file when a later execution will reopen
-it is not offered: placement would depend on an inferred input, the plan knows nothing of
-command-line goals or of the next invocation, and the manual could not explain it. Nor is a
-JVM-wide in-memory store shared by a module's executions: nothing tells a mojo which execution is
-the module's last, so the store would live until JVM exit, which under `mvnd` is never.
+on what R1255 left: the second, accept it).** The options are to make per-source capture cheaper, so
+a cold classpath and catalog reading costs less than the file I/O it replaces (the direction R1131
+already takes), or to accept the regression, which falls on a module with several executions and on
+a rerun without `clean`. Reading Maven's plan to keep a file when a later execution will reopen it
+is not offered: placement would depend on an inferred input, the plan knows nothing of command-line
+goals or of the next invocation, and the manual could not explain it. Nor is a JVM-wide in-memory
+store shared by a module's executions: nothing tells a mojo which execution is the module's last, so
+the store would live until JVM exit, which under `mvnd` is never.
 
 **An opt-in parameter (the issue's option 2).** Not recommended: it contradicts the manual's
 "nothing to configure", and the reporter's numbers show in-memory winning on a warm rerun too.
@@ -373,9 +402,19 @@ but not committed once the pricing returned the item to Spec:
    then capture" is composed once: the mojos composed it by hand and skipped
    `refuseIfOwnedElsewhere`, whose javadoc says every owner passes it. *Adopted:* `runGenerator`
    and `runCapture` both go through `captured(ctx)`; the nullable-home opener is private to
-   `GraphitronStore`; `captureModel` stays for `DevMojo`'s session rounds only. The build goals
-   gain the ownership check, a no-op in memory and on `capture`'s per-module file.
+   `GraphitronStore`; `captureModel` stays for `DevMojo`'s session rounds only.
 3. **`captured(Path, ...)`'s javadoc states null's meaning.** *Adopted.*
+
+**At revision** (2026-12-16, the revising session), on review round 1's second finding:
+
+1. **Delete `refuseIfOwnedElsewhere` rather than let `capture` gain it.** Nothing in production
+   reaches it; the one store several modules write, `dev`'s, handles the collision per partition
+   with a warning; a per-module build store has one owner and `ModelCapture.writeGraph` already
+   records each run's base directory, so the refusal would stop a run with nothing wrong. Making it
+   reachable would be a new refusal a consumer meets, a ruling this item never asked for.
+   *Adopted:* Implementation, second bullet; Retired vocabulary. The consultation said no test pins
+   the refusal; `PersistentStoreTest.aRunGetsTheStoreItAskedFor` does, so its colliding-run half is
+   deleted (Tests).
 
 ## Reviewer findings
 
@@ -398,6 +437,13 @@ under its artifactId.
    whose wording covers the one-execution rerun (confirmed by Filip if it was not meant to). Whether
    the manual's draft says it is the author's call.
 
+   *Author (2026-12-16):* the Goal names the lost warm start as the first consumer change, with
+   both figures and the reporter's contrary reading, and answers the reporter's line with this
+   repository's. The decision of 2026-12-14 now says it covers subject 3 as a consumer's rerun, and
+   the accepted option under Open forks no longer calls it a fixture shape. The manual draft, signed
+   off on 2026-12-15, is unchanged: it states where the store lives and what it costs in heap, and a
+   timing that varies by consumer belongs in the release note rather than the reference page.
+
 2. **Question 2: the Implementation section describes the shape the take-up consultation
    replaced.** Implementation's first bullet has `runGenerator` and `runCapture` open through a new
    opener and then capture; the take-up consultation, which the spec says "stands", has them call
@@ -413,5 +459,10 @@ under its artifactId.
    Implementation, adding `capturedInMemory` to Retired vocabulary, and stating under Implementation
    and Tests whether `capture` is meant to gain that refusal and what pins it.
 
-Ready once the Goal states the accepted cost and Implementation is the shape to build.
+   *Author (2026-12-16):* Implementation's first bullet is now the take-up shape. `capture` gains no
+   refusal: `refuseIfOwnedElsewhere`, which no production path reaches, is deleted (Implementation,
+   second bullet), with `capturedInMemory`, under Retired vocabulary; Tests deletes the colliding-run
+   half of `PersistentStoreTest.aRunGetsTheStoreItAskedFor` that pins it. Recorded under Architect
+   consultation, "At revision".
 
+Ready once the Goal states the accepted cost and Implementation is the shape to build.
