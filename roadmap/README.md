@@ -24,7 +24,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1259` | Simplifying the capture model: graphitron reads graphql anchors, not graphql entries | Spec | 2026-12-11 | [plan](simplifying-the-capture-model.md) |
 | `R877` | The graphitron-model house cleaning party: relation descriptions are argument transcripts, so nobody reads them and the same fact gets a second relation | Spec | 2026-10-29 <sub>created 2026-08-29</sub> | [plan](graphitron-model-house-cleaning.md) |
 | `R872` | The keys say what a source owns, and the gatherer decides how to refresh it | Spec | 2026-09-25 <sub>created 2026-08-28</sub> | [plan](warm-capture-empties-unpartitioned-catalog-relations.md) |
-| `R467` | Upgrade graphql-java to 26.2 and publish a graphitron-bom carrying the versions graphitron is built against | In Review | 2026-12-16 <sub>created 2026-07-10</sub> | [plan](upgrade-graphql-java-26.md) |
 | `R899` | A registration's alternative is counted from the schema, so the last lever stops being the first one reached for | Spec | 2026-09-08 <sub>created 2026-08-31</sub> | [plan](read-budget-with-nothing-materialized.md) |
 | `R942` | A rule that evaluates an unregistered view once per driving row fails the build, whoever writes the next one | Spec | 2026-09-09 | [plan](per-row-view-naming-fails-the-build.md) |
 | `R1205` | An unrouted @nodeId argument under a field-level @condition(override: true) is refused, though the override suppresses the predicate a route would serve | Spec | 2026-12-01 <sub>created 2026-11-23</sub> | [plan](unrouted-nodeid-under-field-level-override-refused.md) |
@@ -463,7 +462,6 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R234` [**Support jOOQ embedded and UDT records as non-table input backings**](jooq-embedded-and-udt-input-backings.md) — Backlog, architecture
 - `R846` [**A field returning an author-declared connection type has no scope table**](authored-connection-type-scope-silence.md) — Backlog, bug
 - `R523` [**Carry field SourceLocations through the tenant-binding fold rejections**](tenant-fold-rejection-source-locations.md) — Backlog, tech-debt
-- `R467` [**Upgrade graphql-java to 26.2 and publish a graphitron-bom carrying the versions graphitron is built against**](upgrade-graphql-java-26.md) — In Review, tech-debt
 - `R852` [**A field-site terminal condition hop resolves only through its signature, never the declared target**](field-walk-declared-target-condition-rung.md) — Backlog, bug
 - `R1140` [**A path-step condition method is never checked against the source and target table pair it is called with**](path-condition-not-checked-against-table-pair.md) — Backlog, bug
 - `R1099` [**Inputs navigate through output fields, and argMapping names its source**](input-navigation-through-output-fields.md) — Spec, architecture, blocked by [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)
