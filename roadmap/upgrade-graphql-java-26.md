@@ -1,16 +1,62 @@
 ---
 id: R467
-title: "Upgrade graphql-java 25.0 -> 26.0"
-status: Ready
+title: "Upgrade graphql-java to 26.2 and publish a graphitron-bom carrying the versions graphitron is built against"
+status: Spec
 bucket: tech-debt
-priority: 5
+priority: 2
 theme: classification-model
 depends-on: []
 created: 2026-07-10
-last-updated: 2026-08-08
+last-updated: 2026-12-16
 ---
 
-# Upgrade graphql-java 25.0 -> 26.0
+# Upgrade graphql-java to 26.2 and publish a graphitron-bom carrying the versions graphitron is built against
+
+## Goal
+
+Graphitron is built and tested against the newest graphql-java line its consumers run, and a consumer gets those versions from graphitron itself instead of pinning them by hand. Today graphitron builds against graphql-java 25.0 and federation-graphql-java-support 6.2.0 while FS pins 25.1 and 6.2.1 over it in fs-plattform-parent, and the pins have drifted (RC60 in one place, RC63 in another, RC66 overridden in three subgraphs). When this lands, graphitron builds against graphql-java 26.2, federation-graphql-java-support 7.1.1 and graphql-java-extended-scalars 24.1, and every release, RCs included, publishes `no.sikt:graphitron-bom` with the graphitron artifacts and those three versions. A consumer imports `no.sikt:graphitron-bom:${graphitron.version}` and drops its own graphql pins; upgrading graphitron then upgrades graphql-java with it.
+
+The one behaviour a consumer sees change: a number with more than 100 digits in a request (a document literal or a JSON variable) is refused, where the bound was a thousand. graphql-java added a 100-character limit after 26.0 on numeric literals in its parser, and graphitron's own request bound follows it so both paths agree.
+
+## Revision, 2026-12-16
+
+Reopened from Ready to Spec. The body below was drafted and dry-run against 26.0 and 7.0.0 in August. This revision moves the target to the newest releases, adds the numeric-literal bound and absorbs the BOM, and records a second dry run plus a consumer trial. Sections 1, 2, 3 and 5 still hold with the new versions; section 4 is in question (see "The `-Werror` ratchet" below).
+
+### Versions
+
+`graphql-java` 26.2, `federation-graphql-java-support` 7.1.1 (it declares `graphql-java` 26.0 at compile scope, and 7.x requires the 26 line), `graphql-java-extended-scalars` 24.1 (a release after the 24.0 the August body calls newest). Checked against Maven Central metadata on 2026-12-16.
+
+### Dry run on 26.2 / 7.1.1 / 24.1
+
+On trunk as of 2026-12-16 with the three bumps and the two source fixes of sections 2 and 3 (nothing else), `mvn install` compiles every module, emitted sources at release 17 included, and every module's tests pass except four in `graphitron-sakila-example`, all from the numeric-literal limit below: `OperationGuardTest.documentAtTheBoundsResolves` (`ParseCancelledTooManyNumericLiteralCharacters`), `ScalarNumberBoundExecutionTest.aLiteralPastTheBoundIsRefusedPromptly`, and `RequestNumberBoundsTest.documentBoundIsAThousandDigits` and `numericTextInADocumentLiteralMatchesNothing`. `Directives.isBuiltInDirective` was re-checked against 25.0's `DirectiveInfo.GRAPHQL_SPECIFICATION_DIRECTIVES`: the same seven directives.
+
+### Consumer trial
+
+A snapshot of that tree (`10-gql26-SNAPSHOT`, local only) was built into every G10 subgraph in FS with fs-plattform-parent's pins raised to 26.2 / 7.1.1 / 24.1, generation, compilation and tests included: hendelseslogg, kompetanse, kreg and opptak green, integration tests included; tilgangsstyring and utdanningsregisteret fail identically on RC66, so on graphitron changes since RC60 and not on this upgrade. No FS module uses graphql-java through Quarkus (opptak uses only the SmallRye GraphQL client, which does not pull graphql-java in), and no FS test sends a literal past 100 digits.
+
+### The numeric-literal bound
+
+graphql-java releases after 26.0 (26.2 confirmed; the August dry run on 26.0 saw no such failure) cancel parsing on a numeric literal of more than 100 characters (`ParserOptions.maxNumericLiteralCharacters`, default 100). `graphitron-jakarta-rest` bounds numbers itself, before the engine runs, at a thousand digits (`RequestNumbers.MAX_DIGITS`), for document tokens and JSON numbers in `variables` and `extensions` alike. With the parser's limit lower, a 500-digit literal now passes graphitron's check and fails in the parser with a different error, while the same number as a variable is still accepted.
+
+Decision (Alf, 2026-12-16: no reason to support numbers past 100 digits for student administration): graphitron's bound becomes 100 digits, `MAX_DIGITS = 100`, so graphitron's own check answers first, with its own `422`, on both paths, and no request reaches the parser's limit. Setting the parser option to a thousand instead was rejected: it would keep the old bound only by making `graphitron-jakarta-rest` call an option graphql-java 25 does not have. What follows: `GraphqlHttpHandler`'s class javadoc and its refusal message, `RequestNumbers`' javadoc, the four tests above (they assert the thousand-digit bound and move to 100), and the user manual's statement of the bound (`docs/manual/reference/http-endpoint.adoc`, and wherever else the thousand is stated). `graphitron-jakarta-rest` stays at release 17 and needs no 26-only API.
+
+### The `-Werror` ratchet
+
+Section 4's nine `[classfile]` warnings did not appear in the 26.2 dry run: `graphitron` compiled clean under the untouched `-Xlint:all -Werror`. That run was not `clean`, so before adopting remedy A the implementer confirms on a `mvn clean install`. If the warnings are gone, section 4 is moot and the root pom's ratchet comment stays as it is ("No category is excluded"); if they return, remedy A applies as written.
+
+### graphitron-bom
+
+A new reactor module, `graphitron-bom`, packaging `pom`, deployed with every release by the same `gitlab` and `release` profiles as the rest, and RCs included. Its `dependencyManagement` lists, at `${project.version}`, the graphitron artifacts a consumer declares (`graphitron-jakarta-rest`, `graphitron-maven-plugin`) and the rest of the published reactor a consumer may meet on a classpath (`graphitron`, `graphitron-model`, `graphitron-store-functions`, `graphitron-lsp`, `graphitron-mcp`); and `graphql-java`, `federation-graphql-java-support` and `graphql-java-extended-scalars` at the versions the root pom builds against. Those versions are read from root-pom properties, not repeated, so the BOM cannot drift from what the reactor tests: the root pom's three literal versions become properties that both its own `dependencyManagement` and the BOM read. Importing the BOM must pull in only these entries. A pom that inherits the root parent publishes the parent's whole `dependencyManagement` with it (JUnit, Jackson, Jetty, MCP), so the published BOM carries only its own entries with the properties resolved, for example through flatten-maven-plugin's `bom` mode; the implementer picks the mechanism, and the BOM test below pins the outcome.
+
+Documented in the user manual beside the dependency guidance (`docs/dependencies.adoc`): import the BOM in the consumer's parent; a consumer on Quarkus imports it before `quarkus-bom`, since the first import of a managed artifact wins and `quarkus-bom` pins graphql-java 25.0. The `graphql-java-version-lag` nudge keeps working as documented: a consumer on the BOM is never behind it.
+
+The new module is named in the module list in `CLAUDE.md` and in `docs/architecture/reference/modules.adoc` (`check-module-enumeration` fails the build otherwise). FS's request is the driver: fs-plattform-parent 1.2.2 (!7712) imports the BOM on `graphitron.version` and removes its two pins once it is published (Alf, 2026-12-16: "la oss i tillegg absorbere bom-item inn i dette slik at det blir lettere å oppgradere").
+
+### Tests for the BOM
+
+A test that reads the BOM as published and asserts three things: its graphql entries equal the versions the reactor resolved, so a later bump cannot leave the BOM behind; every graphitron artifact it lists is one the reactor deploys; and it manages nothing else.
+
+## The August plan (still the base; versions per the revision above)
 
 Bump `graphql-java` from 25.0 to 26.0 in the root `pom.xml` dependency-management block, together
 with the federation release that unblocks it.

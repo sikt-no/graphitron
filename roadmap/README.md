@@ -23,6 +23,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1259` | Simplifying the capture model: graphitron reads graphql anchors, not graphql entries | Spec | 2026-12-11 | [plan](simplifying-the-capture-model.md) |
 | `R877` | The graphitron-model house cleaning party: relation descriptions are argument transcripts, so nobody reads them and the same fact gets a second relation | Spec | 2026-10-29 <sub>created 2026-08-29</sub> | [plan](graphitron-model-house-cleaning.md) |
 | `R872` | The keys say what a source owns, and the gatherer decides how to refresh it | Spec | 2026-09-25 <sub>created 2026-08-28</sub> | [plan](warm-capture-empties-unpartitioned-catalog-relations.md) |
+| `R467` | Upgrade graphql-java to 26.2 and publish a graphitron-bom carrying the versions graphitron is built against | Spec | 2026-12-16 <sub>created 2026-07-10</sub> | [plan](upgrade-graphql-java-26.md) |
 | `R899` | A registration's alternative is counted from the schema, so the last lever stops being the first one reached for | Spec | 2026-09-08 <sub>created 2026-08-31</sub> | [plan](read-budget-with-nothing-materialized.md) |
 | `R942` | A rule that evaluates an unregistered view once per driving row fails the build, whoever writes the next one | Spec | 2026-09-09 | [plan](per-row-view-naming-fails-the-build.md) |
 | `R1205` | An unrouted @nodeId argument under a field-level @condition(override: true) is refused, though the override suppresses the predicate a route would serve | Spec | 2026-12-01 <sub>created 2026-11-23</sub> | [plan](unrouted-nodeid-under-field-level-override-refused.md) |
@@ -57,7 +58,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1137` | A rejected @error type cascades into misleading diagnostics on the types around it | Ready | 2026-10-31 <sub>created 2026-10-30</sub> | [plan](rejected-type-cascades-into-secondary-diagnostics.md) |
 | `R1217` | An argMapping binds a node id as sent with encoded(...) | Ready | 2026-11-30 | [plan](argmapping-binds-encoded-node-id.md) |
 | `R555` | Deprecate @externalField: fold the computed-field shape into @service | Ready | 2026-08-06 <sub>created 2026-07-28</sub> | [plan](deprecate-externalfield-fold-into-service.md) |
-| `R467` | Upgrade graphql-java 25.0 -> 26.0 | Ready | 2026-08-08 <sub>created 2026-07-10</sub> | [plan](upgrade-graphql-java-26.md) |
 | `R1131` | A clean build runs in under five minutes <sub>blocked by: [tests-read-shared-fact-stores](tests-read-shared-fact-stores.md)</sub> | In Progress | 2026-12-08 <sub>created 2026-10-30</sub> | [plan](clean-build-under-five-minutes.md) |
 | `R1160` | Every schema a test captures is a fact document, and the test strategy is rebuilt on them | In Progress | 2026-12-02 <sub>created 2026-11-06</sub> | [plan](tests-read-shared-fact-stores.md) |
 | `R1107` | Two foreign keys to a node type resolve to the one whose referenced columns are the node key | In Progress | 2026-12-10 <sub>created 2026-10-27</sub> | [plan](fk-ambiguity-resolved-by-node-key-columns.md) |
@@ -460,6 +460,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R234` [**Support jOOQ embedded and UDT records as non-table input backings**](jooq-embedded-and-udt-input-backings.md) — Backlog, architecture
 - `R846` [**A field returning an author-declared connection type has no scope table**](authored-connection-type-scope-silence.md) — Backlog, bug
 - `R523` [**Carry field SourceLocations through the tenant-binding fold rejections**](tenant-fold-rejection-source-locations.md) — Backlog, tech-debt
+- `R467` [**Upgrade graphql-java to 26.2 and publish a graphitron-bom carrying the versions graphitron is built against**](upgrade-graphql-java-26.md) — Spec, tech-debt
 - `R852` [**A field-site terminal condition hop resolves only through its signature, never the declared target**](field-walk-declared-target-condition-rung.md) — Backlog, bug
 - `R1140` [**A path-step condition method is never checked against the source and target table pair it is called with**](path-condition-not-checked-against-table-pair.md) — Backlog, bug
 - `R1099` [**Inputs navigate through output fields, and argMapping names its source**](input-navigation-through-output-fields.md) — Spec, architecture, blocked by [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)
@@ -487,7 +488,6 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R689` [**Pre-index reads of ErrorIndex.EMPTY return a plausible wrong answer**](phase-varying-index-reads-lack-a-not-built-arm.md) — Backlog, architecture
 - `R532` [**Route surfaceMultiProducerRejections through bindingRejectionVerdict**](single-producer-rejection-seed.md) — Backlog, cleanup
 - `R1096` [**Select a translated text column by the request language (Accept-Language)**](request-language-column-selection.md) — Spec, feature, blocked by [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)
-- `R467` [**Upgrade graphql-java 25.0 -> 26.0**](upgrade-graphql-java-26.md) — Ready, tech-debt
 - `R1222` [**Whether two needs take the same steps is spelled out in two defect rules**](need-path-identity-stored.md) — Backlog, cleanup
 - `R520` [**@table-on-input removal housekeeping: changelog, LSP directive list, docs (Phase 4)**](table-on-input-removal-housekeeping.md) — Backlog, architecture
 - `R485` [**Model-level isFkHop/pairsOf helpers for JoinStep narrowings**](fk-hop-narrowing-helpers.md) — Backlog, structural
