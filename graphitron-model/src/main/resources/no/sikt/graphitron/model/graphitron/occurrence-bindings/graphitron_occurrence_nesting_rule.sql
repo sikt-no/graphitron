@@ -1,6 +1,8 @@
 -- A single object with no table and no producer of its own, whose need is met by an empty path: a
 -- list, a table-bound object, a producer's result, an @externalField's object or anything read down
--- a path is no nesting field.
+-- a path is no nesting field. The path is an empty join off the parent's row, or, for a @construct
+-- under a service's object, the object passing through: either way nothing lies between it and its
+-- parent's values, which its mapping fills its slots from.
 SELECT o.graph_name,
        o.coordinate,
        p.target_type
@@ -12,7 +14,12 @@ SELECT o.graph_name,
   JOIN graphitron_path p
     ON p.graph_name = o.graph_name AND p.coordinate = o.coordinate AND p.target_type = ft.target_type_name
  WHERE o.graph_name = ?1 AND (o.kind = 'FIELD' AND f.list_depth = 0 AND gt.kind = 'OBJECT'
-   AND p.kind = 'JOIN' AND p.origin = 'EMPTY'
+   AND p.origin = 'EMPTY'
+   AND (p.kind = 'JOIN'
+        OR (p.kind = 'ACCESSOR'
+            AND EXISTS (SELECT 1 FROM graphitron_binding_claim bc
+                         WHERE bc.graph_name = o.graph_name AND bc.coordinate = o.element_coordinate
+                           AND bc.kind = 'CONSTRUCT')))
    AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                      WHERE tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer op

@@ -82,7 +82,8 @@ UNION ALL
 -- read for: an errors field is filled by the error channel, a field with arguments may read a getter
 -- taking them, which the slots do not hold, and a jOOQ type, a tuple or any class that is a jOOQ
 -- record (code_classpath_class.is_jooq_record, a generated record of any catalog among them) is read
--- through the Record API, never by its getters. Only a class the graph knows is no record is judged:
+-- through the Record API, never by its getters. A field under a @construct is no member read either:
+-- its parent's mapping says what fills it. Only a class the graph knows is no record is judged:
 -- one whose chain leaves what the graph reads is CLASS_SUPERTYPE_NOT_READ's where a producer hands
 -- it over, and judging its getters here would be a guess. Whether the object is read is the occurrence's own read, so
 -- a type also handed over as a row is judged on its object however the row reads the field. A row
@@ -123,6 +124,13 @@ SELECT n.graph_name, COALESCE(da.source_name, gf.source_name),
    AND NOT EXISTS (SELECT 1 FROM code_jooq_class j WHERE j.class_name = n.start_class)
    AND NOT EXISTS (SELECT 1 FROM code_tuple_class t WHERE t.class_name = n.start_class)
    AND gs.is_jooq_record = FALSE
+   -- A field under a @construct reads the slot its parent's mapping fills, never a member of its own
+   -- name; a mapping naming no member is ARGMAPPING_PATH_UNRESOLVED's.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence po
+                     JOIN graphitron_binding_claim bc
+                       ON bc.graph_name = po.graph_name AND bc.coordinate = po.element_coordinate
+                    WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate
+                      AND bc.kind = 'CONSTRUCT')
    -- A name starting with $ that is no sigil is FIELD_NAME_SIGIL_UNKNOWN's, raised at federation-vocabulary.
    AND NOT (LEFT(f.bound_name, 1) = '$' AND f.bound_name <> '$errors')
    AND NOT (EXISTS (SELECT 1 FROM graphitron_result rr

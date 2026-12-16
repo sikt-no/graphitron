@@ -21,6 +21,11 @@ SELECT d.graph_name,
    AND NOT EXISTS (SELECT 1 FROM graphql_directive_application te
                     WHERE te.graph_name = d.graph_name AND te.coordinate = d.target_type_name
                       AND te.directive_name = 'table')
+   -- A @construct field builds its object from its parent's values, so its type is no data element the
+   -- producer's object passes through to, whatever members the class has.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim bc
+                    WHERE bc.graph_name = d.graph_name AND bc.coordinate = d.type_name || '.' || d.field_name
+                      AND bc.kind = 'CONSTRUCT')
    -- A field the re-read arm takes, written ahead of this rule.
    AND NOT EXISTS (SELECT 1 FROM graphitron_payload_data_field r
                     WHERE r.graph_name = d.graph_name AND r.type_name = d.type_name

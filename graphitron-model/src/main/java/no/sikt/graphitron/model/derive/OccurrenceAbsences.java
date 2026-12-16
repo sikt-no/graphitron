@@ -8,6 +8,7 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ABSENCE_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ABSENCE_VALUE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING_ABSENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PROVABLE_MEMBER;
@@ -55,6 +56,10 @@ public final class OccurrenceAbsences {
         List<Field<?>> columnKey = List.of(c.fields());
         RuleText.fill(dsl, c, columnKey, columnKey, "graphitron", STAGE, "graphitron_occurrence_absence_column_rule",
             graph);
+        var v = GRAPHITRON_OCCURRENCE_ABSENCE_VALUE;
+        List<Field<?>> valueKey = List.of(v.fields());
+        RuleText.fill(dsl, v, valueKey, valueKey, "graphitron", STAGE, "graphitron_occurrence_absence_value_rule",
+            graph);
         var p = GRAPHITRON_OCCURRENCE_PROVABLE_MEMBER;
         List<Field<?>> memberKey = List.of(p.GRAPH_NAME, p.COORDINATE);
         List<Field<?>> members = List.of(p.GRAPH_NAME, p.COORDINATE, p.NESTING_COORDINATE, p.PROOF);
@@ -75,24 +80,33 @@ public final class OccurrenceAbsences {
             RuleText.merge(dsl, a, key, key, columns, graph);
         }
         RuleText.prune(dsl, c, columnKey, noCondition(), graph);
+        RuleText.prune(dsl, v, valueKey, noCondition(), graph);
         RuleText.merge(dsl, c, columnKey, columnKey, columnKey, graph);
+        RuleText.merge(dsl, v, valueKey, valueKey, valueKey, graph);
     }
 
     /**
      * The provable members of the nesting occurrences {@code nestings} selects: a COLUMNS member where
-     * the staged absence columns hold the field, a NESTING member where it is a nesting field with an
-     * absence row of its own.
+     * the staged absence columns hold the field, a VALUES member where the staged absence values hold
+     * it, a NESTING member where it is a nesting field with an absence row of its own.
      */
     private static org.jooq.Select<?> members(String graph, org.jooq.Select<org.jooq.Record1<String>> nestings) {
         var o = GRAPHITRON_OCCURRENCE;
         var staged = RuleText.staged(GRAPHITRON_OCCURRENCE_ABSENCE_COLUMN).as("s");
         var sGraph = field(name("s", GRAPHITRON_OCCURRENCE_ABSENCE_COLUMN.GRAPH_NAME.getName()), String.class);
         var sCoordinate = field(name("s", GRAPHITRON_OCCURRENCE_ABSENCE_COLUMN.COORDINATE.getName()), String.class);
+        var values = RuleText.staged(GRAPHITRON_OCCURRENCE_ABSENCE_VALUE).as("v");
+        var vGraph = field(name("v", GRAPHITRON_OCCURRENCE_ABSENCE_VALUE.GRAPH_NAME.getName()), String.class);
+        var vCoordinate = field(name("v", GRAPHITRON_OCCURRENCE_ABSENCE_VALUE.COORDINATE.getName()), String.class);
         var na = GRAPHITRON_OCCURRENCE_NESTING_ABSENCE;
         return selectDistinct(sGraph, sCoordinate, o.PARENT_COORDINATE, inline("COLUMNS"))
             .from(staged)
             .join(o).on(o.GRAPH_NAME.eq(sGraph), o.COORDINATE.eq(sCoordinate))
             .where(o.PARENT_COORDINATE.in(nestings))
+            .unionAll(selectDistinct(vGraph, vCoordinate, o.PARENT_COORDINATE, inline("VALUES"))
+                .from(values)
+                .join(o).on(o.GRAPH_NAME.eq(vGraph), o.COORDINATE.eq(vCoordinate))
+                .where(o.PARENT_COORDINATE.in(nestings)))
             .unionAll(select(na.GRAPH_NAME, na.COORDINATE, o.PARENT_COORDINATE, inline("NESTING"))
                 .from(na)
                 .join(o).on(o.GRAPH_NAME.eq(na.GRAPH_NAME), o.COORDINATE.eq(na.COORDINATE))

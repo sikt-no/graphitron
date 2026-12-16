@@ -10586,11 +10586,11 @@ CREATE TABLE graphitron_occurrence_nesting (
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
   -- The empty path it rests on: a nesting field is one because nothing lies between it and its
-  -- parent's row, so it goes when that path does.
+  -- parent's row or object, so it goes when that path does.
   FOREIGN KEY (graph_name, coordinate, target_type)
     REFERENCES graphitron_path (graph_name, coordinate, target_type) ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_occurrence_nesting IS 'An occurrence that is a nesting field, its fields read off its parent''s row: one row per such occurrence. For example Film.details, a single FilmDetails with no table of its own reached by an empty path, whose length and lastUpdate are columns of the film row.';
+COMMENT ON TABLE graphitron_occurrence_nesting IS 'An occurrence that is a nesting field, its fields read off its parent''s row or, under a @construct, its parent''s object: one row per such occurrence. For example Film.details, a single FilmDetails with no table of its own reached by an empty path, whose length and lastUpdate are columns of the film row, and LanguageHolder.stub, a @construct whose slots the holder''s accessors fill.';
 COMMENT ON COLUMN graphitron_occurrence_nesting.graph_name IS 'the owning graph''s partition, carried from the occurrence';
 COMMENT ON COLUMN graphitron_occurrence_nesting.coordinate IS 'the nesting occurrence; with the graph, the key and a reference into graphitron_occurrence';
 COMMENT ON COLUMN graphitron_occurrence_nesting.target_type IS 'the object type it returns, which binds no table; with the coordinate a reference to the empty path meeting its need';
@@ -10609,13 +10609,13 @@ CREATE TABLE graphitron_occurrence_slot_fill (
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
   CHECK (position >= 0),
-  CHECK (kind IN ('COLUMN'))
+  CHECK (kind IN ('COLUMN', 'VALUE'))
 );
 COMMENT ON TABLE graphitron_occurrence_slot_fill IS 'One slot a field of a nesting type reads under one nesting occurrence, and what kind of value fills it there: one row per field occurrence and slot position. For example Film.originalLanguage.languageId, under a @construct mapping language_id to original_language_id, fills its slot at 0 with a column of the film row.';
 COMMENT ON COLUMN graphitron_occurrence_slot_fill.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_slot_fill.coordinate IS 'the occurrence of the field reading the slot, at its nested coordinate, its parent a nesting occurrence';
 COMMENT ON COLUMN graphitron_occurrence_slot_fill.position IS 'the slot''s position among the field''s slots, as graphitron_element_slot states it';
-COMMENT ON COLUMN graphitron_occurrence_slot_fill.kind IS 'what fills it: COLUMN, a column of the parent''s row. The column identifying the fill''s subtype';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill.kind IS 'what fills it: COLUMN, a column of the parent''s row; VALUE, an accessor chain read off the object a service handed back. The column identifying the fill''s subtype';
 
 CREATE TABLE graphitron_occurrence_slot_fill_column (
   graph_name        VARCHAR NOT NULL,
@@ -10643,6 +10643,52 @@ COMMENT ON COLUMN graphitron_occurrence_slot_fill_column.table_schema IS 'the pa
 COMMENT ON COLUMN graphitron_occurrence_slot_fill_column.table_name IS 'the parent''s table';
 COMMENT ON COLUMN graphitron_occurrence_slot_fill_column.column_name IS 'the column filling the slot, as the column or foreign node id binding of the occurrence resolved it, under a @construct the one its mapping names';
 
+CREATE TABLE graphitron_occurrence_slot_fill_value (
+  graph_name    VARCHAR NOT NULL,
+  coordinate    VARCHAR NOT NULL,
+  position      INT     NOT NULL,
+  kind          VARCHAR NOT NULL,
+  start_class   VARCHAR NOT NULL,
+  declared_type VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, position),
+  FOREIGN KEY (graph_name, coordinate, position, kind)
+    REFERENCES graphitron_occurrence_slot_fill (graph_name, coordinate, position, kind) ON DELETE CASCADE,
+  CHECK (kind = 'VALUE')
+);
+COMMENT ON TABLE graphitron_occurrence_slot_fill_value IS 'The accessor chain filling a slot off the object a service handed back: one row per field occurrence and slot position a value fills. For example LanguageHolder.stub.languageId, under a @construct mapping language_id to languageId, fills its slot at 0 by calling languageId() on the LanguageHolder, declared java.lang.Integer.';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_value.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_value.coordinate IS 'the occurrence of the field reading the slot; with the position the fill';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_value.position IS 'the slot''s position among the field''s slots, completing the key';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_value.kind IS 'always VALUE, pinned so the foreign key holds the row to a fill of that kind';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_value.start_class IS 'the class of the parent''s object, as graphitron_occurrence_source_object names it, the chain''s first member being called on it';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_value.declared_type IS 'the type the chain''s last member declares, as declared: a primitive stays primitive, int, and is boxed only where graphitron_construct_component states the component';
+
+CREATE TABLE graphitron_occurrence_slot_fill_value_step (
+  graph_name       VARCHAR NOT NULL,
+  coordinate       VARCHAR NOT NULL,
+  position         INT     NOT NULL,
+  step             INT     NOT NULL,
+  slot_source_name VARCHAR NOT NULL,
+  slot_class_name  VARCHAR NOT NULL,
+  slot_method_name VARCHAR NOT NULL,
+  slot_descriptor  VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, position, step),
+  FOREIGN KEY (graph_name, coordinate, position)
+    REFERENCES graphitron_occurrence_slot_fill_value (graph_name, coordinate, position) ON DELETE CASCADE,
+  FOREIGN KEY (slot_source_name, slot_class_name, slot_method_name, slot_descriptor)
+    REFERENCES code_read_slot (source_name, class_name, method_name, descriptor) ON DELETE CASCADE,
+  CHECK (step >= 0)
+);
+COMMENT ON TABLE graphitron_occurrence_slot_fill_value_step IS 'One member call in the chain filling a slot off a service''s object: one row per field occurrence, slot position and step. For example LanguageHolder.owner.owner, under a @construct mapping language_id to ref.languageId, calls ref() at 0 and languageId() at 1.';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_value_step.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_value_step.coordinate IS 'the occurrence of the field reading the slot; with the position its value fill';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_value_step.position IS 'the slot''s position among the field''s slots';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_value_step.step IS 'the call''s place in the chain, 0 for the member called on the parent''s object, completing the key';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_value_step.slot_source_name IS 'the classpath entry of the member called';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_value_step.slot_class_name IS 'the class declaring the member, the one the step before delivers';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_value_step.slot_method_name IS 'the member''s method';
+COMMENT ON COLUMN graphitron_occurrence_slot_fill_value_step.slot_descriptor IS 'the member''s descriptor, completing its code_read_slot key';
+
 -- The values a type a @construct builds holds, one per slot its fields read, each as the Java type
 -- every fill of the slot agrees on: what the record the construct builds is made of.
 CREATE TABLE graphitron_field_slot_fill_type (
@@ -10663,15 +10709,15 @@ CREATE TABLE graphitron_field_slot_fill_type (
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_field (graph_name, coordinate) ON DELETE CASCADE,
   CHECK (position >= 0),
-  CHECK (kind IN ('COLUMN', 'LITERAL'))
+  CHECK (kind IN ('COLUMN', 'VALUE', 'LITERAL'))
 );
 COMMENT ON TABLE graphitron_field_slot_fill_type IS 'One Java type a field fills one slot of the type it returns with: at this field, the slot this element reads at this position is filled with a value of this Java type. For example Film.originalLanguage, mapping language_id to original_language_id, fills LanguageStub.languageId''s slot at 0 with a java.lang.Integer, a COLUMN row, and a construct writing nb: "Mangelen finnes ikke" fills Feilnavn.nb''s with a java.lang.String, a LITERAL row.';
 COMMENT ON COLUMN graphitron_field_slot_fill_type.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_field_slot_fill_type.coordinate IS 'the field filling the slot: a nesting field, whose occurrences fill it from their parent''s row, or a field carrying a @construct whose mapping fills it with a text';
+COMMENT ON COLUMN graphitron_field_slot_fill_type.coordinate IS 'the field filling the slot: a nesting field, whose occurrences fill it from their parent''s row or off a service''s object, or a field carrying a @construct whose mapping fills it with a text';
 COMMENT ON COLUMN graphitron_field_slot_fill_type.element_coordinate IS 'the field of the returned type reading the slot; with the position, its graphitron_element_slot';
 COMMENT ON COLUMN graphitron_field_slot_fill_type.position IS 'the slot''s position among the ones that field reads';
-COMMENT ON COLUMN graphitron_field_slot_fill_type.value_type IS 'the Java type the slot is filled with: a column''s binding type, after any converter it carries, which is what the fetcher reads, or java.lang.String for a text. A field whose occurrences fill one slot with columns of several types has a row for each, which the slot''s readers refuse';
-COMMENT ON COLUMN graphitron_field_slot_fill_type.kind IS 'which source the fill comes from, and so which stage states the row: COLUMN, a column of the parent''s row under a nesting occurrence of the field, stated by occurrence-bindings from graphitron_occurrence_slot_fill_column; LITERAL, a text the field''s @construct writes, stated by binding-claims from graphitron_construct_slot. Neither source adds columns, so there are no subtype tables';
+COMMENT ON COLUMN graphitron_field_slot_fill_type.value_type IS 'the Java type the slot is filled with: a column''s binding type, after any converter it carries, which is what the fetcher reads; for an accessor chain the type its last member declares, a primitive boxed, so an int accessor and an INTEGER column agree; or java.lang.String for a text. A field whose occurrences fill one slot with columns of several types has a row for each, which the slot''s readers refuse';
+COMMENT ON COLUMN graphitron_field_slot_fill_type.kind IS 'which source the fill comes from, and so which stage states the row: COLUMN, a column of the parent''s row under a nesting occurrence of the field, stated by occurrence-bindings from graphitron_occurrence_slot_fill_column; VALUE, an accessor chain off the object a service handed back under a nesting occurrence of the field, stated by occurrence-bindings from graphitron_occurrence_slot_fill_value; LITERAL, a text the field''s @construct writes, stated by binding-claims from graphitron_construct_slot. A type a column and a value both give, a field reached under a row and an object, is stated once, as COLUMN. No source adds columns, so there are no subtype tables';
 
 CREATE TABLE graphitron_construct_component (
   graph_name VARCHAR NOT NULL,
@@ -10707,13 +10753,13 @@ CREATE TABLE graphitron_occurrence_provable_member (
   -- The nesting field the occurrence is a field of: a field is absent only where it is nested.
   FOREIGN KEY (graph_name, nesting_coordinate)
     REFERENCES graphitron_occurrence_nesting (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (proof IN ('COLUMNS', 'NESTING'))
+  CHECK (proof IN ('COLUMNS', 'NESTING', 'VALUES'))
 );
 COMMENT ON TABLE graphitron_occurrence_provable_member IS 'A field occurrence under a nesting field that the query can decide absent from its parent''s row, and how: one row per such occurrence. For example Film.facts.length is COLUMNS, absent where film.length is null, and Film.extras.rated is NESTING, absent where its own nesting absence says; Language.names.english, an @externalField, has none.';
 COMMENT ON COLUMN graphitron_occurrence_provable_member.graph_name IS 'the owning graph''s partition, carried from the occurrence';
 COMMENT ON COLUMN graphitron_occurrence_provable_member.coordinate IS 'the field occurrence, a member of its nesting occurrence; with the graph, the key. A member with no row is unprovable: a node id, an @externalField, a @service, a polymorphic field, a @pivot, a path a routine takes, a reference whose first step joins by a condition alone, and an inner nesting field that is never absent';
 COMMENT ON COLUMN graphitron_occurrence_provable_member.nesting_coordinate IS 'the nesting occurrence the field is a field of, its parent occurrence; a reference into graphitron_occurrence_nesting';
-COMMENT ON COLUMN graphitron_occurrence_provable_member.proof IS 'COLUMNS where some parent-row column being null makes it absent, its columns in graphitron_occurrence_absence_column; NESTING where it is an inner nesting field with a graphitron_occurrence_nesting_absence row of its own, decided a depth below';
+COMMENT ON COLUMN graphitron_occurrence_provable_member.proof IS 'COLUMNS where some parent-row column being null makes it absent, its columns in graphitron_occurrence_absence_column; NESTING where it is an inner nesting field with a graphitron_occurrence_nesting_absence row of its own, decided a depth below; VALUES where some value filling it off a service''s object being null makes it absent, its values in graphitron_occurrence_absence_value, decided by the construct''s fetcher at run time';
 
 -- The parent-row columns whose null makes a COLUMNS member absent.
 CREATE TABLE graphitron_occurrence_absence_column (
@@ -10738,6 +10784,24 @@ COMMENT ON COLUMN graphitron_occurrence_absence_column.table_source_name IS 'the
 COMMENT ON COLUMN graphitron_occurrence_absence_column.table_schema IS 'the parent''s table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_absence_column.table_name IS 'the parent''s table, whose row the nesting field reads';
 COMMENT ON COLUMN graphitron_occurrence_absence_column.column_name IS 'the column: a column field''s own, a key column of a node id on the parent''s table, or a column of its first step''s key on the parent''s side, each of a key''s columns its own row, any of them null making the field absent';
+
+-- The values off a service's object whose null makes a VALUES member absent.
+CREATE TABLE graphitron_occurrence_absence_value (
+  graph_name VARCHAR NOT NULL,
+  coordinate VARCHAR NOT NULL,
+  position   INT     NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, position),
+  -- The member whose values these are.
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence_provable_member (graph_name, coordinate) ON DELETE CASCADE,
+  -- The value fill, which it goes with.
+  FOREIGN KEY (graph_name, coordinate, position)
+    REFERENCES graphitron_occurrence_slot_fill_value (graph_name, coordinate, position) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_absence_value IS 'One value off a service''s object whose null makes a field occurrence under a @construct absent: one row per occurrence and slot position. For example LanguageHolder.owner.owner is absent where the holder''s ref().languageId() is null.';
+COMMENT ON COLUMN graphitron_occurrence_absence_value.graph_name IS 'the owning graph''s partition, carried from the occurrence';
+COMMENT ON COLUMN graphitron_occurrence_absence_value.coordinate IS 'the field occurrence, a VALUES member; a reference into graphitron_occurrence_provable_member';
+COMMENT ON COLUMN graphitron_occurrence_absence_value.position IS 'the slot position whose value fill it is, completing the key: any of a member''s values null makes it absent';
 
 CREATE TABLE graphitron_occurrence_nesting_absence (
   graph_name VARCHAR   NOT NULL,
@@ -15312,10 +15376,13 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_slot_fill'),
   ('occurrence-bindings', 'graphitron_field_slot_fill_type'),
   ('occurrence-bindings', 'graphitron_occurrence_slot_fill_column'),
+  ('occurrence-bindings', 'graphitron_occurrence_slot_fill_value'),
+  ('occurrence-bindings', 'graphitron_occurrence_slot_fill_value_step'),
   ('occurrence-bindings', 'graphitron_occurrence_column_conversion'),
   ('occurrence-bindings', 'graphitron_occurrence_nesting'),
   ('occurrence-bindings', 'graphitron_occurrence_provable_member'),
   ('occurrence-bindings', 'graphitron_occurrence_absence_column'),
+  ('occurrence-bindings', 'graphitron_occurrence_absence_value'),
   ('occurrence-bindings', 'graphitron_occurrence_nesting_absence'),
   ('occurrence-bindings', 'graphitron_occurrence_expression'),
   ('occurrence-bindings', 'graphitron_occurrence_node_id'),
@@ -15932,7 +15999,8 @@ INSERT INTO meta_stage_write_kind VALUES
   ('occurrence-tenants', 'graphitron_occurrence_binding', 'kind', 'TENANT'),
   ('occurrence-values', 'graphitron_occurrence_binding', 'kind', 'VALUE'),
   ('binding-claims', 'graphitron_field_slot_fill_type', 'kind', 'LITERAL'),
-  ('occurrence-bindings', 'graphitron_field_slot_fill_type', 'kind', 'COLUMN');
+  ('occurrence-bindings', 'graphitron_field_slot_fill_type', 'kind', 'COLUMN'),
+  ('occurrence-bindings', 'graphitron_field_slot_fill_type', 'kind', 'VALUE');
 
 -- The defects split between the stages raising them by the stage each row names, which is also how
 -- each stage's rows are marked and swept. occurrence-routes reads the rows occurrence-tenants raised,
@@ -16645,6 +16713,9 @@ INSERT INTO meta_grain VALUES
   ('field-slot-fill-type',
    'one Java type one field fills one slot of the type it returns with, in one graph',
    'graph_name, coordinate, element_coordinate, position, value_type', 'sdl'),
+  ('occurrence-slot-fill-step',
+   'one member call in the chain filling one slot of one field occurrence off a service''s object, in one graph',
+   'graph_name, coordinate, position, step', 'sdl'),
   ('construct-component',
    'one value one type a @construct builds holds, by its slot, in one graph',
    'graph_name, type_name, slot', 'sdl'),
@@ -17490,7 +17561,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('SERVICE_HOLDER_UNBUILDABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_SERVICE_HOLDER_UNBUILDABLE',
    'An instance @service method''s class has no public constructor the generated code can call, one taking nothing or only a DSLContext: add one, or make the method static.'),
   ('ARGMAPPING_PATH_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_PATH_UNRESOLVED',
-   'An argMapping right-hand side names a path that does not exist: through the call''s arguments and input fields, on a field beginning with one of the field''s arguments, on an argument or an input field with a field of what that opens into, and each further name a field of the input type before it; after $result, through the fields of what the field returns; or, at a @construct, a column of the parent''s row, by one name.'),
+   'An argMapping right-hand side names a path that does not exist: through the call''s arguments and input fields, on a field beginning with one of the field''s arguments, on an argument or an input field with a field of what that opens into, and each further name a field of the input type before it; after $result, through the fields of what the field returns; or, at a @construct, a column of the parent''s row, by one name, or under an object a service hands back a chain of its accessors, each name a member of the class the one before delivers.'),
   ('ARGMAPPING_UNPARSEABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_UNPARSEABLE',
    'An argMapping does not parse, so none of its entries binds anything and each parameter would be bound by name as though nothing were written: write each entry as parameter: path, separated by commas.'),
   ('ARGMAPPING_PARAMETER_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGMAPPING_PARAMETER_UNKNOWN',
@@ -17584,7 +17655,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('CONSTRUCT_SIGIL_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_CONSTRUCT_SIGIL_UNSUPPORTED',
    'A @construct''s mapping fills a slot from $session, $scope or $result, which graphitron does not generate under a construct yet: fill the slot from a column of the parent''s row.'),
   ('CONSTRUCT_SOURCE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_CONSTRUCT_SOURCE_UNSUPPORTED',
-   'A @construct is reached where its field''s occurrence reads no table row, under an object a service hands back or with no source at all, and graphitron fills a construct''s slots only from the columns of its parent''s row yet: reach it from a @table type.'),
+   'A @construct is reached where graphitron cannot fill its slots: an occurrence of its field has no row or object, or an object of a class the graph does not know, or the field is reached both under a table row and under an object a service hands back, which one fetcher does not read yet: reach it from @table types only or from service objects only.'),
   ('NODE_ID_FOREIGN_NESTING_DEFERRED', 'error', 'UNSUPPORTED', 'GRAPHITRON_NODE_ID_FOREIGN_NESTING_DEFERRED',
    'A @nodeId(typeId:, keyColumns:) sits on a field of a nesting type no @construct builds, read off its parent''s row, which graphitron does not generate yet: move it to a field of the @table parent, or reach the type through @construct.'),
   ('NESTING_TYPE_REACHES_ITSELF', 'error', 'GRAPHITRON', 'GRAPHITRON_NESTING_TYPE_REACHES_ITSELF',
@@ -17904,8 +17975,8 @@ INSERT INTO meta_relation VALUES
    'For example a method taking String query on a field with no argument by that name and no pair naming it is PARAMETER_UNFILLED at that parameter, under each occurrence of the call.',
    'Stored by the stage writing each kind''s fills, as it writes them (Alf, 2026-11-13: a defect is raised by the first stage holding its facts), so each stage''s defect rule joins it to the call''s provenance rather than every rule re-deriving the fills; the per-call, per-parameter rows a defect names, joinable rather than folded into its detail.'),
   ('graphitron_occurrence_nesting', 'graph-occurrence', 'graphitron',
-   'An occurrence that is a nesting field, its fields read off its parent''s row: one row per such occurrence.',
-   'For example Film.details, a single FilmDetails with no table of its own reached by an empty path, whose length and lastUpdate are columns of the film row.',
+   'An occurrence that is a nesting field, its fields read off its parent''s row or, under a @construct, its parent''s object: one row per such occurrence.',
+   'For example Film.details, a single FilmDetails with no table of its own reached by an empty path, whose length and lastUpdate are columns of the film row, and LanguageHolder.stub, a @construct whose slots the holder''s accessors fill.',
    'Stated at the occurrence, not the field: whether a field''s fields are read off its parent''s row is its path''s, and one field reached from two places can be a nesting field at one and read down a path at the other. Stored once for every reader that projects a row, the projection unit and the discriminated lift, rather than each deriving it from the reader, target, list and path facts it rests on.'),
   ('graphitron_occurrence_node_id_type', 'graph-occurrence-binding', 'graphitron',
    'Which node a node id at an occurrence belongs to at one table, and the rule that decided it: one row per occurrence and node table.',
@@ -18195,6 +18266,10 @@ INSERT INTO meta_relation VALUES
    'One parent-row column whose null makes a field occurrence under a nesting field absent: one row per occurrence and column.',
    'For example Film.facts.length is absent where film.length is null, and ProjectNote.about.project where either of project_note.org_id and project_note.project_id is, the two columns of its first step''s key.',
    'What makes each field of a nesting type absent at one occurrence, stated once for the projection, which reads a nesting occurrence''s absence off the parent''s row, rather than each reader telling a column field, a keyed reference and the fields that take no part apart again. Keyed at the field''s occurrence, since a nesting type''s fields read its parent''s row differently at each parent. Keyed under its COLUMNS member. Written by occurrence-bindings once the column bindings and the nesting fields are, the join paths it reads being occurrence-depths''.'),
+  ('graphitron_occurrence_absence_value', 'occurrence-slot-fill', 'graphitron',
+   'One value off a service''s object whose null makes a field occurrence under a @construct absent: one row per occurrence and slot position.',
+   'For example LanguageHolder.owner.owner is absent where the holder''s ref().languageId() is null.',
+   'Under a service''s object no query runs to project an absence, so the construct''s fetcher decides it at run time; what it decides by is the same mode rule, which reads a VALUES member here as it reads a COLUMNS member''s columns, so nothing beyond the store''s statement is decided in the fetcher. Written by occurrence-bindings beside the absence columns, cascading from the member and from the value fill.'),
   ('graphitron_occurrence_nesting_absence', 'graph-occurrence', 'graphitron',
    'A nesting occurrence the query can prove absent, and whether any or all of its provable members being absent makes it so: one row per such occurrence.',
    'For example Film.facts, whose FilmFacts has the non-null length, is ANY, and Film.extras, whose fields are all nullable and each provable, is ALL; Language.names, holding only an @externalField, has none.',
@@ -19496,11 +19571,19 @@ INSERT INTO meta_relation VALUES
   ('graphitron_field_slot_fill_type', 'field-slot-fill-type', 'graphitron',
    'One Java type a field fills one slot of the type it returns with: at this field, the slot this element reads at this position is filled with a value of this Java type.',
    'For example Film.originalLanguage, mapping language_id to original_language_id, fills LanguageStub.languageId''s slot at 0 with a java.lang.Integer, a COLUMN row, and a construct writing nb: "Mangelen finnes ikke" fills Feilnavn.nb''s with a java.lang.String, a LITERAL row.',
-   'A slot''s Java type was spelled twice, by the component rule and the slot type defect, each walking the nesting occurrences, their child occurrences, the column fills and the columns, and a text fills no column, so it reached neither. A construct field on an @error type has an occurrence but no path, so it is no nesting occurrence, and a per-occurrence fill would restate a definition fact once per occurrence. Stated once here, at the field, with one kind per source, each written by the stage holding its inputs: COLUMN by occurrence-bindings after the column fills, LITERAL by binding-claims after the construct slots. Each writer prunes only its own kind.'),
+   'A slot''s Java type was spelled twice, by the component rule and the slot type defect, each walking the nesting occurrences, their child occurrences, the column fills and the columns, and a text fills no column, so it reached neither. A construct field on an @error type has an occurrence but no path, so it is no nesting occurrence, and a per-occurrence fill would restate a definition fact once per occurrence. Stated once here, at the field, with one kind per source, each written by the stage holding its inputs: COLUMN and VALUE by occurrence-bindings after the column and value fills, LITERAL by binding-claims after the construct slots. Each writer prunes only its own kind.'),
+  ('graphitron_occurrence_slot_fill_value', 'occurrence-slot-fill', 'graphitron',
+   'The accessor chain filling a slot off the object a service handed back: one row per field occurrence and slot position a value fills.',
+   'For example LanguageHolder.stub.languageId, under a @construct mapping language_id to languageId, fills its slot at 0 by calling languageId() on the LanguageHolder, declared java.lang.Integer.',
+   'A slot filled under a service''s object takes the chain of members the construct''s mapping names, resolved against the parent''s class one name a step, the accessor-chain resolver graphitron_accessor_path shares. Stated per slot, not per field as graphitron_occurrence_binding_value states a field''s own accessor, since a foreign node id field reads one slot per key column and the chain may be several members long. Written by occurrence-bindings with its supertype rows beside the column fill, cascading from the fill.'),
+  ('graphitron_occurrence_slot_fill_value_step', 'occurrence-slot-fill-step', 'graphitron',
+   'One member call in the chain filling a slot off a service''s object: one row per field occurrence, slot position and step.',
+   'For example LanguageHolder.owner.owner, under a @construct mapping language_id to ref.languageId, calls ref() at 0 and languageId() at 1.',
+   'The construct''s fetcher calls the chain member by member, null-safely, so the members are stated in order, each keyed to the code_read_slot it calls. Written by occurrence-bindings with the value fill, cascading from it and from the member.'),
   ('graphitron_construct_component', 'construct-component', 'graphitron',
    'One value a type a @construct builds holds, by the slot its fields read it under: one row per type and slot.',
    'For example a LanguageStub whose languageId reads language_id, filled from film.original_language_id under one parent and from language.language_id under another, holds language_id as a java.lang.Integer at 0.',
-   'The construct builds one record per type, whose components the type''s field fetchers read under every parent, so its components, their order and their Java types are decided once, from every fill of the type''s slots: a column under a nesting occurrence, or a text a construct writes, as graphitron_field_slot_fill_type states them. Written by occurrence-values, the first stage where every kind of fill is stated, beside the slot type defect, cascading from the type.'),
+   'The construct builds one record per type, whose components the type''s field fetchers read under every parent, so its components, their order and their Java types are decided once, from every fill of the type''s slots: a column or an accessor chain under a nesting occurrence, or a text a construct writes, as graphitron_field_slot_fill_type states them. Written by occurrence-values, the first stage where every kind of fill is stated, beside the slot type defect, cascading from the type.'),
   ('graphitron_construct_slot', 'construct-slot', 'graphitron',
    'One slot of the type a @construct builds, and the pair of its mapping filling it: one row per construct field, slot element and position.',
    'For example Film.originalLanguage with @construct(argMapping: "language_id: original_language_id") fills the slot LanguageStub.languageId reads at 0, language_id, from the pair naming language_id.',

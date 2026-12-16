@@ -8,6 +8,11 @@
 #
 # A foreign node id field's key columns fill its slots too: ActiveRef's ref packs the active slot, the
 # same boolean and integer under the same two parents, so each holder field is refused as well.
+#
+# A @construct's fill is a column under a row and an accessor chain under a service's object, and the
+# two are held to one type the same way: Numbered's number slot is film.title, a String, under Film,
+# and LanguageHolder's languageNumber(), an int read as an Integer, under LanguageHolder, so each
+# construct field is refused.
 
 type Staff @table(name: "staff") {
   activity: Activity
@@ -42,7 +47,23 @@ type Named {
   name: String
 }
 
+type Film @table(name: "film") {
+  numbered: Numbered @construct(argMapping: "number: title")
+}
+
+type LanguageHolder {
+  numbered: Numbered @construct(argMapping: "number: languageNumber")
+}
+
+"A type a @construct builds, whose one slot a column and an accessor fill with different types."
+type Numbered {
+  number: String
+}
+
 type Query {
+  films: [Film!]!
+  holder(languageId: Int): LanguageHolder
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.LanguageHolderService", method: "byId"})
   staff: [Staff!]!
   customers: [Customer!]!
   languages: [Language!]!
@@ -53,6 +74,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   coordinate,        code
   Customer.activity, NESTING_SLOT_TYPES_DIFFER
   Customer.holder,   NESTING_SLOT_TYPES_DIFFER
+  Film.numbered,     NESTING_SLOT_TYPES_DIFFER
+  LanguageHolder.numbered, NESTING_SLOT_TYPES_DIFFER
   Staff.activity,    NESTING_SLOT_TYPES_DIFFER
   Staff.holder,      NESTING_SLOT_TYPES_DIFFER
   """)
@@ -63,6 +86,8 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code =
   NESTING_SLOT_TYPES_DIFFER, active: java.lang.Boolean
   NESTING_SLOT_TYPES_DIFFER, active: java.lang.Integer
   NESTING_SLOT_TYPES_DIFFER, active: java.lang.Integer
+  NESTING_SLOT_TYPES_DIFFER, number: java.lang.Integer
+  NESTING_SLOT_TYPES_DIFFER, number: java.lang.String
   """)
 
 # Each holder's node id fills its slot from the key column of its parent's row.

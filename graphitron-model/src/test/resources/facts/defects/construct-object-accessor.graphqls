@@ -1,0 +1,104 @@
+# A @construct under an object a service hands back, its mapping's right-hand sides naming members
+# of the object's class. Query.holder's service hands back a LanguageHolder; LanguageHolder.misspelt's
+# first right-hand side, rfe.languageId, names no member of LanguageHolder, and its second,
+# ref.langaugeId, names a member, ref, whose LanguageRef has no langaugeId. Each is
+# ARGMAPPING_PATH_UNRESOLVED at the mapping, the detail the right-hand side and the class the chain
+# starts on.
+#
+# LanguageHolder.stub is the near miss, and Language.stub builds the same LanguageStub from a row
+# beside it. Under the object each field under the construct reads the slot its pair fills with a
+# chain of the object's members: label one step, label(); languageId two, ref() and then
+# LanguageRef's languageId(); number one, languageNumber(), an int. None reads a member of its own
+# name, so none is MEMBER_UNRESOLVED, though LanguageHolder has no languageId or number. Under the
+# row the same slots read language's columns. The components agree across both parents: language_id
+# and number an Integer, the int boxed, label a String. Every value fill is a provable member of the
+# stub, which is absent where all of them are null, the stub's fields being nullable.
+
+type Language @table(name: "language") {
+  name: String
+  stub: LanguageStub @construct(argMapping: "language_id: $source.language_id, number: language_id, label: name")
+}
+
+type LanguageHolder {
+  label: String
+  stub: LanguageStub @construct(argMapping: "language_id: ref.languageId, number: languageNumber, label: label")
+  misspelt: LanguageStub @construct(argMapping: "language_id: rfe.languageId, number: ref.langaugeId, label: label")
+}
+
+"A type bound to no table, its slots filled from a row under Language and from an object under LanguageHolder."
+type LanguageStub {
+  languageId: Int @field(name: "language_id")
+  number: Int
+  label: String
+}
+
+type Query {
+  languages: [Language!]!
+  holder(languageId: Int): LanguageHolder
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.LanguageHolderService", method: "byId"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "true", rows: """
+  coordinate,              code
+  LanguageHolder.misspelt, ARGMAPPING_PATH_UNRESOLVED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'ARGMAPPING_PATH_UNRESOLVED'", rows: """
+  code,                       detail
+  ARGMAPPING_PATH_UNRESOLVED, ref.langaugeId on no.sikt.graphitron.rewrite.test.services.LanguageHolder
+  ARGMAPPING_PATH_UNRESOLVED, rfe.languageId on no.sikt.graphitron.rewrite.test.services.LanguageHolder
+  """)
+
+# The construct under the object passes the object through to the fields under it.
+extend schema @expectEquals(relation: "graphitron_path", where: "coordinate = 'Query.holder.stub'", rows: """
+  coordinate,        target_type,  kind,     origin
+  Query.holder.stub, LanguageStub, ACCESSOR, EMPTY
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_slot_fill", where: "coordinate LIKE 'Query.holder.stub.%'", rows: """
+  coordinate,                   position, kind
+  Query.holder.stub.label,      0,        VALUE
+  Query.holder.stub.languageId, 0,        VALUE
+  Query.holder.stub.number,     0,        VALUE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_slot_fill_value", where: "coordinate LIKE 'Query.holder.stub.%'", rows: """
+  coordinate,                   position, start_class,                                              declared_type
+  Query.holder.stub.label,      0,        no.sikt.graphitron.rewrite.test.services.LanguageHolder, java.lang.String
+  Query.holder.stub.languageId, 0,        no.sikt.graphitron.rewrite.test.services.LanguageHolder, java.lang.Integer
+  Query.holder.stub.number,     0,        no.sikt.graphitron.rewrite.test.services.LanguageHolder, int
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_slot_fill_value_step", where: "coordinate LIKE 'Query.holder.stub.%'", rows: """
+  coordinate,                   position, step, slot_class_name,                                          slot_method_name
+  Query.holder.stub.label,      0,        0,    no.sikt.graphitron.rewrite.test.services.LanguageHolder, label
+  Query.holder.stub.languageId, 0,        0,    no.sikt.graphitron.rewrite.test.services.LanguageHolder, ref
+  Query.holder.stub.languageId, 0,        1,    no.sikt.graphitron.rewrite.test.services.LanguageRef,    languageId
+  Query.holder.stub.number,     0,        0,    no.sikt.graphitron.rewrite.test.services.LanguageHolder, languageNumber
+  """)
+
+extend schema @expectEquals(relation: "graphitron_construct_component", where: "type_name = 'LanguageStub'", rows: """
+  slot,        position, java_type
+  language_id, 0,        java.lang.Integer
+  number,      1,        java.lang.Integer
+  label,       2,        java.lang.String
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_provable_member", where: "coordinate LIKE 'Query.holder.stub.%'", rows: """
+  coordinate,                   proof
+  Query.holder.stub.label,      VALUES
+  Query.holder.stub.languageId, VALUES
+  Query.holder.stub.number,     VALUES
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_absence_value", where: "coordinate LIKE 'Query.holder.stub.%'", rows: """
+  coordinate,                   position
+  Query.holder.stub.label,      0
+  Query.holder.stub.languageId, 0
+  Query.holder.stub.number,     0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_nesting_absence", where: "coordinate = 'Query.holder.stub'", rows: """
+  coordinate,        mode
+  Query.holder.stub, ALL
+  """)

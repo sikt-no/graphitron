@@ -337,6 +337,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_inline_call", Arm.DERIVED);
         registrations.put("graphitron_occurrence_provable_member", Arm.DERIVED);
         registrations.put("graphitron_occurrence_absence_column", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_absence_value", Arm.DERIVED);
         registrations.put("graphitron_occurrence_nesting_absence", Arm.DERIVED);
         registrations.put("graphitron_tabletype_session", Arm.DERIVED);
         registrations.put("graphitron_occurrence_binding_value", Arm.DERIVED);
@@ -423,6 +424,8 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_slot_fill", Arm.DERIVED);
         registrations.put("graphitron_occurrence_slot_fill_column", Arm.DERIVED);
         registrations.put("graphitron_field_slot_fill_type", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_slot_fill_value", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_slot_fill_value_step", Arm.DERIVED);
         registrations.put("graphitron_construct_component", Arm.DERIVED);
         registrations.put("graphitron_claim", Arm.DERIVED);
         registrations.put("graphitron_claim_contender", Arm.DERIVED);

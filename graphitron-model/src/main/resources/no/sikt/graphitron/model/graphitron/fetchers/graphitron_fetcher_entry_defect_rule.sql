@@ -74,6 +74,10 @@ UNION ALL
 -- own: the payload's fields are rendered once, for the write or for the service, and
 -- graphitron_result_class names no class for the write's records to tell the two apart by. Where the
 -- type is also a row, the mix above is what is judged.
+-- A type only @construct fields return is not judged: its fields read the slots the construct fills,
+-- one type each across every parent (graphitron_construct_component), so only the construct field sees
+-- what its parent hands it, and a construct field handed both a row and an object is
+-- CONSTRUCT_SOURCE_UNSUPPORTED's.
 -- Each declaration is tested by its own graph and name, every read keyed on both, rather than joined to
 -- a derived list of the conflicting types, which H2 re-evaluated per declaration once the stage's graph
 -- filter was pushed in, or tested against the list, whose own reads then narrowed to no graph.
@@ -82,6 +86,17 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
   FROM graphql_ast_type_declaration_entry d
  WHERE d.graph_name = ?1 AND (((SELECT COUNT(*) FROM graphitron_result r
           WHERE r.graph_name = d.graph_name AND r.type_name = d.name) > 1
+        AND NOT (EXISTS (SELECT 1 FROM graphitron_field cf
+                          JOIN graphitron_binding_claim cc
+                            ON cc.graph_name = cf.graph_name AND cc.coordinate = cf.coordinate
+                           AND cc.kind = 'CONSTRUCT'
+                         WHERE cf.graph_name = d.graph_name AND cf.named_type = d.name)
+                 AND NOT EXISTS (SELECT 1 FROM graphitron_field nf
+                                  WHERE nf.graph_name = d.graph_name AND nf.named_type = d.name
+                                    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim oc
+                                                     WHERE oc.graph_name = nf.graph_name
+                                                       AND oc.coordinate = nf.coordinate
+                                                       AND oc.kind = 'CONSTRUCT')))
         AND NOT (EXISTS (SELECT 1 FROM graphitron_result_class rc
                           WHERE rc.graph_name = d.graph_name AND rc.type_name = d.name)
                  AND NOT EXISTS (SELECT 1 FROM graphitron_result_class rc
