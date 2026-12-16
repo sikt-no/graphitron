@@ -12,10 +12,8 @@ import no.sikt.graphitron.generated.schema.ConnectionSources;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import no.sikt.graphitron.sakila.example.app.SakilaSessions;
-import org.jooq.CloseableDSLContext;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
-import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
@@ -52,35 +50,28 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * which the field's path in every line the carrier logs names. The connection cases are built on what
  * {@code ServerEndedSessionPinTest} shows pgjdbc raising: the statement after the server ended a
  * session over its transaction raises {@code 25P03}, after a terminated backend {@code 57P01}.
- *
- * <p>A field's commit, and the outbox rows it leaves, are a subject here, read back out of band, so the class runs on a
- * database of its own ({@link SakilaDatabase#createSeededDatabase}).
  */
 @ExecutionTier
 @SuppressWarnings("unchecked")
 class OutboxFailureExecutionTest {
 
-    /** The database this class commits to, seeded as the shared one is and dropped when the class ends. */
-    private static final String DATABASE = "outbox_failure";
-
     private static final String FAILED = "Mutation.insertFilmReportingFailure.failed";
     private static final String CLAIMS = "{\"sub\":\"alice\"}";
 
     @AutoClose
-    static CloseableDSLContext dsl;
+    static DSLContext dsl;
 
     @BeforeAll
     static void start() {
-        SakilaDatabase.createSeededDatabase(DATABASE);
-        dsl = DSL.using(SakilaDatabase.tenantUrl(DATABASE), SakilaDatabase.user(), SakilaDatabase.password());
+        dsl = SakilaDatabase.dsl();
     }
 
     @AfterAll
-    static void dropTheDatabase() {
-        if (dsl != null) {
-            dsl.close();
-        }
-        SakilaDatabase.dropTenantDatabase(DATABASE);
+    static void removeWhatWasWritten() {
+        dsl.execute("delete from film where title like 'outbox-failure-%'");
+        dsl.execute("delete from outbox where (type = ? and payload ->> 'title' like 'outbox-failure-%')"
+            + " or (type = 'FilmReported' and payload ->> 'reported' like 'outbox-failure-%')"
+            + " or (type = 'MarkerFailed' and payload ->> 'marker' like 'outbox-failure-%')", FAILED);
     }
 
     private static String marker() {
@@ -95,7 +86,7 @@ class OutboxFailureExecutionTest {
 
     private static PGSimpleDataSource dataSource() {
         var dataSource = new PGSimpleDataSource();
-        dataSource.setUrl(SakilaDatabase.tenantUrl(DATABASE));
+        dataSource.setUrl(SakilaDatabase.url());
         dataSource.setUser(SakilaDatabase.user());
         dataSource.setPassword(SakilaDatabase.password());
         return dataSource;

@@ -25,8 +25,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * and 2.99: the default order, by rental rate descending, reads 2, 3, 1, and the RENTAL_RATE choice
  * reads 1, 3, 2 ascending and 2, 3, 1 descending. Neither is the function's own film_id order.
  *
- * <p>Other classes insert customers into the database this one shares, so a list is judged on the
- * seeded rows.
+ * <p>Other classes insert customers into the database this one shares, and may cast actor 1 in films
+ * of their own or in other seeded films, so a list is judged on the seeded rows: the relative order of
+ * the seeded rows is the query's doing, while which other rows sit between them is not.
  */
 @ExecutionTier
 @SuppressWarnings("unchecked")
@@ -37,6 +38,9 @@ class SortKeyPathHopExecutionTest {
     static GraphQL graphql;
 
     private static final List<Integer> SEEDED_CUSTOMER_IDS = List.of(1, 2, 3, 4, 5);
+
+    /** The films {@code init.sql} casts actor 1 in. */
+    private static final List<Integer> SEEDED_CAST_OF_ACTOR_1 = List.of(1, 2, 3);
 
     @BeforeAll
     static void startDatabase() {
@@ -67,7 +71,9 @@ class SortKeyPathHopExecutionTest {
 
     private static List<Integer> filmIdsOf(String field) {
         var data = execute("{ " + field + " { filmId } }");
-        return idsOf((List<Map<String, Object>>) data.get("filmsForActorByRentalRate"), "filmId");
+        var ids = idsOf((List<Map<String, Object>>) data.get("filmsForActorByRentalRate"), "filmId");
+        assertThat(ids).as("each film once").doesNotHaveDuplicates();
+        return ids.stream().filter(SEEDED_CAST_OF_ACTOR_1::contains).toList();
     }
 
     private static List<Integer> idsOf(List<Map<String, Object>> nodes, String idKey) {

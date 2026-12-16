@@ -71,7 +71,12 @@ class BatchedChildExecutionTest {
             .isEqualTo(3);
         assertThat(films).singleElement()
             .extracting(f -> (List<Map<String, Object>>) f.get("castMembers"))
-            .satisfies(cast -> assertThat(cast).extracting(c -> c.get("actorId")).containsExactly(1, 2));
+            // Other classes may cast more actors in film 1; the seeded cast, PENELOPE then NICK, keeps
+            // the service's order among whatever else it returns.
+            .satisfies(cast -> assertThat(cast).extracting(c -> c.get("actorId"))
+                .doesNotHaveDuplicates()
+                .filteredOn(id -> List.of(1, 2).contains(id))
+                .containsExactly(1, 2));
     }
 
     @Test

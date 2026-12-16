@@ -6,16 +6,16 @@ import graphql.GraphQL;
 import no.sikt.graphitron.generated.Graphitron;
 import no.sikt.graphitron.generated.util.NodeIdEncoder;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
-import org.jooq.CloseableDSLContext;
-import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterAll;
+import org.jooq.DSLContext;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -42,44 +42,99 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       or without {@code @splitQuery}</li>
  * </ul>
  *
- * <p>Almost every case here is an exact per-actor or per-film page over {@code film_actor}, which
- * other classes may commit rows of their own into, and an unfiltered {@code allActors} or
- * {@code films} list besides. Those exact pages are the subject, so the class runs on a database of
- * its own ({@link SakilaDatabase#createSeededDatabase}), seeded from {@code init.sql} with the
- * routines it calls, and reads nothing but the seed.
+ * <p>The class reads the shared database, which it does not own: other classes may commit
+ * {@code film_actor} rows and films of their own while it runs, a seeded actor cast in a seeded
+ * film included. Every case over a cast therefore runs in one read-only REPEATABLE READ
+ * snapshot ({@link #inSnapshot}) and holds each page exactly to what {@code film} and
+ * {@code film_actor} hold in that snapshot ({@link #castOf}), and checks the seeded casts by name
+ * besides, so a page that drops, repeats or misplaces a row still fails.
  */
 @ExecutionTier
 class RoutineFieldExecutionTest {
 
-    private static final String DATABASE = "routine_field";
-
     @AutoClose
-    static CloseableDSLContext dsl;
+    static DSLContext dsl;
     static GraphQL graphql;
     static final AtomicInteger STATEMENTS = new AtomicInteger();
 
+    /** Adds one to {@link #STATEMENTS} for every statement a context it is set on executes. */
+    private static final org.jooq.ExecuteListenerProvider COUNTING = new org.jooq.impl.DefaultExecuteListenerProvider(
+        new org.jooq.ExecuteListener() {
+            @Override
+            public void executeStart(org.jooq.ExecuteContext ctx) {
+                STATEMENTS.incrementAndGet();
+            }
+        });
+
     @BeforeAll
     static void startDatabase() {
-        SakilaDatabase.createSeededDatabase(DATABASE);
-        dsl = DSL.using(SakilaDatabase.tenantUrl(DATABASE), SakilaDatabase.user(), SakilaDatabase.password());
+        dsl = SakilaDatabase.dsl();
         // Counts the statements a request runs, for the child connections' one batch statement.
-        dsl.configuration().set(new org.jooq.impl.DefaultExecuteListenerProvider(
-            new org.jooq.ExecuteListener() {
-                @Override
-                public void executeStart(org.jooq.ExecuteContext ctx) {
-                    STATEMENTS.incrementAndGet();
-                }
-            }));
-
+        dsl.configuration().set(COUNTING);
         graphql = Graphitron.newGraphQL().build();
     }
 
-    @AfterAll
-    static void dropTheDatabase() {
-        if (dsl != null) {
-            dsl.close();
-        }
-        SakilaDatabase.dropTenantDatabase(DATABASE);
+    /** The films {@code init.sql} casts each seeded actor in, in {@code film_id} order. */
+    private static final Map<String, List<Integer>> SEEDED_CASTS = Map.of(
+        "PENELOPE", List.of(1, 2, 3), "NICK", List.of(1, 4), "ED", List.of(2, 5), "JOAN", List.of());
+
+    /** The seeded films' lengths: 1 is 86, 2 is 48, 3 is 50, 4 is 117, 5 is 169. */
+    private static final Map<Integer, Integer> SEEDED_LENGTHS = Map.of(1, 86, 2, 48, 3, 50, 4, 117, 5, 169);
+
+    private static final List<String> ACTORS = List.of("PENELOPE", "NICK", "ED", "JOAN");
+
+    /**
+     * Runs {@code reads} in one snapshot of the shared database ({@link SakilaDatabase#inSnapshot}),
+     * counting its statements into {@link #STATEMENTS} as the class's own context does. Every request
+     * run on the context it is handed, and every {@link #castOf} read, sees the rows the first
+     * statement saw, so a sibling's commit cannot fall between a page and the rows it is held to.
+     */
+    private static void inSnapshot(Consumer<DSLContext> reads) {
+        SakilaDatabase.inSnapshot(snapshot -> {
+            snapshot.configuration().set(COUNTING);
+            reads.accept(snapshot);
+        });
+    }
+
+    /**
+     * What {@code films_for_actor} answers for the actor of that first name, read straight off
+     * {@code film} and {@code film_actor} in the snapshot: the films the actor is cast in of at least
+     * {@code minLength}, in {@code film_id} order.
+     */
+    private static List<Integer> castOf(DSLContext snapshot, String firstName, int minLength) {
+        return snapshot.fetch("select f.film_id from film f"
+                + " join film_actor fa on fa.film_id = f.film_id"
+                + " join actor a on a.actor_id = fa.actor_id"
+                + " where a.first_name = ? and f.length >= ? order by f.film_id", firstName, minLength)
+            .getValues(0, Integer.class);
+    }
+
+    /** The column {@code column} of {@code film} for each of {@code filmIds}, in their order. */
+    private static List<Object> filmColumn(DSLContext snapshot, List<?> filmIds, String column) {
+        Map<?, ?> byId = snapshot.fetch("select film_id, " + column + " from film").intoMap(0, 1);
+        return filmIds.stream().<Object>map(byId::get).toList();
+    }
+
+    /** The seeded cast of the actor among {@code films}, in the order {@code films} holds them. */
+    private static List<Object> seeded(String firstName, List<?> films) {
+        return films.stream().filter(f -> SEEDED_CASTS.get(firstName).contains(f)).map(Object.class::cast).toList();
+    }
+
+    /** The seeded cast of the actor of at least {@code minLength}, in {@code film_id} order. */
+    private static List<Object> seededCast(String firstName, int minLength) {
+        return SEEDED_CASTS.get(firstName).stream()
+            .filter(id -> SEEDED_LENGTHS.get(id) >= minLength).map(Object.class::cast).toList();
+    }
+
+    /**
+     * Holds an actor's list to the snapshot's cast of that length, exactly, and to the seeded cast by
+     * name: every seeded film of that length, once each, in order.
+     */
+    private static void assertCast(DSLContext snapshot, String firstName, int minLength, List<?> actual) {
+        assertThat(List.<Object>copyOf(actual)).as(firstName + "'s films of length >= " + minLength)
+            .containsExactlyElementsOf(castOf(snapshot, firstName, minLength));
+        assertThat(seeded(firstName, actual)).as(firstName + "'s seeded films of length >= " + minLength)
+            .containsExactlyElementsOf(seededCast(firstName, minLength));
     }
 
     @Test
@@ -121,39 +176,50 @@ class RoutineFieldExecutionTest {
         // The child-positioned @routine (single-node chain, implicit head). pActorId is fed
         // from each parent Actor row's actor_id column, pMinLength from the GraphQL
         // argument, both named in argMapping. Seeded casts: PENELOPE(1) -> films 1,2,3; NICK(2) -> 1,4;
-        // ED(3) -> 2,5; JOAN(4) is cast in nothing, so her correlated child is empty rather
-        // than absent. With minLength: 0 every cast film comes back, correlated per parent.
-        var data = execute("""
-            { allActors {
-                firstName
-                films(minLength: 0) { filmId title }
-            } }
-            """);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> actors = (List<Map<String, Object>>) data.get("allActors");
-        assertThat(actors).hasSize(4);
-        assertThat(filmIdsOf(actors, "PENELOPE")).containsExactly(1, 2, 3);
-        assertThat(filmIdsOf(actors, "NICK")).containsExactly(1, 4);
-        assertThat(filmIdsOf(actors, "ED")).containsExactly(2, 5);
-        assertThat(filmIdsOf(actors, "JOAN")).isEmpty();
+        // ED(3) -> 2,5; JOAN(4) is cast in nothing by the seed, so her correlated child is empty
+        // rather than absent unless another class has cast her. With minLength: 0 every cast film
+        // comes back, correlated per parent.
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, """
+                { allActors {
+                    firstName
+                    films(minLength: 0) { filmId title }
+                } }
+                """);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> actors = (List<Map<String, Object>>) data.get("allActors");
+            assertThat(actors).as("one row per actor in the snapshot")
+                .hasSize(((Number) snapshot.fetchValue("select count(*) from actor")).intValue());
+            for (var actor : ACTORS) {
+                assertCast(snapshot, actor, 0, filmIdsOf(actors, actor));
+                assertThat(actors).filteredOn(a -> actor.equals(a.get("firstName")))
+                    .as(actor + "'s child is a list, empty or not, never absent")
+                    .allSatisfy(a -> assertThat(a.get("films")).isNotNull());
+            }
+        });
     }
 
     @Test
     void correlatedChildRoutineBindsArgumentAlongsideColumn() {
         // The mixed call: pMinLength narrows inside the function body (film lengths: 1->86,
         // 2->48, 3->50, 4->117, 5->169), proving the argument-sourced Field binding reaches the
-        // routine alongside the column-sourced correlation.
-        var data = execute("""
-            { allActors {
-                firstName
-                films(minLength: 50) { filmId }
-            } }
-            """);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> actors = (List<Map<String, Object>>) data.get("allActors");
-        assertThat(filmIdsOf(actors, "PENELOPE")).containsExactly(1, 3); // film 2 (48) filtered out
-        assertThat(filmIdsOf(actors, "NICK")).containsExactly(1, 4);
-        assertThat(filmIdsOf(actors, "ED")).containsExactly(5);          // film 2 (48) filtered out
+        // routine alongside the column-sourced correlation: PENELOPE's and ED's seeded film 2 (48)
+        // is filtered out.
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, """
+                { allActors {
+                    firstName
+                    films(minLength: 50) { filmId }
+                } }
+                """);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> actors = (List<Map<String, Object>>) data.get("allActors");
+            for (var actor : ACTORS) {
+                assertCast(snapshot, actor, 50, filmIdsOf(actors, actor));
+            }
+            assertThat(seeded("PENELOPE", filmIdsOf(actors, "PENELOPE"))).containsExactly(1, 3);
+            assertThat(seeded("ED", filmIdsOf(actors, "ED"))).containsExactly(5);
+        });
     }
 
     @Test
@@ -163,57 +229,74 @@ class RoutineFieldExecutionTest {
         // ancestor fetcher's env, so this is the fork Actor.films' coverage cannot reach. Same
         // expected rows as correlatedChildRoutineBindsArgumentAlongsideColumn: reading the outer
         // input map instead of the nested value would bind null and drop the length filter.
-        var data = execute("""
-            { allActors {
-                firstName
-                filmsNested(filter: { minLength: 50 }) { filmId }
-            } }
-            """);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> actors = (List<Map<String, Object>>) data.get("allActors");
-        assertThat(filmIdsOfField(actors, "PENELOPE", "filmsNested")).containsExactly(1, 3);
-        assertThat(filmIdsOfField(actors, "NICK", "filmsNested")).containsExactly(1, 4);
-        assertThat(filmIdsOfField(actors, "ED", "filmsNested")).containsExactly(5);
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, """
+                { allActors {
+                    firstName
+                    filmsNested(filter: { minLength: 50 }) { filmId }
+                } }
+                """);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> actors = (List<Map<String, Object>>) data.get("allActors");
+            for (var actor : ACTORS) {
+                assertCast(snapshot, actor, 50, filmIdsOfField(actors, actor, "filmsNested"));
+            }
+        });
     }
 
     @Test
     void rootRoutineThenHopsChainJoinsOutOfRoutineResult() {
         // The root routine-then-hops chain. The routine narrows to PENELOPE(1)'s films of
-        // length >= 50 (films 1 and 3); the name-matched hop out of the routine result lands on
-        // the film table, and `description` exists ONLY there (the routine result exposes just
-        // film_id and title) — a mis-keyed or missing hop cannot produce these values.
-        var data = execute("""
-            { recentFilmsForActor(actorId: 1, minLength: 50) {
-                filmId
-                title
-                description
-            } }
-            """);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("recentFilmsForActor");
-        // Exact order, not any-order: the chain terminates on the film catalog table, so the
-        // ordinary primary-key fallback supplies ORDER BY film.film_id with no schema edit.
-        assertThat(films).extracting(f -> f.get("filmId"))
-            .containsExactly(1, 3);
-        assertThat(films).extracting(f -> f.get("description"))
-            .containsExactly("A Epic Drama", "A Quirky Comedy");
+        // length >= 50 (seeded films 1 and 3); the name-matched hop out of the routine result lands
+        // on the film table, and `description` exists ONLY there (the routine result exposes just
+        // film_id and title): a mis-keyed or missing hop cannot produce these values.
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, """
+                { recentFilmsForActor(actorId: 1, minLength: 50) {
+                    filmId
+                    title
+                    description
+                } }
+                """);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("recentFilmsForActor");
+            // Exact order, not any-order: the chain terminates on the film catalog table, so the
+            // ordinary primary-key fallback supplies ORDER BY film.film_id with no schema edit.
+            var ids = films.stream().map(f -> f.get("filmId")).toList();
+            assertCast(snapshot, "PENELOPE", 50, ids);
+            assertThat(films).extracting(f -> f.get("description"))
+                .containsExactlyElementsOf(filmColumn(snapshot, ids, "description"));
+            assertThat(films).filteredOn(f -> List.of(1, 3).contains(f.get("filmId")))
+                .extracting(f -> f.get("description"))
+                .containsExactly("A Epic Drama", "A Quirky Comedy");
+        });
     }
 
     @Test
     void aFilteredHopOutOfTheRoutineResultNarrowsTheRows() {
-        // The same chain with a condition on its hop: of PENELOPE(1)'s films 1 and 3, only film 3
-        // is described as a comedy, so the hop's filter keeps it alone. A filter dropped from the
-        // hop would read both.
-        var data = execute("""
-            { recentComedyFilmsForActor(actorId: 1, minLength: 50) {
-                filmId
-                description
-            } }
-            """);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("recentComedyFilmsForActor");
-        assertThat(films).extracting(f -> f.get("filmId")).containsExactly(3);
-        assertThat(films).extracting(f -> f.get("description")).containsExactly("A Quirky Comedy");
+        // The same chain with a condition on its hop: of PENELOPE(1)'s seeded films 1 and 3, only
+        // film 3 is described as a comedy, so the hop's filter keeps it alone. A filter dropped from
+        // the hop would read both.
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, """
+                { recentComedyFilmsForActor(actorId: 1, minLength: 50) {
+                    filmId
+                    description
+                } }
+                """);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("recentComedyFilmsForActor");
+            var cast = castOf(snapshot, "PENELOPE", 50);
+            var comedies = filmColumn(snapshot, cast, "description").stream()
+                .map(d -> d != null && ((String) d).contains("Comedy")).toList();
+            var expected = java.util.stream.IntStream.range(0, cast.size())
+                .filter(comedies::get).mapToObj(cast::get).toList();
+            assertThat(films).extracting(f -> f.get("filmId")).containsExactlyElementsOf(expected);
+            assertThat(films).extracting(f -> (String) f.get("description"))
+                .allSatisfy(d -> assertThat(d).contains("Comedy"));
+            assertThat(seeded("PENELOPE", films.stream().map(f -> f.get("filmId")).toList()))
+                .containsExactly(3);
+        });
     }
 
     @Test
@@ -269,19 +352,29 @@ class RoutineFieldExecutionTest {
               } }
             """.formatted(NodeIdEncoder.encode("ActorNode", 1));
 
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> all =
-            (List<Map<String, Object>>) execute(unfiltered).get("actorFilmsFiltered");
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> narrowed =
-            (List<Map<String, Object>>) execute(filtered).get("actorFilmsFiltered");
+        inSnapshot(snapshot -> {
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> all =
+                (List<Map<String, Object>>) executeOn(snapshot, unfiltered).get("actorFilmsFiltered");
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> narrowed =
+                (List<Map<String, Object>>) executeOn(snapshot, filtered).get("actorFilmsFiltered");
 
-        assertThat(all).extracting(f -> f.get("title"))
-            .as("the spent leaves alone bound the call: every film of actor 1")
-            .containsExactly("ACADEMY DINOSAUR", "ACE GOLDFINGER", "ADAPTATION HOLES");
-        assertThat(narrowed).extracting(f -> f.get("title"))
-            .as("and the surviving leaf reaches the WHERE clause, excluding the other two")
-            .containsExactly("ADAPTATION HOLES");
+            var cast = castOf(snapshot, "PENELOPE", 1);
+            var titles = filmColumn(snapshot, cast, "title");
+            assertThat(all).extracting(f -> f.get("filmId"))
+                .as("the spent leaves alone bound the call: every film of actor 1")
+                .containsExactlyElementsOf(cast);
+            assertThat(all).extracting(f -> f.get("title")).containsExactlyElementsOf(titles);
+            assertThat(seeded("PENELOPE", all.stream().map(f -> f.get("filmId")).toList()))
+                .containsExactly(1, 2, 3);
+            assertThat(narrowed).extracting(f -> f.get("title"))
+                .as("and the surviving leaf reaches the WHERE clause, excluding the others")
+                .containsExactlyElementsOf(titles.stream().filter("ADAPTATION HOLES"::equals).toList())
+                .contains("ADAPTATION HOLES");
+            assertThat(narrowed.size()).as("the filter excluded the seeded films 1 and 2 at least")
+                .isLessThanOrEqualTo(all.size() - 2);
+        });
     }
 
     @Test
@@ -325,20 +418,27 @@ class RoutineFieldExecutionTest {
     void catalogTerminusConnectionCountsTheJoinedChainNotTheTerminusAlone() {
         // The count source for a chain with hops is the joined table expression. Counting the
         // terminus alone would count every film in the catalog, so this number is the assertion:
-        // PENELOPE(1) has two films of length >= 50, and the seed carries five films in all.
-        var data = execute("""
-            { recentFilmsForActorConnection(actorId: 1, minLength: 50, first: 1) {
-                totalCount
-                nodes { filmId description }
-              } }
-            """);
-        @SuppressWarnings("unchecked")
-        Map<String, Object> conn = (Map<String, Object>) data.get("recentFilmsForActorConnection");
-        assertThat(conn).containsEntry("totalCount", 2);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> nodes = (List<Map<String, Object>>) conn.get("nodes");
-        assertThat(nodes).extracting(r -> r.get("filmId")).containsExactly(1);
-        assertThat(nodes).extracting(r -> r.get("description")).containsExactly("A Epic Drama");
+        // PENELOPE(1)'s films of length >= 50 in the snapshot, two of them seeded, against a film
+        // table that holds at least the seeded five.
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, """
+                { recentFilmsForActorConnection(actorId: 1, minLength: 50, first: 1) {
+                    totalCount
+                    nodes { filmId description }
+                  } }
+                """);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> conn = (Map<String, Object>) data.get("recentFilmsForActorConnection");
+            var cast = castOf(snapshot, "PENELOPE", 50);
+            assertThat(conn).containsEntry("totalCount", cast.size());
+            assertThat((Integer) conn.get("totalCount"))
+                .as("the joined chain, not the film table")
+                .isLessThan(snapshot.fetchCount(snapshot.selectFrom("film")));
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> nodes = (List<Map<String, Object>>) conn.get("nodes");
+            assertThat(nodes).extracting(r -> r.get("filmId")).containsExactly(1);
+            assertThat(nodes).extracting(r -> r.get("description")).containsExactly("A Epic Drama");
+        });
     }
 
     @Test
@@ -372,19 +472,22 @@ class RoutineFieldExecutionTest {
         // actor's chain (correlated on that row's actor_id) and the name-matched hop lands on
         // the film table. `description` exists only there, so a mis-keyed hop cannot pass;
         // per-parent narrowing proves the correlation reaches the lateral call.
-        var data = execute("""
-            { allActors {
-                firstName
-                recentFilms(minLength: 50) { filmId description }
-            } }
-            """);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> actors = (List<Map<String, Object>>) data.get("allActors");
-        assertThat(fieldOf(actors, "PENELOPE", "recentFilms", "filmId")).containsExactly(1, 3);
-        assertThat(fieldOf(actors, "PENELOPE", "recentFilms", "description"))
-            .containsExactly("A Epic Drama", "A Quirky Comedy");
-        assertThat(fieldOf(actors, "NICK", "recentFilms", "filmId")).containsExactly(1, 4);
-        assertThat(fieldOf(actors, "ED", "recentFilms", "filmId")).containsExactly(5); // film 2 (48) filtered out
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, """
+                { allActors {
+                    firstName
+                    recentFilms(minLength: 50) { filmId description }
+                } }
+                """);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> actors = (List<Map<String, Object>>) data.get("allActors");
+            for (var actor : ACTORS) {
+                var ids = fieldOf(actors, actor, "recentFilms", "filmId");
+                assertCast(snapshot, actor, 50, ids);
+                assertThat(fieldOf(actors, actor, "recentFilms", "description")).as(actor)
+                    .containsExactlyElementsOf(filmColumn(snapshot, ids, "description"));
+            }
+        });
     }
 
     @Test
@@ -392,42 +495,58 @@ class RoutineFieldExecutionTest {
         // The routine ends the path and Film is a @table type, so the step from the routine's
         // result to film is inferred, keyed by name as the written {table: "film"} is: the same
         // rows as recentFilmsForActor and recentFilms, description included, which only film has.
-        var data = execute("""
-            { recentFilmsForActorInferred(actorId: 1, minLength: 50) { filmId description }
-              allActors { firstName recentFilmsInferred(minLength: 50) { filmId description } } }
-            """);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> films =
-            (List<Map<String, Object>>) data.get("recentFilmsForActorInferred");
-        assertThat(films).extracting(f -> f.get("filmId")).containsExactly(1, 3);
-        assertThat(films).extracting(f -> f.get("description"))
-            .containsExactly("A Epic Drama", "A Quirky Comedy");
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> actors = (List<Map<String, Object>>) data.get("allActors");
-        assertThat(fieldOf(actors, "PENELOPE", "recentFilmsInferred", "filmId")).containsExactly(1, 3);
-        assertThat(fieldOf(actors, "PENELOPE", "recentFilmsInferred", "description"))
-            .containsExactly("A Epic Drama", "A Quirky Comedy");
-        assertThat(fieldOf(actors, "ED", "recentFilmsInferred", "filmId")).containsExactly(5);
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, """
+                { recentFilmsForActorInferred(actorId: 1, minLength: 50) { filmId description }
+                  written: recentFilmsForActor(actorId: 1, minLength: 50) { filmId description }
+                  allActors { firstName
+                    recentFilmsInferred(minLength: 50) { filmId description }
+                    recentFilms(minLength: 50) { filmId description } } }
+                """);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> films =
+                (List<Map<String, Object>>) data.get("recentFilmsForActorInferred");
+            assertThat(films).isEqualTo(data.get("written"));
+            var ids = films.stream().map(f -> f.get("filmId")).toList();
+            assertCast(snapshot, "PENELOPE", 50, ids);
+            assertThat(films).extracting(f -> f.get("description"))
+                .containsExactlyElementsOf(filmColumn(snapshot, ids, "description"));
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> actors = (List<Map<String, Object>>) data.get("allActors");
+            for (var actor : ACTORS) {
+                assertThat(fieldOf(actors, actor, "recentFilmsInferred", "filmId")).as(actor)
+                    .isEqualTo(fieldOf(actors, actor, "recentFilms", "filmId"));
+                assertThat(fieldOf(actors, actor, "recentFilmsInferred", "description")).as(actor)
+                    .isEqualTo(fieldOf(actors, actor, "recentFilms", "description"));
+                assertCast(snapshot, actor, 50, fieldOf(actors, actor, "recentFilmsInferred", "filmId"));
+            }
+        });
     }
 
     @Test
     void childHopsThenRoutineChainBindsColumnMappingAgainstPreviousNode() {
         // Hops-then-routine: the FK hop reaches the film_actor junction first, so
         // pActorId is fed from film_actor.actor_id (the previous node), NOT the implicit head.
-        // For film 1 the cast is PENELOPE(1) and NICK(2): films_for_actor(1, 50) -> {1, 3},
+        // For film 1 the seeded cast is PENELOPE(1) and NICK(2): films_for_actor(1, 50) -> {1, 3},
         // films_for_actor(2, 50) -> {1, 4}; the multiset concatenates per junction row and
         // @defaultOrder(film_id) sorts the merged set. A head-bound pActorId (film_id = 1 for
-        // every junction row) would instead repeat PENELOPE's set twice.
-        var data = execute("""
-            { films {
-                filmId
-                castFilms(minLength: 50) { filmId }
-            } }
-            """);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("films");
-        assertThat(nestedOf(films, 1, "castFilms", "filmId")).containsExactly(1, 1, 3, 4);
-        assertThat(nestedOf(films, 5, "castFilms", "filmId")).containsExactly(5); // cast: ED only
+        // every junction row) would instead repeat PENELOPE's set once per cast member.
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, """
+                { films {
+                    filmId
+                    castFilms(minLength: 50) { filmId }
+                } }
+                """);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("films");
+            for (int film = 1; film <= 5; film++) {
+                assertThat(nestedOf(films, film, "castFilms", "filmId")).as("film " + film)
+                    .containsExactlyElementsOf(castFilmsOf(snapshot, film, 50));
+            }
+            assertThat(nestedOf(films, 1, "castFilms", "filmId")).containsSubsequence(1, 1, 3, 4);
+            assertThat(nestedOf(films, 5, "castFilms", "filmId")).containsSubsequence(5); // seeded cast: ED
+        });
     }
 
     @Test
@@ -436,17 +555,38 @@ class RoutineFieldExecutionTest {
         // films_for_actor(fa.actor_id, 50), name-matched hop back onto film. The projected
         // `description` exists only on the film table, proving the tail hop out of the routine
         // result; the row multiset mirrors castFilms' merged cast sets.
-        var data = execute("""
-            { films {
-                filmId
-                castRecentFilms(minLength: 50) { filmId description }
-            } }
-            """);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("films");
-        assertThat(nestedOf(films, 1, "castRecentFilms", "filmId")).containsExactly(1, 1, 3, 4);
-        assertThat(nestedOf(films, 1, "castRecentFilms", "description")).containsExactly(
-            "A Epic Drama", "A Epic Drama", "A Quirky Comedy", "A Classic Romance");
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, """
+                { films {
+                    filmId
+                    castRecentFilms(minLength: 50) { filmId description }
+                } }
+                """);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("films");
+            for (int film = 1; film <= 5; film++) {
+                var expected = castFilmsOf(snapshot, film, 50);
+                assertThat(nestedOf(films, film, "castRecentFilms", "filmId")).as("film " + film)
+                    .containsExactlyElementsOf(expected);
+                assertThat(nestedOf(films, film, "castRecentFilms", "description")).as("film " + film)
+                    .containsExactlyElementsOf(filmColumn(snapshot, expected, "description"));
+            }
+            assertThat(nestedOf(films, 1, "castRecentFilms", "description")).containsSubsequence(
+                "A Epic Drama", "A Epic Drama", "A Quirky Comedy", "A Classic Romance");
+        });
+    }
+
+    /**
+     * What {@code castFilms(minLength)} answers for a film, read straight off the snapshot: for each
+     * {@code film_actor} row of the film, that actor's films of at least {@code minLength}, merged in
+     * {@code film_id} order.
+     */
+    private static List<Integer> castFilmsOf(DSLContext snapshot, int filmId, int minLength) {
+        return snapshot.fetch("select f.film_id from film_actor fa"
+                + " join film_actor cast_of on cast_of.actor_id = fa.actor_id"
+                + " join film f on f.film_id = cast_of.film_id"
+                + " where fa.film_id = ? and f.length >= ? order by f.film_id", filmId, minLength)
+            .getValues(0, Integer.class);
     }
 
     @Test
@@ -455,17 +595,22 @@ class RoutineFieldExecutionTest {
         // the routine's column-bound input (actor_id), lifted into the parentInput VALUES table;
         // the CROSS JOIN LATERAL call reads it off parentInput with no correlation JOIN. The
         // per-parent scatter (by __idx__) must reproduce exactly the inline form's rows.
-        var data = execute("""
-            { allActors {
-                firstName
-                filmsSplit(minLength: 50) { filmId }
-            } }
-            """);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> actors = (List<Map<String, Object>>) data.get("allActors");
-        assertThat(fieldOf(actors, "PENELOPE", "filmsSplit", "filmId")).containsExactly(1, 3);
-        assertThat(fieldOf(actors, "NICK", "filmsSplit", "filmId")).containsExactly(1, 4);
-        assertThat(fieldOf(actors, "ED", "filmsSplit", "filmId")).containsExactly(5);
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, """
+                { allActors {
+                    firstName
+                    filmsSplit(minLength: 50) { filmId }
+                    films(minLength: 50) { filmId }
+                } }
+                """);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> actors = (List<Map<String, Object>>) data.get("allActors");
+            for (var actor : ACTORS) {
+                assertThat(fieldOf(actors, actor, "filmsSplit", "filmId")).as(actor)
+                    .isEqualTo(fieldOf(actors, actor, "films", "filmId"));
+                assertCast(snapshot, actor, 50, fieldOf(actors, actor, "filmsSplit", "filmId"));
+            }
+        });
     }
 
     @Test
@@ -473,157 +618,206 @@ class RoutineFieldExecutionTest {
         // Batched routine-then-hops: the name-matched hop out of the routine result runs
         // inside the batch query, after the lateral. `description` exists only on film, so a
         // mis-keyed hop cannot pass; per-parent scatter proves the batch key correlation.
-        var data = execute("""
-            { allActors {
-                firstName
-                recentFilmsSplit(minLength: 50) { filmId description }
-            } }
-            """);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> actors = (List<Map<String, Object>>) data.get("allActors");
-        assertThat(fieldOf(actors, "PENELOPE", "recentFilmsSplit", "filmId")).containsExactly(1, 3);
-        assertThat(fieldOf(actors, "PENELOPE", "recentFilmsSplit", "description"))
-            .containsExactly("A Epic Drama", "A Quirky Comedy");
-        assertThat(fieldOf(actors, "NICK", "recentFilmsSplit", "filmId")).containsExactly(1, 4);
-        assertThat(fieldOf(actors, "ED", "recentFilmsSplit", "filmId")).containsExactly(5);
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, """
+                { allActors {
+                    firstName
+                    recentFilmsSplit(minLength: 50) { filmId description }
+                } }
+                """);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> actors = (List<Map<String, Object>>) data.get("allActors");
+            for (var actor : ACTORS) {
+                var ids = fieldOf(actors, actor, "recentFilmsSplit", "filmId");
+                assertCast(snapshot, actor, 50, ids);
+                assertThat(fieldOf(actors, actor, "recentFilmsSplit", "description")).as(actor)
+                    .containsExactlyElementsOf(filmColumn(snapshot, ids, "description"));
+            }
+        });
     }
 
     @Test
     void childRoutineConnectionPagesEachActorInOneBatchStatement() {
-        // Each actor pages its own films, JOAN's page empty and counting 0: the root read and one
-        // batch statement for every actor's page. A selection of totalCount alone reads no page,
-        // so it runs the root read and the grouped count instead.
-        STATEMENTS.set(0);
-        var actors = actorsOf(execute("""
-            { allActors { firstName
-                filmsConnection(minLength: 50, first: 1) { pageInfo { hasNextPage } nodes { filmId } }
-            } }
-            """));
-        assertThat(STATEMENTS.get()).as("the root read and one batch page statement").isEqualTo(2);
-        assertThat(pageOf(actors, "PENELOPE", "filmsConnection", "filmId")).containsExactly(1);
-        assertThat(pageOf(actors, "NICK", "filmsConnection", "filmId")).containsExactly(1);
-        assertThat(pageOf(actors, "ED", "filmsConnection", "filmId")).containsExactly(5);
-        assertThat(pageOf(actors, "JOAN", "filmsConnection", "filmId")).isEmpty();
-        assertThat(hasNextPage(actors, "PENELOPE", "filmsConnection")).isTrue();
-        assertThat(hasNextPage(actors, "ED", "filmsConnection")).isFalse();
-        assertThat(hasNextPage(actors, "JOAN", "filmsConnection")).isFalse();
+        // Each actor pages its own films, an actor cast in nothing having an empty page counting 0:
+        // the root read and one batch statement for every actor's page. A selection of totalCount
+        // alone reads no page, so it runs the root read and the grouped count instead.
+        inSnapshot(snapshot -> {
+            var casts = new java.util.HashMap<String, List<Integer>>();
+            for (var actor : ACTORS) {
+                casts.put(actor, castOf(snapshot, actor, 50));
+            }
+            STATEMENTS.set(0);
+            var actors = actorsOf(executeOn(snapshot, """
+                { allActors { firstName
+                    filmsConnection(minLength: 50, first: 1) { pageInfo { hasNextPage } nodes { filmId } }
+                } }
+                """));
+            assertThat(STATEMENTS.get()).as("the root read and one batch page statement").isEqualTo(2);
+            for (var actor : ACTORS) {
+                var cast = casts.get(actor);
+                assertThat(pageOf(actors, actor, "filmsConnection", "filmId")).as(actor)
+                    .containsExactlyElementsOf(cast.stream().limit(1).toList());
+                assertThat(hasNextPage(actors, actor, "filmsConnection")).as(actor).isEqualTo(cast.size() > 1);
+            }
+            // The seeded heads: PENELOPE's and NICK's film 1, ED's film 5 and more of PENELOPE's after it.
+            assertThat(pageOf(actors, "PENELOPE", "filmsConnection", "filmId")).containsExactly(1);
+            assertThat(pageOf(actors, "NICK", "filmsConnection", "filmId")).containsExactly(1);
+            assertThat(hasNextPage(actors, "PENELOPE", "filmsConnection")).isTrue();
 
-        STATEMENTS.set(0);
-        var counted = actorsOf(execute("""
-            { allActors { firstName filmsConnection(minLength: 50, first: 1) { totalCount } } }
-            """));
-        assertThat(STATEMENTS.get()).as("the root read and one count statement, no page statement").isEqualTo(2);
-        assertThat(totalCount(counted, "PENELOPE", "filmsConnection")).isEqualTo(2);
-        assertThat(totalCount(counted, "NICK", "filmsConnection")).isEqualTo(2);
-        assertThat(totalCount(counted, "ED", "filmsConnection")).isEqualTo(1);
-        assertThat(totalCount(counted, "JOAN", "filmsConnection")).isEqualTo(0);
+            STATEMENTS.set(0);
+            var counted = actorsOf(executeOn(snapshot, """
+                { allActors { firstName filmsConnection(minLength: 50, first: 1) { totalCount } } }
+                """));
+            assertThat(STATEMENTS.get()).as("the root read and one count statement, no page statement").isEqualTo(2);
+            for (var actor : ACTORS) {
+                assertThat(totalCount(counted, actor, "filmsConnection")).as(actor).isEqualTo(casts.get(actor).size());
+            }
+        });
     }
 
     @Test
     void childRoutineConnectionCursorPagesEveryActorForward() {
-        var first = actorsOf(execute("""
-            { allActors { firstName
-                filmsConnection(minLength: 50, first: 1) { pageInfo { endCursor } }
-            } }
-            """));
-        @SuppressWarnings("unchecked")
-        String cursor = (String) ((Map<String, Object>) connectionOf(first, "PENELOPE", "filmsConnection")
-            .get("pageInfo")).get("endCursor");
-        var next = actorsOf(execute("""
-            { allActors { firstName
-                filmsConnection(minLength: 50, first: 5, after: "%s") { pageInfo { hasNextPage } nodes { filmId } }
-            } }
-            """.formatted(cursor)));
-        assertThat(pageOf(next, "PENELOPE", "filmsConnection", "filmId")).containsExactly(3);
-        assertThat(pageOf(next, "NICK", "filmsConnection", "filmId")).containsExactly(4);
-        assertThat(pageOf(next, "ED", "filmsConnection", "filmId")).containsExactly(5);
-        assertThat(pageOf(next, "JOAN", "filmsConnection", "filmId")).isEmpty();
-        assertThat(hasNextPage(next, "PENELOPE", "filmsConnection")).isFalse();
+        // The cursor PENELOPE's first page ends on, her seeded film 1, seeks every actor's page past
+        // it: each actor's films after film 1, PENELOPE's seeded film 3 among them.
+        inSnapshot(snapshot -> {
+            var first = actorsOf(executeOn(snapshot, """
+                { allActors { firstName
+                    filmsConnection(minLength: 50, first: 1) { pageInfo { endCursor } nodes { filmId } }
+                } }
+                """));
+            assertThat(pageOf(first, "PENELOPE", "filmsConnection", "filmId")).containsExactly(1);
+            @SuppressWarnings("unchecked")
+            String cursor = (String) ((Map<String, Object>) connectionOf(first, "PENELOPE", "filmsConnection")
+                .get("pageInfo")).get("endCursor");
+            var next = actorsOf(executeOn(snapshot, """
+                { allActors { firstName
+                    filmsConnection(minLength: 50, first: 5, after: "%s") { pageInfo { hasNextPage } nodes { filmId } }
+                } }
+                """.formatted(cursor)));
+            for (var actor : ACTORS) {
+                var after = castOf(snapshot, actor, 50).stream().filter(id -> id > 1).toList();
+                assertThat(pageOf(next, actor, "filmsConnection", "filmId")).as(actor)
+                    .containsExactlyElementsOf(after.stream().limit(5).toList());
+                assertThat(hasNextPage(next, actor, "filmsConnection")).as(actor).isEqualTo(after.size() > 5);
+            }
+            assertThat(seeded("PENELOPE", pageOf(next, "PENELOPE", "filmsConnection", "filmId"))).containsExactly(3);
+            assertThat(seeded("NICK", pageOf(next, "NICK", "filmsConnection", "filmId"))).containsExactly(4);
+            assertThat(seeded("ED", pageOf(next, "ED", "filmsConnection", "filmId"))).containsExactly(5);
+        });
     }
 
     @Test
     void childRoutineConnectionOrderArgumentAndFilterNarrowThePage() {
-        // Seeded casts: PENELOPE -> films 1, 2, 3; NICK -> 1, 4; ED -> 2, 5; JOAN -> none.
-        // The order argument orders the page before first: 1 cuts it, and totalCount ignores the
-        // cut: each actor's top page is the head of the whole page, both counting all of it.
-        var descending = actorsOf(execute("""
-            { allActors { firstName
-                top: filmsConnection(minLength: 0, first: 1, orderBy: {field: FILM_ID, direction: DESC}) {
-                  totalCount nodes { filmId } }
-                all: filmsConnection(minLength: 0, first: 100, orderBy: {field: FILM_ID, direction: DESC}) {
-                  totalCount nodes { filmId } }
-            } }
-            """));
-        for (var actor : List.of("PENELOPE", "NICK", "ED", "JOAN")) {
-            var all = pageOf(descending, actor, "all", "filmId");
-            assertThat(totalCount(descending, actor, "all")).as(actor).isEqualTo(all.size());
-            assertThat(pageOf(descending, actor, "top", "filmId")).as(actor)
-                .isEqualTo(all.isEmpty() ? List.of() : List.of(all.get(0)));
-            assertThat(totalCount(descending, actor, "top")).as(actor).isEqualTo(all.size());
-        }
-        assertThat(pageOf(descending, "PENELOPE", "all", "filmId")).containsExactly(3, 2, 1);
-        assertThat(pageOf(descending, "NICK", "all", "filmId")).containsExactly(4, 1);
-        assertThat(pageOf(descending, "ED", "all", "filmId")).containsExactly(5, 2);
-        assertThat(pageOf(descending, "JOAN", "all", "filmId")).isEmpty();
+        inSnapshot(snapshot -> {
+            // The order argument orders the page before first: 1 cuts it, and totalCount ignores
+            // the cut: each actor's top page is the head of the whole page, both counting all of it.
+            var descending = actorsOf(executeOn(snapshot, """
+                { allActors { firstName
+                    top: filmsConnection(minLength: 0, first: 1, orderBy: {field: FILM_ID, direction: DESC}) {
+                      totalCount nodes { filmId } }
+                    all: filmsConnection(minLength: 0, first: 100, orderBy: {field: FILM_ID, direction: DESC}) {
+                      totalCount nodes { filmId } }
+                } }
+                """));
+            for (var actor : ACTORS) {
+                var cast = castOf(snapshot, actor, 0).stream().sorted(Comparator.reverseOrder()).toList();
+                var all = pageOf(descending, actor, "all", "filmId");
+                assertThat(all).as(actor).containsExactlyElementsOf(cast);
+                assertThat(totalCount(descending, actor, "all")).as(actor).isEqualTo(cast.size());
+                assertThat(pageOf(descending, actor, "top", "filmId")).as(actor)
+                    .isEqualTo(cast.isEmpty() ? List.of() : List.of(cast.get(0)));
+                assertThat(totalCount(descending, actor, "top")).as(actor).isEqualTo(cast.size());
+            }
+            assertThat(seeded("PENELOPE", pageOf(descending, "PENELOPE", "all", "filmId"))).containsExactly(3, 2, 1);
+            assertThat(seeded("NICK", pageOf(descending, "NICK", "all", "filmId"))).containsExactly(4, 1);
+            assertThat(seeded("ED", pageOf(descending, "ED", "all", "filmId"))).containsExactly(5, 2);
 
-        // The filter's column narrows the page and the count alike.
-        var byTitle = actorsOf(execute("""
-            { allActors { firstName
-                filmsConnection(minLength: 50, filter: {title: "ADAPTATION HOLES"}) { totalCount nodes { filmId } }
-            } }
-            """));
-        assertThat(pageOf(byTitle, "PENELOPE", "filmsConnection", "filmId")).containsExactly(3);
-        assertThat(totalCount(byTitle, "PENELOPE", "filmsConnection")).isEqualTo(1);
-        assertThat(pageOf(byTitle, "NICK", "filmsConnection", "filmId")).isEmpty();
-        assertThat(totalCount(byTitle, "NICK", "filmsConnection")).isEqualTo(0);
+            // The filter's column narrows the page and the count alike.
+            var byTitle = actorsOf(executeOn(snapshot, """
+                { allActors { firstName
+                    filmsConnection(minLength: 50, filter: {title: "ADAPTATION HOLES"}) { totalCount nodes { filmId } }
+                } }
+                """));
+            for (var actor : ACTORS) {
+                var cast = castOf(snapshot, actor, 50);
+                var titles = filmColumn(snapshot, cast, "title");
+                var expected = java.util.stream.IntStream.range(0, cast.size())
+                    .filter(i -> "ADAPTATION HOLES".equals(titles.get(i))).mapToObj(cast::get).toList();
+                assertThat(pageOf(byTitle, actor, "filmsConnection", "filmId")).as(actor)
+                    .containsExactlyElementsOf(expected);
+                assertThat(totalCount(byTitle, actor, "filmsConnection")).as(actor).isEqualTo(expected.size());
+            }
+            assertThat(seeded("PENELOPE", pageOf(byTitle, "PENELOPE", "filmsConnection", "filmId"))).containsExactly(3);
+            assertThat(seeded("NICK", pageOf(byTitle, "NICK", "filmsConnection", "filmId"))).isEmpty();
 
-        // So does its @condition: AFFAIR PREJUDICE, film 4, is NICK's alone.
-        var byCondition = actorsOf(execute("""
-            { allActors { firstName
-                filmsConnection(minLength: 50, filter: {titleStartsWith: "AF"}) { totalCount nodes { filmId } }
-            } }
-            """));
-        assertThat(pageOf(byCondition, "NICK", "filmsConnection", "filmId")).containsExactly(4);
-        assertThat(totalCount(byCondition, "NICK", "filmsConnection")).isEqualTo(1);
-        assertThat(pageOf(byCondition, "PENELOPE", "filmsConnection", "filmId")).isEmpty();
-        assertThat(totalCount(byCondition, "PENELOPE", "filmsConnection")).isEqualTo(0);
+            // So does its @condition: AFFAIR PREJUDICE, film 4, is NICK's alone among the seed.
+            var byCondition = actorsOf(executeOn(snapshot, """
+                { allActors { firstName
+                    filmsConnection(minLength: 50, filter: {titleStartsWith: "AF"}) { totalCount nodes { filmId } }
+                } }
+                """));
+            for (var actor : ACTORS) {
+                var cast = castOf(snapshot, actor, 50);
+                var titles = filmColumn(snapshot, cast, "title");
+                var expected = java.util.stream.IntStream.range(0, cast.size())
+                    .filter(i -> ((String) titles.get(i)).startsWith("AF")).mapToObj(cast::get).toList();
+                assertThat(pageOf(byCondition, actor, "filmsConnection", "filmId")).as(actor)
+                    .containsExactlyElementsOf(expected);
+                assertThat(totalCount(byCondition, actor, "filmsConnection")).as(actor).isEqualTo(expected.size());
+            }
+            assertThat(seeded("NICK", pageOf(byCondition, "NICK", "filmsConnection", "filmId"))).containsExactly(4);
+            assertThat(seeded("PENELOPE", pageOf(byCondition, "PENELOPE", "filmsConnection", "filmId"))).isEmpty();
+        });
     }
 
     @Test
     void theSplitAndUnsplitSpellingsAnswerTheSamePages() {
-        var data = actorsOf(execute("""
-            { allActors { firstName
-                unsplit: filmsConnection(minLength: 0, first: 2, orderBy: {field: TITLE, direction: DESC}) {
-                  totalCount nodes { filmId } }
-                split: filmsConnectionSplit(minLength: 0, first: 2, sort: {field: TITLE, direction: DESC}) {
-                  totalCount nodes { filmId } }
-            } }
-            """));
-        for (String actor : List.of("PENELOPE", "NICK", "ED", "JOAN")) {
-            assertThat(pageOf(data, actor, "split", "filmId")).as(actor)
-                .isEqualTo(pageOf(data, actor, "unsplit", "filmId"));
-            assertThat(totalCount(data, actor, "split")).as(actor)
-                .isEqualTo(totalCount(data, actor, "unsplit"));
-        }
-        assertThat(pageOf(data, "PENELOPE", "split", "filmId")).containsExactly(3, 2);
+        inSnapshot(snapshot -> {
+            var data = actorsOf(executeOn(snapshot, """
+                { allActors { firstName
+                    unsplit: filmsConnection(minLength: 0, first: 2, orderBy: {field: TITLE, direction: DESC}) {
+                      totalCount nodes { filmId title } }
+                    split: filmsConnectionSplit(minLength: 0, first: 2, sort: {field: TITLE, direction: DESC}) {
+                      totalCount nodes { filmId title } }
+                } }
+                """));
+            for (String actor : ACTORS) {
+                assertThat(pageOf(data, actor, "split", "filmId")).as(actor)
+                    .isEqualTo(pageOf(data, actor, "unsplit", "filmId"));
+                assertThat(totalCount(data, actor, "split")).as(actor)
+                    .isEqualTo(totalCount(data, actor, "unsplit"));
+                var cast = castOf(snapshot, actor, 0);
+                assertThat(totalCount(data, actor, "split")).as(actor).isEqualTo(cast.size());
+                var titles = filmColumn(snapshot, cast, "title").stream().map(String.class::cast)
+                    .sorted(Comparator.reverseOrder()).limit(2).toList();
+                assertThat(pageOf(data, actor, "split", "title")).as(actor + ": the two last titles")
+                    .containsExactlyElementsOf(titles);
+            }
+        });
     }
 
     @Test
     void childRoutineThenHopConnectionCountsTheJoinedChain() {
         // The hop lands on film, so the page is ordered by film's key and description, a column
         // only film has, is returned; totalCount counts the joined chain, not the film table.
-        var actors = actorsOf(execute("""
-            { allActors { firstName
-                recentFilmsConnection(minLength: 50, first: 1) { totalCount nodes { filmId description } }
-            } }
-            """));
-        assertThat(pageOf(actors, "PENELOPE", "recentFilmsConnection", "filmId")).containsExactly(1);
-        assertThat(pageOf(actors, "PENELOPE", "recentFilmsConnection", "description"))
-            .containsExactly("A Epic Drama");
-        assertThat(pageOf(actors, "ED", "recentFilmsConnection", "filmId")).containsExactly(5);
-        assertThat(totalCount(actors, "PENELOPE", "recentFilmsConnection")).isEqualTo(2);
-        assertThat(totalCount(actors, "ED", "recentFilmsConnection")).isEqualTo(1);
-        assertThat(totalCount(actors, "JOAN", "recentFilmsConnection")).isEqualTo(0);
+        inSnapshot(snapshot -> {
+            var actors = actorsOf(executeOn(snapshot, """
+                { allActors { firstName
+                    recentFilmsConnection(minLength: 50, first: 1) { totalCount nodes { filmId description } }
+                } }
+                """));
+            for (var actor : ACTORS) {
+                var cast = castOf(snapshot, actor, 50);
+                var head = cast.stream().limit(1).toList();
+                assertThat(pageOf(actors, actor, "recentFilmsConnection", "filmId")).as(actor)
+                    .containsExactlyElementsOf(head);
+                assertThat(pageOf(actors, actor, "recentFilmsConnection", "description")).as(actor)
+                    .containsExactlyElementsOf(filmColumn(snapshot, head, "description"));
+                assertThat(totalCount(actors, actor, "recentFilmsConnection")).as(actor).isEqualTo(cast.size());
+            }
+            assertThat(pageOf(actors, "PENELOPE", "recentFilmsConnection", "description"))
+                .containsExactly("A Epic Drama");
+        });
     }
 
     @Test
@@ -631,20 +825,26 @@ class RoutineFieldExecutionTest {
         // ActorFilmCard is bound to no table; its film field reaches film from the function's row by
         // film_id. A child @routine is a step of the path, split or not, so the inline list and the
         // @splitQuery twin answer the same cards, and the title is film's own column.
-        var actors = actorsOf(execute("""
-            { allActors { firstName
-                filmCards(minLength: 50) { filmId film { title } }
-                filmCardsSplit(minLength: 50) { filmId film { title } }
-            } }
-            """));
-        for (String actor : List.of("PENELOPE", "NICK", "ED", "JOAN")) {
-            assertThat(fieldOf(actors, actor, "filmCardsSplit", "film")).as(actor)
-                .isEqualTo(fieldOf(actors, actor, "filmCards", "film"));
-        }
-        assertThat(fieldOf(actors, "PENELOPE", "filmCardsSplit", "filmId")).containsExactly(1, 3);
-        assertThat(fieldOf(actors, "PENELOPE", "filmCardsSplit", "film"))
-            .containsExactly(Map.of("title", "ACADEMY DINOSAUR"), Map.of("title", "ADAPTATION HOLES"));
-        assertThat(fieldOf(actors, "JOAN", "filmCards", "filmId")).isEmpty();
+        inSnapshot(snapshot -> {
+            var actors = actorsOf(executeOn(snapshot, """
+                { allActors { firstName
+                    filmCards(minLength: 50) { filmId film { title } }
+                    filmCardsSplit(minLength: 50) { filmId film { title } }
+                } }
+                """));
+            for (String actor : ACTORS) {
+                assertThat(fieldOf(actors, actor, "filmCardsSplit", "film")).as(actor)
+                    .isEqualTo(fieldOf(actors, actor, "filmCards", "film"));
+                var ids = fieldOf(actors, actor, "filmCardsSplit", "filmId");
+                assertThat(fieldOf(actors, actor, "filmCards", "filmId")).as(actor).isEqualTo(ids);
+                assertCast(snapshot, actor, 50, ids);
+                assertThat(fieldOf(actors, actor, "filmCardsSplit", "film")).as(actor)
+                    .containsExactlyElementsOf(filmColumn(snapshot, ids, "title").stream()
+                        .map(t -> Map.of("title", t)).toList());
+            }
+            assertThat(fieldOf(actors, "PENELOPE", "filmCardsSplit", "film"))
+                .contains(Map.of("title", "ACADEMY DINOSAUR"), Map.of("title", "ADAPTATION HOLES"));
+        });
     }
 
     @SuppressWarnings("unchecked")
@@ -714,7 +914,12 @@ class RoutineFieldExecutionTest {
     }
 
     private Map<String, Object> execute(String query) {
-        ExecutionInput input = Graphitron.newExecutionInput(dsl, "{}", "test-user").query(query).build();
+        return executeOn(dsl, query);
+    }
+
+    /** {@link #execute} on a context other than the class's own. */
+    private Map<String, Object> executeOn(DSLContext context, String query) {
+        ExecutionInput input = Graphitron.newExecutionInput(context, "{}", "test-user").query(query).build();
         var result = graphql.execute(input);
         assertThat(result.getErrors()).isEmpty();
         return result.getData();

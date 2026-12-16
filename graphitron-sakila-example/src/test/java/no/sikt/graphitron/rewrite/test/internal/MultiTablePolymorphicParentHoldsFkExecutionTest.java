@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.internal;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.GraphQL;
 import no.sikt.graphitron.generated.Graphitron;
@@ -8,6 +9,7 @@ import org.jooq.DSLContext;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
 import java.util.Map;
@@ -36,17 +38,27 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       correlation; unselecting the parent key would have thrown before the capability. Gap A,
  *       parent-key orientation.</li>
  * </ul>
+ *
+ * <p>The film the last case reads is the class's own, cast with NICK alone and holding no inventory,
+ * written in {@code @BeforeAll} on a context whose writes no other connection sees
+ * ({@link SakilaDatabase#rolledBackDsl}): other classes may commit cast rows into the seeded films.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 class MultiTablePolymorphicParentHoldsFkExecutionTest {
 
     @AutoClose
     static DSLContext dsl;
     static GraphQL graphql;
+    /** A film cast with NICK alone, holding no inventory. */
+    static int soloFilm;
 
     @BeforeAll
     static void startDatabase() {
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
+        soloFilm = ((Number) dsl.fetchValue("insert into film (title, language_id) values (?, 1) returning film_id",
+            "MULTI-TABLE-PARENT-FK-" + java.util.UUID.randomUUID())).intValue();
+        dsl.execute("insert into film_actor (actor_id, film_id) values (2, ?)", soloFilm);
 
         graphql = Graphitron.newGraphQL().build();
     }
@@ -117,20 +129,20 @@ class MultiTablePolymorphicParentHoldsFkExecutionTest {
         // Film.firstMemberViaJunction is a multi-hop JoinedCorrelation single field. Its hop-0
         // (film → film_actor) correlates on film.film_id (the parent key). The query selects no filmId,
         // so the parent SELECT must project film_id purely on the capability's demand — the masking that
-        // every existing JoinedCorrelation query hid by selecting filmId. Film 4 has one cast member
-        // (NICK) and no inventory, so only the actor branch matches.
+        // every existing JoinedCorrelation query hid by selecting filmId. The class's film has one cast
+        // member (NICK) and no inventory, so only the actor branch matches.
         var data = execute("""
-            { filmById(film_id: ["4"]) {
+            { filmById(film_id: ["%d"]) {
                 firstMemberViaJunction { __typename
                     ... on ActorMember { rowId name }
                     ... on FilmInventory { rowId }
                 } } }
-            """);
+            """.formatted(soloFilm));
         var films = (List<Map<String, Object>>) data.get("filmById");
         assertThat(films).hasSize(1);
         var member = (Map<String, Object>) films.get(0).get("firstMemberViaJunction");
         assertThat(member)
-            .as("film 4's firstMemberViaJunction correlates on the unselected parent key")
+            .as("the film's firstMemberViaJunction correlates on the unselected parent key")
             .containsEntry("__typename", "ActorMember")
             .containsEntry("rowId", 2)
             .containsEntry("name", "NICK");

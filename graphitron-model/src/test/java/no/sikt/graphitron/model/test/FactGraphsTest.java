@@ -174,22 +174,32 @@ class FactGraphsTest {
     @Test
     @DisplayName("a read nested in a read of the same store sees the graph its own call captured")
     void aNestedReadSeesItsOwnCapture() {
-        var outer = "scenarios/field-key-row";
-        FACTS.read(outer, graph -> null);
-        var inner = FACTS.uncapturedBeside(outer).orElseThrow(() -> new AssertionError(
-            "every document in " + outer + "'s store is captured already; nothing is left to capture nested"));
-        var seen = FACTS.read(outer, graph -> {
-            int graphs = FACTS.read(inner, nested -> nested.handle().dsl().fetchCount(STORE_GRAPH,
-                STORE_GRAPH.GRAPH_NAME.eq(nested.handle().graphName())));
-            int fields = graph.handle().dsl().fetchCount(GRAPHITRON_FIELD,
-                GRAPHITRON_FIELD.GRAPH_NAME.eq(graph.handle().graphName()));
-            return List.of(graphs, fields);
-        });
-        assertThat(seen.get(0)).as("the nested read sees " + inner + "'s graph, captured inside the outer read")
-            .isEqualTo(1);
-        assertThat(seen.get(1)).as("the outer read still reads its own graph after the nested one ended")
-            .isPositive();
-        assertThat(FACTS.captures(inner)).isEqualTo(1);
+        // The run's population has captured every document once the corpus cases have run, so
+        // whether one is left to capture nested would depend on which classes ran first. A
+        // population of the test's own has captured nothing.
+        try (var population = FactGraphs.ownPopulation("nested-read")) {
+            var facts = FactGraphs.readerOver(population);
+            try {
+                var outer = "scenarios/field-key-row";
+                facts.read(outer, graph -> null);
+                var inner = facts.uncapturedBeside(outer).orElseThrow(() -> new AssertionError(
+                    "every document in " + outer + "'s store is captured already; nothing is left to capture nested"));
+                var seen = facts.read(outer, graph -> {
+                    int graphs = facts.read(inner, nested -> nested.handle().dsl().fetchCount(STORE_GRAPH,
+                        STORE_GRAPH.GRAPH_NAME.eq(nested.handle().graphName())));
+                    int fields = graph.handle().dsl().fetchCount(GRAPHITRON_FIELD,
+                        GRAPHITRON_FIELD.GRAPH_NAME.eq(graph.handle().graphName()));
+                    return List.of(graphs, fields);
+                });
+                assertThat(seen.get(0)).as("the nested read sees " + inner + "'s graph, captured inside the outer read")
+                    .isEqualTo(1);
+                assertThat(seen.get(1)).as("the outer read still reads its own graph after the nested one ended")
+                    .isPositive();
+                assertThat(facts.captures(inner)).isEqualTo(1);
+            } finally {
+                facts.closeReaders();
+            }
+        }
     }
 
     private static final String INLINE_SDL = """

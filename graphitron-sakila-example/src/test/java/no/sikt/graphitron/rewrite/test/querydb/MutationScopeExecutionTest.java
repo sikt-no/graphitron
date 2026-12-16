@@ -11,11 +11,10 @@ import no.sikt.graphitron.generated.schema.GraphitronConnectionInstrumentation;
 import no.sikt.graphitron.generated.schema.GraphitronRuntime;
 import no.sikt.graphitron.generated.schema.GraphitronTransactionProvider;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
-import org.jooq.CloseableDSLContext;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -52,11 +51,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SuppressWarnings("unchecked")
 class MutationScopeExecutionTest {
 
-    /** The database this class commits to, seeded as the shared one is and dropped when the class ends. */
-    private static final String DATABASE = "mutation_scope";
-
     @AutoClose
-    static CloseableDSLContext dsl;               // out-of-band, for assertions and cleanup
+    static DSLContext dsl;               // out-of-band, for assertions and cleanup
     static String jdbcUrl, jdbcUser, jdbcPassword;
     static final AtomicInteger CONNECTIONS_OPENED = new AtomicInteger();
     /** What every connection the runtime pinned was asked to do about transactions, in order. */
@@ -65,26 +61,33 @@ class MutationScopeExecutionTest {
     static GraphitronRuntime runtime;
     static GraphQL graphql;
 
+    private final List<String> markers = new ArrayList<>();
+    private final List<String> filmTitles = new ArrayList<>();
+
     @BeforeAll
     static void startDatabase() {
-        jdbcUrl = SakilaDatabase.tenantUrl(DATABASE);
+        jdbcUrl = SakilaDatabase.url();
         jdbcUser = SakilaDatabase.user();
         jdbcPassword = SakilaDatabase.password();
 
-        SakilaDatabase.createSeededDatabase(DATABASE);
-
-        dsl = DSL.using(SakilaDatabase.tenantUrl(DATABASE), SakilaDatabase.user(), SakilaDatabase.password());
+        dsl = SakilaDatabase.dsl();
         pool = countingDataSource();
         runtime = Graphitron.runtime(SQLDialect.POSTGRES);
         graphql = runtime.newGraphQL(Graphitron.buildSchema(b -> {})).build();
     }
 
-    @AfterAll
-    static void dropTheDatabase() {
-        if (dsl != null) {
-            dsl.close();
-        }
-        SakilaDatabase.dropTenantDatabase(DATABASE);
+
+    @AfterEach
+    void cleanUp() {
+        dsl.deleteFrom(DSL.table("mutation_scope_deferred_child"))
+            .where(DSL.field("marker", String.class).in(markers)).execute();
+        dsl.deleteFrom(DSL.table("mutation_scope_marker"))
+            .where(DSL.field("marker", String.class).in(markers)).execute();
+        dsl.deleteFrom(DSL.table("film")).where(DSL.field("title", String.class).in(filmTitles)).execute();
+        dsl.execute("delete from outbox where (type in ('MarkerOwnWritten', 'MarkerOwnThrown', 'MarkerOwnFailed',"
+            + " 'ScopeMarkerInserted', 'ScopeMarkerFailed', 'ScopeMarkerPayloadInserted', 'ScopeMarkerPayloadFailed')"
+            + " or type like 'Mutation.outboxService%')"
+            + " and payload ->> 'marker' like 'MUTATION-SCOPE-%'");
     }
 
     // ===== a field's writes stand or fall together =====
@@ -197,6 +200,7 @@ class MutationScopeExecutionTest {
     @Test
     void aGeneratedMutationThatFails_answersWithTheRoutersErrorOnly_noNamedNestedFailure() {
         String title = "MUTATION-SCOPE-" + UUID.randomUUID();
+        filmTitles.add(title);
         CONNECTION_EVENTS.clear();
 
         ExecutionResult result = execute(
@@ -323,8 +327,8 @@ class MutationScopeExecutionTest {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"reSelect", "bulkLoop", "idReturning", "outbox", "routineChain", "routineCarrier"})
     void aGeneratedWrite_insideTheFieldTakesNoSavepoint_andCommitsBeforeItsReads(String site) {
-        int rentalsBefore = maxRentalId();
         String title = "MUTATION-SCOPE-" + UUID.randomUUID();
+        filmTitles.add(title);
         String document = switch (site) {
             case "reSelect" -> "mutation { w: createFilm(in: { title: \"%s\", languageId: 1 }) { filmId } }"
                 .formatted(title);
@@ -344,24 +348,32 @@ class MutationScopeExecutionTest {
             default -> throw new IllegalArgumentException(site);
         };
         CONNECTION_EVENTS.clear();
-        ExecutionResult result;
+        ExecutionResult result = null;
         List<String> warnings;
-        var captured = warningsDuring(() -> execute(document));
-        result = captured.result();
-        warnings = captured.warnings();
+        try {
+            var captured = warningsDuring(() -> execute(document));
+            result = captured.result();
+            warnings = captured.warnings();
 
-        assertThat(result.getErrors()).as(site).isEmpty();
-        assertThat(CONNECTION_EVENTS).as(site + ": graphitron's own write takes no savepoint")
-            .doesNotContain("setSavepoint")
-            .filteredOn("commit"::equals)
-            .as(site + ": the write's commit as soon as it is done, then its reads' at the field's settle")
-            .hasSize(2);
-        assertThat(warnings).as(site + ": graphitron's own write draws no warning").isEmpty();
+            assertThat(result.getErrors()).as(site).isEmpty();
+            assertThat(CONNECTION_EVENTS).as(site + ": graphitron's own write takes no savepoint")
+                .doesNotContain("setSavepoint")
+                .filteredOn("commit"::equals)
+                .as(site + ": the write's commit as soon as it is done, then its reads' at the field's settle")
+                .hasSize(2);
+            assertThat(warnings).as(site + ": graphitron's own write draws no warning").isEmpty();
+        } finally {
+            for (var rentalId : rentalIdsOf(result)) {
+                dsl.deleteFrom(DSL.table("rental")).where(DSL.field("rental_id", Integer.class).eq(rentalId)).execute();
+            }
+            dsl.execute("delete from outbox where payload ->> 'requested' = ?", title);
+        }
     }
 
     @Test
     void aGeneratedWriteWhoseFailureAnErrorChannelClaims_keepsItsPayload_andAddsNoNestedFailureReport() {
         String title = "MUTATION-SCOPE-" + UUID.randomUUID();
+        filmTitles.add(title);
         CONNECTION_EVENTS.clear();
 
         ExecutionResult result = execute("""
@@ -415,7 +427,11 @@ class MutationScopeExecutionTest {
             }
         };
         logger.addHandler(handler);
-        return new Captured(body.get(), List.copyOf(warnings));
+        try {
+            return new Captured(body.get(), List.copyOf(warnings));
+        } finally {
+            logger.removeHandler(handler);
+        }
     }
 
     /**
@@ -425,10 +441,23 @@ class MutationScopeExecutionTest {
      */
     private static final int RENTER = 5;
 
-    private int maxRentalId() {
-        Integer max = dsl.select(DSL.max(DSL.field("rental_id", Integer.class))).from(DSL.table("rental"))
-            .fetchOne(0, Integer.class);
-        return max == null ? 0 : max;
+    /**
+     * The rentals a rent mutation's field {@code w} answered, the keys its cleanup deletes by: the
+     * chained field answers a list of rentals, the carrier one rental under {@code rental}. Empty for
+     * any other site, or when the field answered none.
+     */
+    private static List<Integer> rentalIdsOf(ExecutionResult result) {
+        if (result == null || !(result.getData() instanceof Map<?, ?> data)) {
+            return List.of();
+        }
+        Object w = data.get("w");
+        List<?> rentals = w instanceof List<?> list ? list
+            : w instanceof Map<?, ?> carrier && carrier.containsKey("rental") ? java.util.Collections.singletonList(carrier.get("rental"))
+            : List.of();
+        return rentals.stream()
+            .filter(r -> r instanceof Map<?, ?> m && m.get("rentalId") instanceof Integer)
+            .map(r -> (Integer) ((Map<?, ?>) r).get("rentalId"))
+            .toList();
     }
 
     // ===== a field whose service owns its transactions =====
@@ -661,6 +690,7 @@ class MutationScopeExecutionTest {
     void aSuccessMessageTheOutboxRefuses_failsTheField_andWhatTheServiceCommittedStands() {
         // The outbox refuses a message whose title is this marker (outbox_refused_on_write in init.sql).
         String marker = "outbox-failure-refused-on-write";
+        markers.add(marker);
         int before = rows(marker);
 
         ExecutionResult result = execute("mutation { outboxServiceMessageRefused(marker: \"%s\") }".formatted(marker));
@@ -879,6 +909,7 @@ class MutationScopeExecutionTest {
         // sees the commit before the close, every time.
         for (int i = 0; i < 5; i++) {
             String title = "MUTATION-SCOPE-" + UUID.randomUUID();
+            filmTitles.add(title);
             CONNECTION_EVENTS.clear();
 
             ExecutionResult result = execute("""
@@ -932,6 +963,7 @@ class MutationScopeExecutionTest {
 
     private String marker() {
         String marker = "MUTATION-SCOPE-" + UUID.randomUUID();
+        markers.add(marker);
         return marker;
     }
 

@@ -5,7 +5,7 @@ import no.sikt.graphitron.generated.Graphitron;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
-import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,13 +31,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SuppressWarnings("unchecked") // GraphQL responses are Map<String, Object>
 class KeyedViewConnectionTest {
 
-    @AutoClose
-    static DSLContext dsl;
+    /**
+     * The test's own connection, in one REPEATABLE READ transaction rolled back when the test ends:
+     * other classes may commit {@code film_actor} rows while it runs, so the request and the counts
+     * it is held to ({@link #countsFromTables}) read one snapshot.
+     */
+    private org.jooq.CloseableDSLContext dsl;
     static GraphQL graphql;
     static final List<String> STATEMENTS = new CopyOnWriteArrayList<>();
 
     @BeforeAll
     static void startDatabase() throws Exception {
+        graphql = Graphitron.newGraphQL().build();
+    }
+
+    @BeforeEach
+    void reset() {
         dsl = SakilaDatabase.dsl();
         dsl.configuration().set(new org.jooq.impl.DefaultExecuteListenerProvider(
             new org.jooq.ExecuteListener() {
@@ -46,12 +55,20 @@ class KeyedViewConnectionTest {
                     STATEMENTS.add(ctx.sql());
                 }
             }));
-        graphql = Graphitron.newGraphQL().build();
+        dsl.connection(c -> {
+            c.setAutoCommit(false);
+            c.setTransactionIsolation(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
+        });
+        STATEMENTS.clear();
     }
 
-    @BeforeEach
-    void reset() {
-        STATEMENTS.clear();
+    @AfterEach
+    void rollBack() {
+        try {
+            dsl.connection(java.sql.Connection::rollback);
+        } finally {
+            dsl.close();
+        }
     }
 
     private Map<String, Object> execute(String query) {
@@ -62,7 +79,7 @@ class KeyedViewConnectionTest {
     }
 
     /** Each actor's film count per category, from the tables the view groups, not from the view. */
-    private static Map<Integer, Map<Integer, Integer>> countsFromTables() {
+    private Map<Integer, Map<Integer, Integer>> countsFromTables() {
         var out = new TreeMap<Integer, Map<Integer, Integer>>();
         dsl.fetch("select fa.actor_id, fc.category_id, count(*) from film_actor fa"
                 + " join film_category fc on fc.film_id = fa.film_id group by fa.actor_id, fc.category_id")

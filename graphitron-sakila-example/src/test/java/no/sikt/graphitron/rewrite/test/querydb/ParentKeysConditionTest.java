@@ -11,7 +11,7 @@ import org.jooq.DSLContext;
 import org.jooq.Record1;
 import org.jooq.Record2;
 import org.jooq.Row1;
-import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,19 +37,29 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>The last test is the goal's evidence: the statement a batch runs is explained, and the scan of
  * {@code film_actor} beneath the view's aggregate visits the batch's actors' rows only, which a view
  * joined to the batch alone does not do.
+ *
+ * <p>The class reads a database it does not own, which other classes write {@code film_actor} rows
+ * into at the same moment. So each test runs on a connection of its own held in one REPEATABLE READ
+ * transaction ({@link #dsl}), rolled back when the test ends: the request and the counts it is
+ * checked against read one snapshot.
  */
 @ExecutionTier
 @SuppressWarnings("unchecked") // GraphQL responses are Map<String, Object>
 class ParentKeysConditionTest {
 
-    @AutoClose
-    static DSLContext dsl;
+    /** The test's own connection, in one REPEATABLE READ transaction that is rolled back when the test ends. */
+    private org.jooq.CloseableDSLContext dsl;
     static GraphQL graphql;
     static final AtomicInteger QUERY_COUNT = new AtomicInteger();
     static final List<String> STATEMENTS = new CopyOnWriteArrayList<>();
 
     @BeforeAll
     static void startDatabase() throws Exception {
+        graphql = Graphitron.newGraphQL().build();
+    }
+
+    @BeforeEach
+    void reset() {
         dsl = SakilaDatabase.dsl();
         dsl.configuration().set(new org.jooq.impl.DefaultExecuteListenerProvider(
             new org.jooq.ExecuteListener() {
@@ -61,14 +71,22 @@ class ParentKeysConditionTest {
                     }
                 }
             }));
-        graphql = Graphitron.newGraphQL().build();
-    }
-
-    @BeforeEach
-    void reset() {
+        dsl.connection(c -> {
+            c.setAutoCommit(false);
+            c.setTransactionIsolation(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
+        });
         QUERY_COUNT.set(0);
         STATEMENTS.clear();
         ParentKeyConditionFixtures.RECEIVED.clear();
+    }
+
+    @AfterEach
+    void rollBack() {
+        try {
+            dsl.connection(java.sql.Connection::rollback);
+        } finally {
+            dsl.close();
+        }
     }
 
     private Map<String, Object> execute(String query) {
@@ -79,7 +97,7 @@ class ParentKeysConditionTest {
     }
 
     /** Each actor's film count per category, from the tables the view groups, not from the view. */
-    private static Map<Integer, Map<Integer, Integer>> countsFromTables() {
+    private Map<Integer, Map<Integer, Integer>> countsFromTables() {
         var out = new TreeMap<Integer, Map<Integer, Integer>>();
         dsl.fetch("select fa.actor_id, fc.category_id, count(*) from film_actor fa"
                 + " join film_category fc on fc.film_id = fa.film_id group by fa.actor_id, fc.category_id")
@@ -204,13 +222,20 @@ class ParentKeysConditionTest {
      * The statement a batch of two actors runs, explained as Postgres runs it: the scan of
      * {@code film_actor} the view's aggregate reads visits only those two actors' rows, the
      * qualifier the condition puts on the view's own column having been pushed into the view.
-     * Film 1's cast is the batch: the counts are read under each of its actors.
+     * The batch is the cast of a film the test writes, PENELOPE and NICK, which no other class can
+     * cast anyone else in: the counts are read under each of its actors. ED's seeded rows lie outside
+     * the batch whatever else the table holds.
      */
     @Test
     void batchOfTwoActors_scansOnlyThoseActorsRowsBeneathTheView() throws Exception {
-        var cast = dsl.fetch("select actor_id from film_actor where film_id = 1").getValues(0, Integer.class);
-        assertThat(cast).as("film 1's cast, the batch").hasSize(2);
-        execute("{ filmById(film_id: [\"1\"]) { actorsConnection(first: 10) "
+        int film = dsl.fetchValue("insert into film (title, language_id) values (?, 1) returning film_id",
+            "PARENT-KEYS-" + java.util.UUID.randomUUID()) instanceof Number n ? n.intValue() : -1;
+        dsl.execute("insert into film_actor (actor_id, film_id) values (1, ?), (2, ?)", film, film);
+        var cast = dsl.fetch("select actor_id from film_actor where film_id = ?", film).getValues(0, Integer.class);
+        assertThat(cast).as("the test's film's cast, the batch").containsExactlyInAnyOrder(1, 2);
+        QUERY_COUNT.set(0);
+        STATEMENTS.clear();
+        execute("{ filmById(film_id: [\"" + film + "\"]) { actorsConnection(first: 10) "
             + "{ nodes { actorId categoryFilmCounts { categoryId } } } } }");
         assertThat(ParentKeyConditionFixtures.RECEIVED).hasSize(1);
         assertThat(ParentKeyConditionFixtures.RECEIVED.getFirst())

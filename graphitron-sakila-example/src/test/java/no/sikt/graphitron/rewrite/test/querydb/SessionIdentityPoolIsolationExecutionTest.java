@@ -98,8 +98,6 @@ class SessionIdentityPoolIsolationExecutionTest {
     static final List<String> ALICE_NOTES = List.of("pool-alice-1", "pool-alice-2");
     static final List<String> BOB_NOTES = List.of("pool-bob-1");
     static final String MARKER_PREFIX = "pool-isolation-";
-    static final String TENANT_1 = "poolisolation_t1";
-    static final String TENANT_2 = "poolisolation_t2";
 
     @AutoClose
     static DSLContext dsl;                 // superuser, out-of-band setup and cleanup (bypasses RLS)
@@ -153,23 +151,15 @@ class SessionIdentityPoolIsolationExecutionTest {
         setUpTenants();
     }
 
+    /**
+     * The multi-tenant engine's pools: a tenant is a pool of its own over the shared database, which
+     * no test here owns, so which pool lent a connection, and the handle its mount minted, are what
+     * tell the tenants apart.
+     */
     private static void setUpTenants() throws SQLException {
-        int base = 1000;
-        for (String stem : List.of(TENANT_1, TENANT_2)) {
-            SakilaDatabase.createTenantDatabase(stem);
-            try (var tenant = DSL.using(SakilaDatabase.tenantUrl(stem), SakilaDatabase.user(), SakilaDatabase.password())) {
-                tenant.execute("create table film (film_id int primary key, title text not null,"
-                    + " language_id int not null)");
-                tenant.execute("insert into film values (1, 'Pool " + stem + "', 1)");
-                TenantSessionFixture.installSessionObjects(tenant);
-                // Disjoint handle ranges, so a handle's session number names the tenant that minted it.
-                tenant.execute("alter sequence session_handle_seq restart with " + base);
-            }
-            base += 1000;
-        }
         defaultPool = poolOfOne(SakilaDatabase.url(), SakilaDatabase.user(), SakilaDatabase.password());
-        tenant1Pool = poolOfOne(SakilaDatabase.tenantUrl(TENANT_1), SakilaDatabase.user(), SakilaDatabase.password());
-        tenant2Pool = poolOfOne(SakilaDatabase.tenantUrl(TENANT_2), SakilaDatabase.user(), SakilaDatabase.password());
+        tenant1Pool = poolOfOne(SakilaDatabase.url(), SakilaDatabase.user(), SakilaDatabase.password());
+        tenant2Pool = poolOfOne(SakilaDatabase.url(), SakilaDatabase.user(), SakilaDatabase.password());
         var runtime = new no.sikt.graphitron.generated.multitenant.schema.GraphitronRuntime(SQLDialect.POSTGRES);
         tenantEngine = runtime.newGraphQL(
             no.sikt.graphitron.generated.multitenant.Graphitron.buildSchema(b -> {})).build();
@@ -187,8 +177,6 @@ class SessionIdentityPoolIsolationExecutionTest {
             dsl.execute("delete from mutation_scope_deferred_child where marker like '" + MARKER_PREFIX + "%'");
             dsl.execute("delete from mutation_scope_marker where marker like '" + MARKER_PREFIX + "%'");
             SakilaDatabase.roleDdl(SessionIdentityPoolIsolationExecutionTest::dropRole);
-            SakilaDatabase.dropTenantDatabase(TENANT_1);
-            SakilaDatabase.dropTenantDatabase(TENANT_2);
         }
     }
 
@@ -469,11 +457,21 @@ class SessionIdentityPoolIsolationExecutionTest {
 
         assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
         var films = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("filmsEverywhere");
-        assertThat(films).extracting(f -> (String) f.get("mountedPrincipal"))
-            .as("identity was mounted on each tenant's connection, by that tenant's own mount")
-            .satisfiesExactly(
-                t1 -> assertThat(t1).matches(ALICE + "#1\\d{3}"),
-                t2 -> assertThat(t2).matches(ALICE + "#2\\d{3}"));
+        // Both tenants' connections read the shared film table, so the answer is tenant 1's block of
+        // films followed by tenant 2's, each holding the seeded five, and every film of a block
+        // carries the handle its tenant's own mount minted: two blocks, two distinct handles.
+        var principals = films.stream().map(f -> (String) f.get("mountedPrincipal")).toList();
+        var handles = principals.stream().distinct().toList();
+        assertThat(handles).as("identity was mounted on each tenant's connection, by that tenant's own mount")
+            .hasSize(2)
+            .allSatisfy(h -> assertThat(h).matches(ALICE + "#\\d+"));
+        int split = principals.indexOf(handles.get(1));
+        assertThat(principals.subList(split, principals.size())).as("tenant 2's block follows tenant 1's whole")
+            .containsOnly(handles.get(1));
+        for (var block : List.of(films.subList(0, split), films.subList(split, films.size()))) {
+            assertThat(block).extracting(f -> f.get("title"))
+                .contains("ACADEMY DINOSAUR", "ACE GOLDFINGER", "ADAPTATION HOLES", "AFFAIR PREJUDICE", "AGENT TRUMAN");
+        }
 
         assertThat(Counts.of(defaultPool).since(defaultBefore)).as("the default source was not touched")
             .isEqualTo(new Counts(0, 0));

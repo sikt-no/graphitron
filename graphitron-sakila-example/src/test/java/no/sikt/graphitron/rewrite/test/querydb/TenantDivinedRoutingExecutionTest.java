@@ -13,7 +13,6 @@ import no.sikt.graphitron.generated.multitenant.schema.GraphitronRuntime;
 import no.sikt.graphitron.generated.multitenant.util.NodeIdEncoder;
 import no.sikt.graphitron.rewrite.test.services.SakilaTenantSessionIdentity;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
-import org.jooq.CloseableDSLContext;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
@@ -50,19 +49,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * (test-supplied keys, no divination); this class proves the divined bindings: the tenant is
  * read off the operation itself, per the classified {@code TenantBinding} arm, with no tenant
  * parameter anywhere in the request.
- *
- * <p>The default source's commits are read back out of band, so the class runs on a
- * database of its own ({@link SakilaDatabase#createSeededDatabase}).
  */
 @ExecutionTier
 @SuppressWarnings("unchecked")
 class TenantDivinedRoutingExecutionTest {
 
-    /** The database this class commits to, seeded as the shared one is and dropped when the class ends. */
-    private static final String DATABASE = "tenant_divined_default";
-
     @AutoClose
-    static CloseableDSLContext dsl;                 // default database, out-of-band setup/assertions
+    static DSLContext dsl;                 // default database, out-of-band setup/assertions
     static String jdbcUrl, jdbcUser, jdbcPassword;
 
     static final AtomicInteger TENANT_1_OPENED = new AtomicInteger();
@@ -105,13 +98,11 @@ class TenantDivinedRoutingExecutionTest {
 
     @BeforeAll
     static void startDatabase() {
-        jdbcUrl = SakilaDatabase.tenantUrl(DATABASE);
+        jdbcUrl = SakilaDatabase.url();
         jdbcUser = SakilaDatabase.user();
         jdbcPassword = SakilaDatabase.password();
 
-        SakilaDatabase.createSeededDatabase(DATABASE);
-
-        dsl = DSL.using(SakilaDatabase.tenantUrl(DATABASE), SakilaDatabase.user(), SakilaDatabase.password());
+        dsl = SakilaDatabase.dsl();
 
         // Real database-per-tenant: the generated SQL schema-qualifies table names
         // ("public"."film"), so isolation comes from separate databases, not search_path.
@@ -170,9 +161,13 @@ class TenantDivinedRoutingExecutionTest {
             t2.execute("insert into store (store_id) values (1)");
         }
 
-        // Global endorsements on the default source, one of each tenant's film.
+        // Global endorsements on the default source, one of each tenant's film, told apart from
+        // concurrent classes' rows by the fixture note.
+        dsl.execute("delete from film_endorsement where note in (?, ?, ?)", ENDORSEMENT_NOTE,
+            WRITTEN_ENDORSEMENT_NOTE, ROUTINE_ENDORSEMENT_NOTE);
         dsl.execute("insert into film_endorsement (endorsed_film, note) values (1, ?), (2, ?)",
             ENDORSEMENT_NOTE, ENDORSEMENT_NOTE);
+        dsl.execute("delete from film_bookmark where note in (?, ?)", ROUTED_BOOKMARK_NOTE, UNSET_BOOKMARK_NOTE);
         dsl.execute("insert into film_bookmark (bookmarked_film, note) values (1, ?), (2, ?), (null, ?)",
             ROUTED_BOOKMARK_NOTE, ROUTED_BOOKMARK_NOTE, UNSET_BOOKMARK_NOTE);
 
@@ -191,11 +186,13 @@ class TenantDivinedRoutingExecutionTest {
     @AfterAll
     static void stopDatabase() {
         if (dsl != null) {
-            dsl.close();
+            dsl.execute("delete from film_endorsement where note in (?, ?, ?)", ENDORSEMENT_NOTE,
+                WRITTEN_ENDORSEMENT_NOTE, ROUTINE_ENDORSEMENT_NOTE);
+            dsl.execute("delete from film_bookmark where note in (?, ?)", ROUTED_BOOKMARK_NOTE,
+                UNSET_BOOKMARK_NOTE);
+            SakilaDatabase.dropTenantDatabase("tenant_1");
+            SakilaDatabase.dropTenantDatabase("tenant_2");
         }
-        SakilaDatabase.dropTenantDatabase(DATABASE);
-        SakilaDatabase.dropTenantDatabase("tenant_1");
-        SakilaDatabase.dropTenantDatabase("tenant_2");
     }
 
     @BeforeEach

@@ -842,17 +842,18 @@ class DmlBulkMutationsExecutionTest {
         // body decodes id once into a
         // Record2<Integer, Integer> in postInGuard, throws on type mismatch, then emits
         // `where(actor_id.eq(__lookupKey0.value1()).and(film_id.eq(__lookupKey0.value2())))`.
-        // Uses pair (1, 4), not in the init.sql film_actor seed.
+        // Casts actor 1 in a film of the case's own, a pair no other class can hold.
         inRolledBackTransaction(tx -> {
-            seedFilmActor(tx, 1, 4);
-            String nodeId = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("FilmActor", 1, 4);
+            int film = insertFilm("DML-BULK-CAST-" + java.util.UUID.randomUUID());
+            seedFilmActor(tx, 1, film);
+            String nodeId = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("FilmActor", 1, film);
             Map<String, Object> data = execute(tx, """
                 mutation {
                     deleteFilmActorByNodeId(in: { id: "%s" })
                 }
                 """.formatted(nodeId));
             assertThat(data.get("deleteFilmActorByNodeId")).isNotNull();
-            assertThat(countFilmActor(tx, 1, 4)).isZero();
+            assertThat(countFilmActor(tx, 1, film)).isZero();
         });
     }
 
@@ -860,20 +861,21 @@ class DmlBulkMutationsExecutionTest {
     void deleteFilmActorsByNodeId_bulkRows_deletesAllPerRow() {
         // Bulk DELETE keyed by N NodeIds, each decoded once per row inside the per-row loop, which
         // runs one DELETE ... RETURNING per input row.
-        // Uses pairs (2, 3) and (3, 4), neither in the init.sql seed.
+        // Casts actors 2 and 3 in a film of the case's own, pairs no other class can hold.
         inRolledBackTransaction(tx -> {
-            seedFilmActor(tx, 2, 3);
-            seedFilmActor(tx, 3, 4);
-            String id1 = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("FilmActor", 2, 3);
-            String id2 = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("FilmActor", 3, 4);
+            int film = insertFilm("DML-BULK-CAST-" + java.util.UUID.randomUUID());
+            seedFilmActor(tx, 2, film);
+            seedFilmActor(tx, 3, film);
+            String id1 = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("FilmActor", 2, film);
+            String id2 = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("FilmActor", 3, film);
             Map<String, Object> data = execute(tx, """
                 mutation {
                     deleteFilmActorsByNodeId(in: [{ id: "%s" }, { id: "%s" }])
                 }
                 """.formatted(id1, id2));
             assertThat((List<?>) data.get("deleteFilmActorsByNodeId")).hasSize(2);
-            assertThat(countFilmActor(tx, 2, 3)).isZero();
-            assertThat(countFilmActor(tx, 3, 4)).isZero();
+            assertThat(countFilmActor(tx, 2, film)).isZero();
+            assertThat(countFilmActor(tx, 3, film)).isZero();
         });
     }
 
@@ -928,18 +930,19 @@ class DmlBulkMutationsExecutionTest {
 
     @Test
     void deleteFilmActorsByNodeId_missingThenExisting_answersBothCompositeIdsInInputOrder() {
-        // Pair (2, 5) is seeded here; (5, 6) is not in the init.sql seed.
+        // Actor 2 is cast here in a film of the case's own; no actor 5 exists, so (5, 6) is missing.
         inRolledBackTransaction(tx -> {
-            seedFilmActor(tx, 2, 5);
+            int film = insertFilm("DML-BULK-CAST-" + UUID.randomUUID());
+            seedFilmActor(tx, 2, film);
             String missing = NodeIdEncoder.encode("FilmActor", 5, 6);
-            String existing = NodeIdEncoder.encode("FilmActor", 2, 5);
+            String existing = NodeIdEncoder.encode("FilmActor", 2, film);
 
             Map<String, Object> data = execute(tx, """
                 mutation { deleteFilmActorsByNodeId(in: [{ id: "%s" }, { id: "%s" }]) }
                 """.formatted(missing, existing));
 
             assertThat((List<String>) data.get("deleteFilmActorsByNodeId")).containsExactly(missing, existing);
-            assertThat(countFilmActor(tx, 2, 5)).isZero();
+            assertThat(countFilmActor(tx, 2, film)).isZero();
         });
     }
 
@@ -991,9 +994,10 @@ class DmlBulkMutationsExecutionTest {
         // different type fails decode (returns null), and the per-row throw in the
         // generated postInGuard surfaces as a GraphqlErrorException via the
         // try/catch wrapper. The seeded row is untouched.
-        // Uses pair (3, 3), not in the init.sql seed.
+        // Casts actor 3 in a film of the case's own, a pair no other class can hold.
         inRolledBackTransaction(tx -> {
-            seedFilmActor(tx, 3, 3);
+            int film = insertFilm("DML-BULK-CAST-" + UUID.randomUUID());
+            seedFilmActor(tx, 3, film);
             String wrong = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Customer", 1);
             graphql.ExecutionResult result = executeRaw(tx, """
                 mutation {
@@ -1001,7 +1005,7 @@ class DmlBulkMutationsExecutionTest {
                 }
                 """.formatted(wrong));
             assertThat(result.getErrors()).isNotEmpty();
-            assertThat(countFilmActor(tx, 3, 3)).isEqualTo(1);
+            assertThat(countFilmActor(tx, 3, film)).isEqualTo(1);
         });
     }
 
@@ -1482,11 +1486,12 @@ class DmlBulkMutationsExecutionTest {
     @Test
     void deleteFilmActorsWithErrors_compositeNodeId_echoesTheMissingKeyThroughTheOutcomePath() {
         // film_actor's key is (actor_id, film_id), decoded from one node id; the payload declares an
-        // errors field, so the fetcher's value is Outcome-wrapped. Pairs (4, 5) and (5, 6) are not in
-        // the init.sql seed; only (4, 5) is seeded here.
+        // errors field, so the fetcher's value is Outcome-wrapped. Actor 4 is cast here in a film of
+        // the case's own; no actor 5 exists, so (5, 6) is missing.
         inRolledBackTransaction(tx -> {
-            seedFilmActor(tx, 4, 5);
-            String existing = NodeIdEncoder.encode("FilmActor", 4, 5);
+            int film = insertFilm("DML-BULK-CAST-" + UUID.randomUUID());
+            seedFilmActor(tx, 4, film);
+            String existing = NodeIdEncoder.encode("FilmActor", 4, film);
             String missing = NodeIdEncoder.encode("FilmActor", 5, 6);
 
             Map<String, Object> data = execute(tx, """
@@ -1503,7 +1508,7 @@ class DmlBulkMutationsExecutionTest {
             assertThat(NodeIdEncoder.decodeValues("FilmActor", ((List<String>) payload.get("deletedIds")).get(1)))
                 .containsExactly("5", "6");
             assertThat(payload.get("errors")).isNull();
-            assertThat(countFilmActor(tx, 4, 5)).isZero();
+            assertThat(countFilmActor(tx, 4, film)).isZero();
         });
     }
 

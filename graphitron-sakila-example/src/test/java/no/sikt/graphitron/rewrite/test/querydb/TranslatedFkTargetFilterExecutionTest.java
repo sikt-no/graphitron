@@ -206,9 +206,16 @@ class TranslatedFkTargetFilterExecutionTest {
     // argument about SQL and becomes a row count only PostgreSQL can settle.
     //
     // Seed data (init.sql): film_actor casts film 1 as (PENELOPE, NICK), film 2 as (PENELOPE, ED),
-    // film 3 as (PENELOPE), film 4 as (NICK), film 5 as (ED). Actor 4 (JOAN) is cast in nothing,
-    // which is the row a semi-join applied without a value drops. Customers 1 and 4 share address 1,
-    // customers 2 and 5 share address 2, customer 3 has address 3, and address 4 has no occupant.
+    // film 3 as (PENELOPE), film 4 as (NICK), film 5 as (ED). Actor 4 (JOAN) is cast in nothing by the
+    // seed, which is the row a semi-join applied without a value drops. Customers 1 and 4 share
+    // address 1, customers 2 and 5 share address 2, customer 3 has address 3, and address 4 has no
+    // occupant.
+    //
+    // The class reads a database it does not own: another class may commit film_actor rows of its own,
+    // a seeded actor cast in a seeded film included. So a narrowed cast is held to film_actor as one
+    // snapshot holds it ({@link #castIn}), the request read in that same snapshot, and to the seeded
+    // cast by name. A case over the whole collection holds it to actor as its own snapshot holds
+    // it ({@link #withUncastActor}), beside an actor of its own that nobody else can cast.
 
     @SuppressWarnings("unchecked")
     private List<Integer> ints(Map<String, Object> data, String field, String key) {
@@ -217,53 +224,105 @@ class TranslatedFkTargetFilterExecutionTest {
             .toList();
     }
 
+    /**
+     * Runs {@code query} on a snapshot of the shared database, and hands {@code check} its data and
+     * the snapshot, so what the check reads off {@code film_actor} is what the query read.
+     */
+    private void inSnapshot(String query, java.util.function.BiConsumer<Map<String, Object>, DSLContext> check) {
+        SakilaDatabase.inSnapshot(snapshot -> {
+            var result = graphql.execute(Graphitron.newExecutionInput(snapshot, "{}", "test-user").query(query).build());
+            assertThat(result.getErrors()).isEmpty();
+            check.accept(result.getData(), snapshot);
+        });
+    }
+
+    /** The actors cast in any of {@code films}, each once, as film_actor holds them in {@code snapshot}. */
+    private static List<Integer> castIn(DSLContext snapshot, Integer... films) {
+        return snapshot.fetch("select distinct actor_id from film_actor where film_id = any(?) order by actor_id",
+            (Object) films).getValues(0, Integer.class);
+    }
+
+    /** A whole-collection answer: the request's data, the actor ids its snapshot holds, and the uncast actor. */
+    private record WholeCollection(Map<String, Object> data, List<Integer> actors, int uncast) {}
+
+    /**
+     * Runs {@code query} in one REPEATABLE READ transaction of its own, rolled back after, that
+     * first writes an actor cast in no film. No other connection sees that actor, so none can cast
+     * it: it is the row a semi-join applied without a filter value drops. Reads the actor ids in
+     * the same snapshot, so the answer can be held to the whole collection.
+     */
+    private WholeCollection withUncastActor(String query) {
+        try (var transaction = SakilaDatabase.dsl()) {
+            transaction.connection(c -> {
+                c.setAutoCommit(false);
+                c.setTransactionIsolation(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
+            });
+            try {
+                int uncast = ((Number) transaction.fetchValue(
+                    "insert into actor (first_name, last_name) values ('UNCAST', ?) returning actor_id",
+                    "TRANSLATED-FK")).intValue();
+                var result = graphql.execute(
+                    Graphitron.newExecutionInput(transaction, "{}", "test-user").query(query).build());
+                assertThat(result.getErrors()).isEmpty();
+                var actors = transaction.fetch("select actor_id from actor").getValues(0, Integer.class);
+                return new WholeCollection(result.getData(), actors, uncast);
+            } finally {
+                transaction.connection(java.sql.Connection::rollback);
+            }
+        }
+    }
+
     @Test
     void junctionChain_actorCastInTwoRequestedFilms_comesBackOnce() {
         // The claim the tier exists for. PENELOPE (actor 1) is cast in both requested films, so a
         // predicate that joined the junction instead of asking whether a junction row exists would
         // return her twice. containsExactlyInAnyOrder is multiset equality, so a duplicate fails it.
-        Map<String, Object> data = execute("""
+        inSnapshot("""
             { actorsByFilmIds(filmIds: ["%s", "%s"]) { actorId firstName } }
             """.formatted(
                 NodeIdEncoder.encode("Film", 1),
-                NodeIdEncoder.encode("Film", 2)));
-
-        assertThat(ints(data, "actorsByFilmIds", "actorId"))
-            .as("actor 1 is cast in both films and must appear exactly once")
-            .containsExactlyInAnyOrder(1, 2, 3);
+                NodeIdEncoder.encode("Film", 2)), (data, snapshot) -> {
+            assertThat(ints(data, "actorsByFilmIds", "actorId"))
+                .as("actor 1 is cast in both films and must appear exactly once")
+                .containsExactlyInAnyOrderElementsOf(castIn(snapshot, 1, 2))
+                .contains(1, 2, 3);
+        });
     }
 
     @Test
     void junctionChain_narrowsToOneFilmsCast() {
-        Map<String, Object> data = execute("""
+        inSnapshot("""
             { actorsByFilmIds(filmIds: ["%s"]) { actorId } }
-            """.formatted(NodeIdEncoder.encode("Film", 4)));
-
-        assertThat(ints(data, "actorsByFilmIds", "actorId"))
-            .as("only film 4's cast; the other two actors are cast in other films")
-            .containsExactly(2);
+            """.formatted(NodeIdEncoder.encode("Film", 4)), (data, snapshot) -> {
+            assertThat(ints(data, "actorsByFilmIds", "actorId"))
+                .as("only film 4's cast; actors cast only in other films are left out")
+                .containsExactlyInAnyOrderElementsOf(castIn(snapshot, 4))
+                .contains(2);
+        });
     }
 
     @Test
     void junctionChain_inputFieldForm_returnsTheSameRows() {
-        Map<String, Object> data = execute("""
+        inSnapshot("""
             { actorsByFilmFilter(filter: { filmIds: ["%s", "%s"] }) { actorId } }
             """.formatted(
                 NodeIdEncoder.encode("Film", 1),
-                NodeIdEncoder.encode("Film", 2)));
-
-        assertThat(ints(data, "actorsByFilmFilter", "actorId"))
-            .as("actor 4 is cast in nothing, so a supplied filter excludes it")
-            .containsExactlyInAnyOrder(1, 2, 3);
+                NodeIdEncoder.encode("Film", 2)), (data, snapshot) -> {
+            assertThat(ints(data, "actorsByFilmFilter", "actorId"))
+                .as("an actor cast in neither film, as the seed leaves actor 4, is excluded by a supplied filter")
+                .containsExactlyInAnyOrderElementsOf(castIn(snapshot, 1, 2))
+                .contains(1, 2, 3);
+        });
     }
 
     @Test
     void junctionChain_emptyList_contributesNoConjunct() {
-        Map<String, Object> data = execute("{ actorsByFilmIds(filmIds: []) { actorId } }");
+        var whole = withUncastActor("{ actorsByFilmIds(filmIds: []) { actorId } }");
 
-        assertThat(ints(data, "actorsByFilmIds", "actorId"))
+        assertThat(ints(whole.data(), "actorsByFilmIds", "actorId"))
             .as("an empty id list narrows by nothing")
-            .containsExactlyInAnyOrder(1, 2, 3, 4);
+            .containsExactlyInAnyOrderElementsOf(whole.actors())
+            .contains(1, 2, 3, 4, whole.uncast());
     }
 
     // ===== The absent filter value =====
@@ -272,42 +331,47 @@ class TranslatedFkTargetFilterExecutionTest {
     // optional filter field lowers to a correlated EXISTS, which is a semi-join: applied while the
     // field carries no value, the query stops meaning "the whole collection" and starts meaning
     // "the part of the collection that has the relation at all", with no error and no warning.
-    // Actor 4 is cast in no film, so it is exactly the row that disappears; each case below asserts
-    // it comes back. Three spellings of "no value" because a client can send any of them and they
+    // The seed casts actor 4 in no film, but another class may commit a cast row for it, so each case
+    // below also writes an actor of its own that no other connection sees and so none can cast
+    // ({@link #withUncastActor}): exactly the row that disappears. Each case asserts it comes back. Three spellings of "no value" because a client can send any of them and they
     // mean the same thing: the argument omitted, an empty input object, and an explicit null leaf.
 
     @Test
     void junctionChain_inputFieldForm_omittedArgument_contributesNoConjunct() {
-        Map<String, Object> data = execute("{ actorsByFilmFilter { actorId } }");
+        var whole = withUncastActor("{ actorsByFilmFilter { actorId } }");
 
-        assertThat(ints(data, "actorsByFilmFilter", "actorId"))
+        assertThat(ints(whole.data(), "actorsByFilmFilter", "actorId"))
             .as("an omitted filter returns the whole collection, the uncast actor included")
-            .containsExactlyInAnyOrder(1, 2, 3, 4);
+            .containsExactlyInAnyOrderElementsOf(whole.actors())
+            .contains(1, 2, 3, 4, whole.uncast());
     }
 
     @Test
     void junctionChain_inputFieldForm_emptyFilterObject_contributesNoConjunct() {
-        Map<String, Object> data = execute("{ actorsByFilmFilter(filter: {}) { actorId } }");
+        var whole = withUncastActor("{ actorsByFilmFilter(filter: {}) { actorId } }");
 
-        assertThat(ints(data, "actorsByFilmFilter", "actorId"))
-            .containsExactlyInAnyOrder(1, 2, 3, 4);
+        assertThat(ints(whole.data(), "actorsByFilmFilter", "actorId"))
+            .containsExactlyInAnyOrderElementsOf(whole.actors())
+            .contains(1, 2, 3, 4, whole.uncast());
     }
 
     @Test
     void junctionChain_inputFieldForm_explicitNullLeaf_contributesNoConjunct() {
-        Map<String, Object> data = execute("{ actorsByFilmFilter(filter: { filmIds: null }) { actorId } }");
+        var whole = withUncastActor("{ actorsByFilmFilter(filter: { filmIds: null }) { actorId } }");
 
-        assertThat(ints(data, "actorsByFilmFilter", "actorId"))
-            .containsExactlyInAnyOrder(1, 2, 3, 4);
+        assertThat(ints(whole.data(), "actorsByFilmFilter", "actorId"))
+            .containsExactlyInAnyOrderElementsOf(whole.actors())
+            .contains(1, 2, 3, 4, whole.uncast());
     }
 
     @Test
     void junctionChain_inputFieldForm_emptyLeafList_contributesNoConjunct() {
-        Map<String, Object> data = execute("{ actorsByFilmFilter(filter: { filmIds: [] }) { actorId } }");
+        var whole = withUncastActor("{ actorsByFilmFilter(filter: { filmIds: [] }) { actorId } }");
 
-        assertThat(ints(data, "actorsByFilmFilter", "actorId"))
+        assertThat(ints(whole.data(), "actorsByFilmFilter", "actorId"))
             .as("an empty list is no value, the same as the argument form's empty list")
-            .containsExactlyInAnyOrder(1, 2, 3, 4);
+            .containsExactlyInAnyOrderElementsOf(whole.actors())
+            .contains(1, 2, 3, 4, whole.uncast());
     }
 
     @Test
@@ -315,29 +379,31 @@ class TranslatedFkTargetFilterExecutionTest {
         // The report measured the drift on totalCount, which is the count path composing the same
         // condition: a semi-join applied there under-reports the collection's size, and a consumer
         // paging through the result sees a number that does not match what is there.
-        Map<String, Object> data = execute(
-            "{ actorsByFilmFilterConnection { totalCount nodes { actorId } } }");
+        var whole = withUncastActor("{ actorsByFilmFilterConnection { totalCount nodes { actorId } } }");
 
         @SuppressWarnings("unchecked")
-        var connection = (Map<String, Object>) data.get("actorsByFilmFilterConnection");
+        var connection = (Map<String, Object>) whole.data().get("actorsByFilmFilterConnection");
         assertThat(connection.get("totalCount"))
             .as("every actor counts, including the one cast in no film")
-            .isEqualTo(4);
-        assertThat(ints(connection, "nodes", "actorId")).containsExactlyInAnyOrder(1, 2, 3, 4);
+            .isEqualTo(whole.actors().size());
+        assertThat(ints(connection, "nodes", "actorId"))
+            .containsExactlyInAnyOrderElementsOf(whole.actors())
+            .contains(1, 2, 3, 4, whole.uncast());
     }
 
     @Test
     void junctionChain_connectionForm_suppliedFilter_countsTheNarrowedCollection() {
-        Map<String, Object> data = execute("""
+        inSnapshot("""
             { actorsByFilmFilterConnection(filter: { filmIds: ["%s"] }) { totalCount nodes { actorId } } }
-            """.formatted(NodeIdEncoder.encode("Film", 4)));
-
-        @SuppressWarnings("unchecked")
-        var connection = (Map<String, Object>) data.get("actorsByFilmFilterConnection");
-        assertThat(connection.get("totalCount"))
-            .as("with a value the filter narrows, and the count follows the page")
-            .isEqualTo(1);
-        assertThat(ints(connection, "nodes", "actorId")).containsExactly(2);
+            """.formatted(NodeIdEncoder.encode("Film", 4)), (data, snapshot) -> {
+            @SuppressWarnings("unchecked")
+            var connection = (Map<String, Object>) data.get("actorsByFilmFilterConnection");
+            var cast = castIn(snapshot, 4);
+            assertThat(connection.get("totalCount"))
+                .as("with a value the filter narrows, and the count follows the page")
+                .isEqualTo(cast.size());
+            assertThat(ints(connection, "nodes", "actorId")).containsExactlyInAnyOrderElementsOf(cast).contains(2);
+        });
     }
 
     @Test

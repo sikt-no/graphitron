@@ -59,8 +59,10 @@ class RootFieldExecutionTest {
 
     @Test
     void filterlessPlainListRoot_returnsEveryRowInKeyOrder() {
-        var actors = list(execute("{ allActors { firstName } }"), "allActors");
-        assertThat(actors).extracting(a -> a.get("firstName"))
+        // Other classes may commit actors of their own, so the seeded four are picked out by key.
+        var actors = list(execute("{ allActors { actorId firstName } }"), "allActors");
+        assertThat(actors).filteredOn(a -> List.of(1, 2, 3, 4).contains(a.get("actorId")))
+            .extracting(a -> a.get("firstName"))
             .containsExactly("PENELOPE", "NICK", "ED", "JOAN");
     }
 

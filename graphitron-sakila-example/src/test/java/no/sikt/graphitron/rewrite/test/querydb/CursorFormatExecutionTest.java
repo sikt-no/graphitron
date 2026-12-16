@@ -135,10 +135,21 @@ class CursorFormatExecutionTest {
         String cursor = graphitron9Cursor(FILM_ACTOR, FILM_ACTOR.ACTOR_ID.eq(1).and(FILM_ACTOR.FILM_ID.eq(2)),
             FILM_ACTOR.ACTOR_ID, FILM_ACTOR.FILM_ID);
         assertThat(decode(cursor)).isEqualTo("[1, 2]");
-        var data = execute("{ filmActorsFaceted(first: 2, after: \"" + cursor + "\") { nodes { actorId filmId } } }");
-        var nodes = (List<Map<String, Object>>) ((Map<String, Object>) data.get("filmActorsFaceted")).get("nodes");
-        assertThat(nodes).extracting(n -> List.of(n.get("actorId"), n.get("filmId")))
-            .containsExactly(List.of(1, 3), List.of(2, 1));
+        // Other classes may commit cast rows of their own, so the page is held to the two rows after
+        // (1, 2) in key order as one snapshot holds them, the request read in that snapshot.
+        SakilaDatabase.inSnapshot(snapshot -> {
+            var result = graphql.execute(Graphitron.newExecutionInput(snapshot, "{}", "test-user")
+                .query("{ filmActorsFaceted(first: 2, after: \"" + cursor + "\") { nodes { actorId filmId } } }").build());
+            assertThat(result.getErrors()).isEmpty();
+            var nodes = (List<Map<String, Object>>) ((Map<String, Object>) ((Map<String, Object>) result.getData())
+                .get("filmActorsFaceted")).get("nodes");
+            var expected = snapshot.fetch("select actor_id, film_id from film_actor where (actor_id, film_id) > (1, 2)"
+                    + " order by actor_id, film_id limit 2")
+                .map(r -> List.<Object>of(r.get(0, Integer.class), r.get(1, Integer.class)));
+            assertThat(nodes).extracting(n -> List.of(n.get("actorId"), n.get("filmId")))
+                .containsExactlyElementsOf(expected)
+                .as("the seeded pair after (1, 2) heads the page").first().isEqualTo(List.of(1, 3));
+        });
     }
 
     @Test

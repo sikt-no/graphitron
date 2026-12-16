@@ -7,11 +7,7 @@ import no.sikt.graphitron.generated.convertedtenant.Graphitron;
 import no.sikt.graphitron.generated.convertedtenant.schema.GraphitronRuntime;
 import no.sikt.graphitron.rewrite.test.services.OrgTenantSessionIdentity;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
-import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
-import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,21 +27,21 @@ import static org.assertj.core.api.Assertions.assertThat;
  * the converted-tenant fixture package (compiled with {@code <tenantColumn>owner_org</tenantColumn>};
  * see {@code converted-tenant.graphqls}). {@code owner_org} is a {@code bigint} domain a jOOQ
  * converter maps to {@code String}, so the SQL binds {@code "0186"} as {@code 186}; the router
- * must agree, whichever spelling the client or the consumer supplied. Two databases
- * ({@code org_tenant_186}, {@code org_tenant_1120}) each hold their own tenant's {@code org_site}
- * rows behind counting {@code DataSource}s, which the request's connection source keys by the
- * canonical spelling the runtime hands it.
+ * must agree, whichever spelling the client or the consumer supplied. Each tenant is a counting
+ * {@code DataSource} of its own over the shared database, which the request's connection source
+ * keys by the canonical spelling the runtime hands it; which pool opened a connection is what says
+ * where a request was routed.
+ *
+ * <p>The tests are consumers of the shared database, which they do not own, and assume other
+ * classes write to it at the same moment. They read the {@code org_site} rows {@code init.sql}
+ * seeds, two for tenant 186 and one for tenant 1120, and assert over those by name.
  */
 @ExecutionTier
 @SuppressWarnings("unchecked")
 class ConvertedTenantRoutingExecutionTest {
 
-    @AutoClose
-    static DSLContext dsl;
     static String jdbcUrl, jdbcUser, jdbcPassword;
 
-    static final String DB_186 = "org_tenant_186";
-    static final String DB_1120 = "org_tenant_1120";
     static final AtomicInteger OPENED_186 = new AtomicInteger();
     static final AtomicInteger OPENED_1120 = new AtomicInteger();
     static final AtomicInteger OPENED_DEFAULT = new AtomicInteger();
@@ -59,36 +55,10 @@ class ConvertedTenantRoutingExecutionTest {
         jdbcUser = SakilaDatabase.user();
         jdbcPassword = SakilaDatabase.password();
 
-        dsl = SakilaDatabase.dsl();
-
-        for (String db : List.of(DB_186, DB_1120)) {
-            SakilaDatabase.createTenantDatabase(db);
-            try (var tenant = DSL.using(SakilaDatabase.tenantUrl(db), jdbcUser, jdbcPassword)) {
-                tenant.execute("create domain org_code_domain as bigint");
-                tenant.execute("create table org_site (site_id int primary key,"
-                    + " owner_org org_code_domain not null, issuer_org org_code_domain,"
-                    + " site_name varchar(50) not null)");
-            }
-        }
-        try (var t = DSL.using(SakilaDatabase.tenantUrl(DB_186), jdbcUser, jdbcPassword)) {
-            t.execute("insert into org_site values (1, 186, 186, 'Tromsø main'), (2, 186, null, 'Tromsø annex')");
-        }
-        try (var t = DSL.using(SakilaDatabase.tenantUrl(DB_1120), jdbcUser, jdbcPassword)) {
-            t.execute("insert into org_site values (3, 1120, 1120, 'Trondheim main')");
-        }
-
-        BY_TENANT.put("186", countingDataSource(DB_186, OPENED_186));
-        BY_TENANT.put("1120", countingDataSource(DB_1120, OPENED_1120));
+        BY_TENANT.put("186", countingDataSource("186", OPENED_186));
+        BY_TENANT.put("1120", countingDataSource("1120", OPENED_1120));
         defaultPool = countingDataSource(null, OPENED_DEFAULT);
         graphql = new GraphitronRuntime(SQLDialect.POSTGRES).newGraphQL(Graphitron.buildSchema(b -> {})).build();
-    }
-
-    @AfterAll
-    static void stopDatabase() {
-        if (dsl != null) {
-            SakilaDatabase.dropTenantDatabase(DB_186);
-            SakilaDatabase.dropTenantDatabase(DB_1120);
-        }
     }
 
     @BeforeEach
@@ -109,10 +79,14 @@ class ConvertedTenantRoutingExecutionTest {
         return execute(graphql, BY_TENANT, query, List.of("186"), "converted-tenant");
     }
 
+    /** The {@code org_site} rows {@code init.sql} seeds, by name. */
+    private static final List<String> SEEDED_SITES = List.of("Tromsø main", "Tromsø annex", "Trondheim main");
+
+    /** The seeded sites among the field's answer, by name; another class's rows are not this class's to count. */
     private static List<Object> siteNames(ExecutionResult result, String field) {
         assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
         return ((List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get(field))
-            .stream().map(site -> site.get("siteName")).toList();
+            .stream().map(site -> site.get("siteName")).filter(SEEDED_SITES::contains).toList();
     }
 
     private int openedAnywhere() {
@@ -153,10 +127,12 @@ class ConvertedTenantRoutingExecutionTest {
         // and so the pool it looks up and the tenant its mount receives, is the column's "186".
         var opened = new AtomicInteger();
 
-        var result = execute(graphql, Map.of("186", countingDataSource(DB_186, opened)),
+        var result = execute(graphql, Map.of("186", countingDataSource("186", opened)),
             "{ sitesNarrowable { siteName } }", List.of("0186"), "consumer-spelled");
 
-        assertThat(siteNames(result, "sitesNarrowable")).containsExactlyInAnyOrder("Tromsø main", "Tromsø annex");
+        // Un-narrowed, the one tenant's connection reads every site on the shared database, the
+        // other tenant's seeded site included: which pool answered is the routing claim here.
+        assertThat(siteNames(result, "sitesNarrowable")).contains("Tromsø main", "Tromsø annex");
         assertThat(opened.get()).isPositive();
         assertThat(OrgTenantSessionIdentity.MOUNTS.stream()
                 .filter(m -> "consumer-spelled".equals(m.sub()))
@@ -197,21 +173,20 @@ class ConvertedTenantRoutingExecutionTest {
         assertThat(openedAnywhere()).isZero();
     }
 
-    /** A DataSource over one database counting acquisitions; {@code database} null is the main one. */
-    private static DataSource countingDataSource(String database, AtomicInteger counter) {
-        String url = database == null ? jdbcUrl : SakilaDatabase.tenantUrl(database);
+    /** A DataSource over the shared database counting acquisitions, for {@code tenant}; null is the default source. */
+    private static DataSource countingDataSource(String tenant, AtomicInteger counter) {
         return (DataSource) Proxy.newProxyInstance(
             ConvertedTenantRoutingExecutionTest.class.getClassLoader(),
             new Class<?>[]{DataSource.class},
             (proxy, method, args) -> {
                 if (method.getName().equals("getConnection")) {
                     counter.incrementAndGet();
-                    return SakilaDatabase.connect(url, jdbcUser, jdbcPassword);
+                    return SakilaDatabase.connect(jdbcUrl, jdbcUser, jdbcPassword);
                 }
                 return switch (method.getName()) {
                     case "hashCode" -> System.identityHashCode(proxy);
                     case "equals" -> proxy == args[0];
-                    case "toString" -> "orgTenantDataSource:" + (database == null ? "default" : database);
+                    case "toString" -> "orgTenantDataSource:" + (tenant == null ? "default" : tenant);
                     default -> throw new UnsupportedOperationException(method.getName());
                 };
             });

@@ -8,10 +8,9 @@ import no.sikt.graphitron.generated.outboxbegin.schema.GraphitronConnectionInstr
 import no.sikt.graphitron.generated.outboxbegin.schema.GraphitronTransactionProvider;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
-import org.jooq.CloseableDSLContext;
+import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.SQLDialect;
-import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
@@ -32,28 +31,21 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code mutation_scope_marker} records its transaction id ({@code xmin}) and the WAL insert position
  * when it was written ({@code lsn}); one backend's statements run in order, so a lower {@code lsn} in
  * one transaction is a row written before.
- *
- * <p>The rows a committed field leaves are a subject here, read back out of band, so the class runs on a
- * database of its own ({@link SakilaDatabase#createSeededDatabase}).
  */
 @ExecutionTier
 class OutboxBeginExecutionTest {
 
-    /** The database this class commits to, seeded as the shared one is and dropped when the class ends. */
-    private static final String DATABASE = "outbox_begin";
-
     private static final String CLAIMS = "{\"sub\":\"test-user\"}";
 
     @AutoClose
-    static CloseableDSLContext dsl;
+    static DSLContext dsl;
     static DataSource pool;
     static GraphQL graphql;
 
     @BeforeAll
     static void start() {
-        SakilaDatabase.createSeededDatabase(DATABASE);
-        dsl = DSL.using(SakilaDatabase.tenantUrl(DATABASE), SakilaDatabase.user(), SakilaDatabase.password());
-        String url = SakilaDatabase.tenantUrl(DATABASE), user = SakilaDatabase.user(), password = SakilaDatabase.password();
+        dsl = SakilaDatabase.dsl();
+        String url = SakilaDatabase.url(), user = SakilaDatabase.user(), password = SakilaDatabase.password();
         pool = (DataSource) Proxy.newProxyInstance(OutboxBeginExecutionTest.class.getClassLoader(),
             new Class<?>[] {DataSource.class},
             (proxy, method, args) -> switch (method.getName()) {
@@ -67,11 +59,11 @@ class OutboxBeginExecutionTest {
     }
 
     @AfterAll
-    static void dropTheDatabase() {
-        if (dsl != null) {
-            dsl.close();
-        }
-        SakilaDatabase.dropTenantDatabase(DATABASE);
+    static void removeWhatWasWritten() {
+        dsl.execute("delete from outbox where payload ->> 'where' like 'Mutation.begin%'"
+            + " or payload ->> 'marker' like 'outbox-begin-%' or payload ->> 'operation' like 'Begin%'");
+        dsl.execute("delete from mutation_scope_marker where marker like 'outbox-begin-%'");
+        dsl.execute("delete from mutation_scope_deferred_child where marker like 'outbox-begin-%'");
     }
 
     private static String marker() {

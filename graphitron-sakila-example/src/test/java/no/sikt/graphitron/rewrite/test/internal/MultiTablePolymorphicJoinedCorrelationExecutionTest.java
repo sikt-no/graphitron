@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.internal;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.GraphQL;
 import no.sikt.graphitron.generated.Graphitron;
@@ -8,6 +9,7 @@ import org.jooq.DSLContext;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
 import java.util.Map;
@@ -40,23 +42,47 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       binding the parent {@code film_id}. {@code InvCondMember} auto-discovers its FK.</li>
  * </ul>
  *
- * <p>Seed data (init.sql): {@code film_actor} links film 1 to actors PENELOPE(1) and NICK(2), and
- * film 4 to actor NICK(2) only; {@code inventory} covers films 1-3 but not film 4. So film 1
- * exercises both participants and multi-row fan-out; film 4 gives a deterministic single-branch
- * (single-cardinality) assertion where only the actor participant matches.
+ * <p>The films are the class's own, written in {@code @BeforeAll} on a context whose writes no other
+ * connection sees ({@link SakilaDatabase#rolledBackDsl}): other classes may commit cast and inventory
+ * rows of their own into the seeded films while this one runs, but none can reach a film it cannot
+ * see. {@link #castFilm} has PENELOPE(1) and NICK(2) in its cast and one inventory row, so it
+ * exercises both participants and multi-row fan-out; {@link #soloFilm} has NICK alone and no
+ * inventory, a deterministic single-branch (single-cardinality) case where only the actor
+ * participant matches.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 class MultiTablePolymorphicJoinedCorrelationExecutionTest {
 
     @AutoClose
     static DSLContext dsl;
     static GraphQL graphql;
 
+    /** A film cast with PENELOPE and NICK, holding one inventory row, {@link #castFilmInventory}. */
+    static String castFilm;
+    static int castFilmInventory;
+    /** A film cast with NICK alone, holding no inventory. */
+    static String soloFilm;
+
     @BeforeAll
     static void startDatabase() {
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
+        castFilm = String.valueOf(film("cast"));
+        soloFilm = String.valueOf(film("solo"));
+        dsl.execute("insert into film_actor (actor_id, film_id) values (1, ?), (2, ?), (2, ?)",
+            Integer.valueOf(castFilm), Integer.valueOf(castFilm), Integer.valueOf(soloFilm));
+        // init.sql seeds inventory under explicit ids and leaves the sequence behind them, so the
+        // row takes a key the class chose: its own film's id, offset far past the ids the sequence hands out.
+        castFilmInventory = 900_000 + Integer.parseInt(castFilm);
+        dsl.execute("insert into inventory (inventory_id, film_id, store_id) values (?, ?, 1)",
+            castFilmInventory, Integer.valueOf(castFilm));
 
         graphql = Graphitron.newGraphQL().build();
+    }
+
+    private static int film(String name) {
+        return ((Number) dsl.fetchValue("insert into film (title, language_id) values (?, 1) returning film_id",
+            "MULTI-TABLE-JOINED-" + name + "-" + java.util.UUID.randomUUID())).intValue();
     }
 
 
@@ -86,7 +112,7 @@ class MultiTablePolymorphicJoinedCorrelationExecutionTest {
 
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> memberFilms(String selection) {
-        var film = filmById("1", "membersViaJunction { __typename " + selection + " }");
+        var film = filmById(castFilm, "membersViaJunction { __typename " + selection + " }");
         return (List<Map<String, Object>>) film.get("membersViaJunction");
     }
 
@@ -109,9 +135,9 @@ class MultiTablePolymorphicJoinedCorrelationExecutionTest {
             var inventories = members.stream().filter(m -> "FilmInventory".equals(m.get("__typename"))).toList();
             assertThat(actors).hasSize(2);
             assertThat(inventories).hasSize(1);
-            assertThat(filmIds(inventories.get(0), "films")).as(fragments).containsExactly(1);
+            assertThat(filmIds(inventories.get(0), "films")).as(fragments).containsExactly(Integer.valueOf(castFilm));
             for (var actor : actors) {
-                assertThat(filmIds(actor, "films")).as(fragments).contains(1);
+                assertThat(filmIds(actor, "films")).as(fragments).contains(Integer.valueOf(castFilm));
             }
         }
     }
@@ -134,10 +160,10 @@ class MultiTablePolymorphicJoinedCorrelationExecutionTest {
     @SuppressWarnings("unchecked")
     @Test
     void multiHopList_bridgesJunction_bothParticipantsContribute() {
-        // Film 1: the ActorMember branch bridges film_actor to reach PENELOPE(1) and NICK(2); the
-        // FilmInventory branch auto-discovers inventory 1. A flipped junction orientation or a
-        // dropped hop-0 correlation would return the wrong actors, or all actors.
-        var film = filmById("1", "membersViaJunction " + CAST_SELECTION);
+        // The cast film: the ActorMember branch bridges film_actor to reach PENELOPE(1) and NICK(2);
+        // the FilmInventory branch auto-discovers its one inventory row. A flipped junction orientation
+        // or a dropped hop-0 correlation would return the wrong actors, or all actors.
+        var film = filmById(castFilm, "membersViaJunction " + CAST_SELECTION);
         var members = (List<Map<String, Object>>) film.get("membersViaJunction");
 
         var actorNames = members.stream()
@@ -148,19 +174,19 @@ class MultiTablePolymorphicJoinedCorrelationExecutionTest {
             .map(r -> (Integer) r.get("rowId")).toList();
 
         assertThat(actorNames)
-            .as("film 1's cast via the film_actor junction (multi-hop ActorMember branch)")
+            .as("the film's cast via the film_actor junction (multi-hop ActorMember branch)")
             .containsExactlyInAnyOrder("PENELOPE", "NICK");
         assertThat(inventoryIds)
-            .as("film 1's inventory via the auto-discovered FK (FilmInventory branch)")
-            .containsExactly(1);
+            .as("the film's inventory via the auto-discovered FK (FilmInventory branch)")
+            .containsExactly(castFilmInventory);
     }
 
     @SuppressWarnings("unchecked")
     @Test
     void multiHopSingle_deterministicWhenOnlyActorBranchMatches() {
-        // Film 4 has one cast member (NICK, actor 2) and no inventory, so the single-cardinality
+        // The solo film has one cast member (NICK, actor 2) and no inventory, so the single-cardinality
         // field resolves deterministically to the multi-hop ActorMember branch.
-        var film = filmById("4", "firstMemberViaJunction " + CAST_SELECTION);
+        var film = filmById(soloFilm, "firstMemberViaJunction " + CAST_SELECTION);
         var member = (Map<String, Object>) film.get("firstMemberViaJunction");
         assertThat(member)
             .containsEntry("__typename", "ActorMember")
@@ -171,9 +197,9 @@ class MultiTablePolymorphicJoinedCorrelationExecutionTest {
     @SuppressWarnings("unchecked")
     @Test
     void multiHopConnection_paginatesMultiTableDispatch() {
-        // The windowed-CTE connection arm over the same multi-hop route: film 1 yields three edges
-        // (PENELOPE, NICK, inventory 1) within the first page.
-        var film = filmById("1",
+        // The windowed-CTE connection arm over the same multi-hop route: the cast film yields three
+        // edges (PENELOPE, NICK, its inventory row) within the first page.
+        var film = filmById(castFilm,
             "membersViaJunctionConnection(first: 5) { edges { node " + CAST_SELECTION + " } totalCount }");
         var conn = (Map<String, Object>) film.get("membersViaJunctionConnection");
         var edges = (List<Map<String, Object>>) conn.get("edges");
@@ -196,9 +222,9 @@ class MultiTablePolymorphicJoinedCorrelationExecutionTest {
     @SuppressWarnings("unchecked")
     @Test
     void conditionList_joinsParentOnPredicate_bothParticipantsContribute() {
-        // Film 1: ActorCondMember correlates by filmActorsViaCondition (EXISTS over film_actor),
-        // reaching PENELOPE and NICK; InvCondMember auto-discovers inventory 1.
-        var film = filmById("1", "castByCondition " + COND_SELECTION);
+        // The cast film: ActorCondMember correlates by filmActorsViaCondition (EXISTS over film_actor),
+        // reaching PENELOPE and NICK; InvCondMember auto-discovers its inventory row.
+        var film = filmById(castFilm, "castByCondition " + COND_SELECTION);
         var members = (List<Map<String, Object>>) film.get("castByCondition");
 
         var actorNames = members.stream()
@@ -209,16 +235,16 @@ class MultiTablePolymorphicJoinedCorrelationExecutionTest {
             .map(r -> (Integer) r.get("rowId")).toList();
 
         assertThat(actorNames)
-            .as("film 1's cast via the condition predicate (ActorCondMember branch)")
+            .as("the film's cast via the condition predicate (ActorCondMember branch)")
             .containsExactlyInAnyOrder("PENELOPE", "NICK");
-        assertThat(inventoryIds).containsExactly(1);
+        assertThat(inventoryIds).containsExactly(castFilmInventory);
     }
 
     @SuppressWarnings("unchecked")
     @Test
     void conditionSingle_deterministicWhenOnlyActorBranchMatches() {
-        // Film 4: only the condition-correlated actor branch matches (NICK), no inventory.
-        var film = filmById("4", "firstByCondition " + COND_SELECTION);
+        // The solo film: only the condition-correlated actor branch matches (NICK), no inventory.
+        var film = filmById(soloFilm, "firstByCondition " + COND_SELECTION);
         var member = (Map<String, Object>) film.get("firstByCondition");
         assertThat(member)
             .containsEntry("__typename", "ActorCondMember")

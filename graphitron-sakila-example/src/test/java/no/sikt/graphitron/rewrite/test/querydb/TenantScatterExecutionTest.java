@@ -6,11 +6,7 @@ import no.sikt.graphitron.generated.multitenant.schema.GraphitronTransactionProv
 import no.sikt.graphitron.generated.multitenant.schema.OwnedConnections;
 import no.sikt.graphitron.generated.multitenant.schema.OwnedConnections.Outcome;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
-import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
-import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -35,58 +31,43 @@ import static org.assertj.core.api.Assertions.assertThat;
  * open/close connection counts). The unit-tier sibling ({@code TenantScatterSubstrateTest} in the
  * generator module) pins the cap, deadline, ordering, re-entrancy, and straggler contracts over
  * fake JDBC; this class proves the same helper drives real connections.
+ *
+ * <p>The tests are consumers of the shared database, which they do not own, and assume other
+ * classes write to it at the same moment. A tenant is a connection, not a database: each tenant's
+ * {@code DataSource} opens a connection to the shared database and names it with
+ * {@code application_name}, so what a worker reads off its connection says which tenant's connection
+ * it ran on.
  */
 @ExecutionTier
 class TenantScatterExecutionTest {
 
-    @AutoClose
-    static DSLContext dsl;                 // default database, out-of-band setup/cleanup
     static String jdbcUrl, jdbcUser, jdbcPassword;
+
+    /** What each tenant's connection names itself, and so what a worker reads back on it. */
+    private static final String TENANT_1 = "scatter_t1";
+    private static final String TENANT_2 = "scatter_t2";
 
     @BeforeAll
     static void startDatabase() {
         jdbcUrl = SakilaDatabase.url();
         jdbcUser = SakilaDatabase.user();
         jdbcPassword = SakilaDatabase.password();
-
-        dsl = SakilaDatabase.dsl();
-
-        // Real database-per-tenant. tenant_2's film table stays deliberately empty: an empty
-        // result is a Success carrying an empty value, distinct from Failed.
-        for (String db : List.of("scatter_t1", "scatter_t2")) {
-            SakilaDatabase.createTenantDatabase(db);
-            try (var tenant = DSL.using(SakilaDatabase.tenantUrl(db), jdbcUser, jdbcPassword)) {
-                tenant.execute("create table film (film_id int primary key, title text not null)");
-                TenantSessionFixture.installSessionObjects(tenant);
-            }
-        }
-        try (var t1 = DSL.using(SakilaDatabase.tenantUrl("scatter_t1"), jdbcUser, jdbcPassword)) {
-            t1.execute("insert into film values (1, 'Tenant One Film')");
-        }
-    }
-
-    @AfterAll
-    static void stopDatabase() {
-        if (dsl != null) {
-            SakilaDatabase.dropTenantDatabase("scatter_t1");
-            SakilaDatabase.dropTenantDatabase("scatter_t2");
-        }
     }
 
     @Test
     void scatter_runsTenantsGenuinelyInParallel_eachWorkerOnItsOwnTenantsConnection() {
         var runtime = new GraphitronRuntime(SQLDialect.POSTGRES, null, 2, Duration.ofSeconds(10));
         var source = Sources.multitenant("{}", dataSource(null, null, null),
-            Map.of(1, dataSource("scatter_t1", null, null), 2, dataSource("scatter_t2", null, null)));
+            Map.of(1, dataSource(TENANT_1, null, null), 2, dataSource(TENANT_2, null, null)));
         var tenants = new OwnedConnections(runtime, CommitPolicy.COMMIT, source);
         try {
             var spans = Collections.synchronizedList(new ArrayList<long[]>());
             List<Outcome<String>> outcomes = tenants.scatter(List.of(1, 2), perTenant -> {
                 long start = System.nanoTime();
-                String database = perTenant.fetchOne("select current_database() from pg_sleep(0.5)")
+                String connection = perTenant.fetchOne("select current_setting('application_name') from pg_sleep(0.5)")
                     .get(0, String.class);
                 spans.add(new long[] {start, System.nanoTime()});
-                return database;
+                return connection;
             }, false);
 
             // Two 500ms sleeps under a cap of 2 overlap: each worker's sleep starts before the
@@ -98,8 +79,8 @@ class TenantScatterExecutionTest {
             assertThat(outcomes)
                 .as("each worker ran on its own tenant's connection, under concurrency")
                 .allSatisfy(o -> assertThat(o).isInstanceOf(Outcome.Success.class));
-            assertThat(((Outcome.Success<String>) outcomes.get(0)).value()).isEqualTo(SakilaDatabase.tenantName("scatter_t1"));
-            assertThat(((Outcome.Success<String>) outcomes.get(1)).value()).isEqualTo(SakilaDatabase.tenantName("scatter_t2"));
+            assertThat(((Outcome.Success<String>) outcomes.get(0)).value()).isEqualTo(TENANT_1);
+            assertThat(((Outcome.Success<String>) outcomes.get(1)).value()).isEqualTo(TENANT_2);
         } finally {
             tenants.releaseAll();
         }
@@ -109,15 +90,19 @@ class TenantScatterExecutionTest {
     void scatter_emptyResultTenantIsSuccessCarryingAnEmptyValue_distinctFromFailed() {
         var runtime = new GraphitronRuntime(SQLDialect.POSTGRES);
         var source = Sources.multitenant("{}", dataSource(null, null, null),
-            Map.of(1, dataSource("scatter_t1", null, null), 2, dataSource("scatter_t2", null, null)));
+            Map.of(1, dataSource(TENANT_1, null, null), 2, dataSource(TENANT_2, null, null)));
         var tenants = new OwnedConnections(runtime, CommitPolicy.COMMIT, source);
         try {
+            // Each worker reads the rows its tenant is scoped to, the way row-level security scopes
+            // them: tenant 1's connection is scoped to the seeded film ACADEMY DINOSAUR, tenant 2's
+            // to nothing, so tenant 2's read legitimately yields no rows.
             List<Outcome<List<String>>> outcomes = tenants.scatter(List.of(1, 2), perTenant ->
-                perTenant.fetch("select title from film order by title").getValues("title", String.class), false);
+                perTenant.fetch("select title from film where film_id = 1"
+                    + " and current_setting('application_name') = ?", TENANT_1).getValues("title", String.class), false);
 
             assertThat(outcomes.get(0)).isInstanceOf(Outcome.Success.class);
             assertThat(((Outcome.Success<List<String>>) outcomes.get(0)).value())
-                .containsExactly("Tenant One Film");
+                .containsExactly("ACADEMY DINOSAUR");
             assertThat(outcomes.get(1))
                 .as("RLS-style row scoping legitimately yields nothing: Success-empty, never Failed")
                 .isInstanceOf(Outcome.Success.class);
@@ -133,7 +118,7 @@ class TenantScatterExecutionTest {
         AtomicInteger closed = new AtomicInteger();
         var runtime = new GraphitronRuntime(SQLDialect.POSTGRES);
         var source = Sources.multitenant("{}", dataSource(null, opened, closed),
-            Map.of(1, dataSource("scatter_t1", opened, closed), 2, dataSource("scatter_t2", opened, closed)));
+            Map.of(1, dataSource(TENANT_1, opened, closed), 2, dataSource(TENANT_2, opened, closed)));
         var tenants = new OwnedConnections(runtime, CommitPolicy.COMMIT, source);
 
         List<Outcome<Integer>> outcomes = tenants.scatter(List.of(1, 2), perTenant ->
@@ -154,7 +139,7 @@ class TenantScatterExecutionTest {
         AtomicInteger closed = new AtomicInteger();
         var runtime = new GraphitronRuntime(SQLDialect.POSTGRES);
         var source = Sources.multitenant("{}", dataSource(null, opened, closed),
-            Map.of(1, dataSource("scatter_t1", opened, closed), 2, dataSource("scatter_t2", opened, closed)));
+            Map.of(1, dataSource(TENANT_1, opened, closed), 2, dataSource(TENANT_2, opened, closed)));
         var tenants = new OwnedConnections(runtime, CommitPolicy.COMMIT, source);
         try {
             List<Outcome<Integer>> outcomes = tenants.scatter(List.of(1, 2), perTenant ->
@@ -174,24 +159,27 @@ class TenantScatterExecutionTest {
     // ===== helpers =====
 
     /**
-     * A DataSource over {@code db} (or the default database when null), optionally counting
-     * physical opens and closes so the leak assertion reads straight off the counters.
+     * A DataSource over the shared database whose connections name themselves {@code tenant} (or
+     * {@code default} when null), optionally counting physical opens and closes so the leak
+     * assertion reads straight off the counters.
      */
-    private static DataSource dataSource(String db, AtomicInteger opened, AtomicInteger closed) {
-        String url = db == null ? jdbcUrl : SakilaDatabase.tenantUrl(db);
+    private static DataSource dataSource(String tenant, AtomicInteger opened, AtomicInteger closed) {
+        String name = tenant == null ? "default" : tenant;
         return (DataSource) Proxy.newProxyInstance(
             TenantScatterExecutionTest.class.getClassLoader(),
             new Class<?>[]{DataSource.class},
             (proxy, method, args) -> {
                 if (method.getName().equals("getConnection")) {
                     if (opened != null) opened.incrementAndGet();
+                    // The connection's startup value, so a reset to it on release or mount keeps the name.
+                    String url = jdbcUrl + (jdbcUrl.contains("?") ? "&" : "?") + "ApplicationName=" + name;
                     Connection real = SakilaDatabase.connect(url, jdbcUser, jdbcPassword);
                     return closed == null ? real : countingClose(real, closed);
                 }
                 return switch (method.getName()) {
                     case "hashCode" -> System.identityHashCode(proxy);
                     case "equals" -> proxy == args[0];
-                    case "toString" -> "dataSource:" + (db == null ? "default" : db);
+                    case "toString" -> "dataSource:" + name;
                     default -> throw new UnsupportedOperationException(method.getName());
                 };
             });

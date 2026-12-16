@@ -183,6 +183,10 @@ public final class FactGraphs implements AutoCloseable {
 
 
     private FactGraphs() {
+        this(Path.of("target", "fact-scenarios"));
+    }
+
+    private FactGraphs(Path directory) {
         var plain = new LinkedHashMap<String, CorpusDocuments.Document>();
         FactDocuments.claimed().forEach((document, claim) ->
             plain.put(FactDocuments.path(claim, document), document));
@@ -191,7 +195,7 @@ public final class FactGraphs implements AutoCloseable {
         this.classpath = ClasspathCorpus.entries();
         // Under the module's own build output, and kept: a failing scenario's rendered folder is
         // where its expanded schema is read.
-        this.directory = Path.of("target", "fact-scenarios").toAbsolutePath();
+        this.directory = directory.toAbsolutePath();
         var homes = directory.resolve("stores");
         sweepStoreHomes(homes);
         this.stores = homes.resolve(Long.toString(ProcessHandle.current().pid()));
@@ -295,6 +299,25 @@ public final class FactGraphs implements AutoCloseable {
     /** A class's handle on the population, to register as an extension. */
     public static Reader reader() {
         return new Reader();
+    }
+
+    /**
+     * A population of its own under {@code target/fact-scenarios-}{@code name}, which no other class
+     * captures into: for a test whose subject needs a document nobody has captured yet, which the
+     * run's population cannot promise once the corpus has been read. The caller closes it.
+     */
+    static FactGraphs ownPopulation(String name) {
+        return new FactGraphs(Path.of("target", "fact-scenarios-" + name));
+    }
+
+    /**
+     * A handle on {@code population} rather than the run's, for a test holding a population of its
+     * own; not registered as an extension, so the caller ends it with {@link Reader#closeReaders}.
+     */
+    static Reader readerOver(FactGraphs population) {
+        var reader = new Reader();
+        reader.population = population;
+        return reader;
     }
 
     /** How many stores populations have opened in this JVM, for a module accounting for its boots. */
@@ -992,7 +1015,12 @@ public final class FactGraphs implements AutoCloseable {
         }
 
         @Override
-        public synchronized void afterAll(ExtensionContext context) {
+        public void afterAll(ExtensionContext context) {
+            closeReaders();
+        }
+
+        /** Closes the readers this handle minted, as the end of its class does. */
+        synchronized void closeReaders() {
             readers.values().forEach(StoreReader::close);
             readers.clear();
             views.values().forEach(view -> {

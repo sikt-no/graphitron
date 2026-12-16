@@ -16,9 +16,11 @@ import java.util.UUID;
  * <p>One database per test JVM, shared by every class and never reset. With {@code test.db.url}
  * set (the {@code local-db} profile) it is the database that property names; otherwise one
  * container is started on first use, seeded from {@code init.sql}, and stopped with the JVM.
- * Other classes read and write it concurrently, so a test changes only rows it created and reads
- * only rows it can name; it may commit, and {@link #rolledBackDsl} is the convenient way to leave
- * nothing behind. {@code docs/architecture/how-to/testing.adoc}, Execution tier, states the rule.
+ * Tests are consumers of this database, not its owners, and assume concurrent writers: a test
+ * changes only rows it created and reads only rows it can name. It may commit, and
+ * {@link #rolledBackDsl} is the convenient way to leave nothing behind. A test that needs several
+ * tenants opens several connections to this one database. {@code docs/architecture/how-to/testing.adoc},
+ * Execution tier, states the rule.
  */
 public final class SakilaDatabase {
 
@@ -80,6 +82,29 @@ public final class SakilaDatabase {
         context.configuration().set(new SavepointTransactions(connection));
         context.configuration().data(ROLLED_BACK, connection);
         return context;
+    }
+
+    /**
+     * Runs {@code reads} in one read-only REPEATABLE READ snapshot of the shared database, on a
+     * connection of its own that is rolled back when {@code reads} returns. Every statement run on the
+     * context it is handed, a GraphQL request's included, sees the rows the first statement saw, so a
+     * sibling's commit cannot fall between two reads a case compares: a page and the rows it is held
+     * to, or a count and the page it counts. A committed foreign row is still in the snapshot, so the
+     * case asserts over rows it can name or relates one read to another.
+     */
+    public static void inSnapshot(java.util.function.Consumer<org.jooq.DSLContext> reads) {
+        try (var snapshot = dsl()) {
+            snapshot.connection(c -> {
+                c.setAutoCommit(false);
+                c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+                c.setReadOnly(true);
+            });
+            try {
+                reads.accept(snapshot);
+            } finally {
+                snapshot.connection(Connection::rollback);
+            }
+        }
     }
 
     /** The connection {@code context} holds in its never-committed transaction, or {@code null} if {@link #rolledBackDsl} did not make it. */
@@ -163,6 +188,12 @@ public final class SakilaDatabase {
     /**
      * The name of the database a test knows as {@code stem}: {@code <stem>_<run token>}, so two
      * runs against one server do not collide on a fixed cluster-scoped name.
+     *
+     * <p>A database a test creates is a departure from the rule that tests are consumers of the
+     * shared database: a tenant is a connection, and tenant tests open several connections to the
+     * shared database. The two classes still calling {@link #createTenantDatabase} read rows that
+     * differ per tenant through generated SQL with no tenant predicate, which one database cannot
+     * show two connections, and wait on a ruling for per-connection row visibility.
      */
     public static String tenantName(String stem) {
         return stem + "_" + RUN_TOKEN;
@@ -178,31 +209,6 @@ public final class SakilaDatabase {
         try (var admin = dsl()) {
             admin.execute("drop database if exists " + tenantName(stem) + " with (force)");
             admin.execute("create database " + tenantName(stem));
-        }
-    }
-
-    /**
-     * Creates the database {@link #tenantName} names, seeded from {@code init.sql} as the shared one
-     * is, for a test whose subject is a real commit: the owned path refuses a connection inside an open
-     * transaction, so a write it makes on the shared database stands for every class reading that table
-     * until it is deleted again. The class that creates it drops it with {@link #dropTenantDatabase}.
-     */
-    public static void createSeededDatabase(String stem) {
-        createTenantDatabase(stem);
-        String script;
-        try (var in = SakilaDatabase.class.getClassLoader().getResourceAsStream("init.sql")) {
-            if (in == null) {
-                throw new IllegalStateException("init.sql is not on the test classpath");
-            }
-            script = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException("could not read init.sql", e);
-        }
-        try (var connection = connect(tenantUrl(stem), user(), password());
-             var statement = connection.createStatement()) {
-            statement.execute(script);
-        } catch (SQLException e) {
-            throw new IllegalStateException("could not seed " + tenantName(stem) + " from init.sql", e);
         }
     }
 

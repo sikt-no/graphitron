@@ -76,18 +76,16 @@ class CompositeKeyLookupQueryTest {
 
     @Test
     void compositeKeyLookup_subset_returnsOnlyMatchingPair() {
-        // (film 2, actor 2) is NOT a real film_actor row; (film 1, actor 1) is. Both keys keep
+        // (film 2, actor 99) is NOT a real film_actor row; (film 1, actor 1) is. Both keys keep
         // their slot: the unmatched composite holds null at index 0 and the matched one lands at
         // index 1, which is the slot-per-key lookup contract on composite keys.
         //
-        // The unmatched pair has to be one no other class writes. Test classes in this module run
-        // concurrently against one database, and DmlBulkMutationsExecutionTest seeds real
-        // film_actor rows for (1, 4), (2, 3), (3, 3) and (3, 4), removing them afterwards. Any of
-        // those four read as matched for as long as that class holds them, which fails this test on
-        // a row it never wrote. film_actor's seed is (1,1), (2,1), (1,2), (3,2), (1,3), (2,4),
-        // (3,5), so (film 2, actor 2) is absent from the fixture and outside every seeded pair.
+        // The unmatched pair has to be one no other class can write. Test classes in this module run
+        // concurrently against a database they do not own, and any of them may commit a film_actor
+        // row for a seeded actor in a seeded film. No class writes actor, and film_actor's actor_id
+        // references it, so a pair naming actor 99 can never be a row.
         Map<String, Object> data = execute(
-            "{ filmActorsByKey(key: [{filmId: 2, actorId: 2}, {filmId: 1, actorId: 1}]) { filmId actorId } }");
+            "{ filmActorsByKey(key: [{filmId: 2, actorId: 99}, {filmId: 1, actorId: 1}]) { filmId actorId } }");
 
         assertThat(data).extractingByKey("filmActorsByKey", as(LIST))
             .hasSize(2)
@@ -180,11 +178,11 @@ class CompositeKeyLookupQueryTest {
 
     @Test
     void compositeNodeIdKey_decodesBothKeyColumnsFromOneId() {
-        // (actor 2, film 2) is no film_actor row and outside every pair DmlBulkMutationsExecutionTest
-        // seeds; see compositeKeyLookup_subset_returnsOnlyMatchingPair.
+        // (actor 99, film 2) is no film_actor row and can be none; see
+        // compositeKeyLookup_subset_returnsOnlyMatchingPair.
         Map<String, Object> data = execute("{ filmActorsByIdKey(key: ["
             + "{id: \"" + NodeIdEncoder.encode("FilmActor", 3, 5) + "\"}, "
-            + "{id: \"" + NodeIdEncoder.encode("FilmActor", 2, 2) + "\"}, "
+            + "{id: \"" + NodeIdEncoder.encode("FilmActor", 99, 2) + "\"}, "
             + "{id: \"" + NodeIdEncoder.encode("FilmActor", 2, 1) + "\"}]) { filmId actorId } }");
 
         assertThat(data).extractingByKey("filmActorsByIdKey", as(list(Map.class)))

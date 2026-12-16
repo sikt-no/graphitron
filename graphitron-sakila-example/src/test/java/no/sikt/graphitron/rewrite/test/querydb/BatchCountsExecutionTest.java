@@ -43,12 +43,16 @@ class BatchCountsExecutionTest {
     }
 
 
-    /** {@code film_actor} rows of films 1 to 3 keyed by batch index {@code film_id - 1}. */
+    /**
+     * The seeded {@code film_actor} rows of films 1 to 3 keyed by batch index {@code film_id - 1}. Named
+     * by key: other classes may commit cast rows of their own into these films, and the counts here
+     * are of the seed.
+     */
     private static Table<?> filmActorsByIndex() {
         Field<Integer> filmId = DSL.field(DSL.name("film_id"), Integer.class);
         return dsl.select(filmId.minus(1).as("__idx__"))
             .from(DSL.table(DSL.name("film_actor")))
-            .where(filmId.le(3))
+            .where(DSL.condition("(actor_id, film_id) in ((1, 1), (2, 1), (1, 2), (3, 2), (1, 3))"))
             .asTable("countSource");
     }
 
