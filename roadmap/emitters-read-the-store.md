@@ -905,6 +905,29 @@ consider an sql query a private thing and each emitter should have its own").
     lift's origin, `TARGET` and `SOURCE`. The hops before the last are walked where the sentinel is
     written, so no lift walks a path, and a write's returned keys, `Query.node` and a lookup by
     primary key call it too.
+  * **L18. A self-referencing step's reach follows the side its columns leave on** `open`. The step
+    `category` to its parent on `category_parent_category_id_fkey` leaves on the key's own column, the
+    foreign key's forward direction, and the emitted join walks it child to parent, yet
+    `graphitron_join_path_step_to_one` states it `false`, so a single-record routine write along it
+    would be refused as `ROUTINE_WRITE_PATH_FANS_OUT`. Check first whether that refusal is reachable
+    from a valid schema; if it is, it is a regression and lands ahead of L2c (`defects-as-facts.adoc`).
+    The fault is either the orientation of the step's column pairs or the `FORWARD`/`BACKWARD` test in
+    `graphitron_join_path_step_to_one_rule.sql`. Pinned by claiming the step's reach in
+    `facts/scenarios/field-key-row.graphqls`, beside L7's `Category` steps (architect, 2026-12-16).
+  * **L19. A path's reach is stored once, at the path's grain** `open`, ahead of L3. Whether a path
+    reaches at most one row per departing row is read twice today, by the
+    `ROUTINE_WRITE_PATH_FANS_OUT` arm of `graphitron_occurrence_routine_write_entry_defect_rule.sql`
+    and by `LiftQuery.Row.slotted`, and the two disagree on a step whose reach the store does not
+    state: the rule leaves it unjudged, the lift counts it as reaching several. A relation keyed as
+    `graphitron_join_path` is, filled in `occurrence-depths`, names that fact, and both read it; a
+    lift walking a step of unstated reach becomes a defect, so the fact is total and `LiftQuery.Hop`
+    loses its nullable `toOne`. L3's source lifts are its third reader (architect, 2026-12-16).
+  * **L20. A key too wide for the keyed derived table is refused for every producer that lifts**
+    `open`. `KeyedValues.MAX_KEY_COLUMNS` throws past 21 key columns, and the store refuses the case
+    only for a `@service` (`SERVICE_KEY_TOO_WIDE_UNSUPPORTED`, its limit read off `code_tuple_class`).
+    A routine write, an insert's or update's re-read, a routine payload and a root lookup share the
+    table and the limit, and fail at generation instead; the defect widens to every producer that
+    lifts, and the Java check stays as the assertion behind it (architect, 2026-12-16).
   * Not tested by the spike, each owed by the node it lands in: tenant fan-out and handed-down
     connection keys, a `@condition` or a `@routine` as the first hop, composite, converter-bound and
     enum keys, nested loads, `BatchSizeLimit` splitting, cursors from the `LATERAL`'s columns, a
@@ -1403,8 +1426,9 @@ Recorded as each node lands.
 * `LiftEmitter.sourceTable`, `LiftEmitter.sourceTableName`, the per-table `<Table>Source` class with
   its `IDX`, `PARENT` and `FOUND` fields and its `of` and `perParent` factories,
   `InsertEmitter.Rendered.sourceTables`, `ServiceEmission.Emitted.nestedTypes`,
-  `RoutinePayloadEmitter.ReRead.source` and `.sourceTable`: a lift's keys are a local
-  `KeyedValues` table, and what a key reaching no row answers is `LiftQuery.Row.slotted`'s.
+  `RoutinePayloadEmitter.ReRead.source` and `.sourceTable`,
+  `TypeFetcherEmissionContext.claimNestedType`: a lift's keys are a local `KeyedValues` table, and
+  what a key reaching no row answers is `LiftQuery.Row.slotted`'s.
 
 ## Reviewer findings
 
