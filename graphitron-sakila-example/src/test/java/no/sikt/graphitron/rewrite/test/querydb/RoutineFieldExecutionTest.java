@@ -6,7 +6,9 @@ import graphql.GraphQL;
 import no.sikt.graphitron.generated.Graphitron;
 import no.sikt.graphitron.generated.util.NodeIdEncoder;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
-import org.jooq.DSLContext;
+import org.jooq.CloseableDSLContext;
+import org.jooq.impl.DSL;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -39,18 +41,27 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       child connections, each actor paging its own films in one batch statement, written with
  *       or without {@code @splitQuery}</li>
  * </ul>
+ *
+ * <p>Almost every case here is an exact per-actor or per-film page over {@code film_actor}, which
+ * other classes may commit rows of their own into, and an unfiltered {@code allActors} or
+ * {@code films} list besides. Those exact pages are the subject, so the class runs on a database of
+ * its own ({@link SakilaDatabase#createSeededDatabase}), seeded from {@code init.sql} with the
+ * routines it calls, and reads nothing but the seed.
  */
 @ExecutionTier
 class RoutineFieldExecutionTest {
 
+    private static final String DATABASE = "routine_field";
+
     @AutoClose
-    static DSLContext dsl;
+    static CloseableDSLContext dsl;
     static GraphQL graphql;
     static final AtomicInteger STATEMENTS = new AtomicInteger();
 
     @BeforeAll
     static void startDatabase() {
-        dsl = SakilaDatabase.dsl();
+        SakilaDatabase.createSeededDatabase(DATABASE);
+        dsl = DSL.using(SakilaDatabase.tenantUrl(DATABASE), SakilaDatabase.user(), SakilaDatabase.password());
         // Counts the statements a request runs, for the child connections' one batch statement.
         dsl.configuration().set(new org.jooq.impl.DefaultExecuteListenerProvider(
             new org.jooq.ExecuteListener() {
@@ -61,6 +72,14 @@ class RoutineFieldExecutionTest {
             }));
 
         graphql = Graphitron.newGraphQL().build();
+    }
+
+    @AfterAll
+    static void dropTheDatabase() {
+        if (dsl != null) {
+            dsl.close();
+        }
+        SakilaDatabase.dropTenantDatabase(DATABASE);
     }
 
     @Test
@@ -524,87 +543,50 @@ class RoutineFieldExecutionTest {
 
     @Test
     void childRoutineConnectionOrderArgumentAndFilterNarrowThePage() {
-        // Seeded casts: PENELOPE -> films 1, 2, 3; NICK -> 1, 4; ED -> 2, 5; JOAN -> none. Other
-        // classes may commit film_actor rows of their own, a seeded actor cast in a seeded film
-        // included, so the case asserts over the seeded casts it can name and relates every count
-        // and page to another read rather than to a number. Those relations hold only if both sides read the same rows,
-        // so every request runs in one REPEATABLE READ snapshot on a connection of the case's own,
-        // which writes nothing and is rolled back.
-        try (var snapshot = SakilaDatabase.dsl()) {
-            snapshot.connection(c -> {
-                c.setAutoCommit(false);
-                c.setTransactionIsolation(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
-            });
-            try {
-                // The order argument orders the page before first: 1 cuts it, and totalCount
-                // ignores the cut.
-                var descending = actorsOf(executeOn(snapshot, """
-                    { allActors { firstName
-                        top: filmsConnection(minLength: 0, first: 1, orderBy: {field: FILM_ID, direction: DESC}) {
-                          totalCount nodes { filmId } }
-                        all: filmsConnection(minLength: 0, first: 100, orderBy: {field: FILM_ID, direction: DESC}) {
-                          totalCount nodes { filmId } }
-                    } }
-                    """));
-                for (var actor : List.of("PENELOPE", "NICK", "ED", "JOAN")) {
-                    var all = pageOf(descending, actor, "all", "filmId");
-                    assertThat(totalCount(descending, actor, "all")).as(actor).isEqualTo(all.size());
-                    assertThat(all.stream().map(Integer.class::cast).toList()).as(actor)
-                        .isSortedAccordingTo(java.util.Comparator.reverseOrder());
-                    assertThat(pageOf(descending, actor, "top", "filmId")).as(actor)
-                        .isEqualTo(all.isEmpty() ? List.of() : List.of(all.get(0)));
-                    assertThat(totalCount(descending, actor, "top")).as(actor).isEqualTo(all.size());
-                }
-                assertThat(seededCast(descending, "PENELOPE", "all")).containsExactly(3, 2, 1);
-                assertThat(seededCast(descending, "NICK", "all")).containsExactly(4, 1);
-                assertThat(seededCast(descending, "ED", "all")).containsExactly(5, 2);
-
-                // The filter's column narrows the page and the count alike.
-                var byTitle = actorsOf(executeOn(snapshot, """
-                    { allActors { firstName
-                        filmsConnection(minLength: 50, filter: {title: "ADAPTATION HOLES"}) {
-                          totalCount nodes { filmId title } }
-                    } }
-                    """));
-                for (var actor : List.of("PENELOPE", "NICK")) {
-                    assertThat(pageOf(byTitle, actor, "filmsConnection", "title")).as(actor)
-                        .allSatisfy(t -> assertThat(t).isEqualTo("ADAPTATION HOLES"));
-                    assertThat(totalCount(byTitle, actor, "filmsConnection")).as(actor)
-                        .isEqualTo(pageOf(byTitle, actor, "filmsConnection", "filmId").size());
-                }
-                assertThat(seededCast(byTitle, "PENELOPE", "filmsConnection")).containsExactly(3);
-                assertThat(seededCast(byTitle, "NICK", "filmsConnection")).isEmpty();
-
-                // So does its @condition: AFFAIR PREJUDICE, film 4, is NICK's alone among the seed.
-                var byCondition = actorsOf(executeOn(snapshot, """
-                    { allActors { firstName
-                        filmsConnection(minLength: 50, filter: {titleStartsWith: "AF"}) {
-                          totalCount nodes { filmId title } }
-                    } }
-                    """));
-                for (var actor : List.of("PENELOPE", "NICK")) {
-                    assertThat(pageOf(byCondition, actor, "filmsConnection", "title")).as(actor)
-                        .allSatisfy(t -> assertThat((String) t).startsWith("AF"));
-                    assertThat(totalCount(byCondition, actor, "filmsConnection")).as(actor)
-                        .isEqualTo(pageOf(byCondition, actor, "filmsConnection", "filmId").size());
-                }
-                assertThat(seededCast(byCondition, "NICK", "filmsConnection")).containsExactly(4);
-                assertThat(seededCast(byCondition, "PENELOPE", "filmsConnection")).isEmpty();
-            } finally {
-                snapshot.connection(java.sql.Connection::rollback);
-            }
+        // Seeded casts: PENELOPE -> films 1, 2, 3; NICK -> 1, 4; ED -> 2, 5; JOAN -> none.
+        // The order argument orders the page before first: 1 cuts it, and totalCount ignores the
+        // cut: each actor's top page is the head of the whole page, both counting all of it.
+        var descending = actorsOf(execute("""
+            { allActors { firstName
+                top: filmsConnection(minLength: 0, first: 1, orderBy: {field: FILM_ID, direction: DESC}) {
+                  totalCount nodes { filmId } }
+                all: filmsConnection(minLength: 0, first: 100, orderBy: {field: FILM_ID, direction: DESC}) {
+                  totalCount nodes { filmId } }
+            } }
+            """));
+        for (var actor : List.of("PENELOPE", "NICK", "ED", "JOAN")) {
+            var all = pageOf(descending, actor, "all", "filmId");
+            assertThat(totalCount(descending, actor, "all")).as(actor).isEqualTo(all.size());
+            assertThat(pageOf(descending, actor, "top", "filmId")).as(actor)
+                .isEqualTo(all.isEmpty() ? List.of() : List.of(all.get(0)));
+            assertThat(totalCount(descending, actor, "top")).as(actor).isEqualTo(all.size());
         }
-    }
+        assertThat(pageOf(descending, "PENELOPE", "all", "filmId")).containsExactly(3, 2, 1);
+        assertThat(pageOf(descending, "NICK", "all", "filmId")).containsExactly(4, 1);
+        assertThat(pageOf(descending, "ED", "all", "filmId")).containsExactly(5, 2);
+        assertThat(pageOf(descending, "JOAN", "all", "filmId")).isEmpty();
 
-    /** The film_actor rows {@code init.sql} seeds, as each seeded actor's films. */
-    private static final Map<String, List<Integer>> SEEDED_CASTS = Map.of(
-        "PENELOPE", List.of(1, 2, 3), "NICK", List.of(1, 4), "ED", List.of(2, 5), "JOAN", List.of());
+        // The filter's column narrows the page and the count alike.
+        var byTitle = actorsOf(execute("""
+            { allActors { firstName
+                filmsConnection(minLength: 50, filter: {title: "ADAPTATION HOLES"}) { totalCount nodes { filmId } }
+            } }
+            """));
+        assertThat(pageOf(byTitle, "PENELOPE", "filmsConnection", "filmId")).containsExactly(3);
+        assertThat(totalCount(byTitle, "PENELOPE", "filmsConnection")).isEqualTo(1);
+        assertThat(pageOf(byTitle, "NICK", "filmsConnection", "filmId")).isEmpty();
+        assertThat(totalCount(byTitle, "NICK", "filmsConnection")).isEqualTo(0);
 
-    /** The films of an actor's page that {@code init.sql} casts the actor in, in the order the page holds them. */
-    private static List<Object> seededCast(List<Map<String, Object>> actors, String firstName, String field) {
-        return pageOf(actors, firstName, field, "filmId").stream()
-            .filter(SEEDED_CASTS.get(firstName)::contains)
-            .toList();
+        // So does its @condition: AFFAIR PREJUDICE, film 4, is NICK's alone.
+        var byCondition = actorsOf(execute("""
+            { allActors { firstName
+                filmsConnection(minLength: 50, filter: {titleStartsWith: "AF"}) { totalCount nodes { filmId } }
+            } }
+            """));
+        assertThat(pageOf(byCondition, "NICK", "filmsConnection", "filmId")).containsExactly(4);
+        assertThat(totalCount(byCondition, "NICK", "filmsConnection")).isEqualTo(1);
+        assertThat(pageOf(byCondition, "PENELOPE", "filmsConnection", "filmId")).isEmpty();
+        assertThat(totalCount(byCondition, "PENELOPE", "filmsConnection")).isEqualTo(0);
     }
 
     @Test
@@ -732,12 +714,7 @@ class RoutineFieldExecutionTest {
     }
 
     private Map<String, Object> execute(String query) {
-        return executeOn(dsl, query);
-    }
-
-    /** {@link #execute} on a context other than the class's own. */
-    private Map<String, Object> executeOn(DSLContext context, String query) {
-        ExecutionInput input = Graphitron.newExecutionInput(context, "{}", "test-user").query(query).build();
+        ExecutionInput input = Graphitron.newExecutionInput(dsl, "{}", "test-user").query(query).build();
         var result = graphql.execute(input);
         assertThat(result.getErrors()).isEmpty();
         return result.getData();

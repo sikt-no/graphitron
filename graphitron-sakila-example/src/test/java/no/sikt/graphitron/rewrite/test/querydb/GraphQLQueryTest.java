@@ -54,15 +54,42 @@ class GraphQLQueryTest {
 
         // Count JDBC round-trips via an ExecuteListener. Tests that care (DataLoader batching)
         // call QUERY_COUNT.set(0) before executing and assert on the count afterward.
-        dsl.configuration().set(new org.jooq.impl.DefaultExecuteListenerProvider(
-            new org.jooq.ExecuteListener() {
-                @Override
-                public void executeStart(org.jooq.ExecuteContext ctx) {
-                    QUERY_COUNT.incrementAndGet();
-                }
-            }));
+        dsl.configuration().set(COUNTING);
 
         graphql = Graphitron.newGraphQL().build();
+    }
+
+    /** Adds one to {@link #QUERY_COUNT} for every statement a context it is set on executes. */
+    private static final org.jooq.ExecuteListenerProvider COUNTING = new org.jooq.impl.DefaultExecuteListenerProvider(
+        new org.jooq.ExecuteListener() {
+            @Override
+            public void executeStart(org.jooq.ExecuteContext ctx) {
+                QUERY_COUNT.incrementAndGet();
+            }
+        });
+
+    /**
+     * Runs {@code reads} in one REPEATABLE READ snapshot of the shared database, on a connection of
+     * its own that writes nothing and is rolled back. Every statement of every request run through
+     * {@link #executeOn} on the context it is handed reads the snapshot the first statement took, so
+     * a sibling's commit cannot fall between two numbers the case compares; the context counts its
+     * statements into {@link #QUERY_COUNT} as the class's own does. A committed foreign row is still
+     * in the snapshot, so a case reading one asserts over rows it can name or relates one read to
+     * another, never to a number over a range siblings write.
+     */
+    private static void inSnapshot(java.util.function.Consumer<DSLContext> reads) {
+        try (var snapshot = SakilaDatabase.dsl()) {
+            snapshot.configuration().set(COUNTING);
+            snapshot.connection(c -> {
+                c.setAutoCommit(false);
+                c.setTransactionIsolation(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
+            });
+            try {
+                reads.accept(snapshot);
+            } finally {
+                snapshot.connection(java.sql.Connection::rollback);
+            }
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -2621,30 +2648,39 @@ class GraphQLQueryTest {
 
     @Test
     void filmActorsFaceted_compositeKeyRoot_countsDistinctOverBothKeyColumns() {
-        Map<String, Object> data = execute(
-            "{ filmActorsFaceted { facets { filmTitle { value count } } } }");
-        // The facet counts the whole film_actor table, which a sibling class also writes to (films 3
-        // to 5, and films of its own), so only the seeded titles are read. Films 1 and 2 take no
-        // sibling pairs and keep their exact counts; films 3 to 5 are floors (one seeded pair each).
-        java.util.Map<Object, Object> counts = new java.util.HashMap<>();
-        for (var b : facetValues(data, "filmActorsFaceted", "filmTitle")) {
-            if (SEEDED_FILM_TITLES.contains(b.get("value"))) counts.put(b.get("value"), b.get("count"));
-        }
-        assertThat(counts).containsOnlyKeys(SEEDED_FILM_TITLES.toArray())
-            .containsEntry("ACADEMY DINOSAUR", 2)
-            .containsEntry("ACE GOLDFINGER", 2);
-        for (String title : SEEDED_FILM_TITLES.subList(2, 5)) {
-            assertThat(((Number) counts.get(title)).longValue()).as(title).isGreaterThanOrEqualTo(1L);
-        }
-
-        Map<String, Object> picked = execute("""
-            { filmActorsFaceted(filter: { filmTitle: ["ACE GOLDFINGER"] }) {
-                nodes { filmId actorId }
-            } }""");
-        assertThat(picked).extractingByKey("filmActorsFaceted", as(MAP))
-            .extractingByKey("nodes", as(list(Map.class)))
-            .hasSize(2)
-            .allSatisfy(n -> assertThat(n.get("filmId")).isEqualTo(2));
+        // The facet counts the whole film_actor table, which other classes may commit rows of their
+        // own into, a seeded actor in a seeded film included. So each seeded title's bucket is held
+        // to what filtering on that title returns in the same snapshot, and that page to the seeded
+        // pairs it must and must not hold. Films 1 and 2 each seed two pairs under one title, so
+        // their buckets count at least two: a count over the film column alone would say one.
+        inSnapshot(snapshot -> {
+            Map<String, Object> data = executeOn(snapshot,
+                "{ filmActorsFaceted { facets { filmTitle { value count } } } }");
+            java.util.Map<Object, Object> counts = new java.util.HashMap<>();
+            for (var b : facetValues(data, "filmActorsFaceted", "filmTitle")) {
+                if (SEEDED_FILM_TITLES.contains(b.get("value"))) counts.put(b.get("value"), b.get("count"));
+            }
+            assertThat(counts).containsOnlyKeys(SEEDED_FILM_TITLES.toArray());
+            for (int i = 0; i < SEEDED_FILM_TITLES.size(); i++) {
+                String title = SEEDED_FILM_TITLES.get(i);
+                int filmId = SEEDED_FILM_IDS.get(i);
+                Map<String, Object> picked = executeOn(snapshot,
+                    "{ filmActorsFaceted(filter: { filmTitle: [\"" + title + "\"] }) { nodes { filmId actorId } } }");
+                var pairs = ((List<Map<String, Object>>) ((Map<String, Object>) picked.get("filmActorsFaceted"))
+                    .get("nodes")).stream().map(n -> tuple(n.get("filmId"), n.get("actorId"))).toList();
+                assertThat(pairs).as(title)
+                    .containsAll(SEEDED_CASTS.get(filmId).stream().map(a -> tuple(filmId, a)).toList());
+                SEEDED_CASTS.forEach((otherFilm, cast) -> {
+                    if (otherFilm != filmId) {
+                        assertThat(pairs).as(title)
+                            .doesNotContainAnyElementsOf(cast.stream().map(a -> tuple(otherFilm, a)).toList());
+                    }
+                });
+                assertThat(counts.get(title)).as(title).isEqualTo(pairs.size());
+            }
+            assertThat((Integer) counts.get("ACADEMY DINOSAUR")).isGreaterThanOrEqualTo(2);
+            assertThat((Integer) counts.get("ACE GOLDFINGER")).isGreaterThanOrEqualTo(2);
+        });
     }
 
     // ===== filmsOrderedConnection — dynamic ordering pagination =====
@@ -4416,8 +4452,10 @@ class GraphQLQueryTest {
     }
 
     // ===== Faceted batched child and @table interface connections =====
-    // Bounded to films 1 and 2, whose film_actor rows no other class writes: film 1 casts PENELOPE
-    // GUINESS and NICK WAHLBERG, film 2 PENELOPE GUINESS and ED CHASE.
+    // Seeded, film 1 casts PENELOPE GUINESS and NICK WAHLBERG, film 2 PENELOPE GUINESS and ED CHASE.
+    // Other classes may commit film_actor rows of their own, a seeded actor in a seeded film
+    // included, so a film's buckets are held to the film's own page read in the same snapshot
+    // (bucketsOf), and the page to the seeded cast it must contain.
 
     @SuppressWarnings("unchecked")
     private static Map<Integer, Map<String, Object>> connectionsByFilm(Map<String, Object> data, String field) {
@@ -4430,26 +4468,55 @@ class GraphQLQueryTest {
         return buckets((List<Map<String, Object>>) ((Map<String, Object>) connection.get("facets")).get(facet));
     }
 
+    /** One column of a connection's {@code nodes}, in page order. */
+    @SuppressWarnings("unchecked")
+    private static List<Object> column(Map<String, Object> connection, String column) {
+        return ((List<Map<String, Object>>) connection.get("nodes")).stream().map(n -> n.get(column)).toList();
+    }
+
+    /** One column of the nodes whose {@code where} column holds {@code value}, in page order. */
+    @SuppressWarnings("unchecked")
+    private static List<Object> column(Map<String, Object> connection, String column, String where, Object value) {
+        return ((List<Map<String, Object>>) connection.get("nodes")).stream()
+            .filter(n -> value.equals(n.get(where))).map(n -> n.get(column)).toList();
+    }
+
+    /**
+     * The buckets a facet over {@code values} answers, in the facets' own order: count descending,
+     * then value. For holding a parent's buckets to its whole page, read in the same snapshot.
+     */
+    private static List<org.assertj.core.groups.Tuple> bucketsOf(List<Object> values) {
+        var counts = values.stream().map(String.class::cast).collect(java.util.stream.Collectors.groupingBy(
+            v -> v, java.util.TreeMap::new, java.util.stream.Collectors.counting()));
+        return counts.entrySet().stream()
+            .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+            .map(e -> org.assertj.core.groups.Tuple.tuple(e.getKey(), e.getValue().intValue()))
+            .toList();
+    }
+
     @Test
     void actorsFaceted_countsPerParent_inOneFacetStatementPerBatch() {
         // One statement for the films, one for the batch's pages, one for every film's facets.
-        QUERY_COUNT.set(0);
-        Map<String, Object> data = execute("""
-            { filmById(film_id: ["1", "2"]) { filmId actorsFaceted {
-                nodes { actorId }
-                facets { lastName { value count } firstName { value count } }
-            } } }""");
-        assertThat(QUERY_COUNT.get()).isEqualTo(3);
-        var byFilm = connectionsByFilm(data, "actorsFaceted");
-        assertThat(facetBuckets(byFilm.get(1), "lastName")).containsExactly(
-            org.assertj.core.groups.Tuple.tuple("GUINESS", 1),
-            org.assertj.core.groups.Tuple.tuple("WAHLBERG", 1));
-        assertThat(facetBuckets(byFilm.get(2), "lastName")).containsExactly(
-            org.assertj.core.groups.Tuple.tuple("CHASE", 1),
-            org.assertj.core.groups.Tuple.tuple("GUINESS", 1));
-        assertThat(facetBuckets(byFilm.get(2), "firstName")).containsExactly(
-            org.assertj.core.groups.Tuple.tuple("ED", 1),
-            org.assertj.core.groups.Tuple.tuple("PENELOPE", 1));
+        inSnapshot(snapshot -> {
+            QUERY_COUNT.set(0);
+            Map<String, Object> data = executeOn(snapshot, """
+                { filmById(film_id: ["1", "2"]) { filmId actorsFaceted {
+                    nodes { actorId lastName firstName } pageInfo { hasNextPage }
+                    facets { lastName { value count } firstName { value count } }
+                } } }""");
+            assertThat(QUERY_COUNT.get()).isEqualTo(3);
+            var byFilm = connectionsByFilm(data, "actorsFaceted");
+            assertThat(column(byFilm.get(1), "actorId")).containsSubsequence(1, 2);
+            assertThat(column(byFilm.get(2), "actorId")).containsSubsequence(1, 3);
+            for (var film : List.of(1, 2)) {
+                var connection = byFilm.get(film);
+                assertThat((Map<String, Object>) connection.get("pageInfo")).containsEntry("hasNextPage", false);
+                assertThat(facetBuckets(connection, "lastName")).as("film " + film)
+                    .containsExactlyElementsOf(bucketsOf(column(connection, "lastName")));
+                assertThat(facetBuckets(connection, "firstName")).as("film " + film)
+                    .containsExactlyElementsOf(bucketsOf(column(connection, "firstName")));
+            }
+        });
     }
 
     @Test
@@ -4457,81 +4524,126 @@ class GraphQLQueryTest {
     void castFaceted_underNestingType_countsPerParentFilm() {
         // The faceted child sits in FilmInfo, a plain object bound to the film row: its facets are
         // counted per parent film just as Film.actorsFaceted's are.
-        QUERY_COUNT.set(0);
-        Map<String, Object> data = execute("""
-            { filmById(film_id: ["1", "2"]) { filmId info { castFaceted {
-                nodes { actorId }
-                facets { lastName { value count } }
-            } } } }""");
-        assertThat(QUERY_COUNT.get()).isEqualTo(3);
-        var byFilm = ((List<Map<String, Object>>) data.get("filmById")).stream().collect(
-            java.util.stream.Collectors.toMap(f -> (Integer) f.get("filmId"),
-                f -> (Map<String, Object>) ((Map<String, Object>) f.get("info")).get("castFaceted")));
-        assertThat(facetBuckets(byFilm.get(1), "lastName")).containsExactly(
-            org.assertj.core.groups.Tuple.tuple("GUINESS", 1),
-            org.assertj.core.groups.Tuple.tuple("WAHLBERG", 1));
-        assertThat(facetBuckets(byFilm.get(2), "lastName")).containsExactly(
-            org.assertj.core.groups.Tuple.tuple("CHASE", 1),
-            org.assertj.core.groups.Tuple.tuple("GUINESS", 1));
+        inSnapshot(snapshot -> {
+            QUERY_COUNT.set(0);
+            Map<String, Object> data = executeOn(snapshot, """
+                { filmById(film_id: ["1", "2"]) { filmId info { castFaceted {
+                    nodes { actorId lastName } pageInfo { hasNextPage }
+                    facets { lastName { value count } }
+                } } } }""");
+            assertThat(QUERY_COUNT.get()).isEqualTo(3);
+            var byFilm = ((List<Map<String, Object>>) data.get("filmById")).stream().collect(
+                java.util.stream.Collectors.toMap(f -> (Integer) f.get("filmId"),
+                    f -> (Map<String, Object>) ((Map<String, Object>) f.get("info")).get("castFaceted")));
+            assertThat(column(byFilm.get(1), "actorId")).containsSubsequence(1, 2);
+            assertThat(column(byFilm.get(2), "actorId")).containsSubsequence(1, 3);
+            for (var film : List.of(1, 2)) {
+                var connection = byFilm.get(film);
+                assertThat((Map<String, Object>) connection.get("pageInfo")).containsEntry("hasNextPage", false);
+                assertThat(facetBuckets(connection, "lastName")).as("film " + film)
+                    .containsExactlyElementsOf(bucketsOf(column(connection, "lastName")));
+            }
+        });
     }
 
     @Test
     void actorsFaceted_filterOnOneFacet_ownCountsUnchanged_siblingRestrictedPerParent() {
-        Map<String, Object> data = execute("""
-            { filmById(film_id: ["1", "2"]) { filmId actorsFaceted(filter: { lastName: ["GUINESS"] }) {
-                nodes { lastName }
-                facets { lastName { value count } firstName { value count } }
-            } } }""");
-        var byFilm = connectionsByFilm(data, "actorsFaceted");
-        assertThat(facetBuckets(byFilm.get(1), "lastName")).containsExactly(
-            org.assertj.core.groups.Tuple.tuple("GUINESS", 1),
-            org.assertj.core.groups.Tuple.tuple("WAHLBERG", 1));
-        assertThat(facetBuckets(byFilm.get(1), "firstName")).containsExactly(
-            org.assertj.core.groups.Tuple.tuple("PENELOPE", 1));
-        assertThat(facetBuckets(byFilm.get(2), "firstName")).containsExactly(
-            org.assertj.core.groups.Tuple.tuple("PENELOPE", 1));
-        assertThat((List<Map<String, Object>>) byFilm.get(1).get("nodes"))
-            .extracting(n -> n.get("lastName")).containsExactly("GUINESS");
+        // Filtering on lastName leaves lastName's own buckets as the unfiltered page makes them and
+        // restricts firstName's, and the page, to each film's GUINESS rows.
+        inSnapshot(snapshot -> {
+            var unfiltered = connectionsByFilm(executeOn(snapshot, """
+                { filmById(film_id: ["1", "2"]) { filmId actorsFaceted {
+                    nodes { lastName firstName } pageInfo { hasNextPage }
+                } } }"""), "actorsFaceted");
+            var byFilm = connectionsByFilm(executeOn(snapshot, """
+                { filmById(film_id: ["1", "2"]) { filmId actorsFaceted(filter: { lastName: ["GUINESS"] }) {
+                    nodes { lastName firstName }
+                    facets { lastName { value count } firstName { value count } }
+                } } }"""), "actorsFaceted");
+            assertThat(column(unfiltered.get(1), "lastName")).contains("GUINESS", "WAHLBERG");
+            for (var film : List.of(1, 2)) {
+                var all = unfiltered.get(film);
+                var filtered = byFilm.get(film);
+                assertThat((Map<String, Object>) all.get("pageInfo")).containsEntry("hasNextPage", false);
+                assertThat(facetBuckets(filtered, "lastName")).as("film " + film)
+                    .containsExactlyElementsOf(bucketsOf(column(all, "lastName")));
+                assertThat(facetBuckets(filtered, "firstName")).as("film " + film)
+                    .containsExactlyElementsOf(bucketsOf(column(all, "firstName", "lastName", "GUINESS")));
+                assertThat(column(filtered, "firstName")).as("film " + film)
+                    .isEqualTo(column(all, "firstName", "lastName", "GUINESS"))
+                    .contains("PENELOPE");
+                assertThat(column(filtered, "lastName")).as("film " + film).containsOnly("GUINESS");
+            }
+        });
     }
 
     @Test
     void actorsFaceted_referenceFacet_countsEachParentsActorsOncePerTitle() {
-        // filmTitle runs from each actor to every film they play in. For film 1's cast, ACADEMY
-        // DINOSAUR holds both actors and ACE GOLDFINGER only PENELOPE; the bucket counts actors of
-        // film 1, which is what filtering film 1's actors on that title returns.
-        Map<String, Object> data = execute("""
-            { filmById(film_id: ["1", "2"]) { filmId actorsFaceted {
-                facets { filmTitle { value count } }
-            } } }""");
-        var byFilm = connectionsByFilm(data, "actorsFaceted");
-        assertThat(facetBuckets(byFilm.get(1), "filmTitle"))
-            .contains(org.assertj.core.groups.Tuple.tuple("ACADEMY DINOSAUR", 2),
-                org.assertj.core.groups.Tuple.tuple("ACE GOLDFINGER", 1));
-        assertThat(facetBuckets(byFilm.get(2), "filmTitle"))
-            .contains(org.assertj.core.groups.Tuple.tuple("ACADEMY DINOSAUR", 1),
-                org.assertj.core.groups.Tuple.tuple("ACE GOLDFINGER", 2));
-        Map<String, Object> filtered = execute("""
-            { filmById(film_id: ["1"]) { filmId actorsFaceted(filter: { filmTitle: ["ACE GOLDFINGER"] }) {
-                nodes { lastName }
-            } } }""");
-        assertThat((List<Map<String, Object>>) connectionsByFilm(filtered, "actorsFaceted").get(1).get("nodes"))
-            .extracting(n -> n.get("lastName")).containsExactly("GUINESS");
+        // filmTitle runs from each actor to every film they play in, and a bucket counts the
+        // parent's actors who play in a film of that title, which is what filtering the parent's
+        // actors on that title returns. Its own title holds every actor of the film once; the
+        // other seeded film's title holds at least the actors the two films share, PENELOPE among
+        // them, and no actor outside the film.
+        inSnapshot(snapshot -> {
+            var casts = connectionsByFilm(executeOn(snapshot, """
+                { filmById(film_id: ["1", "2"]) { filmId actorsFaceted {
+                    nodes { actorId } pageInfo { hasNextPage }
+                    facets { filmTitle { value count } }
+                } } }"""), "actorsFaceted");
+            var shared = column(casts.get(1), "actorId").stream()
+                .filter(column(casts.get(2), "actorId")::contains).toList();
+            for (var film : List.of(1, 2)) {
+                var connection = casts.get(film);
+                var cast = column(connection, "actorId");
+                assertThat((Map<String, Object>) connection.get("pageInfo")).containsEntry("hasNextPage", false);
+                String own = SEEDED_FILM_TITLES.get(film - 1);
+                String other = SEEDED_FILM_TITLES.get(2 - film);
+                var buckets = facetBuckets(connection, "filmTitle");
+                assertThat(buckets).as("film " + film)
+                    .contains(org.assertj.core.groups.Tuple.tuple(own, cast.size()));
+                for (var bucket : buckets) {
+                    Object title = bucket.toList().get(0);
+                    if (!SEEDED_FILM_TITLES.contains(title)) continue;
+                    var filtered = column(connectionsByFilm(executeOn(snapshot,
+                        "{ filmById(film_id: [\"" + film + "\"]) { filmId actorsFaceted(filter: { filmTitle: [\""
+                            + title + "\"] }) { nodes { actorId } } } }"), "actorsFaceted").get(film), "actorId");
+                    assertThat(bucket.toList().get(1)).as("film " + film + ", " + title).isEqualTo(filtered.size());
+                    assertThat(cast).as("film " + film + ", " + title).containsAll(filtered);
+                    if (title.equals(other)) {
+                        assertThat(filtered).as("film " + film + ", " + title).containsAll(shared).contains(1);
+                    }
+                }
+                assertThat(buckets).extracting(t -> t.toList().get(0)).as("film " + film).contains(other);
+            }
+        });
     }
 
     @Test
     void actorsExceptEdFaceted_facetBaseCarriesTheHopFilter() {
-        // The path's last hop narrows to actors not named ED, so film 2's page holds PENELOPE alone
-        // and its facets count her alone: no CHASE bucket.
-        Map<String, Object> data = execute("""
-            { filmById(film_id: ["2"]) { filmId actorsExceptEdFaceted {
-                nodes { lastName }
-                facets { lastName { value count } }
-            } } }""");
-        var film2 = connectionsByFilm(data, "actorsExceptEdFaceted").get(2);
-        assertThat((List<Map<String, Object>>) film2.get("nodes"))
-            .extracting(n -> n.get("lastName")).containsExactly("GUINESS");
-        assertThat(facetBuckets(film2, "lastName")).containsExactly(
-            org.assertj.core.groups.Tuple.tuple("GUINESS", 1));
+        // The path's last hop narrows to actors not named ED, so film 2's page holds its cast but ED
+        // CHASE, PENELOPE GUINESS among them, and its facets count that page: no bucket for ED.
+        inSnapshot(snapshot -> {
+            var cast = connectionsByFilm(executeOn(snapshot, """
+                { filmById(film_id: ["2"]) { filmId actorsFaceted {
+                    nodes { actorId firstName lastName } pageInfo { hasNextPage }
+                } } }"""), "actorsFaceted").get(2);
+            assertThat((Map<String, Object>) cast.get("pageInfo")).containsEntry("hasNextPage", false);
+            assertThat(column(cast, "actorId")).containsSubsequence(1, 3);
+            Map<String, Object> data = executeOn(snapshot, """
+                { filmById(film_id: ["2"]) { filmId actorsExceptEdFaceted {
+                    nodes { actorId lastName }
+                    facets { lastName { value count } }
+                } } }""");
+            var film2 = connectionsByFilm(data, "actorsExceptEdFaceted").get(2);
+            var notEd = ((List<Map<String, Object>>) cast.get("nodes")).stream()
+                .filter(n -> !"ED".equals(n.get("firstName"))).toList();
+            assertThat(column(film2, "actorId"))
+                .isEqualTo(notEd.stream().map(n -> n.get("actorId")).toList())
+                .contains(1)
+                .doesNotContain(3);
+            assertThat(facetBuckets(film2, "lastName"))
+                .containsExactlyElementsOf(bucketsOf(notEd.stream().map(n -> n.get("lastName")).toList()));
+        });
     }
 
     @SuppressWarnings("unchecked")
@@ -4543,32 +4655,22 @@ class GraphQLQueryTest {
         // The property is over the whole table: the field takes no argument that narrows it to the
         // seeded rows, and "the buckets sum to totalCount" is only a claim when both cover the same
         // rows. Other classes may commit content rows of their own, so every number compared here
-        // comes from one REPEATABLE READ snapshot on a connection of this case's own: each statement
-        // of the three requests reads the snapshot the first one took, so a sibling's commit cannot
-        // fall between two of them. The transaction writes nothing and is rolled back.
-        try (var snapshot = SakilaDatabase.dsl()) {
-            snapshot.connection(c -> {
-                c.setAutoCommit(false);
-                c.setTransactionIsolation(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
-            });
-            try {
-                Map<String, Object> data = executeOn(snapshot,
-                    "{ allContentFaceted { totalCount facets { contentType { value count } } } }");
-                var connection = (Map<String, Object>) data.get("allContentFaceted");
-                var buckets = (List<Map<String, Object>>) ((Map<String, Object>) connection.get("facets")).get("contentType");
-                assertThat(buckets).extracting(b -> b.get("value")).containsExactlyInAnyOrder("FILM", "SHORT");
-                assertThat(buckets.stream().mapToInt(b -> (Integer) b.get("count")).sum())
-                    .isEqualTo(connection.get("totalCount"));
-                for (var bucket : buckets) {
-                    Map<String, Object> filtered = executeOn(snapshot, "{ allContentFaceted(filter: { contentType: [\""
-                        + bucket.get("value") + "\"] }) { totalCount } }");
-                    assertThat(((Map<String, Object>) filtered.get("allContentFaceted")).get("totalCount"))
-                        .isEqualTo(bucket.get("count"));
-                }
-            } finally {
-                snapshot.connection(java.sql.Connection::rollback);
+        // comes from one snapshot (inSnapshot): a sibling's commit cannot fall between two of them.
+        inSnapshot(snapshot -> {
+            Map<String, Object> data = executeOn(snapshot,
+                "{ allContentFaceted { totalCount facets { contentType { value count } } } }");
+            var connection = (Map<String, Object>) data.get("allContentFaceted");
+            var buckets = (List<Map<String, Object>>) ((Map<String, Object>) connection.get("facets")).get("contentType");
+            assertThat(buckets).extracting(b -> b.get("value")).containsExactlyInAnyOrder("FILM", "SHORT");
+            assertThat(buckets.stream().mapToInt(b -> (Integer) b.get("count")).sum())
+                .isEqualTo(connection.get("totalCount"));
+            for (var bucket : buckets) {
+                Map<String, Object> filtered = executeOn(snapshot, "{ allContentFaceted(filter: { contentType: [\""
+                    + bucket.get("value") + "\"] }) { totalCount } }");
+                assertThat(((Map<String, Object>) filtered.get("allContentFaceted")).get("totalCount"))
+                    .isEqualTo(bucket.get("count"));
             }
-        }
+        });
     }
 
     @Test
@@ -4736,27 +4838,52 @@ class GraphQLQueryTest {
 
     // ===== Film.actorsConnection — per-parent totalCount =====
 
+    /** The film_actor rows {@code init.sql} seeds, as each seeded film's actor ids in key order. */
+    private static final Map<Integer, List<Integer>> SEEDED_CASTS = Map.of(
+        1, List.of(1, 2), 2, List.of(1, 3), 3, List.of(1), 4, List.of(2), 5, List.of(3));
+
+    /** Each film of a {@code filmById} answer, by id, to its {@code actorsConnection}'s whole page of actor ids. */
+    private static Map<Integer, List<Object>> castPages(Map<String, Object> data) {
+        return ((List<Map<String, Object>>) data.get("filmById")).stream().collect(java.util.stream.Collectors.toMap(
+            f -> (Integer) f.get("filmId"),
+            f -> ((List<Map<String, Object>>) ((Map<String, Object>) f.get("actorsConnection")).get("nodes"))
+                .stream().map(n -> n.get("actorId")).toList()));
+    }
+
     @SuppressWarnings("unchecked")
     @Test
     void splitQueryConnection_totalCount_isParentScoped() {
         // The rows method emits a shared cursor-independent countSource derived table; the
         // batch's one BatchCounts groups it by __idx__ and each per-parent connection's count reads
         // its own slot, so totalCount counts the whole per-parent connection independent of the
-        // page size. Seed: film 1 -> {1, 2}, film 2 -> {1, 3}, film 3 -> {1}, film 4 -> {2},
-        // film 5 -> {3}. first: 1 distinguishes the connection count from the page size.
-        QUERY_COUNT.set(0);
-        Map<String, Object> data = execute(
-            "{ filmById(film_id: [\"1\", \"2\", \"3\", \"4\", \"5\"]) { filmId "
-                + "actorsConnection(first: 1) { totalCount } } }");
-        assertThat(QUERY_COUNT.get())
-            .as("the root and one grouped count, as for two films; nothing reads the page, so no page statement")
-            .isEqualTo(2);
-        List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("filmById");
-        var byId = films.stream().collect(java.util.stream.Collectors.toMap(
-            f -> (Integer) f.get("filmId"),
-            f -> ((Map<String, Object>) f.get("actorsConnection")).get("totalCount")));
-        assertThat(byId).containsEntry(1, 2).containsEntry(2, 2)
-            .containsEntry(3, 1).containsEntry(4, 1).containsEntry(5, 1);
+        // page size. first: 1 distinguishes the connection count from the page size.
+        //
+        // Other classes may commit film_actor rows of their own, a seeded actor in a seeded film
+        // included, so each film's count is held to that film's whole page read in the same
+        // snapshot, and the page to the seeded cast it must contain. Seed: film 1 -> {1, 2},
+        // film 2 -> {1, 3}, film 3 -> {1}, film 4 -> {2}, film 5 -> {3}.
+        inSnapshot(snapshot -> {
+            QUERY_COUNT.set(0);
+            Map<String, Object> data = executeOn(snapshot,
+                "{ filmById(film_id: [\"1\", \"2\", \"3\", \"4\", \"5\"]) { filmId "
+                    + "actorsConnection(first: 1) { totalCount } } }");
+            assertThat(QUERY_COUNT.get())
+                .as("the root and one grouped count, as for two films; nothing reads the page, so no page statement")
+                .isEqualTo(2);
+            List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("filmById");
+            var byId = films.stream().collect(java.util.stream.Collectors.toMap(
+                f -> (Integer) f.get("filmId"),
+                f -> ((Map<String, Object>) f.get("actorsConnection")).get("totalCount")));
+
+            var pages = castPages(executeOn(snapshot,
+                "{ filmById(film_id: [\"1\", \"2\", \"3\", \"4\", \"5\"]) { filmId "
+                    + "actorsConnection(first: 100) { nodes { actorId } } } }"));
+            assertThat(byId).containsOnlyKeys(SEEDED_CASTS.keySet());
+            SEEDED_CASTS.forEach((film, cast) -> {
+                assertThat(pages.get(film)).as("film " + film).containsSubsequence(cast.toArray());
+                assertThat(byId.get(film)).as("film " + film).isEqualTo(pages.get(film).size());
+            });
+        });
     }
 
     @SuppressWarnings("unchecked")
@@ -4836,20 +4963,29 @@ class GraphQLQueryTest {
     @Test
     void splitQueryConnection_pageInfoAlone_stillRunsThePageStatement() {
         // pageInfo reads the page: hasNextPage is answered from the over-fetched row, which is
-        // why first: 0 is not the trigger either. Film 1 has two actors, film 4 one.
-        for (var first : List.of(1, 0)) {
-            QUERY_COUNT.set(0);
-            Map<String, Object> data = execute("{ filmById(film_id: [\"1\", \"4\"]) { filmId "
-                + "actorsConnection(first: " + first + ") { pageInfo { hasNextPage } } } }");
-            assertThat(QUERY_COUNT.get()).as("the root and the batched page, first: " + first).isEqualTo(2);
-            var byId = ((List<Map<String, Object>>) data.get("filmById")).stream()
-                .collect(java.util.stream.Collectors.toMap(f -> (Integer) f.get("filmId"),
-                    f -> ((Map<String, Object>) ((Map<String, Object>) f.get("actorsConnection"))
-                        .get("pageInfo")).get("hasNextPage")));
-            assertThat(byId).as("first: " + first)
-                .containsEntry(1, true)
-                .containsEntry(4, first == 0);
-        }
+        // why first: 0 is not the trigger either. Seeded, film 1 has two actors and film 4 one;
+        // other classes may commit film_actor rows of their own, so each film's hasNextPage is held
+        // to its whole page read in the same snapshot: there is a next page exactly when the film
+        // has more actors than first.
+        inSnapshot(snapshot -> {
+            var pages = castPages(executeOn(snapshot, "{ filmById(film_id: [\"1\", \"4\"]) { filmId "
+                + "actorsConnection(first: 100) { nodes { actorId } } } }"));
+            assertThat(pages.get(1)).containsSubsequence(SEEDED_CASTS.get(1).toArray());
+            assertThat(pages.get(4)).containsSubsequence(SEEDED_CASTS.get(4).toArray());
+            for (var first : List.of(1, 0)) {
+                QUERY_COUNT.set(0);
+                Map<String, Object> data = executeOn(snapshot, "{ filmById(film_id: [\"1\", \"4\"]) { filmId "
+                    + "actorsConnection(first: " + first + ") { pageInfo { hasNextPage } } } }");
+                assertThat(QUERY_COUNT.get()).as("the root and the batched page, first: " + first).isEqualTo(2);
+                var byId = ((List<Map<String, Object>>) data.get("filmById")).stream()
+                    .collect(java.util.stream.Collectors.toMap(f -> (Integer) f.get("filmId"),
+                        f -> ((Map<String, Object>) ((Map<String, Object>) f.get("actorsConnection"))
+                            .get("pageInfo")).get("hasNextPage")));
+                assertThat(byId).as("first: " + first)
+                    .containsEntry(1, pages.get(1).size() > first)
+                    .containsEntry(4, pages.get(4).size() > first);
+            }
+        });
     }
 
     @Test
@@ -6229,37 +6365,60 @@ class GraphQLQueryTest {
             .allSatisfy(t -> assertThat(t).isIn("FilmContent", "ShortContent"));
     }
 
+    /**
+     * A film of the calling test's own, written on the class's rolled-back context so no other class
+     * ever sees it or attaches a row to it, with one content row per {@code types}/{@code titles}
+     * pair. Returns its id.
+     */
+    private static int ownFilmWithContent(List<String> types, List<String> titles) {
+        Integer filmId = dsl.insertInto(DSL.table("film"),
+                DSL.field("title", String.class), DSL.field("language_id", Integer.class))
+            .values("OWN-CONTENT-" + java.util.UUID.randomUUID(), 1)
+            .returningResult(DSL.field("film_id", Integer.class))
+            .fetchOne(0, Integer.class);
+        for (int i = 0; i < types.size(); i++) {
+            dsl.insertInto(DSL.table("content"))
+                .set(DSL.field("content_type", String.class),
+                    DSL.field("CAST('" + types.get(i) + "' AS content_kind)", String.class))
+                .set(DSL.field("title"), titles.get(i))
+                .set(DSL.field("film_id"), filmId)
+                .execute();
+        }
+        return filmId;
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void filmContent_singleValue_routesToFilmContent() {
-        // Film #2 (ACE GOLDFINGER) has a content entry with CONTENT_TYPE='FILM' and film_id=2.
+        // A film with a content entry with CONTENT_TYPE='FILM' and a PODCAST entry beside it.
         // filmContent is a ChildField.TableInterfaceField on Film, resolved via the FK
         // content.film_id → film.film_id. The TypeResolver must route it to FilmContent.
         //
-        // Film 2 rather than film 1, and the choice is load-bearing: filmContent is
-        // single-cardinality, so a second content row on the same film makes the fetch throw
-        // TooManyRows. The two classes in this module that insert content attach their rows to
-        // film 1, so film 2 is the parent this case can own. A writer that starts attaching to
-        // film 2 has to revisit this. Film 2 also carries the seeded PODCAST row, which only the
-        // discriminator filter keeps out of this fetch.
+        // filmContent is single-cardinality, so a second FILM row on the same film makes the fetch
+        // throw TooManyRows, and any class may attach content to a seeded film. The film is this
+        // test's own, so the rows on it are exactly the two it writes; only the discriminator filter
+        // keeps the PODCAST row out of this fetch.
+        int filmId = ownFilmWithContent(List.of("FILM", "PODCAST"), List.of("OWN (extended)", "OWN (podcast)"));
         Map<String, Object> data = execute(
-            "{ filmById(film_id: [\"2\"]) { filmContent { __typename contentId title } } }");
+            "{ filmById(film_id: [\"" + filmId + "\"]) { filmContent { __typename contentId title } } }");
         List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("filmById");
         assertThat(films).hasSize(1);
         var film = films.get(0);
         var content = (Map<String, Object>) film.get("filmContent");
         assertThat(content).isNotNull();
         assertThat(content.get("__typename")).isEqualTo("FilmContent");
-        assertThat(content.get("title")).isEqualTo("ACE GOLDFINGER (extended)");
+        assertThat(content.get("title")).isEqualTo("OWN (extended)");
     }
 
     @Test
     @SuppressWarnings("unchecked")
     void filmContent_filmWithNoContent_returnsNull() {
-        // Film #3 has no linked content entry; the FK join produces no match so the
-        // single-value fetcher must return null (not an error).
+        // A film with no linked content entry; the FK join produces no match so the single-value
+        // fetcher must return null (not an error). The film is this test's own: any class may
+        // attach content to a seeded film, so a seeded film's lack of content is no fact to read.
+        int filmId = ownFilmWithContent(List.of(), List.of());
         Map<String, Object> data = execute(
-            "{ filmById(film_id: [\"3\"]) { filmContent { __typename } } }");
+            "{ filmById(film_id: [\"" + filmId + "\"]) { filmContent { __typename } } }");
         List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("filmById");
         assertThat(films).hasSize(1);
         var content = films.get(0).get("filmContent");
