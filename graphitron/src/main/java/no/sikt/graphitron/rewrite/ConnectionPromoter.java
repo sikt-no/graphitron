@@ -373,9 +373,10 @@ final class ConnectionPromoter {
         // type-reference resolver. Pinning the element type as an additional root keeps it (and its
         // children) concretely reachable so neither happens. Concretely reachable subgraphs hang off
         // these roots, so pinning the direct carrier elements suffices.
-        var pinned = new LinkedHashMap<String, GraphQLType>();
+        var pinned = new LinkedHashMap<String, GraphQLNamedType>();
         for (var schemaType : synthesisedTypes) {
-            pinned.putIfAbsent(((GraphQLNamedType) schemaType).getName(), schemaType);
+            var namedType = (GraphQLNamedType) schemaType;
+            pinned.putIfAbsent(namedType.getName(), namedType);
         }
         for (var rewrite : rewriteIndex.values()) {
             var elementType = carrierElementType(original, rewrite);

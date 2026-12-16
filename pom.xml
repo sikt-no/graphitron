@@ -39,6 +39,15 @@
         <graphitron.test.stallMinutes>10</graphitron.test.stallMinutes>
 
         <version.org.jooq>3.20.11</version.org.jooq>
+        <!--
+          The graphql line graphitron is built and tested against. graphitron-bom publishes these
+          three to consumers, reading the properties rather than repeating the numbers, so the BOM
+          cannot drift from what the reactor tests. federation-graphql-java-support 7.x declares the
+          graphql-java 26 line at compile scope, so the first two move together.
+        -->
+        <version.com.graphql-java>26.2</version.com.graphql-java>
+        <version.com.apollographql.federation>7.1.1</version.com.apollographql.federation>
+        <version.com.graphql-java.extended-scalars>24.1</version.com.graphql-java.extended-scalars>
         <!-- Pinned exactly: a rendering change in a release would mark every emitted unit changed. -->
         <version.com.palantir.javapoet>0.22.0</version.com.palantir.javapoet>
         <!--
@@ -263,17 +272,17 @@
             <dependency>
                 <groupId>com.graphql-java</groupId>
                 <artifactId>graphql-java</artifactId>
-                <version>25.0</version>
+                <version>${version.com.graphql-java}</version>
             </dependency>
             <dependency>
                 <groupId>com.apollographql.federation</groupId>
                 <artifactId>federation-graphql-java-support</artifactId>
-                <version>6.2.0</version>
+                <version>${version.com.apollographql.federation}</version>
             </dependency>
             <dependency>
                 <groupId>com.graphql-java</groupId>
                 <artifactId>graphql-java-extended-scalars</artifactId>
-                <version>24.0</version>
+                <version>${version.com.graphql-java.extended-scalars}</version>
             </dependency>
             <dependency>
                 <groupId>ch.qos.logback</groupId>

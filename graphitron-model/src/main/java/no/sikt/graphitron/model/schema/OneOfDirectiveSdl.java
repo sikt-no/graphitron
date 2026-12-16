@@ -10,7 +10,7 @@ import graphql.schema.GraphQLSchema;
  * <p>The federation printer graphitron drives,
  * {@link com.apollographql.federation.graphqljava.printer.ServiceSDLPrinter#generateServiceSDLV2},
  * strips definitions of spec-defined directives ({@code @oneOf} among them, via
- * {@code graphql.schema.idl.DirectiveInfo.isGraphqlSpecifiedDirective}), so a schema applying
+ * {@code graphql.Directives.isBuiltInDirective}), so a schema applying
  * {@code @oneOf} prints the <em>application</em> (<code>input Foo @oneOf</code>) without the
  * <em>definition</em>. graphql-java serves such a schema fine because it knows {@code @oneOf}
  * intrinsically; Apollo's composer predates the {@code @oneOf} spec addition and rejects the

@@ -1,10 +1,10 @@
 package no.sikt.graphitron.rewrite.generators.schema;
 
 import com.apollographql.federation.graphqljava.Federation;
+import graphql.Directives;
 import graphql.schema.GraphQLDirective;
 import graphql.schema.GraphQLSchema;
 import graphql.schema.GraphQLSchemaElement;
-import graphql.schema.idl.DirectiveInfo;
 import graphql.schema.idl.SchemaPrinter;
 import no.sikt.graphitron.model.schema.OneOfDirectiveSdl;
 import no.sikt.graphitron.model.schema.federation.FederationSpec;
@@ -65,7 +65,7 @@ public final class SchemaSdlEmitter {
      */
     static boolean includeSchemaElement(GraphQLSchemaElement element) {
         return !(element instanceof GraphQLDirective directive
-            && DirectiveInfo.isGraphqlSpecifiedDirective(directive));
+            && Directives.isBuiltInDirective(directive));
     }
 
     private static String printFederationServiceSdl(GraphQLSchema emitted) {
