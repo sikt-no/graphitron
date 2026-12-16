@@ -212,3 +212,37 @@ Non-blocking, for the implementer:
 * `discriminate.adoc` does not yet describe joined-table participants; it mentions `@reference` "from joined tables" only. Adding that section, with the containment rule, is part of this item's docs, not a correction to an existing description.
 * `SERVICE_DISCRIMINATED_OWN_TABLE_UNSUPPORTED` is left to "the plan's first landing says which". That is fine, provided the landing commit records it in the plan.
 * R1228's L5 heading still reads "A polymorphic child is one load" under the new ruling. The R1228 author should reword it so the node title does not restate the replaced ruling.
+
+### Round 3 (session_01WkW2JFqtcPdp1onCKJ5uJb, 2026-12-16): revisions requested
+
+This round reviews the plan as revised at `8ff4a1e`. On independence: this session drove R1228 until 2026-12-11. It answered the author's questions about where this item meets R1228, and those answers are folded into "Scope against R1228 and RC67". It has made no commit to this file.
+
+Question 2 holds. The plan extends shapes already in the tree:
+* the lift through `KeyedValues` and `LiftEmitter`, with `restrictTo`;
+* `Ordered.Page` and the order methods;
+* a subtype of `graphitron_occurrence_participant`, at that relation's key `(graph_name, coordinate, participant_type)`;
+* a join relation that is a supertype with a subtype per source.
+
+It retires the one-stage joined read rather than standing beside it. It gives the three sites that admit a root one predicate to read. The stage order also holds: `table-types` (7), `occurrence-participants` (36), `occurrence-depths` (41) and `occurrence-bindings` (42). Every symbol, rule file, stage and owner the plan names exists as named. The two names it introduces, `JOINED_TABLE_CONDITION_UNSUPPORTED` and `PARTICIPANT_JOIN_UNRESOLVED`, are rightly absent.
+
+Question 1 fails on one point.
+
+1. **The goal promises one lookup per detail table, and the plan delivers one per participant (question 1).** These passages promise per-table batching:
+   * the title's "fast at a hundred and fifty participants";
+   * the Goal: "each detail table on the page in one batched lookup";
+   * the Direction's stage 2: "one batched key lookup per detail table present", "Batched per detail table, not per participant";
+   * the Cost: "1 + k round trips, k the detail tables on the page".
+
+   Ruling F and the read's step 2 say instead that each participant runs its own lookup, and that grouping by table is a later optimization. Under the plan as written, a page over FS's `feilhendelse` costs one round trip per participant on the page, up to 22 for that one table. That cost is bounded by the page size, not by the participant count. A reader of the goal cannot tell which of the two read costs RC67 is judged on. The spike measured neither: it measured one join per detail table.
+
+   Satisfied when:
+   * the title, the Goal, the Direction's stage 2 and the Cost state the per-participant read under ruling F, with its bound: at most one lookup per distinct participant on the page;
+   * the Tests say what the FS-shaped fixture asserts about that count. "counting the lookups" is there; name the expected number for a page that spans several participants on one detail table.
+
+   If Alf wants per-table grouping inside RC67 after all, that is a ruling to record, and the plan's step 2 and the relation's grain change with it.
+
+Non-blocking, for the implementer:
+
+* **L3's second blocker is not addressed.** L3 is also blocked on "The root query fetchers are emitted from the store", which "Scope against R1228 and RC67" does not mention. The store already reads a parent's key off a parent row that the walk produced: `FrameEmitter`'s batched frame does it with `((Record) env.getSource()).into(<key>)`. R1228 also rules (2026-11-25) that a batched child's `$project` stays the walk's until the projection units flip. So landing 7 does not seem to need store-rendered roots. Say so at landing 7, and re-point L3's blocker on R1228's page when the child load lands.
+* **The grain of `graphitron_participant_detail_join`.** It is stated as "one row per joined-table participant". Round 1 asked for the grain (participant type, base table). Either key the relation on both columns, or state why a participant has one base table. `@discriminator(value:)` takes one value, which suggests one base, but nothing stated refuses a type that implements two discriminated interfaces over different bases.
+* **An inline joined-table child becomes a batched load.** Ruling J's step 3 changes how many statements such a field costs. That is visible to a consumer counting queries, so its landing is a `feat` or `fix`, not a `refactor`.
