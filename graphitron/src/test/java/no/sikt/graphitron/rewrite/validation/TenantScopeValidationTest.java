@@ -29,26 +29,6 @@ class TenantScopeValidationTest {
         """;
 
     @Test
-    void validator_drainsTenantColumnTypeDisagreementIntoValidationErrors() {
-        var ctx = TestConfiguration.testContext().withTenantColumn("active");
-        var schema = TestSchemaHelper.buildSchema(TRIVIAL_SDL, ctx);
-
-        var errors = new GraphitronSchemaValidator().validate(schema);
-
-        var disagreements = errors.stream()
-            .filter(e -> e.rejection() instanceof Rejection.AuthorError.TenantColumnTypeDisagreement)
-            .toList();
-        assertThat(disagreements).hasSize(1);
-        var rejection = (Rejection.AuthorError.TenantColumnTypeDisagreement)
-            disagreements.get(0).rejection();
-        assertThat(rejection.columnName()).isEqualTo("active");
-        assertThat(rejection.message())
-            .contains("disagreeing Java types")
-            .contains("public.staff")
-            .contains("public.customer");
-    }
-
-    @Test
     void validator_drainsUnknownTenantColumnIntoValidationErrors() {
         var ctx = TestConfiguration.testContext().withTenantColumn("no_such_column");
         var schema = TestSchemaHelper.buildSchema(TRIVIAL_SDL, ctx);

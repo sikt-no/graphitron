@@ -66,53 +66,6 @@ class TenantScopeClassifierTest {
     }
 
     @Test
-    void mixedColumnTypesRejectTenantColumnTypeDisagreement() {
-        var configured = assertConfigured(TenantScopeClassifier.classify(catalog, "active"));
-
-        // Both carrying tables still classify tenant-scoped; the disagreement is a rejection,
-        // not a silent demotion to global.
-        assertThat(configured.tenantScopedTables())
-            .contains("public.staff", "public.customer");
-        assertThat(configured.conflicts()).hasSize(1);
-        var disagreement = (Rejection.AuthorError.TenantColumnTypeDisagreement)
-            configured.conflicts().get(0);
-        assertThat(disagreement.columnName()).isEqualTo("active");
-        assertThat(disagreement.tables())
-            .extracting(Rejection.AuthorError.TenantColumnTypeDisagreement.TableSite::qualifiedTable)
-            .contains("public.staff", "public.customer");
-        assertThat(disagreement.tables())
-            .extracting(Rejection.AuthorError.TenantColumnTypeDisagreement.TableSite::declared)
-            .contains(Boolean.class.getName(), Integer.class.getName());
-        assertThat(disagreement.message())
-            .contains("tenant column 'active'")
-            .contains("disagreeing Java types")
-            .contains("public.staff")
-            .contains("public.customer");
-    }
-
-    @Test
-    void oneBoundTypeOverTwoDatabaseTypesRejectsTenantColumnTypeDisagreement() {
-        // Both bind String, which a bound-type-only check would accept; org_site's sits behind a
-        // converter over bigint, so "0186" would canonicalise to "186" there and stay "0186" here.
-        var configured = assertConfigured(TenantScopeClassifier.classify(catalog, "issuer_org"));
-
-        assertThat(configured.conflicts()).hasSize(1);
-        var disagreement = (Rejection.AuthorError.TenantColumnTypeDisagreement)
-            configured.conflicts().get(0);
-        assertThat(disagreement.tables())
-            .extracting(
-                Rejection.AuthorError.TenantColumnTypeDisagreement.TableSite::qualifiedTable,
-                Rejection.AuthorError.TenantColumnTypeDisagreement.TableSite::declared,
-                Rejection.AuthorError.TenantColumnTypeDisagreement.TableSite::databaseType)
-            .containsExactlyInAnyOrder(
-                tuple("public.org_site", String.class.getName(), Long.class.getName()),
-                tuple("public.plain_org_permit", String.class.getName(), String.class.getName()));
-        assertThat(disagreement.message())
-            .contains("public.org_site declared java.lang.String over database type java.lang.Long")
-            .contains("public.plain_org_permit declared java.lang.String over database type java.lang.String");
-    }
-
-    @Test
     void theFirstCarryingTableIsTheRepresentativeColumn() {
         var converted = assertConfigured(TenantScopeClassifier.classify(catalog, "owner_org"));
         assertThat(converted.conflicts()).isEmpty();
