@@ -20,9 +20,9 @@ A stage may raise defects at more than one kind of place, so each defect is rais
 
 Filip, 2026-12-16, on the question R1129's handover consultation left open ("may a stage raise defects of more than one kind of place, pruned by `(stage, kind)`?"): allowed.
 
-The page wording below is a candidate, not yet signed off. Once signed off, it lands with the code, in the page's own voice, the commit message carrying the record (`roadmap/workflow.adoc`, capturing a ruling).
+The page wording below was signed off by Filip, 2026-12-16. It lands with the code, not before, since the page would otherwise describe a prune the code does not run; it goes in in the page's own voice, the commit message carrying the record: the ruling's words, Filip's sign-off, the passages changed and this item (`roadmap/workflow.adoc`, capturing a ruling).
 
-## Candidate passages
+## Signed-off passages
 
 `docs/architecture/explanation/defects-as-facts.adoc` § Ownership. Today:
 
