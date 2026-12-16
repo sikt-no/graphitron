@@ -1,7 +1,7 @@
 ---
 id: R1275
 title: "Accepting types in one graph may vouch for differently shaped values"
-status: Backlog
+status: Spec
 bucket: feature
 theme: service
 depends-on: []
@@ -13,23 +13,138 @@ last-updated: 2026-12-16
 
 ## Goal
 
-Two `@accept` fields in one accepting subgraph may vouch for differently shaped values: a different set of vouched-for field names, or the same names over different column types. Today every `@accept` in a graph must vouch for one shape (`VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS`), because the generated `ConnectionKey` (the record the consumer's `ConnectionSource` is asked to lease a connection for) has one `VouchedFor` component set, and the vouched set it carries is type-blind. When this lands, each shape gets its own vouched set, so an accepting type's RLS policies see only the values vouched for that type, under names it chose; two accepting types with different shapes build side by side; and a request presenting vouchers of both shapes is read under one set per shape, each capped on its own, as two aliased `_entities` fields already are. Origin: [issue 602](https://github.com/sikt-no/graphitron/issues/602).
+Two `@accept` types in one accepting subgraph may vouch for differently shaped values: a different set of vouched-for field names, or the same names over columns of different Java types. Today every `@accept` in a graph must vouch for one shape (`VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS`), because the generated `ConnectionKey` (the value the consumer's `ConnectionSource.acquire` is asked to lease a connection for) has one set of `VouchedFor` rows with one component per vouched-for field. When this lands the refusal is gone, and the vouched set an operation admits belongs to the accepting type that admitted it: a vouched key names its accepting type, its rows have that type's own vouched-for fields in that type's own `vouchesFor` order, so a connection source sets, and a type's policies test, only the values vouched for that type, under the names it chose. A request presenting vouchers for two accepting types is read under one set per type, each capped on its own, as two aliased `_entities` fields already are. Origin: [issue 602](https://github.com/sikt-no/graphitron/issues/602). This is a breaking change to the connection contract for every build that accepts vouchers, one shape or several; the migration is mechanical (*Migration* below).
 
 ## Motivating case
 
-The issue's event-log subgraph accepts a voucher on a case (`Sak`) vouching for `sokerId opptakKode organisasjonskode opptakEier`, and its policies decide access from those four values. It now wants data that belongs to the applicant rather than to one case (the applicant's activity sessions, later the applicant's own event log), on a field of the applicant type vouched by the subgraph that owns applicants. An applicant has no single admission, organisation or admission owner, so its voucher would vouch for `sokerId` plus the organisations allowed to see the applicant. That second `@accept` is refused today. The workaround exposes the applicant's data on every case (`Sak.sokersesjoner`), repeating the same answer on each of the applicant's cases.
+The issue's event-log subgraph accepts a voucher on a case (`Sak`) vouching for `sokerId opptakKode organisasjonskode opptakEier`, and its policies decide access from those four values. It now wants data that belongs to the applicant rather than to one case (the applicant's activity sessions, later the applicant's own event log), on a field of the applicant type vouched by the subgraph that owns applicants. An applicant has no single admission, organisation or admission owner, so its voucher vouches for other values. That second `@accept` is refused today, and the workaround exposes the applicant's data on every case (`Sak.sokersesjoner`), repeating the same answer on each of the applicant's cases.
 
-## Questions for Spec
+What this item does not lift: a vouched-for field still reads one column of the accepting type's own table (`VOUCHER_VOUCHED_FOR_NOT_A_COLUMN`). The issue's example applicant shape, `sokerId` "plus the organisations allowed to see the applicant", is a list per applicant and stays refused; an applicant voucher vouching for `sokerId` alone, or for scalar columns of the applicant's table, is what this item makes buildable. Vouching for a list of values per entity is a separate question, for the issue thread before it is an item.
 
-* What the key is keyed by: one `ConnectionKey` component per distinct shape, or per accepting type. Per shape keeps today's sharing of values across types that agree on names ("`eierId` names one owner on every accepting type"); per type makes the set carry the type that admitted it, which the manual's "The set is type-blind" paragraph says it does not.
-* What the consumer's `ConnectionSource.acquire` sees: a key with several optional vouched sets, or a sealed key per shape. Either way the change is to the connection contract R1119 settled (`ConnectionKey`, its factories and compact constructor), so the Spec names that contract's passages it amends.
-* How it relates to R1243, which stores the vouched-for order once at graph grain: with more than one shape that grain becomes the shape, so the two items should be sequenced or one should absorb the other.
-* Where the cap applies: per shape per `_entities` field, as the issue asks, and what `withVouchedValueLimit` is asked with.
-* Reference and manual pages that change: `docs/manual/reference/directives/accept.adoc` (the refusal goes or narrows) and `docs/manual/how-to/voucher-handover.adoc` ("The set is type-blind").
+## Terms
+
+* *Accepting type*: an object type marked `@accept(scope:, vouchesFor:)`, whose `_entities` representations carry a voucher.
+* *Shape*: the vouched-for fields of one `@accept`, each with the Java type of the column it reads; stored per accepting type in `graphitron_accept_shape`.
+* *Vouched set*: the distinct vouched-for rows one operation admitted into one connection key, capped by the runtime's `VouchedValueLimit` (1000 by default).
+* *Lane*: the root field (by result key) a set is admitted under; today's sets are keyed by lane alone (`OwnedConnections.vouchedSetsByLane`).
+
+## Design
+
+### The set is per accepting type
+
+Three forks were weighed (*Other solutions we've considered*): a set per distinct shape, a set per accepting type, and the key's form. This plan takes **a set per accepting type, in a sealed key**:
+
+* A vouched key names the accepting type that admitted its set. Two accepting types never share a set, even where their shapes agree: two types vouching for `eierId` over the same column type are read on two keys, two leases, in one fetch. Today they share one.
+* That reverses the ruling "The set is type-blind" (Filip, 2026-11-24, in `docs/architecture/reference/runtime-extension-points.adoc`, and stated in `docs/manual/how-to/voucher-handover.adoc` § 4 and the generated `ConnectionKey` javadoc). The ruling accepted sharing because "there is no known case of an issuing subgraph vouching for a value to a caller for one accepting type and not for the other"; the issue is the case against keying by values alone, since two types with different shapes cannot share a row type at all, and a set per shape would still let a type's policies see values vouched for another type that happened to share its shape. **Needs sign-off as an amendment of that ruling.**
+* What it deletes: the "first accepting type by name" every reader works out for itself (`AcceptVouchedForQuery`'s `min(type_name)`, `EntityAcceptQuery`'s `heldPosition` reordering, the defect rule's `fa` subquery), the `VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS` arm of `graphitron_entity_key_vouched_for_entry_defect_rule.sql`, and its registration in `graphitron-model.sql`. No shape-class or graph-grain order relation is needed: each type's order is its own `position` in `graphitron_accept_shape`, which the store already holds at the grain the fact is about.
+
+### The generated key
+
+In a build that accepts vouchers, `ConnectionKey` becomes a sealed interface, its arms records nested in it:
+
+```java
+public sealed interface ConnectionKey permits ConnectionKey.Own, ConnectionKey.VouchedSak, ConnectionKey.VouchedSoker {
+    /** The request's own key: no vouched value. */
+    record Own() implements ConnectionKey {}
+    /** Values vouched for Sak, admitted by one operation under one root field. */
+    record VouchedSak(Set<Row> vouchedFor) implements ConnectionKey {
+        public record Row(Integer sokerId, String opptakKode, String organisasjonskode, String opptakEier) {}
+        // compact constructor: non-empty, no null row, unmodifiable copy in admission order
+    }
+    record VouchedSoker(Set<Row> vouchedFor) implements ConnectionKey {
+        public record Row(Integer sokerId) {}
+    }
+    record Carried(ConnectionKey key, Object voucher) {}   // unchanged, not an arm
+    static ConnectionKey defaultSource() { return new Own(); }
+    static ConnectionKey keyIn(Object localContext) { ... }  // unchanged
+}
+```
+
+* One arm per accepting type, named `Vouched<Type>`, emitted in type-name order (emission order only; nothing reads it as a choice). The prefix keeps an arm from colliding with `Own`, `Carried` or `ConnectionKey`, and the row is `Row` so no type name can collide with it.
+* `Row`'s components are the type's vouched-for fields in its own `vouchesFor` order, each typed by the column it reads, boxed; `toString` names the components and no values, as `VouchedFor`'s does.
+* The arm's accessor stays `vouchedFor()`, so a source's body changes from `key.vouchedFor()` to the arm's.
+* `forVouchedFor(Set)` and `hasVouchedFor()` go: an arm's canonical constructor is the factory and refuses an empty set, and "has vouched values" is `!(key instanceof Own)`.
+* The arms are a sum, not R1119's rejected cross product: a set is admitted under exactly one accepting type, and a build that accepts vouchers has no tenant column (`VOUCHER_ACCEPT_WITH_TENANT_COLUMN`). Tenant pairing, when it comes, adds a tenant component inside each arm and multiplies nothing. R1119's *Other solutions* entry rejecting a sealed key, and its ruling "`ConnectionKey` is a record with one `Optional` per part", **need sign-off as amended for builds that accept vouchers**; tenant and no-part builds keep today's record.
+* Consumers on Java 17 have no pattern `switch`: the manual's sources are written as an `instanceof` chain, ending in the own key.
+
+One contract whatever the number of accepting types: a build with one accepting type gets one `Vouched<Type>` arm beside `Own`, not today's record. Special-casing one shape would put two contracts in the emitter and make adding a second `@accept` the breaking change instead.
+
+### What changes in the emitter
+
+`ConnectionKeyShape` stays the one decision, read from the store by `ConnectionKeyShape.read`, never through `GraphitronSchema`:
+
+* `vouchedFor: List<VouchedForPart>` becomes `accepting: List<AcceptingKey>`, one per accepting type, `AcceptingKey(String typeName, List<VouchedForPart> parts)`. `hasParts()` reads the tenant or a non-empty `accepting`; the constructor's tenant-or-vouchers exclusion and the `vouchedRoutes` precondition carry over against `accepting`.
+* `AcceptVouchedForQuery.read` returns every accepting type's fields, grouped by type, each in its own `position` order; the `first` subquery goes.
+* `EntityAcceptQuery.read` orders each type's `vouchedFor` by its own `av.POSITION`; `heldPosition` goes. `EntityKeyQuery` inherits the change with no edit.
+* `ConnectionRuntimeClassGenerator.connectionKey` emits the sealed interface above where `accepting` is non-empty (today's `vouchedFor().isEmpty()` branch); tenant and no-part builds are untouched. The `accepts` gate (`!shape.vouchedFor().isEmpty()`, line ~365) and `GraphQLRewriteGenerator`'s gate to the facade (~826) read `accepting`.
+
+### Admission, sets and the cap
+
+* The carrier's open set is keyed by lane **and accepting type**: `vouchedSetsByLane` becomes a map keyed by (lane, type). A representation of a second accepting type under the same root field opens that type's own set; one fetch presenting both types closes two sets on two keys.
+* `VouchedSet` holds the rows of one arm and closes into that arm's key (`closeVouched` builds `new Vouched<Type>(admitted)`); `admitVouched` takes the accepting type with the row. Whether that is a generic set with a per-type key builder or one generated admission per type is the implementer's; the per-type `admit<Type>Voucher` the dispatch already emits (`EntityFetcherDispatchClassGenerator.admitVoucher`) constructs the type's own `Vouched<Type>.Row` in place of the graph's `VouchedFor`.
+* The cap: each set, and so each key, is capped on its own, by the one answer `VouchedValueLimit` gives per operation, asked once, with the environment of the first field presenting a value, as today. Two accepting types under one root field may so admit up to twice the cap between them, as two aliased root fields may today.
+* Field markers: a field the voucher routes admits its parent's voucher through its parent type's `admit<ParentType>Voucher` (`TenantDslEmitter.voucherAdmission`), so it already knows its type; it joins that type's set in its lane. `vouchedRoutes` stays a set of coordinates; a route's shape is its parent type's, reached by join, not restated per occurrence.
+* The verifier is untouched: `VoucherRuntime.Verifier.verify` already checks the signed type, the scope and the vouched-for names per call.
+
+### Store
+
+* Delete the `VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS` arm of `graphitron_entity_key_vouched_for_entry_defect_rule.sql` and its row in the defect registry in `graphitron-model.sql`, with its comment.
+* `graphitron_accept_shape`: the `position` and `type_name` column comments stop saying the row is held to the first accepting type; `position` is the field's place in its own `@accept`, which its type's key row takes. No DDL change.
+* No new relation. The architect suggested a stored shape-class representative per accepting type; under a set per type nothing reads one (see *Other solutions*).
+
+### Absorbs R1243
+
+R1243 ("The vouched-for order is stored once, at graph grain") exists because `AcceptVouchedForQuery` and `EntityAcceptQuery` each derive the first accepting type's order and could drift. Under this plan there is no graph-grain order to store: each reader reads the type's own `position`. Its acceptance test carries over as this item's (the generated `Row` and the dispatch's construction agree on `scenarios/voucher-accept-two-orders`, each type in its own order). **Proposed:** R1243 is discarded as absorbed in the Spec → Ready sign-off commit, its `Discarded:` changelog line naming R1275.
+
+## Migration
+
+For a consumer of a build that accepts vouchers:
+
+* `ConnectionSource.acquire` tests the key's arm: `if (key instanceof ConnectionKey.VouchedSak sak) { ... sak.vouchedFor() ... }`, one branch per accepting type, the own key last. A row's components are read off `ConnectionKey.VouchedSak.Row` in place of `ConnectionKey.VouchedFor`.
+* A build whose accepting types share one shape and whose policies read one session setting may set the same setting in each branch, keeping its policies; it is read on one connection per type now, not one for both.
+* `ConnectionKey.forVouchedFor(set)` in tests becomes the arm's constructor; `hasVouchedFor()` becomes `!(key instanceof ConnectionKey.Own)`.
+* SDL is unchanged. Both subgraphs need not deploy together: the voucher's format does not change.
+
+The commit that lands it carries `feat(R1275)!:` and a `BREAKING-CHANGE:` footer stating the first bullet.
+
+## Docs
+
+* `docs/manual/reference/directives/accept.adoc`: drop the `VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS` row; *How a voucher is read* step 4 and the paragraph after it name the type's own `Vouched<Type>` key and `Row` (the example's `ConnectionKey.VouchedVgsResultat.Row::eierId`); the cap paragraph says a set per root field per accepting type; a migration subsection.
+* `docs/manual/how-to/voucher-handover.adoc`: § 4's source and "The set is type-blind" paragraph rewritten (a set belongs to its accepting type); § 5's cap bullet ("One request can hold several sets side by side") names the per-type sets; § 6's third bullet ("It is in practice the build's one accepting type") goes, since a second per-entity type with a key of its own is now valid; § 6's source and the migration section use the arm. The included `examples/voucher-handover.graphqls` keeps compiling as it is.
+* `docs/architecture/reference/runtime-extension-points.adoc`: the type-blind ruling restated as amended, once signed off; the contract bullet "Tenancy is not a mode" says a build that accepts vouchers has a sealed key, an arm per accepting type; the paragraph on per-root-field sets ("Each root field of an operation admits into sets of its own") adds the accepting type to what a set is keyed by. `VouchedFor` is named only in the two manual pages above.
+* The generated `ConnectionKey` javadoc stops saying the set is type-blind.
+
+## Tests
+
+* **Store (fact documents, `graphitron-model`).** `defects/voucher-accept-shapes.graphqls` becomes a valid schema: moved to `scenarios/` (renamed for what it now shows, e.g. `voucher-accept-shapes.graphqls`), asserting no `graphitron_entry_defect_site` row and `graphitron_accept_shape` rows per type in each type's own order. `defects/voucher-accept.graphqls` drops the `Store` row of `VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS` from both claims, keeping `VOUCHER_ACCEPT_UNGUARDED`. `scenarios/voucher-accept-two-orders.graphqls`'s description stops saying Registration is held to Enrolment's order.
+* **Emitter queries (`graphitron`, unit tier).** `EntityKeyQueryTest.aSecondAcceptingTypesFieldsAreInTheFirstTypesOrder` flips to "each accepting type's fields are in its own order" over the two-orders scenario; a `ConnectionKeyShape.read` test over the shapes scenario returns one `AcceptingKey` per type.
+* **Generated key (`graphitron`, compiles and calls the output).** `RequestRejectionCarrierTest` moves to a two-type shape: per-(lane, type) sets, each capped on its own; a second type under the same lane opening its own set; `Row`'s `toString` naming no value; an arm refusing an empty set; `defaultSource()` the own key; reflection on `ConnectionKey$VouchedSak$Row` in place of `ConnectionKey$VouchedFor`. `VoucherDispatchTest`, `VoucherFieldDispatchTest` and `VoucherKeyFieldExecutionTest` read the arm.
+* **Execution (`graphitron-sakila-example`, PostgreSQL).** A second accepting type of a different shape beside `VgsResultat`: a new table in `graphitron-sakila-db`'s `init.sql` (e.g. `vouched_applicant`, keyed by an `INTEGER` applicant id, its policy reading its own session setting), an accepting type vouching for that key in `accepting.graphqls`, and its issuing type in `issuing.graphqls` so the two fixtures still compose in CI. `VoucherAcceptExecutionTest` gains: one `_entities` request presenting vouchers for both types reads two leases, each key the type's own arm with only its own values; each set capped on its own; a policy on one table admits nothing vouched for the other. The existing tests keep their assertions: `VgsResultat` (type-marked) and `VgsRapport` (field-marked) share the shape `eierId` but are already read in two sets (`oneFetchHoldingATypeMarkedAndAFieldMarkedEntityAnswersBoth_theFieldStartingTheNextVouchedSet`); they now also differ by arm.
+
+## Open for sign-off
+
+1. Amend "The set is type-blind" (Filip, 2026-11-24): a set belongs to its accepting type.
+2. Amend R1119's rejection of a sealed `ConnectionKey`, for builds that accept vouchers only.
+3. Discard R1243 as absorbed.
+4. Arm naming, `Vouched<Type>` with nested `Row`, versus an authored name.
 
 ## Other solutions we've considered
 
-From the issue:
+* **A set per distinct shape** (types whose shapes agree share a set, today's sharing kept). Keeps the type-blind ruling and today's one lease for same-shape types, but: a shape has no author-given name, so the arm's name would come from the first type by name (adding an unrelated type that sorts first renames another type's arm, a breaking change caused by an addition) or from the field names (colliding on same names over different column types); it needs a stored shape-class relation and keeps "first by name" alive as R1243 at shape grain; and the goal's "a type's policies see only the values vouched for that type" is false for types sharing a shape.
+* **One key record with an optional set per shape or type** (R1119's record form, extended). Admits 2^N states where N+1 occur, since a set is admitted under one type; the compact constructor would refuse at runtime what the sealed form makes unrepresentable.
+* **Keep today's record for a build with one accepting type**, the sealed form only from the second. No break for single-shape consumers now, but two contracts in the emitter, and the break lands on whoever adds the second `@accept`.
+* From the issue: reuse the case shape for the applicant with only `sokerId` filled (not possible: each vouched-for field must read a column of the accepting type's own table); carry the applicant id in the token instead (covers the applicant's own access, not staff access, which must follow the owning subgraph's decision).
 
-* Reuse the case shape for the applicant with only `sokerId` filled: not possible, since each vouched-for field must read a column of the accepting type's own table.
-* Carry the applicant id in the token instead of a voucher: covers the applicant's own access but not staff access, which must follow the owning subgraph's decision.
+## Architect consultation (take-up)
+
+Raised, and what this plan did with it:
+
+* The store decides none of the forks; store a shape-class representative per type if sets are shared. Taken as framing; under a set per type no reader needs a representative, so no relation is added.
+* Absorb R1243 rather than build it at graph grain. Taken (*Absorbs R1243*), proposed for sign-off.
+* No consumer-visible name from "first by name"; the model names no generated class. Taken: arms are named by the authored type name in the emitter.
+* The arms are a sum, so R1119's case against a sealed key does not carry over; state it as an amendment. Taken (*Open for sign-off* 2).
+* One contract whatever the shape count; take the break once. Taken.
+* The goal sentence contradicted a set per shape. Resolved by choosing a set per type.
+* Routed fields reach their shape by join. Taken.
+* Prose beyond the first list (§ 6's third bullet, § 5's cap bullet, `runtime-extension-points.adoc`, `emitter-conventions.adoc`). Taken (*Docs*), except `emitter-conventions.adoc`, which names no voucher type.
+* Test the emitted key by compiling and calling it, and move the refusal's fact documents to where their claim now holds. Taken (*Tests*).
