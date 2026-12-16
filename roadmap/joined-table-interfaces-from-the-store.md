@@ -1,7 +1,7 @@
 ---
 id: R1274
 title: "A joined-table discriminated interface is read from the store: correct, accepted as consumers declare it, and fast at a hundred and fifty participants"
-status: Spec
+status: Ready
 bucket: feature
 priority: 1
 theme: classification-model
@@ -142,3 +142,13 @@ Question 1 holds: the goal is well stated and worth having. FS's `SakshendelseNy
 8. **Tests name no tier (question 2, minor).** Satisfied when the Tests bullet names the fact-document folders for the new relation and defects (`testing.adoc` § "What a test is built out of") and a compile-and-call test for the emitted stage-2 lift, alongside the execution tests already listed.
 
 Ready once "Still to settle at Spec" is replaced by answers to findings 1 to 6. The same reviewer session can take round 2.
+
+### Round 2 (session_01WkW2JJhXuJLCsY7eeiSuF8, 2026-12-16): signed off
+
+All eight findings are answered, and rulings A to D settle the forks that were Alf's. Finding 1: the store's one-stage joined read and its three defects are named as retired, and so is the walk's route, with a `## Retired vocabulary` section. Finding 2: stage 2 is a `SELECTED` lift per (occurrence, detail table) rendered through `KeyedValues`/`LiftEmitter`, and ruling A is recorded on both pages (R1228 at `f3ee516`). Finding 3: `graphitron_participant_detail_join` has a grain, an owner, an inferred-only source and three defects, and its relation to R393 is ruling B. Finding 4: residence is read from `graphitron_occurrence_column.table_name`, and `PARTICIPANT_DETAIL_JOINS_DIFFER` guarantees a shared lookup. Finding 5: the `argumentMember` need claim lands on the base. Of the two `argumentMember` rules, only the path-need claim (`graphitron_path_need_claim_argument_member_rule.sql`) fires here; the source claim already excludes a target with a table. Finding 6 is ruling C, and finding 7 is ruling D with `JOINED_TABLE_CONDITION_UNSUPPORTED`. Finding 8: the tests are named by tier. Every relation, rule, symbol and folder the plan names exists as named.
+
+Non-blocking, for the implementer:
+
+* `discriminate.adoc` does not yet describe joined-table participants; it mentions `@reference` "from joined tables" only. Adding that section, with the containment rule, is part of this item's docs, not a correction to an existing description.
+* `SERVICE_DISCRIMINATED_OWN_TABLE_UNSUPPORTED` is left to "the plan's first landing says which". That is fine, provided the landing commit records it in the plan.
+* R1228's L5 heading still reads "A polymorphic child is one load" under the new ruling. The R1228 author should reword it so the node title does not restate the replaced ruling.
