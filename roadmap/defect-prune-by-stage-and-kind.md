@@ -1,7 +1,7 @@
 ---
 id: R1273
 title: "A stage raises defects at every kind of place its facts are judged at"
-status: Backlog
+status: Spec
 bucket: architecture
 priority: 5
 theme: model-cleanup
@@ -36,9 +36,90 @@ Proposed:
 
 Contradicted: none. Alf's 2026-12-02 ruling makes `stage` the column identifying a defect subtype, which `fact-model.adoc` reads within `graphitron_entry_defect` ("`stage` identifies an entry defect's subtype"); that stands. What changes is the supertype's prune, which no ruling states. The precedent extended is `fact-model.adoc`'s "the kind and the call's kind together are the owner" (Alf, 2026-11-13).
 
-## Plan sketch
+## Passage awaiting sign-off
 
-* `DefectSupertype.stage` prunes the supertype by stage and kind. `graphitron_defect_detail` carries no kind, so its prune either semi-joins `graphitron_defect` of the kind or the detail gains `kind` under the supertype's `UNIQUE (graph_name, place, code, stage, kind)`; the spec chooses.
-* The `EVERY_MUTATION` arms of `graphitron_configuration_defect_rule.sql` that read `outbox`-stage relations move to `outbox/graphitron_outbox_configuration_defect_rule.sql`, written by `Outboxes`; `OUTBOX_BEGIN_FIELDS_INVALID`, which judges the configuration alone, stays. `meta_stage_write` gains `('outbox', 'graphitron_configuration_defect')`, and `meta_stage_dependency` drops `('configuration', 'outbox')`.
-* Comments on `graphitron_defect.stage`, `graphitron_entry_defect.stage` and `graphitron_configuration_defect` say the slice is the stage and the kind.
-* A fact document pins a stage raising both kinds, and a recapture that keeps both.
+The sentence that follows the signed-off passage in § Ownership describes the detail prune, and this change makes it wrong:
+
+> A detail row names the stage that wrote it, which is the stage that raised its defect, and that stage stages its details the same way after its defects, pruning the details of its own stage that the reading no longer states under a defect it still raises, as `fact-model.adoc` describes for every stage-written relation.
+
+Proposed:
+
+> A detail row names the stage that wrote it, which is the stage that raised its defect, and that stage stages its details the same way after its defects, pruning the details of its own stage and kind that the reading no longer states under a defect it still raises, the kind read off the defect a detail hangs under, as a pair carrying no kind is sliced by the kind of the fill it hangs under, and as `fact-model.adoc` describes for every stage-written relation.
+
+This brings the page in line with the rule Filip signed off and adds no rule of its own. It still changes a page's statement of a rule, so it needs Filip's sign-off before Ready. If he would rather leave it unsigned, the fallback is to drop the sentence's last clause and let the signed passage, which already says "a defect's details going with it", carry the rule.
+
+## Implementation
+
+### The prune's slice is the stage and the kind
+
+A *kind* is the kind of place a defect is at: `ENTRY` (a written position in an SDL document), `MODULE` (a workspace module read stale) or `CONFIGURATION` (a configuration parameter). Each kind is a subtype relation under the supertype `graphitron_defect`. Each subtype carries its kind as a generated constant, and `graphitron_defect.kind` repeats it.
+
+`DefectSupertype.stage` writes one stage's defects of one subtype. It stages them, then prunes: first the subtype's rows of the stage, then the details, then the supertype's rows. Then it merges. Today both the details and the supertype rows are pruned by stage alone. A stage that calls it once per kind therefore deletes the supertype rows its first call merged, and the subtype rows go with them by cascade. That happens within one reading, because `RuleText.prune` skips a target only on a first reading's *first* write of it, and earlier stages have already written `graphitron_defect` before `outbox` runs. The changes:
+
+* **The caller names the subtype by a handle that carries its kind.** `DefectSupertype` gains `enum Subtype { ENTRY, MODULE, CONFIGURATION }`. Each constant holds its subtype table (`GRAPHITRON_ENTRY_DEFECT`, `GRAPHITRON_MODULE_DEFECT`, `GRAPHITRON_CONFIGURATION_DEFECT`), and its name is the kind the table generates. Both `stage` overloads take a `Subtype` in place of the `Table<?> subtype` argument. The table and the kind are then one argument, so no caller can pair a table with the wrong kind. A mismatch there would be silent, because no foreign key checks a `DELETE` predicate: the call would delete another kind's slice, which is the very bug this item fixes. The kind cannot be read off the staged rows instead, since a stage whose defects all went away stages none. `identity` and `columns` stay as arguments, since they belong to the writer and a wrong one fails as SQL. The callers are `EntryDefects.derive` and `EntryDefects.stage`, `ConfigurationDefects.write` and `StaleModuleDefects`.
+* **The supertype prune** becomes `d.STAGE.eq(stage).and(d.KIND.eq(subtype.name()))`. The index `graphitron_defect_graph_stage_ix (graph_name, stage)` still leads it.
+* **The detail prune** becomes `x.STAGE.eq(stage)` and a semi-join, `EXISTS (graphitron_defect d)` on the detail's four key columns with `d.KIND = ?`. The detail prune already runs before the supertype prune, so every parent it tests is still there. `graphitron_defect_detail` gains no column. `kind` is a function of the defect, `(graph_name, place, code, stage)`, not of the part, and `fact-model.adoc` § Grain does not restate a fact at a finer grain for a reader's convenience. The precedent is a pair, which carries no kind and is sliced by the kind of the fill it hangs under. No DDL change and no writer change.
+* The subtype prune is unchanged: the subtype relation is already one kind's.
+* `DefectSupertype`'s class javadoc says a stage writes each subtype it raises in a call of its own, each call pruning only its own stage and kind.
+
+### The outbox block's faults under `EVERY_MUTATION` move to `outbox`
+
+`<outbox><begin><fields>EVERY_MUTATION</fields>` has every mutation writer write through the `<outbox>` block whether or not it carries `@outbox`. So the block's faults are raised at the configuration element that states each one, as `graphitron_configuration_defect` rows. That happens besides the entry defects the `outbox` stage already raises at each `@outbox`. Today the `configuration` stage raises these rows. They judge the outbox block, though, and three of the four read relations the `outbox` stage writes.
+
+* `outbox/graphitron_outbox_configuration_defect_rule.sql` is new. It holds the four arms of `configuration/graphitron_configuration_defect_rule.sql` that judge the outbox block under `EVERY_MUTATION`: `OUTBOX_NO_TARGET` and `OUTBOX_TARGET_INVALID` at `outboxTarget`, and the two `OUTBOX_PAYLOAD_INVALID` arms at `outboxPayload` / `outboxBeginPayload`. Each arm's stage literal becomes `'outbox'`.
+  * The criterion is "judges the outbox block under `EVERY_MUTATION`", not "reads an `outbox`-stage relation". `OUTBOX_NO_TARGET` reads only captured relations (`store_graph_outbox`, `store_graph_outbox_begin`). It is still the other outcome of the same judgment as `OUTBOX_TARGET_INVALID`: `graphitron_outbox_target_fault`'s comment says a block naming no target has no row, that being `OUTBOX_NO_TARGET`. It also reports at the same parameter, and the `outbox` stage already raises the same code from the same relation at each `@outbox`. Leaving it behind would split one judgment of one parameter across two stages.
+  * The file's header comment carries the moved arms' comments and states the criterion. Like the rule it leaves, it holds no apostrophe (the rule plan gate counts bind markers outside quotes).
+* `graphitron_configuration_defect_rule.sql` keeps `DISABLED_RULE_UNKNOWN`, `DISABLED_RULE_NAMES_ERROR`, `SESSION_STATE_MISSING` and `OUTBOX_BEGIN_FIELDS_INVALID`. `OUTBOX_BEGIN_FIELDS_INVALID` judges the configured value alone, so it stays. The header comment drops the outbox block's faults. After the move, the rule reads only captured and vocabulary relations, and it goes from eight arms to four.
+* `Outboxes.derive` ends with `ConfigurationDefects.write(dsl, graph, "outbox", "graphitron_outbox_configuration_defect_rule")`, after `EntryDefects.derive`. Once the prune is sliced, the order between the two writes does not matter; last is where a stage writes its defects. `Outboxes`' class javadoc names both kinds it raises.
+* `ConfigurationDefects`' class javadoc drops the outbox block, the `outbox` reads and the sentence "a stage prunes its defects by stage, so each stage writes one subtype". It says that the `configuration` stage judges the lint block, the session and `<begin><fields>`, and that `write` serves every stage raising configuration defects: `configuration`, `tenant-columns` and `outbox`.
+* `meta_stage_write` gains `('outbox', 'graphitron_configuration_defect')`. `configuration` keeps its row, since it still raises configuration defects.
+* `meta_stage_dependency` drops `('configuration', 'outbox')`: nothing `configuration` reads is written by `outbox`. The roster position stays (`outbox` 50, `configuration` 51), because `lint-findings` depends on `configuration` and the order is otherwise free; moving it buys nothing.
+* `meta_stage_write_kind` gains no row. No stage rule reads `graphitron_configuration_defect` or `graphitron_defect`. Their readers are views and Java, which read after every stage. So the stage-order gate does not need the split declared. If `DefectStageGateTest` or `RelationRegistrationGateTest` asks for one anyway, follow the gate; that row is then `('outbox', 'graphitron_configuration_defect', 'stage', 'outbox')`, beside the entry defect's.
+
+### DDL comments
+
+* `graphitron_defect.stage`: the stage that raised the row, completing the key. A stage may raise defects of several kinds, and its rows of one kind are its slice, staged, pruned and merged by the stage and the kind together.
+* `graphitron_defect_detail.stage`: the details are pruned within the stage and the kind of the defect they hang under.
+* `graphitron_entry_defect.stage`: the clause "a stage stages, prunes and merges only the rows it raised" stays true and gains nothing; it keeps identifying the subtype, per Alf's 2026-12-02 ruling.
+* `graphitron_configuration_defect.stage`: `tenant-columns` for the tenant column's defects; `configuration` for the lint block's, the session's and `<begin><fields>`; `outbox` for the `<outbox>` block's faults under `EVERY_MUTATION`.
+
+### Pages
+
+These land with the code and are recorded in its commit message (`roadmap/workflow.adoc`, capturing a ruling):
+
+* `defects-as-facts.adoc` § Ownership: the signed-off passage, and the detail sentence once signed (§ Passage awaiting sign-off).
+* `fact-model.adoc`: the staging history's entry-defect sentence, as signed off.
+
+## Tests
+
+The fact documents are the evidence. Each claim below fails on today's tree.
+
+* **`defects/outbox-every-mutation-target-invalid.graphqls` becomes the two-kind case.** It is the existing document for an unresolved target under `EVERY_MUTATION`, and today it has no `@outbox`. Extending it is better than adding a sibling. Its schema moves to a shape, `shapes/outbox-every-mutation-target-invalid/m-t0`, so the scenario can read it twice. `Mutation.createFilm` gains `@outbox`. Its `@assertEmpty` on `graphitron_entry_defect_site` drops.
+  * After the first reading, the `outbox` stage has raised `OUTBOX_TARGET_INVALID` both at `Mutation.createFilm`'s `@outbox` (an entry defect) and at `<outbox>` (a configuration defect). Claims on `graphitron_defect` (`place, code, stage, kind`, filtered to `code = 'OUTBOX_TARGET_INVALID'`) show both rows under stage `outbox`. Claims on `graphitron_defect_detail` show each defect's detail. Today the second call's prune deletes the entry defect, so this fails.
+  * `@tick`, then `@withConfiguration` flipping `outboxBeginFields` to `WITH_OUTBOX`, then `@withFacts` of the same shape. The configuration defect and its detail are gone. That shows the `outbox` stage ran and pruned its configuration slice. The entry defect and *its* detail remain. That shows the per-kind detail prune, which a pair of defects without details would never test. `FirstReadingInsertTest` runs every document both ways, so the second write within a first reading is covered too.
+* The three other `EVERY_MUTATION` documents change their expected `stage` from `configuration` to `outbox`: `outbox-every-mutation-target`, `outbox-every-mutation-payload` and `outbox-every-mutation-execution-keys`. `outbox-begin-fields-invalid` keeps `configuration`.
+* `DefectStageGateTest` gains a case binding `DefectSupertype.Subtype` to the DDL. Each constant's name equals the generation expression of its table's `kind` column, read from the store's `INFORMATION_SCHEMA.COLUMNS`. And every table holding a foreign key to `graphitron_defect`'s `(graph_name, place, code, stage, kind)` is some constant's table. A fourth subtype then fails the build until it has a handle.
+* The existing gates cover the rest: `DefectStageGateTest`'s rule-file checks (the new file's suffix maps it to `graphitron_configuration_defect`), the stage-order gate over `meta_stage_dependency`, and `ViewComplexityTest`. `MAX_UNION_DEPTH` stays at 7: the configuration rule leaves the ceiling, but six other rule files still measure 7 at the time of writing (among them `graphitron_fetcher_entry_defect_rule` and `graphitron_root_field_entry_defect_rule`).
+
+## Retired vocabulary
+
+* "each stage writes one subtype" and "a stage prunes its defects by stage": `ConfigurationDefects` javadoc, the DDL comments above, and anywhere else the sweep finds them.
+* `('configuration', 'outbox')` in `meta_stage_dependency`.
+
+## Other solutions we've considered
+
+* **`graphitron_defect_detail` gains `kind`,** its foreign key moving to the supertype's `UNIQUE (graph_name, place, code, stage, kind)` as the subtypes' do, so the detail prune is a plain column predicate. Rejected:
+  * It restates a fact of the defect once per part, as a written column that three writers would have to spell.
+  * The comparison with the subtypes does not hold. A subtype's `kind` is a generated constant identifying the subtype, while the detail is not a subtype of one kind.
+* **A free `kind` argument to `DefectSupertype.stage`,** or a private map from subtype table to kind inside it. Rejected:
+  * The free argument can disagree with the table silently.
+  * The map refuses a mismatch only at run time, and restates the DDL constant with nothing tying the two together. The enum plus the gate does both jobs.
+* **Leaving `OUTBOX_NO_TARGET`'s `EVERY_MUTATION` arm in `configuration`** because it reads only captured relations. Rejected because it splits one judgment of one parameter between two stages; see above.
+
+## Not in this item
+
+Once the arms sit together under `outbox/`, the stage spells some graph-level answers twice:
+* "no target" appears in both the entry and the configuration rules;
+* "the common payload has no key reading `executionId` / `responseKey`" is written with `COUNT` in the begin entry rule and `NOT EXISTS` in the configuration rule.
+
+Storing such an answer once, as `graphitron_outbox_target_fault` already does for a target's fault, is a follow-up for its own Backlog item, not this one.
