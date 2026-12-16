@@ -1342,6 +1342,22 @@ parallelises a module's tests is priced against that before it is tried.
 46. **TypeBackingPartitionTest is priced and dissolved where it can be.** Open, filed 2026-12-08.
     Four tests, 31 s in the profiled baseline of 2026-12-07 and 49 s now. Find what grew, ask whether
     the partition it checks is now a key or a claim in the store, and drop or shrink it accordingly.
+47. **The build is Maven 4-safe, and the concurrent builder is priced.** Open, filed 2026-12-16
+    (Alf: "seems to me that we're doing something wrong here"). FS's monorepo branch reports gains from
+    Maven 4's concurrent builder (`-b concurrent`). Tried on trunk `8ff4a1e455` with the 4.0.0 snapshot
+    of 2026-12-14 (`bd9d95f3`) plus apache/maven PR #14260 (apache/maven#14256), it stops within two
+    minutes on three faults of ours, each a reliance on Maven 3's mojo order:
+    * `docs/pom.xml` binds `maven-antrun-plugin` with no version; Maven 3 warns, the concurrent
+      builder fails planning with a `NullPointerException`. Pinned.
+    * `graphitron-model`'s `drop-stale-generated-classes` ran at `process-sources` and deletes a
+      directory that also holds the module's resources (`graphitron-model.sql`); Maven 4 orders
+      `process-resources` independently of it, so downstream tests found no DDL. Moved to `initialize`.
+    * A test-jar bound to `package` is built before `testCompile` under Maven 4's lifecycle, where
+      `package` follows the main compile only, so `graphitron-model`'s test-jar is empty when
+      `graphitron-mcp` and `graphitron-lsp` compile their tests (`CapturedStore` missing). FS removed
+      its test-jars for the same reason. Open: a test-support module in their place, or a later binding
+      if Maven 4 offers one.
+    Then measured: Maven 3 `-T 1C` against Maven 4 `-b concurrent -T 1C`, interleaved, several runs each.
 
 Steps 44 to 46 dissolve before they speed up ("The best performance improvement is a dissolution",
 Alf, 2026-12-05): a check another place enforces is deleted, which *Not in scope* does not forbid,
