@@ -326,6 +326,13 @@ public final class EntryDefects {
         Rule.file("graphitron", "occurrence-depth-defects",
             "graphitron_occurrence_participant_detail_entry_defect_rule");
 
+    /**
+     * A filter on a field returning a discriminated interface with a participant on a table of its
+     * own, which the read over the interface's table does not apply yet.
+     */
+    public static final Rule JOINED_CONDITIONS =
+        Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_joined_condition_entry_defect_rule");
+
     /** The column or member a field reads or writes, naming none or several. */
     public static final Rule COLUMNS = Rule.file("graphitron", "occurrence-depth-defects",
             "graphitron_occurrence_column_entry_defect_rule");

@@ -148,7 +148,7 @@ From R1228's driver (2026-12-16): nobody has L3 or L4 in flight, so this item's 
 
 Each lands green on its own; the architect is consulted at each.
 
-1. `JOINED_TABLE_CONDITION_UNSUPPORTED`, the interim refusal, with near misses for the shapes that work today.
+1. `JOINED_TABLE_CONDITION_UNSUPPORTED`, the interim refusal, with near misses for the shapes that work today. Landed: no condition on such a field works today (a root's condition is looked up bound to the base and stated bound to the detail tables; a child's pins nothing), so it is refused on the field, an argument and an input field, and an argument compared to a column a detail table has, which binds there and is compared nowhere. An argument compared to a column only the base has is `COLUMN_UNRESOLVED` already. Pinned by `facts/defects/joined-table-condition-unsupported.graphqls`, whose near miss is a single-table interface.
 2. `@discriminator(reference:)` decoded, `graphitron_participant_detail_join` with its two subtypes and pairs, its four defects replacing `PARTICIPANT_DETAIL_UNJOINED`, and the manual pages. With it, ruling I: the walk's three participant refusals stop being fatal where the store accepts the participant, and the store refuses a walk-emitted shape reaching a participant the walk dropped.
 3. Needs land on the base (`fieldMember` and `argumentMember`), a `fix`: `NO_ROUTE_TO_TARGET` on a valid schema.
 4. Residence stored per participant field occurrence, and `graphitron_occurrence_participant_lift`, with the § Producer wording put for sign-off.
@@ -162,7 +162,7 @@ FS's `Sak.hendelser` needs 1 to 7; RC67 is judged at 7.
 
 ### Until it lands
 
-`JOINED_TABLE_CONDITION_UNSUPPORTED`, a store defect at a `@condition` on a field returning a joined-table interface (argument or input field), so the walk's silent drop becomes a build error now. It has a `diagnostics-glossary.adoc` entry naming this item's goal in prose, and this item deletes its rule.
+`JOINED_TABLE_CONDITION_UNSUPPORTED`, a store defect at a `@condition` on a field returning a joined-table interface (on the field, an argument or an input field) and at an argument compared to a column on a detail table, so the walk's silent drop becomes a build error now. Its guidance is the defects reference's fragment for the code (a store defect's documentation lives there, not in `diagnostics-glossary.adoc`, which covers the walk's rejections), and this item deletes its rule.
 
 ### Tests
 
