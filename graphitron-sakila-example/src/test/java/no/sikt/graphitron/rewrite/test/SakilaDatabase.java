@@ -16,9 +16,9 @@ import java.util.UUID;
  * <p>One database per test JVM, shared by every class and never reset. With {@code test.db.url}
  * set (the {@code local-db} profile) it is the database that property names; otherwise one
  * container is started on first use, seeded from {@code init.sql}, and stopped with the JVM.
- * Other classes read it concurrently, so a test reads only rows it can name and writes only in a
- * transaction it rolls back ({@link #rolledBackDsl}); {@code docs/architecture/how-to/testing.adoc}
- * states the rule.
+ * Other classes read and write it concurrently, so a test changes only rows it created and reads
+ * only rows it can name; it may commit, and {@link #rolledBackDsl} is the convenient way to leave
+ * nothing behind. {@code docs/architecture/how-to/testing.adoc}, Execution tier, states the rule.
  */
 public final class SakilaDatabase {
 
@@ -63,9 +63,10 @@ public final class SakilaDatabase {
      * ends, so {@code @BeforeAll} fixtures written on it stand for the class and each test starts
      * from them.
      *
-     * <p>This is how an execution test writes: a committed row is visible to every class running
-     * at the same moment, and a count or a page over its table answers differently while it stands,
-     * even when the writer deletes it again afterwards.
+     * <p>The convenient way for an execution test to write: nothing it writes needs deleting, and no
+     * sibling ever sees it. A test may also commit rows it created under keys it chose and delete them
+     * by key; a committed row is visible to every class running at the same moment, which is why a
+     * reader asserts only over rows it can name.
      */
     public static CloseableDSLContext rolledBackDsl() {
         var context = dsl();

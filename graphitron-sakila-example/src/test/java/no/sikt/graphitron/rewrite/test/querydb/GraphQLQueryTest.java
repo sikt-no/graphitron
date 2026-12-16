@@ -73,6 +73,15 @@ class GraphQLQueryTest {
         return result.getData();
     }
 
+    /** {@link #execute(String)} on a context other than the class's own. */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> executeOn(DSLContext context, String query) {
+        var input = Graphitron.newExecutionInput(context, "{}", "test-user").query(query).build();
+        var result = graphql.execute(input);
+        assertThat(result.getErrors()).isEmpty();
+        return result.getData();
+    }
+
     @SuppressWarnings("unchecked")
     private Map<String, Object> execute(String query, Map<String, Object> variables) {
         var input = Graphitron.newExecutionInput(dsl, "{}", "test-user").query(query).variables(variables).build();
@@ -4530,18 +4539,35 @@ class GraphQLQueryTest {
     void allContentFaceted_countsOnlyRowsOfAKnownDiscriminatorValue() {
         // The seeded PODCAST row names no participant: it is on no page, so it is in no bucket.
         // Each bucket counts what filtering on its value returns.
-        Map<String, Object> data = execute(
-            "{ allContentFaceted { totalCount facets { contentType { value count } } } }");
-        var connection = (Map<String, Object>) data.get("allContentFaceted");
-        var buckets = (List<Map<String, Object>>) ((Map<String, Object>) connection.get("facets")).get("contentType");
-        assertThat(buckets).extracting(b -> b.get("value")).containsExactlyInAnyOrder("FILM", "SHORT");
-        assertThat(buckets.stream().mapToInt(b -> (Integer) b.get("count")).sum())
-            .isEqualTo(connection.get("totalCount"));
-        for (var bucket : buckets) {
-            Map<String, Object> filtered = execute("{ allContentFaceted(filter: { contentType: [\""
-                + bucket.get("value") + "\"] }) { totalCount } }");
-            assertThat(((Map<String, Object>) filtered.get("allContentFaceted")).get("totalCount"))
-                .isEqualTo(bucket.get("count"));
+        //
+        // The property is over the whole table: the field takes no argument that narrows it to the
+        // seeded rows, and "the buckets sum to totalCount" is only a claim when both cover the same
+        // rows. Other classes may commit content rows of their own, so every number compared here
+        // comes from one REPEATABLE READ snapshot on a connection of this case's own: each statement
+        // of the three requests reads the snapshot the first one took, so a sibling's commit cannot
+        // fall between two of them. The transaction writes nothing and is rolled back.
+        try (var snapshot = SakilaDatabase.dsl()) {
+            snapshot.connection(c -> {
+                c.setAutoCommit(false);
+                c.setTransactionIsolation(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
+            });
+            try {
+                Map<String, Object> data = executeOn(snapshot,
+                    "{ allContentFaceted { totalCount facets { contentType { value count } } } }");
+                var connection = (Map<String, Object>) data.get("allContentFaceted");
+                var buckets = (List<Map<String, Object>>) ((Map<String, Object>) connection.get("facets")).get("contentType");
+                assertThat(buckets).extracting(b -> b.get("value")).containsExactlyInAnyOrder("FILM", "SHORT");
+                assertThat(buckets.stream().mapToInt(b -> (Integer) b.get("count")).sum())
+                    .isEqualTo(connection.get("totalCount"));
+                for (var bucket : buckets) {
+                    Map<String, Object> filtered = executeOn(snapshot, "{ allContentFaceted(filter: { contentType: [\""
+                        + bucket.get("value") + "\"] }) { totalCount } }");
+                    assertThat(((Map<String, Object>) filtered.get("allContentFaceted")).get("totalCount"))
+                        .isEqualTo(bucket.get("count"));
+                }
+            } finally {
+                snapshot.connection(java.sql.Connection::rollback);
+            }
         }
     }
 
