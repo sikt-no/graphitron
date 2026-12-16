@@ -148,9 +148,12 @@ public final class GraphitronAssemblyCapture {
         // entries and the targets above; the paths follow these.
         new AnchorStage("path-claims", PathClaims.class,
             PathClaims::derive),
-        // Then which class stands for each type: the table binding just written read through its
-        // record class, and what the producers' resolved methods ground, closed over the members
-        // each backed class offers. The classpath was read before this gatherer ran.
+        // Then the payloads and their data fields, and the seeds of which class stands for each type:
+        // the table binding just written read through its record class, and what the producers'
+        // resolved methods ground. The classpath was read before this gatherer ran.
+        new AnchorStage("type-backing-seeds", TypeBackings.class,
+            (dsl, graph, readAt) -> TypeBackings.seeds(dsl, graph)),
+        // Then the seeds closed over the members each backed class offers.
         new AnchorStage("type-backings", TypeBackings.class,
             (dsl, graph, readAt) -> TypeBackings.derive(dsl, graph)),
         // Each output field's fetcher, off the targets, bindings and backings above.
