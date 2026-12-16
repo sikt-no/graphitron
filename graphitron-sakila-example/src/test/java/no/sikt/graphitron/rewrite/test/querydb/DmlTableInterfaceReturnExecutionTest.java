@@ -1,15 +1,16 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.GraphQL;
 import no.sikt.graphitron.generated.Graphitron;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.Map;
 
@@ -28,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * asymmetry: the INSERT commits, but graphitron cannot name the subtype).
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked")
 class DmlTableInterfaceReturnExecutionTest {
 
@@ -37,24 +39,12 @@ class DmlTableInterfaceReturnExecutionTest {
 
     @BeforeAll
     static void startDatabase() {
-        dsl = SakilaDatabase.dsl();
+        // The mutations write the shared content table, which allContent and its facets read whole.
+        dsl = SakilaDatabase.rolledBackDsl();
 
         graphql = Graphitron.newGraphQL().build();
     }
 
-
-    /**
-     * The mutations under test commit to the shared {@code content} table, so remove every row this
-     * test created (they share the common title prefix matched by the {@code LIKE} filter below)
-     * after each method. Without this, the committed rows leak into read-side fixtures (e.g.
-     * {@code allContent}) that assert on the exact seeded row set.
-     */
-    @AfterEach
-    void cleanUpCreatedContent() {
-        dsl.deleteFrom(DSL.table("content"))
-            .where(DSL.field("title", String.class).like("R406 %"))
-            .execute();
-    }
 
     private Map<String, Object> execute(String query) {
         var input = Graphitron.newExecutionInput(dsl, "{}", "test-user").query(query).build();
@@ -147,12 +137,12 @@ class DmlTableInterfaceReturnExecutionTest {
               }
             }
             """).build());
-        // Write/read asymmetry: the INSERT has already committed in its transaction before the
-        // follow-up discriminator re-projection runs, so the row exists...
+        // Write/read asymmetry: the INSERT's transaction (a savepoint in the test's) has closed before
+        // the follow-up discriminator re-projection runs, so the row exists...
         assertThat(contentRowsOfType("PODCAST")).isEqualTo(before + 1);
         // ...yet the re-projection's discriminator filter drops a row whose CONTENT_TYPE is outside
         // the known participant set, so the read-back finds no row for the one written: a field
-        // error at the field, which cannot undo the committed write.
+        // error at the field, which cannot undo the write.
         assertThat(result.getErrors()).singleElement()
             .satisfies(e -> assertThat(e.getPath()).isEqualTo(java.util.List.of("createContent")));
         assertThat(((Map<String, Object>) result.getData()).get("createContent")).isNull();

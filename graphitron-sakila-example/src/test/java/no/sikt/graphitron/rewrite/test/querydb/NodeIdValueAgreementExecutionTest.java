@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.ExecutionResult;
 import graphql.GraphQL;
@@ -11,6 +12,7 @@ import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.Map;
 import java.util.UUID;
@@ -54,6 +56,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code DmlBulkMutationsExecutionTest}.)
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked")
 class NodeIdValueAgreementExecutionTest {
 
@@ -63,11 +66,10 @@ class NodeIdValueAgreementExecutionTest {
 
     @BeforeAll
     static void startDatabase() {
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
 
         graphql = Graphitron.newGraphQL().build();
     }
-
 
     private Map<String, Object> execute(String query) {
         var input = Graphitron.newExecutionInput(dsl, "{}", "test-user").query(query).build();
@@ -208,15 +210,11 @@ class NodeIdValueAgreementExecutionTest {
         // once" crash) and the agreement passes (both resolve to 1), so the row inserts with endorsed_film=1.
         String note = "R322-" + UUID.randomUUID();
         String film1 = NodeIdEncoder.encode("Film", 1);
-        try {
-            Map<String, Object> data = execute(
-                "mutation { insertEndorsementOverlap(in: {filmRef: \"" + film1 + "\", endorsedFilm: 1, note: \""
-                + note + "\"}) { endorsedFilm } }");
-            Map<String, Object> row = (Map<String, Object>) data.get("insertEndorsementOverlap");
-            assertThat(row).extractingByKey("endorsedFilm").isEqualTo(1);
-        } finally {
-            dsl.deleteFrom(DSL.table("film_endorsement")).where(DSL.field("note").eq(note)).execute();
-        }
+        Map<String, Object> data = execute(
+            "mutation { insertEndorsementOverlap(in: {filmRef: \"" + film1 + "\", endorsedFilm: 1, note: \""
+            + note + "\"}) { endorsedFilm } }");
+        Map<String, Object> row = (Map<String, Object>) data.get("insertEndorsementOverlap");
+        assertThat(row).extractingByKey("endorsedFilm").isEqualTo(1);
     }
 
     @Test
@@ -225,20 +223,16 @@ class NodeIdValueAgreementExecutionTest {
         // coalesced cell before the INSERT runs, so the statement errors and no row is written.
         String note = "R322-" + UUID.randomUUID();
         String film1 = NodeIdEncoder.encode("Film", 1);
-        try {
-            ExecutionResult result = executeRaw(
-                "mutation { insertEndorsementOverlap(in: {filmRef: \"" + film1 + "\", endorsedFilm: 2, note: \""
-                + note + "\"}) { endorsedFilm } }");
-            assertThat(result.getErrors())
-                .as("disagreeing writers on endorsed_film must surface a value-agreement error")
-                .isNotEmpty();
-            Map<String, Object> data = result.getData();
-            assertThat(data.get("insertEndorsementOverlap")).isNull();
-            assertThat(dsl.fetchCount(DSL.table("film_endorsement"), DSL.field("note").eq(note)))
-                .as("nothing is inserted when the writers disagree").isZero();
-        } finally {
-            dsl.deleteFrom(DSL.table("film_endorsement")).where(DSL.field("note").eq(note)).execute();
-        }
+        ExecutionResult result = executeRaw(
+            "mutation { insertEndorsementOverlap(in: {filmRef: \"" + film1 + "\", endorsedFilm: 2, note: \""
+            + note + "\"}) { endorsedFilm } }");
+        assertThat(result.getErrors())
+            .as("disagreeing writers on endorsed_film must surface a value-agreement error")
+            .isNotEmpty();
+        Map<String, Object> data = result.getData();
+        assertThat(data.get("insertEndorsementOverlap")).isNull();
+        assertThat(dsl.fetchCount(DSL.table("film_endorsement"), DSL.field("note").eq(note)))
+            .as("nothing is inserted when the writers disagree").isZero();
     }
 
     @Test
@@ -247,21 +241,17 @@ class NodeIdValueAgreementExecutionTest {
         // so the client reads the decode failure rather than a redacted reference.
         String note = "R1036-" + UUID.randomUUID();
         String languageId = NodeIdEncoder.encode("Language", 1);
-        try {
-            ExecutionResult result = executeRaw(
-                "mutation { insertEndorsementOverlap(in: {filmRef: \"" + languageId + "\", note: \""
-                + note + "\"}) { endorsedFilm } }");
-            assertThat(result.getErrors())
-                .singleElement()
-                .satisfies(e -> assertThat(e.getMessage())
-                    .contains("Invalid node id \"" + languageId + "\"")
-                    .contains("decodes to type \"Language\", expected a Film id")
-                    .doesNotContain("Reference:"));
-            assertThat(dsl.fetchCount(DSL.table("film_endorsement"), DSL.field("note").eq(note)))
-                .as("nothing is inserted on a wrong-type reference").isZero();
-        } finally {
-            dsl.deleteFrom(DSL.table("film_endorsement")).where(DSL.field("note").eq(note)).execute();
-        }
+        ExecutionResult result = executeRaw(
+            "mutation { insertEndorsementOverlap(in: {filmRef: \"" + languageId + "\", note: \""
+            + note + "\"}) { endorsedFilm } }");
+        assertThat(result.getErrors())
+            .singleElement()
+            .satisfies(e -> assertThat(e.getMessage())
+                .contains("Invalid node id \"" + languageId + "\"")
+                .contains("decodes to type \"Language\", expected a Film id")
+                .doesNotContain("Reference:"));
+        assertThat(dsl.fetchCount(DSL.table("film_endorsement"), DSL.field("note").eq(note)))
+            .as("nothing is inserted on a wrong-type reference").isZero();
     }
 
     @Test
@@ -270,15 +260,11 @@ class NodeIdValueAgreementExecutionTest {
         // check fires, and the decoded FK value (1) is what lands on endorsed_film.
         String note = "R322-" + UUID.randomUUID();
         String film1 = NodeIdEncoder.encode("Film", 1);
-        try {
-            Map<String, Object> data = execute(
-                "mutation { insertEndorsementOverlap(in: {filmRef: \"" + film1 + "\", note: \""
-                + note + "\"}) { endorsedFilm } }");
-            Map<String, Object> row = (Map<String, Object>) data.get("insertEndorsementOverlap");
-            assertThat(row).extractingByKey("endorsedFilm").isEqualTo(1);
-        } finally {
-            dsl.deleteFrom(DSL.table("film_endorsement")).where(DSL.field("note").eq(note)).execute();
-        }
+        Map<String, Object> data = execute(
+            "mutation { insertEndorsementOverlap(in: {filmRef: \"" + film1 + "\", note: \""
+            + note + "\"}) { endorsedFilm } }");
+        Map<String, Object> row = (Map<String, Object>) data.get("insertEndorsementOverlap");
+        assertThat(row).extractingByKey("endorsedFilm").isEqualTo(1);
     }
 
     @Test
@@ -286,15 +272,11 @@ class NodeIdValueAgreementExecutionTest {
         // filmRef sent as an explicit null is a missing reference: it contributes nothing to
         // endorsed_film, so the plain writer's value is the only one there and it lands.
         String note = "NULLREF-" + UUID.randomUUID();
-        try {
-            Map<String, Object> data = execute(
-                "mutation { insertEndorsementOverlap(in: {filmRef: null, endorsedFilm: 1, note: \""
-                + note + "\"}) { endorsedFilm } }");
-            Map<String, Object> row = (Map<String, Object>) data.get("insertEndorsementOverlap");
-            assertThat(row).extractingByKey("endorsedFilm").isEqualTo(1);
-        } finally {
-            dsl.deleteFrom(DSL.table("film_endorsement")).where(DSL.field("note").eq(note)).execute();
-        }
+        Map<String, Object> data = execute(
+            "mutation { insertEndorsementOverlap(in: {filmRef: null, endorsedFilm: 1, note: \""
+            + note + "\"}) { endorsedFilm } }");
+        Map<String, Object> row = (Map<String, Object>) data.get("insertEndorsementOverlap");
+        assertThat(row).extractingByKey("endorsedFilm").isEqualTo(1);
     }
 
     @Test
@@ -303,18 +285,14 @@ class NodeIdValueAgreementExecutionTest {
         // conflicts with the reference's decoded 1; nothing is inserted.
         String note = "NULLPLAIN-" + UUID.randomUUID();
         String film1 = NodeIdEncoder.encode("Film", 1);
-        try {
-            ExecutionResult result = executeRaw(
-                "mutation { insertEndorsementOverlap(in: {filmRef: \"" + film1 + "\", endorsedFilm: null,"
-                + " note: \"" + note + "\"}) { endorsedFilm } }");
-            assertThat(result.getErrors())
-                .as("a plain field's explicit null still disagrees with a decoded value")
-                .isNotEmpty();
-            assertThat(dsl.fetchCount(DSL.table("film_endorsement"), DSL.field("note").eq(note)))
-                .as("nothing is inserted when the writers disagree").isZero();
-        } finally {
-            dsl.deleteFrom(DSL.table("film_endorsement")).where(DSL.field("note").eq(note)).execute();
-        }
+        ExecutionResult result = executeRaw(
+            "mutation { insertEndorsementOverlap(in: {filmRef: \"" + film1 + "\", endorsedFilm: null,"
+            + " note: \"" + note + "\"}) { endorsedFilm } }");
+        assertThat(result.getErrors())
+            .as("a plain field's explicit null still disagrees with a decoded value")
+            .isNotEmpty();
+        assertThat(dsl.fetchCount(DSL.table("film_endorsement"), DSL.field("note").eq(note)))
+            .as("nothing is inserted when the writers disagree").isZero();
     }
 
     @Test
@@ -325,15 +303,11 @@ class NodeIdValueAgreementExecutionTest {
         String note = "R322-" + UUID.randomUUID();
         int id = seedEndorsement(1, note);
         String film2 = NodeIdEncoder.encode("Film", 2);
-        try {
-            Map<String, Object> data = execute(
-                "mutation { updateEndorsementOverlap(in: {endorsementId: " + id + ", filmRef: \"" + film2
-                + "\", endorsedFilm: 2}) { endorsedFilm } }");
-            Map<String, Object> row = (Map<String, Object>) data.get("updateEndorsementOverlap");
-            assertThat(row).extractingByKey("endorsedFilm").isEqualTo(2);
-        } finally {
-            dsl.deleteFrom(DSL.table("film_endorsement")).where(DSL.field("note").eq(note)).execute();
-        }
+        Map<String, Object> data = execute(
+            "mutation { updateEndorsementOverlap(in: {endorsementId: " + id + ", filmRef: \"" + film2
+            + "\", endorsedFilm: 2}) { endorsedFilm } }");
+        Map<String, Object> row = (Map<String, Object>) data.get("updateEndorsementOverlap");
+        assertThat(row).extractingByKey("endorsedFilm").isEqualTo(2);
     }
 
     @Test
@@ -343,21 +317,17 @@ class NodeIdValueAgreementExecutionTest {
         String note = "R322-" + UUID.randomUUID();
         int id = seedEndorsement(1, note);
         String film2 = NodeIdEncoder.encode("Film", 2);
-        try {
-            ExecutionResult result = executeRaw(
-                "mutation { updateEndorsementOverlap(in: {endorsementId: " + id + ", filmRef: \"" + film2
-                + "\", endorsedFilm: 3}) { endorsedFilm } }");
-            assertThat(result.getErrors())
-                .as("disagreeing SET writers on endorsed_film must surface a value-agreement error")
-                .isNotEmpty();
-            Integer persisted = dsl.select(DSL.field("endorsed_film", Integer.class))
-                .from(DSL.table("film_endorsement"))
-                .where(DSL.field("endorsement_id", Integer.class).eq(id))
-                .fetchOne().value1();
-            assertThat(persisted).as("the row is unchanged when the writers disagree").isEqualTo(1);
-        } finally {
-            dsl.deleteFrom(DSL.table("film_endorsement")).where(DSL.field("note").eq(note)).execute();
-        }
+        ExecutionResult result = executeRaw(
+            "mutation { updateEndorsementOverlap(in: {endorsementId: " + id + ", filmRef: \"" + film2
+            + "\", endorsedFilm: 3}) { endorsedFilm } }");
+        assertThat(result.getErrors())
+            .as("disagreeing SET writers on endorsed_film must surface a value-agreement error")
+            .isNotEmpty();
+        Integer persisted = dsl.select(DSL.field("endorsed_film", Integer.class))
+            .from(DSL.table("film_endorsement"))
+            .where(DSL.field("endorsement_id", Integer.class).eq(id))
+            .fetchOne().value1();
+        assertThat(persisted).as("the row is unchanged when the writers disagree").isEqualTo(1);
     }
 
     @Test
@@ -367,21 +337,17 @@ class NodeIdValueAgreementExecutionTest {
         String note = "wrapped-ref-" + UUID.randomUUID();
         int id = seedEndorsement(1, note);
         String wrapped = NodeIdEncoder.encode("Film", "4294967298");
-        try {
-            ExecutionResult result = executeRaw(
-                "mutation { updateEndorsementOverlap(in: {endorsementId: " + id + ", filmRef: \"" + wrapped
-                + "\"}) { endorsedFilm } }");
-            assertThat(result.getErrors())
-                .as("an id whose key is not a value of film_id is the rail's decode failure")
-                .isNotEmpty();
-            Integer persisted = dsl.select(DSL.field("endorsed_film", Integer.class))
-                .from(DSL.table("film_endorsement"))
-                .where(DSL.field("endorsement_id", Integer.class).eq(id))
-                .fetchOne().value1();
-            assertThat(persisted).as("nothing is written for an id that does not decode").isEqualTo(1);
-        } finally {
-            dsl.deleteFrom(DSL.table("film_endorsement")).where(DSL.field("note").eq(note)).execute();
-        }
+        ExecutionResult result = executeRaw(
+            "mutation { updateEndorsementOverlap(in: {endorsementId: " + id + ", filmRef: \"" + wrapped
+            + "\"}) { endorsedFilm } }");
+        assertThat(result.getErrors())
+            .as("an id whose key is not a value of film_id is the rail's decode failure")
+            .isNotEmpty();
+        Integer persisted = dsl.select(DSL.field("endorsed_film", Integer.class))
+            .from(DSL.table("film_endorsement"))
+            .where(DSL.field("endorsement_id", Integer.class).eq(id))
+            .fetchOne().value1();
+        assertThat(persisted).as("nothing is written for an id that does not decode").isEqualTo(1);
     }
 
     @Test
@@ -390,16 +356,12 @@ class NodeIdValueAgreementExecutionTest {
         // part in the agreement check. endorsedFilm's 2 is the column's value.
         String note = "R1042-" + UUID.randomUUID();
         int id = seedEndorsement(1, note);
-        try {
-            Map<String, Object> data = execute(
-                "mutation { updateEndorsementOverlap(in: {endorsementId: " + id
-                + ", filmRef: null, endorsedFilm: 2}) { endorsedFilm } }");
-            Map<String, Object> row = (Map<String, Object>) data.get("updateEndorsementOverlap");
-            assertThat(row).extractingByKey("endorsedFilm").isEqualTo(2);
-            assertThat(endorsedFilmOf(id)).isEqualTo(2);
-        } finally {
-            dsl.deleteFrom(DSL.table("film_endorsement")).where(DSL.field("note").eq(note)).execute();
-        }
+        Map<String, Object> data = execute(
+            "mutation { updateEndorsementOverlap(in: {endorsementId: " + id
+            + ", filmRef: null, endorsedFilm: 2}) { endorsedFilm } }");
+        Map<String, Object> row = (Map<String, Object>) data.get("updateEndorsementOverlap");
+        assertThat(row).extractingByKey("endorsedFilm").isEqualTo(2);
+        assertThat(endorsedFilmOf(id)).isEqualTo(2);
     }
 
     @Test
@@ -409,17 +371,13 @@ class NodeIdValueAgreementExecutionTest {
         String note = "R1042-" + UUID.randomUUID();
         int id = seedEndorsement(1, note);
         String film3 = NodeIdEncoder.encode("Film", 3);
-        try {
-            ExecutionResult result = executeRaw(
-                "mutation { updateEndorsementOverlap(in: {endorsementId: " + id + ", filmRef: \"" + film3
-                + "\", endorsedFilm: null}) { endorsedFilm } }");
-            assertThat(result.getErrors())
-                .as("a plain null against a reference value must surface a value-agreement error")
-                .isNotEmpty();
-            assertThat(endorsedFilmOf(id)).as("the row is unchanged when the writers disagree").isEqualTo(1);
-        } finally {
-            dsl.deleteFrom(DSL.table("film_endorsement")).where(DSL.field("note").eq(note)).execute();
-        }
+        ExecutionResult result = executeRaw(
+            "mutation { updateEndorsementOverlap(in: {endorsementId: " + id + ", filmRef: \"" + film3
+            + "\", endorsedFilm: null}) { endorsedFilm } }");
+        assertThat(result.getErrors())
+            .as("a plain null against a reference value must surface a value-agreement error")
+            .isNotEmpty();
+        assertThat(endorsedFilmOf(id)).as("the row is unchanged when the writers disagree").isEqualTo(1);
     }
 
     // film_bookmark.bookmarked_film is nullable, so a cleared reference alone can land a row there.
@@ -430,16 +388,12 @@ class NodeIdValueAgreementExecutionTest {
     void mutationUpdate_bookmarkValueThenClearedReference_updatesTheValue() {
         String note = "R1042-" + UUID.randomUUID();
         int id = seedBookmark(5, note);
-        try {
-            Map<String, Object> data = execute(
-                "mutation { updateBookmarkOverlap(in: {bookmarkId: " + id
-                + ", bookmarkedFilm: 2, filmRef: null}) { bookmarkedFilm } }");
-            Map<String, Object> row = (Map<String, Object>) data.get("updateBookmarkOverlap");
-            assertThat(row).extractingByKey("bookmarkedFilm").isEqualTo(2);
-            assertThat(bookmarkedFilmOf(id)).isEqualTo(2);
-        } finally {
-            deleteBookmarks(note);
-        }
+        Map<String, Object> data = execute(
+            "mutation { updateBookmarkOverlap(in: {bookmarkId: " + id
+            + ", bookmarkedFilm: 2, filmRef: null}) { bookmarkedFilm } }");
+        Map<String, Object> row = (Map<String, Object>) data.get("updateBookmarkOverlap");
+        assertThat(row).extractingByKey("bookmarkedFilm").isEqualTo(2);
+        assertThat(bookmarkedFilmOf(id)).isEqualTo(2);
     }
 
     @Test
@@ -447,16 +401,12 @@ class NodeIdValueAgreementExecutionTest {
         // The only present writer carries no value, so the column is written NULL.
         String note = "R1042-" + UUID.randomUUID();
         int id = seedBookmark(5, note);
-        try {
-            Map<String, Object> data = execute(
-                "mutation { updateBookmarkOverlap(in: {bookmarkId: " + id
-                + ", filmRef: null}) { bookmarkedFilm } }");
-            Map<String, Object> row = (Map<String, Object>) data.get("updateBookmarkOverlap");
-            assertThat(row).containsEntry("bookmarkedFilm", null);
-            assertThat(bookmarkedFilmOf(id)).isNull();
-        } finally {
-            deleteBookmarks(note);
-        }
+        Map<String, Object> data = execute(
+            "mutation { updateBookmarkOverlap(in: {bookmarkId: " + id
+            + ", filmRef: null}) { bookmarkedFilm } }");
+        Map<String, Object> row = (Map<String, Object>) data.get("updateBookmarkOverlap");
+        assertThat(row).containsEntry("bookmarkedFilm", null);
+        assertThat(bookmarkedFilmOf(id)).isNull();
     }
 
     @Test
@@ -464,14 +414,10 @@ class NodeIdValueAgreementExecutionTest {
         String note = "R1042-" + UUID.randomUUID();
         int id = seedBookmark(5, note);
         String film3 = NodeIdEncoder.encode("Film", 3);
-        try {
-            execute(
-                "mutation { updateBookmarkOverlap(in: {bookmarkId: " + id
-                + ", bookmarkedFilm: 3, filmRef: \"" + film3 + "\"}) { bookmarkedFilm } }");
-            assertThat(bookmarkedFilmOf(id)).isEqualTo(3);
-        } finally {
-            deleteBookmarks(note);
-        }
+        execute(
+            "mutation { updateBookmarkOverlap(in: {bookmarkId: " + id
+            + ", bookmarkedFilm: 3, filmRef: \"" + film3 + "\"}) { bookmarkedFilm } }");
+        assertThat(bookmarkedFilmOf(id)).isEqualTo(3);
     }
 
     @Test
@@ -480,16 +426,12 @@ class NodeIdValueAgreementExecutionTest {
         // keeps the cleared filmRef from putting NULL over bookmarkedFilm's 2.
         String note = "R1042-" + UUID.randomUUID();
         int id = seedBookmark(5, note);
-        try {
-            Map<String, Object> data = execute(
-                "mutation { updateBookmarkOverlapPayload(in: {bookmarkId: " + id
-                + ", bookmarkedFilm: 2, filmRef: null}) { bookmark { bookmarkedFilm } } }");
-            Map<String, Object> payload = (Map<String, Object>) data.get("updateBookmarkOverlapPayload");
-            assertThat((Map<String, Object>) payload.get("bookmark")).containsEntry("bookmarkedFilm", 2);
-            assertThat(bookmarkedFilmOf(id)).isEqualTo(2);
-        } finally {
-            deleteBookmarks(note);
-        }
+        Map<String, Object> data = execute(
+            "mutation { updateBookmarkOverlapPayload(in: {bookmarkId: " + id
+            + ", bookmarkedFilm: 2, filmRef: null}) { bookmark { bookmarkedFilm } } }");
+        Map<String, Object> payload = (Map<String, Object>) data.get("updateBookmarkOverlapPayload");
+        assertThat((Map<String, Object>) payload.get("bookmark")).containsEntry("bookmarkedFilm", 2);
+        assertThat(bookmarkedFilmOf(id)).isEqualTo(2);
     }
 
     private Integer endorsedFilmOf(int id) {
@@ -512,10 +454,6 @@ class NodeIdValueAgreementExecutionTest {
             .from(DSL.table("film_bookmark"))
             .where(DSL.field("bookmark_id", Integer.class).eq(id))
             .fetchOne().value1();
-    }
-
-    private void deleteBookmarks(String note) {
-        dsl.deleteFrom(DSL.table("film_bookmark")).where(DSL.field("note").eq(note)).execute();
     }
 
     private int seedEndorsement(int endorsedFilm, String note) {

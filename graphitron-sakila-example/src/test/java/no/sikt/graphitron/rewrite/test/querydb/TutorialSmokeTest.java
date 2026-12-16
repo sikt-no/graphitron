@@ -1,15 +1,16 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.ExecutionInput;
 import graphql.GraphQL;
 import no.sikt.graphitron.generated.Graphitron;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
-import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
 import java.util.Map;
@@ -31,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * commit as the prose.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 class TutorialSmokeTest {
 
     @AutoClose
@@ -39,7 +41,7 @@ class TutorialSmokeTest {
 
     @BeforeAll
     static void startDatabase() {
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
 
         graphql = Graphitron.newGraphQL().build();
     }
@@ -106,34 +108,26 @@ class TutorialSmokeTest {
     void page5_createAndUpdateFilm() {
         // Page 5's INSERT then UPDATE, run as the page runs them: createFilm returns the
         // server-assigned key from its RETURNING clause, and updateFilm is addressed by that key.
-        // The row is this case's own, so it deletes it by id rather than resetting the table.
-        Integer filmId = null;
-        try {
-            var insert = execute(
-                "mutation { createFilm(in: { title: \"MY FIRST FILM\", languageId: 1 }) "
-                    + "{ filmId title } }");
-            @SuppressWarnings("unchecked")
-            Map<String, Object> created = (Map<String, Object>) insert.get("createFilm");
-            assertThat(created).containsEntry("title", "MY FIRST FILM");
-            filmId = (Integer) created.get("filmId");
-            assertThat(filmId)
-                .as("createFilm returns the key PostgreSQL assigned, past the five seeded films")
-                .isNotNull()
-                .isGreaterThan(5);
+        var insert = execute(
+            "mutation { createFilm(in: { title: \"MY FIRST FILM\", languageId: 1 }) "
+                + "{ filmId title } }");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> created = (Map<String, Object>) insert.get("createFilm");
+        assertThat(created).containsEntry("title", "MY FIRST FILM");
+        Integer filmId = (Integer) created.get("filmId");
+        assertThat(filmId)
+            .as("createFilm returns the key PostgreSQL assigned, past the five seeded films")
+            .isNotNull()
+            .isGreaterThan(5);
 
-            var update = execute(
-                "mutation { updateFilm(in: { filmId: " + filmId + ", title: \"RENAMED FILM\" }) "
-                    + "{ filmId title } }");
-            @SuppressWarnings("unchecked")
-            Map<String, Object> updated = (Map<String, Object>) update.get("updateFilm");
-            assertThat(updated)
-                .containsEntry("filmId", filmId)
-                .containsEntry("title", "RENAMED FILM");
-        } finally {
-            if (filmId != null) {
-                dsl.deleteFrom(DSL.table("film")).where(DSL.field("film_id").eq(filmId)).execute();
-            }
-        }
+        var update = execute(
+            "mutation { updateFilm(in: { filmId: " + filmId + ", title: \"RENAMED FILM\" }) "
+                + "{ filmId title } }");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> updated = (Map<String, Object>) update.get("updateFilm");
+        assertThat(updated)
+            .containsEntry("filmId", filmId)
+            .containsEntry("title", "RENAMED FILM");
     }
 
     @SuppressWarnings("unchecked")

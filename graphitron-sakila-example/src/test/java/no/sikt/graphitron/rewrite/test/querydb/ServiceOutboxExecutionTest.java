@@ -3,13 +3,14 @@ package no.sikt.graphitron.rewrite.test.querydb;
 import graphql.ExecutionResult;
 import no.sikt.graphitron.generated.Graphitron;
 import no.sikt.graphitron.generated.util.NodeIdEncoder;
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * methods its path calls, and a node id from the record a member hands back.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 class ServiceOutboxExecutionTest {
 
     @AutoClose
@@ -32,20 +34,7 @@ class ServiceOutboxExecutionTest {
 
     @BeforeAll
     static void start() {
-        dsl = SakilaDatabase.dsl();
-    }
-
-    @AfterAll
-    static void removeWhatWasWritten() {
-        // Classes run concurrently against one database, so the marker messages go by this class's own
-        // markers: MutationScopeExecutionTest writes MarkerOwnWritten and OutboxFailureExecutionTest
-        // MarkerThrown, and an unscoped delete here would remove theirs between their write and their count.
-        dsl.execute("delete from outbox where type in ('MarkerWritten', 'MarkerThrown', 'MarkerOwnWritten',"
-            + " 'FilmActorsLinked')"
-            + " and payload ->> 'marker' like 'service-outbox-%'");
-        dsl.execute("delete from outbox where type in ('FilmBlurbRead', 'FilmCardMade', 'FilmAssigned',"
-            + " 'FilmActorAssigned', 'FilmActorsAssigned')");
-        dsl.execute("delete from mutation_scope_marker where marker like 'service-outbox-%'");
+        dsl = SakilaDatabase.rolledBackDsl();
     }
 
     private static String marker() {

@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.ExecutionResult;
 import graphql.GraphQL;
@@ -8,10 +9,10 @@ import no.sikt.graphitron.generated.util.NodeIdEncoder;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
 import java.util.Map;
@@ -64,6 +65,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * database can say which one happened.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked")
 class StraddlingReferenceUpdateExecutionTest {
 
@@ -76,15 +78,11 @@ class StraddlingReferenceUpdateExecutionTest {
     private static final int TENANT_ONE = 1;
     private static final int TENANT_TWO = 2;
 
-    /**
-     * This class's {@code catalogue_item.item_no} band under tenant 1, and the range its cleanup
-     * restores. The seeded items (1, 2) stay out of it so a cleanup cannot delete fixture rows.
-     */
-    private static final int ITEM_NO_BAND_START = 100;
-    private static final int ITEM_NO_BAND_END = 199;
+    // This class writes catalogue_item.item_no 100 to 199 under tenant 1, clear of the seeded items
+    // (1, 2), so its uncommitted rows never wait on another class's key.
 
     /**
-     * A shelf this class creates and deletes, so the "is the reference gone" check can be a real
+     * A shelf this class creates, so the "is the reference gone" check can be a real
      * delete. The seeded shelves stay untouched, a delete of one being a fixture change rather than
      * an observation.
      */
@@ -92,24 +90,9 @@ class StraddlingReferenceUpdateExecutionTest {
 
     @BeforeAll
     static void startDatabase() {
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
 
         graphql = Graphitron.newGraphQL().build();
-    }
-
-
-    @AfterEach
-    void cleanUpWrittenRows() {
-        // Only this class's own band under tenant 1, so a concurrent class writing catalogue_item
-        // cannot lose rows to this cleanup.
-        dsl.deleteFrom(DSL.table("catalogue_item"))
-            .where(DSL.field("tenant_id", Integer.class).eq(TENANT_ONE))
-            .and(DSL.field("item_no", Integer.class).between(ITEM_NO_BAND_START, ITEM_NO_BAND_END))
-            .execute();
-        dsl.deleteFrom(DSL.table("catalogue_shelf"))
-            .where(DSL.field("tenant_id", Integer.class).eq(TENANT_ONE))
-            .and(DSL.field("shelf_code", String.class).eq(DISPOSABLE_SHELF))
-            .execute();
     }
 
     /** Inserts this class's own shelf under tenant 1. */

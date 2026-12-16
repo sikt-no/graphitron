@@ -7,9 +7,11 @@ import graphql.GraphQL;
 import no.sikt.graphitron.generated.Graphitron;
 import no.sikt.graphitron.generated.schema.GraphitronRuntime;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
+import org.jooq.CloseableDSLContext;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -35,13 +37,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * instrumentation acquires the connection and publishes the pinned {@code DSLContext}. Per-request
  * assembly goes through the owned-path factory, {@code Graphitron.newOwnedExecutionInput(claims,
  * userId)}, via {@link #ownedInput}; this class is that factory's first client.
+ *
+ * <p>A mutation field's commit is a subject here, read back out of band, so the class runs on a
+ * database of its own ({@link SakilaDatabase#createSeededDatabase}).
  */
 @ExecutionTier
 @SuppressWarnings("unchecked")
 class ConnectionLifecycleExecutionTest {
 
+    /** The database this class commits to, seeded as the shared one is and dropped when the class ends. */
+    private static final String DATABASE = "connection_lifecycle";
+
     @AutoClose
-    static DSLContext dsl;               // out-of-band, for setup and assertions
+    static CloseableDSLContext dsl;               // out-of-band, for setup and assertions
     static String jdbcUrl, jdbcUser, jdbcPassword;
 
     /** Counts physical acquisitions so a multi-fetch operation can be shown to pin exactly one. */
@@ -52,15 +60,25 @@ class ConnectionLifecycleExecutionTest {
 
     @BeforeAll
     static void startDatabase() {
-        jdbcUrl = SakilaDatabase.url();
+        jdbcUrl = SakilaDatabase.tenantUrl(DATABASE);
         jdbcUser = SakilaDatabase.user();
         jdbcPassword = SakilaDatabase.password();
 
-        dsl = SakilaDatabase.dsl();
+        SakilaDatabase.createSeededDatabase(DATABASE);
+
+        dsl = DSL.using(SakilaDatabase.tenantUrl(DATABASE), SakilaDatabase.user(), SakilaDatabase.password());
 
         countingDataSource = countingDataSource();
         runtime = Graphitron.runtime(SQLDialect.POSTGRES);
         graphql = runtime.newGraphQL(Graphitron.buildSchema(b -> {})).build();
+    }
+
+    @AfterAll
+    static void dropTheDatabase() {
+        if (dsl != null) {
+            dsl.close();
+        }
+        SakilaDatabase.dropTenantDatabase(DATABASE);
     }
 
 
@@ -86,33 +104,29 @@ class ConnectionLifecycleExecutionTest {
     void mutation_perField_commitsSuccessfulFieldAndRollsBackFailedField() {
         String good = "R429-COMMIT-" + UUID.randomUUID();
         String bad = "R429-ROLLBACK-" + UUID.randomUUID();
-        try {
-            // graphql-java runs top-level mutation fields serially: `good` commits its own writable
-            // transaction; `bad` violates the language_id FK, so its transaction rolls back. The two
-            // outcomes are independent, exactly GraphQL partial-success semantics.
-            ExecutionResult result = graphql.execute(ownedInput("""
-                mutation {
-                    good: createFilm(in: { title: "%s", languageId: 1 }) { filmId title }
-                    bad:  createFilm(in: { title: "%s", languageId: 999999 }) { filmId title }
-                }
-                """.formatted(good, bad)).build());
+        // graphql-java runs top-level mutation fields serially: `good` commits its own writable
+        // transaction; `bad` violates the language_id FK, so its transaction rolls back. The two
+        // outcomes are independent, exactly GraphQL partial-success semantics.
+        ExecutionResult result = graphql.execute(ownedInput("""
+            mutation {
+                good: createFilm(in: { title: "%s", languageId: 1 }) { filmId title }
+                bad:  createFilm(in: { title: "%s", languageId: 999999 }) { filmId title }
+            }
+            """.formatted(good, bad)).build());
 
-            assertThat(result.getErrors())
-                .as("the FK-violating field produces an error")
-                .isNotEmpty();
-            assertThat(result.getErrors())
-                .extracting(e -> e.getPath() == null ? "" : e.getPath().toString())
-                .anyMatch(p -> p.contains("bad"));
+        assertThat(result.getErrors())
+            .as("the FK-violating field produces an error")
+            .isNotEmpty();
+        assertThat(result.getErrors())
+            .extracting(e -> e.getPath() == null ? "" : e.getPath().toString())
+            .anyMatch(p -> p.contains("bad"));
 
-            assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("title").eq(good)))
-                .as("the successful field's write is committed")
-                .isEqualTo(1);
-            assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("title").eq(bad)))
-                .as("the failed field's write is rolled back, independently of the committed one")
-                .isEqualTo(0);
-        } finally {
-            dsl.deleteFrom(DSL.table("film")).where(DSL.field("title").eq(good)).execute();
-        }
+        assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("title").eq(good)))
+            .as("the successful field's write is committed")
+            .isEqualTo(1);
+        assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("title").eq(bad)))
+            .as("the failed field's write is rolled back, independently of the committed one")
+            .isEqualTo(0);
     }
 
     // ===== @defer stays off on the owned-connection path =====

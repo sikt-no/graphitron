@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.ExecutionInput;
 import graphql.GraphQL;
@@ -12,6 +13,7 @@ import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
 import java.util.Map;
@@ -33,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * lands on the {@code Wrap.TableRecord} dispatch arm instead of {@code Wrap.Record}.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked")
 class SingleRecordTableFieldServiceProducerExecutionTest {
 
@@ -42,12 +45,10 @@ class SingleRecordTableFieldServiceProducerExecutionTest {
 
     @BeforeAll
     static void startDatabase() throws Exception {
-        dsl = SakilaDatabase.dsl();
-
+        dsl = SakilaDatabase.rolledBackDsl();
 
         graphql = Graphitron.newGraphQL().build();
     }
-
 
     private Map<String, Object> execute(String query) {        var input = Graphitron.newExecutionInput(dsl, "{}", "test-user").query(query).build();
         var result = graphql.execute(input);
@@ -61,12 +62,6 @@ class SingleRecordTableFieldServiceProducerExecutionTest {
             .set(DSL.field("language_id"), (short) 1)
             .returningResult(DSL.field("film_id", Integer.class))
             .fetchOne().value1();
-    }
-
-    private void deleteFilmById(int filmId) {
-        dsl.deleteFrom(DSL.table("film"))
-            .where(DSL.field("film_id", Integer.class).eq(filmId))
-            .execute();
     }
 
     private String randomMarker(String prefix) { return prefix + "-" + UUID.randomUUID(); }
@@ -86,26 +81,20 @@ class SingleRecordTableFieldServiceProducerExecutionTest {
         Integer idA = insertFilm(a);
         Integer idB = insertFilm(b);
         Integer idC = insertFilm(c);
-        try {
-            // Deliberate non-PK-ordered input: B before A before C. The PK-keyed-map walks
-            // input order, so the response array follows the input order regardless of the
-            // SELECT's underlying scan order.
-            Map<String, Object> data = execute("""
-                mutation {
-                    serviceFilmsByIds(ids: [%d, %d, %d]) {
-                        films { title }
-                    }
+        // Deliberate non-PK-ordered input: B before A before C. The PK-keyed-map walks
+        // input order, so the response array follows the input order regardless of the
+        // SELECT's underlying scan order.
+        Map<String, Object> data = execute("""
+            mutation {
+                serviceFilmsByIds(ids: [%d, %d, %d]) {
+                    films { title }
                 }
-                """.formatted(idB, idA, idC));
-            var payload = (Map<String, Object>) data.get("serviceFilmsByIds");
-            var films = (List<Map<String, Object>>) payload.get("films");
-            assertThat(films).hasSize(3);
-            assertThat(films).extracting(r -> r.get("title")).containsExactly(b, a, c);
-        } finally {
-            deleteFilmById(idA);
-            deleteFilmById(idB);
-            deleteFilmById(idC);
-        }
+            }
+            """.formatted(idB, idA, idC));
+        var payload = (Map<String, Object>) data.get("serviceFilmsByIds");
+        var films = (List<Map<String, Object>>) payload.get("films");
+        assertThat(films).hasSize(3);
+        assertThat(films).extracting(r -> r.get("title")).containsExactly(b, a, c);
     }
 
     /**
@@ -174,21 +163,17 @@ class SingleRecordTableFieldServiceProducerExecutionTest {
     void serviceFilmById_returnsSingleFilm() {
         String marker = randomMarker("R158-svc-one");
         Integer id = insertFilm(marker);
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    serviceFilmById(id: %d) {
-                        film { title }
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                serviceFilmById(id: %d) {
+                    film { title }
                 }
-                """.formatted(id));
-            var payload = (Map<String, Object>) data.get("serviceFilmById");
-            var film = (Map<String, Object>) payload.get("film");
-            assertThat(film).isNotNull();
-            assertThat(film.get("title")).isEqualTo(marker);
-        } finally {
-            deleteFilmById(id);
-        }
+            }
+            """.formatted(id));
+        var payload = (Map<String, Object>) data.get("serviceFilmById");
+        var film = (Map<String, Object>) payload.get("film");
+        assertThat(film).isNotNull();
+        assertThat(film.get("title")).isEqualTo(marker);
     }
 
     /**

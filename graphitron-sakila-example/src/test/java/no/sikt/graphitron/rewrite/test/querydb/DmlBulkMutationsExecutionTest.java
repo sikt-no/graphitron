@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.ExecutionInput;
 import graphql.GraphQL;
@@ -17,6 +18,7 @@ import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -40,6 +42,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * and the typed empty-list short-circuit.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked")
 class DmlBulkMutationsExecutionTest {
 
@@ -57,7 +60,7 @@ class DmlBulkMutationsExecutionTest {
         dbUser = SakilaDatabase.user();
         dbPassword = SakilaDatabase.password();
 
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
 
         dsl.configuration().set(new org.jooq.impl.DefaultExecuteListenerProvider(
             new org.jooq.ExecuteListener() {
@@ -137,23 +140,18 @@ class DmlBulkMutationsExecutionTest {
         String m1 = randomMarker("R77F-INSERT-A");
         String m2 = randomMarker("R77F-INSERT-B");
         String m3 = randomMarker("R77F-INSERT-C");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    createFilms(in: [
-                        { title: "%s", languageId: 1 },
-                        { title: "%s", languageId: 1 },
-                        { title: "%s", languageId: 1 }
-                    ]) { title languageId }
-                }
-                """.formatted(m1, m2, m3));
-            List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("createFilms");
-            assertThat(rows).hasSize(3);
-            assertThat(rows).extracting(r -> r.get("title")).containsExactly(m1, m2, m3);
-        } finally {
-            dsl.deleteFrom(DSL.table("film"))
-                .where(DSL.field("title").in(m1, m2, m3)).execute();
-        }
+        Map<String, Object> data = execute("""
+            mutation {
+                createFilms(in: [
+                    { title: "%s", languageId: 1 },
+                    { title: "%s", languageId: 1 },
+                    { title: "%s", languageId: 1 }
+                ]) { title languageId }
+            }
+            """.formatted(m1, m2, m3));
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("createFilms");
+        assertThat(rows).hasSize(3);
+        assertThat(rows).extracting(r -> r.get("title")).containsExactly(m1, m2, m3);
     }
 
     @Test
@@ -168,24 +166,19 @@ class DmlBulkMutationsExecutionTest {
         String idZ = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("KeyedNode", kZ);
         String idA = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("KeyedNode", kA);
         String idM = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("KeyedNode", kM);
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    createKeyedNodes(in: [
-                        { id: "%s", label: "first" },
-                        { id: "%s", label: "second" },
-                        { id: "%s", label: "third" }
-                    ]) { label }
-                }
-                """.formatted(idZ, idA, idM));
-            List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("createKeyedNodes");
-            assertThat(rows).extracting(r -> r.get("label"))
-                .as("payload order follows the write (input) order, not the key sort order")
-                .containsExactly("first", "second", "third");
-        } finally {
-            dsl.deleteFrom(DSL.table("keyed_node"))
-                .where(DSL.field("id").in(kZ, kA, kM)).execute();
-        }
+        Map<String, Object> data = execute("""
+            mutation {
+                createKeyedNodes(in: [
+                    { id: "%s", label: "first" },
+                    { id: "%s", label: "second" },
+                    { id: "%s", label: "third" }
+                ]) { label }
+            }
+            """.formatted(idZ, idA, idM));
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("createKeyedNodes");
+        assertThat(rows).extracting(r -> r.get("label"))
+            .as("payload order follows the write (input) order, not the key sort order")
+            .containsExactly("first", "second", "third");
     }
 
     @Test
@@ -198,20 +191,16 @@ class DmlBulkMutationsExecutionTest {
         int missingId = 999_901;
         deleteFilmById(missingId);
         String updated = randomMarker("R489-UPD-MISS-NEW");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    updateFilms(in: [
-                        { filmId: %d, title: "%s" },
-                        { filmId: %d, title: "x" }
-                    ]) { title }
-                }
-                """.formatted(id, updated, missingId));
-            List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("updateFilms");
-            assertThat(rows).extracting(r -> r.get("title")).containsExactly(updated);
-        } finally {
-            deleteFilmById(id);
-        }
+        Map<String, Object> data = execute("""
+            mutation {
+                updateFilms(in: [
+                    { filmId: %d, title: "%s" },
+                    { filmId: %d, title: "x" }
+                ]) { title }
+            }
+            """.formatted(id, updated, missingId));
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("updateFilms");
+        assertThat(rows).extracting(r -> r.get("title")).containsExactly(updated);
     }
 
     // ===== the reentry companion as a directly-assertable seam =====
@@ -266,31 +255,26 @@ class DmlBulkMutationsExecutionTest {
         Integer idA = insertFilm(tA);
         Integer idB = insertFilm(tB);
         var film = no.sikt.graphitron.rewrite.test.jooq.public_.Tables.FILM;
-        try {
-            org.jooq.Result<org.jooq.Record1<Integer>> keys = dsl.newResult(film.FILM_ID);
-            keys.add(dsl.newRecord(film.FILM_ID).value1(idB));
-            keys.add(dsl.newRecord(film.FILM_ID).value1(idA));
-            keys.add(dsl.newRecord(film.FILM_ID).value1(idA));
-            DataFetchingEnvironment env = DataFetchingEnvironmentImpl
-                .newDataFetchingEnvironment()
-                .graphQLContext(GraphQLContext.newContext()
-                    .of(DSLContext.class, dsl,
-                        GraphitronContext.class, GraphitronContext.GraphitronContextImpl.INSTANCE)
-                    .build())
-                .selectionSet(FILM_ID_SELECTION)
-                .build();
-            List<org.jooq.Record> payload =
-                no.sikt.graphitron.generated.fetchers.MutationFetchers.rowsUpdateFilms(keys, env);
-            // The one-field selection projects film_id through its ordinary column arm, giving
-            // each payload row the identity the assertion needs to pin what this test is about:
-            // one payload row per keys row, in keys order.
-            assertThat(payload).extracting(r -> r.get(film.FILM_ID))
-                .as("one payload row per keys row, aligned with keys order")
-                .containsExactly(idB, idA, idA);
-        } finally {
-            deleteFilmById(idA);
-            deleteFilmById(idB);
-        }
+        org.jooq.Result<org.jooq.Record1<Integer>> keys = dsl.newResult(film.FILM_ID);
+        keys.add(dsl.newRecord(film.FILM_ID).value1(idB));
+        keys.add(dsl.newRecord(film.FILM_ID).value1(idA));
+        keys.add(dsl.newRecord(film.FILM_ID).value1(idA));
+        DataFetchingEnvironment env = DataFetchingEnvironmentImpl
+            .newDataFetchingEnvironment()
+            .graphQLContext(GraphQLContext.newContext()
+                .of(DSLContext.class, dsl,
+                    GraphitronContext.class, GraphitronContext.GraphitronContextImpl.INSTANCE)
+                .build())
+            .selectionSet(FILM_ID_SELECTION)
+            .build();
+        List<org.jooq.Record> payload =
+            no.sikt.graphitron.generated.fetchers.MutationFetchers.rowsUpdateFilms(keys, env);
+        // The one-field selection projects film_id through its ordinary column arm, giving
+        // each payload row the identity the assertion needs to pin what this test is about:
+        // one payload row per keys row, in keys order.
+        assertThat(payload).extracting(r -> r.get(film.FILM_ID))
+            .as("one payload row per keys row, aligned with keys order")
+            .containsExactly(idB, idA, idA);
     }
 
     @Test
@@ -304,28 +288,23 @@ class DmlBulkMutationsExecutionTest {
         Integer id2 = insertFilm(m2);
         String new1 = randomMarker("R77F-UPDATED-A");
         String new2 = randomMarker("R77F-UPDATED-B");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    updateFilms(in: [
-                        { filmId: %d, title: "%s" },
-                        { filmId: %d, title: "%s" }
-                    ]) { filmId title }
-                }
-                """.formatted(id1, new1, id2, new2));
-            List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("updateFilms");
-            assertThat(rows).hasSize(2);
-            assertThat(rows).extracting(r -> r.get("title")).containsExactlyInAnyOrder(new1, new2);
+        Map<String, Object> data = execute("""
+            mutation {
+                updateFilms(in: [
+                    { filmId: %d, title: "%s" },
+                    { filmId: %d, title: "%s" }
+                ]) { filmId title }
+            }
+            """.formatted(id1, new1, id2, new2));
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("updateFilms");
+        assertThat(rows).hasSize(2);
+        assertThat(rows).extracting(r -> r.get("title")).containsExactlyInAnyOrder(new1, new2);
 
-            // Confirm SET clause actually wrote (not just RETURNING).
-            String dbTitle1 = dsl.select(DSL.field("title", String.class))
-                .from(DSL.table("film")).where(DSL.field("film_id", Integer.class).eq(id1))
-                .fetchOne().value1();
-            assertThat(dbTitle1).isEqualTo(new1);
-        } finally {
-            deleteFilmById(id1);
-            deleteFilmById(id2);
-        }
+        // Confirm SET clause actually wrote (not just RETURNING).
+        String dbTitle1 = dsl.select(DSL.field("title", String.class))
+            .from(DSL.table("film")).where(DSL.field("film_id", Integer.class).eq(id1))
+            .fetchOne().value1();
+        assertThat(dbTitle1).isEqualTo(new1);
     }
 
     @Test
@@ -336,24 +315,19 @@ class DmlBulkMutationsExecutionTest {
         String m2 = randomMarker("R77F-DELETE-B");
         Integer id1 = insertFilm(m1);
         Integer id2 = insertFilm(m2);
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    deleteFilms(in: [{ filmId: %d }, { filmId: %d }])
-                }
-                """.formatted(id1, id2));
-            List<String> ids = (List<String>) data.get("deleteFilms");
-            assertThat(ids).hasSize(2);
+        Map<String, Object> data = execute("""
+            mutation {
+                deleteFilms(in: [{ filmId: %d }, { filmId: %d }])
+            }
+            """.formatted(id1, id2));
+        List<String> ids = (List<String>) data.get("deleteFilms");
+        assertThat(ids).hasSize(2);
 
-            // Confirm rows actually gone.
-            int leftover = dsl.fetchCount(
-                DSL.selectOne().from(DSL.table("film"))
-                    .where(DSL.field("film_id", Integer.class).in(id1, id2)));
-            assertThat(leftover).isZero();
-        } finally {
-            deleteFilmById(id1);
-            deleteFilmById(id2);
-        }
+        // Confirm rows actually gone.
+        int leftover = dsl.fetchCount(
+            DSL.selectOne().from(DSL.table("film"))
+                .where(DSL.field("film_id", Integer.class).in(id1, id2)));
+        assertThat(leftover).isZero();
     }
 
     @Test
@@ -396,21 +370,17 @@ class DmlBulkMutationsExecutionTest {
         // integrity-constraint violation instead.
         String m1 = randomMarker("R77F-INS-DEF-A");
         String m2 = randomMarker("R77F-INS-DEF-B");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    createFilms(in: [
-                        { title: "%s", languageId: 1 },
-                        { title: "%s", languageId: 1 }
-                    ]) { title rentalDuration }
-                }
-                """.formatted(m1, m2));
-            List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("createFilms");
-            assertThat(rows).extracting(r -> ((Number) r.get("rentalDuration")).intValue())
-                .containsExactlyInAnyOrder(3, 3);
-        } finally {
-            dsl.deleteFrom(DSL.table("film")).where(DSL.field("title").in(m1, m2)).execute();
-        }
+        Map<String, Object> data = execute("""
+            mutation {
+                createFilms(in: [
+                    { title: "%s", languageId: 1 },
+                    { title: "%s", languageId: 1 }
+                ]) { title rentalDuration }
+            }
+            """.formatted(m1, m2));
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("createFilms");
+        assertThat(rows).extracting(r -> ((Number) r.get("rentalDuration")).intValue())
+            .containsExactlyInAnyOrder(3, 3);
     }
 
     @Test
@@ -432,8 +402,6 @@ class DmlBulkMutationsExecutionTest {
         assertThat(result.getErrors()).isNotEmpty();
         assertThat(QUERY_COUNT.get()).as("constraint violation aborts the single dispatched statement; no partial writes")
             .isEqualTo(1);
-        // Defensive cleanup.
-        dsl.deleteFrom(DSL.table("film")).where(DSL.field("title").in(m1, m2)).execute();
     }
 
     // ===== INSERT with absent fields: the column default lands =====
@@ -441,36 +409,28 @@ class DmlBulkMutationsExecutionTest {
     @Test
     void createFilm_omittedFieldTakesTheColumnDefault() {
         String m = randomMarker("INS-OMIT-ONE");
-        try {
-            Map<String, Object> data = execute("""
-                mutation { createFilm(in: { title: "%s", languageId: 1 }) { rentalDuration } }
-                """.formatted(m));
-            Map<String, Object> film = (Map<String, Object>) data.get("createFilm");
-            assertThat(((Number) film.get("rentalDuration")).intValue()).isEqualTo(3);
-        } finally {
-            dsl.deleteFrom(DSL.table("film")).where(DSL.field("title").eq(m)).execute();
-        }
+        Map<String, Object> data = execute("""
+            mutation { createFilm(in: { title: "%s", languageId: 1 }) { rentalDuration } }
+            """.formatted(m));
+        Map<String, Object> film = (Map<String, Object>) data.get("createFilm");
+        assertThat(((Number) film.get("rentalDuration")).intValue()).isEqualTo(3);
     }
 
     @Test
     void createFilms_uniformRowsOmittingAFieldTakeTheColumnDefault() {
         String m1 = randomMarker("INS-OMIT-UNI-A");
         String m2 = randomMarker("INS-OMIT-UNI-B");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    createFilms(in: [
-                        { title: "%s", languageId: 1 },
-                        { title: "%s", languageId: 1 }
-                    ]) { rentalDuration }
-                }
-                """.formatted(m1, m2));
-            List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("createFilms");
-            assertThat(rows).extracting(r -> ((Number) r.get("rentalDuration")).intValue())
-                .containsExactly(3, 3);
-        } finally {
-            dsl.deleteFrom(DSL.table("film")).where(DSL.field("title").in(m1, m2)).execute();
-        }
+        Map<String, Object> data = execute("""
+            mutation {
+                createFilms(in: [
+                    { title: "%s", languageId: 1 },
+                    { title: "%s", languageId: 1 }
+                ]) { rentalDuration }
+            }
+            """.formatted(m1, m2));
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("createFilms");
+        assertThat(rows).extracting(r -> ((Number) r.get("rentalDuration")).intValue())
+            .containsExactly(3, 3);
     }
 
     @Test
@@ -479,22 +439,18 @@ class DmlBulkMutationsExecutionTest {
         // leaves rentalDuration out takes DEFAULT in that one cell.
         String m1 = randomMarker("INS-OMIT-MIX-A");
         String m2 = randomMarker("INS-OMIT-MIX-B");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    createFilms(in: [
-                        { title: "%s", languageId: 1, rentalDuration: 5 },
-                        { title: "%s", languageId: 1 }
-                    ]) { rentalDuration }
-                }
-                """.formatted(m1, m2));
-            List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("createFilms");
-            assertThat(rows).extracting(r -> ((Number) r.get("rentalDuration")).intValue())
-                .as("in input order")
-                .containsExactly(5, 3);
-        } finally {
-            dsl.deleteFrom(DSL.table("film")).where(DSL.field("title").in(m1, m2)).execute();
-        }
+        Map<String, Object> data = execute("""
+            mutation {
+                createFilms(in: [
+                    { title: "%s", languageId: 1, rentalDuration: 5 },
+                    { title: "%s", languageId: 1 }
+                ]) { rentalDuration }
+            }
+            """.formatted(m1, m2));
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("createFilms");
+        assertThat(rows).extracting(r -> ((Number) r.get("rentalDuration")).intValue())
+            .as("in input order")
+            .containsExactly(5, 3);
     }
 
     @Test
@@ -503,26 +459,19 @@ class DmlBulkMutationsExecutionTest {
         // what it supplies, even when the rows differ.
         String m1 = randomMarker("INS-OMIT-PAY-A");
         String m2 = randomMarker("INS-OMIT-PAY-B");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    createFilmsPayload(in: [
-                        { title: "%s", languageId: 1, rentalDuration: 5 },
-                        { title: "%s", languageId: 1 }
-                    ]) { films { rentalDuration } }
-                }
-                """.formatted(m1, m2));
-            Map<String, Object> payload = (Map<String, Object>) data.get("createFilmsPayload");
-            List<Map<String, Object>> films = (List<Map<String, Object>>) payload.get("films");
-            assertThat(films).extracting(r -> ((Number) r.get("rentalDuration")).intValue())
-                .containsExactly(5, 3);
-        } finally {
-            dsl.deleteFrom(DSL.table("film")).where(DSL.field("title").in(m1, m2)).execute();
-        }
+        Map<String, Object> data = execute("""
+            mutation {
+                createFilmsPayload(in: [
+                    { title: "%s", languageId: 1, rentalDuration: 5 },
+                    { title: "%s", languageId: 1 }
+                ]) { films { rentalDuration } }
+            }
+            """.formatted(m1, m2));
+        Map<String, Object> payload = (Map<String, Object>) data.get("createFilmsPayload");
+        List<Map<String, Object>> films = (List<Map<String, Object>>) payload.get("films");
+        assertThat(films).extracting(r -> ((Number) r.get("rentalDuration")).intValue())
+            .containsExactly(5, 3);
     }
-
-    // The film_bookmark rows below carry no marker to clean up by, so each case runs in a
-    // transaction that rolls back.
 
     @Test
     void createFilmBookmarks_severalEmptyRowsInsertOneRowEach() {
@@ -617,41 +566,36 @@ class DmlBulkMutationsExecutionTest {
         Integer id2 = insertFilm(origTitle2, origDesc2);
         String newTitle1 = randomMarker("R77F-UPD-NEW-A");
         String newTitle2 = randomMarker("R77F-UPD-NEW-B");
-        try {
-            // Omit arm: both rows omit `description`; firstKeys = {filmId, title}.
-            // description drops out of the SET clause entirely.
-            execute("""
-                mutation {
-                    updateFilms(in: [
-                        { filmId: %d, title: "%s" },
-                        { filmId: %d, title: "%s" }
-                    ]) { filmId }
-                }
-                """.formatted(id1, newTitle1, id2, newTitle2));
-            String dbDesc1 = dsl.select(DSL.field("description", String.class))
-                .from(DSL.table("film")).where(DSL.field("film_id", Integer.class).eq(id1))
-                .fetchOne().value1();
-            assertThat(dbDesc1).as("omitted description preserved").isEqualTo(origDesc1);
+        // Omit arm: both rows omit `description`; firstKeys = {filmId, title}.
+        // description drops out of the SET clause entirely.
+        execute("""
+            mutation {
+                updateFilms(in: [
+                    { filmId: %d, title: "%s" },
+                    { filmId: %d, title: "%s" }
+                ]) { filmId }
+            }
+            """.formatted(id1, newTitle1, id2, newTitle2));
+        String dbDesc1 = dsl.select(DSL.field("description", String.class))
+            .from(DSL.table("film")).where(DSL.field("film_id", Integer.class).eq(id1))
+            .fetchOne().value1();
+        assertThat(dbDesc1).as("omitted description preserved").isEqualTo(origDesc1);
 
-            // Explicit-null arm: both rows carry `description: null`; firstKeys = {filmId,
-            // title, description}. SET clause writes typed null and the column reads back
-            // SQL NULL.
-            execute("""
-                mutation {
-                    updateFilms(in: [
-                        { filmId: %d, title: "%s", description: null },
-                        { filmId: %d, title: "%s", description: null }
-                    ]) { filmId }
-                }
-                """.formatted(id1, newTitle1, id2, newTitle2));
-            String dbDesc1b = dsl.select(DSL.field("description", String.class))
-                .from(DSL.table("film")).where(DSL.field("film_id", Integer.class).eq(id1))
-                .fetchOne().value1();
-            assertThat(dbDesc1b).as("explicit-null description writes SQL NULL").isNull();
-        } finally {
-            deleteFilmById(id1);
-            deleteFilmById(id2);
-        }
+        // Explicit-null arm: both rows carry `description: null`; firstKeys = {filmId,
+        // title, description}. SET clause writes typed null and the column reads back
+        // SQL NULL.
+        execute("""
+            mutation {
+                updateFilms(in: [
+                    { filmId: %d, title: "%s", description: null },
+                    { filmId: %d, title: "%s", description: null }
+                ]) { filmId }
+            }
+            """.formatted(id1, newTitle1, id2, newTitle2));
+        String dbDesc1b = dsl.select(DSL.field("description", String.class))
+            .from(DSL.table("film")).where(DSL.field("film_id", Integer.class).eq(id1))
+            .fetchOne().value1();
+        assertThat(dbDesc1b).as("explicit-null description writes SQL NULL").isNull();
     }
 
     // ===== runtime-guard rejection paths =====
@@ -662,20 +606,16 @@ class DmlBulkMutationsExecutionTest {
         // title, description}`; the guard fires before any SQL dispatch.
         String origTitle = randomMarker("R77F-UPD-DIV");
         Integer id = insertFilm(origTitle);
-        try {
-            graphql.ExecutionResult result = executeRaw("""
-                mutation {
-                    updateFilms(in: [
-                        { filmId: %d, title: "x" },
-                        { filmId: %d, title: "y", description: "d" }
-                    ]) { filmId }
-                }
-                """.formatted(id, id));
-            assertThat(result.getErrors()).isNotEmpty();
-            assertFilmUnchanged(id, origTitle);
-        } finally {
-            deleteFilmById(id);
-        }
+        graphql.ExecutionResult result = executeRaw("""
+            mutation {
+                updateFilms(in: [
+                    { filmId: %d, title: "x" },
+                    { filmId: %d, title: "y", description: "d" }
+                ]) { filmId }
+            }
+            """.formatted(id, id));
+        assertThat(result.getErrors()).isNotEmpty();
+        assertFilmUnchanged(id, origTitle);
     }
 
     @Test
@@ -685,20 +625,16 @@ class DmlBulkMutationsExecutionTest {
         // when the join produces multiple matches per target row). Fires before SQL.
         String origTitle = randomMarker("R77F-UPD-DUP");
         Integer id = insertFilm(origTitle);
-        try {
-            graphql.ExecutionResult result = executeRaw("""
-                mutation {
-                    updateFilms(in: [
-                        { filmId: %d, title: "x" },
-                        { filmId: %d, title: "y" }
-                    ]) { filmId }
-                }
-                """.formatted(id, id));
-            assertThat(result.getErrors()).isNotEmpty();
-            assertFilmUnchanged(id, origTitle);
-        } finally {
-            deleteFilmById(id);
-        }
+        graphql.ExecutionResult result = executeRaw("""
+            mutation {
+                updateFilms(in: [
+                    { filmId: %d, title: "x" },
+                    { filmId: %d, title: "y" }
+                ]) { filmId }
+            }
+            """.formatted(id, id));
+        assertThat(result.getErrors()).isNotEmpty();
+        assertFilmUnchanged(id, origTitle);
     }
 
     /** A rejected bulk update leaves the seeded film exactly as {@link #insertFilm(String)} wrote it. */
@@ -753,24 +689,19 @@ class DmlBulkMutationsExecutionTest {
         String m1 = randomMarker("R141-INSERT-c");
         String m2 = randomMarker("R141-INSERT-a");
         String m3 = randomMarker("R141-INSERT-b");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    createFilmsPayload(in: [
-                        { title: "%s", languageId: 1 },
-                        { title: "%s", languageId: 1 },
-                        { title: "%s", languageId: 1 }
-                    ]) { films { title } }
-                }
-                """.formatted(m1, m2, m3));
-            Map<String, Object> payload = (Map<String, Object>) data.get("createFilmsPayload");
-            List<Map<String, Object>> films = (List<Map<String, Object>>) payload.get("films");
-            assertThat(films).hasSize(3);
-            assertThat(films).extracting(r -> r.get("title")).containsExactly(m1, m2, m3);
-        } finally {
-            dsl.deleteFrom(DSL.table("film"))
-                .where(DSL.field("title").in(m1, m2, m3)).execute();
-        }
+        Map<String, Object> data = execute("""
+            mutation {
+                createFilmsPayload(in: [
+                    { title: "%s", languageId: 1 },
+                    { title: "%s", languageId: 1 },
+                    { title: "%s", languageId: 1 }
+                ]) { films { title } }
+            }
+            """.formatted(m1, m2, m3));
+        Map<String, Object> payload = (Map<String, Object>) data.get("createFilmsPayload");
+        List<Map<String, Object>> films = (List<Map<String, Object>>) payload.get("films");
+        assertThat(films).hasSize(3);
+        assertThat(films).extracting(r -> r.get("title")).containsExactly(m1, m2, m3);
     }
 
     @Test
@@ -782,27 +713,22 @@ class DmlBulkMutationsExecutionTest {
         String m1 = randomMarker("R515-INSERT-c");
         String m2 = randomMarker("R515-INSERT-a");
         String m3 = randomMarker("R515-INSERT-b");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    createFilmsReturnDerivedPayload(in: [
-                        { title: "%s", languageId: 1 },
-                        { title: "%s", languageId: 1 },
-                        { title: "%s", languageId: 1 }
-                    ]) { films { title } }
-                }
-                """.formatted(m1, m2, m3));
-            Map<String, Object> payload = (Map<String, Object>) data.get("createFilmsReturnDerivedPayload");
-            List<Map<String, Object>> films = (List<Map<String, Object>>) payload.get("films");
-            assertThat(films).hasSize(3);
-            assertThat(films).extracting(r -> r.get("title")).containsExactly(m1, m2, m3);
-            assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("title").in(m1, m2, m3)))
-                .as("all three return-derived INSERT rows landed in the film table")
-                .isEqualTo(3);
-        } finally {
-            dsl.deleteFrom(DSL.table("film"))
-                .where(DSL.field("title").in(m1, m2, m3)).execute();
-        }
+        Map<String, Object> data = execute("""
+            mutation {
+                createFilmsReturnDerivedPayload(in: [
+                    { title: "%s", languageId: 1 },
+                    { title: "%s", languageId: 1 },
+                    { title: "%s", languageId: 1 }
+                ]) { films { title } }
+            }
+            """.formatted(m1, m2, m3));
+        Map<String, Object> payload = (Map<String, Object>) data.get("createFilmsReturnDerivedPayload");
+        List<Map<String, Object>> films = (List<Map<String, Object>>) payload.get("films");
+        assertThat(films).hasSize(3);
+        assertThat(films).extracting(r -> r.get("title")).containsExactly(m1, m2, m3);
+        assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("title").in(m1, m2, m3)))
+            .as("all three return-derived INSERT rows landed in the film table")
+            .isEqualTo(3);
     }
 
     @Test
@@ -812,21 +738,17 @@ class DmlBulkMutationsExecutionTest {
         // any tia.list() == true && N >= 1, and the emitter's transactionResult lambda iterates
         // [single element] producing a Result of size 1.
         String marker = randomMarker("R141-INSERT-1");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    createFilmsPayload(in: [{ title: "%s", languageId: 1 }]) {
-                        films { title }
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                createFilmsPayload(in: [{ title: "%s", languageId: 1 }]) {
+                    films { title }
                 }
-                """.formatted(marker));
-            Map<String, Object> payload = (Map<String, Object>) data.get("createFilmsPayload");
-            List<Map<String, Object>> films = (List<Map<String, Object>>) payload.get("films");
-            assertThat(films).hasSize(1);
-            assertThat(films.get(0).get("title")).isEqualTo(marker);
-        } finally {
-            dsl.deleteFrom(DSL.table("film")).where(DSL.field("title").eq(marker)).execute();
-        }
+            }
+            """.formatted(marker));
+        Map<String, Object> payload = (Map<String, Object>) data.get("createFilmsPayload");
+        List<Map<String, Object>> films = (List<Map<String, Object>>) payload.get("films");
+        assertThat(films).hasSize(1);
+        assertThat(films.get(0).get("title")).isEqualTo(marker);
     }
 
     @Test
@@ -845,25 +767,19 @@ class DmlBulkMutationsExecutionTest {
         String newB = randomMarker("R141-UPDATED-B");
         String newC = randomMarker("R141-UPDATED-C");
         // Input order: C, A, B (deliberately not ascending PK order: idA < idB < idC).
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    updateFilmsPayload(in: [
-                        { filmId: %d, title: "%s" },
-                        { filmId: %d, title: "%s" },
-                        { filmId: %d, title: "%s" }
-                    ]) { films { filmId title } }
-                }
-                """.formatted(idC, newC, idA, newA, idB, newB));
-            Map<String, Object> payload = (Map<String, Object>) data.get("updateFilmsPayload");
-            List<Map<String, Object>> films = (List<Map<String, Object>>) payload.get("films");
-            assertThat(films).hasSize(3);
-            assertThat(films).extracting(r -> r.get("title")).containsExactly(newC, newA, newB);
-        } finally {
-            deleteFilmById(idA);
-            deleteFilmById(idB);
-            deleteFilmById(idC);
-        }
+        Map<String, Object> data = execute("""
+            mutation {
+                updateFilmsPayload(in: [
+                    { filmId: %d, title: "%s" },
+                    { filmId: %d, title: "%s" },
+                    { filmId: %d, title: "%s" }
+                ]) { films { filmId title } }
+            }
+            """.formatted(idC, newC, idA, newA, idB, newB));
+        Map<String, Object> payload = (Map<String, Object>) data.get("updateFilmsPayload");
+        List<Map<String, Object>> films = (List<Map<String, Object>>) payload.get("films");
+        assertThat(films).hasSize(3);
+        assertThat(films).extracting(r -> r.get("title")).containsExactly(newC, newA, newB);
     }
 
     // ===== composite-PK @nodeId-decoded @lookupKey on DML inputs =====
@@ -872,11 +788,9 @@ class DmlBulkMutationsExecutionTest {
     // both key columns, the single row and every row of the list matched by the decoded key.
 
     // These cases seed film_actor pairs that init.sql does not, and reader classes elsewhere in
-    // the module assert exact actor and film lists over the seeded table. On the local-db path
-    // every class shares one database, so a seed committed and later deleted is visible to a
-    // concurrent reader in between. Each case therefore runs seed, mutation and assertions inside
-    // one transaction that always rolls back: the rollback is the cleanup, and no other
-    // connection ever sees the rows.
+    // the module assert exact actor and film lists over the seeded table. Each case runs seed,
+    // mutation and assertions inside one transaction that always rolls back, and its seed checks
+    // that no other connection sees the rows.
 
     /** Thrown at the end of {@link #inRolledBackTransaction} to make jOOQ roll back. */
     private static final class RollbackSentinel extends RuntimeException {
@@ -1035,27 +949,22 @@ class DmlBulkMutationsExecutionTest {
         // key column of the record the insert writes.
         String rowKey = "R130-INSERT-" + UUID.randomUUID();
         String nodeId = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("KeyedNode", rowKey);
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    createKeyedNode(in: { id: "%s", label: "first" })
-                }
-                """.formatted(nodeId));
-            assertThat(data.get("createKeyedNode")).isNotNull();
+        Map<String, Object> data = execute("""
+            mutation {
+                createKeyedNode(in: { id: "%s", label: "first" })
+            }
+            """.formatted(nodeId));
+        assertThat(data.get("createKeyedNode")).isNotNull();
 
-            int rows = dsl.fetchCount(
-                DSL.selectOne().from(DSL.table("keyed_node"))
-                    .where(DSL.field("id", String.class).eq(rowKey)));
-            assertThat(rows).isEqualTo(1);
-            String label = dsl.select(DSL.field("label", String.class))
-                .from(DSL.table("keyed_node"))
-                .where(DSL.field("id", String.class).eq(rowKey))
-                .fetchOne().value1();
-            assertThat(label).isEqualTo("first");
-        } finally {
-            dsl.deleteFrom(DSL.table("keyed_node"))
-                .where(DSL.field("id", String.class).eq(rowKey)).execute();
-        }
+        int rows = dsl.fetchCount(
+            DSL.selectOne().from(DSL.table("keyed_node"))
+                .where(DSL.field("id", String.class).eq(rowKey)));
+        assertThat(rows).isEqualTo(1);
+        String label = dsl.select(DSL.field("label", String.class))
+            .from(DSL.table("keyed_node"))
+            .where(DSL.field("id", String.class).eq(rowKey))
+            .fetchOne().value1();
+        assertThat(label).isEqualTo("first");
     }
 
     @Test
@@ -1113,26 +1022,20 @@ class DmlBulkMutationsExecutionTest {
         Integer id1 = insertFilmWithYear(randomMarker("R144-MULTIROW-A"), releaseYear);
         Integer id2 = insertFilmWithYear(randomMarker("R144-MULTIROW-B"), releaseYear);
         Integer id3 = insertFilmWithYear(randomMarker("R144-MULTIROW-C"), releaseYear);
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    deleteFilmsByReleaseYear(in: [
-                        { releaseYear: %d }
-                    ])
-                }
-                """.formatted(releaseYear));
-            List<?> deletedIds = (List<?>) data.get("deleteFilmsByReleaseYear");
-            assertThat(deletedIds)
-                .as("one input row broadcasts to three database rows under multiRow: true")
-                .hasSize(3);
-            int remaining = dsl.fetchCount(DSL.selectFrom(DSL.table("film"))
-                .where(DSL.field("release_year", Integer.class).eq(releaseYear)));
-            assertThat(remaining).isZero();
-        } finally {
-            deleteFilmById(id1);
-            deleteFilmById(id2);
-            deleteFilmById(id3);
-        }
+        Map<String, Object> data = execute("""
+            mutation {
+                deleteFilmsByReleaseYear(in: [
+                    { releaseYear: %d }
+                ])
+            }
+            """.formatted(releaseYear));
+        List<?> deletedIds = (List<?>) data.get("deleteFilmsByReleaseYear");
+        assertThat(deletedIds)
+            .as("one input row broadcasts to three database rows under multiRow: true")
+            .hasSize(3);
+        int remaining = dsl.fetchCount(DSL.selectFrom(DSL.table("film"))
+            .where(DSL.field("release_year", Integer.class).eq(releaseYear)));
+        assertThat(remaining).isZero();
     }
 
     @Test
@@ -1146,22 +1049,17 @@ class DmlBulkMutationsExecutionTest {
             .execute();
         Integer id1 = insertFilmWithYear(randomMarker("DEL-YEAR-A"), releaseYear);
         Integer id2 = insertFilmWithYear(randomMarker("DEL-YEAR-B"), releaseYear);
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    deleteFilmsOfReleaseYear(in: { releaseYear: %d }) { deletedIds }
-                }
-                """.formatted(releaseYear));
-            Map<String, Object> payload = (Map<String, Object>) data.get("deleteFilmsOfReleaseYear");
-            assertThat((List<String>) payload.get("deletedIds")).containsExactlyInAnyOrder(
-                no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", id1),
-                no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", id2));
-            assertThat(dsl.fetchCount(DSL.selectFrom(DSL.table("film"))
-                .where(DSL.field("release_year", Integer.class).eq(releaseYear)))).isZero();
-        } finally {
-            deleteFilmById(id1);
-            deleteFilmById(id2);
-        }
+        Map<String, Object> data = execute("""
+            mutation {
+                deleteFilmsOfReleaseYear(in: { releaseYear: %d }) { deletedIds }
+            }
+            """.formatted(releaseYear));
+        Map<String, Object> payload = (Map<String, Object>) data.get("deleteFilmsOfReleaseYear");
+        assertThat((List<String>) payload.get("deletedIds")).containsExactlyInAnyOrder(
+            no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", id1),
+            no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", id2));
+        assertThat(dsl.fetchCount(DSL.selectFrom(DSL.table("film"))
+            .where(DSL.field("release_year", Integer.class).eq(releaseYear)))).isZero();
     }
 
     // ===== a strict DELETE's miss as a typed error =====
@@ -1173,50 +1071,42 @@ class DmlBulkMutationsExecutionTest {
         // errors field's GENERIC handler claims it by its class and message, so the client gets a
         // typed error, and the film the other key matched is still there.
         Integer id = insertFilm(randomMarker("DEL-STRICT-MISS"));
-        try {
-            graphql.ExecutionResult result = executeRaw("""
-                mutation {
-                    deleteFilmsStrictWithErrors(in: [{ filmId: %d }, { filmId: 2000000000 }]) {
-                        deletedIds
-                        errors { __typename ... on FilmDeleteMissed { message } }
-                    }
+        graphql.ExecutionResult result = executeRaw("""
+            mutation {
+                deleteFilmsStrictWithErrors(in: [{ filmId: %d }, { filmId: 2000000000 }]) {
+                    deletedIds
+                    errors { __typename ... on FilmDeleteMissed { message } }
                 }
-                """.formatted(id));
-            assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
-            Map<String, Object> payload = (Map<String, Object>)
-                ((Map<String, Object>) result.getData()).get("deleteFilmsStrictWithErrors");
-            assertThat(payload.get("deletedIds")).isNull();
-            assertThat((List<Map<String, Object>>) payload.get("errors")).singleElement()
-                .satisfies(error -> assertThat(error).containsEntry("__typename", "FilmDeleteMissed"));
-            assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("film_id", Integer.class).eq(id)))
-                .as("the strict delete rolled back the row it matched")
-                .isOne();
-        } finally {
-            deleteFilmById(id);
-        }
+            }
+            """.formatted(id));
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        Map<String, Object> payload = (Map<String, Object>)
+            ((Map<String, Object>) result.getData()).get("deleteFilmsStrictWithErrors");
+        assertThat(payload.get("deletedIds")).isNull();
+        assertThat((List<Map<String, Object>>) payload.get("errors")).singleElement()
+            .satisfies(error -> assertThat(error).containsEntry("__typename", "FilmDeleteMissed"));
+        assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("film_id", Integer.class).eq(id)))
+            .as("the strict delete rolled back the row it matched")
+            .isOne();
     }
 
     @Test
     @SuppressWarnings("unchecked")
     void deleteFilmsStrictWithErrors_everyKeyMatchingDeletesThemAndReportsNoError() {
         Integer id = insertFilm(randomMarker("DEL-STRICT-HIT"));
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    deleteFilmsStrictWithErrors(in: [{ filmId: %d }]) {
-                        deletedIds
-                        errors { __typename }
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                deleteFilmsStrictWithErrors(in: [{ filmId: %d }]) {
+                    deletedIds
+                    errors { __typename }
                 }
-                """.formatted(id));
-            Map<String, Object> payload = (Map<String, Object>) data.get("deleteFilmsStrictWithErrors");
-            assertThat(payload).containsEntry("errors", null);
-            assertThat((List<String>) payload.get("deletedIds"))
-                .containsExactly(no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", id));
-            assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("film_id", Integer.class).eq(id))).isZero();
-        } finally {
-            deleteFilmById(id);
-        }
+            }
+            """.formatted(id));
+        Map<String, Object> payload = (Map<String, Object>) data.get("deleteFilmsStrictWithErrors");
+        assertThat(payload).containsEntry("errors", null);
+        assertThat((List<String>) payload.get("deletedIds"))
+            .containsExactly(no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", id));
+        assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("film_id", Integer.class).eq(id))).isZero();
     }
 
     private Integer insertFilmWithYear(String title, int releaseYear) {
@@ -1242,28 +1132,22 @@ class DmlBulkMutationsExecutionTest {
         String m2 = randomMarker("R156-ID-b");
         Integer id1 = insertFilm(m1);
         Integer id2 = insertFilm(m2);
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    deleteFilmsIdCarrier(in: [
-                        { filmId: %d },
-                        { filmId: %d }
-                    ]) { deletedIds }
-                }
-                """.formatted(id1, id2));
-            Map<String, Object> payload = (Map<String, Object>) data.get("deleteFilmsIdCarrier");
-            List<String> deletedIds = (List<String>) payload.get("deletedIds");
-            String encoded1 = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", id1);
-            String encoded2 = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", id2);
-            assertThat(deletedIds).containsExactly(encoded1, encoded2);
-            int remaining = dsl.fetchCount(DSL.selectFrom(DSL.table("film"))
-                .where(DSL.field("film_id", Integer.class).in(id1, id2)));
-            assertThat(remaining).as("rows are actually deleted").isZero();
-        } finally {
-            // best-effort cleanup of rows that may have survived (shouldn't happen on success)
-            dsl.deleteFrom(DSL.table("film"))
-                .where(DSL.field("film_id", Integer.class).in(id1, id2)).execute();
-        }
+        Map<String, Object> data = execute("""
+            mutation {
+                deleteFilmsIdCarrier(in: [
+                    { filmId: %d },
+                    { filmId: %d }
+                ]) { deletedIds }
+            }
+            """.formatted(id1, id2));
+        Map<String, Object> payload = (Map<String, Object>) data.get("deleteFilmsIdCarrier");
+        List<String> deletedIds = (List<String>) payload.get("deletedIds");
+        String encoded1 = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", id1);
+        String encoded2 = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", id2);
+        assertThat(deletedIds).containsExactly(encoded1, encoded2);
+        int remaining = dsl.fetchCount(DSL.selectFrom(DSL.table("film"))
+            .where(DSL.field("film_id", Integer.class).in(id1, id2)));
+        assertThat(remaining).as("rows are actually deleted").isZero();
     }
 
     // ===== the zero-row guard, logged through a FetcherErrorLog =====
@@ -1911,23 +1795,18 @@ class DmlBulkMutationsExecutionTest {
         String survivorCode = randomMarker("R266-UK-KEEP");
         int targetId = insertStorageBin(code, "target");
         int survivorId = insertStorageBin(survivorCode, "survivor");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    deleteStorageBinByCode(in: { code: "%s" })
-                }
-                """.formatted(code));
-            // The returned NodeId encodes the matched row's PK (bin_id), proving RETURNING
-            // projected the PK even though the WHERE keyed on the UNIQUE `code`.
-            String returned = (String) data.get("deleteStorageBinByCode");
-            assertThat(returned)
-                .isEqualTo(no.sikt.graphitron.generated.util.NodeIdEncoder.encode("StorageBin", targetId));
-            assertThat(countStorageBin(targetId)).as("row matched by its UK value is deleted").isZero();
-            assertThat(countStorageBin(survivorId)).as("sibling with a different UK survives").isEqualTo(1);
-        } finally {
-            dsl.deleteFrom(DSL.table("storage_bin"))
-                .where(DSL.field("code").in(code, survivorCode)).execute();
-        }
+        Map<String, Object> data = execute("""
+            mutation {
+                deleteStorageBinByCode(in: { code: "%s" })
+            }
+            """.formatted(code));
+        // The returned NodeId encodes the matched row's PK (bin_id), proving RETURNING
+        // projected the PK even though the WHERE keyed on the UNIQUE `code`.
+        String returned = (String) data.get("deleteStorageBinByCode");
+        assertThat(returned)
+            .isEqualTo(no.sikt.graphitron.generated.util.NodeIdEncoder.encode("StorageBin", targetId));
+        assertThat(countStorageBin(targetId)).as("row matched by its UK value is deleted").isZero();
+        assertThat(countStorageBin(survivorId)).as("sibling with a different UK survives").isEqualTo(1);
     }
 
     @Test
@@ -1958,22 +1837,17 @@ class DmlBulkMutationsExecutionTest {
         String survivorCode = randomMarker("R514-payload-KEEP");
         int targetId = insertStorageBin(code, "target");
         int survivorId = insertStorageBin(survivorCode, "survivor");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    deleteStorageBinByCodePayload(in: { code: "%s" }) { deletedId }
-                }
-                """.formatted(code));
-            @SuppressWarnings("unchecked")
-            Map<String, Object> payload = (Map<String, Object>) data.get("deleteStorageBinByCodePayload");
-            assertThat((String) payload.get("deletedId"))
-                .as("the field-named write target's PK is projected through RETURNING and encoded")
-                .isEqualTo(no.sikt.graphitron.generated.util.NodeIdEncoder.encode("StorageBin", targetId));
-            assertThat(countStorageBin(targetId)).as("row matched by its UK value is deleted").isZero();
-            assertThat(countStorageBin(survivorId)).as("sibling with a different UK survives").isEqualTo(1);
-        } finally {
-            dsl.deleteFrom(DSL.table("storage_bin"))
-                .where(DSL.field("code").in(code, survivorCode)).execute();
-        }
+        Map<String, Object> data = execute("""
+            mutation {
+                deleteStorageBinByCodePayload(in: { code: "%s" }) { deletedId }
+            }
+            """.formatted(code));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) data.get("deleteStorageBinByCodePayload");
+        assertThat((String) payload.get("deletedId"))
+            .as("the field-named write target's PK is projected through RETURNING and encoded")
+            .isEqualTo(no.sikt.graphitron.generated.util.NodeIdEncoder.encode("StorageBin", targetId));
+        assertThat(countStorageBin(targetId)).as("row matched by its UK value is deleted").isZero();
+        assertThat(countStorageBin(survivorId)).as("sibling with a different UK survives").isEqualTo(1);
     }
 }

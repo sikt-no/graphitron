@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.ExecutionResult;
 import graphql.GraphQL;
@@ -8,10 +9,10 @@ import no.sikt.graphitron.generated.util.NodeIdEncoder;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code 3} (MA to PHD). The update cases write interval {@code 1} and restore it afterwards.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked")
 class TableOnlyNodeIdLeafExecutionTest {
 
@@ -38,19 +40,9 @@ class TableOnlyNodeIdLeafExecutionTest {
 
     @BeforeAll
     static void startDatabase() {
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
 
         graphql = Graphitron.newGraphQL().build();
-    }
-
-
-    @AfterEach
-    void restoreSeededInterval() {
-        dsl.update(DSL.table("level_interval"))
-            .set(DSL.field("from_level", String.class), "BA")
-            .set(DSL.field("to_level", String.class), "MA")
-            .where(DSL.field("interval_id", Integer.class).eq(1))
-            .execute();
     }
 
     private ExecutionResult run(String query) {

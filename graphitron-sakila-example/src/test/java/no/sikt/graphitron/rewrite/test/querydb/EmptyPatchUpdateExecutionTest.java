@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.ExecutionResult;
 import graphql.GraphQL;
@@ -10,6 +11,7 @@ import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
 import java.util.Map;
@@ -31,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * transaction ended, so a failing batch can be shown to roll back.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked")
 class EmptyPatchUpdateExecutionTest {
 
@@ -45,7 +48,7 @@ class EmptyPatchUpdateExecutionTest {
 
     @BeforeAll
     static void startDatabase() {
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
 
         dsl.configuration().set(new org.jooq.impl.DefaultTransactionListenerProvider(
             new org.jooq.TransactionListener() {
@@ -100,16 +103,12 @@ class EmptyPatchUpdateExecutionTest {
         String title = "EMPTY-PATCH-1-" + UUID.randomUUID();
         int id = insertFilm(title, "desc");
         var before = dbRow(id);
-        try {
-            Map<String, Object> data = execute("""
-                mutation { updateFilmNested(in: { filmId: %d }) { filmId title } }
-                """.formatted(id));
-            assertThat((Map<String, Object>) data.get("updateFilmNested"))
-                .containsEntry("filmId", id).containsEntry("title", title);
-            assertThat(dbRow(id)).as("the row and its version are untouched").isEqualTo(before);
-        } finally {
-            deleteFilm(id);
-        }
+        Map<String, Object> data = execute("""
+            mutation { updateFilmNested(in: { filmId: %d }) { filmId title } }
+            """.formatted(id));
+        assertThat((Map<String, Object>) data.get("updateFilmNested"))
+            .containsEntry("filmId", id).containsEntry("title", title);
+        assertThat(dbRow(id)).as("the row and its version are untouched").isEqualTo(before);
     }
 
     // ---- direct projected, list (VALUES join) ---------------------------------------------------
@@ -122,19 +121,14 @@ class EmptyPatchUpdateExecutionTest {
         int b = insertFilm(titleB, "db");
         var beforeA = dbRow(a);
         var beforeB = dbRow(b);
-        try {
-            Map<String, Object> data = execute("""
-                mutation { updateFilmsNested(in: [{ filmId: %d }, { filmId: %d }]) { filmId title } }
-                """.formatted(a, b));
-            assertThat((List<Map<String, Object>>) data.get("updateFilmsNested"))
-                .extracting(f -> f.get("title"))
-                .containsExactlyInAnyOrder(titleA, titleB);
-            assertThat(dbRow(a)).isEqualTo(beforeA);
-            assertThat(dbRow(b)).isEqualTo(beforeB);
-        } finally {
-            deleteFilm(a);
-            deleteFilm(b);
-        }
+        Map<String, Object> data = execute("""
+            mutation { updateFilmsNested(in: [{ filmId: %d }, { filmId: %d }]) { filmId title } }
+            """.formatted(a, b));
+        assertThat((List<Map<String, Object>>) data.get("updateFilmsNested"))
+            .extracting(f -> f.get("title"))
+            .containsExactlyInAnyOrder(titleA, titleB);
+        assertThat(dbRow(a)).isEqualTo(beforeA);
+        assertThat(dbRow(b)).isEqualTo(beforeB);
     }
 
     // ---- payload carrier, single ----------------------------------------------------------------
@@ -144,17 +138,13 @@ class EmptyPatchUpdateExecutionTest {
         String title = "EMPTY-PATCH-P1-" + UUID.randomUUID();
         int id = insertFilm(title, "desc");
         var before = dbRow(id);
-        try {
-            Map<String, Object> data = execute("""
-                mutation { updateFilmNestedPayload(in: { filmId: %d }) { film { filmId title } } }
-                """.formatted(id));
-            var payload = (Map<String, Object>) data.get("updateFilmNestedPayload");
-            assertThat((Map<String, Object>) payload.get("film"))
-                .containsEntry("filmId", id).containsEntry("title", title);
-            assertThat(dbRow(id)).isEqualTo(before);
-        } finally {
-            deleteFilm(id);
-        }
+        Map<String, Object> data = execute("""
+            mutation { updateFilmNestedPayload(in: { filmId: %d }) { film { filmId title } } }
+            """.formatted(id));
+        var payload = (Map<String, Object>) data.get("updateFilmNestedPayload");
+        assertThat((Map<String, Object>) payload.get("film"))
+            .containsEntry("filmId", id).containsEntry("title", title);
+        assertThat(dbRow(id)).isEqualTo(before);
     }
 
     // ---- payload carrier, list: each row decides on its own -------------------------------------
@@ -169,30 +159,24 @@ class EmptyPatchUpdateExecutionTest {
         int c = insertFilm(titleC, "dc");
         var beforeA = dbRow(a);
         var beforeC = dbRow(c);
-        try {
-            Map<String, Object> data = execute("""
-                mutation { updateFilmsNestedPayload(in: [
-                    { filmId: %d },
-                    { filmId: %d, details: { title: "EMPTY-PATCH-RENAMED" } },
-                    { filmId: %d }
-                ]) { films { filmId title } } }
-                """.formatted(a, b, c));
-            var payload = (Map<String, Object>) data.get("updateFilmsNestedPayload");
-            assertThat((List<Map<String, Object>>) payload.get("films"))
-                .as("input order, with only the middle row changed")
-                .extracting(f -> f.get("filmId"), f -> f.get("title"))
-                .containsExactly(
-                    org.assertj.core.groups.Tuple.tuple(a, titleA),
-                    org.assertj.core.groups.Tuple.tuple(b, "EMPTY-PATCH-RENAMED"),
-                    org.assertj.core.groups.Tuple.tuple(c, titleC));
-            assertThat(dbRow(a)).isEqualTo(beforeA);
-            assertThat(dbRow(c)).isEqualTo(beforeC);
-            assertThat(dbRow(b).get("title")).isEqualTo("EMPTY-PATCH-RENAMED");
-        } finally {
-            deleteFilm(a);
-            deleteFilm(b);
-            deleteFilm(c);
-        }
+        Map<String, Object> data = execute("""
+            mutation { updateFilmsNestedPayload(in: [
+                { filmId: %d },
+                { filmId: %d, details: { title: "EMPTY-PATCH-RENAMED" } },
+                { filmId: %d }
+            ]) { films { filmId title } } }
+            """.formatted(a, b, c));
+        var payload = (Map<String, Object>) data.get("updateFilmsNestedPayload");
+        assertThat((List<Map<String, Object>>) payload.get("films"))
+            .as("input order, with only the middle row changed")
+            .extracting(f -> f.get("filmId"), f -> f.get("title"))
+            .containsExactly(
+                org.assertj.core.groups.Tuple.tuple(a, titleA),
+                org.assertj.core.groups.Tuple.tuple(b, "EMPTY-PATCH-RENAMED"),
+                org.assertj.core.groups.Tuple.tuple(c, titleC));
+        assertThat(dbRow(a)).isEqualTo(beforeA);
+        assertThat(dbRow(c)).isEqualTo(beforeC);
+        assertThat(dbRow(b).get("title")).isEqualTo("EMPTY-PATCH-RENAMED");
     }
 
     // ---- a missing key: an empty patch answers what a non-empty patch answers -------------------
@@ -214,32 +198,28 @@ class EmptyPatchUpdateExecutionTest {
         deleteFilm(ABSENT_FILM_ID);
         String title = "EMPTY-PATCH-NM-" + UUID.randomUUID();
         int id = insertFilm(title, "desc");
-        try {
-            var empty = executeRaw("""
-                mutation { updateFilmsNestedPayload(in: [
-                    { filmId: %d, details: { title: "EMPTY-PATCH-ROLLED-BACK" } },
-                    { filmId: %d }
-                ]) { films { filmId } } }
-                """.formatted(id, ABSENT_FILM_ID));
-            assertThat(transactionEnd()).as("the batch rolls back").isEqualTo("rollback");
-            assertThat(dbRow(id).get("title")).as("the other row's write is rolled back").isEqualTo(title);
+        var empty = executeRaw("""
+            mutation { updateFilmsNestedPayload(in: [
+                { filmId: %d, details: { title: "EMPTY-PATCH-ROLLED-BACK" } },
+                { filmId: %d }
+            ]) { films { filmId } } }
+            """.formatted(id, ABSENT_FILM_ID));
+        assertThat(transactionEnd()).as("the batch rolls back").isEqualTo("rollback");
+        assertThat(dbRow(id).get("title")).as("the other row's write is rolled back").isEqualTo(title);
 
-            var nonEmpty = executeRaw("""
-                mutation { updateFilmsNestedPayload(in: [
-                    { filmId: %d, details: { title: "EMPTY-PATCH-ROLLED-BACK" } },
-                    { filmId: %d, details: { title: "X" } }
-                ]) { films { filmId } } }
-                """.formatted(id, ABSENT_FILM_ID));
-            assertThat(transactionEnd()).isEqualTo("rollback");
-            assertThat(dbRow(id).get("title")).isEqualTo(title);
+        var nonEmpty = executeRaw("""
+            mutation { updateFilmsNestedPayload(in: [
+                { filmId: %d, details: { title: "EMPTY-PATCH-ROLLED-BACK" } },
+                { filmId: %d, details: { title: "X" } }
+            ]) { films { filmId } } }
+            """.formatted(id, ABSENT_FILM_ID));
+        assertThat(transactionEnd()).isEqualTo("rollback");
+        assertThat(dbRow(id).get("title")).isEqualTo(title);
 
-            assertThat(empty.getErrors()).as("the no-match error surfaces").hasSize(1);
-            assertThat(nonEmpty.getErrors()).hasSize(1);
-            assertThat(empty.<Map<String, Object>>getData()).as("the same response, error aside")
-                .isEqualTo(nonEmpty.getData());
-            assertThat(empty.getErrors().get(0).getPath()).isEqualTo(nonEmpty.getErrors().get(0).getPath());
-        } finally {
-            deleteFilm(id);
-        }
+        assertThat(empty.getErrors()).as("the no-match error surfaces").hasSize(1);
+        assertThat(nonEmpty.getErrors()).hasSize(1);
+        assertThat(empty.<Map<String, Object>>getData()).as("the same response, error aside")
+            .isEqualTo(nonEmpty.getData());
+        assertThat(empty.getErrors().get(0).getPath()).isEqualTo(nonEmpty.getErrors().get(0).getPath());
     }
 }

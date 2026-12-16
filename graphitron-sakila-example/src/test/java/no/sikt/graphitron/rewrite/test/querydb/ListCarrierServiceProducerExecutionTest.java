@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.GraphQL;
 import no.sikt.graphitron.generated.Graphitron;
@@ -9,6 +10,7 @@ import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
 import java.util.Map;
@@ -37,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * sibling the shape verdict now admits explicitly.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked")
 class ListCarrierServiceProducerExecutionTest {
 
@@ -47,8 +50,7 @@ class ListCarrierServiceProducerExecutionTest {
 
     @BeforeAll
     static void startDatabase() throws Exception {
-        dsl = SakilaDatabase.dsl();
-
+        dsl = SakilaDatabase.rolledBackDsl();
 
         dsl.configuration().set(new org.jooq.impl.DefaultExecuteListenerProvider(
             new org.jooq.ExecuteListener() {
@@ -60,7 +62,6 @@ class ListCarrierServiceProducerExecutionTest {
 
         graphql = Graphitron.newGraphQL().build();
     }
-
 
     private Map<String, Object> execute(String query) {
         var input = Graphitron.newExecutionInput(dsl, "{}", "test-user").query(query).build();
@@ -75,12 +76,6 @@ class ListCarrierServiceProducerExecutionTest {
             .set(DSL.field("language_id"), (short) 1)
             .returningResult(DSL.field("film_id", Integer.class))
             .fetchOne().value1();
-    }
-
-    private void deleteFilmById(int filmId) {
-        dsl.deleteFrom(DSL.table("film"))
-            .where(DSL.field("film_id", Integer.class).eq(filmId))
-            .execute();
     }
 
     private String randomMarker(String prefix) { return prefix + "-" + UUID.randomUUID(); }
@@ -102,35 +97,28 @@ class ListCarrierServiceProducerExecutionTest {
         Integer idB = insertFilm(b);
         Integer idC = insertFilm(c);
         Integer idD = insertFilm(d);
-        try {
-            QUERY_COUNT.set(0);
-            Map<String, Object> data = execute("""
-                mutation {
-                    serviceFilmsByIdsAsPayloads(ids: [%d, %d, %d, %d]) {
-                        film { title }
-                    }
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("""
+            mutation {
+                serviceFilmsByIdsAsPayloads(ids: [%d, %d, %d, %d]) {
+                    film { title }
                 }
-                """.formatted(idB, idA, idD, idC));
+            }
+            """.formatted(idB, idA, idD, idC));
 
-            // 1 producer SELECT (FilmCarrierService.filmsByIds) + 1 batched data-field rows-method
-            // SELECT (the four per-payload film LOAD_ONE calls coalesced within one dispatch cycle).
-            assertThat(QUERY_COUNT.get())
-                .as("R308: the list carrier's per-payload film re-fetch coalesces into one batched "
-                    + "query — total 2 SELECTs regardless of id count; a regression to per-element "
-                    + "re-fetch would fire 1 + N and scale with the ids")
-                .isEqualTo(2);
+        // 1 producer SELECT (FilmCarrierService.filmsByIds) + 1 batched data-field rows-method
+        // SELECT (the four per-payload film LOAD_ONE calls coalesced within one dispatch cycle).
+        assertThat(QUERY_COUNT.get())
+            .as("R308: the list carrier's per-payload film re-fetch coalesces into one batched "
+                + "query — total 2 SELECTs regardless of id count; a regression to per-element "
+                + "re-fetch would fire 1 + N and scale with the ids")
+            .isEqualTo(2);
 
-            // Result shape: one payload per requested id, each carrying its own film, in input order.
-            var payloads = (List<Map<String, Object>>) data.get("serviceFilmsByIdsAsPayloads");
-            assertThat(payloads).hasSize(4);
-            assertThat(payloads)
-                .extracting(p -> ((Map<String, Object>) p.get("film")).get("title"))
-                .containsExactly(b, a, d, c);
-        } finally {
-            deleteFilmById(idA);
-            deleteFilmById(idB);
-            deleteFilmById(idC);
-            deleteFilmById(idD);
-        }
+        // Result shape: one payload per requested id, each carrying its own film, in input order.
+        var payloads = (List<Map<String, Object>>) data.get("serviceFilmsByIdsAsPayloads");
+        assertThat(payloads).hasSize(4);
+        assertThat(payloads)
+            .extracting(p -> ((Map<String, Object>) p.get("film")).get("title"))
+            .containsExactly(b, a, d, c);
     }
 }

@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.ExecutionResult;
 import graphql.GraphQL;
@@ -8,10 +9,10 @@ import no.sikt.graphitron.generated.util.NodeIdEncoder;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
 import java.util.Map;
@@ -43,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * bulk ({@code insertEmailReplies}) arm alike. A value that is not an {@code Email} id still throws.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked")
 class SelfFkNodeIdInsertExecutionTest {
 
@@ -55,33 +57,14 @@ class SelfFkNodeIdInsertExecutionTest {
     private static final int MAILBOX_BOB = 9;
     private static final int ROOT_MESSAGE_NO = 1;
 
-    /**
-     * This class's {@code email.message_no} band, and the range its cleanup deletes. Four classes in
-     * this module write {@code email}; each owns a hundred-wide band so that one class's cleanup
-     * cannot reach another's rows while both are running.
-     */
-    private static final int MESSAGE_NO_BAND_START = 100;
-    private static final int MESSAGE_NO_BAND_END = 199;
+    // This class writes email.message_no 100 to 199. Four classes in this module write email, each in a
+    // hundred-wide band of its own, so two classes' uncommitted rows never wait on each other's key.
 
     @BeforeAll
     static void startDatabase() {
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
 
         graphql = Graphitron.newGraphQL().build();
-    }
-
-
-    @AfterEach
-    void cleanUpInsertedReplies() {
-        // Each test inserts a reply at a distinct message_no in this class's band, and the cleanup
-        // names the band's far end as well as its near one. Four classes in this module write
-        // `email`, each owning a hundred-wide band; an open-ended `>= 100` would delete a sibling
-        // class's in-flight rows the moment the two ran at the same time. The bulk case writes into
-        // both seeded mailboxes, still inside this class's band.
-        dsl.deleteFrom(DSL.table("email"))
-            .where(DSL.field("mailbox_id", Integer.class).in(MAILBOX_ALICE, MAILBOX_BOB))
-            .and(DSL.field("message_no", Integer.class).between(MESSAGE_NO_BAND_START, MESSAGE_NO_BAND_END))
-            .execute();
     }
 
     private Map<String, Object> execute(String query) {

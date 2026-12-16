@@ -7,7 +7,7 @@ import no.sikt.graphitron.generated.multitenant.schema.GraphitronRuntime;
 import no.sikt.graphitron.generated.multitenant.schema.AcquisitionFailedException;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
-import org.jooq.DSLContext;
+import org.jooq.CloseableDSLContext;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
@@ -40,6 +40,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>The unit-tier carrier tests pin the same contracts over fake connections, with a worker that
  * stalls mid-open and with a rollback-only mark on a second connection; what only real databases
  * show is read here, after {@code execute}: which rows survived.
+ *
+ * <p>What is read is a real commit, so the default source is a database of this class's own, holding
+ * only the tables its writes reach: a row committed to the shared database would show in every class
+ * reading that table while it stood.
  */
 @ExecutionTier
 class MutationScopeMultiTenantExecutionTest {
@@ -50,6 +54,8 @@ class MutationScopeMultiTenantExecutionTest {
     private static final String REJECTING_T2 = "scope_mt_t2_reject";
     private static final String FAN_T1 = "scope_mt_fan1";
     private static final String FAN_T2 = "scope_mt_fan2";
+    /** This class's default database: the shared tables its fields write, and nothing else. */
+    private static final String DEFAULT_DB = "scope_mt_default";
     /** The default source's language row the fan-out tests rename, and every tenant's films point at. */
     private static final int LANGUAGE_ID = 9101;
 
@@ -57,20 +63,23 @@ class MutationScopeMultiTenantExecutionTest {
     private static final String REJECTED_ON_TWO = "reject-on-two";
 
     @AutoClose
-    static DSLContext dsl;                 // default database, out-of-band setup and observation
-    static String jdbcUrl, jdbcUser, jdbcPassword;
+    static CloseableDSLContext dsl;                 // default database, out-of-band setup and observation
+    static String jdbcUser, jdbcPassword;
 
     /** Every transaction call on every connection the runtimes hand out, as {@code label:call}. */
     static final List<String> EVENTS = Collections.synchronizedList(new ArrayList<>());
 
-    private final List<String> notes = new ArrayList<>();
-
     @BeforeAll
     static void startDatabases() {
-        jdbcUrl = SakilaDatabase.url();
         jdbcUser = SakilaDatabase.user();
         jdbcPassword = SakilaDatabase.password();
-        dsl = SakilaDatabase.dsl();
+        SakilaDatabase.createTenantDatabase(DEFAULT_DB);
+        dsl = DSL.using(SakilaDatabase.tenantUrl(DEFAULT_DB), jdbcUser, jdbcPassword);
+        dsl.execute("create table film_endorsement (endorsement_id serial primary key,"
+            + " endorsed_film int not null, note varchar(255))");
+        dsl.execute("create table language (language_id int primary key, name char(20) not null,"
+            + " last_update timestamp not null default now())");
+        TenantSessionFixture.installSessionObjects(dsl);
 
         for (String db : List.of(HEALTHY_T1, HEALTHY_T2, BROKEN_T2, REJECTING_T2)) {
             SakilaDatabase.createTenantDatabase(db);
@@ -114,7 +123,6 @@ class MutationScopeMultiTenantExecutionTest {
                     db.equals(FAN_T1) ? "Tenant One Film" : "Tenant Two Film", LANGUAGE_ID);
             }
         }
-        dsl.execute("delete from language where language_id = ?", LANGUAGE_ID);
         dsl.execute("insert into language (language_id, name) values (?, 'before-rename')", LANGUAGE_ID);
         for (String db : List.of(HEALTHY_T2, REJECTING_T2)) {
             try (var t2 = DSL.using(SakilaDatabase.tenantUrl(db), jdbcUser, jdbcPassword)) {
@@ -126,10 +134,10 @@ class MutationScopeMultiTenantExecutionTest {
     @AfterAll
     static void stopDatabases() {
         if (dsl != null) {
-            dsl.execute("delete from language where language_id = ?", LANGUAGE_ID);
-            for (String db : List.of(HEALTHY_T1, HEALTHY_T2, BROKEN_T2, REJECTING_T2, FAN_T1, FAN_T2)) {
-                SakilaDatabase.dropTenantDatabase(db);
-            }
+            dsl.close();
+        }
+        for (String db : List.of(DEFAULT_DB, HEALTHY_T1, HEALTHY_T2, BROKEN_T2, REJECTING_T2, FAN_T1, FAN_T2)) {
+            SakilaDatabase.dropTenantDatabase(db);
         }
     }
 
@@ -141,13 +149,6 @@ class MutationScopeMultiTenantExecutionTest {
     @AfterEach
     void restoreTheLanguage() {
         dsl.execute("update language set name = 'before-rename' where language_id = ?", LANGUAGE_ID);
-    }
-
-    @AfterEach
-    void removeTheEndorsementsWritten() {
-        for (String note : notes) {
-            dsl.execute("delete from film_endorsement where note = ?", note);
-        }
     }
 
     @Test
@@ -249,9 +250,7 @@ class MutationScopeMultiTenantExecutionTest {
     // ===== helpers =====
 
     private String note() {
-        String note = "MUTATION-SCOPE-MT-" + UUID.randomUUID();
-        notes.add(note);
-        return note;
+        return "MUTATION-SCOPE-MT-" + UUID.randomUUID();
     }
 
     private int endorsements(String note) {
@@ -298,7 +297,7 @@ class MutationScopeMultiTenantExecutionTest {
         graphql.ExecutionInput on(Engine engine);
     }
 
-    /** Real connections to {@code database} (the default database when {@code null}), each call recorded. */
+    /** Real connections to {@code database} (this class's default database when {@code null}), each call recorded. */
     private static DataSource recording(String label, String database, long delayMillis) {
         return (DataSource) Proxy.newProxyInstance(
             MutationScopeMultiTenantExecutionTest.class.getClassLoader(),
@@ -308,7 +307,7 @@ class MutationScopeMultiTenantExecutionTest {
                     if (delayMillis > 0) {
                         Thread.sleep(delayMillis);
                     }
-                    String url = database == null ? jdbcUrl : SakilaDatabase.tenantUrl(database);
+                    String url = SakilaDatabase.tenantUrl(database == null ? DEFAULT_DB : database);
                     return recordingConnection(label, SakilaDatabase.connect(url, jdbcUser, jdbcPassword));
                 }
                 return switch (method.getName()) {

@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.ExecutionResult;
 import graphql.GraphQL;
@@ -8,11 +9,11 @@ import no.sikt.graphitron.generated.util.NodeIdEncoder;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
 import java.util.Map;
@@ -34,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * service's order for the rows that remain.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked")
 class ServiceListGapExecutionTest {
 
@@ -49,11 +51,10 @@ class ServiceListGapExecutionTest {
 
     @BeforeAll
     static void startDatabase() {
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
 
         graphql = Graphitron.newGraphQL().build();
     }
-
 
     @BeforeEach
     void seedFilms() {
@@ -63,12 +64,6 @@ class ServiceListGapExecutionTest {
         idB = insertFilm(titleB);
         idMissing = insertFilm("gap-deleted-" + UUID.randomUUID());
         deleteFilmById(idMissing);
-    }
-
-    @AfterEach
-    void removeFilms() {
-        deleteFilmById(idA);
-        deleteFilmById(idB);
     }
 
     private ExecutionResult run(String query) {

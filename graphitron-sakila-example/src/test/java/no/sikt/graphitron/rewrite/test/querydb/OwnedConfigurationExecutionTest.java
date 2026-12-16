@@ -7,19 +7,19 @@ import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import no.sikt.graphitron.rewrite.test.services.ContextProbeService;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import no.sikt.graphitron.sakila.example.app.SakilaSessions;
+import org.jooq.CloseableDSLContext;
 import org.jooq.DSLContext;
 import org.jooq.ExecuteContext;
 import org.jooq.ExecuteListener;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
 import org.jooq.impl.DefaultConfiguration;
-import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.postgresql.ds.PGSimpleDataSource;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -40,9 +40,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>Only this class's runtime carries the base, so what its listener records is this class's own,
  * and each case finds its statements, and the contexts {@link ContextProbeService} recorded, by a
  * marker only it used.
+ *
+ * <p>Owned-path fields commit here, and a committed row is read back out of band, so the class runs on a
+ * database of its own ({@link SakilaDatabase#createSeededDatabase}).
  */
 @ExecutionTier
 class OwnedConfigurationExecutionTest {
+
+    /** The database this class commits to, seeded as the shared one is and dropped when the class ends. */
+    private static final String DATABASE = "owned_configuration";
 
     private static final String APP_KEY = "no.sikt.example.app";
     private static final String CLAIMS = "{\"sub\":\"config-user\"}";
@@ -51,19 +57,18 @@ class OwnedConfigurationExecutionTest {
         new org.jboss.logmanager.formatters.PatternFormatter("%s");
 
     @AutoClose
-    static DSLContext dsl;
+    static CloseableDSLContext dsl;
     static PGSimpleDataSource pool;
     static GraphQL graphql;
     /** Every statement a context derived from the base executed, with its bind values inlined. */
     static final List<String> STATEMENTS = new CopyOnWriteArrayList<>();
 
-    private final List<String> markers = new ArrayList<>();
-
     @BeforeAll
     static void start() {
-        dsl = SakilaDatabase.dsl();
+        SakilaDatabase.createSeededDatabase(DATABASE);
+        dsl = DSL.using(SakilaDatabase.tenantUrl(DATABASE), SakilaDatabase.user(), SakilaDatabase.password());
         pool = new PGSimpleDataSource();
-        pool.setUrl(SakilaDatabase.url());
+        pool.setUrl(SakilaDatabase.tenantUrl(DATABASE));
         pool.setUser(SakilaDatabase.user());
         pool.setPassword(SakilaDatabase.password());
 
@@ -84,11 +89,12 @@ class OwnedConfigurationExecutionTest {
         return handle.getPrincipal() + "#" + handle.getSessionNo() + "/" + ctx.configuration().data(APP_KEY);
     }
 
-    @AfterEach
-    void cleanUp() {
-        dsl.deleteFrom(DSL.table("mutation_scope_marker"))
-            .where(DSL.field("marker", String.class).in(markers)).execute();
-        dsl.execute("delete from outbox where payload ->> 'marker' like 'OWNED-CONFIG-%'");
+    @AfterAll
+    static void dropTheDatabase() {
+        if (dsl != null) {
+            dsl.close();
+        }
+        SakilaDatabase.dropTenantDatabase(DATABASE);
     }
 
     // ===== the base's listener sees every statement =====
@@ -210,10 +216,8 @@ class OwnedConfigurationExecutionTest {
             .isEqualTo(sides.get(0));
     }
 
-    private String marker() {
-        String marker = "OWNED-CONFIG-" + UUID.randomUUID();
-        markers.add(marker);
-        return marker;
+    private static String marker() {
+        return "OWNED-CONFIG-" + UUID.randomUUID();
     }
 
     private static List<String> statementsWith(String marker) {

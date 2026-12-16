@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.ErrorType;
 import graphql.ExecutionInput;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
 import java.util.Map;
@@ -37,6 +39,7 @@ import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
  * <p>This verifies that the generated code actually works — not just that it compiles.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked") // GraphQL responses are Map<String, Object>; casts to typed shapes are inherent to the assertion style
 class GraphQLQueryTest {
 
@@ -47,8 +50,7 @@ class GraphQLQueryTest {
 
     @BeforeAll
     static void startDatabase() throws Exception {
-        dsl = SakilaDatabase.dsl();
-
+        dsl = SakilaDatabase.rolledBackDsl();
 
         // Count JDBC round-trips via an ExecuteListener. Tests that care (DataLoader batching)
         // call QUERY_COUNT.set(0) before executing and assert on the count afterward.
@@ -62,7 +64,6 @@ class GraphQLQueryTest {
 
         graphql = Graphitron.newGraphQL().build();
     }
-
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> execute(String query) {
@@ -7995,41 +7996,32 @@ class GraphQLQueryTest {
     void createFilm_insertsRowAndReturnsProjectedFilm() {
         // INSERT mutation with @table return: the write commits with a PK-only RETURNING
         // inside a transaction, the rows companion re-fetches the selected columns by that
-        // key, and graphql-java walks the returned Record. The test cleans up its inserted
-        // row in a finally block so other tests' film-count assumptions are preserved. It counts
-        // only rows carrying its own marker: other classes write to film concurrently on the
-        // shared database, so a count over the whole table moves for reasons this mutation has
-        // nothing to do with.
+        // key, and graphql-java walks the returned Record. It counts only rows carrying its own
+        // marker, so the count says what this mutation did and nothing else.
         String marker = "R22-PHASE-2-FILM-" + java.util.UUID.randomUUID();
         var ownRow = org.jooq.impl.DSL.field("title").eq(marker);
         int countBefore = dsl.fetchCount(org.jooq.impl.DSL.table("film"), ownRow);
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    createFilm(in: { title: "%s", languageId: 1 }) {
-                        title
-                        languageId
-                        rentalRate
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                createFilm(in: { title: "%s", languageId: 1 }) {
+                    title
+                    languageId
+                    rentalRate
                 }
-                """.formatted(marker));
+            }
+            """.formatted(marker));
 
-            Map<String, Object> created = (Map<String, Object>) data.get("createFilm");
-            assertThat(created).containsEntry("title", marker);
-            assertThat(created).containsEntry("languageId", 1);
-            // rental_rate has a DB-side default of 4.99 that flows back through the RETURNING
-            // projection, even though the input does not supply it.
-            assertThat(((Number) created.get("rentalRate")).doubleValue()).isEqualTo(4.99);
+        Map<String, Object> created = (Map<String, Object>) data.get("createFilm");
+        assertThat(created).containsEntry("title", marker);
+        assertThat(created).containsEntry("languageId", 1);
+        // rental_rate has a DB-side default of 4.99 that flows back through the RETURNING
+        // projection, even though the input does not supply it.
+        assertThat(((Number) created.get("rentalRate")).doubleValue()).isEqualTo(4.99);
 
-            int countAfter = dsl.fetchCount(org.jooq.impl.DSL.table("film"), ownRow);
-            assertThat(countAfter)
-                .as("createFilm inserted exactly one row")
-                .isEqualTo(countBefore + 1);
-        } finally {
-            dsl.deleteFrom(org.jooq.impl.DSL.table("film"))
-                .where(org.jooq.impl.DSL.field("title").eq(marker))
-                .execute();
-        }
+        int countAfter = dsl.fetchCount(org.jooq.impl.DSL.table("film"), ownRow);
+        assertThat(countAfter)
+            .as("createFilm inserted exactly one row")
+            .isEqualTo(countBefore + 1);
     }
 
     // ===== Routine write: @routine on Mutation commits before the follow-up query =====
@@ -8051,42 +8043,34 @@ class GraphQLQueryTest {
         // committed state.
         int countBefore = rentalCount(2, 3);
         Integer rentalId = null;
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    rentFilm(inventoryId: 2, customerId: 3) {
-                        rentalId
-                        inventoryId
-                        customerId
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                rentFilm(inventoryId: 2, customerId: 3) {
+                    rentalId
+                    inventoryId
+                    customerId
                 }
-                """);
-
-            var rentals = (java.util.List<Map<String, Object>>) data.get("rentFilm");
-            assertThat(rentals).hasSize(1);
-            var rental = rentals.get(0);
-            assertThat(rental).containsEntry("inventoryId", 2);
-            assertThat(rental).containsEntry("customerId", 3);
-            rentalId = (Integer) rental.get("rentalId");
-            assertThat(rentalId).isNotNull();
-
-            // Independent read on the same DSLContext, outside the mutation's transaction:
-            // the row is committed, not merely visible inside a still-open transaction.
-            int countAfter = rentalCount(2, 3);
-            assertThat(countAfter)
-                .as("rentFilm committed exactly one rental row")
-                .isEqualTo(countBefore + 1);
-            assertThat(dsl.fetchExists(org.jooq.impl.DSL.table("rental"),
-                    org.jooq.impl.DSL.field("rental_id").eq(rentalId)))
-                .as("the committed row is independently readable by its returned key")
-                .isTrue();
-        } finally {
-            if (rentalId != null) {
-                dsl.deleteFrom(org.jooq.impl.DSL.table("rental"))
-                    .where(org.jooq.impl.DSL.field("rental_id").eq(rentalId))
-                    .execute();
             }
-        }
+            """);
+
+        var rentals = (java.util.List<Map<String, Object>>) data.get("rentFilm");
+        assertThat(rentals).hasSize(1);
+        var rental = rentals.get(0);
+        assertThat(rental).containsEntry("inventoryId", 2);
+        assertThat(rental).containsEntry("customerId", 3);
+        rentalId = (Integer) rental.get("rentalId");
+        assertThat(rentalId).isNotNull();
+
+        // Independent read on the same DSLContext, outside the mutation's transaction:
+        // the row is committed, not merely visible inside a still-open transaction.
+        int countAfter = rentalCount(2, 3);
+        assertThat(countAfter)
+            .as("rentFilm committed exactly one rental row")
+            .isEqualTo(countBefore + 1);
+        assertThat(dsl.fetchExists(org.jooq.impl.DSL.table("rental"),
+                org.jooq.impl.DSL.field("rental_id").eq(rentalId)))
+            .as("the committed row is independently readable by its returned key")
+            .isTrue();
     }
 
     @Test
@@ -8130,35 +8114,27 @@ class GraphQLQueryTest {
         // SELECT projects the committed rental; errors stays null (the Outcome is a Success).
         int countBefore = rentalCount(2, 3);
         Integer rentalId = null;
-        try {
-            var rawResult = executeRaw("""
-                mutation {
-                    rentFilmPayload(inventoryId: 2, customerId: 3) {
-                        rental { rentalId inventoryId customerId }
-                        errors { __typename }
-                    }
+        var rawResult = executeRaw("""
+            mutation {
+                rentFilmPayload(inventoryId: 2, customerId: 3) {
+                    rental { rentalId inventoryId customerId }
+                    errors { __typename }
                 }
-                """);
-            assertThat(rawResult.getErrors()).as("top-level errors: %s", rawResult.getErrors()).isEmpty();
-            Map<String, Object> data = rawResult.getData();
-            var payload = assertThat(data).extractingByKey("rentFilmPayload", as(MAP));
-            payload.containsEntry("errors", null);
-            var rental = (Map<String, Object>) ((Map<String, Object>) data.get("rentFilmPayload")).get("rental");
-            assertThat(rental).containsEntry("inventoryId", 2).containsEntry("customerId", 3);
-            rentalId = (Integer) rental.get("rentalId");
-            assertThat(rentalId).isNotNull();
-
-            // Committed, not merely visible inside a still-open transaction.
-            assertThat(rentalCount(2, 3))
-                .as("rentFilmPayload committed exactly one rental row")
-                .isEqualTo(countBefore + 1);
-        } finally {
-            if (rentalId != null) {
-                dsl.deleteFrom(org.jooq.impl.DSL.table("rental"))
-                    .where(org.jooq.impl.DSL.field("rental_id").eq(rentalId))
-                    .execute();
             }
-        }
+            """);
+        assertThat(rawResult.getErrors()).as("top-level errors: %s", rawResult.getErrors()).isEmpty();
+        Map<String, Object> data = rawResult.getData();
+        var payload = assertThat(data).extractingByKey("rentFilmPayload", as(MAP));
+        payload.containsEntry("errors", null);
+        var rental = (Map<String, Object>) ((Map<String, Object>) data.get("rentFilmPayload")).get("rental");
+        assertThat(rental).containsEntry("inventoryId", 2).containsEntry("customerId", 3);
+        rentalId = (Integer) rental.get("rentalId");
+        assertThat(rentalId).isNotNull();
+
+        // Committed, not merely visible inside a still-open transaction.
+        assertThat(rentalCount(2, 3))
+            .as("rentFilmPayload committed exactly one rental row")
+            .isEqualTo(countBefore + 1);
     }
 
     @Test
@@ -8171,34 +8147,26 @@ class GraphQLQueryTest {
         // would fail on the NOT NULL columns rather than return a rental.
         int countBefore = rentalCount(2, 3);
         Integer rentalId = null;
-        try {
-            var rawResult = executeRaw("""
-                mutation {
-                    rentFilmPayloadNested(input: { inventoryId: 2, customerId: 3 }) {
-                        rental { rentalId inventoryId customerId }
-                        errors { __typename }
-                    }
+        var rawResult = executeRaw("""
+            mutation {
+                rentFilmPayloadNested(input: { inventoryId: 2, customerId: 3 }) {
+                    rental { rentalId inventoryId customerId }
+                    errors { __typename }
                 }
-                """);
-            assertThat(rawResult.getErrors()).as("top-level errors: %s", rawResult.getErrors()).isEmpty();
-            Map<String, Object> data = rawResult.getData();
-            var payload = assertThat(data).extractingByKey("rentFilmPayloadNested", as(MAP));
-            payload.containsEntry("errors", null);
-            var rental = (Map<String, Object>) ((Map<String, Object>) data.get("rentFilmPayloadNested")).get("rental");
-            assertThat(rental).containsEntry("inventoryId", 2).containsEntry("customerId", 3);
-            rentalId = (Integer) rental.get("rentalId");
-            assertThat(rentalId).isNotNull();
-
-            assertThat(rentalCount(2, 3))
-                .as("rentFilmPayloadNested committed exactly one rental row")
-                .isEqualTo(countBefore + 1);
-        } finally {
-            if (rentalId != null) {
-                dsl.deleteFrom(org.jooq.impl.DSL.table("rental"))
-                    .where(org.jooq.impl.DSL.field("rental_id").eq(rentalId))
-                    .execute();
             }
-        }
+            """);
+        assertThat(rawResult.getErrors()).as("top-level errors: %s", rawResult.getErrors()).isEmpty();
+        Map<String, Object> data = rawResult.getData();
+        var payload = assertThat(data).extractingByKey("rentFilmPayloadNested", as(MAP));
+        payload.containsEntry("errors", null);
+        var rental = (Map<String, Object>) ((Map<String, Object>) data.get("rentFilmPayloadNested")).get("rental");
+        assertThat(rental).containsEntry("inventoryId", 2).containsEntry("customerId", 3);
+        rentalId = (Integer) rental.get("rentalId");
+        assertThat(rentalId).isNotNull();
+
+        assertThat(rentalCount(2, 3))
+            .as("rentFilmPayloadNested committed exactly one rental row")
+            .isEqualTo(countBefore + 1);
     }
 
     @Test
@@ -8216,37 +8184,29 @@ class GraphQLQueryTest {
         // round trip here is the decode working and not merely the call arriving.
         int countBefore = rentalCount(2, 3);
         Integer rentalId = null;
-        try {
-            var rawResult = executeRaw("""
-                mutation {
-                    rentFilmPayloadProjected(input: { inventoryId: 2, customerId: "%s" }) {
-                        rental { rentalId inventoryId customerId }
-                        errors { __typename }
-                    }
+        var rawResult = executeRaw("""
+            mutation {
+                rentFilmPayloadProjected(input: { inventoryId: 2, customerId: "%s" }) {
+                    rental { rentalId inventoryId customerId }
+                    errors { __typename }
                 }
-                """.formatted(no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Customer", 3)));
-            assertThat(rawResult.getErrors()).as("top-level errors: %s", rawResult.getErrors()).isEmpty();
-            Map<String, Object> data = rawResult.getData();
-            var payload = assertThat(data).extractingByKey("rentFilmPayloadProjected", as(MAP));
-            payload.containsEntry("errors", null);
-            var rental = (Map<String, Object>) ((Map<String, Object>) data.get("rentFilmPayloadProjected")).get("rental");
-            assertThat(rental)
-                .as("the projected key reached the database as a key, not as the base64 node id")
-                .containsEntry("inventoryId", 2)
-                .containsEntry("customerId", 3);
-            rentalId = (Integer) rental.get("rentalId");
-            assertThat(rentalId).isNotNull();
-
-            assertThat(rentalCount(2, 3))
-                .as("rentFilmPayloadProjected committed exactly one rental row")
-                .isEqualTo(countBefore + 1);
-        } finally {
-            if (rentalId != null) {
-                dsl.deleteFrom(org.jooq.impl.DSL.table("rental"))
-                    .where(org.jooq.impl.DSL.field("rental_id").eq(rentalId))
-                    .execute();
             }
-        }
+            """.formatted(no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Customer", 3)));
+        assertThat(rawResult.getErrors()).as("top-level errors: %s", rawResult.getErrors()).isEmpty();
+        Map<String, Object> data = rawResult.getData();
+        var payload = assertThat(data).extractingByKey("rentFilmPayloadProjected", as(MAP));
+        payload.containsEntry("errors", null);
+        var rental = (Map<String, Object>) ((Map<String, Object>) data.get("rentFilmPayloadProjected")).get("rental");
+        assertThat(rental)
+            .as("the projected key reached the database as a key, not as the base64 node id")
+            .containsEntry("inventoryId", 2)
+            .containsEntry("customerId", 3);
+        rentalId = (Integer) rental.get("rentalId");
+        assertThat(rentalId).isNotNull();
+
+        assertThat(rentalCount(2, 3))
+            .as("rentFilmPayloadProjected committed exactly one rental row")
+            .isEqualTo(countBefore + 1);
     }
 
     @Test
@@ -8259,37 +8219,29 @@ class GraphQLQueryTest {
         // parameter, so a base64 string reaching it fails the call rather than writing a wrong number.
         int countBefore = rentalCount(2, 3);
         Integer rentalId = null;
-        try {
-            var rawResult = executeRaw("""
-                mutation {
-                    rentFilmPayloadArgumentNodeId(inventoryId: 2, customerId: "%s") {
-                        rental { rentalId inventoryId customerId }
-                        errors { __typename }
-                    }
+        var rawResult = executeRaw("""
+            mutation {
+                rentFilmPayloadArgumentNodeId(inventoryId: 2, customerId: "%s") {
+                    rental { rentalId inventoryId customerId }
+                    errors { __typename }
                 }
-                """.formatted(no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Customer", 3)));
-            assertThat(rawResult.getErrors()).as("top-level errors: %s", rawResult.getErrors()).isEmpty();
-            Map<String, Object> data = rawResult.getData();
-            assertThat(data).extractingByKey("rentFilmPayloadArgumentNodeId", as(MAP))
-                .containsEntry("errors", null);
-            var rental = (Map<String, Object>) ((Map<String, Object>) data.get("rentFilmPayloadArgumentNodeId")).get("rental");
-            assertThat(rental)
-                .as("the projected key reached the database, not the base64 node id")
-                .containsEntry("inventoryId", 2)
-                .containsEntry("customerId", 3);
-            rentalId = (Integer) rental.get("rentalId");
-            assertThat(rentalId).isNotNull();
-
-            assertThat(rentalCount(2, 3))
-                .as("rentFilmPayloadArgumentNodeId committed exactly one rental row")
-                .isEqualTo(countBefore + 1);
-        } finally {
-            if (rentalId != null) {
-                dsl.deleteFrom(org.jooq.impl.DSL.table("rental"))
-                    .where(org.jooq.impl.DSL.field("rental_id").eq(rentalId))
-                    .execute();
             }
-        }
+            """.formatted(no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Customer", 3)));
+        assertThat(rawResult.getErrors()).as("top-level errors: %s", rawResult.getErrors()).isEmpty();
+        Map<String, Object> data = rawResult.getData();
+        assertThat(data).extractingByKey("rentFilmPayloadArgumentNodeId", as(MAP))
+            .containsEntry("errors", null);
+        var rental = (Map<String, Object>) ((Map<String, Object>) data.get("rentFilmPayloadArgumentNodeId")).get("rental");
+        assertThat(rental)
+            .as("the projected key reached the database, not the base64 node id")
+            .containsEntry("inventoryId", 2)
+            .containsEntry("customerId", 3);
+        rentalId = (Integer) rental.get("rentalId");
+        assertThat(rentalId).isNotNull();
+
+        assertThat(rentalCount(2, 3))
+            .as("rentFilmPayloadArgumentNodeId committed exactly one rental row")
+            .isEqualTo(countBefore + 1);
     }
 
     @Test
@@ -8408,35 +8360,24 @@ class GraphQLQueryTest {
             .fetch(r -> List.of(r.value1(), r.value2()));
     }
 
-    private void deleteRentalsAfter(int afterId) {
-        dsl.deleteFrom(org.jooq.impl.DSL.table("rental"))
-            .where(org.jooq.impl.DSL.field("rental_id", Integer.class).gt(afterId))
-            .and(org.jooq.impl.DSL.field("customer_id", Integer.class).in(RENTING_CUSTOMERS))
-            .execute();
-    }
-
     @Test
     @SuppressWarnings("unchecked")
     void rentFilmCustomer_aTwoHopChainReReadsTheRowAtItsTerminus() {
         // The re-read departs from the rental the routine wrote and follows rental -> customer, so
         // the answer is the renting customer, not the rental. Customer 3 is Linda.
         int before = maxRentalId();
-        try {
-            var result = executeRaw("""
-                mutation { rentFilmCustomer(inventoryId: 2, customerId: 3) { customerId firstName } }
-                """);
-            assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
-            var customers = (List<Map<String, Object>>) ((Map<String, Object>) result.getData())
-                .get("rentFilmCustomer");
-            assertThat(customers)
-                .extracting(c -> c.get("customerId"), c -> c.get("firstName"))
-                .containsExactly(tuple(3, "Linda"));
-            assertThat(rentalsAfter(before))
-                .as("the write committed one rental, of inventory 2 to customer 3")
-                .containsExactly(List.of(2, 3));
-        } finally {
-            deleteRentalsAfter(before);
-        }
+        var result = executeRaw("""
+            mutation { rentFilmCustomer(inventoryId: 2, customerId: 3) { customerId firstName } }
+            """);
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        var customers = (List<Map<String, Object>>) ((Map<String, Object>) result.getData())
+            .get("rentFilmCustomer");
+        assertThat(customers)
+            .extracting(c -> c.get("customerId"), c -> c.get("firstName"))
+            .containsExactly(tuple(3, "Linda"));
+        assertThat(rentalsAfter(before))
+            .as("the write committed one rental, of inventory 2 to customer 3")
+            .containsExactly(List.of(2, 3));
     }
 
     @Test
@@ -8445,54 +8386,46 @@ class GraphQLQueryTest {
         // customerIsActive filters the rental -> customer hop. Customer 3 is active and is read
         // back; customer 4 is inactive, so the re-read finds nothing, yet both rentals commit.
         int before = maxRentalId();
-        try {
-            var active = executeRaw("""
-                mutation { rentFilmActiveCustomer(inventoryId: 2, customerId: 3) { customerId } }
-                """);
-            var inactive = executeRaw("""
-                mutation { rentFilmActiveCustomer(inventoryId: 2, customerId: 4) { customerId } }
-                """);
-            assertThat(active.getErrors()).as("top-level errors: %s", active.getErrors()).isEmpty();
-            assertThat(inactive.getErrors()).as("top-level errors: %s", inactive.getErrors()).isEmpty();
-            assertThat((List<Map<String, Object>>) ((Map<String, Object>) active.getData())
-                    .get("rentFilmActiveCustomer"))
-                .as("an active customer passes the filter")
-                .extracting(c -> c.get("customerId"))
-                .containsExactly(3);
-            assertThat((List<Map<String, Object>>) ((Map<String, Object>) inactive.getData())
-                    .get("rentFilmActiveCustomer"))
-                .as("an inactive customer is filtered out of the re-read")
-                .isEmpty();
-            assertThat(rentalsAfter(before))
-                .as("the filter reads after the commit, so both writes landed")
-                .containsExactly(List.of(2, 3), List.of(2, 4));
-        } finally {
-            deleteRentalsAfter(before);
-        }
+        var active = executeRaw("""
+            mutation { rentFilmActiveCustomer(inventoryId: 2, customerId: 3) { customerId } }
+            """);
+        var inactive = executeRaw("""
+            mutation { rentFilmActiveCustomer(inventoryId: 2, customerId: 4) { customerId } }
+            """);
+        assertThat(active.getErrors()).as("top-level errors: %s", active.getErrors()).isEmpty();
+        assertThat(inactive.getErrors()).as("top-level errors: %s", inactive.getErrors()).isEmpty();
+        assertThat((List<Map<String, Object>>) ((Map<String, Object>) active.getData())
+                .get("rentFilmActiveCustomer"))
+            .as("an active customer passes the filter")
+            .extracting(c -> c.get("customerId"))
+            .containsExactly(3);
+        assertThat((List<Map<String, Object>>) ((Map<String, Object>) inactive.getData())
+                .get("rentFilmActiveCustomer"))
+            .as("an inactive customer is filtered out of the re-read")
+            .isEmpty();
+        assertThat(rentalsAfter(before))
+            .as("the filter reads after the commit, so both writes landed")
+            .containsExactly(List.of(2, 3), List.of(2, 4));
     }
 
     @Test
     @SuppressWarnings("unchecked")
     void rentFilmSingle_aSingleValuedChainReturnsTheOneRowItWrote() {
         int before = maxRentalId();
-        try {
-            var result = executeRaw("""
-                mutation { rentFilmSingle(inventoryId: 2, customerId: 3) { rentalId inventoryId customerId } }
-                """);
-            assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
-            var rental = (Map<String, Object>) ((Map<String, Object>) result.getData()).get("rentFilmSingle");
-            assertThat(rental)
-                .as("one object, not a list")
-                .containsEntry("inventoryId", 2)
-                .containsEntry("customerId", 3);
-            assertThat(rental.get("rentalId"))
-                .as("the row returned is the row the routine wrote")
-                .isEqualTo(maxRentalId())
-                .isNotEqualTo(before);
-            assertThat(rentalsAfter(before)).containsExactly(List.of(2, 3));
-        } finally {
-            deleteRentalsAfter(before);
-        }
+        var result = executeRaw("""
+            mutation { rentFilmSingle(inventoryId: 2, customerId: 3) { rentalId inventoryId customerId } }
+            """);
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        var rental = (Map<String, Object>) ((Map<String, Object>) result.getData()).get("rentFilmSingle");
+        assertThat(rental)
+            .as("one object, not a list")
+            .containsEntry("inventoryId", 2)
+            .containsEntry("customerId", 3);
+        assertThat(rental.get("rentalId"))
+            .as("the row returned is the row the routine wrote")
+            .isEqualTo(maxRentalId())
+            .isNotEqualTo(before);
+        assertThat(rentalsAfter(before)).containsExactly(List.of(2, 3));
     }
 
     @Test
@@ -8518,31 +8451,27 @@ class GraphQLQueryTest {
         // rent_films writes one rental per inventory id, first then second. The payload's list data
         // field re-reads each captured key, in the order the routine returned them.
         int before = maxRentalId();
-        try {
-            var result = executeRaw("""
-                mutation {
-                    rentFilms(firstInventoryId: 3, secondInventoryId: 1, customerId: 2) {
-                        rentals { rentalId inventoryId customerId }
-                    }
+        var result = executeRaw("""
+            mutation {
+                rentFilms(firstInventoryId: 3, secondInventoryId: 1, customerId: 2) {
+                    rentals { rentalId inventoryId customerId }
                 }
-                """);
-            assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
-            var rentals = (List<Map<String, Object>>) ((Map<String, Object>) ((Map<String, Object>)
-                result.getData()).get("rentFilms")).get("rentals");
-            assertThat(rentals)
-                .extracting(r -> r.get("inventoryId"), r -> r.get("customerId"))
-                .containsExactly(tuple(3, 2), tuple(1, 2));
-            assertThat(rentals)
-                .extracting(r -> r.get("rentalId"))
-                .as("each returned row is one the routine wrote, none read twice")
-                .doesNotHaveDuplicates()
-                .allSatisfy(id -> assertThat((Integer) id).isGreaterThan(before));
-            assertThat(rentalsAfter(before))
-                .as("the one call committed both rentals")
-                .containsExactly(List.of(3, 2), List.of(1, 2));
-        } finally {
-            deleteRentalsAfter(before);
-        }
+            }
+            """);
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        var rentals = (List<Map<String, Object>>) ((Map<String, Object>) ((Map<String, Object>)
+            result.getData()).get("rentFilms")).get("rentals");
+        assertThat(rentals)
+            .extracting(r -> r.get("inventoryId"), r -> r.get("customerId"))
+            .containsExactly(tuple(3, 2), tuple(1, 2));
+        assertThat(rentals)
+            .extracting(r -> r.get("rentalId"))
+            .as("each returned row is one the routine wrote, none read twice")
+            .doesNotHaveDuplicates()
+            .allSatisfy(id -> assertThat((Integer) id).isGreaterThan(before));
+        assertThat(rentalsAfter(before))
+            .as("the one call committed both rentals")
+            .containsExactly(List.of(3, 2), List.of(1, 2));
     }
 
     @Test
@@ -8552,33 +8481,29 @@ class GraphQLQueryTest {
         // them newest first. The field reads them back along its path in that order, so the second
         // inventory's rental, written last, answers first.
         int before = maxRentalId();
-        try {
-            var result = executeRaw("""
-                mutation {
-                    rentFilmsReversed(firstInventoryId: 3, secondInventoryId: 1, customerId: 2) {
-                        rentalId inventoryId customerId
-                    }
+        var result = executeRaw("""
+            mutation {
+                rentFilmsReversed(firstInventoryId: 3, secondInventoryId: 1, customerId: 2) {
+                    rentalId inventoryId customerId
                 }
-                """);
-            assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
-            var rentals = (List<Map<String, Object>>) ((Map<String, Object>) result.getData())
-                .get("rentFilmsReversed");
-            assertThat(rentals)
-                .extracting(r -> r.get("inventoryId"), r -> r.get("customerId"))
-                .as("the routine's delivered order, the last written first")
-                .containsExactly(tuple(1, 2), tuple(3, 2));
-            assertThat(rentals)
-                .extracting(r -> (Integer) r.get("rentalId"))
-                .as("descending rental id, which is the order delivered and not the key's")
-                .isSortedAccordingTo(java.util.Comparator.reverseOrder())
-                .doesNotHaveDuplicates()
-                .allSatisfy(id -> assertThat(id).isGreaterThan(before));
-            assertThat(rentalsAfter(before))
-                .as("the one call committed both rentals")
-                .containsExactly(List.of(3, 2), List.of(1, 2));
-        } finally {
-            deleteRentalsAfter(before);
-        }
+            }
+            """);
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        var rentals = (List<Map<String, Object>>) ((Map<String, Object>) result.getData())
+            .get("rentFilmsReversed");
+        assertThat(rentals)
+            .extracting(r -> r.get("inventoryId"), r -> r.get("customerId"))
+            .as("the routine's delivered order, the last written first")
+            .containsExactly(tuple(1, 2), tuple(3, 2));
+        assertThat(rentals)
+            .extracting(r -> (Integer) r.get("rentalId"))
+            .as("descending rental id, which is the order delivered and not the key's")
+            .isSortedAccordingTo(java.util.Comparator.reverseOrder())
+            .doesNotHaveDuplicates()
+            .allSatisfy(id -> assertThat(id).isGreaterThan(before));
+        assertThat(rentalsAfter(before))
+            .as("the one call committed both rentals")
+            .containsExactly(List.of(3, 2), List.of(1, 2));
     }
 
     @Test
@@ -8588,31 +8513,27 @@ class GraphQLQueryTest {
         // first. The field states its order on the routine's position column, so the rentals answer
         // in the order the ids were given, 3, 1, 2, and not in the order delivered or by key.
         int before = maxRentalId();
-        try {
-            var result = executeRaw("""
-                mutation {
-                    rentFilmsInOrder(inventoryIds: [3, 1, 2], customerId: 2) {
-                        rentalId inventoryId customerId
-                    }
+        var result = executeRaw("""
+            mutation {
+                rentFilmsInOrder(inventoryIds: [3, 1, 2], customerId: 2) {
+                    rentalId inventoryId customerId
                 }
-                """);
-            assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
-            var rentals = (List<Map<String, Object>>) ((Map<String, Object>) result.getData())
-                .get("rentFilmsInOrder");
-            assertThat(rentals)
-                .extracting(r -> r.get("inventoryId"), r -> r.get("customerId"))
-                .as("one rental per inventory id, in the order of the input")
-                .containsExactly(tuple(3, 2), tuple(1, 2), tuple(2, 2));
-            assertThat(rentals)
-                .extracting(r -> (Integer) r.get("rentalId"))
-                .doesNotHaveDuplicates()
-                .allSatisfy(id -> assertThat(id).isGreaterThan(before));
-            assertThat(rentalsAfter(before))
-                .as("the one call committed all three rentals")
-                .containsExactlyInAnyOrder(List.of(3, 2), List.of(1, 2), List.of(2, 2));
-        } finally {
-            deleteRentalsAfter(before);
-        }
+            }
+            """);
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        var rentals = (List<Map<String, Object>>) ((Map<String, Object>) result.getData())
+            .get("rentFilmsInOrder");
+        assertThat(rentals)
+            .extracting(r -> r.get("inventoryId"), r -> r.get("customerId"))
+            .as("one rental per inventory id, in the order of the input")
+            .containsExactly(tuple(3, 2), tuple(1, 2), tuple(2, 2));
+        assertThat(rentals)
+            .extracting(r -> (Integer) r.get("rentalId"))
+            .doesNotHaveDuplicates()
+            .allSatisfy(id -> assertThat(id).isGreaterThan(before));
+        assertThat(rentalsAfter(before))
+            .as("the one call committed all three rentals")
+            .containsExactlyInAnyOrder(List.of(3, 2), List.of(1, 2), List.of(2, 2));
     }
 
     @Test
@@ -8623,24 +8544,20 @@ class GraphQLQueryTest {
         // a decode aimed at the wrong leaf would rent film 2's copy to customer 3 rather than fail.
         // Film 3's one copy is inventory 3.
         int before = maxRentalId();
-        try {
-            var result = executeRaw("""
-                mutation {
-                    rentFilmCopy(input: { filmId: "%s", customerId: "%s" }) { inventoryId customerId }
-                }
-                """.formatted(
-                    no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", 3),
-                    no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Customer", 2)));
-            assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
-            assertThat((List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("rentFilmCopy"))
-                .extracting(r -> r.get("inventoryId"), r -> r.get("customerId"))
-                .containsExactly(tuple(3, 2));
-            assertThat(rentalsAfter(before))
-                .as("the committed rental is film 3's copy, to customer 2")
-                .containsExactly(List.of(3, 2));
-        } finally {
-            deleteRentalsAfter(before);
-        }
+        var result = executeRaw("""
+            mutation {
+                rentFilmCopy(input: { filmId: "%s", customerId: "%s" }) { inventoryId customerId }
+            }
+            """.formatted(
+                no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", 3),
+                no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Customer", 2)));
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        assertThat((List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("rentFilmCopy"))
+            .extracting(r -> r.get("inventoryId"), r -> r.get("customerId"))
+            .containsExactly(tuple(3, 2));
+        assertThat(rentalsAfter(before))
+            .as("the committed rental is film 3's copy, to customer 2")
+            .containsExactly(List.of(3, 2));
     }
 
     // email's key is (mailbox_id, message_no). This class owns message_no 900-999 in mailboxes 5
@@ -8675,48 +8592,40 @@ class GraphQLQueryTest {
         // The routine writes (9, 901). The decoys share one key column each, so a re-read keyed on
         // either column alone returns a decoy beside it.
         deletePostedEmails();
-        try {
-            seedEmail(5, 901, "decoy-other-mailbox");
-            seedEmail(9, 902, "decoy-same-mailbox");
-            var result = executeRaw("""
-                mutation { postEmail(mailboxId: 9, messageNo: 901, subject: "posted") { id messageNo subject } }
-                """);
-            assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
-            assertThat((List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("postEmail"))
-                .extracting(e -> e.get("id"), e -> e.get("messageNo"), e -> e.get("subject"))
-                .containsExactly(tuple(
-                    no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Email", 9, 901), 901, "posted"));
-            assertThat(subjectOfEmail(9, 901)).as("the write committed").isEqualTo("posted");
-        } finally {
-            deletePostedEmails();
-        }
+        seedEmail(5, 901, "decoy-other-mailbox");
+        seedEmail(9, 902, "decoy-same-mailbox");
+        var result = executeRaw("""
+            mutation { postEmail(mailboxId: 9, messageNo: 901, subject: "posted") { id messageNo subject } }
+            """);
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        assertThat((List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("postEmail"))
+            .extracting(e -> e.get("id"), e -> e.get("messageNo"), e -> e.get("subject"))
+            .containsExactly(tuple(
+                no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Email", 9, 901), 901, "posted"));
+        assertThat(subjectOfEmail(9, 901)).as("the write committed").isEqualTo("posted");
     }
 
     @Test
     @SuppressWarnings("unchecked")
     void postEmailPayload_aCarrierCapturesBothKeyColumnsForItsDataField() {
         deletePostedEmails();
-        try {
-            seedEmail(5, 903, "decoy-other-mailbox");
-            seedEmail(9, 904, "decoy-same-mailbox");
-            var result = executeRaw("""
-                mutation {
-                    postEmailPayload(mailboxId: 9, messageNo: 903, subject: "posted") {
-                        email { id messageNo subject }
-                    }
+        seedEmail(5, 903, "decoy-other-mailbox");
+        seedEmail(9, 904, "decoy-same-mailbox");
+        var result = executeRaw("""
+            mutation {
+                postEmailPayload(mailboxId: 9, messageNo: 903, subject: "posted") {
+                    email { id messageNo subject }
                 }
-                """);
-            assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
-            var email = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>)
-                result.getData()).get("postEmailPayload")).get("email");
-            assertThat(email)
-                .containsEntry("id", no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Email", 9, 903))
-                .containsEntry("messageNo", 903)
-                .containsEntry("subject", "posted");
-            assertThat(subjectOfEmail(9, 903)).as("the write committed").isEqualTo("posted");
-        } finally {
-            deletePostedEmails();
-        }
+            }
+            """);
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        var email = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>)
+            result.getData()).get("postEmailPayload")).get("email");
+        assertThat(email)
+            .containsEntry("id", no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Email", 9, 903))
+            .containsEntry("messageNo", 903)
+            .containsEntry("subject", "posted");
+        assertThat(subjectOfEmail(9, 903)).as("the write committed").isEqualTo("posted");
     }
 
     @Test
@@ -9146,15 +9055,9 @@ class GraphQLQueryTest {
         // landed on the FK child column.
         String filmId3 = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", 3);
         String note = "great-" + java.util.UUID.randomUUID();
-        try {
-            Map<String, Object> data = execute(
-                "mutation { endorseFilm(in: {filmId: \"" + filmId3 + "\", note: \"" + note + "\"}) }");
-            assertThat(data).extractingByKey("endorseFilm").isEqualTo("endorsed_film=3");
-        } finally {
-            // The service inserts a row; delete it by the marker note so it leaks nowhere.
-            dsl.deleteFrom(DSL.table("film_endorsement"))
-                .where(DSL.field("note", String.class).eq(note)).execute();
-        }
+        Map<String, Object> data = execute(
+            "mutation { endorseFilm(in: {filmId: \"" + filmId3 + "\", note: \"" + note + "\"}) }");
+        assertThat(data).extractingByKey("endorseFilm").isEqualTo("endorsed_film=3");
     }
 
     @Test
@@ -9197,14 +9100,8 @@ class GraphQLQueryTest {
         // (changed=false) rather than throwing on the null identity (skip-not-throw). The
         // @service owns the INSERT; the database assigns the serial PK, which jOOQ refreshes
         // back. The only tier that can observe the changed=false → unset PK → DB-assigned outcome.
-        try {
-            Map<String, Object> data = execute("mutation { upsertAddress(in: {}) }");
-            assertThat(data).extractingByKey("upsertAddress").isEqualTo("omitted: pkAssignedByDb=true");
-        } finally {
-            // The service inserts a row under a fixed marker; delete it so it leaks nowhere.
-            dsl.deleteFrom(DSL.table("address"))
-                .where(DSL.field("address", String.class).eq("record-service fixture address")).execute();
-        }
+        Map<String, Object> data = execute("mutation { upsertAddress(in: {}) }");
+        assertThat(data).extractingByKey("upsertAddress").isEqualTo("omitted: pkAssignedByDb=true");
     }
 
     @Test
@@ -9454,23 +9351,17 @@ class GraphQLQueryTest {
         // null surfaces a NOT-NULL constraint violation here). Sakila's `rental_duration` is
         // `smallint NOT NULL DEFAULT 3`; omitting it from the input lets the DB default land.
         String marker = "R77-PHASE-B-OMIT-" + java.util.UUID.randomUUID();
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    createFilm(in: { title: "%s", languageId: 1 }) {
-                        filmId
-                        rentalDuration
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                createFilm(in: { title: "%s", languageId: 1 }) {
+                    filmId
+                    rentalDuration
                 }
-                """.formatted(marker));
+            }
+            """.formatted(marker));
 
-            Map<String, Object> created = (Map<String, Object>) data.get("createFilm");
-            assertThat(((Number) created.get("rentalDuration")).intValue()).isEqualTo(3);
-        } finally {
-            dsl.deleteFrom(org.jooq.impl.DSL.table("film"))
-                .where(org.jooq.impl.DSL.field("title").eq(marker))
-                .execute();
-        }
+        Map<String, Object> created = (Map<String, Object>) data.get("createFilm");
+        assertThat(((Number) created.get("rentalDuration")).intValue()).isEqualTo(3);
     }
 
     @Test
@@ -9490,10 +9381,6 @@ class GraphQLQueryTest {
             }
             """.formatted(marker));
         assertThat(result.getErrors()).isNotEmpty();
-        // Defensive cleanup in case the ICV did not abort the statement (it should have).
-        dsl.deleteFrom(org.jooq.impl.DSL.table("film"))
-            .where(org.jooq.impl.DSL.field("title").eq(marker))
-            .execute();
     }
 
     // ===== UPDATE emitter (DML mutation, TableBoundReturnType) =====
@@ -9506,7 +9393,7 @@ class GraphQLQueryTest {
         // key. Verifies the SET clause writes, the WHERE clause matches, and the re-fetched
         // row flows back through graphql-java for the selected columns.
         // Pre-inserts a marker row by jOOQ so the test does not depend on (or mutate) any
-        // pre-existing Sakila row, and cleans up in finally.
+        // pre-existing Sakila row.
         String originalMarker = "R22-PHASE-4-FILM-" + java.util.UUID.randomUUID();
         String updatedMarker  = "R22-PHASE-4-FILM-UPDATED-" + java.util.UUID.randomUUID();
         var filmTable = org.jooq.impl.DSL.table("film");
@@ -9517,29 +9404,25 @@ class GraphQLQueryTest {
             .returningResult(filmIdCol)
             .fetchOne()
             .value1();
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    updateFilm(in: { filmId: %d, title: "%s" }) {
-                        title
-                        languageId
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                updateFilm(in: { filmId: %d, title: "%s" }) {
+                    title
+                    languageId
                 }
-                """.formatted(filmId, updatedMarker));
+            }
+            """.formatted(filmId, updatedMarker));
 
-            Map<String, Object> updated = (Map<String, Object>) data.get("updateFilm");
-            assertThat(updated).containsEntry("title", updatedMarker);
-            // languageId was not in the SET clause, so it carries through unchanged.
-            assertThat(updated).containsEntry("languageId", 1);
+        Map<String, Object> updated = (Map<String, Object>) data.get("updateFilm");
+        assertThat(updated).containsEntry("title", updatedMarker);
+        // languageId was not in the SET clause, so it carries through unchanged.
+        assertThat(updated).containsEntry("languageId", 1);
 
-            // Re-read by PK to confirm the SET clause actually wrote, not just that RETURNING
-            // returned the projected shape.
-            String dbTitle = dsl.select(org.jooq.impl.DSL.field("title", String.class))
-                .from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
-            assertThat(dbTitle).isEqualTo(updatedMarker);
-        } finally {
-            dsl.deleteFrom(filmTable).where(filmIdCol.eq(filmId)).execute();
-        }
+        // Re-read by PK to confirm the SET clause actually wrote, not just that RETURNING
+        // returned the projected shape.
+        String dbTitle = dsl.select(org.jooq.impl.DSL.field("title", String.class))
+            .from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
+        assertThat(dbTitle).isEqualTo(updatedMarker);
     }
 
     @Test
@@ -9558,26 +9441,22 @@ class GraphQLQueryTest {
             .returningResult(filmIdCol)
             .fetchOne()
             .value1();
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    updateFilmReturnDerived(in: { filmId: %d, title: "%s" }) {
-                        title
-                        languageId
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                updateFilmReturnDerived(in: { filmId: %d, title: "%s" }) {
+                    title
+                    languageId
                 }
-                """.formatted(filmId, updatedMarker));
+            }
+            """.formatted(filmId, updatedMarker));
 
-            Map<String, Object> updated = (Map<String, Object>) data.get("updateFilmReturnDerived");
-            assertThat(updated).containsEntry("title", updatedMarker);
-            assertThat(updated).containsEntry("languageId", 1);
+        Map<String, Object> updated = (Map<String, Object>) data.get("updateFilmReturnDerived");
+        assertThat(updated).containsEntry("title", updatedMarker);
+        assertThat(updated).containsEntry("languageId", 1);
 
-            String dbTitle = dsl.select(org.jooq.impl.DSL.field("title", String.class))
-                .from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
-            assertThat(dbTitle).isEqualTo(updatedMarker);
-        } finally {
-            dsl.deleteFrom(filmTable).where(filmIdCol.eq(filmId)).execute();
-        }
+        String dbTitle = dsl.select(org.jooq.impl.DSL.field("title", String.class))
+            .from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
+        assertThat(dbTitle).isEqualTo(updatedMarker);
     }
 
     // ===== UPSERT emitter (DML mutation, TableBoundReturnType) =====
@@ -9600,26 +9479,22 @@ class GraphQLQueryTest {
             .returningResult(filmIdCol)
             .fetchOne()
             .value1();
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    upsertFilm(in: { filmId: %d, title: "%s", languageId: 1 }) {
-                        title
-                        languageId
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                upsertFilm(in: { filmId: %d, title: "%s", languageId: 1 }) {
+                    title
+                    languageId
                 }
-                """.formatted(filmId, upsertedMarker));
+            }
+            """.formatted(filmId, upsertedMarker));
 
-            Map<String, Object> upserted = (Map<String, Object>) data.get("upsertFilm");
-            assertThat(upserted).containsEntry("title", upsertedMarker);
-            assertThat(upserted).containsEntry("languageId", 1);
+        Map<String, Object> upserted = (Map<String, Object>) data.get("upsertFilm");
+        assertThat(upserted).containsEntry("title", upsertedMarker);
+        assertThat(upserted).containsEntry("languageId", 1);
 
-            String dbTitle = dsl.select(org.jooq.impl.DSL.field("title", String.class))
-                .from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
-            assertThat(dbTitle).isEqualTo(upsertedMarker);
-        } finally {
-            dsl.deleteFrom(filmTable).where(filmIdCol.eq(filmId)).execute();
-        }
+        String dbTitle = dsl.select(org.jooq.impl.DSL.field("title", String.class))
+            .from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
+        assertThat(dbTitle).isEqualTo(upsertedMarker);
     }
 
     @Test
@@ -9636,26 +9511,22 @@ class GraphQLQueryTest {
         var filmIdCol = org.jooq.impl.DSL.field("film_id", Integer.class);
         // Pre-clean in case a prior failed run left the row behind.
         dsl.deleteFrom(filmTable).where(filmIdCol.eq(filmId)).execute();
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    upsertFilm(in: { filmId: %d, title: "%s", languageId: 1 }) {
-                        title
-                        languageId
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                upsertFilm(in: { filmId: %d, title: "%s", languageId: 1 }) {
+                    title
+                    languageId
                 }
-                """.formatted(filmId, marker));
+            }
+            """.formatted(filmId, marker));
 
-            Map<String, Object> upserted = (Map<String, Object>) data.get("upsertFilm");
-            assertThat(upserted).containsEntry("title", marker);
-            assertThat(upserted).containsEntry("languageId", 1);
+        Map<String, Object> upserted = (Map<String, Object>) data.get("upsertFilm");
+        assertThat(upserted).containsEntry("title", marker);
+        assertThat(upserted).containsEntry("languageId", 1);
 
-            String dbTitle = dsl.select(org.jooq.impl.DSL.field("title", String.class))
-                .from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
-            assertThat(dbTitle).isEqualTo(marker);
-        } finally {
-            dsl.deleteFrom(filmTable).where(filmIdCol.eq(filmId)).execute();
-        }
+        String dbTitle = dsl.select(org.jooq.impl.DSL.field("title", String.class))
+            .from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
+        assertThat(dbTitle).isEqualTo(marker);
     }
 
     // ===== missing-vs-null on single-row UPDATE / UPSERT-update-branch =====
@@ -9682,31 +9553,27 @@ class GraphQLQueryTest {
             .returningResult(filmIdCol)
             .fetchOne()
             .value1();
-        try {
-            // Step 1: omit `description`. Only `title` is in the SET clause; description
-            // survives untouched.
-            execute("""
-                mutation {
-                    updateFilm(in: { filmId: %d, title: "%s" }) { filmId }
-                }
-                """.formatted(filmId, updatedTitle));
-            String dbDesc = dsl.select(descCol).from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
-            assertThat(dbDesc).as("omitted description preserved").isEqualTo(originalDescription);
-            String dbTitle = dsl.select(titleCol).from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
-            assertThat(dbTitle).as("present title written").isEqualTo(updatedTitle);
+        // Step 1: omit `description`. Only `title` is in the SET clause; description
+        // survives untouched.
+        execute("""
+            mutation {
+                updateFilm(in: { filmId: %d, title: "%s" }) { filmId }
+            }
+            """.formatted(filmId, updatedTitle));
+        String dbDesc = dsl.select(descCol).from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
+        assertThat(dbDesc).as("omitted description preserved").isEqualTo(originalDescription);
+        String dbTitle = dsl.select(titleCol).from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
+        assertThat(dbTitle).as("present title written").isEqualTo(updatedTitle);
 
-            // Step 2: explicit null on `description`. The key is present, the value is null;
-            // typed null binds and the UPDATE writes SQL NULL to the column.
-            execute("""
-                mutation {
-                    updateFilm(in: { filmId: %d, title: "%s", description: null }) { filmId }
-                }
-                """.formatted(filmId, updatedTitle));
-            String dbDesc2 = dsl.select(descCol).from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
-            assertThat(dbDesc2).as("explicit-null description written as SQL NULL").isNull();
-        } finally {
-            dsl.deleteFrom(filmTable).where(filmIdCol.eq(filmId)).execute();
-        }
+        // Step 2: explicit null on `description`. The key is present, the value is null;
+        // typed null binds and the UPDATE writes SQL NULL to the column.
+        execute("""
+            mutation {
+                updateFilm(in: { filmId: %d, title: "%s", description: null }) { filmId }
+            }
+            """.formatted(filmId, updatedTitle));
+        String dbDesc2 = dsl.select(descCol).from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
+        assertThat(dbDesc2).as("explicit-null description written as SQL NULL").isNull();
     }
 
     @Test
@@ -9737,20 +9604,16 @@ class GraphQLQueryTest {
             .returningResult(filmIdCol)
             .fetchOne()
             .value1();
-        try {
-            execute("""
-                mutation {
-                    upsertFilm(in: { filmId: %d, title: "%s", languageId: 1 }) { filmId }
-                }
-                """.formatted(filmId, upsertedTitle));
-            Integer dbRental = dsl.select(rentalCol).from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
-            assertThat(dbRental).as("omitted rentalDuration preserved on upsert update branch").isEqualTo(7);
-            String dbTitle = dsl.select(org.jooq.impl.DSL.field("title", String.class))
-                .from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
-            assertThat(dbTitle).as("present title written on upsert update branch").isEqualTo(upsertedTitle);
-        } finally {
-            dsl.deleteFrom(filmTable).where(filmIdCol.eq(filmId)).execute();
-        }
+        execute("""
+            mutation {
+                upsertFilm(in: { filmId: %d, title: "%s", languageId: 1 }) { filmId }
+            }
+            """.formatted(filmId, upsertedTitle));
+        Integer dbRental = dsl.select(rentalCol).from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
+        assertThat(dbRental).as("omitted rentalDuration preserved on upsert update branch").isEqualTo(7);
+        String dbTitle = dsl.select(org.jooq.impl.DSL.field("title", String.class))
+            .from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
+        assertThat(dbTitle).as("present title written on upsert update branch").isEqualTo(upsertedTitle);
     }
 
     @Test
@@ -9767,17 +9630,13 @@ class GraphQLQueryTest {
         var rentalCol = org.jooq.impl.DSL.field("rental_duration", Integer.class);
         // Pre-clean in case a prior failed run left the row behind.
         dsl.deleteFrom(filmTable).where(filmIdCol.eq(filmId)).execute();
-        try {
-            execute("""
-                mutation {
-                    upsertFilm(in: { filmId: %d, title: "%s", languageId: 1 }) { filmId }
-                }
-                """.formatted(filmId, marker));
-            Integer dbRental = dsl.select(rentalCol).from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
-            assertThat(dbRental).as("omitted rentalDuration takes column default on upsert insert branch").isEqualTo(3);
-        } finally {
-            dsl.deleteFrom(filmTable).where(filmIdCol.eq(filmId)).execute();
-        }
+        execute("""
+            mutation {
+                upsertFilm(in: { filmId: %d, title: "%s", languageId: 1 }) { filmId }
+            }
+            """.formatted(filmId, marker));
+        Integer dbRental = dsl.select(rentalCol).from(filmTable).where(filmIdCol.eq(filmId)).fetchOne().value1();
+        assertThat(dbRental).as("omitted rentalDuration takes column default on upsert insert branch").isEqualTo(3);
     }
 
     // ===== UPSERT no-set-fields-present runtime check, single-row analogue =====
@@ -11151,31 +11010,23 @@ class GraphQLQueryTest {
         // catch arm doesn't fire; the data field's follow-up SELECT projects the inserted row.
         // Confirms the Outcome wrapper doesn't perturb non-error returns.
         String title = "R12-LC-HAPPY-" + java.util.UUID.randomUUID();
-        try {
-            var rawResult = executeRaw("""
-                mutation {
-                    createFilmWithErrors(in: { title: "%s", languageId: 1 }) {
-                        film { filmId title languageId }
-                        errors { __typename }
-                    }
+        var rawResult = executeRaw("""
+            mutation {
+                createFilmWithErrors(in: { title: "%s", languageId: 1 }) {
+                    film { filmId title languageId }
+                    errors { __typename }
                 }
-                """.formatted(title));
-            assertThat(rawResult.getErrors()).as("top-level errors: %s", rawResult.getErrors()).isEmpty();
-            Map<String, Object> data = rawResult.getData();
-            var payload = assertThat(data).extractingByKey("createFilmWithErrors", as(MAP));
-            payload.extractingByKey("film", as(MAP))
-                .containsEntry("title", title)
-                .containsEntry("languageId", 1);
-            // The errors field resolves null on the Success arm, honouring the nullable
-            // [FilmCreateError] list on the wire.
-            payload.containsEntry("errors", null);
-        } finally {
-            // Inserted rows would otherwise drift the totalCount / ordering assertions in the
-            // sibling films-connection tests against the seeded Sakila set.
-            dsl.deleteFrom(DSL.table("film"))
-                .where(DSL.field("title", String.class).eq(title))
-                .execute();
-        }
+            }
+            """.formatted(title));
+        assertThat(rawResult.getErrors()).as("top-level errors: %s", rawResult.getErrors()).isEmpty();
+        Map<String, Object> data = rawResult.getData();
+        var payload = assertThat(data).extractingByKey("createFilmWithErrors", as(MAP));
+        payload.extractingByKey("film", as(MAP))
+            .containsEntry("title", title)
+            .containsEntry("languageId", 1);
+        // The errors field resolves null on the Success arm, honouring the nullable
+        // [FilmCreateError] list on the wire.
+        payload.containsEntry("errors", null);
     }
 
     @Test
@@ -11334,30 +11185,24 @@ class GraphQLQueryTest {
     void createFilmsWithErrors_validRows_returnRowsInInputOrder() {
         // The bulk success arm: the list data field projects every inserted row and errors is null.
         String title = "BULK-OK-" + java.util.UUID.randomUUID();
-        try {
-            var rawResult = executeRaw("""
-                mutation {
-                    createFilmsWithErrors(in: [
-                        { title: "%s-a", languageId: 1 },
-                        { title: "%s-b", languageId: 2 }
-                    ]) {
-                        films { title languageId }
-                        errors { __typename }
-                    }
+        var rawResult = executeRaw("""
+            mutation {
+                createFilmsWithErrors(in: [
+                    { title: "%s-a", languageId: 1 },
+                    { title: "%s-b", languageId: 2 }
+                ]) {
+                    films { title languageId }
+                    errors { __typename }
                 }
-                """.formatted(title, title));
-            assertThat(rawResult.getErrors()).as("top-level errors: %s", rawResult.getErrors()).isEmpty();
-            Map<String, Object> data = rawResult.getData();
-            var payload = assertThat(data).extractingByKey("createFilmsWithErrors", as(MAP));
-            payload.containsEntry("errors", null);
-            payload.extractingByKey("films", as(list(Map.class)))
-                .extracting(m -> m.get("title"))
-                .containsExactly(title + "-a", title + "-b");
-        } finally {
-            dsl.deleteFrom(DSL.table("film"))
-                .where(DSL.field("title", String.class).startsWith(title))
-                .execute();
-        }
+            }
+            """.formatted(title, title));
+        assertThat(rawResult.getErrors()).as("top-level errors: %s", rawResult.getErrors()).isEmpty();
+        Map<String, Object> data = rawResult.getData();
+        var payload = assertThat(data).extractingByKey("createFilmsWithErrors", as(MAP));
+        payload.containsEntry("errors", null);
+        payload.extractingByKey("films", as(list(Map.class)))
+            .extracting(m -> m.get("title"))
+            .containsExactly(title + "-a", title + "-b");
     }
 
     // ===== Non-null list data fields on the error arm =====
@@ -11394,28 +11239,22 @@ class GraphQLQueryTest {
     @SuppressWarnings("unchecked")
     void createFilmsWithErrorsNonNull_validRows_returnRowsInInputOrder() {
         String title = "BULK-NN-OK-" + java.util.UUID.randomUUID();
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    createFilmsWithErrorsNonNull(in: [
-                        { title: "%s-a", languageId: 1 },
-                        { title: "%s-b", languageId: 2 }
-                    ]) {
-                        films { title }
-                        errors { __typename }
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                createFilmsWithErrorsNonNull(in: [
+                    { title: "%s-a", languageId: 1 },
+                    { title: "%s-b", languageId: 2 }
+                ]) {
+                    films { title }
+                    errors { __typename }
                 }
-                """.formatted(title, title));
-            var payload = assertThat(data).extractingByKey("createFilmsWithErrorsNonNull", as(MAP));
-            payload.containsEntry("errors", null);
-            payload.extractingByKey("films", as(list(Map.class)))
-                .extracting(m -> m.get("title"))
-                .containsExactly(title + "-a", title + "-b");
-        } finally {
-            dsl.deleteFrom(DSL.table("film"))
-                .where(DSL.field("title", String.class).startsWith(title))
-                .execute();
-        }
+            }
+            """.formatted(title, title));
+        var payload = assertThat(data).extractingByKey("createFilmsWithErrorsNonNull", as(MAP));
+        payload.containsEntry("errors", null);
+        payload.extractingByKey("films", as(list(Map.class)))
+            .extracting(m -> m.get("title"))
+            .containsExactly(title + "-a", title + "-b");
     }
 
     @Test
@@ -11452,24 +11291,18 @@ class GraphQLQueryTest {
             .values(title, 1)
             .returningResult(DSL.field("film_id", Integer.class))
             .fetchOne(0, Integer.class);
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    deleteFilmsIdCarrierWithErrors(in: [{ filmId: %d }]) {
-                        deletedIds
-                        errors { __typename }
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                deleteFilmsIdCarrierWithErrors(in: [{ filmId: %d }]) {
+                    deletedIds
+                    errors { __typename }
                 }
-                """.formatted(filmId));
-            var payload = assertThat(data).extractingByKey("deleteFilmsIdCarrierWithErrors", as(MAP));
-            payload.containsEntry("errors", null);
-            payload.extractingByKey("deletedIds", as(LIST))
-                .containsExactly(no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", filmId));
-        } finally {
-            dsl.deleteFrom(DSL.table("film"))
-                .where(DSL.field("title", String.class).eq(title))
-                .execute();
-        }
+            }
+            """.formatted(filmId));
+        var payload = assertThat(data).extractingByKey("deleteFilmsIdCarrierWithErrors", as(MAP));
+        payload.containsEntry("errors", null);
+        payload.extractingByKey("deletedIds", as(LIST))
+            .containsExactly(no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", filmId));
     }
 
     @Test
@@ -11483,27 +11316,21 @@ class GraphQLQueryTest {
             .values("UPD-OK-BEFORE-" + title, 1)
             .returningResult(DSL.field("film_id", Integer.class))
             .fetchOne(0, Integer.class);
-        try {
-            var rawResult = executeRaw("""
-                mutation {
-                    updateFilmWithErrors(in: { filmId: %d, title: "%s" }) {
-                        film { filmId title }
-                        errors { __typename }
-                    }
+        var rawResult = executeRaw("""
+            mutation {
+                updateFilmWithErrors(in: { filmId: %d, title: "%s" }) {
+                    film { filmId title }
+                    errors { __typename }
                 }
-                """.formatted(filmId, title));
-            assertThat(rawResult.getErrors()).as("top-level errors: %s", rawResult.getErrors()).isEmpty();
-            Map<String, Object> data = rawResult.getData();
-            var payload = assertThat(data).extractingByKey("updateFilmWithErrors", as(MAP));
-            payload.containsEntry("errors", null);
-            payload.extractingByKey("film", as(MAP))
-                .containsEntry("filmId", filmId)
-                .containsEntry("title", title);
-        } finally {
-            dsl.deleteFrom(DSL.table("film"))
-                .where(DSL.field("film_id", Integer.class).eq(filmId))
-                .execute();
-        }
+            }
+            """.formatted(filmId, title));
+        assertThat(rawResult.getErrors()).as("top-level errors: %s", rawResult.getErrors()).isEmpty();
+        Map<String, Object> data = rawResult.getData();
+        var payload = assertThat(data).extractingByKey("updateFilmWithErrors", as(MAP));
+        payload.containsEntry("errors", null);
+        payload.extractingByKey("film", as(MAP))
+            .containsEntry("filmId", filmId)
+            .containsEntry("title", title);
     }
 
     // ===== Column-length check on the DML carriers =====
@@ -11598,23 +11425,19 @@ class GraphQLQueryTest {
         // code points rather than String.length().
         String title = "\uD83C\uDFAC".repeat(255);
         assertThat(title.codePointCount(0, title.length())).isEqualTo(255);
-        try {
-            var result = executeRaw("""
-                mutation {
-                    createFilmWithErrors(in: { title: "%s", languageId: 1 }) {
-                        film { title }
-                        errors { __typename }
-                    }
+        var result = executeRaw("""
+            mutation {
+                createFilmWithErrors(in: { title: "%s", languageId: 1 }) {
+                    film { title }
+                    errors { __typename }
                 }
-                """.formatted(title));
-            assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
-            Map<String, Object> data = result.getData();
-            var payload = assertThat(data).extractingByKey("createFilmWithErrors", as(MAP));
-            payload.containsEntry("errors", null);
-            payload.extractingByKey("film", as(MAP)).containsEntry("title", title);
-        } finally {
-            dsl.deleteFrom(DSL.table("film")).where(DSL.field("title", String.class).eq(title)).execute();
-        }
+            }
+            """.formatted(title));
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        Map<String, Object> data = result.getData();
+        var payload = assertThat(data).extractingByKey("createFilmWithErrors", as(MAP));
+        payload.containsEntry("errors", null);
+        payload.extractingByKey("film", as(MAP)).containsEntry("title", title);
     }
 
     // A carrier without an errors field, and a mutation returning its @table type directly, run
@@ -11757,16 +11580,12 @@ class GraphQLQueryTest {
         // The direct-return twin of createFilmWithErrors_titleOf255SupplementaryCharacters_isAccepted:
         // the check counts code points, as PostgreSQL's varchar(255) counts characters.
         String title = "\uD83C\uDFAC".repeat(255);
-        try {
-            var result = executeRaw("""
-                mutation { createFilm(in: { title: "%s", languageId: 1 }) { title } }
-                """.formatted(title));
-            assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
-            Map<String, Object> data = result.getData();
-            assertThat(data).extractingByKey("createFilm", as(MAP)).containsEntry("title", title);
-        } finally {
-            dsl.deleteFrom(DSL.table("film")).where(DSL.field("title", String.class).eq(title)).execute();
-        }
+        var result = executeRaw("""
+            mutation { createFilm(in: { title: "%s", languageId: 1 }) { title } }
+            """.formatted(title));
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        Map<String, Object> data = result.getData();
+        assertThat(data).extractingByKey("createFilm", as(MAP)).containsEntry("title", title);
     }
 
     @Test
@@ -12295,80 +12114,59 @@ class GraphQLQueryTest {
     }
     // ===== The insert shapes the store renders off the rows an insert wrote =====
 
-    /** Removes the films the test inserted under {@code title}, so the seeded set stays as it was. */
-    private void deleteFilmsTitled(String title) {
-        dsl.deleteFrom(DSL.table("film")).where(DSL.field("title", String.class).eq(title)).execute();
-    }
-
     @Test
     @SuppressWarnings("unchecked")
     void insertShape_idPayloadField_encodesTheWrittenFilmsNodeId() {
         String title = "INSERT-ID-PAYLOAD-" + java.util.UUID.randomUUID();
-        try {
-            var result = executeRaw("""
-                mutation { createFilmIdPayload(in: { title: "%s", languageId: 1 }) { id } }
-                """.formatted(title));
-            assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
-            Map<String, Object> data = result.getData();
-            String id = (String) ((Map<String, Object>) data.get("createFilmIdPayload")).get("id");
-            Integer filmId = dsl.select(DSL.field("film_id", Integer.class)).from(DSL.table("film"))
-                .where(DSL.field("title", String.class).eq(title)).fetchOne(0, Integer.class);
-            assertThat(id).isEqualTo(no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", filmId));
-        } finally {
-            deleteFilmsTitled(title);
-        }
+        var result = executeRaw("""
+            mutation { createFilmIdPayload(in: { title: "%s", languageId: 1 }) { id } }
+            """.formatted(title));
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        Map<String, Object> data = result.getData();
+        String id = (String) ((Map<String, Object>) data.get("createFilmIdPayload")).get("id");
+        Integer filmId = dsl.select(DSL.field("film_id", Integer.class)).from(DSL.table("film"))
+            .where(DSL.field("title", String.class).eq(title)).fetchOne(0, Integer.class);
+        assertThat(id).isEqualTo(no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", filmId));
     }
 
     @Test
     void insertShape_listDataFieldUnderASingleInput_holdsTheOneWrittenRow() {
         String title = "INSERT-LIST-PAYLOAD-" + java.util.UUID.randomUUID();
-        try {
-            Map<String, Object> data = execute("""
-                mutation { createFilmListPayload(in: { title: "%s", languageId: 1 }) { films { title languageId } } }
-                """.formatted(title));
-            assertThat(data).extractingByKey("createFilmListPayload", as(MAP))
-                .extractingByKey("films", as(list(Map.class)))
-                .singleElement(as(MAP))
-                .containsEntry("title", title)
-                .containsEntry("languageId", 1);
-        } finally {
-            deleteFilmsTitled(title);
-        }
+        Map<String, Object> data = execute("""
+            mutation { createFilmListPayload(in: { title: "%s", languageId: 1 }) { films { title languageId } } }
+            """.formatted(title));
+        assertThat(data).extractingByKey("createFilmListPayload", as(MAP))
+            .extractingByKey("films", as(list(Map.class)))
+            .singleElement(as(MAP))
+            .containsEntry("title", title)
+            .containsEntry("languageId", 1);
     }
 
     @Test
     @SuppressWarnings("unchecked")
     void insertShape_twoDataFields_eachReadTheWrittenRow() {
         String title = "INSERT-TWICE-PAYLOAD-" + java.util.UUID.randomUUID();
-        try {
-            Map<String, Object> data = execute("""
-                mutation { createFilmTwicePayload(in: { title: "%s", languageId: 1 }) { film { filmId title } again { filmId title } } }
-                """.formatted(title));
-            var payload = (Map<String, Object>) data.get("createFilmTwicePayload");
-            assertThat((Map<String, Object>) payload.get("film")).containsEntry("title", title);
-            assertThat(payload.get("again")).as("both fields read the one row written").isEqualTo(payload.get("film"));
-            assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("title", String.class).eq(title)))
-                .as("one statement, one row").isEqualTo(1);
-        } finally {
-            deleteFilmsTitled(title);
-        }
+        Map<String, Object> data = execute("""
+            mutation { createFilmTwicePayload(in: { title: "%s", languageId: 1 }) { film { filmId title } again { filmId title } } }
+            """.formatted(title));
+        var payload = (Map<String, Object>) data.get("createFilmTwicePayload");
+        assertThat((Map<String, Object>) payload.get("film")).containsEntry("title", title);
+        assertThat(payload.get("again")).as("both fields read the one row written").isEqualTo(payload.get("film"));
+        assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("title", String.class).eq(title)))
+            .as("one statement, one row").isEqualTo(1);
     }
 
     @Test
     void insertShape_errorsOnlyPayload_writesAndAnswersNullErrors() {
         String title = "INSERT-ERRORS-PAYLOAD-" + java.util.UUID.randomUUID();
-        try {
-            var result = executeRaw("""
-                mutation { createFilmErrorsPayload(in: { title: "%s", languageId: 1 }) { errors { __typename } } }
-                """.formatted(title));
-            assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
-            Map<String, Object> data = result.getData();
-            assertThat(data).extractingByKey("createFilmErrorsPayload", as(MAP)).containsEntry("errors", null);
-            assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("title", String.class).eq(title)))
-                .as("the write runs though the payload reads none of it").isEqualTo(1);
-        } finally {
-            deleteFilmsTitled(title);
-        }
+        var result = executeRaw("""
+            mutation { createFilmErrorsPayload(in: { title: "%s", languageId: 1 }) { errors { __typename } } }
+            """.formatted(title));
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        Map<String, Object> data = result.getData();
+        assertThat(data).extractingByKey("createFilmErrorsPayload", as(MAP)).containsEntry("errors", null);
+        assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("title", String.class).eq(title)))
+            .as("the write runs though the payload reads none of it").isEqualTo(1);
     }
 
     @Test
@@ -12392,19 +12190,12 @@ class GraphQLQueryTest {
                 .from(DSL.table("film_actor")).where(DSL.field("actor_id", Integer.class).eq(actorId))))
             .orderBy(DSL.field("film_id")).limit(1).fetchOne(0, Integer.class);
         String id = no.sikt.graphitron.generated.util.NodeIdEncoder.encode("FilmActor", actorId, filmId);
-        try {
-            Map<String, Object> data = execute("""
-                mutation { createFilmActor(in: { id: "%s" }) { id actorId filmId } }
-                """.formatted(id));
-            assertThat(data).extractingByKey("createFilmActor", as(MAP))
-                .containsEntry("id", id)
-                .containsEntry("actorId", actorId)
-                .containsEntry("filmId", filmId);
-        } finally {
-            dsl.deleteFrom(DSL.table("film_actor"))
-                .where(DSL.field("actor_id", Integer.class).eq(actorId))
-                .and(DSL.field("film_id", Integer.class).eq(filmId))
-                .execute();
-        }
+        Map<String, Object> data = execute("""
+            mutation { createFilmActor(in: { id: "%s" }) { id actorId filmId } }
+            """.formatted(id));
+        assertThat(data).extractingByKey("createFilmActor", as(MAP))
+            .containsEntry("id", id)
+            .containsEntry("actorId", actorId)
+            .containsEntry("filmId", filmId);
     }
 }

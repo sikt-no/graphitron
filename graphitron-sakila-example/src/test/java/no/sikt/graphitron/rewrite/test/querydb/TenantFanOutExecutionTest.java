@@ -8,11 +8,9 @@ import no.sikt.graphitron.generated.multitenant.schema.FetcherErrorLog;
 import no.sikt.graphitron.generated.multitenant.schema.GraphitronRuntime;
 import no.sikt.graphitron.generated.multitenant.schema.AcquisitionFailedException;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
-import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,9 +53,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SuppressWarnings("unchecked")
 class TenantFanOutExecutionTest {
 
-    @AutoClose
-    static DSLContext dsl;                 // default database, out-of-band setup/cleanup
-    static String jdbcUrl, jdbcUser, jdbcPassword;
+    static String jdbcUser, jdbcPassword;
 
     static final AtomicInteger TENANT_1_OPENED = new AtomicInteger();
     static final AtomicInteger TENANT_2_OPENED = new AtomicInteger();
@@ -72,17 +68,14 @@ class TenantFanOutExecutionTest {
 
     @BeforeAll
     static void startDatabase() {
-        jdbcUrl = SakilaDatabase.url();
         jdbcUser = SakilaDatabase.user();
         jdbcPassword = SakilaDatabase.password();
-
-        dsl = SakilaDatabase.dsl();
 
         // Real database-per-tenant with disjoint rows. film_id doubles as the tenant id in the
         // fixture, so tenant 1 holds films 10..11 and tenant 2 film 20 (any values work; the
         // fan-out domain comes from the request, not the rows). language_id points at the
-        // fan-out language rows seeded into the default database below (the batched form's
-        // untenanted parents).
+        // fan-out language rows seeded into this class's default database below (the batched
+        // form's untenanted parents).
         for (String db : List.of("fanout_t1", "fanout_t2")) {
             SakilaDatabase.createTenantDatabase(db);
             try (var tenant = DSL.using(SakilaDatabase.tenantUrl(db), jdbcUser, jdbcPassword)) {
@@ -120,10 +113,17 @@ class TenantFanOutExecutionTest {
             t2.execute("insert into film_actor values (200, 20)");
             t2.execute("alter sequence session_handle_seq restart with 2000");
         }
-        // The batched form's untenanted parents, in the default database's sakila language table.
-        dsl.execute("delete from language where language_id in (901, 902, 903)");
-        dsl.execute("insert into language (language_id, name) values"
-            + " (901, 'FanOutLangA'), (902, 'FanOutLangB'), (903, 'FanOutLangC')");
+        // The batched form's untenanted parents, in a default database of this class's own: the
+        // owned path refuses a connection inside an open transaction, so these rows have to commit,
+        // and committed in the shared language table they would show in every class listing it.
+        SakilaDatabase.createTenantDatabase("fanout_default");
+        try (var defaultDb = DSL.using(SakilaDatabase.tenantUrl("fanout_default"), jdbcUser, jdbcPassword)) {
+            defaultDb.execute("create table language (language_id int primary key, name char(20) not null,"
+                + " last_update timestamp not null default now())");
+            defaultDb.execute("insert into language (language_id, name) values"
+                + " (901, 'FanOutLangA'), (902, 'FanOutLangB'), (903, 'FanOutLangC')");
+            TenantSessionFixture.installSessionObjects(defaultDb);
+        }
 
         // The fan-out domain (and so the union's concatenation order) is the source's tenants() in
         // its given order; the pools are only where each tenant's connection comes from.
@@ -134,11 +134,9 @@ class TenantFanOutExecutionTest {
 
     @AfterAll
     static void stopDatabase() {
-        if (dsl != null) {
-            dsl.execute("delete from language where language_id in (901, 902, 903)");
-            SakilaDatabase.dropTenantDatabase("fanout_t1");
-            SakilaDatabase.dropTenantDatabase("fanout_t2");
-        }
+        SakilaDatabase.dropTenantDatabase("fanout_default");
+        SakilaDatabase.dropTenantDatabase("fanout_t1");
+        SakilaDatabase.dropTenantDatabase("fanout_t2");
     }
 
     @BeforeEach
@@ -719,7 +717,7 @@ class TenantFanOutExecutionTest {
     }
 
     private static DataSource defaultDataSource() {
-        return dataSource("default", jdbcUrl, null, null);
+        return dataSource("default", SakilaDatabase.tenantUrl("fanout_default"), null, null);
     }
 
     private static DataSource tenantDataSource(String db, AtomicInteger opened, AtomicBoolean down) {

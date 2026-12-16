@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.ExecutionResult;
 import graphql.GraphQL;
@@ -8,10 +9,10 @@ import no.sikt.graphitron.generated.util.NodeIdEncoder;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.Map;
 import java.util.UUID;
@@ -45,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * yields correct emission, not the reintroduced crash.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked")
 class BulkUpdateSetAgreementExecutionTest {
 
@@ -52,43 +54,20 @@ class BulkUpdateSetAgreementExecutionTest {
     static DSLContext dsl;
     static GraphQL graphql;
 
-    // Seeded in init.sql: mailbox 9 (bob) + root email (9, 1). This test owns message_no >= 300 in
-    // mailbox 9, distinct from SelfFkNodeIdUpdateExecutionTest's mailbox-5 rows, so the two never collide.
+    // Seeded in init.sql: mailbox 9 (bob) + root email (9, 1). This test writes message_no 300 to 399 in
+    // mailbox 9: four classes write email, each in a band of its own, so two classes' uncommitted rows
+    // never wait on each other's key.
     private static final int MAILBOX_BOB = 9;
     private static final int MAILBOX_ALICE = 5;
 
-    /**
-     * This class's {@code email.message_no} band, and the range its cleanup deletes. Four classes in
-     * this module write {@code email}; each owns a hundred-wide band so that one class's cleanup
-     * cannot reach another's rows while both are running.
-     */
-    private static final int MESSAGE_NO_BAND_START = 300;
-    private static final int MESSAGE_NO_BAND_END = 399;
     private static final int ROOT_MESSAGE_NO = 1;
     private static final String NOTE_PREFIX = "R342B-";
 
     @BeforeAll
     static void startDatabase() {
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
 
         graphql = Graphitron.newGraphQL().build();
-    }
-
-
-    @AfterEach
-    void cleanUp() {
-        dsl.deleteFrom(DSL.table("film_endorsement"))
-            .where(DSL.field("note", String.class).like(NOTE_PREFIX + "%"))
-            .execute();
-        dsl.deleteFrom(DSL.table("film_bookmark"))
-            .where(DSL.field("note", String.class).like(NOTE_PREFIX + "%"))
-            .execute();
-        // Bounded at both ends: DmlReprojectionExecutionTest owns the 700 band in the same mailbox, so an
-        // open-ended `>= 300` would delete its in-flight rows.
-        dsl.deleteFrom(DSL.table("email"))
-            .where(DSL.field("mailbox_id", Integer.class).eq(MAILBOX_BOB))
-            .and(DSL.field("message_no", Integer.class).between(MESSAGE_NO_BAND_START, MESSAGE_NO_BAND_END))
-            .execute();
     }
 
     private Map<String, Object> execute(String query) {

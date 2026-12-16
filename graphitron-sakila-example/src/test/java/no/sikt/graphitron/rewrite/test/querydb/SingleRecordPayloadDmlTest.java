@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.ExecutionInput;
 import graphql.GraphQL;
@@ -12,6 +13,7 @@ import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.Map;
 import java.util.UUID;
@@ -31,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * cannot undo the DML.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked")
 class SingleRecordPayloadDmlTest {
 
@@ -40,7 +43,7 @@ class SingleRecordPayloadDmlTest {
 
     @BeforeAll
     static void startDatabase() throws Exception {
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
 
 
         graphql = Graphitron.newGraphQL().build();
@@ -80,27 +83,23 @@ class SingleRecordPayloadDmlTest {
     @Test
     void createFilmPayload_writesRowAndReturnsPayloadWithSingleDataField() {
         String m = randomMarker("R75-INSERT");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    createFilmPayload(in: { title: "%s", languageId: 1 }) {
-                        film { filmId title languageId }
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                createFilmPayload(in: { title: "%s", languageId: 1 }) {
+                    film { filmId title languageId }
                 }
-                """.formatted(m));
-            Map<String, Object> payload = (Map<String, Object>) data.get("createFilmPayload");
-            Map<String, Object> row = (Map<String, Object>) payload.get("film");
-            assertThat(row.get("title")).isEqualTo(m);
-            assertThat(row.get("languageId")).isEqualTo(1);
-            // filmId is auto-generated; the input didn't carry it. A non-null filmId on the
-            // response proves the follow-up SELECT projected the DB column, not echoed input.
-            assertThat(row.get("filmId"))
-                .as("filmId comes from the follow-up SELECT, not from the input map")
-                .isNotNull();
-            assertThat(((Number) row.get("filmId")).intValue()).isPositive();
-        } finally {
-            dsl.deleteFrom(DSL.table("film")).where(DSL.field("title").eq(m)).execute();
-        }
+            }
+            """.formatted(m));
+        Map<String, Object> payload = (Map<String, Object>) data.get("createFilmPayload");
+        Map<String, Object> row = (Map<String, Object>) payload.get("film");
+        assertThat(row.get("title")).isEqualTo(m);
+        assertThat(row.get("languageId")).isEqualTo(1);
+        // filmId is auto-generated; the input didn't carry it. A non-null filmId on the
+        // response proves the follow-up SELECT projected the DB column, not echoed input.
+        assertThat(row.get("filmId"))
+            .as("filmId comes from the follow-up SELECT, not from the input map")
+            .isNotNull();
+        assertThat(((Number) row.get("filmId")).intValue()).isPositive();
     }
 
     /**
@@ -113,23 +112,19 @@ class SingleRecordPayloadDmlTest {
     @Test
     void createFilmPayload_followupSelect_returnsColumnDefault() {
         String m = randomMarker("R75-DEFAULT");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    createFilmPayload(in: { title: "%s", languageId: 1 }) {
-                        film { rentalDuration }
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                createFilmPayload(in: { title: "%s", languageId: 1 }) {
+                    film { rentalDuration }
                 }
-                """.formatted(m));
-            Map<String, Object> payload = (Map<String, Object>) data.get("createFilmPayload");
-            Map<String, Object> row = (Map<String, Object>) payload.get("film");
-            assertThat(row.get("rentalDuration"))
-                .as("rentalDuration comes from the follow-up SELECT projection (DB DEFAULT 3), not the input")
-                .isNotNull();
-            assertThat(((Number) row.get("rentalDuration")).intValue()).isEqualTo(3);
-        } finally {
-            dsl.deleteFrom(DSL.table("film")).where(DSL.field("title").eq(m)).execute();
-        }
+            }
+            """.formatted(m));
+        Map<String, Object> payload = (Map<String, Object>) data.get("createFilmPayload");
+        Map<String, Object> row = (Map<String, Object>) payload.get("film");
+        assertThat(row.get("rentalDuration"))
+            .as("rentalDuration comes from the follow-up SELECT projection (DB DEFAULT 3), not the input")
+            .isNotNull();
+        assertThat(((Number) row.get("rentalDuration")).intValue()).isEqualTo(3);
     }
 
     /**
@@ -142,23 +137,19 @@ class SingleRecordPayloadDmlTest {
     @Test
     void createFilmPayload_followupSelect_projectsReferenceField() {
         String m = randomMarker("R75-REF");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    createFilmPayload(in: { title: "%s", languageId: 1 }) {
-                        film { title languageName }
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                createFilmPayload(in: { title: "%s", languageId: 1 }) {
+                    film { title languageName }
                 }
-                """.formatted(m));
-            Map<String, Object> payload = (Map<String, Object>) data.get("createFilmPayload");
-            Map<String, Object> row = (Map<String, Object>) payload.get("film");
-            assertThat(row.get("title")).isEqualTo(m);
-            assertThat(((String) row.get("languageName")).strip())
-                .as("@reference projection on the carrier's data field returns Language.name")
-                .isEqualTo("English");
-        } finally {
-            dsl.deleteFrom(DSL.table("film")).where(DSL.field("title").eq(m)).execute();
-        }
+            }
+            """.formatted(m));
+        Map<String, Object> payload = (Map<String, Object>) data.get("createFilmPayload");
+        Map<String, Object> row = (Map<String, Object>) payload.get("film");
+        assertThat(row.get("title")).isEqualTo(m);
+        assertThat(((String) row.get("languageName")).strip())
+            .as("@reference projection on the carrier's data field returns Language.name")
+            .isEqualTo("English");
     }
 
     @Test
@@ -166,36 +157,32 @@ class SingleRecordPayloadDmlTest {
         String original = randomMarker("R75-UPDATE-ORIG");
         Integer id = insertFilm(original);
         String updated = randomMarker("R75-UPDATE-NEW");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    updateFilmPayload(in: { filmId: %d, title: "%s" }) {
-                        film { filmId title languageId rentalDuration }
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                updateFilmPayload(in: { filmId: %d, title: "%s" }) {
+                    film { filmId title languageId rentalDuration }
                 }
-                """.formatted(id, updated));
-            Map<String, Object> payload = (Map<String, Object>) data.get("updateFilmPayload");
-            Map<String, Object> row = (Map<String, Object>) payload.get("film");
-            // title was changed in the UPDATE.
-            assertThat(row.get("title")).isEqualTo(updated);
-            // filmId was the lookupKey; it should match the original.
-            assertThat(((Number) row.get("filmId")).intValue()).isEqualTo(id);
-            // languageId / rentalDuration were not in the input map. The follow-up SELECT
-            // reads the DB after UPDATE; an echo-the-input emit would return null for both.
-            assertThat(row.get("languageId"))
-                .as("languageId comes from the follow-up SELECT, not the input")
-                .isNotNull();
-            assertThat(row.get("rentalDuration"))
-                .as("rentalDuration (DB default 3) comes from the follow-up SELECT")
-                .isNotNull();
+            }
+            """.formatted(id, updated));
+        Map<String, Object> payload = (Map<String, Object>) data.get("updateFilmPayload");
+        Map<String, Object> row = (Map<String, Object>) payload.get("film");
+        // title was changed in the UPDATE.
+        assertThat(row.get("title")).isEqualTo(updated);
+        // filmId was the lookupKey; it should match the original.
+        assertThat(((Number) row.get("filmId")).intValue()).isEqualTo(id);
+        // languageId / rentalDuration were not in the input map. The follow-up SELECT
+        // reads the DB after UPDATE; an echo-the-input emit would return null for both.
+        assertThat(row.get("languageId"))
+            .as("languageId comes from the follow-up SELECT, not the input")
+            .isNotNull();
+        assertThat(row.get("rentalDuration"))
+            .as("rentalDuration (DB default 3) comes from the follow-up SELECT")
+            .isNotNull();
 
-            String dbTitle = dsl.select(DSL.field("title", String.class))
-                .from(DSL.table("film")).where(DSL.field("film_id", Integer.class).eq(id))
-                .fetchOne().value1();
-            assertThat(dbTitle).isEqualTo(updated);
-        } finally {
-            deleteFilmById(id);
-        }
+        String dbTitle = dsl.select(DSL.field("title", String.class))
+            .from(DSL.table("film")).where(DSL.field("film_id", Integer.class).eq(id))
+            .fetchOne().value1();
+        assertThat(dbTitle).isEqualTo(updated);
     }
 
     @Test
@@ -204,25 +191,21 @@ class SingleRecordPayloadDmlTest {
         int novelId = 999_301;
         deleteFilmById(novelId);
         String novelMarker = randomMarker("R75-UPSERT-NOVEL");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    upsertFilmPayload(in: { filmId: %d, title: "%s", languageId: 1 }) {
-                        film { filmId title rentalDuration languageName }
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                upsertFilmPayload(in: { filmId: %d, title: "%s", languageId: 1 }) {
+                    film { filmId title rentalDuration languageName }
                 }
-                """.formatted(novelId, novelMarker));
-            Map<String, Object> payload = (Map<String, Object>) data.get("upsertFilmPayload");
-            Map<String, Object> row = (Map<String, Object>) payload.get("film");
-            assertThat(row.get("title")).isEqualTo(novelMarker);
-            assertThat(((Number) row.get("filmId")).intValue()).isEqualTo(novelId);
-            // Insert branch took the column DEFAULT for rentalDuration; the SELECT reads it.
-            assertThat(((Number) row.get("rentalDuration")).intValue()).isEqualTo(3);
-            // @reference projection works through the carrier's data field on UPSERT too.
-            assertThat(((String) row.get("languageName")).strip()).isEqualTo("English");
-        } finally {
-            deleteFilmById(novelId);
-        }
+            }
+            """.formatted(novelId, novelMarker));
+        Map<String, Object> payload = (Map<String, Object>) data.get("upsertFilmPayload");
+        Map<String, Object> row = (Map<String, Object>) payload.get("film");
+        assertThat(row.get("title")).isEqualTo(novelMarker);
+        assertThat(((Number) row.get("filmId")).intValue()).isEqualTo(novelId);
+        // Insert branch took the column DEFAULT for rentalDuration; the SELECT reads it.
+        assertThat(((Number) row.get("rentalDuration")).intValue()).isEqualTo(3);
+        // @reference projection works through the carrier's data field on UPSERT too.
+        assertThat(((String) row.get("languageName")).strip()).isEqualTo("English");
     }
 
     /**
@@ -236,29 +219,25 @@ class SingleRecordPayloadDmlTest {
     @Test
     void dml_persists_when_followupSelect_throws() {
         String m = randomMarker("R75-DURABILITY-CARRIER");
-        try {
-            var raw = executeRaw("""
-                mutation {
-                    createFilmPayload(in: { title: "%s", languageId: 1 }) {
-                        film { filmId title durabilityError }
-                    }
+        var raw = executeRaw("""
+            mutation {
+                createFilmPayload(in: { title: "%s", languageId: 1 }) {
+                    film { filmId title durabilityError }
                 }
-                """.formatted(m), /*expectErrors=*/ true);
-            // The field error from durabilityError surfaces on the response. Per the
-            // redaction contract, the error message is a UUID-keyed reference; the field
-            // path is what makes it diagnosable. Assert by path.
-            assertThat(raw.errors())
-                .as("expected at least one field error from durabilityError")
-                .isNotEmpty();
-            assertThat(raw.errors())
-                .extracting(e -> e.getPath() == null ? "" : e.getPath().toString())
-                .anyMatch(p -> p.contains("durabilityError"));
-            // The DML committed: the row exists in the DB after the response.
-            int count = dsl.fetchCount(DSL.table("film"), DSL.field("title").eq(m));
-            assertThat(count).as("row must persist despite the mid-traversal field error").isEqualTo(1);
-        } finally {
-            dsl.deleteFrom(DSL.table("film")).where(DSL.field("title").eq(m)).execute();
-        }
+            }
+            """.formatted(m), /*expectErrors=*/ true);
+        // The field error from durabilityError surfaces on the response. Per the
+        // redaction contract, the error message is a UUID-keyed reference; the field
+        // path is what makes it diagnosable. Assert by path.
+        assertThat(raw.errors())
+            .as("expected at least one field error from durabilityError")
+            .isNotEmpty();
+        assertThat(raw.errors())
+            .extracting(e -> e.getPath() == null ? "" : e.getPath().toString())
+            .anyMatch(p -> p.contains("durabilityError"));
+        // The DML committed: the row exists in the DB after the response.
+        int count = dsl.fetchCount(DSL.table("film"), DSL.field("title").eq(m));
+        assertThat(count).as("row must persist despite the mid-traversal field error").isEqualTo(1);
     }
 
     /**
@@ -272,25 +251,21 @@ class SingleRecordPayloadDmlTest {
     @Test
     void dml_persists_when_directReturnSelect_throws() {
         String m = randomMarker("R75-DURABILITY-DIRECT");
-        try {
-            var raw = executeRaw("""
-                mutation {
-                    createFilm(in: { title: "%s", languageId: 1 }) {
-                        filmId title durabilityError
-                    }
+        var raw = executeRaw("""
+            mutation {
+                createFilm(in: { title: "%s", languageId: 1 }) {
+                    filmId title durabilityError
                 }
-                """.formatted(m), /*expectErrors=*/ true);
-            assertThat(raw.errors())
-                .as("expected at least one field error from durabilityError")
-                .isNotEmpty();
-            assertThat(raw.errors())
-                .extracting(e -> e.getPath() == null ? "" : e.getPath().toString())
-                .anyMatch(p -> p.contains("durabilityError"));
-            int count = dsl.fetchCount(DSL.table("film"), DSL.field("title").eq(m));
-            assertThat(count).as("row must persist on the direct-@table path despite mid-traversal field error").isEqualTo(1);
-        } finally {
-            dsl.deleteFrom(DSL.table("film")).where(DSL.field("title").eq(m)).execute();
-        }
+            }
+            """.formatted(m), /*expectErrors=*/ true);
+        assertThat(raw.errors())
+            .as("expected at least one field error from durabilityError")
+            .isNotEmpty();
+        assertThat(raw.errors())
+            .extracting(e -> e.getPath() == null ? "" : e.getPath().toString())
+            .anyMatch(p -> p.contains("durabilityError"));
+        int count = dsl.fetchCount(DSL.table("film"), DSL.field("title").eq(m));
+        assertThat(count).as("row must persist on the direct-@table path despite mid-traversal field error").isEqualTo(1);
     }
 
     @Test
@@ -299,29 +274,25 @@ class SingleRecordPayloadDmlTest {
         String existingMarker = randomMarker("R75-UPSERT-EXISTING");
         Integer existingId = insertFilm(existingMarker);
         String upsertedMarker = randomMarker("R75-UPSERT-UPDATED");
-        try {
-            Map<String, Object> data = execute("""
-                mutation {
-                    upsertFilmPayload(in: { filmId: %d, title: "%s", languageId: 1 }) {
-                        film { filmId title rentalDuration }
-                    }
+        Map<String, Object> data = execute("""
+            mutation {
+                upsertFilmPayload(in: { filmId: %d, title: "%s", languageId: 1 }) {
+                    film { filmId title rentalDuration }
                 }
-                """.formatted(existingId, upsertedMarker));
-            Map<String, Object> payload = (Map<String, Object>) data.get("upsertFilmPayload");
-            Map<String, Object> row = (Map<String, Object>) payload.get("film");
-            assertThat(row.get("title")).isEqualTo(upsertedMarker);
-            assertThat(((Number) row.get("filmId")).intValue()).isEqualTo(existingId);
-            // rentalDuration was set to the DB default (3) by insertFilm; the input didn't
-            // change it. The SELECT must surface that value — proving the response read the DB
-            // after the UPSERT update branch, not echoed input.
-            assertThat(((Number) row.get("rentalDuration")).intValue()).isEqualTo(3);
+            }
+            """.formatted(existingId, upsertedMarker));
+        Map<String, Object> payload = (Map<String, Object>) data.get("upsertFilmPayload");
+        Map<String, Object> row = (Map<String, Object>) payload.get("film");
+        assertThat(row.get("title")).isEqualTo(upsertedMarker);
+        assertThat(((Number) row.get("filmId")).intValue()).isEqualTo(existingId);
+        // rentalDuration was set to the DB default (3) by insertFilm; the input didn't
+        // change it. The SELECT must surface that value — proving the response read the DB
+        // after the UPSERT update branch, not echoed input.
+        assertThat(((Number) row.get("rentalDuration")).intValue()).isEqualTo(3);
 
-            String dbTitle = dsl.select(DSL.field("title", String.class))
-                .from(DSL.table("film")).where(DSL.field("film_id", Integer.class).eq(existingId))
-                .fetchOne().value1();
-            assertThat(dbTitle).isEqualTo(upsertedMarker);
-        } finally {
-            deleteFilmById(existingId);
-        }
+        String dbTitle = dsl.select(DSL.field("title", String.class))
+            .from(DSL.table("film")).where(DSL.field("film_id", Integer.class).eq(existingId))
+            .fetchOne().value1();
+        assertThat(dbTitle).isEqualTo(upsertedMarker);
     }
 }

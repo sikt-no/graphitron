@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.ExecutionResult;
 import graphql.GraphQL;
@@ -8,10 +9,10 @@ import no.sikt.graphitron.generated.util.NodeIdEncoder;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.Map;
 
@@ -36,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * only, with the presence guard meaning no agreement check fires.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked")
 class SelfFkNodeIdUpdateExecutionTest {
 
@@ -48,32 +50,14 @@ class SelfFkNodeIdUpdateExecutionTest {
     private static final int MAILBOX_BOB = 9;
     private static final int ROOT_MESSAGE_NO = 1;
 
-    /**
-     * This class's {@code email.message_no} band, and the range its cleanup deletes. Four classes in
-     * this module write {@code email}; each owns a hundred-wide band so that one class's cleanup
-     * cannot reach another's rows while both are running.
-     */
-    private static final int MESSAGE_NO_BAND_START = 200;
-    private static final int MESSAGE_NO_BAND_END = 299;
+    // This class writes email.message_no 200 to 299. Four classes in this module write email, each in a
+    // hundred-wide band of its own, so two classes' uncommitted rows never wait on each other's key.
 
     @BeforeAll
     static void startDatabase() {
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
 
         graphql = Graphitron.newGraphQL().build();
-    }
-
-
-    @AfterEach
-    void cleanUpUpdatedRows() {
-        // Each test owns a distinct message_no in this class's band, and the cleanup names both
-        // ends of it. Four classes in this module write `email`, each owning a hundred-wide band;
-        // an open-ended `>= 100` would reach into SelfFkNodeIdInsertExecutionTest's band and delete
-        // its in-flight rows whenever the two ran at the same time.
-        dsl.deleteFrom(DSL.table("email"))
-            .where(DSL.field("mailbox_id", Integer.class).eq(MAILBOX_ALICE))
-            .and(DSL.field("message_no", Integer.class).between(MESSAGE_NO_BAND_START, MESSAGE_NO_BAND_END))
-            .execute();
     }
 
     /** Inserts a reply-to-be at (alice, msgNo) with a NULL parent pointer and the given subject. */

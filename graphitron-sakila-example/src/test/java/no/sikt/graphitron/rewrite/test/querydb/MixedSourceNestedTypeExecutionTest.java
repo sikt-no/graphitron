@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.GraphQL;
 import no.sikt.graphitron.generated.Graphitron;
@@ -9,6 +10,7 @@ import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.Map;
 import java.util.UUID;
@@ -25,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * hands it a {@code FilmBlurb} POJO (→ accessor read). Both resolve the same {@code description} value.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked")
 class MixedSourceNestedTypeExecutionTest {
 
@@ -34,11 +37,10 @@ class MixedSourceNestedTypeExecutionTest {
 
     @BeforeAll
     static void startDatabase() {
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
 
         graphql = Graphitron.newGraphQL().build();
     }
-
 
     private Map<String, Object> execute(String query) {
         var input = Graphitron.newExecutionInput(dsl, "{}", "test-user").query(query).build();
@@ -56,34 +58,24 @@ class MixedSourceNestedTypeExecutionTest {
             .fetchOne().value1();
     }
 
-    private void deleteFilmById(int filmId) {
-        dsl.deleteFrom(DSL.table("film"))
-            .where(DSL.field("film_id", Integer.class).eq(filmId))
-            .execute();
-    }
-
     @Test
     void bothSourceShapesResolveTheSameCoordinateThroughOneFetcher() {
         String marker = "blurb-" + UUID.randomUUID();
         int filmId = insertFilm("mixed-source " + UUID.randomUUID(), marker);
-        try {
-            // Nesting arm: Film.blurb is a source passthrough; FilmBlurb.description reads the column off
-            // the parent film jOOQ Record (the `source instanceof org.jooq.Record` arm).
-            Map<String, Object> nesting = execute(
-                "{ filmById(film_id: [\"" + filmId + "\"]) { blurb { description } } }");
-            var films = (java.util.List<Map<String, Object>>) nesting.get("filmById");
-            var nestingBlurb = (Map<String, Object>) films.get(0).get("blurb");
-            assertThat(nestingBlurb.get("description")).isEqualTo(marker);
+        // Nesting arm: Film.blurb is a source passthrough; FilmBlurb.description reads the column off
+        // the parent film jOOQ Record (the `source instanceof org.jooq.Record` arm).
+        Map<String, Object> nesting = execute(
+            "{ filmById(film_id: [\"" + filmId + "\"]) { blurb { description } } }");
+        var films = (java.util.List<Map<String, Object>>) nesting.get("filmById");
+        var nestingBlurb = (Map<String, Object>) films.get(0).get("blurb");
+        assertThat(nestingBlurb.get("description")).isEqualTo(marker);
 
-            // Accessor arm: filmBlurbHolder returns a POJO carrying FilmBlurb; the same fetcher reads the
-            // FilmBlurb.description() accessor (the else arm).
-            Map<String, Object> service = execute(
-                "{ filmBlurbHolder(filmId: " + filmId + ") { blurb { description } } }");
-            var holder = (Map<String, Object>) service.get("filmBlurbHolder");
-            var serviceBlurb = (Map<String, Object>) holder.get("blurb");
-            assertThat(serviceBlurb.get("description")).isEqualTo(marker);
-        } finally {
-            deleteFilmById(filmId);
-        }
+        // Accessor arm: filmBlurbHolder returns a POJO carrying FilmBlurb; the same fetcher reads the
+        // FilmBlurb.description() accessor (the else arm).
+        Map<String, Object> service = execute(
+            "{ filmBlurbHolder(filmId: " + filmId + ") { blurb { description } } }");
+        var holder = (Map<String, Object>) service.get("filmBlurbHolder");
+        var serviceBlurb = (Map<String, Object>) holder.get("blurb");
+        assertThat(serviceBlurb.get("description")).isEqualTo(marker);
     }
 }

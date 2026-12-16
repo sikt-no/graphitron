@@ -5,8 +5,9 @@ import no.sikt.graphitron.generated.Graphitron;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import no.sikt.graphitron.sakila.example.app.SakilaSessions;
-import org.jooq.DSLContext;
+import org.jooq.CloseableDSLContext;
 import org.jooq.SQLDialect;
+import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
@@ -24,22 +25,32 @@ import static org.assertj.core.api.Assertions.assertThat;
  * PostgreSQL: the members of the handle the owned acquisition mounted reach the message, read on the
  * write's own transaction, and a caller-supplied {@code DSLContext}, which carries no handle, fails
  * the field and rolls the write back.
+ *
+ * <p>The owned case reads its message after the write committed, so the class runs on a database of
+ * its own ({@link SakilaDatabase#createSeededDatabase}): a film committed to the shared database would
+ * show in every class listing films while it stood.
  */
 @ExecutionTier
 @SuppressWarnings("unchecked")
 class OutboxSessionExecutionTest {
 
+    private static final String DATABASE = "outbox_session";
+
     @AutoClose
-    static DSLContext dsl;
+    static CloseableDSLContext dsl;
 
     @BeforeAll
     static void start() {
-        dsl = SakilaDatabase.dsl();
+        SakilaDatabase.createSeededDatabase(DATABASE);
+        dsl = DSL.using(SakilaDatabase.tenantUrl(DATABASE), SakilaDatabase.user(), SakilaDatabase.password());
     }
 
     @AfterAll
-    static void removeTheFilmsWritten() {
-        dsl.execute("delete from film where title like 'outbox-session-%'");
+    static void dropTheDatabase() {
+        if (dsl != null) {
+            dsl.close();
+        }
+        SakilaDatabase.dropTenantDatabase(DATABASE);
     }
 
     private static String marker() {
@@ -55,7 +66,7 @@ class OutboxSessionExecutionTest {
     /** A plain pool, which may write, unlike the session tests' probe role. */
     private static PGSimpleDataSource pool() {
         var dataSource = new PGSimpleDataSource();
-        dataSource.setUrl(SakilaDatabase.url());
+        dataSource.setUrl(SakilaDatabase.tenantUrl(DATABASE));
         dataSource.setUser(SakilaDatabase.user());
         dataSource.setPassword(SakilaDatabase.password());
         return dataSource;

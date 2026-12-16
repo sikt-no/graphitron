@@ -2,13 +2,14 @@ package no.sikt.graphitron.rewrite.test.querydb;
 
 import graphql.GraphQL;
 import no.sikt.graphitron.generated.Graphitron;
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * wrote (a unique title or the written id), so no test reads another's messages.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked")
 class OutboxExecutionTest {
 
@@ -29,19 +31,9 @@ class OutboxExecutionTest {
     static DSLContext dsl;
     static GraphQL graphql;
 
-    /**
-     * The films these cases wrote are removed when they are done. A committed film changes what other
-     * tests read: the ones that order films by a column several share leave ties to the plan, and
-     * more rows move where a tie falls.
-     */
-    @AfterAll
-    static void removeTheFilmsWritten() {
-        dsl.execute("delete from film where title like 'outbox-%'");
-    }
-
     @BeforeAll
     static void start() {
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
         graphql = Graphitron.newGraphQL().build();
     }
 

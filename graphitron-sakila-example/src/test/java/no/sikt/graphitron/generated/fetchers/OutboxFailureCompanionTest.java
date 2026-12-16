@@ -5,14 +5,16 @@ import graphql.language.OperationDefinition;
 import graphql.schema.DataFetchingEnvironment;
 import graphql.schema.DataFetchingEnvironmentImpl;
 import no.sikt.graphitron.generated.schema.ErrorRouter;
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import no.sikt.graphitron.rewrite.test.jooq.public_.udt.records.SessionHandleRecord;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.CloseableDSLContext;
-import org.junit.jupiter.api.AfterAll;
+import org.jooq.DSLContext;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.sql.SQLException;
 import java.util.List;
@@ -27,11 +29,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * {@code Mutation.insertFilmReportingFailure}, called directly against a real PostgreSQL, as the
  * connection carrier calls it once the field's transaction rolled back: on a connection with the
  * session handle mounted on it, with the error the field's {@code @error} channel claimed the failure
- * as, or {@code null}. Rows are found by a title only the case wrote, and removed afterwards.
+ * as, or {@code null}. Rows are found by a title only the case wrote, in a transaction rolled back when
+ * the case ends.
  *
  * <p>Lives in the generated fetchers' package because the companion is package-private.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 class OutboxFailureCompanionTest {
 
     private static final String EVENT = "Mutation.insertFilmReportingFailure.failed";
@@ -41,17 +45,12 @@ class OutboxFailureCompanionTest {
 
     @BeforeAll
     static void start() {
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
     }
 
-    @AfterAll
-    static void removeTheMessagesWritten() {
-        dsl.execute("delete from outbox where type = ? and payload ->> 'title' like 'failure-companion-%'", EVENT);
-    }
-
-    /** A connection of its own with the session handle the carrier would have mounted on it. */
-    private static CloseableDSLContext mounted(String principal) {
-        var mounted = SakilaDatabase.dsl();
+    /** The class's connection, with the session handle the carrier would have mounted on it. */
+    private static DSLContext mounted(String principal) {
+        var mounted = dsl.configuration().derive().dsl();
         mounted.configuration().data("no.sikt.graphitron.session.handle", new SessionHandleRecord(principal, 1));
         return mounted;
     }
@@ -79,10 +78,9 @@ class OutboxFailureCompanionTest {
         var title = "failure-companion-" + UUID.randomUUID();
         var violation = new SQLException("insert or update on table \"film\" violates foreign key constraint", "23503");
 
-        try (var mounted = mounted("alice")) {
-            MutationFetchers.outboxFailedInsertFilmReportingFailure(mounted,
-                env(Map.of("in", Map.of("title", title, "languageId", 999999))), violation);
-        }
+        var mounted = mounted("alice");
+        MutationFetchers.outboxFailedInsertFilmReportingFailure(mounted,
+            env(Map.of("in", Map.of("title", title, "languageId", 999999))), violation);
 
         assertThat(messages(title)).singleElement().satisfies(row -> assertThat(row)
             .as("the foreign key violation is the union member mapped to 23503")
@@ -98,10 +96,9 @@ class OutboxFailureCompanionTest {
         var title = "failure-companion-" + UUID.randomUUID();
         var violation = new SQLException("null value in column \"rental_duration\" violates not-null constraint", "23502");
 
-        try (var mounted = mounted("alice")) {
-            MutationFetchers.outboxFailedInsertFilmReportingFailure(mounted, env(Map.of("in", Map.of("title", title))),
-                violation);
-        }
+        var mounted = mounted("alice");
+        MutationFetchers.outboxFailedInsertFilmReportingFailure(mounted, env(Map.of("in", Map.of("title", title))),
+            violation);
 
         assertThat(messages(title)).singleElement().satisfies(row -> assertThat(row)
             .containsEntry("kind", "FilmInsertValueMissing")
@@ -114,10 +111,9 @@ class OutboxFailureCompanionTest {
     void nothingClaimed_leavesEveryErrorKeyOut() {
         var title = "failure-companion-" + UUID.randomUUID();
 
-        try (var mounted = mounted("bob")) {
-            MutationFetchers.outboxFailedInsertFilmReportingFailure(mounted, env(Map.of("in", Map.of("title", title))),
-                null);
-        }
+        var mounted = mounted("bob");
+        MutationFetchers.outboxFailedInsertFilmReportingFailure(mounted, env(Map.of("in", Map.of("title", title))),
+            null);
 
         assertThat(messages(title)).singleElement().satisfies(row -> assertThat(row)
             .containsEntry("has_kind", false)
@@ -130,11 +126,10 @@ class OutboxFailureCompanionTest {
         // The outbox table refuses a message whose title is this marker, as it is written.
         var title = "outbox-failure-refused-on-write";
 
-        try (var mounted = mounted("alice")) {
-            assertThatThrownBy(() -> MutationFetchers.outboxFailedInsertFilmReportingFailure(mounted,
-                    env(Map.of("in", Map.of("title", title))), null))
-                .isInstanceOf(ErrorRouter.OutboxEmitException.class);
-        }
+        var mounted = mounted("alice");
+        assertThatThrownBy(() -> MutationFetchers.outboxFailedInsertFilmReportingFailure(mounted,
+                env(Map.of("in", Map.of("title", title))), null))
+            .isInstanceOf(ErrorRouter.OutboxEmitException.class);
         assertThat(messages(title)).isEmpty();
     }
 

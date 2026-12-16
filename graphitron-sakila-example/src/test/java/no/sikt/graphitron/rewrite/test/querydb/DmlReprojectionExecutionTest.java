@@ -1,5 +1,6 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
+import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.GraphQL;
 import no.sikt.graphitron.generated.Graphitron;
@@ -8,10 +9,10 @@ import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
 import java.util.Map;
@@ -27,11 +28,12 @@ import static org.assertj.core.api.Assertions.tuple;
  *
  * <p>Email fixtures seed their own rows in mailbox 9 in the 700 message_no band (other email
  * tests own the lower ranges). Every write targets rows this class seeds itself or creates under
- * a {@code PIN}-prefixed title, and {@code @AfterEach} deletes both: under {@code -Plocal-db} one
- * PostgreSQL is shared across classes, so a leaked row poisons whichever data-reading class runs
- * next.
+ * a {@code PIN}-prefixed title, in a transaction rolled back when the test ends
+ * ({@link EachTestRolledBack}): one PostgreSQL is shared across classes, and a committed row,
+ * even one deleted again afterwards, shows in whichever class reads that table meanwhile.
  */
 @ExecutionTier
+@ExtendWith(EachTestRolledBack.class)
 @SuppressWarnings("unchecked")
 class DmlReprojectionExecutionTest {
 
@@ -39,36 +41,19 @@ class DmlReprojectionExecutionTest {
     static DSLContext dsl;
     static GraphQL graphql;
 
-    private static final int MAILBOX_BOB = 9;
-
     /**
-     * This class's {@code email.message_no} band, and the range its cleanup deletes. Four classes in
-     * this module write {@code email}; each owns a hundred-wide band so that one class's cleanup
-     * cannot reach another's rows while both are running.
+     * Four classes in this module write {@code email}; this one seeds message numbers 700 to 799 in
+     * this mailbox, so two classes' uncommitted rows never wait on each other's key.
      */
-    private static final int MESSAGE_NO_BAND_START = 700;
-    private static final int MESSAGE_NO_BAND_END = 799;
+    private static final int MAILBOX_BOB = 9;
 
     @BeforeAll
     static void startDatabase() {
-        dsl = SakilaDatabase.dsl();
+        dsl = SakilaDatabase.rolledBackDsl();
 
         graphql = Graphitron.newGraphQL().build();
     }
 
-
-    @AfterEach
-    void revertMutationEffects() {
-        // Bounded at both ends: BulkUpdateSetAgreementExecutionTest owns the 300 band in the same
-        // mailbox, and a band that runs to infinity is a band that overlaps its neighbours.
-        dsl.deleteFrom(DSL.table("email"))
-            .where(DSL.field("mailbox_id", Integer.class).eq(MAILBOX_BOB))
-            .and(DSL.field("message_no", Integer.class).between(MESSAGE_NO_BAND_START, MESSAGE_NO_BAND_END))
-            .execute();
-        dsl.deleteFrom(DSL.table("content"))
-            .where(DSL.field("title", String.class).like("PIN %"))
-            .execute();
-    }
 
     @Test
     void compositeKeySingleUpdate_writesAndReturnsOnlyTheKeyedRow() {
