@@ -1,7 +1,7 @@
 ---
 id: R1274
 title: "A joined-table discriminated interface is read from the store: correct, accepted as consumers declare it, and fast at a hundred and fifty participants"
-status: Spec
+status: Ready
 bucket: feature
 priority: 1
 theme: classification-model
@@ -246,3 +246,12 @@ Non-blocking, for the implementer:
 * **L3's second blocker is not addressed.** L3 is also blocked on "The root query fetchers are emitted from the store", which "Scope against R1228 and RC67" does not mention. The store already reads a parent's key off a parent row that the walk produced: `FrameEmitter`'s batched frame does it with `((Record) env.getSource()).into(<key>)`. R1228 also rules (2026-11-25) that a batched child's `$project` stays the walk's until the projection units flip. So landing 7 does not seem to need store-rendered roots. Say so at landing 7, and re-point L3's blocker on R1228's page when the child load lands.
 * **The grain of `graphitron_participant_detail_join`.** It is stated as "one row per joined-table participant". Round 1 asked for the grain (participant type, base table). Either key the relation on both columns, or state why a participant has one base table. `@discriminator(value:)` takes one value, which suggests one base, but nothing stated refuses a type that implements two discriminated interfaces over different bases.
 * **An inline joined-table child becomes a batched load.** Ruling J's step 3 changes how many statements such a field costs. That is visible to a consumer counting queries, so its landing is a `feat` or `fix`, not a `refactor`.
+
+### Round 4 (session_01WkW2JFqtcPdp1onCKJ5uJb, 2026-12-16): signed off
+
+The round 3 finding is answered. The Goal, the Direction's stage 2 and the Cost now state the per-participant read of ruling F, 1 + k statements, where k is the number of distinct participants on the page with a selected field off the page row. That cost is independent of how many participants the interface declares, which is what the title claims. The Tests name the counts the fixture asserts: 1 + 3, 1 + 1, and 1 for a selection of page-resident fields only. The three non-blocking notes are taken up:
+* landing 7 reads the parent's key as `FrameEmitter` does, and re-points L3's blocker;
+* the participant join is keyed on the participant type and the base table;
+* the inline child's landing is a `feat`.
+
+Non-blocking: a child connection's lookups batch across every parent page in one load, so the bound on k there is the distinct participants across the batch's pages, not one page's size. The fixture's counts are for a single parent, and an assertion under several parents should expect the union.
