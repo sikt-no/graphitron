@@ -1,5 +1,6 @@
-# A key both configured payloads name would carry two values on a configured begin message, so the
-# common payload's entry is reported first.
+# A key both configured payloads name would carry two values on a configured begin message. The
+# common entry is kept, since every message carries it, and the begin entry is refused: the begin
+# payload's entry is the one reported, and the begin message carries the common key alone.
 
 extend schema @withConfiguration(
   outboxTable: "outbox",
@@ -21,5 +22,11 @@ type Mutation {
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'OUTBOX_PAYLOAD_INVALID'", rows: """
   code,                   detail
-  OUTBOX_PAYLOAD_INVALID, "operation: $scope.operationName"
+  OUTBOX_PAYLOAD_INVALID, "operation: $scope.alias"
+  """)
+
+extend schema @expectEquals(relation: "graphitron_outbox_payload_key", rows: """
+  payload, key_name
+  COMMON,  operation
+  COMMON,  execution
   """)

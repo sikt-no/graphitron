@@ -32,7 +32,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -91,7 +90,7 @@ class InsertEmitterExecutionTest {
         var units = new HashMap<String, TypeSpec>();
         payloadFields = new HashMap<>();
         for (var row : read.inserts()) {
-            var rendered = InsertEmitter.render(row, HOST, Optional.empty(), runtime);
+            var rendered = InsertEmitter.render(row, HOST, OutboxQuery.FieldOutbox.none(), runtime);
             host.addMethod(rendered.body());
             rendered.helpers().forEach(host::addMethod);
             var fields = new HashMap<String, String>();

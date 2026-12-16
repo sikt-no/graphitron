@@ -647,6 +647,33 @@
                         </configuration>
                     </execution>
                     <!--
+                        The same schema with every mutation field writing a begin message, @outbox or
+                        not. Disjoint subpackage so it does not disturb the outbox-begin one.
+                    -->
+                    <execution>
+                        <id>rewrite-generate-outbox-every-mutation</id>
+                        <goals>
+                            <goal>generate</goal>
+                        </goals>
+                        <configuration>
+                            <schemaInputs>
+                                <schemaInput>
+                                    <pattern>src/main/resources/graphql/outbox-begin.graphqls</pattern>
+                                </schemaInput>
+                            </schemaInputs>
+                            <jooqPackage>no.sikt.graphitron.rewrite.test.jooq</jooqPackage>
+                            <outputPackage>no.sikt.graphitron.generated.outboxeverymutation</outputPackage>
+                            <outbox combine.self="override">
+                                <table>outbox</table>
+                                <payload>execution: $scope.executionId, response: $scope.responseKey, operation: $scope.operationName</payload>
+                                <begin>
+                                    <fields>EVERY_MUTATION</fields>
+                                    <payload>where: $scope.coordinate</payload>
+                                </begin>
+                            </outbox>
+                        </configuration>
+                    </execution>
+                    <!--
                         A wrong generated scalar value routed into a payload: the schema's @error
                         handler names the client exception under this execution's own output package,
                         which the decode at the call throws. Disjoint subpackage so it does not disturb

@@ -1,18 +1,13 @@
--- An @outbox that is not on a field writing a table with @mutation, nor on a mutation field a
--- @service answers: no write, no message. A field no occurrence reaches writes nothing either.
+-- An @outbox that is not on a mutation writer that writes a table with @mutation or calls a
+-- @service: no write, no message. A routine write is a writer whose @outbox is refused, its
+-- transaction holding only the configured begin message; a field no occurrence reaches writes
+-- nothing either.
 SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_NOT_A_WRITE' AS code,
        CAST(NULL AS VARCHAR) AS detail, 'outbox' AS stage
   FROM graphitron_outbox_message m
- WHERE m.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_write w
-                    WHERE w.graph_name = m.graph_name AND w.coordinate = m.occurrence_coordinate_ref)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer op
-                     JOIN graphitron_field f
-                       ON f.graph_name = m.graph_name AND f.coordinate = m.coordinate
-                     JOIN graphql_root_operation ro
-                       ON ro.graph_name = f.graph_name AND ro.type_name = f.type_name
-                      AND ro.operation = 'MUTATION'
-                    WHERE op.graph_name = m.graph_name AND op.coordinate = m.occurrence_coordinate_ref
-                      AND op.kind = 'SERVICE'))
+ WHERE m.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_occurrence_mutation_writer w
+                    WHERE w.graph_name = m.graph_name AND w.coordinate = m.occurrence_coordinate_ref
+                      AND w.kind <> 'ROUTINE'))
 UNION ALL
 -- An @outbox in a build that configures no outbox target. The configuration has no SDL position, so
 -- the fault is reported at every @outbox it leaves without one.
@@ -24,82 +19,12 @@ SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_NO_T
                       AND (b.table_name IS NOT NULL OR b.function_name IS NOT NULL)))
 UNION ALL
 -- A configured target that does not resolve, reported at every @outbox it serves, the detail naming
--- why: a role graphitron does not fill, a table with no id or with a column no one fills, or a name
--- that matches no one such table or routine. The table is the one graphitron_outbox_named_table
--- states, which the target rule judges, so the reason can name what the rule refused.
+-- why, as graphitron_outbox_target_fault states it once for the graph.
 SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_TARGET_INVALID',
-       CASE WHEN b.table_name IS NOT NULL AND b.function_name IS NOT NULL
-              THEN 'both <table> and <function> are named, name one'
-            WHEN ro.role IS NOT NULL
-              THEN CASE ro.kind WHEN 'COLUMN' THEN '<columns>' ELSE '<parameters>' END || ' binds '
-                   || ro.role || ', a role graphitron does not fill: a message is its type and its'
-                   || ' payload, and a target''s other columns are the database''s'
-            WHEN b.table_name IS NULL
-              THEN '<function> ' || b.function_name || ' is not one procedure or function of the jOOQ'
-                   || ' catalog, no table, whose parameters are the type, text, and the payload, JSON,'
-                   || ' JSONB or text'
-            -- A table that is not one, or lacks a role's column, is named as such before any finer reason.
-            WHEN tn.table_name IS NULL OR NOT EXISTS (SELECT 1 FROM sql_column c
-                             WHERE c.source_name = tn.table_source_name AND c.table_schema = tn.table_schema
-                               AND c.table_name = tn.table_name
-                               AND c.column_name_upper = UPPER(COALESCE((SELECT x.name FROM store_graph_outbox_role x
-                                     WHERE x.graph_name = m.graph_name AND x.kind = 'COLUMN'
-                                       AND x.role = 'type'), 'type')))
-                 OR NOT EXISTS (SELECT 1 FROM sql_column c
-                             WHERE c.source_name = tn.table_source_name AND c.table_schema = tn.table_schema
-                               AND c.table_name = tn.table_name
-                               AND c.column_name_upper = UPPER(COALESCE((SELECT x.name FROM store_graph_outbox_role x
-                                     WHERE x.graph_name = m.graph_name AND x.kind = 'COLUMN'
-                                       AND x.role = 'payload'), 'payload')))
-              THEN '<table> ' || b.table_name || ' is not one table of the jOOQ catalog with a type column'
-                   || ' and a payload column that is JSON, JSONB or text'
-            WHEN NOT EXISTS (
-                   SELECT 1 FROM sql_primary_key pk
-                    WHERE pk.source_name = tn.table_source_name AND pk.table_schema = tn.table_schema
-                      AND pk.table_name = tn.table_name)
-              THEN '<table> ' || b.table_name || ' has no primary key, so a consumer cannot tell a'
-                   || ' message delivered twice from two messages'
-            -- The first NOT NULL column of the table with no default that is no role's column.
-            WHEN (SELECT MIN(c.column_name) FROM sql_column c
-                   WHERE c.source_name = tn.table_source_name AND c.table_schema = tn.table_schema
-                     AND c.table_name = tn.table_name AND NOT c.nullable AND NOT c.defaulted
-                     AND c.column_name_upper NOT IN (
-                           UPPER(COALESCE((SELECT x.name FROM store_graph_outbox_role x
-                                            WHERE x.graph_name = m.graph_name AND x.kind = 'COLUMN'
-                                              AND x.role = 'type'), 'type')),
-                           UPPER(COALESCE((SELECT x.name FROM store_graph_outbox_role x
-                                            WHERE x.graph_name = m.graph_name AND x.kind = 'COLUMN'
-                                              AND x.role = 'payload'), 'payload')))) IS NOT NULL
-              THEN '<table> ' || b.table_name || '''s column ' || (SELECT MIN(c.column_name) FROM sql_column c
-                   WHERE c.source_name = tn.table_source_name AND c.table_schema = tn.table_schema
-                     AND c.table_name = tn.table_name AND NOT c.nullable AND NOT c.defaulted
-                     AND c.column_name_upper NOT IN (
-                           UPPER(COALESCE((SELECT x.name FROM store_graph_outbox_role x
-                                            WHERE x.graph_name = m.graph_name AND x.kind = 'COLUMN'
-                                              AND x.role = 'type'), 'type')),
-                           UPPER(COALESCE((SELECT x.name FROM store_graph_outbox_role x
-                                            WHERE x.graph_name = m.graph_name AND x.kind = 'COLUMN'
-                                              AND x.role = 'payload'), 'payload'))))
-                   || ' is NOT NULL with no default, and graphitron fills only the type and the payload'
-            ELSE '<table> ' || b.table_name || ' is not one table of the jOOQ catalog with a type column'
-                 || ' and a payload column that is JSON, JSONB or text' END, 'outbox'
+       f.fault, 'outbox'
   FROM graphitron_outbox_message m
-  JOIN store_graph_outbox b ON b.graph_name = m.graph_name
-  -- The first role the configuration binds that graphitron does not fill.
-  LEFT JOIN (SELECT r.graph_name, MIN(r.kind) AS kind, MIN(r.role) AS role
-               FROM store_graph_outbox_role r
-              WHERE r.role NOT IN ('type', 'payload')
-              GROUP BY r.graph_name) ro ON ro.graph_name = m.graph_name
-  -- The one table the name matches, where it matches one.
-  LEFT JOIN graphitron_outbox_named_table tn ON tn.graph_name = m.graph_name
- WHERE m.graph_name = ?1 AND ((b.table_name IS NOT NULL OR b.function_name IS NOT NULL)
-   AND ((b.table_name IS NOT NULL AND b.function_name IS NOT NULL)
-        OR ro.role IS NOT NULL
-        OR (b.function_name IS NULL
-            AND NOT EXISTS (SELECT 1 FROM graphitron_outbox_target t WHERE t.graph_name = m.graph_name))
-        OR (b.table_name IS NULL
-            AND NOT EXISTS (SELECT 1 FROM graphitron_outbox_routine_target t
-                             WHERE t.graph_name = m.graph_name))))
+  JOIN graphitron_outbox_target_fault f ON f.graph_name = m.graph_name
+ WHERE m.graph_name = ?1
 UNION ALL
 -- Two @outbox with one event, at each of the two. A begin message is no part of it: every field's
 -- context may carry the configured event, the field telling them apart.
@@ -164,27 +89,21 @@ SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_KEY_
                                        WHERE ec.graph_name = em.graph_name AND ec.payload = 'COMMON'
                                          AND ec.key_name = ep.target_name))))
 UNION ALL
--- The configured payloads' faults, reported at every @outbox: a key one payload names twice, a key
--- both name, or an entry no fill reaches, which the graph's payload keys leave out. Each is a fact of
--- the graph, so the first offending entry is reported, the common payload's before the begin one's,
--- each by position.
+-- The configured payloads' faults, reported at every @outbox: an entry the graph's payload keys
+-- leave out, which is a key one payload names twice, a begin key the common payload names, or an
+-- entry no fill reaches. Each is a fact of the graph, so the first refused entry is reported, the
+-- common payload's before the begin one's, each by position.
 SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_PAYLOAD_INVALID',
        c.key_name || ': ' || c.bound_to, 'outbox'
   FROM graphitron_outbox_message m
   JOIN store_graph_outbox_payload_entry c ON c.graph_name = m.graph_name
- WHERE m.graph_name = ?1 AND ((EXISTS (SELECT 1 FROM store_graph_outbox_payload_entry c2
-                      WHERE c2.graph_name = c.graph_name AND c2.key_name = c.key_name
-                        AND (c2.payload <> c.payload OR c2.position <> c.position))
-          OR NOT EXISTS (SELECT 1 FROM graphitron_outbox_payload_key k
-                          WHERE k.graph_name = c.graph_name AND k.payload = c.payload
-                            AND k.position = c.position))
+ WHERE m.graph_name = ?1
+   AND NOT EXISTS (SELECT 1 FROM graphitron_outbox_payload_key k
+                    WHERE k.graph_name = c.graph_name AND k.payload = c.payload AND k.position = c.position)
    AND NOT EXISTS (SELECT 1 FROM store_graph_outbox_payload_entry ec
                     WHERE ec.graph_name = c.graph_name
                       AND ((ec.payload = c.payload AND ec.position < c.position)
                            OR (ec.payload = 'COMMON' AND c.payload = 'BEGIN'))
-                      AND (EXISTS (SELECT 1 FROM store_graph_outbox_payload_entry ec2
-                                    WHERE ec2.graph_name = ec.graph_name AND ec2.key_name = ec.key_name
-                                      AND (ec2.payload <> ec.payload OR ec2.position <> ec.position))
-                           OR NOT EXISTS (SELECT 1 FROM graphitron_outbox_payload_key ek
-                                           WHERE ek.graph_name = ec.graph_name AND ek.payload = ec.payload
-                                             AND ek.position = ec.position))))
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_outbox_payload_key ek
+                                       WHERE ek.graph_name = ec.graph_name AND ek.payload = ec.payload
+                                         AND ek.position = ec.position))

@@ -73,6 +73,15 @@ final class Sources {
             (connection, key, handle) -> SakilaSessionIdentity.unmount(configuration(connection), handle));
     }
 
+    /** The {@code outboxeverymutation} package, mounted as the shared slice is. */
+    static no.sikt.graphitron.generated.outboxeverymutation.schema.ConnectionSource outboxEveryMutation(String claims,
+            DataSource pool) {
+        return no.sikt.graphitron.generated.outboxeverymutation.schema.ConnectionSources.mounting(
+            key -> pool,
+            (connection, key) -> SakilaSessionIdentity.mount(configuration(connection), claims),
+            (connection, key, handle) -> SakilaSessionIdentity.unmount(configuration(connection), handle));
+    }
+
     /** The {@code outboxbegin} package, mounted as the shared slice is. */
     static no.sikt.graphitron.generated.outboxbegin.schema.ConnectionSource outboxBegin(String claims, DataSource pool) {
         return no.sikt.graphitron.generated.outboxbegin.schema.ConnectionSources.mounting(

@@ -125,7 +125,7 @@ The following parameters apply to every goal:
 | `outbox`
 | `OutboxBinding`
 | (none)
-| Where the messages of every xref:directives/outbox.adoc[`@outbox`] field go. An `<outbox>` block naming either a `<table>` graphitron inserts one row per message into, filling its `type` and `payload` columns (`<columns>` naming others), or a `<function>` it calls once per message with the same two (`<parameters>` naming the parameters), an optional `<payload>` argMapping every message carries, and an optional `<begin>` that turns begin messages on. See <<transactional-outbox,Transactional outbox>>. Omit when no field uses `@outbox`.
+| Where the messages of every xref:directives/outbox.adoc[`@outbox`] field go. An `<outbox>` block naming either a `<table>` graphitron inserts one row per message into, filling its `type` and `payload` columns (`<columns>` naming others), or a `<function>` it calls once per message with the same two (`<parameters>` naming the parameters), an optional `<payload>` argMapping every message carries, and an optional `<begin>` that turns begin messages on. See <<transactional-outbox,Transactional outbox>>. Omit when no field uses `@outbox`; under `<begin><fields>EVERY_MUTATION</fields>` the block also serves every mutation field that can change rows, so it is needed whenever the schema has one.
 
 | `tenantColumn`
 | `String` (database column name)
@@ -436,7 +436,7 @@ The MCP `execute` tool builds its own request on one dev connection, so it needs
 [#transactional-outbox]
 == Transactional outbox
 
-The `<outbox>` block says where the messages of every xref:directives/outbox.adoc[`@outbox`] field go. A schema with an `@outbox` field and no `<outbox>` block fails the build, naming the field.
+The `<outbox>` block says where the messages of every xref:directives/outbox.adoc[`@outbox`] field go. A schema with an `@outbox` field and no `<outbox>` block fails the build, naming the field. Under `<begin><fields>EVERY_MUTATION</fields>` the block also serves every mutation field that can change rows, `@outbox` or not, and a fault in it is then also reported at the element it is in.
 
 [source,xml]
 ----
@@ -465,7 +465,12 @@ CREATE TABLE outbox (
 * `<function>` names a procedure or a function in your jOOQ catalog that graphitron calls once per message, inside the write's transaction and in directive order. It must be a routine the catalog has no table for (not a table-valued function), with two parameters: `type`, text, and `payload`, JSON, JSONB or text. A parameter answers to a role by the name `<parameters>` binds the role to (`<type>p_type</type>`), else by the role's own name, underscores and case aside. The routine gives the event its id and anything else it records. Any value it returns is discarded. The build fails when the name matches no such routine, or two. A routine that is a function with no return value is a procedure here.
 * `<payload>` is an argMapping every message carries, for what belongs on every event. It reads `$scope` sources and `$session.<member>`; arguments and `$result` belong to a field and are not available there. A `$session` entry here makes every `@outbox` message read the handle, so no message can be written on a caller-supplied `DSLContext`. A `<payload>` that does not parse, an entry missing its colon say, fails the build as the configuration is read, naming where the parse stopped.
 
-* `<begin>` turns begin messages on: every field with `@outbox` then writes a begin message first in its transaction, before its write or before its service runs, so a reader of the database's change stream sees the context of the field's changes ahead of them (see xref:directives/outbox.adoc#begin-messages[Begin messages]). It says what every begin message carries unless a field overrides it with `@outbox(on: BEGIN, ...)`:
+* `<begin>` turns begin messages on: a field then writes a begin message first in its transaction, before its write or before its service runs, so a reader of the database's change stream sees the context of the field's changes ahead of them (see xref:directives/outbox.adoc#begin-messages[Begin messages]). `<fields>` says which fields write one:
++
+** `WITH_OUTBOX` (the default): every field with `@outbox`.
+** `EVERY_MUTATION`: every top-level mutation field that can change rows, `@outbox` or not: an `@mutation` write, a `@routine` write or a `@service`. A mutation field that only reads writes none.
++
+It says what every begin message carries unless a field overrides it with `@outbox(on: BEGIN, ...)`:
 +
 [source,xml]
 ----
@@ -473,17 +478,20 @@ CREATE TABLE outbox (
   <function>audit.record_change</function>
   <payload>execution: $scope.executionId, response: $scope.responseKey, field: $scope.coordinate, operation: $scope.operationName</payload>
   <begin>
+    <fields>EVERY_MUTATION</fields>
     <event>Context</event>
     <payload>actor: $session.actor</payload>
   </begin>
 </outbox>
 ----
 +
-`<event>` names the begin message's event; without it a begin message's event is the field's coordinate followed by `.begin`. `<payload>` is an argMapping read like the common `<payload>`: `$scope` and `$session.<member>` only, since it goes on every field's begin message. The common `<payload>` is added to it, and a key in both fails the build. An empty `<begin/>` turns begin messages on with the common `<payload>` only. Every begin message may share one event, and so may every continuation message: the rule that two `@outbox` messages cannot share an event covers `SUCCESS` and `ERROR` messages only. Without `<begin>`, `@outbox(on: BEGIN)` fails the build.
+Any other value of `<fields>` fails the build (`OUTBOX_BEGIN_FIELDS_INVALID`). With `EVERY_MUTATION`, a fault in the outbox configuration is reported at the configuration element it is in, whether or not any field carries `@outbox`.
 +
-A service that says `transactionControl: SERVICE` gets the begin message first in each transaction it opens until one commits, and a continuation message first in each later one (xref:directives/outbox.adoc#service-transactions[A service that commits its own transactions]). So that a reader can group the transactions of one execution of the field, the common `<payload>` must then carry a key reading `$scope.executionId` and one reading `$scope.responseKey`; without them, such a field's `@outbox` fails the build.
+`<event>` names the begin message's event; without it a begin message's event is the field's coordinate followed by `.begin`. `<payload>` is an argMapping read like the common `<payload>`: `$scope` and `$session.<member>` only, since it goes on every field's begin message. The common `<payload>` is added to it, and a key in both fails the build, reported at the begin `<payload>`. An empty `<begin/>` turns begin messages on with the common `<payload>` only. Every begin message may share one event, and so may every continuation message: the rule that two `@outbox` messages cannot share an event covers `SUCCESS` and `ERROR` messages only. Without `<begin>`, `@outbox(on: BEGIN)` fails the build.
++
+A service that says `transactionControl: SERVICE` gets the begin message first in each transaction it opens until one commits, and a continuation message first in each later one (xref:directives/outbox.adoc#service-transactions[A service that commits its own transactions]). So that a reader can group the transactions of one execution of the field, the common `<payload>` must then carry a key reading `$scope.executionId` and one reading `$scope.responseKey`; without them, such a field's `@outbox` fails the build, and under `EVERY_MUTATION` so does the common `<payload>` itself, whether or not the field carries `@outbox`.
 
-Name exactly one of `<table>` and `<function>`. A block naming both, or neither, is reported at every `@outbox` it affects.
+Name exactly one of `<table>` and `<function>`. A block naming both, or neither, is reported at every `@outbox` it affects, and under `EVERY_MUTATION` at the `<outbox>` block too.
 
 An `@outbox(on: ERROR)` message goes to the same target, with the same common payload, but not in the field's transaction: it is written after that transaction rolled back, in a transaction of its own (see xref:directives/outbox.adoc#on-failure[On failure]). How long graphitron waits for a fresh connection to write one on is a runtime setting, xref:runtime-api.adoc#outbox-acquisition-timeout[`withOutboxAcquisitionTimeout`], not a plugin one.
 

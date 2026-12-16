@@ -5,7 +5,9 @@ import no.sikt.graphitron.emit.OutboxQuery.LeafKind;
 import no.sikt.graphitron.emit.OutboxQuery.Message;
 import no.sikt.graphitron.emit.OutboxQuery.Outcome;
 import no.sikt.graphitron.emit.OutboxQuery.PayloadKind;
+import no.sikt.graphitron.emit.OutboxQuery.Begin;
 import no.sikt.graphitron.emit.OutboxQuery.Row;
+import no.sikt.graphitron.emit.OutboxQuery.Site;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.MethodSpec;
@@ -53,7 +55,8 @@ import java.util.Optional;
  * claimed error, read as the response reads it. The success companion writes the
  * {@code SUCCESS} messages only.
  *
- * <p>Where the build configures begin messages, the field's transaction opens with a third,
+ * <p>Where the store states a begin message for the field ({@link OutboxQuery.Begin}), with or without
+ * an {@code @outbox}, the field's transaction opens with a third,
  * {@code static void outboxBegin<Field>(DSLContext tx, DataFetchingEnvironment env)}
  * ({@link #renderBegin}), which writes the field's begin message from bind values only: the
  * arguments, the scope and the session. A field whose service owns its transactions gets a fourth
@@ -86,14 +89,14 @@ public final class OutboxEmitter {
     }
 
     /** The begin companion's generated name: {@code outboxBegin} and the field's name. */
-    public static String beginMethodName(Row row) {
-        var name = row.fieldName();
+    public static String beginMethodName(Begin begin) {
+        var name = begin.fieldName();
         return "outboxBegin" + Character.toUpperCase(name.charAt(0)) + name.substring(1);
     }
 
     /** The continuation companion's generated name: {@code outboxContinue} and the field's name. */
-    public static String continuationMethodName(Row row) {
-        var name = row.fieldName();
+    public static String continuationMethodName(Begin begin) {
+        var name = begin.fieldName();
         return "outboxContinue" + Character.toUpperCase(name.charAt(0)) + name.substring(1);
     }
 
@@ -139,43 +142,41 @@ public final class OutboxEmitter {
      * The call to the begin companion, for the seam to place as the first statement of the field's
      * transaction body: {@code outboxBegin<Field>(DSL.using(tx), env);}.
      */
-    public static CodeBlock beginCall(Row row, String txLocal) {
+    public static CodeBlock beginCall(Begin begin, String txLocal) {
         return CodeBlock.builder()
-            .addStatement("$L($T.using($L), env)", beginMethodName(row), DSL, txLocal)
+            .addStatement("$L($T.using($L), env)", beginMethodName(begin), DSL, txLocal)
             .build();
     }
 
     /**
-     * Renders the begin companion for {@code row}'s begin message, and where it is written first in
-     * each transaction a service opens, the continuation companion: the same keys under the
-     * continuation event. Both write from bind values only, the begin message reading nothing the
-     * field writes.
+     * Renders the begin companion for {@code begin}, the field's own {@code on: BEGIN} message or the
+     * configured one, and where it is written first in each transaction a service opens, the
+     * continuation companion: the same keys under the continuation event. Both write from bind values
+     * only, the begin message reading nothing the field writes, so a field with no {@code @outbox} has
+     * one as readily as a field with one.
      */
-    public static List<MethodSpec> renderBegin(Row row, String outputPackage, Runtime runtime) {
-        Objects.requireNonNull(row, "row");
-        var begin = row.beginMessage().orElseThrow(() -> new IllegalStateException(
-            row.typeName() + "." + row.fieldName() + " has no begin message to render"));
-        var only = row.onlyBegin();
-        if (anyLeaf(only, l -> l.kind() != LeafKind.ARGUMENT && l.kind() != LeafKind.SCOPE
+    public static List<MethodSpec> renderBegin(Begin begin, String outputPackage, Runtime runtime) {
+        Objects.requireNonNull(begin, "begin");
+        if (anyLeaf(begin, l -> l.kind() != LeafKind.ARGUMENT && l.kind() != LeafKind.SCOPE
                 && l.kind() != LeafKind.SESSION)) {
-            throw new IllegalStateException(row.typeName() + "." + row.fieldName()
+            throw new IllegalStateException(begin.typeName() + "." + begin.fieldName()
                 + " reads the result or the error on its begin message, which the store refuses");
         }
         var methods = new ArrayList<MethodSpec>();
-        methods.add(beginLike(only, begin.message(), beginMethodName(row),
+        methods.add(beginLike(begin, begin.message(), beginMethodName(begin),
             "Writes the begin message of {@code $L.$L} first in its transaction, from what the field was\n"
                 + "called with.\n", outputPackage, runtime));
         begin.continuationEvent().ifPresent(event -> {
             var m = begin.message();
             var continuation = new Message(m.ordinal(), m.outcome(), m.writtenIn(), event, m.leaves());
-            methods.add(beginLike(only, continuation, continuationMethodName(row),
+            methods.add(beginLike(begin, continuation, continuationMethodName(begin),
                 "Writes the continuation of {@code $L.$L}'s begin message first in each transaction its\n"
                     + "service opens after the one its begin message committed in.\n", outputPackage, runtime));
         });
         return methods;
     }
 
-    private static MethodSpec beginLike(Row row, Message message, String name, String javadoc,
+    private static MethodSpec beginLike(Site row, Message message, String name, String javadoc,
                                         String outputPackage, Runtime runtime) {
         var method = MethodSpec.methodBuilder(name)
             .addModifiers(Modifier.STATIC)
@@ -358,7 +359,7 @@ public final class OutboxEmitter {
     }
 
     /** The locals the messages share: the scope members they read and the arguments at their roots. */
-    private static CodeBlock prelude(Row row) {
+    private static CodeBlock prelude(Site row) {
         var body = CodeBlock.builder();
         var needsOperation = anyLeaf(row, l -> l.kind() == LeafKind.SCOPE && "operationName".equals(l.path()));
         var needsAlias = anyLeaf(row, l -> l.kind() == LeafKind.SCOPE && "alias".equals(l.path()));
@@ -428,12 +429,12 @@ public final class OutboxEmitter {
         CodeBlock read(String member, String coordinate);
     }
 
-    private static boolean anyLeaf(Row row, java.util.function.Predicate<Leaf> test) {
+    private static boolean anyLeaf(Site row, java.util.function.Predicate<Leaf> test) {
         return row.messages().stream().flatMap(m -> m.leaves().stream()).anyMatch(test);
     }
 
     /** The distinct arguments the messages read, in first-read order. */
-    private static List<String> argumentRoots(Row row) {
+    private static List<String> argumentRoots(Site row) {
         var roots = new LinkedHashSet<String>();
         row.messages().stream().flatMap(m -> m.leaves().stream())
             .filter(l -> l.kind() == LeafKind.ARGUMENT)
@@ -470,7 +471,7 @@ public final class OutboxEmitter {
         return payloadBindingType.endsWith(".JSON") ? "json" : "jsonb";
     }
 
-    private static CodeBlock message(Row row, Message message, boolean listResult,
+    private static CodeBlock message(Site row, Message message, boolean listResult,
                                      List<String> capturedColumns, String outputPackage,
                                      Runtime runtime) {
         var destination = row.target();
@@ -525,7 +526,7 @@ public final class OutboxEmitter {
      * called with it and the event, each at the position of the parameter its role landed in. A written row the select cannot find passes
      * nothing, as the table form inserts nothing.
      */
-    private static CodeBlock routineCall(Row row, Message message, OutboxQuery.RoutineTarget routine,
+    private static CodeBlock routineCall(Site row, Message message, OutboxQuery.RoutineTarget routine,
                                          CodeBlock payload, boolean readsColumns) {
         var b = CodeBlock.builder();
         var body = "body" + message.ordinal();
@@ -557,8 +558,20 @@ public final class OutboxEmitter {
             target.table().javaFieldName(), column.javaName());
     }
 
+    /**
+     * The row a result or error leaf is read through: a begin message reads neither, as
+     * {@link #renderBegin} checks before it renders one.
+     */
+    private static Row rowOf(Site site) {
+        if (site instanceof Row row) {
+            return row;
+        }
+        throw new IllegalStateException(site.typeName() + "." + site.fieldName()
+            + " reads the result or the error on its begin message, which the store refuses");
+    }
+
     /** The statements that add one leaf's entry to the message's list. */
-    private static CodeBlock leaf(Row row, Leaf leaf, String entries, String local, boolean listResult,
+    private static CodeBlock leaf(Site row, Leaf leaf, String entries, String local, boolean listResult,
                                   List<String> capturedColumns, String outputPackage,
                                   Runtime runtime) {
         var key = CodeBlock.of("$T.key($S)", DSL, leaf.key());
@@ -569,15 +582,15 @@ public final class OutboxEmitter {
                     runtime.sessionMember().read(leaf.path(), row.typeName() + "." + row.fieldName()))
                 .build();
             case ARGUMENT -> argumentLeaf(row, leaf, entries, key, local, outputPackage);
-            case ERROR -> errorLeaf(row, leaf, entries, key, local, runtime);
+            case ERROR -> errorLeaf(rowOf(row), leaf, entries, key, local, runtime);
             case ERROR_CONSTRUCT, ERROR_CONSTRUCT_FIELD ->
-                constructedErrorLeaf(row, leaf, entries, key, local, outputPackage, runtime);
+                constructedErrorLeaf(rowOf(row), leaf, entries, key, local, outputPackage, runtime);
             case RESULT_COLUMN -> CodeBlock.builder()
                 .addStatement("$L.add($L.value($L))", entries, key,
                     listResult ? CodeBlock.of("$T.jsonbArrayAgg(t.$L)", DSL, leaf.column().javaName())
                                : CodeBlock.of("t.$L", leaf.column().javaName()))
                 .build();
-            case RESULT_ROOT, RESULT_NODE_ID, RESULT_MEMBER -> row.producer() instanceof OutboxQuery.Service
+            case RESULT_ROOT, RESULT_NODE_ID, RESULT_MEMBER -> rowOf(row).producer() instanceof OutboxQuery.Service
                 ? valueLeaf(row, leaf, entries, key, local, outputPackage)
                 : CodeBlock.builder()
                     .addStatement("$L.add($L.value($L))", entries, key,
@@ -592,7 +605,7 @@ public final class OutboxEmitter {
      * the one key column of it the path names, read off that record. A value missing on the way is a
      * JSON null.
      */
-    private static CodeBlock valueLeaf(Row row, Leaf leaf, String entries, CodeBlock key, String local,
+    private static CodeBlock valueLeaf(Site row, Leaf leaf, String entries, CodeBlock key, String local,
                                        String outputPackage) {
         var b = CodeBlock.builder();
         String current = "result";
@@ -690,7 +703,7 @@ public final class OutboxEmitter {
         return b.endControlFlow().build();
     }
 
-    private static CodeBlock scopeLeaf(Row row, Leaf leaf, String entries, CodeBlock key) {
+    private static CodeBlock scopeLeaf(Site row, Leaf leaf, String entries, CodeBlock key) {
         return switch (leaf.path()) {
             case "coordinate" -> CodeBlock.builder()
                 .addStatement("$L.add($L.value($S))", entries, key, row.typeName() + "." + row.fieldName())
@@ -723,7 +736,7 @@ public final class OutboxEmitter {
      * {@code null} leaves the key absent. The walk follows the landing's stored steps, not the
      * written path, so a key column named past a node id ends on the id it decodes.
      */
-    private static CodeBlock argumentLeaf(Row row, Leaf leaf, String entries, CodeBlock key, String local,
+    private static CodeBlock argumentLeaf(Site row, Leaf leaf, String entries, CodeBlock key, String local,
                                           String outputPackage) {
         var steps = leaf.steps();
         var root = CodeBlock.of("$L", argLocal(steps.getFirst()));
@@ -755,7 +768,7 @@ public final class OutboxEmitter {
      * }
      * }</pre>
      */
-    private static ArgumentReads.Landing landing(Row row, Leaf leaf, String outputPackage) {
+    private static ArgumentReads.Landing landing(Site row, Leaf leaf, String outputPackage) {
         if (leaf.keyPosition() == null) {
             return ArgumentReads.Landing.asIs();
         }
@@ -805,7 +818,7 @@ public final class OutboxEmitter {
      * The encoded node id(s) of the written rows, or the one key column of it a path names: a value,
      * or an array of them for a list result.
      */
-    private static CodeBlock nodeIds(Row row, Leaf leaf, boolean listResult, String outputPackage) {
+    private static CodeBlock nodeIds(Site row, Leaf leaf, boolean listResult, String outputPackage) {
         var encoder = ClassName.get(outputPackage + ".util", "NodeIdEncoder");
         var node = row.nodeKeys().get(leaf.nodeType());
         var columns = node == null ? null : node.columns();

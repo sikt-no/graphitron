@@ -131,12 +131,13 @@ final class TypeFetcherEmissionContext {
     }
 
     /**
-     * The store's {@code @outbox} row for this class's field {@code fieldName}, empty where the
-     * field carries none. A present row obliges the caller to register the companion method it
-     * renders ({@link #addCompanionMethod}) and place the call.
+     * What the store states this class's field {@code fieldName} writes around its write: its
+     * {@code @outbox} row and its begin message, each empty where it has none, read together so no
+     * caller takes the one without the other. Either present obliges the caller to register the
+     * companion methods it renders ({@link #addCompanionMethod}) and place the calls.
      */
-    java.util.Optional<no.sikt.graphitron.emit.OutboxQuery.Row> outboxFor(String fieldName) {
-        return outboxes.rowFor(parentTypeName, fieldName);
+    no.sikt.graphitron.emit.OutboxQuery.FieldOutbox outboxFor(String fieldName) {
+        return outboxes.at(parentTypeName, fieldName);
     }
 
     /**

@@ -1,0 +1,75 @@
+# With <begin><fields>EVERY_MUTATION</fields>, every top-level mutation field that can change rows
+# writes the begin message first in its write transaction, whether or not it carries an @outbox: an
+# INSERT, UPDATE or DELETE, a @routine write and a @service. Each is a mutation writer, stated once
+# with the transaction it writes in, and each writer has one context. A field with its own
+# on: BEGIN keeps it; a service that owns its transactions writes the continuation first in each
+# later transaction. A query field writes none.
+# outbox-begin-with-outbox is the near miss under the default, WITH_OUTBOX.
+
+extend schema @withConfiguration(
+  outboxTable: "outbox",
+  outboxPayload: "execution: $scope.executionId, response: $scope.responseKey",
+  outboxBegin: true,
+  outboxBeginFields: "EVERY_MUTATION"
+)
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+}
+
+type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
+
+input FilmInput { title: String }
+input FilmKeyInput { filmId: Int! @field(name: "film_id") }
+input FilmTitleInput { filmId: Int! @field(name: "film_id") title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+  retitleFilm(in: FilmTitleInput!): ID @mutation(typeName: UPDATE, table: "film")
+  dropFilm(in: FilmKeyInput!): ID @mutation(typeName: DELETE, table: "film")
+  rentFilm(inventoryId: Int!, customerId: Int!): [Rental!]!
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+    @reference(path: [{table: "rental"}])
+  writeInField(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+  writeOwn(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"}, transactionControl: SERVICE)
+  renameFilm(in: FilmInput!): Film
+    @mutation(typeName: INSERT)
+    @outbox(on: BEGIN, argMapping: "requested: in.title")
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_mutation_writer", rows: """
+  coordinate,            kind,    transaction_owner
+  Mutation.createFilm,   INSERT,  GRAPHITRON
+  Mutation.dropFilm,     DELETE,  GRAPHITRON
+  Mutation.renameFilm,   INSERT,  GRAPHITRON
+  Mutation.rentFilm,     ROUTINE, GRAPHITRON
+  Mutation.retitleFilm,  UPDATE,  GRAPHITRON
+  Mutation.writeInField, SERVICE, GRAPHITRON
+  Mutation.writeOwn,     SERVICE, SERVICE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_outbox_context", rows: """
+  coordinate,            source,     event,                       written_in
+  Mutation.createFilm,   CONFIGURED, Mutation.createFilm.begin,   BEFORE_WRITE
+  Mutation.dropFilm,     CONFIGURED, Mutation.dropFilm.begin,     BEFORE_WRITE
+  Mutation.renameFilm,   APPLIED,    Mutation.renameFilm.begin,   BEFORE_WRITE
+  Mutation.rentFilm,     CONFIGURED, Mutation.rentFilm.begin,     BEFORE_WRITE
+  Mutation.retitleFilm,  CONFIGURED, Mutation.retitleFilm.begin,  BEFORE_WRITE
+  Mutation.writeInField, CONFIGURED, Mutation.writeInField.begin, BEFORE_WRITE
+  Mutation.writeOwn,     CONFIGURED, Mutation.writeOwn.begin,     TRANSACTION_START
+  """)
+
+extend schema @expectEquals(relation: "graphitron_outbox_context_continuation", rows: """
+  coordinate,        event
+  Mutation.writeOwn, Mutation.writeOwn.begin.cont
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+extend schema @assertEmpty(relation: "graphitron_configuration_defect", where: "parameter <> 'sessionState'")

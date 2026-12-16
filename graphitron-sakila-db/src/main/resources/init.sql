@@ -2777,6 +2777,17 @@ CREATE TABLE public.mutation_scope_deferred_child (
     marker    text    NOT NULL
 );
 
+-- A marker row written by a routine, for the @routine write of the outbox begin-message fixture:
+-- with every mutation field writing a begin message, the routine's row comes after it.
+CREATE OR REPLACE FUNCTION public.mutation_scope_mark(
+    p_marker TEXT
+) RETURNS TABLE(id INTEGER)
+LANGUAGE sql VOLATILE
+AS $$
+    INSERT INTO mutation_scope_marker (marker) VALUES (p_marker)
+    RETURNING mutation_scope_marker.id
+$$;
+
 -- ===========================
 -- single-schema fixture: one schema generated on its own, into the root package.
 -- ===========================

@@ -1,6 +1,5 @@
 package no.sikt.graphitron.rewrite.generators;
 
-import no.sikt.graphitron.emit.OwnedScope;
 import no.sikt.graphitron.emit.OwnedTransactionBody;
 import no.sikt.graphitron.render.ConnectionKeyHandDown;
 import no.sikt.graphitron.render.CompositeDecodeHelperRegistry;
@@ -1439,8 +1438,9 @@ public class TypeFetcherGenerator {
         var row = found.get();
         var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
         var fetchers = className(units.fetchers(ctx.parentTypeName()));
-        var outbox = ctx.outboxFor(field.name())
-            .filter(r -> r.producer() instanceof no.sikt.graphitron.emit.OutboxQuery.Write);
+        var fieldOutbox = ctx.outboxFor(field.name());
+        var outbox = fieldOutbox.withRow(fieldOutbox.row()
+            .filter(r -> r.producer() instanceof no.sikt.graphitron.emit.OutboxQuery.Write));
         var rendered = no.sikt.graphitron.emit.InsertEmitter.render(row, fetchers, outbox,
             new no.sikt.graphitron.emit.InsertEmitter.Runtime(outputPackage, className(units.selectionOccurrences()),
                 type -> className(units.typeClass(type)),
@@ -1487,8 +1487,9 @@ public class TypeFetcherGenerator {
         var row = found.get();
         var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
         var fetchers = className(units.fetchers(ctx.parentTypeName()));
-        var outbox = ctx.outboxFor(field.name())
-            .filter(r -> r.producer() instanceof no.sikt.graphitron.emit.OutboxQuery.Write);
+        var fieldOutbox = ctx.outboxFor(field.name());
+        var outbox = fieldOutbox.withRow(fieldOutbox.row()
+            .filter(r -> r.producer() instanceof no.sikt.graphitron.emit.OutboxQuery.Write));
         var rendered = no.sikt.graphitron.emit.DeleteEmitter.render(row, outbox,
             new no.sikt.graphitron.emit.DeleteEmitter.Runtime(outputPackage,
                 new no.sikt.graphitron.emit.NodeIdDecodeEmitter.Runtime(
@@ -2139,7 +2140,12 @@ public class TypeFetcherGenerator {
         var rendered = no.sikt.graphitron.emit.RoutineWriteEmitter.render(row, routineWrites, bodyName, liftRef,
             new no.sikt.graphitron.emit.NodeIdDecodeEmitter.Runtime(
                 no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage), outputPackage),
-            OwnedScope.provider(outputPackage));
+            new no.sikt.graphitron.emit.RoutineWriteEmitter.Transaction(ctx.outboxFor(field.name()), outputPackage,
+                outboxRuntime(outputPackage)));
+        rendered.companions().forEach(ctx::addCompanionMethod);
+        if (rendered.readsJsonValue()) {
+            ctx.requestOutboxJsonValue();
+        }
         var entry = no.sikt.graphitron.emit.FrameEmitter.render(frame,
             units.fetcherEntryMethod(ctx.parentTypeName(), field.name()).methodName(),
             rendered.body().returnType(), new no.sikt.graphitron.emit.FrameEmitter.Body.Call(fetchers, bodyName),
@@ -2188,18 +2194,23 @@ public class TypeFetcherGenerator {
             builder.addMethod(no.sikt.graphitron.emit.ProjectionEmitter.componentFetcher(outputPackage, type, read));
             return true;
         }
-        var outbox = ctx.outboxFor(field.name())
-            .filter(row -> row.producer() instanceof no.sikt.graphitron.emit.OutboxQuery.Service)
-            .map(row -> {
-                ctx.requestOutboxJsonValue();
-                return new no.sikt.graphitron.emit.ServiceEmission.Outbox(row, outboxRuntime(outputPackage),
-                    outputPackage, no.sikt.graphitron.emit.OwnedScope.provider(outputPackage),
-                    TenantDslEmitter.ownedConnectionsClass(outputPackage));
-            });
+        // A service's @outbox row, and its begin message, where the store states one: a mutation
+        // writer has a begin message with or without an @outbox.
+        var fieldOutbox = ctx.outboxFor(field.name());
+        var serviceOutbox = fieldOutbox.withRow(fieldOutbox.row()
+            .filter(row -> row.producer() instanceof no.sikt.graphitron.emit.OutboxQuery.Service));
+        var outbox = serviceOutbox.row().isEmpty() && serviceOutbox.begin().isEmpty()
+            ? java.util.Optional.<no.sikt.graphitron.emit.ServiceEmission.Outbox>empty()
+            : java.util.Optional.of(new no.sikt.graphitron.emit.ServiceEmission.Outbox(serviceOutbox,
+                outboxRuntime(outputPackage), outputPackage, no.sikt.graphitron.emit.OwnedScope.provider(outputPackage),
+                TenantDslEmitter.ownedConnectionsClass(outputPackage)));
         var emitted = ctx.services().emit(field.qualifiedName(), field.name(), storeRuntime(ctx, outputPackage),
             outbox);
         if (emitted.isEmpty()) {
             return false;
+        }
+        if (outbox.isPresent()) {
+            ctx.requestOutboxJsonValue();
         }
         emitted.get().methods().forEach(builder::addMethod);
         emitted.get().constants().forEach(builder::addField);
@@ -4864,7 +4875,7 @@ public class TypeFetcherGenerator {
      */
     private static CodeBlock failureRegistration(TypeFetcherEmissionContext ctx, String fieldName,
             String outputPackage) {
-        return ctx.outboxFor(fieldName)
+        return ctx.outboxFor(fieldName).row()
             .filter(row -> row.producer() instanceof no.sikt.graphitron.emit.OutboxQuery.Write)
             .filter(row -> !row.failureMessages().isEmpty())
             .map(row -> {

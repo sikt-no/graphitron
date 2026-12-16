@@ -17,15 +17,20 @@ import static org.jooq.impl.DSL.noCondition;
 /**
  * The writer of {@code graphitron_configuration_defect}, the defects a graph's configuration has at
  * the parameter each is about, and the {@code graphitron_defect} rows above them; and the
- * {@code configuration} stage of the graphitron anchor phase, which judges the {@code <lint>} block
- * and the session.
+ * {@code configuration} stage of the graphitron anchor phase, which judges the {@code <lint>} block,
+ * the session and the {@code <outbox>} block.
  *
  * <p>The stage writes the warning codes the lint block silences, {@code graphitron_suppressed_defect_code},
  * which every reader of a stored warning reads to drop a silenced one, and the declarations the lint
  * block's excluded types match, {@code graphitron_lint_excluded_element}, which the
- * {@code lint-findings} stage reads, then the defects of the lint block and the session as its last
- * statement. It reads the configuration, the declared vocabularies and the element entries, so it
- * only has to run before {@code lint-findings}. The {@code tenant-columns}
+ * {@code lint-findings} stage reads, then the defects of the lint block, the session and the outbox
+ * block as its last statement. It reads the configuration, the declared vocabularies, the element
+ * entries and what the {@code outbox} stage resolved of the outbox block, its target, its payload keys
+ * and the continuations it writes, so it runs after {@code outbox} and before {@code lint-findings}.
+ * Where {@code <begin><fields>} says {@code EVERY_MUTATION}, every mutation writer depends on the
+ * outbox block whether or not it carries {@code @outbox}, so the block's faults are raised here, at
+ * the element that states each, besides at each {@code @outbox} by the {@code outbox} stage, whose
+ * defects are entry defects: a stage prunes its defects by stage, so each stage writes one subtype. The {@code tenant-columns}
  * stage raises the tenant column's defects through {@link #write} from a rule of its own.
  */
 public final class ConfigurationDefects {
@@ -72,7 +77,7 @@ public final class ConfigurationDefects {
      * Writes {@code stage}'s configuration defects in the graph from its {@code rule}, pruning the
      * ones the reading no longer states, the supertype's rows and their details with them. The rule
      * yields a row per part of a defect's detail, numbered: the defect is its rows' parameter, code
-     * and stage, and each row's detail one part of it.
+     * and stage, and each row's detail one part of it, a row with no detail a defect with none.
      */
     public static void write(DSLContext dsl, String graph, String stage, String rule) {
         var c = GRAPHITRON_CONFIGURATION_DEFECT;
@@ -92,7 +97,9 @@ public final class ConfigurationDefects {
             .from(r)
             .join(e).on(DSL.and(key.stream()
                 .map(k -> DSL.field(DSL.name("e", k)).eq(ruleColumn(k)))
-                .toList()));
+                .toList()))
+            // A rule row with no detail states a defect whose code says everything.
+            .where(ruleColumn("DETAIL").isNotNull());
         DefectSupertype.stage(dsl, graph, stage, c, IDENTITY, IDENTITY, parts);
     }
 

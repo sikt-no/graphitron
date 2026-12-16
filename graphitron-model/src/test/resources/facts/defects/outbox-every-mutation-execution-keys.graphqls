@@ -1,0 +1,33 @@
+# Under <begin><fields>EVERY_MUTATION</fields>, a service that owns its transactions writes the
+# continuation of its begin message with or without an @outbox, and a reader joins the two by the
+# execution id and the response key. A common payload with no key reading one of them is a defect at
+# the <outbox><payload> element, the detail naming which: there may be no @outbox to report it at.
+
+extend schema @withConfiguration(
+  outboxTable: "outbox",
+  outboxPayload: "execution: $scope.executionId",
+  outboxBegin: true,
+  outboxBeginFields: "EVERY_MUTATION"
+)
+
+type Film @table(name: "film") { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  writeOwn(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"}, transactionControl: SERVICE)
+}
+
+extend schema @expectEquals(relation: "graphitron_configuration_defect", where: "parameter <> 'sessionState'", rows: """
+  place,             code,                   stage
+  <outbox><payload>, OUTBOX_PAYLOAD_INVALID, configuration
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'OUTBOX_PAYLOAD_INVALID'",
+    rows: """
+  place,             detail
+  <outbox><payload>, no key reads $scope.responseKey
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

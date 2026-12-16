@@ -177,7 +177,7 @@ CREATE TABLE store_graph_outbox (
 );
 COMMENT ON TABLE store_graph_outbox IS 'The <outbox> block of one graph''s build: where the messages of its @outbox fields go, as authored. For example a build configuring <outbox><table>outbox</table></outbox> is one row naming the table, and a build with no block has no row.';
 COMMENT ON COLUMN store_graph_outbox.graph_name IS 'the configuring graph''s partition, anchored by store_graph';
-COMMENT ON COLUMN store_graph_outbox.table_name IS 'the <table> element as written, the outbox table graphitron inserts into, or NULL where none was written; both targets present, or neither, is recorded as written and is a defect at each @outbox it affects';
+COMMENT ON COLUMN store_graph_outbox.table_name IS 'the <table> element as written, the outbox table graphitron inserts into, or NULL where none was written; both targets present, or neither, is recorded as written and is a defect at each @outbox it affects, and at the block where <begin><fields> is EVERY_MUTATION';
 COMMENT ON COLUMN store_graph_outbox.function_name IS 'the <function> element as written, the database function or procedure graphitron calls once per message, or NULL where none was written';
 COMMENT ON COLUMN store_graph_outbox.payload_mapping IS 'the <payload> argMapping as written, the entries every message carries, or NULL where none was written; its entries are the payload entry relation';
 
@@ -193,20 +193,22 @@ CREATE TABLE store_graph_outbox_role (
 COMMENT ON TABLE store_graph_outbox_role IS 'One role the <outbox> block binds to a name of its target: a column of the outbox table or a parameter of the outbox function. For example <columns><type>event_type</type></columns> is one row binding the role type to the column event_type.';
 COMMENT ON COLUMN store_graph_outbox_role.graph_name IS 'the configuring graph''s partition, anchored by store_graph_outbox';
 COMMENT ON COLUMN store_graph_outbox_role.kind IS 'whether the name is a column of the table target or a parameter of the function target, which is the element it was written in';
-COMMENT ON COLUMN store_graph_outbox_role.role IS 'the role as written, type or payload where it is one graphitron fills; open, since nothing upstream has judged it, and a role it does not fill is a defect at each @outbox';
+COMMENT ON COLUMN store_graph_outbox_role.role IS 'the role as written, type or payload where it is one graphitron fills; open, since nothing upstream has judged it, and a role it does not fill is a defect at each @outbox, and at the block where <begin><fields> is EVERY_MUTATION';
 COMMENT ON COLUMN store_graph_outbox_role.name IS 'the column or parameter name as written';
 
 CREATE TABLE store_graph_outbox_begin (
   graph_name      VARCHAR   NOT NULL,
   event           VARCHAR,
   payload_mapping VARCHAR,
+  fields          VARCHAR,
   PRIMARY KEY (graph_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph_outbox (graph_name)
 );
-COMMENT ON TABLE store_graph_outbox_begin IS 'The <begin> element of one graph''s <outbox> block: begin messages are configured, and what each carries where a field does not override it. For example <begin><event>Context</event><payload>actor: $session.userId</payload></begin> is one row, and a build without <begin> has no row.';
+COMMENT ON TABLE store_graph_outbox_begin IS 'The <begin> element of one graph''s <outbox> block: begin messages are configured, for which fields, and what each carries where a field does not override it. For example <begin><event>Context</event><payload>actor: $session.userId</payload></begin> is one row, and a build without <begin> has no row.';
 COMMENT ON COLUMN store_graph_outbox_begin.graph_name IS 'the configuring graph''s partition, anchored by store_graph_outbox';
 COMMENT ON COLUMN store_graph_outbox_begin.event IS 'the <event> element as written, the begin message''s event, or NULL where none was written and the coordinate followed by .begin applies';
 COMMENT ON COLUMN store_graph_outbox_begin.payload_mapping IS 'the <payload> argMapping of <begin> as written, or NULL where none was written; its entries are the payload entry relation''s BEGIN rows';
+COMMENT ON COLUMN store_graph_outbox_begin.fields IS 'the <fields> element as written, which fields write a begin message: WITH_OUTBOX, every field with @outbox, or EVERY_MUTATION, every top-level mutation field that can change rows; NULL where none was written, which every reader takes as WITH_OUTBOX. Open, since nothing upstream has judged it, and any other value is a defect at <outbox><begin><fields>';
 
 CREATE TABLE store_graph_outbox_payload_entry (
   graph_name VARCHAR   NOT NULL,
@@ -7582,6 +7584,10 @@ CREATE TABLE graphitron_configuration_defect (
   stage      VARCHAR NOT NULL,
   place      VARCHAR GENERATED ALWAYS AS (
                CASE parameter WHEN 'disabledRules' THEN '<lint><disabledRules>'
+                              WHEN 'outboxTarget' THEN '<outbox>'
+                              WHEN 'outboxPayload' THEN '<outbox><payload>'
+                              WHEN 'outboxBeginPayload' THEN '<outbox><begin><payload>'
+                              WHEN 'outboxBeginFields' THEN '<outbox><begin><fields>'
                               ELSE '<' || parameter || '>' END) NOT NULL,
   kind       VARCHAR GENERATED ALWAYS AS ('CONFIGURATION') NOT NULL,
   PRIMARY KEY (graph_name, parameter, code, stage),
@@ -7589,14 +7595,15 @@ CREATE TABLE graphitron_configuration_defect (
   FOREIGN KEY (graph_name, place, code, stage, kind)
     REFERENCES graphitron_defect (graph_name, place, code, stage, kind) ON DELETE CASCADE,
   FOREIGN KEY (code) REFERENCES graphitron_defect_type (code),
-  CHECK (parameter IN ('tenantColumn', 'disabledRules', 'sessionState'))
+  CHECK (parameter IN ('tenantColumn', 'disabledRules', 'sessionState', 'outboxTarget', 'outboxPayload',
+                       'outboxBeginPayload', 'outboxBeginFields'))
 );
 COMMENT ON TABLE graphitron_configuration_defect IS 'One defect in a graph''s configuration, at the configuration parameter it is about, under the rule and the stage that raised it. For example <tenantColumn>film_idd</tenantColumn> matching no column of the graph''s catalogs is a TENANT_COLUMN_UNMATCHED row at tenantColumn, and a build with no <sessionState> block a SESSION_STATE_MISSING row at sessionState; a configuration with nothing wrong has no row.';
 COMMENT ON COLUMN graphitron_configuration_defect.graph_name IS 'the graph whose configuration it is';
-COMMENT ON COLUMN graphitron_configuration_defect.parameter IS 'the configuration parameter the defect is about, as the plugin''s reference names it: tenantColumn, disabledRules (the <lint> block''s) or sessionState; with the graph, the code and the stage, the key';
+COMMENT ON COLUMN graphitron_configuration_defect.parameter IS 'the configuration parameter the defect is about, as the plugin''s reference names it: tenantColumn, disabledRules (the <lint> block''s), sessionState, or an element of the <outbox> block, outboxTarget (its target, reported at the block itself), outboxPayload (its <payload>), outboxBeginPayload (its <begin><payload>) or outboxBeginFields (its <begin><fields>); with the graph, the code and the stage, the key';
 COMMENT ON COLUMN graphitron_configuration_defect.code IS 'which defect, a graphitron_defect_type key';
-COMMENT ON COLUMN graphitron_configuration_defect.stage IS 'the stage that raised it, tenant-columns for the tenant column''s and configuration for the lint block''s and the session''s, held to meta_stage through the foreign key into graphitron_defect';
-COMMENT ON COLUMN graphitron_configuration_defect.place IS 'the place graphitron_defect states, the parameter as an author finds it in a build file: <tenantColumn>, <lint><disabledRules> or <sessionState>. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_configuration_defect.stage IS 'the stage that raised it, tenant-columns for the tenant column''s and configuration for the lint block''s, the session''s and the <outbox> block''s, held to meta_stage through the foreign key into graphitron_defect';
+COMMENT ON COLUMN graphitron_configuration_defect.place IS 'the place graphitron_defect states, the parameter as an author finds it in a build file, nested as the build file nests it: <tenantColumn>, <lint><disabledRules>, <sessionState>, <outbox>, <outbox><payload>, <outbox><begin><payload> or <outbox><begin><fields>. Generated, so nothing writes it';
 COMMENT ON COLUMN graphitron_configuration_defect.kind IS 'always CONFIGURATION, the subtype of graphitron_defect this relation is, pinned so the foreign key holds the row to a defect of that kind. Generated, so nothing writes it';
 
 -- The warnings a graph's <lint> block silences by their code, decided once: the entry defects'
@@ -9564,6 +9571,18 @@ COMMENT ON COLUMN graphitron_outbox_target.type_column IS 'the column the event 
 COMMENT ON COLUMN graphitron_outbox_target.payload_column IS 'the column the JSON payload is written to: the one the configuration binds to the role payload, else the one named payload';
 COMMENT ON COLUMN graphitron_outbox_target.payload_kind IS 'JSON where the payload column holds JSON or JSONB and takes the JSON value, TEXT where it holds text and takes the JSON rendered as text';
 
+-- Why the target the <outbox> block names cannot be used, once for the graph: read by the target
+-- defects, at each @outbox and at the configuration, rather than each judging the target again.
+CREATE TABLE graphitron_outbox_target_fault (
+  graph_name VARCHAR NOT NULL,
+  fault      VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name),
+  FOREIGN KEY (graph_name) REFERENCES store_graph_outbox (graph_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_outbox_target_fault IS 'Why one graph''s configured outbox target cannot be used, decided once for the graph. For example <outbox><table>outbox</table></outbox> over a table with no primary key is one row whose fault says the table has none, and a block whose target resolves, or that names none, has no row.';
+COMMENT ON COLUMN graphitron_outbox_target_fault.graph_name IS 'the configuring graph''s partition, anchored by store_graph_outbox; the whole key';
+COMMENT ON COLUMN graphitron_outbox_target_fault.fault IS 'what is wrong, as an author reads it in the defect''s detail: both targets named, a role graphitron does not fill, a name matching no one usable table or routine, a table with no primary key, or a NOT NULL column with no default that no role fills; display material, never a dimension';
+
 -- The table the <outbox> block names, resolved by name alone: read by the target rule, which judges
 -- whether it can take a message, and by the outbox defects, which say why it cannot.
 CREATE TABLE graphitron_outbox_named_table (
@@ -10726,6 +10745,27 @@ COMMENT ON COLUMN graphitron_occurrence_producer_service.constructor_descriptor 
 COMMENT ON COLUMN graphitron_occurrence_producer_service.validates IS 'whether the service''s outcome claims validation: a member of its outcome''s errors field is an @error with a VALIDATION handler, so the arguments its call builds are validated before the call. Decided once here, so the emitter''s validation pass, the refusal of a validating service where validation is not generated and the advisory on a column it cannot check read one fact';
 COMMENT ON COLUMN graphitron_occurrence_producer_service.owns_transactions IS 'whether the service owns its transactions: the @service the call came from says transactionControl: SERVICE, and false where it says GRAPHITRON or nothing. Decided once here, so the emitter''s service-controlled wrapper and the timing of the field''s @outbox success messages (graphitron_outbox_message.written_in) read one fact';
 
+-- Each top-level mutation field whose producer can change rows, and who owns the transaction it
+-- writes in, stated once: read by the outbox stage's context rule and @outbox defects and by the
+-- emitter's service fetcher, rather than each joining the producer to the mutation root again.
+CREATE TABLE graphitron_occurrence_mutation_writer (
+  graph_name        VARCHAR NOT NULL,
+  coordinate        VARCHAR NOT NULL,
+  kind              VARCHAR NOT NULL,
+  transaction_owner VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate, kind)
+    REFERENCES graphitron_occurrence_producer (graph_name, coordinate, kind) ON DELETE CASCADE,
+  CHECK (kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE', 'SERVICE')),
+  CHECK (transaction_owner IN ('GRAPHITRON', 'SERVICE')),
+  CHECK (transaction_owner = 'GRAPHITRON' OR kind = 'SERVICE')
+);
+COMMENT ON TABLE graphitron_occurrence_mutation_writer IS 'One top-level mutation field whose producer can change rows, and whose transaction it writes in. For example Mutation.createFilm with @mutation(typeName: INSERT) is an INSERT writer in graphitron''s transaction, and a mutation field whose @service says transactionControl: SERVICE a SERVICE writer in the service''s own.';
+COMMENT ON COLUMN graphitron_occurrence_mutation_writer.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_mutation_writer.coordinate IS 'the producing occurrence, a field of the mutation root, so its coordinate is the field''s, Type.field; the whole key';
+COMMENT ON COLUMN graphitron_occurrence_mutation_writer.kind IS 'what the producer runs: a write, INSERT, UPDATE or DELETE, a @routine write, ROUTINE, or a @service, SERVICE; pinned to the producer''s by the foreign key. A field on the mutation root that only reads, a LOOKUP, is no writer';
+COMMENT ON COLUMN graphitron_occurrence_mutation_writer.transaction_owner IS 'who opens the transaction the field writes in: SERVICE where the @service says transactionControl: SERVICE (graphitron_occurrence_producer_service.owns_transactions), GRAPHITRON otherwise, the field''s write committing as soon as it is done';
+
 CREATE TABLE graphitron_occurrence_call_parameter (
   graph_name         VARCHAR   NOT NULL,
   coordinate         VARCHAR   NOT NULL,
@@ -11531,7 +11571,8 @@ COMMENT ON COLUMN graphitron_outbox_written_key.origin IS 'MESSAGE where the @ou
 COMMENT ON COLUMN graphitron_outbox_written_key.position IS 'the writing entry''s 0-based place in its mapping: the argMapping string''s for a MESSAGE key, the common payload''s for a COMMON one';
 COMMENT ON COLUMN graphitron_outbox_written_key.bound_to IS 'the writing entry''s right side as written: a sigil with its path, or an argument path';
 
--- The context of each field with an @outbox in a graph that configures begin messages: the begin
+-- The context of each field that writes a begin message in a graph that configures them: every
+-- mutation writer with an @outbox, or every one where <fields> says EVERY_MUTATION. The begin
 -- message its transaction opens with, the field's own or the configured one.
 CREATE TABLE graphitron_outbox_context (
   graph_name VARCHAR NOT NULL,
@@ -11541,12 +11582,15 @@ CREATE TABLE graphitron_outbox_context (
   written_in VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name) REFERENCES store_graph_outbox_begin (graph_name) ON DELETE CASCADE,
+  -- Only a mutation writer writes a begin message: OUTBOX_NOT_A_WRITE keeps @outbox to writers.
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence_mutation_writer (graph_name, coordinate) ON DELETE CASCADE,
   CHECK (source IN ('APPLIED', 'CONFIGURED')),
   CHECK (written_in IN ('BEFORE_WRITE', 'TRANSACTION_START'))
 );
-COMMENT ON TABLE graphitron_outbox_context IS 'The begin message one field with an @outbox opens its transaction with, in a graph that configures begin messages: the field''s own on: BEGIN, or the configured one. For example <begin><event>Context</event></begin> gives Mutation.createFilm a CONFIGURED context under the event Context, and an @outbox(on: BEGIN) on it an APPLIED one instead.';
+COMMENT ON TABLE graphitron_outbox_context IS 'The begin message one field that writes one opens its transaction with, in a graph that configures begin messages: the field''s own on: BEGIN, or the configured one. For example <begin><event>Context</event></begin> gives Mutation.createFilm, which carries an @outbox, a CONFIGURED context under the event Context, an @outbox(on: BEGIN) on it an APPLIED one instead, and <fields>EVERY_MUTATION</fields> a CONFIGURED one to every mutation writer, @outbox or not.';
 COMMENT ON COLUMN graphitron_outbox_context.graph_name IS 'the owning graph''s partition, anchored by its begin configuration';
-COMMENT ON COLUMN graphitron_outbox_context.coordinate IS 'the field, Type.field';
+COMMENT ON COLUMN graphitron_outbox_context.coordinate IS 'the field, Type.field, a mutation writer: one with an @outbox, or any where the begin configuration''s fields is EVERY_MUTATION';
 COMMENT ON COLUMN graphitron_outbox_context.source IS 'whose begin message it is: APPLIED, the field''s own on: BEGIN, whose message row holds its keys; CONFIGURED, the <begin> configuration''s, whose keys are the graph''s payload keys';
 COMMENT ON COLUMN graphitron_outbox_context.event IS 'the event the begin message is published under, the applied message''s, else the configured one, else the coordinate followed by .begin';
 COMMENT ON COLUMN graphitron_outbox_context.written_in IS 'where it is written: BEFORE_WRITE, first in the field''s transaction; TRANSACTION_START, first in each transaction a service that owns its transactions opens, the continuation in every one after the first';
@@ -11623,7 +11667,7 @@ CREATE TABLE graphitron_outbox_payload_key (
     REFERENCES store_graph_outbox_payload_entry (graph_name, payload, position) ON DELETE CASCADE,
   CHECK (fill IN ('SCOPE', 'SESSION_MEMBER'))
 );
-COMMENT ON TABLE graphitron_outbox_payload_key IS 'One entry of a configured outbox payload a fill reaches: a member of $scope, or the one member of the session handle its spelling names. For example <payload>actor: $session.userId, operation: $scope.operationName</payload> gives actor filled by the session member userId and operation by the scope member operationName.';
+COMMENT ON TABLE graphitron_outbox_payload_key IS 'One entry of a configured outbox payload a fill reaches and whose key is its own, the one entry naming it in its payload and, for a begin entry, one the common payload does not name: a member of $scope, or the one member of the session handle its spelling names. For example <payload>actor: $session.userId, operation: $scope.operationName</payload> gives actor filled by the session member userId and operation by the scope member operationName.';
 COMMENT ON COLUMN graphitron_outbox_payload_key.graph_name IS 'the configuring graph''s partition, anchored by the payload entry';
 COMMENT ON COLUMN graphitron_outbox_payload_key.payload IS 'which configured mapping the entry belongs to, COMMON or BEGIN, as on the payload entry';
 COMMENT ON COLUMN graphitron_outbox_payload_key.position IS 'the entry''s position within its mapping, as on the payload entry';
@@ -14872,6 +14916,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-producers', 'graphitron_occurrence_producer_node'),
   ('occurrence-producers', 'graphitron_occurrence_producer_routine'),
   ('occurrence-producers', 'graphitron_occurrence_producer_service'),
+  ('occurrence-producers', 'graphitron_occurrence_mutation_writer'),
   ('occurrence-producers', 'graphitron_occurrence_producer_write'),
   ('occurrence-bindings', 'graphitron_occurrence_producer_write_returning'),
   ('occurrence-source-claims', 'graphitron_field_handed_class'),
@@ -14921,6 +14966,7 @@ INSERT INTO meta_stage_write VALUES
   ('outbox', 'graphitron_outbox_payload_key'),
   ('outbox', 'graphitron_outbox_routine_target'),
   ('outbox', 'graphitron_outbox_target'),
+  ('outbox', 'graphitron_outbox_target_fault'),
   ('outbox', 'graphitron_outbox_written_key'),
   ('tenant-columns', 'graphitron_tenant_column_match'),
   ('tenant-columns', 'graphitron_tenant_column'),
@@ -15028,6 +15074,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('binding-claims', 'table-types'),
   ('call-context-keys', 'code-references'),
   ('code-references', 'macro-expansion'),
+  ('configuration', 'outbox'),
   ('directive-applications', 'code-references'),
   ('argmapping-landings', 'directive-applications'),
   ('assert-types', 'directive-applications'),
@@ -15810,7 +15857,7 @@ INSERT INTO meta_grain VALUES
    'one key of one @outbox message''s payload, in one graph',
    'graph_name, coordinate, ordinal, key_name', 'sdl'),
   ('outbox-context',
-   'one field with an @outbox, in one graph that configures begin messages',
+   'one field that writes a begin message, in one graph that configures begin messages',
    'graph_name, coordinate', 'sdl'),
   ('graph-outbox',
    'one graph whose build configures an outbox for its @outbox fields',
@@ -17111,6 +17158,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A field has more than one @outbox(on: BEGIN), and its transaction opens with one begin message: keep one.'),
   ('OUTBOX_BEGIN_NOT_CONFIGURED', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_BEGIN_NOT_CONFIGURED',
    'An @outbox(on: BEGIN) overrides the configured begin message, and the <outbox> block configures no <begin>: add one, or remove the override.'),
+  ('OUTBOX_BEGIN_FIELDS_INVALID', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_BEGIN_FIELDS_INVALID',
+   'The <outbox> block''s <begin><fields> says which fields write a begin message, and names neither WITH_OUTBOX, every field with @outbox, nor EVERY_MUTATION, every top-level mutation field that can change rows: write one of the two, or remove the element to mean the first.'),
   ('PIVOT_AT_ROOT', 'error', 'GRAPHITRON', 'GRAPHITRON_PIVOT_AT_ROOT',
    'A root field, of a query or a mutation, carries @pivot, which folds an aggregate of the rows its path reaches into its parent''s row, and a root field has no parent row: move the field onto a @table type and read it from there.'),
   ('SUBSCRIPTION_FIELD', 'error', 'UNSUPPORTED', 'GRAPHITRON_SUBSCRIPTION_FIELD',
@@ -17413,6 +17462,10 @@ INSERT INTO meta_relation VALUES
    'The call a SERVICE producer makes, its method in graphitron_occurrence_call_method, and, for an instance method, the constructor its object is made with; one row per service producer whose method resolved.',
    'For example Query.titleByFilmIdViaInstance calls SampleInstanceService.titleByFilmId on an object SampleInstanceService(DSLContext) makes.',
    'Stated per occurrence rather than per declared field, since a field reached under two parents can start differently under each; read today off the field-keyed producer relations through the occurrence''s field, so the two agree until the rule reads the occurrence''s source, and written by occurrence-producers ahead of the source''s loop, whose sources read it.'),
+  ('graphitron_occurrence_mutation_writer', 'graph-occurrence', 'graphitron',
+   'One top-level mutation field whose producer can change rows, and whose transaction it writes in.',
+   'For example Mutation.createFilm with @mutation(typeName: INSERT) is an INSERT writer in graphitron''s transaction, and a mutation field whose @service says transactionControl: SERVICE a SERVICE writer in the service''s own.',
+   'Whether a mutation field changes rows, and in whose transaction, was re-derived wherever it was read: the outbox context rule, the @outbox placement defect and the service emitter each joined the producer to the mutation root and read the service''s transaction control. Stated once here, at the producer''s grain, written by occurrence-producers as its anchoring step from the producer, its service subtype and the mutation root, so each of them reads one row. A subtype of the producer by its kind, cascading from it.'),
   ('graphitron_occurrence_producer_node', 'graph-occurrence', 'graphitron',
    'The argument a node fetcher decodes: one row per query-root field returning the Node interface that has an argument named id, or ids where it returns a list.',
    'For example Query.node(id: ID!): Node decodes id, and Query.nodes(ids: [ID!]!): [Node]! decodes ids.',
@@ -17720,13 +17773,13 @@ INSERT INTO meta_relation VALUES
   ('store_graph_outbox', 'graph-outbox', 'store',
    'The <outbox> block of one graph''s build: where the messages of its @outbox fields go, as authored.',
    'For example a build configuring <outbox><table>outbox</table></outbox> is one row naming the table, and a build with no block has no row.',
-   'Configuration rather than a reading, transcribed as written and resolved nowhere: the table and function are names the derivation resolves against the catalog, and a block naming both targets or neither is recorded and reported at each @outbox it affects, because a defect has to sit at an SDL position and the configuration has none. Row presence is the fact, as for the maximum page size: no block, no row.'),
+   'Configuration rather than a reading, transcribed as written and resolved nowhere: the table and function are names the derivation resolves against the catalog, and a block naming both targets or neither is recorded and reported at each @outbox it affects, and at the block itself where <begin><fields> is EVERY_MUTATION: it is recorded rather than refused as the pom is read, so it is judged where it is reported. Row presence is the fact, as for the maximum page size: no block, no row.'),
   ('store_graph_outbox_role', 'graph-outbox-role', 'store',
    'One role the <outbox> block binds to a name of its target: a column of the outbox table or a parameter of the outbox function.',
    'For example <columns><type>event_type</type></columns> is one row binding the role type to the column event_type.',
    'Kept apart from the block because the roles are a set of bindings, not a column each: the table target binds columns and the function target binds parameters, under one key. The kind says which element wrote it. Defaults the target applies where a role is not bound are a resolution and live in the derivation.'),
   ('store_graph_outbox_begin', 'graph-outbox', 'store',
-   'The <begin> element of one graph''s <outbox> block: begin messages are configured, and what each carries where a field does not override it.',
+   'The <begin> element of one graph''s <outbox> block: begin messages are configured, for which fields, and what each carries where a field does not override it.',
    'For example <begin><event>Context</event><payload>actor: $session.userId</payload></begin> is one row, and a build without <begin> has no row.',
    'Configuration rather than a reading, transcribed as written. Row presence is the fact that begin messages are on, so the rules that depend on it read an EXISTS instead of a flag column whose NULL would follow from whether the element was written; an empty <begin/> is a row with no event and no mapping.'),
   ('store_graph_outbox_payload_entry', 'graph-outbox-payload-position', 'store',
@@ -18045,7 +18098,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_configuration_defect', 'configuration-defect', 'graphitron',
    'One defect in a graph''s configuration, at the configuration parameter it is about, under the rule and the stage that raised it.',
    'For example <tenantColumn>film_idd</tenantColumn> matching no column of the graph''s catalogs is a TENANT_COLUMN_UNMATCHED row at tenantColumn, and a build with no <sessionState> block a SESSION_STATE_MISSING row at sessionState; a configuration with nothing wrong has no row.',
-   'A configuration that is wrong is a defect like any other, stored so the build, the editor and the MCP server read one verdict rather than the build alone failing on it. No document wrote it, so its place is the parameter, named under its graph: every run has that place, where a build file is one only a Maven run reads from. Keyed by the parameter and the code rather than by what the defect is about, since several of those (the ids a <disabledRules> cannot disable, the tables a tenant pattern names two columns on) are one thing for the author to fix, and some defects are an absence with nothing to point at; what each is about is read off the relations its rule reads, and the detail names it. Written by the stage holding the facts each judges, tenant-columns for the pattern and configuration for the lint block and the session, in the same staged merge as the supertype.'),
+   'A configuration that is wrong is a defect like any other, stored so the build, the editor and the MCP server read one verdict rather than the build alone failing on it. No document wrote it, so its place is the parameter, named under its graph: every run has that place, where a build file is one only a Maven run reads from. Keyed by the parameter and the code rather than by what the defect is about, since several of those (the ids a <disabledRules> cannot disable, the tables a tenant pattern names two columns on) are one thing for the author to fix, and some defects are an absence with nothing to point at; what each is about is read off the relations its rule reads, and the detail names it. Written by the stage holding the facts each judges, tenant-columns for the pattern and configuration for the lint block, the session and the <outbox> block, which it judges after the outbox stage has resolved it, in the same staged merge as the supertype.'),
   ('graphitron_entry_defect', 'graphitron-entry-defect', 'graphitron',
    'A defect a schema has at the written position an author edits to fix it, under the code naming the rule and the stage raising it: the subtype of graphitron_defect at a written position, which a gatherer extends with detail relations where a defect has more to say than its code and detail.',
    'For example an @orderBy on a @routine mutation field draws one row at the @orderBy''s line, reading READ_SURFACE_ON_WRITE; a detail relation such as graphitron_entry_defect_claim is keyed by this key, with a foreign key to it ON DELETE CASCADE, so a pruned defect takes its details with it.',
@@ -18119,9 +18172,9 @@ INSERT INTO meta_relation VALUES
    'For example <outbox><table>outbox</table></outbox> over a table with a primary key, a type and a payload column, and defaults for its other columns gives one row naming it and the two columns; a configuration that resolves to no one such table has no row and is a defect at each @outbox.',
    'Stored by the outbox stage from graphitron_outbox_target''s rule, one row per graph, so its readers, the outbox defects and OutboxQuery, read a row rather than resolving the configuration against the catalog again. A view over the configuration and the catalog, both read before the graphitron gatherer anchors, so the rule is stated once and nothing stores its answer: one row per graph, the key the configuration already has. The table resolves through the graph''s own sources, so a sibling graph''s tables never answer, and an unqualified name must be unambiguous. A role the configuration does not bind takes its own name. A message is a business event, so graphitron fills its type and its payload and nothing else: the table needs a primary key, which is the id a consumer drops a second delivery by, and every other NOT NULL column needs a default, the event''s id and timestamp being the database''s to fill. Routing and keying are the relay''s.'),
   ('graphitron_outbox_context', 'outbox-context', 'graphitron',
-   'The begin message one field with an @outbox opens its transaction with, in a graph that configures begin messages: the field''s own on: BEGIN, or the configured one.',
-   'For example <begin><event>Context</event></begin> gives Mutation.createFilm a CONFIGURED context under the event Context, and an @outbox(on: BEGIN) on it an APPLIED one instead.',
-   'Stated once per field because the emitter needs one answer to what the field''s transaction opens with, whether the field wrote an on: BEGIN or not: a configured begin message is no directive application, so it has no message row, and its event and placement are decided here as the message rule decides an applied one''s. Written by the outbox stage after the keys, cascading from the begin configuration, so a graph that drops <begin> drops every context.'),
+   'The begin message one field that writes one opens its transaction with, in a graph that configures begin messages: the field''s own on: BEGIN, or the configured one.',
+   'For example <begin><event>Context</event></begin> gives Mutation.createFilm, which carries an @outbox, a CONFIGURED context under the event Context, an @outbox(on: BEGIN) on it an APPLIED one instead, and <fields>EVERY_MUTATION</fields> a CONFIGURED one to every mutation writer, @outbox or not.',
+   'Stated once per field because the emitter needs one answer to what the field''s transaction opens with, whether the field wrote an on: BEGIN or not: a configured begin message is no directive application, so it has no message row, and its event and placement are decided here as the message rule decides an applied one''s. Written by the outbox stage after the keys, from the mutation writers, cascading from the begin configuration and from the writer, so a graph that drops <begin> drops every context.'),
   ('graphitron_outbox_context_applied', 'outbox-context', 'graphitron',
    'The message an APPLIED context is: the field''s own on: BEGIN, the first by ordinal.',
    'For example @outbox(on: BEGIN, argMapping: "film: in.id") at ordinal 1 of Mutation.createFilm gives one row naming ordinal 1.',
@@ -18131,9 +18184,13 @@ INSERT INTO meta_relation VALUES
    'For example a CONFIGURED context of Mutation.writeOwn under Context gives one row with the event Context.cont.',
    'A subtype of the context rather than a nullable column on it, since only a context written in a service''s own transactions has one; it has no keys of its own, the continuation carrying the begin message''s. Its rule writes a row exactly for a TRANSACTION_START context, which the fact documents pin.'),
   ('graphitron_outbox_payload_key', 'graph-outbox-payload-position', 'graphitron',
-   'One entry of a configured outbox payload a fill reaches: a member of $scope, or the one member of the session handle its spelling names.',
+   'One entry of a configured outbox payload a fill reaches and whose key is its own, the one entry naming it in its payload and, for a begin entry, one the common payload does not name: a member of $scope, or the one member of the session handle its spelling names.',
    'For example <payload>actor: $session.userId, operation: $scope.operationName</payload> gives actor filled by the session member userId and operation by the scope member operationName.',
-   'Stated once for the graph because a configured payload reads nothing a field decides, so its keys are the same at every message: the message key rule copies a common entry''s fill from here rather than judging the entry again at each message, and the payload defect reports an entry with no row here. Written by the outbox stage from its own rule before the written keys, and cascading from the payload entry it resolves.'),
+   'Stated once for the graph because a configured payload reads nothing a field decides, so its keys are the same at every message: the message key rule copies a common entry''s fill from here rather than judging the entry again at each message, and every payload defect arm, at each @outbox and at the configuration, reports an entry with no row here, so the refusal is decided once. A key both payloads name keeps its common entry and refuses its begin one, which is where the clash is reported. Written by the outbox stage from its own rule before the written keys, and cascading from the payload entry it resolves.'),
+  ('graphitron_outbox_target_fault', 'graph-outbox', 'graphitron',
+   'Why one graph''s configured outbox target cannot be used, decided once for the graph.',
+   'For example <outbox><table>outbox</table></outbox> over a table with no primary key is one row whose fault says the table has none, and a block whose target resolves, or that names none, has no row.',
+   'The target is judged against the catalog once per graph, and its defect is reported where an author fixes it: at each @outbox the block serves, and at the block itself where <fields>EVERY_MUTATION</fields> has every mutation writer depend on it with or without an @outbox. Stored so both arms read one fault rather than each restating the judgement. Written by the outbox stage after the targets, whose absence it explains, and cascading from the block.'),
   ('graphitron_outbox_named_table', 'graph-outbox', 'graphitron',
    'The one catalog table the <table> of one graph''s <outbox> block names, through the graph''s own sources.',
    'For example <outbox><table>outbox</table></outbox> over a catalog with one table named outbox gives one row naming it, and a name that two tables answer to, or none, gives no row.',

@@ -138,10 +138,10 @@ public final class InsertEmitter {
     }
 
     /**
-     * Renders {@code row} into {@code host}, with {@code outbox} the store's {@code @outbox} row for the
-     * field, empty where it has none.
+     * Renders {@code row} into {@code host}, with {@code outbox} what the store states the field writes
+     * around its write: its {@code @outbox} row and its begin message, each empty where it has none.
      */
-    public static Rendered render(InsertQuery.Row row, ClassName host, Optional<OutboxQuery.Row> outbox,
+    public static Rendered render(InsertQuery.Row row, ClassName host, OutboxQuery.FieldOutbox outbox,
                                   Runtime runtime) {
         var columns = row.build();
         var helpers = new ArrayList<MethodSpec>();

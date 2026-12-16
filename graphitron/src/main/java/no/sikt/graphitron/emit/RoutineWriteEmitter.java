@@ -40,7 +40,10 @@ import java.util.Set;
  * The routine never appears in the follow-up {@code FROM}: re-invoking it would re-execute the write.
  * The write commits as soon as the capture is done ({@link OwnedScope#committedWrite}), before the
  * follow-up reads: an error in the routine rolls the write back, and an error in the follow-up is a
- * read's, which cannot undo the committed write and which no {@code @error} handler claims.
+ * read's, which cannot undo the committed write and which no {@code @error} handler claims. The
+ * transaction is {@link OwnedTransactionBody}'s, the capture its {@link OwnedTransactionBody.Expression}
+ * write, so where the store states a begin message for the field it is written first in the same
+ * transaction, as for any other write graphitron owns.
  *
  * <p>The routine's arguments are the store's fills, {@link RoutineArgumentQuery.Argument}, read off
  * the request by {@link RoutineArgumentEmitter}, which a routine read on the query root shares, all
@@ -66,11 +69,28 @@ public final class RoutineWriteEmitter {
 
     /**
      * The body and the helpers it calls, each node id's decode, which the caller adds to the class
-     * beside the body.
+     * beside the body; and the outbox companions its transaction calls, which the caller adds to the
+     * class as companions, declaring {@link OutboxEmitter#JSON_VALUE_HELPER} where
+     * {@code readsJsonValue}.
      */
-    public record Rendered(MethodSpec body, List<MethodSpec> helpers) {
+    public record Rendered(MethodSpec body, List<MethodSpec> helpers, List<MethodSpec> companions,
+                           boolean readsJsonValue) {
         public Rendered {
             helpers = List.copyOf(helpers);
+            companions = List.copyOf(companions);
+        }
+    }
+
+    /**
+     * What the write's transaction is rendered with: what the store states the field writes around
+     * its write, the package the transaction provider and the companions' node-id encoder are under,
+     * and what the companions take from the generated runtime.
+     */
+    public record Transaction(OutboxQuery.FieldOutbox outbox, String outputPackage, OutboxEmitter.Runtime runtime) {
+        public Transaction {
+            java.util.Objects.requireNonNull(outbox, "outbox");
+            java.util.Objects.requireNonNull(outputPackage, "outputPackage");
+            java.util.Objects.requireNonNull(runtime, "runtime");
         }
     }
 
@@ -86,26 +106,34 @@ public final class RoutineWriteEmitter {
      * @param lift              the method {@link LiftEmitter#lift} rendered for a records result's
      *                          lift; read for a records result only
      * @param decode            the generated runtime a node id is decoded through
-     * @param transactionProvider the emitted provider the write's transaction is opened through,
-     *                          from {@link OwnedScope#provider}
+     * @param transaction       what the write's transaction is rendered with; the store refuses an
+     *                          {@code @outbox} on a routine write, so its outbox carries a begin
+     *                          message at most
      */
     public static Rendered render(Row row, Rows rows, String bodyName, Optional<CallEmitter.Lift> lift,
-            NodeIdDecodeEmitter.Runtime decode, ClassName transactionProvider) {
+            NodeIdDecodeEmitter.Runtime decode, Transaction transaction) {
+        if (transaction.outbox().row().isPresent()) {
+            throw new IllegalStateException("Graphitron generator bug (routine write): " + row.typeName() + "."
+                + row.fieldName() + " has an @outbox row, which the store refuses on a routine write");
+        }
         var reads = new ArrayList<CodeBlock>();
         var helpers = new ArrayList<MethodSpec>();
         var call = routineCall(row, rows, decode, reads, helpers);
+        var emitted = new ArrayList<OwnedTransactionBody.Emitted>();
         var body = switch (row) {
             case RecordsResult records -> recordsLift(records, bodyName, lift.orElseThrow(
                 () -> new IllegalArgumentException("the records result at " + records.typeName() + "."
                     + records.fieldName() + " is rendered with no lift to hand its keys to")),
-                call, reads, transactionProvider);
-            case ObjectResult object -> objectResultKeys(object, bodyName, call, reads, transactionProvider);
+                call, reads, transaction, emitted);
+            case ObjectResult object -> objectResultKeys(object, bodyName, call, reads, transaction, emitted);
         };
-        return new Rendered(body, helpers);
+        return new Rendered(body, helpers, emitted.stream().flatMap(e -> e.companions().stream()).toList(),
+            emitted.stream().anyMatch(OwnedTransactionBody.Emitted::readsJsonValue));
     }
 
     private static MethodSpec recordsLift(RecordsResult row, String bodyName, CallEmitter.Lift lift,
-            CodeBlock call, List<CodeBlock> reads, ClassName transactionProvider) {
+            CodeBlock call, List<CodeBlock> reads, Transaction transaction,
+            List<OwnedTransactionBody.Emitted> emitted) {
         boolean isList = row.listReturn();
         TypeName valueType = isList ? ParameterizedTypeName.get(LIST, RECORD) : RECORD;
         var builder = body(bodyName, valueType);
@@ -121,14 +149,14 @@ public final class RoutineWriteEmitter {
         builder.addCode(captureTransaction(
             isList ? ParameterizedTypeName.get(RESULT, keyRowType) : keyRowType,
             row.capturedPairs().stream().map(Pair::source).toList(),
-            keyFields(row.anchor(), anchorKeyColumns), isList, row.statedOrder(), transactionProvider));
+            keyFields(row.anchor(), anchorKeyColumns), isList, row.statedOrder(), transaction, emitted));
         // The post-commit read: the lift reads the path from the anchor, keyed by the captured
         // values, in the order they were captured.
         return builder.addStatement("return $T.$L(env, dsl, keys)", lift.host(), lift.method()).build();
     }
 
     private static MethodSpec objectResultKeys(ObjectResult row, String bodyName, CodeBlock call,
-            List<CodeBlock> reads, ClassName transactionProvider) {
+            List<CodeBlock> reads, Transaction transaction, List<OwnedTransactionBody.Emitted> emitted) {
         var reRead = row.reRead();
         boolean isList = reRead.listReturn();
         var targetKeyColumns = reRead.capturedPairs().stream().map(Pair::target).toList();
@@ -143,7 +171,7 @@ public final class RoutineWriteEmitter {
         // field identity rather than by jOOQ's name-lookup fallback.
         builder.addCode(captureTransaction(valueType,
             reRead.capturedPairs().stream().map(Pair::source).toList(),
-            keyFields(reRead.table(), targetKeyColumns), isList, List.of(), transactionProvider));
+            keyFields(reRead.table(), targetKeyColumns), isList, List.of(), transaction, emitted));
         builder.addCode(nullKeysGuard(isList));
 
         return builder.addStatement("return keys").build();
@@ -179,7 +207,9 @@ public final class RoutineWriteEmitter {
     /**
      * {@code <keysType> keys = OwnedConnections.commitWrite(env, <Provider>.inTransaction(dsl, tx -> DSL.using(tx).select(...).from(source)
      * .coerce(...).fetch[One]()));}, the write half both result shapes emit, the keys re-typed under
-     * {@code coerceTo}'s fields.
+     * {@code coerceTo}'s fields. The transaction is {@link OwnedTransactionBody#render}'s, the capture
+     * its expression, so a begin message the store states for the field opens it; what it renders is
+     * added to {@code emitted}.
      *
      * <p>A list's keys are captured in the order the routine returned its rows: the function's table is
      * read {@code WITH ORDINALITY}, the one order a set-returning function defines, and the capture is
@@ -190,10 +220,17 @@ public final class RoutineWriteEmitter {
      */
     private static CodeBlock captureTransaction(TypeName keysType, List<Column> capturedColumns,
             CodeBlock coerceTo, boolean isList, List<OrderKey> statedOrder,
-            ClassName transactionProvider) {
-        return capture(keysType, capturedColumns, coerceTo, isList, statedOrder,
-            CodeBlock.of("$L$T.using(tx)", OwnedScope.committedWriteHead(transactionProvider, "dsl"), DSL),
-            OwnedScope.COMMITTED_WRITE_TAIL);
+            Transaction transaction, List<OwnedTransactionBody.Emitted> emitted) {
+        var query = captureQuery(capturedColumns, coerceTo, isList, statedOrder, CodeBlock.of("$T.using(tx)", DSL));
+        var rendered = OwnedTransactionBody.render(transaction.outbox(),
+            new OwnedTransactionBody.Expression(query.query(),
+                OwnedTransactionBody.Written.rows(keysType, isList, List.of())),
+            "dsl", transaction.outputPackage(), transaction.runtime());
+        emitted.add(rendered);
+        return CodeBlock.builder()
+            .add(query.prelude())
+            .add("$T keys = ", keysType).add(rendered.transaction()).add(";\n")
+            .build();
     }
 
     /**
@@ -205,9 +242,24 @@ public final class RoutineWriteEmitter {
     static CodeBlock capture(TypeName keysType, List<Column> capturedColumns,
             CodeBlock coerceTo, boolean isList, List<OrderKey> statedOrder,
             CodeBlock context, String close) {
+        var query = captureQuery(capturedColumns, coerceTo, isList, statedOrder, context);
+        return CodeBlock.builder()
+            .add(query.prelude())
+            .add("$T keys = ", keysType).add(query.query()).add("$L;\n", close)
+            .build();
+    }
+
+    /**
+     * The capture's query on {@code context}, {@code <context>.select(...).from(source).coerce(...).fetch[One]()},
+     * and the statement that numbers a list's source table ahead of it.
+     */
+    private record CaptureQuery(CodeBlock prelude, CodeBlock query) {}
+
+    private static CaptureQuery captureQuery(List<Column> capturedColumns, CodeBlock coerceTo, boolean isList,
+            List<OrderKey> statedOrder, CodeBlock context) {
         if (isList && !statedOrder.isEmpty()) {
-            return CodeBlock.builder()
-                .add("$T keys = $L\n", keysType, context).indent()
+            return new CaptureQuery(CodeBlock.of(""), CodeBlock.builder()
+                .add("$L\n", context).indent()
                 .add(".select($L)\n", CodeBlock.join(capturedColumns.stream()
                     .map(c -> CodeBlock.of("source.$L", c.javaName())).toList(), ", "))
                 .add(".from(source)\n")
@@ -216,16 +268,17 @@ public final class RoutineWriteEmitter {
                         k.descending() ? "desc" : "asc"))
                     .toList(), ", "))
                 .add(".coerce($L)\n", coerceTo)
-                .add(".fetch()$L;\n", close).unindent().build();
+                .add(".fetch()").unindent().build());
         }
-        var b = CodeBlock.builder();
+        var prelude = CodeBlock.builder();
         String from = "source";
         if (isList) {
             // Unaliased: jOOQ aliases the numbered table itself, naming the ordinal column it reads back.
-            b.addStatement("$T<$T> numbered = source.withOrdinality()", TABLE, RECORD);
+            prelude.addStatement("$T<$T> numbered = source.withOrdinality()", TABLE, RECORD);
             from = "numbered";
         }
-        b.add("$T keys = $L\n", keysType, context).indent()
+        var b = CodeBlock.builder();
+        b.add("$L\n", context).indent()
             .add(".select($L)\n", CodeBlock.join(capturedColumns.stream()
                 .map(c -> isList
                     ? CodeBlock.of("numbered.field(source.$L)", c.javaName())
@@ -236,7 +289,7 @@ public final class RoutineWriteEmitter {
             b.add(".orderBy(numbered.field($S, $T.class))\n", "ordinal", Long.class);
         }
         b.add(".coerce($L)\n", coerceTo);
-        return b.add(isList ? ".fetch()$L;\n" : ".fetchOne()$L;\n", close).unindent().build();
+        return new CaptureQuery(prelude.build(), b.add(isList ? ".fetch()" : ".fetchOne()").unindent().build());
     }
 
     /** {@code <Tables>.<TABLE>.<COLUMN>, ...}: {@code table}'s own fields for {@code columns}. */

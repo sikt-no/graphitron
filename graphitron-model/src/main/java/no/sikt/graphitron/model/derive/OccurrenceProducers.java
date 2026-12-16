@@ -11,6 +11,7 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING_DEFERRAL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_MUTATION_WRITER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SERVICE_RECORD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
@@ -137,6 +138,12 @@ public final class OccurrenceProducers {
             List.of(pw.GRAPH_NAME, pw.COORDINATE, pw.KIND, pw.MATCHES, pw.HANDS, pw.TABLE_SOURCE_NAME, pw.TABLE_SCHEMA,
                 pw.TABLE_NAME),
             "graphitron_occurrence_producer_write_rule", graph);
+        // The mutation root's writers and who owns each one's transaction, once the service subtype
+        // states whether a service owns its own.
+        var mw = GRAPHITRON_OCCURRENCE_MUTATION_WRITER;
+        stage(dsl, mw, List.of(mw.GRAPH_NAME, mw.COORDINATE),
+            List.of(mw.GRAPH_NAME, mw.COORDINATE, mw.KIND, mw.TRANSACTION_OWNER),
+            "graphitron_occurrence_mutation_writer_rule", graph);
         // A write's call and a root routine's, read off the producer, since neither pins a method.
         calls(dsl, graph, "WRITE", STAGE, "graphitron_occurrence_write_call_rule");
         calls(dsl, graph, "ROUTINE", STAGE, "graphitron_occurrence_routine_call_rule");

@@ -74,21 +74,21 @@ class OutboxBeginEmitterExecutionTest {
         var companions = new java.util.ArrayList<MethodSpec>();
         FACTS.read("scenarios/outbox-service-transactions", graph -> {
             var rows = OutboxQuery.read(graph.handle());
-            companions.addAll(OutboxEmitter.renderBegin(rows.rowFor("Mutation", "writeInField").orElseThrow(),
+            companions.addAll(OutboxEmitter.renderBegin(rows.beginFor("Mutation", "writeInField").orElseThrow(),
                 PACKAGE, runtime));
-            companions.addAll(OutboxEmitter.renderBegin(rows.rowFor("Mutation", "writeOwn").orElseThrow(),
+            companions.addAll(OutboxEmitter.renderBegin(rows.beginFor("Mutation", "writeOwn").orElseThrow(),
                 PACKAGE, runtime));
             return null;
         });
         FACTS.read("scenarios/outbox-begin-duplicate-event", graph -> companions.addAll(OutboxEmitter.renderBegin(
-            OutboxQuery.read(graph.handle()).rowFor("Mutation", "first").orElseThrow(), PACKAGE, runtime)));
+            OutboxQuery.read(graph.handle()).beginFor("Mutation", "first").orElseThrow(), PACKAGE, runtime)));
         // The routine target's companions are named as the table target's are; they are told apart by host.
         var routineHost = TypeSpec.classBuilder("RoutineFetchers").addModifiers(Modifier.PUBLIC)
             .addMethod(OutboxEmitter.jsonValueHelper());
         FACTS.read("scenarios/outbox-begin-routine-target", graph -> {
             var rows = OutboxQuery.read(graph.handle());
             for (var field : List.of("writeInField", "writeOwn", "writeOwnApplied")) {
-                routineHost.addMethods(OutboxEmitter.renderBegin(rows.rowFor("Mutation", field).orElseThrow(),
+                routineHost.addMethods(OutboxEmitter.renderBegin(rows.beginFor("Mutation", field).orElseThrow(),
                     PACKAGE, runtime));
             }
             return null;

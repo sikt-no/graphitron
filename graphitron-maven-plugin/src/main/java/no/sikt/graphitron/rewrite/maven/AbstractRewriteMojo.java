@@ -618,7 +618,8 @@ public abstract class AbstractRewriteMojo extends AbstractMojo {
             var begin = outbox.begin;
             return OutboxConfig.from(outbox.table, outbox.function, outbox.columns,
                 outbox.parameters, outbox.payload, begin != null,
-                begin == null ? null : begin.event, begin == null ? null : begin.payload);
+                begin == null ? null : begin.event, begin == null ? null : begin.payload,
+                begin == null ? null : begin.fields);
         } catch (IllegalArgumentException e) {
             throw new MojoExecutionException(e.getMessage(), e);
         }

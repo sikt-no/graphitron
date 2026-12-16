@@ -1,0 +1,24 @@
+# The near miss of the defects/outbox-every-mutation documents: under
+# <begin><fields>WITH_OUTBOX</fields>, the default, the <outbox> block serves the fields with an
+# @outbox only, so with none in the schema a block naming no target, a common payload naming a key
+# twice and one lacking the response key beside a service that owns its transactions draw no defect
+# at the configuration.
+
+extend schema @withConfiguration(
+  outboxPayload: "execution: $scope.executionId, execution: $scope.alias",
+  outboxBegin: true,
+  outboxBeginFields: "WITH_OUTBOX"
+)
+
+type Film @table(name: "film") { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  writeOwn(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"}, transactionControl: SERVICE)
+}
+
+extend schema @assertEmpty(relation: "graphitron_configuration_defect", where: "parameter <> 'sessionState'")
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+extend schema @assertEmpty(relation: "graphitron_outbox_context")

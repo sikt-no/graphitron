@@ -51,7 +51,9 @@ import static org.jooq.impl.DSL.selectOne;
 /**
  * {@link OutboxEmitter}'s query: every {@code @outbox}-carrying coordinate the store admits, a
  * {@code @mutation} write or a mutation field a {@code @service} answers, with every catalog name
- * and member its companion method spells.
+ * and member its companion method spells; and, at its own grain, every field's begin message, one
+ * per {@code graphitron_outbox_context} row, which a mutation writer without {@code @outbox} has
+ * too where the build configures begin messages for every mutation field.
  *
  * <p>One driving statement at the grain of a coordinate, its messages and their leaves nested as
  * correlated {@code MULTISET}s on their own keys, a read of the node key of each node type a leaf
@@ -211,15 +213,41 @@ public final class OutboxQuery {
     }
 
     /**
+     * What a companion is rendered for: the field it writes for, where its messages go, the node keys
+     * its argument keys decode through, and the messages it writes. A {@link Row} is a field's
+     * {@code @outbox} messages, a {@link Begin} its begin message.
+     */
+    public sealed interface Site permits Row, Begin {
+        String typeName();
+
+        String fieldName();
+
+        Destination target();
+
+        java.util.Map<String, NodeKey> nodeKeys();
+
+        List<Message> messages();
+    }
+
+    /**
      * The begin message a field's transaction opens with, the field's own {@code on: BEGIN} or the
-     * configured one, and where it is written. {@code continuationEvent} is the event of the
+     * configured one, and where it is written: one per {@code graphitron_outbox_context} row, whether or
+     * not the field carries an {@code @outbox}. {@code continuationEvent} is the event of the
      * continuation every later transaction of a service that owns its transactions opens with, carrying
      * the same keys; empty for a begin message written in the field's own transaction.
+     * {@code nodeKeys} are the node types an applied begin message's argument keys decode through;
+     * empty for a configured one, which reads none.
      */
-    public record Begin(Message message, Optional<String> continuationEvent) {
+    public record Begin(String typeName, String fieldName, Destination target, Message message,
+                        Optional<String> continuationEvent, java.util.Map<String, NodeKey> nodeKeys)
+            implements Site {
         public Begin {
+            Objects.requireNonNull(typeName, "typeName");
+            Objects.requireNonNull(fieldName, "fieldName");
+            Objects.requireNonNull(target, "target");
             Objects.requireNonNull(message, "message");
             Objects.requireNonNull(continuationEvent, "continuationEvent");
+            nodeKeys = java.util.Map.copyOf(nodeKeys);
             if (message.outcome() != Outcome.BEGIN) {
                 throw new IllegalStateException("a begin message is written at BEGIN, not " + message.outcome());
             }
@@ -228,6 +256,45 @@ public final class OutboxQuery {
                     + " written first in each transaction a service opens; " + message.event() + " is "
                     + message.writtenIn());
             }
+        }
+
+        /** The one message a begin companion writes. */
+        @Override
+        public List<Message> messages() {
+            return List.of(message);
+        }
+    }
+
+    /**
+     * What the store states a field writes around its write: its {@code @outbox} messages, and its
+     * begin message, each empty where it has none. Read together by coordinate, so a caller that
+     * renders a field's transaction cannot take the one without the other.
+     */
+    public record FieldOutbox(Optional<Row> row, Optional<Begin> begin) {
+        private static final FieldOutbox NONE = new FieldOutbox(Optional.empty(), Optional.empty());
+
+        public FieldOutbox {
+            Objects.requireNonNull(row, "row");
+            Objects.requireNonNull(begin, "begin");
+        }
+
+        /** Nothing written around the field's write. */
+        public static FieldOutbox none() {
+            return NONE;
+        }
+
+        /** The same begin message, with {@code row} as the field's {@code @outbox} messages. */
+        public FieldOutbox withRow(Optional<Row> row) {
+            return new FieldOutbox(row, begin);
+        }
+
+        /**
+         * Whether a companion is called inside the field's transaction: a begin message before the
+         * write, or success messages after it. A failure message is written after the transaction rolled
+         * back, so it is none.
+         */
+        public boolean hasCompanion() {
+            return begin.isPresent() || row.filter(r -> !r.successMessages().isEmpty()).isPresent();
         }
     }
 
@@ -312,27 +379,30 @@ public final class OutboxQuery {
     public record Location(String sourceName, int line, int column) {}
 
     /**
-     * One {@code @outbox}-carrying coordinate.
+     * One {@code @outbox}-carrying coordinate's success and failure messages. Its begin message, where
+     * it has one, is its {@link Begin}, so a field whose only {@code @outbox} is {@code on: BEGIN} has no
+     * row.
      *
      * @param nodeKeys the node types whose id the result leaves encode, keyed by name; empty where
      *                 no leaf encodes one
      * @param at       where the field's first {@code @outbox} is written
-     * @param begin    the begin message the field's transaction opens with, where the build
-     *                 configures begin messages
      */
     public record Row(String typeName, String fieldName, Producer producer, Location at,
                       Destination target, List<Message> messages,
-                      java.util.Map<String, NodeKey> nodeKeys, Optional<ErrorSource> errors,
-                      Optional<Begin> begin) {
+                      java.util.Map<String, NodeKey> nodeKeys, Optional<ErrorSource> errors)
+            implements Site {
         public Row {
             Objects.requireNonNull(producer, "producer");
             Objects.requireNonNull(at, "at");
             Objects.requireNonNull(errors, "errors");
-            Objects.requireNonNull(begin, "begin");
             messages = List.copyOf(messages);
             nodeKeys = java.util.Map.copyOf(nodeKeys);
             if (messages.isEmpty()) {
                 throw new IllegalStateException(typeName + "." + fieldName + " carries no message");
+            }
+            if (messages.stream().anyMatch(m -> m.outcome() == Outcome.BEGIN)) {
+                throw new IllegalStateException(typeName + "." + fieldName
+                    + " holds a begin message in its row; a begin message is the field's Begin");
             }
             boolean readsError = messages.stream().flatMap(m -> m.leaves().stream())
                 .anyMatch(l -> l.kind().readsError());
@@ -342,38 +412,10 @@ public final class OutboxQuery {
             }
         }
 
-        /** The same row with no begin message: a build that configures none. */
-        public Row(String typeName, String fieldName, Producer producer, Location at, Destination target,
-                   List<Message> messages, java.util.Map<String, NodeKey> nodeKeys, Optional<ErrorSource> errors) {
-            this(typeName, fieldName, producer, at, target, messages, nodeKeys, errors, Optional.empty());
-        }
-
         /** The same row without an errors field: what a row reads where its messages name no {@code $error}. */
         public Row(String typeName, String fieldName, Producer producer, Location at, Destination target,
                    List<Message> messages, java.util.Map<String, NodeKey> nodeKeys) {
             this(typeName, fieldName, producer, at, target, messages, nodeKeys, Optional.empty());
-        }
-
-        /** This row with {@code begin} as the begin message its transaction opens with. */
-        public Row withBegin(Optional<Begin> begin) {
-            return new Row(typeName, fieldName, producer, at, target, messages, nodeKeys, errors, begin);
-        }
-
-        /**
-         * The begin message the field's transaction opens with, where the build configures begin
-         * messages: never read through {@link #only} with {@link Outcome#BEGIN}, since a configured
-         * begin message is no message row.
-         */
-        public Optional<Begin> beginMessage() {
-            return begin;
-        }
-
-        /** This row with only its begin message, which its begin companion renders. */
-        public Row onlyBegin() {
-            var message = begin.orElseThrow(() -> new IllegalStateException(
-                typeName + "." + fieldName + " has no begin message")).message();
-            return new Row(typeName, fieldName, producer, at, target, List.of(message), nodeKeys,
-                Optional.empty(), begin);
         }
 
         /** The messages written when the call commits, in directive order. */
@@ -398,10 +440,11 @@ public final class OutboxQuery {
      * Every admitted coordinate, in coordinate order, keyed by the coordinate: a second row for one
      * coordinate fails here rather than emitting two methods of one name.
      */
-    public record Rows(List<Row> rows) {
+    public record Rows(List<Row> rows, List<Begin> begins) {
 
         public Rows {
             rows = List.copyOf(rows);
+            begins = List.copyOf(begins);
             var seen = new java.util.HashSet<String>();
             for (var r : rows) {
                 if (!seen.add(r.typeName() + "." + r.fieldName())) {
@@ -410,11 +453,36 @@ public final class OutboxQuery {
                         + r.fieldName() + " appears twice");
                 }
             }
+            var begun = new java.util.HashSet<String>();
+            for (var b : begins) {
+                if (!begun.add(b.typeName() + "." + b.fieldName())) {
+                    throw new IllegalArgumentException(
+                        "the begin messages are keyed by coordinate; " + b.typeName() + "."
+                        + b.fieldName() + " appears twice");
+                }
+            }
+        }
+
+        /** The rows alone, with no begin message: a build that configures none. */
+        public Rows(List<Row> rows) {
+            this(rows, List.of());
         }
 
         /** No rows: a graph with no {@code @outbox}, or a run with no store. */
         public static Rows empty() {
-            return new Rows(List.of());
+            return new Rows(List.of(), List.of());
+        }
+
+        /** The begin message of one coordinate, empty where the field writes none. */
+        public Optional<Begin> beginFor(String typeName, String fieldName) {
+            return begins.stream()
+                .filter(b -> b.typeName().equals(typeName) && b.fieldName().equals(fieldName))
+                .findFirst();
+        }
+
+        /** What the store states the field at one coordinate writes around its write. */
+        public FieldOutbox at(String typeName, String fieldName) {
+            return new FieldOutbox(rowFor(typeName, fieldName), beginFor(typeName, fieldName));
         }
 
         /** The row for one coordinate, empty when the coordinate carries no {@code @outbox}. */
@@ -425,7 +493,10 @@ public final class OutboxQuery {
         }
     }
 
-    /** Reads every {@code @outbox}-carrying coordinate the store admits, writes and services. */
+    /**
+     * Reads every {@code @outbox}-carrying coordinate the store admits, writes and services, with its
+     * success and failure messages, and every field's begin message at its own grain.
+     */
     public static Rows read(StoreHandle store) {
         var target = target(store).or(() -> routineTarget(store));
         if (target.isEmpty()) {
@@ -433,13 +504,31 @@ public final class OutboxQuery {
             // that reaches here with outbox applications and none has no store to read them from.
             return Rows.empty();
         }
-        var rows = new java.util.ArrayList<Row>();
+        var all = new java.util.ArrayList<Raw>();
         var constructs = ConstructEmission.read(store);
-        coordinates(store, target.get()).forEach(r -> rows.add(withConstructed(r, constructs).withBegin(begin(store, r))));
-        services(store, target.get()).forEach(r -> rows.add(withConstructed(r, constructs).withBegin(begin(store, r))));
+        coordinates(store, target.get()).forEach(r -> all.add(withConstructed(r, constructs)));
+        services(store, target.get()).forEach(r -> all.add(withConstructed(r, constructs)));
+        var byCoordinate = new java.util.HashMap<String, Raw>();
+        var rows = new java.util.ArrayList<Row>();
+        for (var raw : all) {
+            byCoordinate.put(raw.typeName() + "." + raw.fieldName(), raw);
+            var kept = raw.messages().stream().filter(m -> m.outcome() != Outcome.BEGIN).toList();
+            if (!kept.isEmpty()) {
+                rows.add(new Row(raw.typeName(), raw.fieldName(), raw.producer(), raw.at(), raw.target(), kept,
+                    raw.nodeKeys(), raw.errors()));
+            }
+        }
         rows.sort(java.util.Comparator.comparing(Row::typeName).thenComparing(Row::fieldName));
-        return new Rows(rows);
+        return new Rows(rows, begins(store, target.get(), byCoordinate));
     }
+
+    /**
+     * A coordinate's messages as the store states them, its begin message among them where it writes an
+     * {@code on: BEGIN}: what {@link #read} splits into the field's {@link Row} and its {@link Begin}.
+     */
+    private record Raw(String typeName, String fieldName, Producer producer, Location at, Destination target,
+                       List<Message> messages, java.util.Map<String, NodeKey> nodeKeys,
+                       Optional<ErrorSource> errors) {}
 
     /**
      * {@code row} with what each of its keys reading a constructed field of the claimed error reads:
@@ -447,7 +536,7 @@ public final class OutboxQuery {
      * the store having admitted the key only where that is one type, and of it the whole record or the
      * field the path names next.
      */
-    private static Row withConstructed(Row row, ConstructEmission constructs) {
+    private static Raw withConstructed(Raw row, ConstructEmission constructs) {
         if (row.errors().isEmpty()) {
             return row;
         }
@@ -475,46 +564,54 @@ public final class OutboxQuery {
                     .toList();
                 return l.withConstructed(new Constructed(field, type.name(), components));
             }).toList())).toList();
-        return new Row(row.typeName(), row.fieldName(), row.producer(), row.at(), row.target(), messages,
-            row.nodeKeys(), row.errors(), row.begin());
+        return new Raw(row.typeName(), row.fieldName(), row.producer(), row.at(), row.target(), messages,
+            row.nodeKeys(), row.errors());
     }
 
     /**
-     * The begin message {@code row}'s field opens its transaction with, where the store states a
-     * context for it: the field's own {@code on: BEGIN} message, read with its keys like any message,
-     * or the configured one, whose keys are the graph's payload keys, the common payload's first.
+     * Every field's begin message, one per {@code graphitron_outbox_context} row: the field's own
+     * {@code on: BEGIN} message, read with its keys like any message off the field's raw messages in
+     * {@code byCoordinate}, or the configured one, whose keys are the graph's payload keys, the common
+     * payload's first. A configured begin message reads no argument, so it decodes through no node.
      */
-    private static Optional<Begin> begin(StoreHandle store, Row row) {
+    private static List<Begin> begins(StoreHandle store, Destination target, java.util.Map<String, Raw> byCoordinate) {
         var c = GRAPHITRON_OUTBOX_CONTEXT;
         var a = GRAPHITRON_OUTBOX_CONTEXT_APPLIED;
         var n = GRAPHITRON_OUTBOX_CONTEXT_CONTINUATION;
-        String coordinate = row.typeName() + "." + row.fieldName();
+        var k = GRAPHITRON_OUTBOX_PAYLOAD_KEY;
+        var configured = store.dsl()
+            .select(k.KEY_NAME, k.PAYLOAD, k.FILL, k.SOURCE_PATH)
+            .from(k)
+            .where(k.GRAPH_NAME.eq(store.graphName()))
+            .orderBy(k.PAYLOAD.desc(), k.POSITION)
+            .fetch(l -> new Leaf(l.value1(), "COMMON".equals(l.value2()) ? Origin.COMMON : Origin.MESSAGE,
+                "SESSION_MEMBER".equals(l.value3()) ? LeafKind.SESSION : LeafKind.SCOPE, l.value4(),
+                null, null, null, List.of(), List.of(), Set.of(), false));
         return store.dsl()
-            .select(c.EVENT, c.WRITTEN_IN, a.ORDINAL, n.EVENT)
+            .select(c.COORDINATE, c.EVENT, c.WRITTEN_IN, a.ORDINAL, n.EVENT)
             .from(c)
             .leftJoin(a).on(a.GRAPH_NAME.eq(c.GRAPH_NAME), a.COORDINATE.eq(c.COORDINATE))
             .leftJoin(n).on(n.GRAPH_NAME.eq(c.GRAPH_NAME), n.COORDINATE.eq(c.COORDINATE))
-            .where(c.GRAPH_NAME.eq(store.graphName()), c.COORDINATE.eq(coordinate))
-            .fetchOptional(r -> {
-                var continuation = Optional.ofNullable(r.value4());
-                if (r.value3() != null) {
-                    int ordinal = r.value3();
-                    var applied = row.messages().stream().filter(m -> m.ordinal() == ordinal).findFirst()
-                        .orElseThrow(() -> new IllegalStateException(coordinate + " states an applied begin"
-                            + " message at ordinal " + ordinal + " and no message row there"));
-                    return new Begin(applied, continuation);
+            .where(c.GRAPH_NAME.eq(store.graphName()))
+            .orderBy(c.COORDINATE)
+            .fetch(r -> {
+                String coordinate = r.value1();
+                int dot = coordinate.indexOf('.');
+                String typeName = coordinate.substring(0, dot);
+                String fieldName = coordinate.substring(dot + 1);
+                var continuation = Optional.ofNullable(r.value5());
+                if (r.value4() != null) {
+                    int ordinal = r.value4();
+                    var raw = byCoordinate.get(coordinate);
+                    var applied = raw == null ? Optional.<Message>empty()
+                        : raw.messages().stream().filter(m -> m.ordinal() == ordinal).findFirst();
+                    return new Begin(typeName, fieldName, target, applied.orElseThrow(() -> new IllegalStateException(
+                        coordinate + " states an applied begin message at ordinal " + ordinal
+                            + " and no message row there")), continuation, raw.nodeKeys());
                 }
-                var k = GRAPHITRON_OUTBOX_PAYLOAD_KEY;
-                var leaves = store.dsl()
-                    .select(k.KEY_NAME, k.PAYLOAD, k.FILL, k.SOURCE_PATH)
-                    .from(k)
-                    .where(k.GRAPH_NAME.eq(store.graphName()))
-                    .orderBy(k.PAYLOAD.desc(), k.POSITION)
-                    .fetch(l -> new Leaf(l.value1(), "COMMON".equals(l.value2()) ? Origin.COMMON : Origin.MESSAGE,
-                        "SESSION_MEMBER".equals(l.value3()) ? LeafKind.SESSION : LeafKind.SCOPE, l.value4(),
-                        null, null, null, List.of(), List.of(), Set.of(), false));
-                return new Begin(new Message(0, Outcome.BEGIN, WrittenIn.valueOf(r.value2()), r.value1(), leaves),
-                    continuation);
+                return new Begin(typeName, fieldName, target,
+                    new Message(0, Outcome.BEGIN, WrittenIn.valueOf(r.value3()), r.value2(), configured),
+                    continuation, java.util.Map.of());
             });
     }
 
@@ -556,7 +653,7 @@ public final class OutboxQuery {
      * The mutation fields a {@code @service} answers that carry an {@code @outbox}: what the store
      * admitted, since a placement it refused stopped the build before the generator ran.
      */
-    private static List<Row> services(StoreHandle store, Destination target) {
+    private static List<Raw> services(StoreHandle store, Destination target) {
         var f = GRAPHITRON_FIELD;
         return store.dsl()
             .select(f.TYPE_NAME, f.FIELD_NAME, f.COORDINATE, serviceMessages(f))
@@ -566,7 +663,7 @@ public final class OutboxQuery {
             .fetch(r -> {
                 List<RawMessage> raw = r.value4();
                 var messages = raw.stream().map(m -> message(store, r.value3(), m, true)).toList();
-                return new Row(r.value1(), r.value2(), new Service(), location(store, r.value3()), target,
+                return new Raw(r.value1(), r.value2(), new Service(), location(store, r.value3()), target,
                     messages, nodeKeys(store, raw), errorSource(store, r.value1(), r.value2(), messages));
             });
     }
@@ -642,7 +739,7 @@ public final class OutboxQuery {
             .stream().filter(Objects::nonNull).toList();
     }
 
-    private static List<Row> coordinates(StoreHandle store, Destination target) {
+    private static List<Raw> coordinates(StoreHandle store, Destination target) {
         var w = GRAPHITRON_PRODUCER_WRITE;
         var o = GRAPHITRON_OUTBOX_MESSAGE.as("outbox_message");
         var wt = SQL_TABLE.as("written_table");
@@ -663,7 +760,7 @@ public final class OutboxQuery {
                 List<RawMessage> raw = r.value8();
                 String coordinate = r.value1() + "." + r.value2();
                 var messages = raw.stream().map(m -> message(store, coordinate, m, false)).toList();
-                return new Row(r.value1(), r.value2(), new Write(WriteKind.valueOf(r.value3()), table),
+                return new Raw(r.value1(), r.value2(), new Write(WriteKind.valueOf(r.value3()), table),
                     location(store, coordinate), target, messages, nodeKeys(store, raw),
                     errorSource(store, r.value1(), r.value2(), messages));
             });

@@ -882,7 +882,7 @@ class EmissionCensusTest {
             outbox);
         for (var row : inserts) {
             // Without its @outbox companions, which the outbox emitters' own censuses cover.
-            var rendered = InsertEmitter.render(row, host, java.util.Optional.empty(), runtime);
+            var rendered = InsertEmitter.render(row, host, OutboxQuery.FieldOutbox.none(), runtime);
             census.computeIfAbsent(EMITTED, k -> new ArrayList<>()).add(row.coordinate());
             type.addMethod(rendered.body());
             rendered.helpers().forEach(type::addMethod);
@@ -955,7 +955,7 @@ class EmissionCensusTest {
         var emitted = new java.util.TreeSet<String>();
         for (var row : deletes.rows()) {
             // Without its @outbox companions, which the outbox emitters' own censuses cover.
-            var rendered = DeleteEmitter.render(row, java.util.Optional.empty(), runtime);
+            var rendered = DeleteEmitter.render(row, OutboxQuery.FieldOutbox.none(), runtime);
             emitted.add(row.coordinate());
             type.addMethod(rendered.body());
             rendered.helpers().forEach(type::addMethod);

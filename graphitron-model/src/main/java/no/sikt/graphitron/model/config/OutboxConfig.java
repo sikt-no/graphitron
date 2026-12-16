@@ -14,8 +14,9 @@ import java.util.Optional;
  * for the store's derivation against the jOOQ catalog and never something to resolve here.
  *
  * <p>Both targets may be present, and neither: a configuration that names no target, or both, is
- * recorded as written and reported as a defect at every {@code @outbox} it affects, because a
- * defect has to sit at an SDL position and the configuration has none. The only faults raised
+ * recorded as written and reported as a defect at every {@code @outbox} it affects, and, where
+ * {@code <begin><fields>} is {@code EVERY_MUTATION} and every mutation writer depends on the block
+ * with or without an {@code @outbox}, at the configuration element itself. The only faults raised
  * while the pom is read are the ones with no meaning even as data: a blank element, and a
  * payload mapping that does not parse, which would otherwise write no entries and drop the
  * payload's keys without a word.
@@ -48,17 +49,27 @@ public record OutboxConfig(Optional<String> table, Optional<String> function,
     }
 
     /**
-     * The {@code <begin>} element: its presence turns begin messages on for every field with
-     * {@code @outbox}, and its children say what a begin message carries where a field does not
-     * override it. An empty {@code <begin/>} turns them on with the common payload only.
+     * The {@code <begin>} element: its presence turns begin messages on, for the fields its
+     * {@code <fields>} names, and its children say what a begin message carries where a field does not
+     * override it. An empty {@code <begin/>} turns them on with the common payload only, for every
+     * field with {@code @outbox}.
      *
      * @param event   the {@code <event>} element, the begin message's event, as written
      * @param payload the {@code <payload>} argMapping a begin message carries, as written
+     * @param fields  the {@code <fields>} element as written, which fields write a begin message:
+     *                {@code WITH_OUTBOX} or {@code EVERY_MUTATION}, absent read as the first; a value
+     *                other than the two is a defect the store raises, not a fault here
      */
-    public record Begin(Optional<String> event, Optional<String> payload) {
+    public record Begin(Optional<String> event, Optional<String> payload, Optional<String> fields) {
         public Begin {
             Objects.requireNonNull(event, "event");
             Objects.requireNonNull(payload, "payload");
+            Objects.requireNonNull(fields, "fields");
+        }
+
+        /** A {@code <begin>} with no {@code <fields>}. */
+        public Begin(Optional<String> event, Optional<String> payload) {
+            this(event, payload, Optional.empty());
         }
     }
 
@@ -72,21 +83,30 @@ public record OutboxConfig(Optional<String> table, Optional<String> function,
         return !equals(NONE);
     }
 
-    /** As {@link #from(String, String, Map, Map, String, boolean, String, String)} with no {@code <begin>}. */
+    /** As {@link #from(String, String, Map, Map, String, boolean, String, String, String)} with no {@code <begin>}. */
     public static OutboxConfig from(String table, String function, Map<String, String> columns,
                                     Map<String, String> parameters, String payload) {
-        return from(table, function, columns, parameters, payload, false, null, null);
+        return from(table, function, columns, parameters, payload, false, null, null, null);
+    }
+
+    /** As {@link #from(String, String, Map, Map, String, boolean, String, String, String)} with no {@code <fields>}. */
+    public static OutboxConfig from(String table, String function, Map<String, String> columns,
+                                    Map<String, String> parameters, String payload,
+                                    boolean begin, String beginEvent, String beginPayload) {
+        return from(table, function, columns, parameters, payload, begin, beginEvent, beginPayload, null);
     }
 
     /**
      * Reconciles the raw {@code <outbox>} strings, or throws {@link IllegalArgumentException}
      * naming a present-but-blank element or a payload mapping that does not parse. {@code null}
      * means the element was absent; {@code begin} says whether {@code <begin>} was written, since an
-     * empty one is a configuration of its own.
+     * empty one is a configuration of its own. {@code beginFields} is kept as written: whether it
+     * names one of the two values is the store's to judge, at the element.
      */
     public static OutboxConfig from(String table, String function, Map<String, String> columns,
                                     Map<String, String> parameters, String payload,
-                                    boolean begin, String beginEvent, String beginPayload) {
+                                    boolean begin, String beginEvent, String beginPayload,
+                                    String beginFields) {
         var cols = columns == null ? Map.<String, String>of() : columns;
         var params = parameters == null ? Map.<String, String>of() : parameters;
         if (table == null && function == null && cols.isEmpty() && params.isEmpty() && payload == null
@@ -95,7 +115,7 @@ public record OutboxConfig(Optional<String> table, Optional<String> function,
         }
         Optional<Begin> beginConfig = begin
             ? Optional.of(new Begin(present(beginEvent, "<begin><event>"),
-                mapping(beginPayload, "<begin><payload>")))
+                mapping(beginPayload, "<begin><payload>"), present(beginFields, "<begin><fields>")))
             : Optional.empty();
         return new OutboxConfig(
             present(table, "<table>"), present(function, "<function>"),

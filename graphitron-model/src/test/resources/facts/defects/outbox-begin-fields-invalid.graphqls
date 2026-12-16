@@ -1,0 +1,39 @@
+# <begin><fields> names which fields write a begin message, WITH_OUTBOX or EVERY_MUTATION. Any other
+# value is a defect at the element, its detail quoting the value as written, and no field writes a
+# begin message it did not already: the value is neither of the two.
+
+extend schema @withConfiguration(
+  outboxTable: "outbox",
+  outboxPayload: "execution: $scope.executionId",
+  outboxBegin: true,
+  outboxBeginFields: "EVERY_FIELD"
+)
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+}
+
+input FilmInput { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+}
+
+extend schema @expectEquals(relation: "graphitron_configuration_defect", where: "code = 'OUTBOX_BEGIN_FIELDS_INVALID'",
+    rows: """
+  place,                   code,                        stage
+  <outbox><begin><fields>, OUTBOX_BEGIN_FIELDS_INVALID, configuration
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'OUTBOX_BEGIN_FIELDS_INVALID'",
+    rows: """
+  place,                   detail
+  <outbox><begin><fields>, EVERY_FIELD
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_outbox_context")

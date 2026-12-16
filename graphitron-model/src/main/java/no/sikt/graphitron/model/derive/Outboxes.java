@@ -5,10 +5,12 @@ import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Record;
 import org.jooq.Table;
+import org.jooq.impl.DSL;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_MUTATION_WRITER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_CONTEXT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_CONTEXT_APPLIED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_CONTEXT_CONTINUATION;
@@ -18,21 +20,24 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_NAMED_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_PAYLOAD_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_ROUTINE_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_TARGET;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_TARGET_FAULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_WRITTEN_KEY;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX_BEGIN;
 import static org.jooq.impl.DSL.noCondition;
 
 /**
  * The outbox stage of the graphitron anchor phase: the table the configuration names, which the
  * target and the defects both read, the outbox targets the configuration resolves to in the
- * catalog, and each {@code @outbox} as the message its field's call writes, then the defects those
+ * catalog, why a target does not resolve where it does not, and each {@code @outbox} as the message its field's call writes, then the defects those
  * break.
  *
  * <p>Then the configured payloads' keys, resolved once for the graph, each message's keys as written,
  * the one entry writing each, and from them its keys as the
  * parameters of its call, each read off its landing's binding. Each relation is staged from its
  * {@code _rule}, a message before its keys so a message that goes takes its keys by cascade. In a
- * graph that configures begin messages, each field's context follows: the begin message its
- * transactions open with, configured or its own, the applied message that is, and its continuation. The defects are this stage's own rule, {@link EntryDefects#OUTBOX}, written
+ * graph that configures begin messages, the context of each field that writes one follows, every
+ * mutation writer with an {@code @outbox} or, under {@code EVERY_MUTATION}, every one: the begin message
+ * its transactions open with, configured or its own, the applied message that is, and its continuation. The defects are this stage's own rule, {@link EntryDefects#OUTBOX}, written
  * last with the argMapping entries under them, so they read the rows this stage has just written.
  * Runs after the occurrences and their producers, which a message's placement is judged against.
  */
@@ -48,6 +53,7 @@ public final class Outboxes {
         copy(dsl, graph, GRAPHITRON_OUTBOX_NAMED_TABLE, "graphitron_outbox_named_table_rule");
         copy(dsl, graph, GRAPHITRON_OUTBOX_TARGET, "graphitron_outbox_target_rule");
         copy(dsl, graph, GRAPHITRON_OUTBOX_ROUTINE_TARGET, "graphitron_outbox_routine_target_rule");
+        copy(dsl, graph, GRAPHITRON_OUTBOX_TARGET_FAULT, "graphitron_outbox_target_fault_rule");
         messages(dsl, graph);
         payloadKeys(dsl, graph);
         writtenKeys(dsl, graph);
@@ -73,6 +79,23 @@ public final class Outboxes {
         RuleText.stage(dsl, n, List.of(n.GRAPH_NAME, n.COORDINATE),
             List.of(n.GRAPH_NAME, n.COORDINATE, n.EVENT),
             noCondition(), "graphitron", "outbox", "graphitron_outbox_context_continuation_rule", graph);
+        // Under EVERY_MUTATION every writer the model admits has a context; one without is a fault of
+        // the rule above, never of the schema, so it stops the run rather than leaving a writer
+        // whose rows a reader of the change stream would take as context-less.
+        var w = GRAPHITRON_OCCURRENCE_MUTATION_WRITER;
+        var b = STORE_GRAPH_OUTBOX_BEGIN;
+        var missing = dsl.select(w.COORDINATE)
+            .from(w)
+            .join(b).on(b.GRAPH_NAME.eq(w.GRAPH_NAME), b.FIELDS.eq("EVERY_MUTATION"))
+            .where(w.GRAPH_NAME.eq(graph))
+            .andNotExists(DSL.selectOne().from(c)
+                .where(c.GRAPH_NAME.eq(w.GRAPH_NAME), c.COORDINATE.eq(w.COORDINATE)))
+            .orderBy(w.COORDINATE)
+            .fetch(w.COORDINATE);
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException("Graphitron generator bug (outbox): the build configures a begin"
+                + " message for every mutation field, and the store states no context for " + missing);
+        }
     }
 
     private static void messages(DSLContext dsl, String graph) {

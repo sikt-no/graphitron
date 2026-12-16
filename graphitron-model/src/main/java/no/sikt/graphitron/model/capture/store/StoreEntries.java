@@ -185,7 +185,7 @@ public final class StoreEntries {
         STORE_GRAPH_OUTBOX_ROLE.NAME);
     private static final Level OUTBOX_BEGIN = new Level(STORE_GRAPH_OUTBOX_BEGIN,
         STORE_GRAPH_OUTBOX_BEGIN.GRAPH_NAME, STORE_GRAPH_OUTBOX_BEGIN.EVENT,
-        STORE_GRAPH_OUTBOX_BEGIN.PAYLOAD_MAPPING);
+        STORE_GRAPH_OUTBOX_BEGIN.PAYLOAD_MAPPING, STORE_GRAPH_OUTBOX_BEGIN.FIELDS);
     private static final Level OUTBOX_PAYLOAD_ENTRY = new Level(STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY,
         STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.GRAPH_NAME, STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.PAYLOAD,
         STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.POSITION, STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.KEY_NAME,
@@ -334,7 +334,8 @@ public final class StoreEntries {
         rows.add(OUTBOX, outbox.table().orElse(null), outbox.function().orElse(null),
             outbox.payload().orElse(null));
         outbox.begin().ifPresent(begin ->
-            rows.add(OUTBOX_BEGIN, begin.event().orElse(null), begin.payload().orElse(null)));
+            rows.add(OUTBOX_BEGIN, begin.event().orElse(null), begin.payload().orElse(null),
+                begin.fields().orElse(null)));
         outbox.columns().forEach((name, column) -> rows.add(OUTBOX_ROLE, "COLUMN", name, column));
         outbox.parameters().forEach((name, parameter) -> rows.add(OUTBOX_ROLE, "PARAMETER", name, parameter));
         outbox.payload().ifPresent(mapping -> payloadEntries(rows, "COMMON", mapping));

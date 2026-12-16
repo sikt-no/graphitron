@@ -1,0 +1,37 @@
+# Under <begin><fields>EVERY_MUTATION</fields>, a configured target that does not resolve is a
+# defect at the <outbox> block, naming what is wrong with it as the one at each @outbox does.
+
+extend schema @withConfiguration(
+  outboxTable: "no_such_outbox",
+  outboxPayload: "execution: $scope.executionId",
+  outboxBegin: true,
+  outboxBeginFields: "EVERY_MUTATION"
+)
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+}
+
+input FilmInput { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+}
+
+extend schema @expectEquals(relation: "graphitron_configuration_defect", where: "parameter <> 'sessionState'", rows: """
+  place,    code,                  stage
+  <outbox>, OUTBOX_TARGET_INVALID, configuration
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'OUTBOX_TARGET_INVALID'",
+    rows: """
+  place,    detail
+  <outbox>, "<table> no_such_outbox is not one table of the jOOQ catalog with a type column and a payload column that is JSON, JSONB or text"
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

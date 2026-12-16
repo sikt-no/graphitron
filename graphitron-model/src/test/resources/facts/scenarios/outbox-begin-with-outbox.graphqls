@@ -1,0 +1,46 @@
+# The near miss of outbox-begin-every-mutation: under <begin><fields>WITH_OUTBOX</fields>, the
+# default, written out here, only a field carrying an @outbox writes a begin message. The writers
+# are the same; the contexts are those of the fields with an @outbox.
+
+extend schema @withConfiguration(
+  outboxTable: "outbox",
+  outboxPayload: "execution: $scope.executionId, response: $scope.responseKey",
+  outboxBegin: true,
+  outboxBeginFields: "WITH_OUTBOX"
+)
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+}
+
+input FilmInput { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+  writeOwn(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"}, transactionControl: SERVICE)
+  renameFilm(in: FilmInput!): Film
+    @mutation(typeName: INSERT)
+    @outbox(argMapping: "title: in.title")
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_mutation_writer", rows: """
+  coordinate,          kind,    transaction_owner
+  Mutation.createFilm, INSERT,  GRAPHITRON
+  Mutation.renameFilm, INSERT,  GRAPHITRON
+  Mutation.writeOwn,   SERVICE, SERVICE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_outbox_context", rows: """
+  coordinate,          source,     event,                     written_in
+  Mutation.renameFilm, CONFIGURED, Mutation.renameFilm.begin, BEFORE_WRITE
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_outbox_context_continuation")
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+extend schema @assertEmpty(relation: "graphitron_configuration_defect", where: "parameter <> 'sessionState'")

@@ -25,6 +25,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FETCHER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_MUTATION_WRITER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE;
@@ -284,24 +285,15 @@ public final class ServiceEmission {
 
     /**
      * The service occurrences on the mutation root whose service runs in graphitron's transaction, by
-     * coordinate: the call is the field's write, which commits as soon as it returns, before what the
-     * field reads.
+     * coordinate, as {@code graphitron_occurrence_mutation_writer} states them: the call is the field's
+     * write, which commits as soon as it returns, before what the field reads.
      */
     private static Set<String> writing(StoreHandle store) {
-        var p = GRAPHITRON_OCCURRENCE_PRODUCER;
-        var o = GRAPHITRON_OCCURRENCE;
-        var f = GRAPHITRON_FIELD;
-        var ro = GRAPHQL_ROOT_OPERATION;
-        var v = GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE;
-        return Set.copyOf(store.dsl().selectDistinct(p.COORDINATE)
-            .from(p)
-            .join(o).on(o.GRAPH_NAME.eq(p.GRAPH_NAME), o.COORDINATE.eq(p.COORDINATE))
-            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
-            .join(ro).on(ro.GRAPH_NAME.eq(f.GRAPH_NAME), ro.TYPE_NAME.eq(f.TYPE_NAME), ro.OPERATION.eq("MUTATION"))
-            .where(p.GRAPH_NAME.eq(store.graphName()), p.KIND.eq("SERVICE"), p.START.eq("ROOT"))
-            .andNotExists(org.jooq.impl.DSL.selectOne().from(v)
-                .where(v.GRAPH_NAME.eq(p.GRAPH_NAME), v.COORDINATE.eq(p.COORDINATE), v.OWNS_TRANSACTIONS.isTrue()))
-            .fetch(p.COORDINATE));
+        var w = GRAPHITRON_OCCURRENCE_MUTATION_WRITER;
+        return Set.copyOf(store.dsl().select(w.COORDINATE)
+            .from(w)
+            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq("SERVICE"), w.TRANSACTION_OWNER.eq("GRAPHITRON"))
+            .fetch(w.COORDINATE));
     }
 
     /** The query root occurrences whose producer calls a routine, by coordinate. */
@@ -545,15 +537,19 @@ public final class ServiceEmission {
     }
 
     /**
-     * What an emitted mutation's {@code @outbox} messages need: the store's row for the field, what
-     * the companion takes from the generated runtime, the package its node-id encoder is under, the
+     * What an emitted mutation's outbox messages need: what the store states the field writes around
+     * its call, its {@code @outbox} row and its begin message, either of which it may lack; what the
+     * companion takes from the generated runtime, the package its node-id encoder is under, the
      * provider an owned transaction is opened through, and the connection carrier a failure
      * companion is registered with.
      */
-    public record Outbox(OutboxQuery.Row row, OutboxEmitter.Runtime runtime, String outputPackage,
+    public record Outbox(OutboxQuery.FieldOutbox field, OutboxEmitter.Runtime runtime, String outputPackage,
                          ClassName provider, ClassName ownedConnections) {
         public Outbox {
-            Objects.requireNonNull(row, "row");
+            Objects.requireNonNull(field, "field");
+            if (field.row().isEmpty() && field.begin().isEmpty()) {
+                throw new IllegalArgumentException("an outbox with neither a row nor a begin message writes nothing");
+            }
             Objects.requireNonNull(runtime, "runtime");
             Objects.requireNonNull(outputPackage, "outputPackage");
             Objects.requireNonNull(provider, "provider");
@@ -562,12 +558,12 @@ public final class ServiceEmission {
 
         /** Whether the field writes messages when it commits. */
         boolean writesSuccess() {
-            return !row.successMessages().isEmpty();
+            return field.row().filter(r -> !r.successMessages().isEmpty()).isPresent();
         }
 
         /** Whether the field's transaction opens with a begin message. */
         boolean writesBegin() {
-            return row.beginMessage().isPresent();
+            return field.begin().isPresent();
         }
 
         /**
@@ -575,12 +571,12 @@ public final class ServiceEmission {
          * success messages after it.
          */
         boolean wrapsCall() {
-            return OwnedTransactionBody.hasCompanion(Optional.of(row));
+            return OwnedTransactionBody.hasCompanion(field);
         }
 
         /** Whether the field writes messages after it rolled back. */
         boolean writesFailure() {
-            return !row.failureMessages().isEmpty();
+            return field.row().filter(r -> !r.failureMessages().isEmpty()).isPresent();
         }
     }
 
@@ -710,8 +706,9 @@ public final class ServiceEmission {
             // Registered first thing, before the frame acquires a connection, so a failure to
             // acquire or mount is covered too.
             var o = outbox.get();
-            frame = prepended(frame, OutboxEmitter.registration(o.row(), o.ownedConnections()));
-            written.addAll(OutboxEmitter.renderFailed(o.row(), o.outputPackage(), o.runtime()));
+            var row = o.field().row().orElseThrow();
+            frame = prepended(frame, OutboxEmitter.registration(row, o.ownedConnections()));
+            written.addAll(OutboxEmitter.renderFailed(row, o.outputPackage(), o.runtime()));
         }
         if (serviceControlled.contains(coordinate)) {
             // Marked ahead of everything else, the failure registration included, so the field opens
@@ -754,20 +751,20 @@ public final class ServiceEmission {
         var all = new ArrayList<MethodSpec>();
         if (serviceControlled) {
             var companions = new ArrayList<MethodSpec>();
-            if (outbox.writesBegin()) {
-                companions.addAll(OutboxEmitter.renderBegin(outbox.row(), outbox.outputPackage(), outbox.runtime()));
-            }
-            if (outbox.writesSuccess()) {
-                companions.add(OutboxEmitter.renderService(outbox.row(), value, outbox.outputPackage(), outbox.runtime()));
-            }
+            var begin = outbox.field().begin();
+            var success = outbox.field().row().filter(r -> !r.successMessages().isEmpty());
+            begin.ifPresent(b -> companions.addAll(
+                OutboxEmitter.renderBegin(b, outbox.outputPackage(), outbox.runtime())));
+            success.ifPresent(r -> companions.add(
+                OutboxEmitter.renderService(r, value, outbox.outputPackage(), outbox.runtime())));
             all.add(wrapper
                 .addJavadoc("Runs {@code $L} on the connection as it is, its service owning its transactions: its\n"
                     + "{@code @outbox} begin message opens every outermost transaction the service opens on\n"
                     + "{@code dsl}, and its success messages are written once it returned, in a transaction\n"
                     + "of their own.\n", body.name())
                 .addCode(serviceCommits(outbox.provider(),
-                    outbox.writesBegin() ? Optional.of(beginSteps(outbox.row())) : Optional.empty(),
-                    outbox.writesSuccess() ? Optional.of(OutboxEmitter.methodName(outbox.row())) : Optional.empty(),
+                    begin.map(ServiceEmission::beginSteps),
+                    success.map(OutboxEmitter::methodName),
                     body.name(), host, answered, value, validates))
                 .build());
             all.addAll(companions);
@@ -782,7 +779,7 @@ public final class ServiceEmission {
                 .addStatement("$T $L = $T.$L(env, $T.using(tx))", answered, into, host, body.name(), dsl)
                 .build(),
             written);
-        var transaction = OwnedTransactionBody.render(Optional.of(outbox.row()), call, "dsl", outbox.outputPackage(),
+        var transaction = OwnedTransactionBody.render(outbox.field(), call, "dsl", outbox.outputPackage(),
             outbox.runtime());
         all.add(wrapper
             .addJavadoc("Runs {@code $L} and writes its {@code @outbox} messages in one owned transaction.\n",
@@ -794,10 +791,9 @@ public final class ServiceEmission {
     }
 
     /** The begin and, where there is one, continuation companions a service's step calls. */
-    private static BeginSteps beginSteps(OutboxQuery.Row row) {
-        var begin = row.beginMessage().orElseThrow();
-        return new BeginSteps(OutboxEmitter.beginMethodName(row),
-            begin.continuationEvent().map(e -> OutboxEmitter.continuationMethodName(row)));
+    private static BeginSteps beginSteps(OutboxQuery.Begin begin) {
+        return new BeginSteps(OutboxEmitter.beginMethodName(begin),
+            begin.continuationEvent().map(e -> OutboxEmitter.continuationMethodName(begin)));
     }
 
     /**

@@ -1,0 +1,32 @@
+# Under <begin><fields>EVERY_MUTATION</fields> every mutation writer writes through the <outbox>
+# block, with or without an @outbox, so a block naming no target, or one that does not resolve, is a
+# defect at the block itself: there may be no @outbox to report it at. Here a block naming no target;
+# outbox-every-mutation-target-invalid is the one that does not resolve.
+
+extend schema @withConfiguration(
+  outboxPayload: "execution: $scope.executionId",
+  outboxBegin: true,
+  outboxBeginFields: "EVERY_MUTATION"
+)
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+}
+
+input FilmInput { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+}
+
+extend schema @expectEquals(relation: "graphitron_configuration_defect", where: "parameter <> 'sessionState'", rows: """
+  place,    code,             stage
+  <outbox>, OUTBOX_NO_TARGET, configuration
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

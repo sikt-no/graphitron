@@ -1,4 +1,4 @@
-Reported at every `@outbox`, since the plugin configuration has no position in the schema.
+Reported at every `@outbox`, since the plugin configuration has no position in the schema. Under `<begin><fields>EVERY_MUTATION</fields>`, where every mutation field that can change rows writes through the block whether or not it carries `@outbox`, it is also reported at the `<outbox>` block itself.
 
 Where a message goes is configured once for every `@outbox`: an outbox table graphitron inserts a row into, or a database routine it calls. With neither, the generated code has nowhere to write it.
 

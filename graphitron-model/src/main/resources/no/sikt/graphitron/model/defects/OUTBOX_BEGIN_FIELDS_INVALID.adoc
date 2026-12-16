@@ -1,0 +1,5 @@
+Reported at the `<outbox><begin><fields>` element, not at a place in the schema, the detail quoting the value as written. An error: the build stops.
+
+`<fields>` says which fields write a begin message first in their transaction. `WITH_OUTBOX`, the default, is every field with `@outbox`. `EVERY_MUTATION` is every top-level mutation field that can change rows: an `@mutation` write, a `@routine` write or a `@service`, with or without `@outbox`. A value other than the two says neither, so the build cannot tell which fields a reader of the change stream may expect a context message from.
+
+*Next step.* Write `WITH_OUTBOX` or `EVERY_MUTATION`, or remove the element to mean `WITH_OUTBOX`. See xref:mojo-configuration.adoc#transactional-outbox[Transactional outbox].

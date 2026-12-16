@@ -13,9 +13,9 @@ import java.util.function.Function;
 
 /**
  * Renders the body of the transaction graphitron owns around a write, from the store's
- * {@link OutboxQuery.Row} for the field, inside the transaction {@link OwnedScope#committedWrite}
- * opens and commits as soon as the write is done: the companions the row states to run before the
- * write, the write itself, the success companion reading what was written, and the return of what was
+ * {@link OutboxQuery.FieldOutbox} for the field, inside the transaction {@link OwnedScope#committedWrite}
+ * opens and commits as soon as the write is done: the begin companion the field's
+ * {@link OutboxQuery.Begin} states to run before the write, the write itself, the success companion reading what was written, and the return of what was
  * written. The write is handed in by the
  * caller, which keeps rendering its statements; this emitter owns what surrounds them.
  *
@@ -23,9 +23,10 @@ import java.util.function.Function;
  * ({@link #hasCompanion}). Where it has none, a write that is an {@link Expression} is the lambda's
  * expression and a write that takes {@link Statements} is followed by the return of the value they
  * left. Where it has one, the lambda is a block: the begin companion first, once per call, then the
- * write, then the success companion with what was written, then its return. A DML write and a
- * service write in graphitron's transaction take their begin message from the same place, once per
- * call however many rows the write takes.
+ * write, then the success companion with what was written, then its return. A DML write, a routine
+ * write and a service write in graphitron's transaction take their begin message from the same
+ * place, once per call however many rows the write takes, whether or not the field carries an
+ * {@code @outbox}.
  *
  * <p>The body names the local the written value is held in, {@link #WRITTEN}, and a
  * {@link Statements} write is rendered into that name. The companions the body renders come back as
@@ -137,27 +138,28 @@ public final class OwnedTransactionBody {
     }
 
     /**
-     * Whether the store states a companion the body calls for {@code row}'s field: a begin message
-     * before the write, or success messages after it. A failure message is no companion of the body;
-     * it is written after the transaction rolled back.
+     * Whether the store states a companion the body calls for the field: a begin message before the
+     * write, or success messages after it. A failure message is no companion of the body; it is
+     * written after the transaction rolled back.
      */
-    public static boolean hasCompanion(Optional<OutboxQuery.Row> row) {
-        return row.filter(r -> r.beginMessage().isPresent() || !r.successMessages().isEmpty()).isPresent();
+    public static boolean hasCompanion(OutboxQuery.FieldOutbox outbox) {
+        return outbox.hasCompanion();
     }
 
     /**
      * Renders the transaction opened on the {@code DSLContext} local {@code dsl} around {@code write},
-     * with the companions {@code row} states.
+     * with the companions {@code outbox} states.
      *
-     * @param row           the store's {@code @outbox} row for the written field, empty where it has none
+     * @param outbox        what the store states the written field writes around its write: its
+     *                      {@code @outbox} row and its begin message, each empty where it has none
      * @param outputPackage the package the provider and the companions' node-id encoder are under
      * @param runtime       what the companions take from the generated runtime
      */
-    public static Emitted render(Optional<OutboxQuery.Row> row, Write write, String dsl, String outputPackage,
+    public static Emitted render(OutboxQuery.FieldOutbox outbox, Write write, String dsl, String outputPackage,
                                  OutboxEmitter.Runtime runtime) {
         var provider = OwnedScope.provider(outputPackage);
         var written = write.written();
-        if (!hasCompanion(row)) {
+        if (!outbox.hasCompanion()) {
             return switch (write) {
                 case Expression e -> new Emitted(OwnedScope.committedWrite(provider, dsl, e.expression()),
                     List.of(), false);
@@ -169,18 +171,19 @@ public final class OwnedTransactionBody {
                     .build()), List.of(), false);
             };
         }
-        var r = row.orElseThrow();
         var companions = new ArrayList<MethodSpec>();
         var lambda = CodeBlock.builder().add("{\n").indent();
-        if (r.beginMessage().isPresent()) {
-            companions.addAll(OutboxEmitter.renderBegin(r, outputPackage, runtime));
-            lambda.add(OutboxEmitter.beginCall(r, "tx"));
-        }
+        outbox.begin().ifPresent(begin -> {
+            companions.addAll(OutboxEmitter.renderBegin(begin, outputPackage, runtime));
+            lambda.add(OutboxEmitter.beginCall(begin, "tx"));
+        });
         switch (write) {
             case Expression e -> lambda.add("$T $L = ", written.type(), WRITTEN).add(e.expression()).add(";\n");
             case Statements s -> lambda.add(s.into().apply(WRITTEN));
         }
-        if (!r.successMessages().isEmpty()) {
+        var success = outbox.row().filter(r -> !r.successMessages().isEmpty());
+        if (success.isPresent()) {
+            var r = success.get();
             companions.add(r.producer() instanceof OutboxQuery.Write
                 ? OutboxEmitter.render(r, written.list(), written.capturedColumns(), outputPackage, runtime)
                 : OutboxEmitter.renderService(r, written.companionType(), outputPackage, runtime));

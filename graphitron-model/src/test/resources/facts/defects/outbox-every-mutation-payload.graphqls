@@ -1,0 +1,50 @@
+# Under <begin><fields>EVERY_MUTATION</fields>, each refused entry of a configured payload is a
+# defect at the payload element, one detail part per entry in position order: a key the common
+# payload names twice, at both entries, and a begin key the common payload also names, at the begin
+# entry, the common entry being kept. The execution keys are judged only once the common payload
+# refuses no entry, since a refused entry may be the very key.
+
+extend schema @withConfiguration(
+  outboxTable: "outbox",
+  outboxPayload: "operation: $scope.operationName, operation: $scope.alias, execution: $scope.executionId",
+  outboxBegin: true,
+  outboxBeginPayload: "execution: $scope.alias, who: $scope.operationName",
+  outboxBeginFields: "EVERY_MUTATION"
+)
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+}
+
+input FilmInput { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+  writeOwn(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"}, transactionControl: SERVICE)
+}
+
+extend schema @expectEquals(relation: "graphitron_configuration_defect", where: "parameter <> 'sessionState'", rows: """
+  place,                    code,                   stage
+  <outbox><begin><payload>, OUTBOX_PAYLOAD_INVALID, configuration
+  <outbox><payload>,        OUTBOX_PAYLOAD_INVALID, configuration
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'OUTBOX_PAYLOAD_INVALID'",
+    rows: """
+  place,                    part, detail
+  <outbox><begin><payload>, 0,    "execution: $scope.alias"
+  <outbox><payload>,        0,    "operation: $scope.operationName"
+  <outbox><payload>,        1,    "operation: $scope.alias"
+  """)
+
+extend schema @expectEquals(relation: "graphitron_outbox_payload_key", rows: """
+  payload, key_name
+  BEGIN,   who
+  COMMON,  execution
+  """)

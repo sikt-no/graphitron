@@ -35,7 +35,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,7 +44,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code GraphitronTransactionProvider} and run against PostgreSQL. The rows are read from two fact
  * documents: {@code scenarios/outbox-error-outcome}, whose {@code Mutation.createFilm} is a DML write
  * with a {@code FilmCreated} success message, and {@code scenarios/outbox-service-transactions},
- * whose {@code Mutation.writeInField} is a service write with a begin message and a success message.
+ * whose {@code Mutation.writeInField} is a service write with a begin message and a success message;
+ * and from {@code scenarios/outbox-begin-every-mutation}, whose {@code Mutation.rentFilm} is a routine
+ * write with no {@code @outbox} that writes the configured begin message, a begin and no row.
  * A stub write leaves a {@code Write} message of its own, so the order the outbox holds a call's
  * messages in is the order the body ran its parts in. Each case runs in a transaction it rolls back.
  */
@@ -64,6 +65,7 @@ class OwnedTransactionBodyExecutionTest {
     private static final ClassName ENV = ClassName.get(DataFetchingEnvironment.class);
     private static final String BEGIN = "Mutation.writeInField.begin";
     private static final String SERVICE_SUCCESS = "Mutation.writeInField";
+    private static final String ROUTINE_BEGIN = "Mutation.rentFilm.begin";
 
     private static EmittedCodeHarness harness;
     private static Map<String, Method> methods;
@@ -87,11 +89,16 @@ class OwnedTransactionBodyExecutionTest {
                 }
             });
         var write = FACTS.read("scenarios/outbox-error-outcome",
-            graph -> OutboxQuery.read(graph.handle()).rowFor("Mutation", "createFilm").orElseThrow());
+            graph -> OutboxQuery.read(graph.handle()).at("Mutation", "createFilm"));
         var service = FACTS.read("scenarios/outbox-service-transactions",
-            graph -> OutboxQuery.read(graph.handle()).rowFor("Mutation", "writeInField").orElseThrow());
+            graph -> OutboxQuery.read(graph.handle()).at("Mutation", "writeInField"));
 
-        var table = ((OutboxQuery.Write) write.producer()).table();
+        var routine = FACTS.read("scenarios/outbox-begin-every-mutation",
+            graph -> OutboxQuery.read(graph.handle()).at("Mutation", "rentFilm"));
+        assertThat(routine.row()).as("a field with no @outbox has no row").isEmpty();
+        assertThat(routine.begin()).as("and writes the configured begin message").isPresent();
+
+        var table = ((OutboxQuery.Write) write.row().orElseThrow().producer()).table();
         var filmId = CodeBlock.of("$T.$L.FILM_ID", CatalogRefs.className(table.constantsClassName()),
             table.javaFieldName());
         TypeName record = ParameterizedTypeName.get(ClassName.get(Record1.class), ClassName.get(Integer.class));
@@ -118,21 +125,24 @@ class OwnedTransactionBodyExecutionTest {
                 .build(),
             OwnedTransactionBody.Written.outcome(answered, ANSWER.nestedClass("Success"), ClassName.get(String.class)));
 
-        bare = OwnedTransactionBody.render(Optional.empty(), one, "dsl", PACKAGE, runtime);
+        bare = OwnedTransactionBody.render(OutboxQuery.FieldOutbox.none(), one, "dsl", PACKAGE, runtime);
         var companions = new ArrayList<MethodSpec>();
         var fetchers = TypeSpec.classBuilder("Fetchers").addModifiers(Modifier.PUBLIC)
             .addMethod(OutboxEmitter.jsonValueHelper())
-            .addMethod(body("single", record, OwnedTransactionBody.render(Optional.of(write), one, "dsl", PACKAGE, runtime),
+            .addMethod(body("single", record, OwnedTransactionBody.render(write, one, "dsl", PACKAGE, runtime),
                 companions, Integer.class, "id"))
             .addMethod(body("bare", record, bare, companions, Integer.class, "id"))
-            .addMethod(body("looped", result, OwnedTransactionBody.render(Optional.of(write), loop, "dsl", PACKAGE, runtime),
+            .addMethod(body("looped", result, OwnedTransactionBody.render(write, loop, "dsl", PACKAGE, runtime),
                 companions, int.class, "n"))
             .addMethod(body("answered", ClassName.get(String.class),
-                OwnedTransactionBody.render(Optional.of(service), answer, "dsl", PACKAGE, runtime),
+                OwnedTransactionBody.render(service, answer, "dsl", PACKAGE, runtime),
                 companions, null, null))
             .addMethod(body("judged", answered,
-                OwnedTransactionBody.render(Optional.of(service), judged, "dsl", PACKAGE, runtime),
-                companions, boolean.class, "refuse"));
+                OwnedTransactionBody.render(service, judged, "dsl", PACKAGE, runtime),
+                companions, boolean.class, "refuse"))
+            // A routine write's capture is one expression on tx, as the routine-write emitter hands it in.
+            .addMethod(body("routine", record, OwnedTransactionBody.render(routine, one, "dsl", PACKAGE, runtime),
+                companions, Integer.class, "id"));
         // The two service bodies render the same begin and success companions; the two DML bodies
         // render the write's companion over a row and over a result, which overload.
         var seen = new java.util.HashSet<String>();
@@ -350,6 +360,15 @@ class OwnedTransactionBodyExecutionTest {
         var ran = service("answered");
 
         assertThat(ran.messages()).containsExactly(BEGIN, "Write", SERVICE_SUCCESS);
+    }
+
+    @Test
+    void aRoutineShapedWriteWithNoOutbox_isBegunThenWritten_inOneTransaction() {
+        var ran = write("routine", 7);
+
+        assertThat(ran.messages()).as("the begin message, then the write, and no success message")
+            .containsExactly(ROUTINE_BEGIN, "Write");
+        assertThat(((Record1<?>) ran.answered()).value1()).isEqualTo(7);
     }
 
     @Test

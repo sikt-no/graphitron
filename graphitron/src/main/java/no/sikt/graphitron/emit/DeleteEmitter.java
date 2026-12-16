@@ -15,7 +15,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 
 /**
  * Emits an {@code @mutation(typeName: DELETE)} field from {@link DeleteQuery}'s rows.
@@ -113,10 +112,10 @@ public final class DeleteEmitter {
     }
 
     /**
-     * Renders {@code row}, with {@code outbox} the store's {@code @outbox} row for the field, empty where
-     * it has none.
+     * Renders {@code row}, with {@code outbox} what the store states the field writes around its write:
+     * its {@code @outbox} row and its begin message, each empty where it has none.
      */
-    public static Rendered render(DeleteQuery.Row row, Optional<OutboxQuery.Row> outbox, Runtime runtime) {
+    public static Rendered render(DeleteQuery.Row row, OutboxQuery.FieldOutbox outbox, Runtime runtime) {
         var helpers = new ArrayList<MethodSpec>();
         var payloadFields = new LinkedHashMap<String, MethodSpec>();
         String recordHelper = row.name() + "Record";
