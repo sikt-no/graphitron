@@ -17,7 +17,9 @@ UNION ALL
 -- parent holds an object, and nothing it holds, no primary key of a record and no member returning one,
 -- keys the rows the field reads. Judged only where the store has read the parent's class and its
 -- members, what it holds being unknown otherwise, and a field that class offers a member for reads
--- that member's value instead, even where its type is a table's, so it fetches nothing. Not where
+-- that member's value instead, even where its type is a table's, so it fetches nothing, unless
+-- graphitron_field_value_source states the field LIFT: the class is then the field's own records,
+-- which the field lifts, and a member named like it is no value of the field. Not where
 -- that member hands over records of another table than the field's own, multischema_b's event
 -- under a field typed as multischema_a's: those are no value of the field and key nothing for it.
 -- Where two members of the class could hand over the key's records, KEY_ROW_AMBIGUOUS, the detail
@@ -60,6 +62,10 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
                        ON cs.source_name = gc.source_name AND cs.class_name = gc.class_name
                       AND cs.slot_name = f.bound_name
                     WHERE rc.graph_name = p.graph_name AND rc.type_name = p.type_name
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_field_value_source vs
+                                       WHERE vs.graph_name = f.graph_name
+                                         AND vs.type_name = f.type_name
+                                         AND vs.field_name = f.field_name AND vs.kind = 'LIFT')
                       AND NOT EXISTS (SELECT 1 FROM store_graph_source gs
                                         JOIN sql_table et
                                           ON et.source_name = gs.source_name

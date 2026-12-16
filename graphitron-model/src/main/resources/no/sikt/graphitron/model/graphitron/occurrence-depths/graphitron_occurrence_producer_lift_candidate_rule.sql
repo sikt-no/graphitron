@@ -3,6 +3,8 @@
 -- By name: the member the field's bound name names, returning records of the field's table, or of
 -- any table where the field returns a union or an interface. The records are the target's own, its
 -- key the batch's, where they are of the field's table, and its source's where they are reached from.
+-- Not for a field graphitron_field_value_source states LIFT: a producer handing back the field's own
+-- records makes the field their lift, never a member of them named like it.
 SELECT DISTINCT p.graph_name, p.coordinate, s.source_name AS slot_source_name, s.class_name AS slot_class_name,
        s.method_name AS slot_method_name, s.descriptor AS slot_descriptor, 'NAME' AS found_by,
        et.source_name AS table_source_name, et.table_schema, et.table_name,
@@ -25,6 +27,9 @@ SELECT DISTINCT p.graph_name, p.coordinate, s.source_name AS slot_source_name, s
    AND (tt.kind IN ('INTERFACE', 'UNION')
         OR (et.source_name = b.table_source_name AND et.table_schema = b.table_schema
             AND et.table_name = b.table_name))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_field_value_source vs
+                    WHERE vs.graph_name = f.graph_name AND vs.type_name = f.type_name
+                      AND vs.field_name = f.field_name AND vs.kind = 'LIFT')
 UNION ALL
 -- By record: for a service, the member returning one record of the table whose records the
 -- parameter its source fills takes, found by what it returns rather than by its name. The class is
