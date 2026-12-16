@@ -319,7 +319,8 @@ public final class DeleteQuery {
         var ic = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_COLUMN;
         var c = SQL_COLUMN;
         var out = new LinkedHashMap<String, List<Role>>();
-        store.dsl().selectDistinct(ic.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, ic.ROLE, c.ORDINAL)
+        store.dsl().selectDistinct(ic.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, ic.ROLE, c.ORDINAL,
+                c.DATABASE_TYPE)
             .from(ic)
             .join(c).on(c.SOURCE_NAME.eq(ic.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(ic.TABLE_SCHEMA),
                 c.TABLE_NAME.eq(ic.TABLE_NAME), c.COLUMN_NAME.eq(ic.COLUMN_NAME))
@@ -328,7 +329,7 @@ public final class DeleteQuery {
             .forEach(r -> {
                 var roles = out.computeIfAbsent(r.value1(), k -> new ArrayList<>());
                 if (roles.stream().noneMatch(x -> x.column().sqlName().equals(r.value2()))) {
-                    roles.add(new Role(new LiftQuery.KeyColumn(r.value2(), r.value3(), r.value4()), r.value5()));
+                    roles.add(new Role(new LiftQuery.KeyColumn(r.value2(), r.value3(), r.value4(), r.value7()), r.value5()));
                 }
             });
         return out;

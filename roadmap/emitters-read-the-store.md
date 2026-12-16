@@ -777,12 +777,14 @@ consider an sql query a private thing and each emitter should have its own").
       the `__idx__` label, the cells and the `ON` predicate, and builds rows by `Rows.toRowArray` over
       one typed key row per position; `RootReadEmitter`'s inline copy and `OrderKeys.LOOKUP_INDEX_ALIAS`
       go, and `ValuesJoinRowBuilder`'s cell and `ON` spelling delegate to it while walk callers last.
-    * **L2b. A lift reads a local `KeyedValues` table** `open`. The `<Table>Source` class, `PARENT`
-      and `FOUND` go, `SERVICE_KEY_TOO_WIDE_UNSUPPORTED` counting the key `+ 1`. A lift whose path is
-      plain to-one hops answers a `null` where no row is; one with a filtered or to-many hop answers
-      the rows found, so a row gone after such a hop answers nothing (Filip, 2026-12-16;
-      `code-generation-triggers.adoc`, the routine-write paragraph). Decided once on `LiftQuery.Row`
-      and pinned first by an execution test of a gone and a filtered row.
+    * **L2b. A lift reads a local `KeyedValues` table** `done`. The `<Table>Source` class, `PARENT`
+      and `FOUND` go, `SERVICE_KEY_TOO_WIDE_UNSUPPORTED` counting the key `+ 1`, and every hop is an
+      inner join. A lift whose path is plain to-one hops answers a `null` where no row is, placing each
+      row at its index; one with a filtered or to-many hop answers the rows found, so a row gone after
+      such a hop answers nothing (Filip, 2026-12-16; `code-generation-triggers.adoc`, the
+      routine-write paragraph). Decided once by `LiftQuery.Row.slotted`, and pinned by
+      `LiftReachExecutionTest` over `scenarios/routine-write-reach`, whose fan-out case answered a
+      `null` before.
     * **L2c. The split query's parent input is `KeyedValues`** `open`. `BatchedRowsFragments`'
       `parentInput` and the index `SplitRowsMethodEmitter` reads move, then every mechanical walk caller,
       `ValuesJoinRowBuilder` going or listed under "Retired vocabulary"; `batch-lookups.adoc` follows.
@@ -1396,6 +1398,13 @@ Recorded as each node lands.
   _column-mapped field_ for a nesting's absence: a member is provable where
   `graphitron_occurrence_provable_member` holds it, `COLUMNS` or `NESTING`, its nesting occurrence
   on the member and its columns keyed under it, read as `ProjectionQuery.Member`.
+* `OrderKeys.LOOKUP_INDEX_ALIAS`, `RootReadEmitter.MAX_ROW_ARITY`: a keyed derived table's index is
+  `KeyedValues.INDEX`, and its width `KeyedValues.MAX_KEY_COLUMNS`.
+* `LiftEmitter.sourceTable`, `LiftEmitter.sourceTableName`, the per-table `<Table>Source` class with
+  its `IDX`, `PARENT` and `FOUND` fields and its `of` and `perParent` factories,
+  `InsertEmitter.Rendered.sourceTables`, `ServiceEmission.Emitted.nestedTypes`,
+  `RoutinePayloadEmitter.ReRead.source` and `.sourceTable`: a lift's keys are a local
+  `KeyedValues` table, and what a key reaching no row answers is `LiftQuery.Row.slotted`'s.
 
 ## Reviewer findings
 

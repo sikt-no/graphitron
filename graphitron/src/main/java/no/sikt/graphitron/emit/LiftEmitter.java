@@ -2,11 +2,8 @@ package no.sikt.graphitron.emit;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
-import com.palantir.javapoet.FieldSpec;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterizedTypeName;
-import com.palantir.javapoet.TypeName;
-import com.palantir.javapoet.TypeSpec;
 import com.palantir.javapoet.WildcardTypeName;
 
 import no.sikt.graphitron.render.CatalogRefs;
@@ -18,32 +15,36 @@ import java.util.List;
 
 /**
  * Emits a producer's lift from {@link LiftQuery}'s rows: the rows of the table its target binds,
- * for the records its call handed back, one for each, in the order it handed them back.
+ * for the records its call handed back, in the order it handed them back.
  *
- * <p>Two units. A lifted table's derived source table, {@link #sourceTable}, is a class of its own
- * in jOOQ's style: the {@code idx} and {@code parent} fields and one field per key column as
- * constants, and {@code of(records)} and {@code perParent(records)}, the
- * {@code VALUES (idx, parent, key...)} table of the records' positions, their parents' and their keys.
- * A lift, {@link #lift}, selects off it: the lifted table left-joins onto it by key, and the rows
- * come back ordered by position, so the payload stands in the call's order whatever order the
- * database reads in, and a record that is null, or whose row is gone, lifts a null in its slot.
+ * <p>The records' keys are a local {@link KeyedValues} table, {@code VALUES (__idx__, key...)}, each
+ * record's position its index; the lifted table joins onto it by key and each hop joins forward from
+ * there. What a record that reaches no row answers is the row's to decide, once, by
+ * {@link LiftQuery.Row#slotted}: a lift whose path is plain to-one hops answers every record in its
+ * own slot, placing each row at its index, so a record that is null, or whose row is gone, leaves a
+ * null; any other answers the rows it finds, ordered by index.
  *
  * <pre>{@code
  * public static List<Record> filmsByIds(DataFetchingEnvironment env, DSLContext dsl,
  *         List<? extends Record> lifted) {
  *     if (lifted.isEmpty()) return List.of();
  *     Film target = Tables.FILM.as("target");
- *     return dsl.select(Film.$project(SelectionOccurrences.ownFields(env.getSelectionSet()), target, env, DSL.noCondition()))
- *         .select(target.FILM_ID.as(FilmSource.FOUND))
- *         .from(FilmSource.of(lifted))
- *         .leftJoin(target).on(target.FILM_ID.eq(FilmSource.FILM_ID))
- *         .orderBy(FilmSource.IDX)
- *         .fetch(r -> r.get(FilmSource.FOUND) == null ? null : r);
+ *     List<Row1<Integer>> keys = new ArrayList<>(lifted.size());
+ *     for (Record record : lifted) keys.add(DSL.row(DSL.val(record == null ? null : record.get(Tables.FILM.FILM_ID), target.FILM_ID.getDataType())));
+ *     Table<Record2<Integer, Integer>> source = DSL.values(...).as("source", "__idx__", "film_id");
+ *     Field<Integer> idx = source.field("__idx__", Integer.class);
+ *     List<Record> rows = new ArrayList<>(Collections.<Record>nCopies(lifted.size(), null));
+ *     for (Record r : dsl.select(Film.$project(SelectionOccurrences.ownFields(env.getSelectionSet()), target, env, DSL.noCondition()))
+ *             .select(idx)
+ *             .from(source)
+ *             .join(target).on(target.FILM_ID.eq(source.field("film_id", target.FILM_ID.getDataType())))
+ *             .fetch()) rows.set(r.get(idx), r);
+ *     return rows;
  * }
  * }</pre>
  *
- * <p>The generated names, the source table's class, the target type's projection unit and the
- * selection scaffold, are the caller's, minted where every other reference to them is.
+ * <p>The generated names, the target type's projection unit and the selection scaffold, are the
+ * caller's, minted where every other reference to them is.
  */
 public final class LiftEmitter {
 
@@ -52,143 +53,41 @@ public final class LiftEmitter {
     private static final ClassName DSL = ClassName.get("org.jooq.impl", "DSL");
     private static final ClassName DSL_CONTEXT = ClassName.get("org.jooq", "DSLContext");
     private static final ClassName RECORD = ClassName.get("org.jooq", "Record");
-    private static final ClassName TABLE = ClassName.get("org.jooq", "Table");
     private static final ClassName FIELD = ClassName.get("org.jooq", "Field");
     private static final ClassName LIST = ClassName.get("java.util", "List");
+    private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
+    private static final ClassName COLLECTIONS = ClassName.get("java.util", "Collections");
     private static final ClassName ENV = ClassName.get("graphql.schema", "DataFetchingEnvironment");
 
-    /** The derived table's alias, and the label of its position column. */
+    /** The keyed derived table's alias. */
     private static final String ALIAS = "source";
-    private static final String IDX = "idx";
-    /** The label of the derived table's parent column: the position of the parent a record is for. */
-    private static final String PARENT = "parent";
-    /** The label the lifted table's first key column is read back under, null where no row joined. */
-    private static final String FOUND_LABEL = "__found";
     private static final String TARGET = "target";
     /** The column a polymorphic row's type name is read back under. */
     static final String TYPENAME = "__typename";
 
     /**
-     * The derived source table over {@code table}'s key, as the class {@code name}: the position,
-     * parent and key fields as constants, the {@code FOUND} label the lifted table's first key column
-     * is read back under, and the two factories, {@code of(records)}, one row per record, and
-     * {@code perParent(records)}, one row per record of every parent. A null record is a row of null
-     * keys at its position.
-     */
-    public static TypeSpec sourceTable(ClassName name, LiftQuery.Table table,
-                                       List<LiftQuery.KeyColumn> key) {
-        requireKey(table, key);
-        var constants = constants(table);
-        TypeName[] cellTypes = cellTypes(key);
-        var recordType = ParameterizedTypeName.get(
-            ClassName.get("org.jooq", "Record" + cellTypes.length), cellTypes);
-        var integerField = ParameterizedTypeName.get(FIELD, ClassName.get(Integer.class));
-        var rows = ClassName.get("org.jooq", "Rows");
-        var intStream = ClassName.get("java.util.stream", "IntStream");
-        var arrayList = ClassName.get("java.util", "ArrayList");
-
-        var type = TypeSpec.classBuilder(name)
-            .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
-            .addJavadoc("The derived source table over $L's key: one row per lifted record, its position,"
-                + " its parent's and its key.\n", table.sqlName())
-            .addField(FieldSpec.builder(integerField, "IDX", Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
-                .initializer("$T.field($T.name($S, $S), $T.class)", DSL, DSL, ALIAS, IDX, Integer.class)
-                .build())
-            .addField(FieldSpec.builder(integerField, "PARENT", Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
-                .initializer("$T.field($T.name($S, $S), $T.class)", DSL, DSL, ALIAS, PARENT, Integer.class)
-                .build());
-        var first = key.getFirst();
-        type.addField(FieldSpec.builder(ParameterizedTypeName.get(FIELD, cellTypes[2]), "FOUND",
-                Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
-            .addJavadoc("The lifted table's first key column, read back to tell a joined row from none.\n")
-            .initializer("$T.field($T.name($S), $L.$L.getDataType())", DSL, DSL, FOUND_LABEL, constants,
-                first.javaName())
-            .build());
-        var ofColumns = new ArrayList<CodeBlock>();
-        var perParentColumns = new ArrayList<CodeBlock>();
-        ofColumns.add(CodeBlock.of("i -> $T.val(i)", DSL));
-        ofColumns.add(CodeBlock.of("i -> $T.val(i)", DSL));
-        perParentColumns.add(CodeBlock.of("i -> $T.val(i)", DSL));
-        perParentColumns.add(CodeBlock.of("i -> $T.val(parents.get(i))", DSL));
-        var labels = CodeBlock.builder().add("$S, $S, $S", ALIAS, IDX, PARENT);
-        for (int i = 0; i < key.size(); i++) {
-            var column = key.get(i);
-            type.addField(FieldSpec.builder(ParameterizedTypeName.get(FIELD, cellTypes[i + 2]),
-                    column.javaName(), Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
-                .initializer("$T.field($T.name($S, $S), $L.$L.getDataType())", DSL, DSL, ALIAS,
-                    column.sqlName(), constants, column.javaName())
-                .build());
-            ofColumns.add(CodeBlock.of("i -> key(records.get(i), $L.$L)", constants, column.javaName()));
-            perParentColumns.add(CodeBlock.of("i -> key(flat.get(i), $L.$L)", constants, column.javaName()));
-            labels.add(", $S", column.sqlName());
-        }
-        var tableType = ParameterizedTypeName.get(TABLE, recordType);
-        type.addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build());
-        type.addMethod(MethodSpec.methodBuilder("of")
-            .addJavadoc("One row per record, its position its own and its parent's.\n")
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(tableType)
-            .addParameter(ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD)), "records")
-            .addStatement("return $T.values($T.range(0, records.size()).boxed().collect($T.toRowArray($L)))\n.as($L)",
-                DSL, intStream, rows, CodeBlock.join(ofColumns, ", "), labels.build())
-            .build());
-        type.addMethod(MethodSpec.methodBuilder("perParent")
-            .addJavadoc("One row per record of every parent, in order: its position, and its parent's.\n")
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(tableType)
-            .addParameter(ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(
-                ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD)))), "records")
-            .addStatement("$T<$T> flat = new $T<>()", LIST, RECORD, arrayList)
-            .addStatement("$T<$T> parents = new $T<>()", LIST, Integer.class, arrayList)
-            .beginControlFlow("for (int p = 0; p < records.size(); p++)")
-            .addComment("A parent the call handed no list puts no rows here; the lift gives it its null back,")
-            .addComment("reading it off the records themselves rather than off this table.")
-            .addStatement("if (records.get(p) == null) continue")
-            .beginControlFlow("for ($T r : records.get(p))", RECORD)
-            .addStatement("flat.add(r)")
-            .addStatement("parents.add(p)")
-            .endControlFlow()
-            .endControlFlow()
-            .addStatement("return $T.values($T.range(0, flat.size()).boxed().collect($T.toRowArray($L)))\n.as($L)",
-                DSL, intStream, rows, CodeBlock.join(perParentColumns, ", "), labels.build())
-            .build());
-        var v = com.palantir.javapoet.TypeVariableName.get("V");
-        type.addMethod(MethodSpec.methodBuilder("key")
-            .addJavadoc("A record's value of a key column, bound as the column binds it; null for no record.\n")
-            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
-            .addTypeVariable(v)
-            .returns(ParameterizedTypeName.get(FIELD, v))
-            .addParameter(RECORD, "record")
-            .addParameter(ParameterizedTypeName.get(FIELD, v), "column")
-            .addStatement("return $T.val(record == null ? null : record.get(column), column.getDataType())", DSL)
-            .build());
-        return type.build();
-    }
-
-    /**
-     * The lift for {@code row}. At a root, the lifted rows as a list, one per record handed back,
-     * or the one lifted row. Under an object, where a call answers for a batch of parents, one record
-     * per parent lifts as a list, a parent's position being its record's, and a list per parent lifts
-     * as a list of lists, each record keeping its slot in its parent's and a parent with no list
-     * keeping none.
+     * The lift for {@code row}. At a root, the lifted rows as a list, or the one lifted row. Under an
+     * object, where a call answers for a batch of parents, one record per parent lifts as a list, a
+     * parent's position being its record's, and a list per parent lifts as a list of lists, each
+     * record keeping its slot in its parent's and a parent with no list keeping none.
      *
      * <p>A row with hops reads its target off the last hop's table: each hop joins forward from the
-     * one before, starting at the lifted table, as {@link LiftQuery.Hop} states it. A hop with no
-     * condition is a left join and one with a condition an inner join, so a row gone along the path
-     * is a null in its slot and a row the condition refuses is no row. The rows stand in the records'
-     * order, and where a hop may reach several rows, the rows one record reaches stand in the order
-     * of the terminal table's key.
+     * one before, starting at the lifted table, as {@link LiftQuery.Hop} states it, a hop with a
+     * condition carrying it. Every join is an inner join, so a record answers only the rows its path
+     * reaches; where {@link LiftQuery.Row#slotted} holds, each stands at its record's position and a
+     * record reaching none leaves a null there, and otherwise the rows stand in the records' order,
+     * the rows one record reaches in the order of the terminal table's key where a hop may reach
+     * several. One record per parent is always slotted, so each parent keeps its own.
      *
      * @param methodName           the method's generated name
-     * @param source               the class {@link #sourceTable} rendered for the row's table
      * @param projection           the target type's projection unit, whose {@code $project} selects
      *                             the type's fields off the lifted table
      * @param selectionOccurrences the generated selection scaffold the projection reads the
      *                             fetched field's own fields through
      */
-    public static MethodSpec lift(LiftQuery.Row row, String methodName, ClassName source,
-                                  ClassName projection, ClassName selectionOccurrences) {
-        return lift(row, methodName, source, projection, selectionOccurrences, java.util.Optional.empty());
+    public static MethodSpec lift(LiftQuery.Row row, String methodName, ClassName projection,
+                                  ClassName selectionOccurrences) {
+        return lift(row, methodName, projection, selectionOccurrences, java.util.Optional.empty());
     }
 
     /**
@@ -196,20 +95,19 @@ public final class LiftEmitter {
      * {@code __typename}, which the generated type resolver reads to tell a polymorphic row's type,
      * and projecting only the occurrences of the fetched field's selection that are {@code typeName}'s.
      */
-    public static MethodSpec lift(LiftQuery.Row row, String methodName, ClassName source,
-                                  ClassName projection, ClassName selectionOccurrences,
-                                  java.util.Optional<String> typeName) {
-        return lift(row, methodName, source, projection, selectionOccurrences, typeName, false);
+    public static MethodSpec lift(LiftQuery.Row row, String methodName, ClassName projection,
+                                  ClassName selectionOccurrences, java.util.Optional<String> typeName) {
+        return lift(row, methodName, projection, selectionOccurrences, typeName, false);
     }
 
     /**
-     * {@link #lift(LiftQuery.Row, String, ClassName, ClassName, ClassName, java.util.Optional)}, handing
-     * the projection the statement's {@code dsl} after its environment where {@code takesDsl}: the
+     * {@link #lift(LiftQuery.Row, String, ClassName, ClassName, java.util.Optional)}, handing the
+     * projection the statement's {@code dsl} after its environment where {@code takesDsl}: the
      * projection of a type whose fields read the session takes the connection they read it off.
      */
-    public static MethodSpec lift(LiftQuery.Row row, String methodName, ClassName source,
-                                  ClassName projection, ClassName selectionOccurrences,
-                                  java.util.Optional<String> typeName, boolean takesDsl) {
+    public static MethodSpec lift(LiftQuery.Row row, String methodName, ClassName projection,
+                                  ClassName selectionOccurrences, java.util.Optional<String> typeName,
+                                  boolean takesDsl) {
         requireKey(row.table(), row.key());
         requireKey(row.terminal(), row.terminalKey());
         var table = row.table();
@@ -222,26 +120,25 @@ public final class LiftEmitter {
             .orElse(CodeBlock.of("$T.ownFields(env.getSelectionSet())", selectionOccurrences));
         var project = ProjectionCalls.fromGrouped(projection, selection, CodeBlock.of("$L", terminal),
             ProjectionCalls.NO_ROW_GATE, takesDsl);
-        var on = new ArrayList<CodeBlock>();
-        for (var column : row.key()) {
-            on.add(CodeBlock.of("$L.$L.eq($T.$L)", TARGET, column.javaName(), source, column.javaName()));
-        }
-        // Read off the table the target is read off, so a row missing anywhere along the hops is a
-        // null in its slot. With hops that table's key is not the derived table's, so it is read back
-        // by the label alone rather than converted to the derived table's key type.
-        String foundColumn = row.terminalKey().getFirst().javaName();
-        CodeBlock foundLabel = row.hops().isEmpty()
-            ? CodeBlock.of("$T.FOUND", source) : CodeBlock.of("$T.FOUND.getName()", source);
-        var found = typeName
-            .map(name -> CodeBlock.of(".select($L.$L.as($L))\n.select($T.inline($S).as($S))", terminal,
-                foundColumn, foundLabel, DSL, name, TYPENAME))
-            .orElse(CodeBlock.of(".select($L.$L.as($L))", terminal, foundColumn, foundLabel));
-        var joined = CodeBlock.builder().add(".leftJoin($L).on($L)", TARGET, chained(on));
+        var input = keyed(row);
+        var statement = CodeBlock.builder().add("dsl.select($L)\n", project).indent();
+        typeName.ifPresent(name -> statement.add(".select($T.inline($S).as($S))\n", DSL, name, TYPENAME));
+        statement.add(".select(idx)\n")
+            .add(".from($L)\n", ALIAS)
+            .add(".join($L).on($L)", TARGET, input.on(ALIAS));
         String previous = TARGET;
         for (var hop : row.hops()) {
-            joined.add("\n$L", hopJoin(hop, previous));
+            statement.add("\n$L", hopJoin(hop, previous));
             previous = hop.alias();
         }
+        boolean slotted = row.slotted() || !row.list();
+        if (!slotted) {
+            statement.add("\n.orderBy($L)", orderBy(row, terminal));
+        }
+        // A single record reads at most one row; jOOQ refuses more rather than picking one.
+        var fetch = statement.build().toBuilder().add("\n.fetch()").unindent().build();
+        var fetchOne = statement.build().toBuilder().add("\n.fetchOptional()").unindent().build();
+
         var builder = MethodSpec.methodBuilder(methodName)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .addParameter(ENV, "env")
@@ -253,15 +150,10 @@ public final class LiftEmitter {
             targetDecl.add("$T $L = $L.as($S);\n", ClassName.bestGuess(hop.table().tableClassName()), hop.alias(),
                 constants(hop.table()), hop.alias());
         }
-        var order = orderBy(row, source, terminal);
-        var unfound = CodeBlock.of("r -> r.get($L) == null ? null : r", foundLabel);
 
         if (row.list() && !row.root()) {
             var perParentType = ParameterizedTypeName.get(LIST, ParameterizedTypeName.get(LIST, RECORD));
-            var byParentType = ParameterizedTypeName.get(ClassName.get("java.util", "Map"),
-                ClassName.get(Integer.class), ParameterizedTypeName.get(LIST, RECORD));
-            return builder
-                .returns(perParentType)
+            builder.returns(perParentType)
                 .addParameter(ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(listOfRecords)), "lifted")
                 // An empty VALUES is no table, so a batch handing back nothing runs no statement.
                 .beginControlFlow("if (lifted.stream().allMatch(records -> records == null || records.isEmpty()))")
@@ -269,59 +161,113 @@ public final class LiftEmitter {
                     LIST, RECORD)
                 .endControlFlow()
                 .addCode(targetDecl.build())
-                .addCode(CodeBlock.builder()
-                    .add("$T byParent = dsl.select($L)\n", byParentType, project)
-                    .indent()
-                    .add("$L\n", found)
-                    .add(".select($T.PARENT)\n", source)
-                    .add(".from($T.perParent(lifted))\n", source)
-                    .add("$L\n", joined.build())
-                    .add(".orderBy($L)\n", order)
-                    .add(".fetchGroups($T.PARENT, $L);\n", source, unfound)
-                    .unindent()
-                    .build())
-                .addStatement("$T result = new $T<>(lifted.size())", perParentType,
-                    ClassName.get("java.util", "ArrayList"))
-                .beginControlFlow("for (int p = 0; p < lifted.size(); p++)")
-                .addComment("A parent with no rows in the derived table had no list, which stays null, or an")
-                .addComment("empty one, which stays empty.")
-                .addStatement("result.add(lifted.get(p) == null ? null : byParent.getOrDefault(p, $T.of()))", LIST)
+                .addStatement("$T<$T> flat = new $T<>()", LIST, RECORD, ARRAY_LIST);
+            if (!slotted) {
+                builder.addStatement("$T<$T> parents = new $T<>()", LIST, Integer.class, ARRAY_LIST);
+            }
+            builder.beginControlFlow("for (int p = 0; p < lifted.size(); p++)")
+                .addComment("A parent the call handed no list puts no records here; it gets its null back below.")
+                .addStatement("if (lifted.get(p) == null) continue")
+                .beginControlFlow("for ($T r : lifted.get(p))", RECORD)
+                .addStatement("flat.add(r)");
+            if (!slotted) {
+                builder.addStatement("parents.add(p)");
+            }
+            builder.endControlFlow()
                 .endControlFlow()
-                .addStatement("return result")
-                .build();
+                .addCode(declareKeys(row, input, CodeBlock.of("flat")))
+                .addStatement("$T result = new $T<>(lifted.size())", perParentType, ARRAY_LIST);
+            if (slotted) {
+                builder.addCode(scatter("flat.size()", fetch))
+                    .addStatement("int next = 0")
+                    .beginControlFlow("for ($T records : lifted)", listOfRecords)
+                    .beginControlFlow("if (records == null)")
+                    .addStatement("result.add(null)")
+                    .addStatement("continue")
+                    .endControlFlow()
+                    .addStatement("result.add(rows.subList(next, next + records.size()))")
+                    .addStatement("next += records.size()")
+                    .endControlFlow();
+            } else {
+                var byParentType = ParameterizedTypeName.get(ClassName.get("java.util", "Map"),
+                    ClassName.get(Integer.class), ParameterizedTypeName.get(LIST, RECORD));
+                builder.addStatement("$T byParent = new $T<>()", byParentType, ClassName.get("java.util", "HashMap"))
+                    .addCode(CodeBlock.builder().add("for ($T r : $L) {\n", RECORD, fetch).indent()
+                        .addStatement("byParent.computeIfAbsent(parents.get(r.get(idx)), p -> new $T<>()).add(r)",
+                            ARRAY_LIST)
+                        .unindent().add("}\n").build())
+                    .beginControlFlow("for (int p = 0; p < lifted.size(); p++)")
+                    .addComment("A parent with no rows had no list, which stays null, or one reaching nothing,")
+                    .addComment("which is empty.")
+                    .addStatement("result.add(lifted.get(p) == null ? null : byParent.getOrDefault(p, $T.of()))", LIST)
+                    .endControlFlow();
+            }
+            return builder.addStatement("return result").build();
         }
 
-        var select = CodeBlock.builder()
-            .add("return dsl.select($L)\n", project)
-            .indent()
-            .add("$L\n", found);
         if (row.list() || !row.root()) {
             builder.returns(ParameterizedTypeName.get(LIST, RECORD))
                 .addParameter(listOfRecords, "lifted")
-                .addStatement("if (lifted.isEmpty()) return $T.of()", LIST);
-            select.add(".from($T.of(lifted))\n", source);
-        } else {
-            builder.returns(RECORD).addParameter(RECORD, "lifted")
-                .addStatement("if (lifted == null) return null");
-            select.add(".from($T.of($T.of(lifted)))\n", source, LIST);
+                .addStatement("if (lifted.isEmpty()) return $T.of()", LIST)
+                .addCode(targetDecl.build())
+                .addCode(declareKeys(row, input, CodeBlock.of("lifted")));
+            if (slotted) {
+                return builder.addCode(scatter("lifted.size()", fetch))
+                    .addStatement("return rows").build();
+            }
+            return builder.addStatement("return $L", fetch).build();
         }
-        select.add("$L\n", joined.build()).add(".orderBy($L)\n", order);
-        select.add(row.list() || !row.root()
-            ? CodeBlock.of(".fetch($L);\n", unfound)
-            : CodeBlock.of(".fetchOptional($L).orElse(null);\n", unfound));
-        return builder.addCode(targetDecl.build()).addCode(select.unindent().build()).build();
+        return builder.returns(RECORD).addParameter(RECORD, "lifted")
+            .addStatement("if (lifted == null) return null")
+            .addCode(targetDecl.build())
+            .addCode(declareKeys(row, input, CodeBlock.of("$T.of(lifted)", LIST)))
+            .addStatement("return $L.orElse(null)", fetchOne)
+            .build();
+    }
+
+    /** The lift's keyed derived table: the lifted table's key, bound at the target's columns. */
+    private static KeyedValues keyed(LiftQuery.Row row) {
+        return new KeyedValues(ALIAS, CodeBlock.of("$L", TARGET),
+            row.key().stream().map(LiftQuery.KeyColumn::columnRef).toList());
+    }
+
+    /**
+     * The keys of {@code records}, an expression of a list of records, one typed row each, a null
+     * record a row of nulls, as the local {@code source} table and its index {@code idx}.
+     */
+    private static CodeBlock declareKeys(LiftQuery.Row row, KeyedValues input, CodeBlock records) {
+        var values = new ArrayList<CodeBlock>();
+        for (var column : row.key()) {
+            values.add(CodeBlock.of("record == null ? null : record.get($L.$L)", constants(row.table()),
+                column.javaName()));
+        }
+        return CodeBlock.builder()
+            .addStatement("$T<$T> keys = new $T<>($L.size())", LIST, input.keyRowType(), ARRAY_LIST, records)
+            .addStatement("for ($T record : $L) keys.add($L)", RECORD, records, input.keyRow(values))
+            .add(input.declare(ALIAS, CodeBlock.of("$L.size()", records), CodeBlock.of("i"), "keys"))
+            .addStatement("$T<$T> idx = $L", FIELD, Integer.class, KeyedValues.index(ALIAS))
+            .build();
+    }
+
+    /** {@code rows}, one slot per position up to {@code count}, each row the statement fetches set at its index. */
+    private static CodeBlock scatter(String count, CodeBlock statement) {
+        return CodeBlock.builder()
+            .addStatement("$T<$T> rows = new $T<>($T.<$T>nCopies($L, null))", LIST, RECORD, ARRAY_LIST, COLLECTIONS,
+                RECORD, count)
+            .add("for ($T r : $L) {\n", RECORD, statement).indent()
+            .addStatement("rows.set(r.get(idx), r)")
+            .unindent().add("}\n")
+            .build();
     }
 
     /**
      * One hop's join from {@code previous}: on its foreign key's generated constant, or on its column
      * pairs, each compared through {@link ColumnComparison} so a converter on one side still compiles.
-     * A hop reaching one row with no condition is a left join, so a row missing along the path leaves
-     * its slot null. A hop with a condition is an inner join carrying it, so a row the condition refuses
-     * is no row; and so is a hop that can reach many, or that no fact says reaches one, so a key with
-     * nothing on the far side answers no rows rather than one null.
+     * An inner join, carrying the hop's condition where it has one, so a row missing along the path,
+     * or one the condition refuses, is no row.
      */
     private static CodeBlock hopJoin(LiftQuery.Hop hop, String previous) {
-        String join = hop.filter() == null && Boolean.TRUE.equals(hop.toOne()) ? "leftJoin" : "join";
+        String join = "join";
         var on = switch (hop.keying()) {
             case LiftQuery.Keying.ForeignKey k -> CodeBlock.of(".$L($L).onKey($T.$L)", join, hop.alias(),
                 CatalogRefs.className(k.keysClassName()), k.constantName());
@@ -349,9 +295,9 @@ public final class LiftEmitter {
      * terminal table's key, so the rows one record reaches stand in a stated order. A hop whose reach
      * the store does not state counts as one that may reach several.
      */
-    private static CodeBlock orderBy(LiftQuery.Row row, ClassName source, String terminal) {
+    private static CodeBlock orderBy(LiftQuery.Row row, String terminal) {
         var columns = new ArrayList<CodeBlock>();
-        columns.add(CodeBlock.of("$T.IDX", source));
+        columns.add(CodeBlock.of("idx"));
         if (row.hops().stream().anyMatch(hop -> !Boolean.TRUE.equals(hop.toOne()))) {
             for (var column : row.terminalKey()) {
                 columns.add(CodeBlock.of("$L.$L", terminal, column.javaName()));
@@ -368,7 +314,7 @@ public final class LiftEmitter {
      * owns run for its rows alone, a participant's field off the shared table is read through
      * its one step for that participant's rows alone where the selection asks for it, and a row
      * whose column holds no participant's value is no row. A record handed back as null, or whose
-     * row is gone, is null at its position.
+     * row is gone or holds no participant's value, is null at its position.
      *
      * <pre>{@code
      * Set<SelectField<?>> fields = new LinkedHashSet<>();
@@ -379,28 +325,28 @@ public final class LiftEmitter {
      *     fields.add(DSL.field(DSL.select(hop0.RATING).from(hop0)
      *         .where(hop0.FILM_ID.eq(target.FILM_ID).and(<content_type = 'FILM'>)).limit(1)).as("FilmContent_rating"));
      * }
-     * return dsl.select(fields).select(...FOUND).from(source).leftJoin(target).on(<key>.and(<content_type in values>))...
+     * for (Record r : dsl.select(fields).select(idx).from(source).join(target).on(<key>.and(<content_type in values>)).fetch()) rows.set(r.get(idx), r);
      * }</pre>
      *
      * <p>The cross-table field's alias, the participant's name and the field's joined by an
      * underscore, is what the field's own fetcher reads it back under.
      */
     public static MethodSpec discriminatedLift(LiftQuery.Row row, DiscriminatedQuery.Row discriminated,
-                                               String methodName, ClassName source,
+                                               String methodName,
                                                java.util.function.Function<String, ClassName> projectionOf,
                                                ClassName selectionOccurrences) {
-        return discriminatedLift(row, discriminated, methodName, source, projectionOf, selectionOccurrences,
+        return discriminatedLift(row, discriminated, methodName, projectionOf, selectionOccurrences,
             typeName -> false);
     }
 
     /**
-     * {@link #discriminatedLift(LiftQuery.Row, DiscriminatedQuery.Row, String, ClassName,
+     * {@link #discriminatedLift(LiftQuery.Row, DiscriminatedQuery.Row, String,
      * java.util.function.Function, ClassName)}, handing a participant's projection the statement's
      * {@code dsl} after its environment where {@code takesDsl} holds for the participant's type: the
      * projection of a type whose fields read the session takes the connection they read it off.
      */
     public static MethodSpec discriminatedLift(LiftQuery.Row row, DiscriminatedQuery.Row discriminated,
-                                               String methodName, ClassName source,
+                                               String methodName,
                                                java.util.function.Function<String, ClassName> projectionOf,
                                                ClassName selectionOccurrences,
                                                java.util.function.Predicate<String> takesDsl) {
@@ -469,44 +415,25 @@ public final class LiftEmitter {
                     .endControlFlow();
             }
         }
-        var on = new ArrayList<CodeBlock>();
-        for (var key : row.key()) {
-            on.add(CodeBlock.of("$L.$L.eq($T.$L)", TARGET, key.javaName(), source, key.javaName()));
-        }
-        on.add(CodeBlock.of("$L.in($L)", column, CodeBlock.join(values, ", ")));
-        var select = CodeBlock.builder()
-            .add("return dsl.select(fields)\n")
+        var input = keyed(row);
+        var statement = CodeBlock.builder()
+            .add("dsl.select(fields)\n")
             .indent()
-            .add(".select($L.$L.as($T.FOUND))\n", TARGET, row.key().getFirst().javaName(), source)
-            .add(row.list()
-                ? CodeBlock.of(".from($T.of(lifted))\n", source)
-                : CodeBlock.of(".from($T.of($T.of(lifted)))\n", source, LIST))
-            .add(".leftJoin($L).on($L)\n", TARGET, chained(on))
-            .add(".orderBy($T.IDX)\n", source)
-            .add(row.list()
-                ? CodeBlock.of(".fetch(r -> r.get($T.FOUND) == null ? null : r);\n", source)
-                : CodeBlock.of(".fetchOptional(r -> r.get($T.FOUND) == null ? null : r).orElse(null);\n", source))
-            .unindent();
-        return builder.addCode(select.build()).build();
-    }
-
-    /**
-     * The derived source table's class name for {@code table}: the table's constant name in camel
-     * case, then {@code Source}, so every lift onto one table in a class shares one.
-     */
-    public static String sourceTableName(LiftQuery.Table table) {
-        var name = table.javaFieldName();
-        var camel = new StringBuilder();
-        boolean upper = true;
-        for (char c : name.toCharArray()) {
-            if (c == '_') {
-                upper = true;
-            } else {
-                camel.append(upper ? Character.toUpperCase(c) : Character.toLowerCase(c));
-                upper = false;
-            }
+            .add(".select(idx)\n")
+            .add(".from($L)\n", ALIAS)
+            .add(".join($L).on($L.and($L.in($L)))\n", TARGET, input.on(ALIAS), column, CodeBlock.join(values, ", "))
+            .add(row.list() ? ".fetch()" : ".fetchOptional()")
+            .unindent()
+            .build();
+        if (row.list()) {
+            return builder.addCode(declareKeys(row, input, CodeBlock.of("lifted")))
+                .addCode(scatter("lifted.size()", statement))
+                .addStatement("return rows")
+                .build();
         }
-        return camel + "Source";
+        return builder.addCode(declareKeys(row, input, CodeBlock.of("$T.of(lifted)", LIST)))
+            .addStatement("return $L.orElse(null)", statement)
+            .build();
     }
 
     /** The column the generated type resolver reads a discriminated row's participant value under. */
@@ -522,17 +449,6 @@ public final class LiftEmitter {
     private static CodeBlock constants(LiftQuery.Table table) {
         return CodeBlock.of("$T.$L", ClassName.bestGuess(table.constantsClassName()),
             table.javaFieldName());
-    }
-
-    /** The derived table's cell types: the position, the parent's, then each key column's bound type. */
-    private static TypeName[] cellTypes(List<LiftQuery.KeyColumn> key) {
-        TypeName[] types = new TypeName[key.size() + 2];
-        types[0] = ClassName.get(Integer.class);
-        types[1] = ClassName.get(Integer.class);
-        for (int i = 0; i < key.size(); i++) {
-            types[i + 2] = ClassName.bestGuess(key.get(i).bindingType());
-        }
-        return types;
     }
 
     /** The key's comparisons, one per column, as {@code a.and(b).and(c)}. */

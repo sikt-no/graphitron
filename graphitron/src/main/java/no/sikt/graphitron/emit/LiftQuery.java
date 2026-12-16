@@ -1,6 +1,7 @@
 package no.sikt.graphitron.emit;
 
 import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.jooq.ColumnRef;
 import org.jooq.Field;
 import org.jooq.Records;
 
@@ -32,7 +33,7 @@ import static org.jooq.impl.DSL.select;
 
 /**
  * The lift emitter's query: every producing occurrence whose call hands back records of the table
- * its target binds, with that table and its primary key, the derived source table's columns.
+ * its target binds, with that table and its primary key, the columns its keyed derived table holds.
  *
  * <p>A producer lifts what its call returns onto a table when the target type is bound to the table
  * the result's records belong to; the target then reads its rows off that table, keyed by what the
@@ -53,11 +54,16 @@ public final class LiftQuery {
     private LiftQuery() {}
 
     /** One column of the lifted table's primary key, in key order. */
-    public record KeyColumn(String sqlName, String javaName, String bindingType) {
+    public record KeyColumn(String sqlName, String javaName, String bindingType, String databaseType) {
         public KeyColumn {
             Objects.requireNonNull(sqlName, "sqlName");
             Objects.requireNonNull(javaName, "javaName");
             Objects.requireNonNull(bindingType, "bindingType");
+        }
+
+        /** The column as a keyed derived table binds its cells and joins on it. */
+        public ColumnRef columnRef() {
+            return new ColumnRef(sqlName, javaName, bindingType, databaseType);
         }
     }
 
@@ -144,6 +150,17 @@ public final class LiftQuery {
         /** The primary key of {@link #terminal()}, in key order. */
         public List<KeyColumn> terminalKey() {
             return hops.isEmpty() ? key : hops.getLast().key();
+        }
+
+        /**
+         * Whether the lift answers every record in a slot of its own, a null where no row is: its
+         * path is plain to-one hops, none filtered, so a record reaches at most one row. A path with
+         * a filtered hop, or one that may reach several rows, answers the rows it finds instead, so a
+         * record whose row is gone after such a hop answers nothing. A hop whose reach the store does
+         * not state counts as one that may reach several.
+         */
+        public boolean slotted() {
+            return hops.stream().allMatch(hop -> hop.filter() == null && Boolean.TRUE.equals(hop.toOne()));
         }
     }
 
@@ -420,7 +437,7 @@ public final class LiftQuery {
         var kc = SQL_CONSTRAINT_COLUMN;
         var c = SQL_COLUMN;
         return multiset(
-            select(c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE)
+            select(c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE)
                 .from(k)
                 .join(kc).on(kc.SOURCE_NAME.eq(k.SOURCE_NAME), kc.TABLE_SCHEMA.eq(k.TABLE_SCHEMA),
                     kc.TABLE_NAME.eq(k.TABLE_NAME), kc.CONSTRAINT_NAME.eq(k.CONSTRAINT_NAME))

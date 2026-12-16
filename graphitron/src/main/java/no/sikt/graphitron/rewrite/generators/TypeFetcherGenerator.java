@@ -1424,11 +1424,10 @@ public class TypeFetcherGenerator {
      * Renders the insert at {@code field}'s coordinate, where the store states one: the frame around a
      * call to the body {@link no.sikt.graphitron.emit.InsertEmitter} renders, on the connection the store
      * states for the insert; beside it the body, the record build and the lifts, the methods the payload's
-     * fields read the written rows through, the lifted tables' derived source tables, and the
-     * {@code @outbox} companions. Around reaching its connection the frame registers the field's failure
-     * companion first, and once it has the connection checks the strings the input writes against their
-     * columns' declared lengths. Whether it renders is the store's answer, so no leaf the walk gave the
-     * field is consulted.
+     * fields read the written rows through, and the {@code @outbox} companions. Around reaching its
+     * connection the frame registers the field's failure companion first, and once it has the
+     * connection checks the strings the input writes against their columns' declared lengths. Whether
+     * it renders is the store's answer, so no leaf the walk gave the field is consulted.
      */
     private static boolean emitInsert(TypeFetcherEmissionContext ctx, TypeSpec.Builder builder,
             GraphitronField field, String outputPackage) {
@@ -1467,11 +1466,6 @@ public class TypeFetcherGenerator {
         builder.addMethod(rendered.body());
         rendered.helpers().forEach(builder::addMethod);
         rendered.payloadFields().values().forEach(builder::addMethod);
-        for (var nested : rendered.sourceTables()) {
-            if (ctx.claimNestedType(nested.name())) {
-                builder.addType(nested);
-            }
-        }
         return true;
     }
 
@@ -1790,9 +1784,9 @@ public class TypeFetcherGenerator {
 
     /**
      * The fetchers class of a payload a query root routine read returns: each re-reading field's
-     * fetcher RoutinePayloadEmitter renders, its lift, and the lifted table's derived source table,
-     * nested once. A payload several reads return is re-read the same way under each, off the keys its
-     * parent holds, so the first read's row renders the field.
+     * fetcher RoutinePayloadEmitter renders and its lift. A payload several reads return is re-read
+     * the same way under each, off the keys its parent holds, so the first read's row renders the
+     * field.
      */
     private static TypeSpec generatePayloadType(String typeName, no.sikt.graphitron.emit.RoutinePayloadQuery.Rows rows,
             String outputPackage) {
@@ -1802,7 +1796,6 @@ public class TypeFetcherGenerator {
         var builder = TypeSpec.classBuilder(fetchersRef.simpleName()).addModifiers(Modifier.PUBLIC);
         var ctx = new TypeFetcherEmissionContext(typeName, null);
         var frame = frameRuntime(ctx, units);
-        var nested = new java.util.HashSet<String>();
         for (var field : rows.payloadFields().get(typeName)) {
             var row = rows.reReadsAt(typeName, field).getFirst();
             var reRead = no.sikt.graphitron.emit.RoutinePayloadEmitter.reRead(row, rows, fetchers,
@@ -1812,9 +1805,6 @@ public class TypeFetcherGenerator {
                 no.sikt.graphitron.emit.ConnectionKeyShape.className(outputPackage));
             builder.addMethod(reRead.fetcher());
             builder.addMethod(reRead.lift());
-            if (nested.add(reRead.source().simpleName())) {
-                builder.addType(reRead.sourceTable());
-            }
         }
         if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.GRAPHITRON_CONTEXT)) {
             builder.addMethod(buildGraphitronContextHelper(outputPackage));
@@ -2112,9 +2102,8 @@ public class TypeFetcherGenerator {
      * store rows: {@link no.sikt.graphitron.emit.FrameEmitter}'s frame under the entry point's name,
      * and beside it the body {@link no.sikt.graphitron.emit.RoutineWriteEmitter} renders, which the
      * frame calls. A records result's body hands its captured keys to its lift,
-     * {@link no.sikt.graphitron.emit.LiftEmitter#lift}, added beside the body with the lifted table's
-     * derived source table nested once per class, as a service's is, and so are the body's node id
-     * decode helpers. The frame's outcome and connection are the store's, read beside the
+     * {@link no.sikt.graphitron.emit.LiftEmitter#lift}, added beside the body, as a service's is, and
+     * so are the body's node id decode helpers. The frame's outcome and connection are the store's, read beside the
      * routine-write rows; the generated names come from
      * {@link no.sikt.graphitron.plan.GeneratedUnits} like every other reference to them.
      */
@@ -2141,13 +2130,8 @@ public class TypeFetcherGenerator {
         var lift = routineWrites.liftFor(row);
         if (lift.isPresent()) {
             var liftRow = lift.get();
-            var source = fetchers.nestedClass(no.sikt.graphitron.emit.LiftEmitter.sourceTableName(liftRow.table()));
-            if (ctx.claimNestedType(source.simpleName())) {
-                builder.addType(no.sikt.graphitron.emit.LiftEmitter.sourceTable(source, liftRow.table(), liftRow.key())
-                    .toBuilder().addModifiers(javax.lang.model.element.Modifier.STATIC).build());
-            }
             String liftName = field.name() + "Lift";
-            builder.addMethod(no.sikt.graphitron.emit.LiftEmitter.lift(liftRow, liftName, source,
+            builder.addMethod(no.sikt.graphitron.emit.LiftEmitter.lift(liftRow, liftName,
                 className(units.typeClass(liftRow.targetType())), className(units.selectionOccurrences()),
                 Optional.empty(), routineWrites.projectsWithSession(liftRow.targetType())));
             liftRef = Optional.of(new no.sikt.graphitron.emit.CallEmitter.Lift(fetchers, liftName, liftRow.list()));
@@ -2188,8 +2172,8 @@ public class TypeFetcherGenerator {
 
     /**
      * Adds {@code field}'s fetcher as the store emits it, where the store owns the field, and says
-     * whether it did: the frame under the field's name, its body and fill helpers, its lift, and the
-     * lifted table's derived source table nested once per class. An owned field the store's parts do
+     * whether it did: the frame under the field's name, its body and fill helpers, and its lift. An
+     * owned field the store's parts do
      * not emit throws.
      */
     private static boolean emitFromStore(TypeFetcherEmissionContext ctx, TypeSpec.Builder builder,
@@ -2219,11 +2203,6 @@ public class TypeFetcherGenerator {
         }
         emitted.get().methods().forEach(builder::addMethod);
         emitted.get().constants().forEach(builder::addField);
-        for (var nested : emitted.get().nestedTypes()) {
-            if (ctx.claimNestedType(nested.name())) {
-                builder.addType(nested);
-            }
-        }
         return true;
     }
 

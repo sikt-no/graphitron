@@ -89,7 +89,6 @@ class InsertEmitterExecutionTest {
             new NodeIdDecodeEmitter.Runtime(ENCODER, PACKAGE), outbox);
         var host = TypeSpec.classBuilder(HOST).addModifiers(Modifier.PUBLIC);
         var units = new HashMap<String, TypeSpec>();
-        var sourceTables = new LinkedHashMap<String, TypeSpec>();
         payloadFields = new HashMap<>();
         for (var row : read.inserts()) {
             var rendered = InsertEmitter.render(row, HOST, Optional.empty(), runtime);
@@ -101,7 +100,6 @@ class InsertEmitterExecutionTest {
                 fields.put(field, method.name());
             });
             payloadFields.put(row.fieldName(), fields);
-            rendered.sourceTables().forEach(t -> sourceTables.putIfAbsent(t.name(), t));
             if (row.answer() instanceof InsertQuery.Answer.Records records) {
                 units.putIfAbsent(PACKAGE + "." + records.lift().targetType(),
                     LiftEmitterPipelineTest.projectionStub(records.lift().targetType()));
@@ -111,7 +109,6 @@ class InsertEmitterExecutionTest {
                     LiftEmitterPipelineTest.projectionStub(d.lift().targetType())));
             }
         }
-        sourceTables.values().forEach(host::addType);
         units.put(HOST.canonicalName(), host.build());
         units.put(PACKAGE + ".SelectionOccurrences", LiftEmitterPipelineTest.selectionStub());
         for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(read.nodes(), PACKAGE, List.of())) {

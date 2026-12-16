@@ -30,8 +30,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * and a list of lists for a list per parent under an object; a composite key compiles as one.
  *
  * <p>The projection unit and the selection scaffold the methods call are stubs here, standing in for
- * the generated ones, so what compiles is the lift itself: its derived source table with its
- * constants, its typed key cells and its join. Read over the {@code scenarios/service-lift} fact
+ * the generated ones, so what compiles is the lift itself: its keyed derived table, its typed key
+ * cells and its join. Read over the {@code scenarios/service-lift} fact
  * document, as the execution tests that run these lifts are.
  */
 @PipelineTier
@@ -59,9 +59,7 @@ class LiftEmitterPipelineTest {
                 "Film.languageByService", "Film.castMembers")) {
             var row = rows.get(coordinate);
             assertThat(row).as(coordinate).isNotNull();
-            var source = ClassName.get(PACKAGE, row.targetType() + "Source");
-            units.put(source.canonicalName(), LiftEmitter.sourceTable(source, row.table(), row.key()));
-            host.addMethod(LiftEmitter.lift(row, "lift" + row.coordinate().replace(".", ""), source,
+            host.addMethod(LiftEmitter.lift(row, "lift" + row.coordinate().replace(".", ""),
                 ClassName.get(PACKAGE, row.targetType()), selection));
         }
         units.put(PACKAGE + ".Lifts", host.build());
@@ -79,7 +77,6 @@ class LiftEmitterPipelineTest {
             assertThat(methods.get("liftQueryfilmById").getReturnType()).isEqualTo(org.jooq.Record.class);
             assertThat(methods.get("liftQueryfilmById").getParameterTypes()[2])
                 .isEqualTo(org.jooq.Record.class);
-            assertThat(harness.load(PACKAGE + ".FilmActorSource").getField("ACTOR_ID")).isNotNull();
             assertThat(methods.get("liftFilmlanguageByService").getReturnType())
                 .as("one record per parent lifts as a list, a parent's position its record's")
                 .isEqualTo(List.class);

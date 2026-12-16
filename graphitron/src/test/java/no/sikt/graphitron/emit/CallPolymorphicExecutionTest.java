@@ -80,14 +80,11 @@ class CallPolymorphicExecutionTest {
             var name = row.coordinate().substring(row.coordinate().indexOf('.') + 1);
             var members = new ArrayList<CallEmitter.Polymorphic.Member>();
             for (var participant : row.participants()) {
-                var source = ClassName.get(PACKAGE, participant.typeName() + "Source");
-                units.putIfAbsent(source.canonicalName(),
-                    LiftEmitter.sourceTable(source, participant.table(), participant.key()));
                 units.putIfAbsent(PACKAGE + "." + participant.typeName(), recordingProjection(participant.typeName()));
                 var liftRow = new LiftQuery.Row(row.coordinate(), participant.typeName(), true, true,
                     participant.table(), participant.key());
                 var method = name + participant.typeName();
-                liftType.addMethod(LiftEmitter.lift(liftRow, method, source,
+                liftType.addMethod(LiftEmitter.lift(liftRow, method,
                     ClassName.get(PACKAGE, participant.typeName()), selection, Optional.of(participant.typeName())));
                 members.add(new CallEmitter.Polymorphic.Member(participant.typeName(),
                     ClassName.bestGuess(participant.table().recordClassName()), liftHost, method));

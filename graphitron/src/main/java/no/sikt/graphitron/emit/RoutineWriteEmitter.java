@@ -117,7 +117,7 @@ public final class RoutineWriteEmitter {
         // anything is written.
         reads.forEach(builder::addStatement);
         builder.addStatement("$T source = $L", tableClass(row.call().resultTable()), call);
-        // Re-typed under the anchor's key fields, which the lift's derived source table reads them by.
+        // Re-typed under the anchor's key fields, which the lift reads each record's key by.
         builder.addCode(captureTransaction(
             isList ? ParameterizedTypeName.get(RESULT, keyRowType) : keyRowType,
             row.capturedPairs().stream().map(Pair::source).toList(),

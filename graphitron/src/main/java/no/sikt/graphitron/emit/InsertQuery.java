@@ -367,7 +367,7 @@ public final class InsertQuery {
         var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
         var c = SQL_COLUMN;
         var out = new HashMap<String, List<LiftQuery.KeyColumn>>();
-        store.dsl().select(wr.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE)
+        store.dsl().select(wr.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE)
             .from(wr)
             .join(w).on(w.GRAPH_NAME.eq(wr.GRAPH_NAME), w.COORDINATE.eq(wr.COORDINATE), w.KIND.eq(kind))
             .join(c).on(c.SOURCE_NAME.eq(wr.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(wr.TABLE_SCHEMA),
@@ -375,7 +375,7 @@ public final class InsertQuery {
             .where(wr.GRAPH_NAME.eq(store.graphName()))
             .orderBy(wr.COORDINATE, c.ORDINAL)
             .forEach(r -> out.computeIfAbsent(r.value1(), k -> new ArrayList<>())
-                .add(new LiftQuery.KeyColumn(r.value2(), r.value3(), r.value4())));
+                .add(new LiftQuery.KeyColumn(r.value2(), r.value3(), r.value4(), r.value5())));
         return out;
     }
 

@@ -55,11 +55,9 @@ class LiftEmitterExecutionTest {
         var host = TypeSpec.classBuilder("Lifts").addModifiers(Modifier.PUBLIC);
         var units = new HashMap<String, TypeSpec>();
         for (var row : rows) {
-            var source = ClassName.get(PACKAGE, row.targetType() + "Source");
-            units.putIfAbsent(source.canonicalName(), LiftEmitter.sourceTable(source, row.table(), row.key()));
             units.putIfAbsent(PACKAGE + "." + row.targetType(),
                 LiftEmitterPipelineTest.projectionStub(row.targetType()));
-            host.addMethod(LiftEmitter.lift(row, row.coordinate().replace("Query.", "").replace(".", ""), source,
+            host.addMethod(LiftEmitter.lift(row, row.coordinate().replace("Query.", "").replace(".", ""),
                 ClassName.get(PACKAGE, row.targetType()), selection));
         }
         units.put(PACKAGE + ".Lifts", host.build());

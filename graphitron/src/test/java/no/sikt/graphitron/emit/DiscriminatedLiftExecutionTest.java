@@ -62,15 +62,13 @@ class DiscriminatedLiftExecutionTest {
             .filter(r -> r.coordinate().equals(COORDINATE)).findFirst().orElseThrow();
         discriminated = FACTS.read("scenarios/discriminated-service-lift",
             graph -> DiscriminatedQuery.read(graph.handle(), Map.of(COORDINATE, row.targetType()))).get(COORDINATE);
-        var source = ClassName.get(PACKAGE, "FanItemSource");
         var units = new HashMap<String, TypeSpec>();
-        units.put(source.canonicalName(), LiftEmitter.sourceTable(source, row.table(), row.key()));
         for (var participant : discriminated.participants()) {
             units.put(PACKAGE + "." + participant.typeName(), projectionStub(participant.typeName()));
         }
         units.put(PACKAGE + ".SelectionOccurrences", selectionStub());
         units.put(PACKAGE + ".Lifts", TypeSpec.classBuilder("Lifts").addModifiers(Modifier.PUBLIC)
-            .addMethod(LiftEmitter.discriminatedLift(row, discriminated, "fanItems", source,
+            .addMethod(LiftEmitter.discriminatedLift(row, discriminated, "fanItems",
                 type -> ClassName.get(PACKAGE, type), ClassName.get(PACKAGE, "SelectionOccurrences")))
             .build());
         harness = EmittedCodeHarness.compile(units);

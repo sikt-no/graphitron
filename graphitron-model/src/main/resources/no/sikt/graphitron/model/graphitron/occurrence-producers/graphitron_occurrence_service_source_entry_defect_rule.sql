@@ -83,9 +83,9 @@ SELECT DISTINCT p.graph_name,
                       AND pk.table_name = r.table_name)
 UNION ALL
 -- A @service handing back records of a table whose primary key is too wide to lift them by, at the
--- field: the records are read back through a derived table holding each one's position, its parent's
--- and its key, a typed record of the key's columns and two more, and jOOQ types records up to the
--- widest RecordN only. The detail is the table.
+-- field: the records are read back through a derived table holding each one's position and its key,
+-- a typed record of the key's columns and one more, and jOOQ types records up to the widest RecordN
+-- only. The detail is the table.
 SELECT DISTINCT p.graph_name,
        el.source_name,
        el.source_line,
@@ -102,5 +102,5 @@ SELECT DISTINCT p.graph_name,
  WHERE p.graph_name = ?1 AND p.kind = 'SERVICE'
    AND (SELECT COUNT(*) FROM sql_constraint_column kc
          WHERE kc.source_name = pk.source_name AND kc.table_schema = pk.table_schema
-           AND kc.table_name = pk.table_name AND kc.constraint_name = pk.constraint_name) + 2
+           AND kc.table_name = pk.table_name AND kc.constraint_name = pk.constraint_name) + 1
        > (SELECT MAX(t.degree) FROM code_tuple_class t WHERE t.kind = 'RECORD')

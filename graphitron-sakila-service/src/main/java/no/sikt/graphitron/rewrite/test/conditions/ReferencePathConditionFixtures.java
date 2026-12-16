@@ -2,9 +2,11 @@ package no.sikt.graphitron.rewrite.test.conditions;
 
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Actor;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Address;
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Category;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Customer;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Film;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmActor;
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmCategory;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmEndorsement;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmsForActor;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Rental;
@@ -95,6 +97,16 @@ public final class ReferencePathConditionFixtures {
      */
     public static Condition customerIsActive(Rental rental, Customer customer) {
         return customer.ACTIVEBOOL.isTrue();
+    }
+
+    /**
+     * Hop-filter fixture: the {@code condition:} half of a {@code {table:, condition:}} hop from
+     * {@code film_category} to {@code category}, keeping every category but a root one, which has no
+     * parent. The foreign key still joins the hop; this narrows it, so a film filed only under the
+     * root genre reaches no category.
+     */
+    public static Condition categoryIsNotRoot(FilmCategory filmCategory, Category category) {
+        return category.PARENT_CATEGORY_ID.isNotNull();
     }
 
     /**

@@ -107,16 +107,14 @@ public final class InsertEmitter {
     /**
      * The insert rendered, into the class {@code host}: its body; the methods the body and the payload's
      * fields call, the record build and the lifts; each payload field's method by the field's name,
-     * {@code (DataFetchingEnvironment env, DSLContext dsl, List<? extends Record> written)}; the derived
-     * source tables the lifts select off, as nested classes of {@code host}; the outbox companions; and
-     * whether they read {@link OutboxEmitter#JSON_VALUE_HELPER}.
+     * {@code (DataFetchingEnvironment env, DSLContext dsl, List<? extends Record> written)}; the outbox
+     * companions; and whether they read {@link OutboxEmitter#JSON_VALUE_HELPER}.
      */
     public record Rendered(MethodSpec body, List<MethodSpec> helpers, Map<String, MethodSpec> payloadFields,
-                           List<TypeSpec> sourceTables, List<MethodSpec> companions, boolean readsJsonValue) {
+                           List<MethodSpec> companions, boolean readsJsonValue) {
         public Rendered {
             helpers = List.copyOf(helpers);
             payloadFields = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(payloadFields));
-            sourceTables = List.copyOf(sourceTables);
             companions = List.copyOf(companions);
         }
     }
@@ -147,7 +145,6 @@ public final class InsertEmitter {
                                   Runtime runtime) {
         var columns = row.build();
         var helpers = new ArrayList<MethodSpec>();
-        var sourceTables = new LinkedHashMap<String, TypeSpec>();
         var payloadFields = new LinkedHashMap<String, MethodSpec>();
         String recordHelper = row.name() + "Record";
         helpers.add(BuildEmitter.recordHelper(columns.build(), recordHelper, runtime.decode()));
@@ -222,14 +219,13 @@ public final class InsertEmitter {
         switch (row.answer()) {
             case Answer.Records records -> {
                 var lift = records.lift();
-                var source = sourceTable(host, lift, sourceTables);
                 String liftName = row.name() + "Lift";
                 // An interface or union over the written table lifts each row onto the member its
                 // discriminator column names.
                 helpers.add(records.discriminated().isPresent()
-                    ? LiftEmitter.discriminatedLift(lift, records.discriminated().get(), liftName, source,
+                    ? LiftEmitter.discriminatedLift(lift, records.discriminated().get(), liftName,
                         runtime.projectionOf(), runtime.selectionOccurrences(), runtime.projectsWithSession())
-                    : LiftEmitter.lift(lift, liftName, source, runtime.projectionOf().apply(lift.targetType()),
+                    : LiftEmitter.lift(lift, liftName, runtime.projectionOf().apply(lift.targetType()),
                         runtime.selectionOccurrences(), Optional.empty(),
                         runtime.projectsWithSession().test(lift.targetType())));
                 if (lift.list()) {
@@ -257,11 +253,10 @@ public final class InsertEmitter {
                 // A payload the classified model's fetchers read renders no field of its own here.
                 for (var data : payload.keysOnly() ? List.<InsertQuery.DataField>of() : payload.data()) {
                     var lift = data.lift();
-                    var source = sourceTable(host, lift, sourceTables);
                     String name = payloadFieldMethod(row, data.fieldName());
                     var projection = runtime.projectionOf().apply(lift.targetType());
                     boolean session = runtime.projectsWithSession().test(lift.targetType());
-                    helpers.add(LiftEmitter.lift(lift, name + "Lift", source, projection, runtime.selectionOccurrences(),
+                    helpers.add(LiftEmitter.lift(lift, name + "Lift", projection, runtime.selectionOccurrences(),
                         Optional.empty(), session));
                     var field = MethodSpec.methodBuilder(name)
                         .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
@@ -299,7 +294,7 @@ public final class InsertEmitter {
                 }
             }
         }
-        return new Rendered(body.build(), helpers, payloadFields, List.copyOf(sourceTables.values()),
+        return new Rendered(body.build(), helpers, payloadFields,
             transaction.companions(), transaction.readsJsonValue());
     }
 
@@ -343,15 +338,6 @@ public final class InsertEmitter {
                 + " writes " + row.table().sqlName() + ", which the catalog gives no record class");
         }
         return CatalogRefs.className(row.table().recordClassName());
-    }
-
-    /** The derived source table a lift selects off, one per lifted table in {@code host}. */
-    private static ClassName sourceTable(ClassName host, LiftQuery.Row lift, Map<String, TypeSpec> tables) {
-        var name = LiftEmitter.sourceTableName(lift.table());
-        var source = host.nestedClass(name);
-        tables.computeIfAbsent(name, k -> LiftEmitter.sourceTable(source, lift.table(), lift.key()).toBuilder()
-            .addModifiers(Modifier.STATIC).build());
-        return source;
     }
 
     /**

@@ -72,14 +72,12 @@ public final class ServiceEmission {
     }
 
     /**
-     * What a field's fetcher is made of: the methods for its fetchers class, the frame first, the
-     * classes to nest in it, the lifted tables' derived source tables, one per table, and the
+     * What a field's fetcher is made of: the methods for its fetchers class, the frame first, and the
      * constants its validation pass names.
      */
-    public record Emitted(List<MethodSpec> methods, List<TypeSpec> nestedTypes, List<FieldSpec> constants) {
+    public record Emitted(List<MethodSpec> methods, List<FieldSpec> constants) {
         public Emitted {
             methods = List.copyOf(methods);
-            nestedTypes = List.copyOf(nestedTypes);
             constants = List.copyOf(constants);
         }
     }
@@ -621,20 +619,16 @@ public final class ServiceEmission {
         var call = calls.get(coordinate);
         var lift = Optional.ofNullable(lifts.get(coordinate));
         var methods = new ArrayList<MethodSpec>();
-        var nested = new ArrayList<TypeSpec>();
         String bodyName = fieldName + "Call";
         Optional<CallEmitter.Lift> liftRef = Optional.empty();
         if (lift.isPresent()) {
             var row = lift.get();
-            var source = runtime.fetchersClass().nestedClass(LiftEmitter.sourceTableName(row.table()));
-            nested.add(LiftEmitter.sourceTable(source, row.table(), row.key()).toBuilder()
-                .addModifiers(javax.lang.model.element.Modifier.STATIC).build());
             String liftName = fieldName + "Lift";
             var told = discriminated.get(coordinate);
             methods.add(told != null
-                ? LiftEmitter.discriminatedLift(row, told, liftName, source, runtime.projectionClass(),
+                ? LiftEmitter.discriminatedLift(row, told, liftName, runtime.projectionClass(),
                     runtime.selectionOccurrences(), sessionProjections::contains)
-                : LiftEmitter.lift(row, liftName, source, runtime.projectionClass().apply(row.targetType()),
+                : LiftEmitter.lift(row, liftName, runtime.projectionClass().apply(row.targetType()),
                 runtime.selectionOccurrences(), Optional.empty(), sessionProjections.contains(row.targetType())));
             liftRef = Optional.of(new CallEmitter.Lift(runtime.fetchersClass(), liftName, row.list()));
         }
@@ -645,13 +639,10 @@ public final class ServiceEmission {
         if (poly != null) {
             var each = new ArrayList<CallEmitter.Polymorphic.Member>();
             for (var participant : poly.participants()) {
-                var source = runtime.fetchersClass().nestedClass(LiftEmitter.sourceTableName(participant.table()));
-                nested.add(LiftEmitter.sourceTable(source, participant.table(), participant.key()).toBuilder()
-                    .addModifiers(javax.lang.model.element.Modifier.STATIC).build());
                 String liftName = fieldName + participant.typeName() + "Lift";
                 var liftRow = new LiftQuery.Row(coordinate, participant.typeName(), true, true,
                     participant.table(), participant.key());
-                methods.add(LiftEmitter.lift(liftRow, liftName, source,
+                methods.add(LiftEmitter.lift(liftRow, liftName,
                     runtime.projectionClass().apply(participant.typeName()), runtime.selectionOccurrences(),
                     Optional.of(participant.typeName()), sessionProjections.contains(participant.typeName())));
                 each.add(new CallEmitter.Polymorphic.Member(participant.typeName(),
@@ -735,7 +726,7 @@ public final class ServiceEmission {
         all.add(emitted.body());
         all.addAll(emitted.helpers());
         all.addAll(methods);
-        return Optional.of(new Emitted(all, nested, emitted.constants()));
+        return Optional.of(new Emitted(all, emitted.constants()));
     }
 
     /**

@@ -862,7 +862,6 @@ class EmissionCensusTest {
         var host = ClassName.get("census", "Inserts");
         var type = TypeSpec.classBuilder(host).addModifiers(Modifier.PUBLIC);
         var units = new java.util.HashMap<String, TypeSpec>();
-        var sourceTables = new java.util.LinkedHashMap<String, TypeSpec>();
         var outbox = new OutboxEmitter.Runtime(ClassName.get("census", "EmitException"),
             (member, coordinate) -> com.palantir.javapoet.CodeBlock.of("null"),
             new OutboxEmitter.ErrorReads() {
@@ -888,7 +887,6 @@ class EmissionCensusTest {
             type.addMethod(rendered.body());
             rendered.helpers().forEach(type::addMethod);
             rendered.payloadFields().values().forEach(type::addMethod);
-            rendered.sourceTables().forEach(t -> sourceTables.putIfAbsent(t.name(), t));
             var targets = new ArrayList<String>();
             if (row.answer() instanceof InsertQuery.Answer.Records records) {
                 targets.add(records.lift().targetType());
@@ -899,7 +897,6 @@ class EmissionCensusTest {
             }
             targets.forEach(t -> units.putIfAbsent("census." + t, LiftEmitterPipelineTest.projectionStub(t)));
         }
-        sourceTables.values().forEach(type::addType);
         units.put(host.canonicalName(), type.build());
         units.put("census.SelectionOccurrences", discriminatingSelectionStub());
         units.put("census.schema.OwnedConnections", LiftEmitterPipelineTest.ownedConnectionsStub());

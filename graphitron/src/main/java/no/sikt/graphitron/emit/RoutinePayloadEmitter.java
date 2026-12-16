@@ -59,8 +59,8 @@ public final class RoutinePayloadEmitter {
         }
     }
 
-    /** The re-reading field's fetcher, its lift, and the lifted table's derived source table. */
-    public record ReRead(MethodSpec fetcher, MethodSpec lift, ClassName source, TypeSpec sourceTable) {}
+    /** The re-reading field's fetcher and its lift. */
+    public record ReRead(MethodSpec fetcher, MethodSpec lift) {}
 
     /** The type of the read's value: the captured keys, typed as the re-read table's key fields. */
     public static TypeName valueType(Row row) {
@@ -112,13 +112,10 @@ public final class RoutinePayloadEmitter {
             ClassName selectionOccurrences, FrameEmitter.Runtime frame, ClassName ownedConnections,
             ClassName connectionKey) {
         var lift = rows.liftFor(row);
-        var source = fetchersClass.nestedClass(LiftEmitter.sourceTableName(lift.table()));
         String fieldName = row.reRead().fieldName();
         String liftName = fieldName + "Lift";
-        var liftMethod = LiftEmitter.lift(lift, liftName, source, projection, selectionOccurrences,
+        var liftMethod = LiftEmitter.lift(lift, liftName, projection, selectionOccurrences,
             Optional.empty(), rows.projectsWithSession(lift.targetType()));
-        var sourceTable = LiftEmitter.sourceTable(source, lift.table(), lift.key()).toBuilder()
-            .addModifiers(Modifier.STATIC).build();
         var value = ParameterizedTypeName.get(LIST, RECORD);
         var keys = ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD));
         var dsl = connection(row, rows.reReadConnectionFor(row), frame.dslContext(), ownedConnections, connectionKey);
@@ -139,7 +136,7 @@ public final class RoutinePayloadEmitter {
             .addStatement("return $T.surfaceClientErrorOrRedact(thrown, env)", frame.errorRouter())
             .endControlFlow()
             .build();
-        return new ReRead(fetcher, liftMethod, source, sourceTable);
+        return new ReRead(fetcher, liftMethod);
     }
 
     /**

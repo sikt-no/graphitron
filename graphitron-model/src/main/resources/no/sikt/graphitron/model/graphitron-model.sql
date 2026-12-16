@@ -16878,7 +16878,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('KEY_ROW_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_KEY_ROW_AMBIGUOUS',
    'A field fetching its own rows under a parent holding an object takes its keys through one member of the object''s class: for a @service the member returning records of the table its source parameter collects, otherwise the member named as the field reads. More than one member qualifies, so nothing says which: keep one.'),
   ('SERVICE_KEY_TOO_WIDE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_SERVICE_KEY_TOO_WIDE_UNSUPPORTED',
-   'A @service hands back records of a table whose primary key has more columns than its records can be read back by: each is lifted through a typed jOOQ record of its key and two more values, and jOOQ types records of at most 22. Return a table with a narrower key, or a type that binds no table.'),
+   'A @service hands back records of a table whose primary key has more columns than its records can be read back by: each is lifted through a typed jOOQ record of its key and its position, and jOOQ types records of at most 22. Return a table with a narrower key, or a type that binds no table.'),
   ('SERVICE_SOURCES_OTHER_TABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_SERVICE_SOURCES_OTHER_TABLE',
    'A child @service under a @table type, or a type nested in one, or a @condition parameter bound to $parentKeys, takes its parents as records of another table, and a parent row is a record of its own table only: take the parent table''s records, or a Row or Record of its key columns.'),
   ('KEY_TABLE_WITHOUT_PRIMARY_KEY', 'error', 'GRAPHITRON', 'GRAPHITRON_KEY_TABLE_WITHOUT_PRIMARY_KEY',

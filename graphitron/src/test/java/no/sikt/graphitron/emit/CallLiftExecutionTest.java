@@ -77,10 +77,8 @@ class CallLiftExecutionTest {
         var bodyType = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
         var units = new HashMap<String, TypeSpec>();
         for (var lift : lifts) {
-            var source = ClassName.get(PACKAGE, lift.targetType() + "Source");
-            units.putIfAbsent(source.canonicalName(), LiftEmitter.sourceTable(source, lift.table(), lift.key()));
             units.putIfAbsent(PACKAGE + "." + lift.targetType(), LiftEmitterPipelineTest.projectionStub(lift.targetType()));
-            liftType.addMethod(LiftEmitter.lift(lift, name(lift.coordinate()), source,
+            liftType.addMethod(LiftEmitter.lift(lift, name(lift.coordinate()),
                 ClassName.get(PACKAGE, lift.targetType()), selection));
             var call = calls.stream().filter(c -> c.coordinate().equals(lift.coordinate())).findFirst().orElseThrow();
             var filled = fills.stream().filter(f -> f.coordinate().equals(lift.coordinate())).findFirst().orElseThrow();

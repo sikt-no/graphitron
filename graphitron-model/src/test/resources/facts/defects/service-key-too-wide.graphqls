@@ -1,6 +1,5 @@
-# A service's records are read back through a derived table holding each one's position, its
-# parent's and its key, a typed jOOQ record of the key's columns and two more, and jOOQ types records
-# of at most 22 values. nodeidfixture.too_wide has a 23-column primary key, so a service handing back
+# A service's records are read back through a derived table holding each one's position and its key,
+# a typed jOOQ record of the key's columns and one more, and jOOQ types records of at most 22 values. nodeidfixture.too_wide has a 23-column primary key, so a service handing back
 # its records, one or a list, has nothing to read them back by. A service handing back film records,
 # keyed on one column, is lifted as usual.
 
