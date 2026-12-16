@@ -30,6 +30,10 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
  * it, whether it arrives as a number, as text or as a literal, while an ordinary value in any of
  * those spellings still filters. Each refusal runs under a preemptive timeout far below what parsing
  * the refused text costs, so a regression is a failed case rather than a stalled build.
+ *
+ * <p>The engine's parser refuses a numeric literal written with more than a hundred characters
+ * before any coercing runs, so a literal reaches this bound through an exponent: {@code 1e1000} is
+ * six characters and a thousand and one digits.
  */
 @ExecutionTier
 class ScalarNumberBoundExecutionTest {
@@ -86,7 +90,7 @@ class ScalarNumberBoundExecutionTest {
     void aLiteralPastTheBoundIsRefusedPromptly() {
         for (String literal : List.of(
                 "\"" + "7".repeat(1_000_000) + "\"", "\"1e999999999\"", "1e999999999", "1e-999999999",
-                "7".repeat(1_001))) {
+                "1e1000")) {
             String what = "literal " + abbreviated(literal);
             assertRefused(what, assertTimeoutPreemptively(PROMPTLY, () -> byLiteral(literal), what));
         }

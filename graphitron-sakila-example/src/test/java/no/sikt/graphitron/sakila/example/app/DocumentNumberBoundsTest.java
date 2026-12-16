@@ -42,6 +42,7 @@ class DocumentNumberBoundsTest {
 
     /** One fragment per refusal; {@link #HANDLER} is common to both and to nothing the engine says. */
     private static final String WRITTEN_OUT = "digits written out in full";
+    private static final String TOO_LONG = "is written with more than 100 characters";
     private static final String IN_ALL = "characters in all";
     private static final String HANDLER = "GraphQL document";
 
@@ -65,7 +66,7 @@ class DocumentNumberBoundsTest {
         String document = "{ occupantsByStoreId(storeId: [\"\"\"abc\\\"\"\" " + VERY_LONG + "]) { __typename } }";
         promptly(() -> post("/graphql", document, GRAPHQL_RESPONSE_JSON))
             .statusCode(422)
-            .body("errors[0].message", containsString(WRITTEN_OUT))
+            .body("errors[0].message", containsString(TOO_LONG))
             .body("data", nullValue());
     }
 
@@ -82,20 +83,21 @@ class DocumentNumberBoundsTest {
         String document = "{ occupantsByStoreId(storeId: [ # \"\r " + VERY_LONG + "]) { __typename } }";
         promptly(() -> post("/graphql", document, GRAPHQL_RESPONSE_JSON))
             .statusCode(422)
-            .body("errors[0].message", containsString(WRITTEN_OUT));
+            .body("errors[0].message", containsString(TOO_LONG));
     }
 
     @Test
-    @DisplayName("More than a thousand digits in a row in any part of a number is refused, whatever the number comes to.")
-    void longRunInAnyPartOfANumberIsRefused() {
-        // Both are small numbers written long: an exponent of 1 behind a thousand and one zeros, and
-        // a zero with a long fraction scaled back by its exponent.
-        for (String literal : new String[] {"1e" + "0".repeat(1_001) + "1", "0." + "0".repeat(1_500) + "e1000"}) {
+    @DisplayName("A number written with more than a hundred characters is refused, whatever it comes to.")
+    void longWrittenNumberIsRefused() {
+        // Both are small numbers written long: an exponent of 1 behind ninety-nine zeros, and a zero
+        // with a long fraction scaled back by its exponent. The parser would refuse either with an
+        // error of its own; the handler answers first.
+        for (String literal : new String[] {"1e" + "0".repeat(99) + "1", "0." + "0".repeat(150) + "e100"}) {
             post("/graphql", floatQuery(literal), GRAPHQL_RESPONSE_JSON)
                 .statusCode(422)
-                .body("errors[0].message", containsString(WRITTEN_OUT));
+                .body("errors[0].message", containsString(TOO_LONG));
         }
-        assertThat(bodyOf(post("/graphql", floatQuery("1e" + "0".repeat(999) + "1"), GRAPHQL_RESPONSE_JSON)))
+        assertThat(bodyOf(post("/graphql", floatQuery("1e" + "0".repeat(97) + "1"), GRAPHQL_RESPONSE_JSON)))
             .doesNotContain(HANDLER);
     }
 
@@ -117,7 +119,7 @@ class DocumentNumberBoundsTest {
     @Test
     @DisplayName("A document that is mostly numbers is a prompt 422 though none of them is long.")
     void aDocumentOfNumbersIsRefusedPromptly() {
-        promptly(() -> post("/graphql", storesQuery(("9".repeat(1_000) + " ").repeat(900)), GRAPHQL_RESPONSE_JSON))
+        promptly(() -> post("/graphql", storesQuery(("9".repeat(100) + " ").repeat(9_000)), GRAPHQL_RESPONSE_JSON))
             .statusCode(422)
             .body("errors[0].message", containsString(IN_ALL));
         promptly(() -> post("/graphql", storesQuery("1 ".repeat(450_000)), APPLICATION_JSON))

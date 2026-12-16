@@ -33,8 +33,9 @@ import java.util.Map;
  * <p>A number in the GraphQL document is bounded the same way, by {@link #documentRefusal}. The
  * engine's parser builds an arbitrary-precision number for every integer and float token, whatever
  * type the token is headed for and before any scalar reads it, at a cost that grows with the square
- * of the token's length, and its own limits count a token as one whatever its length. Nothing but
- * the transport stands in front of that.
+ * of the token's length. Its own limit on a token's length, {@link #MAX_TOKEN_CHARACTERS}
+ * characters, cancels the parse with an error of its own, and bounds neither what an exponent
+ * stands for nor the document's numbers together, so the transport bounds all three first.
  *
  * <p>The tokens are found with the parser's own lexer, not with a scanner written here. Where a
  * string or a comment ends is the lexer's to say, and a second reading of that grammar that differs
@@ -62,17 +63,29 @@ import java.util.Map;
 final class RequestNumbers {
 
     /**
-     * The most digits a number's plain decimal form may have: the integer digits of
-     * {@code 1e308} and the fraction digits of {@code 4.9e-324}, the extremes of a {@code double},
-     * both fit with room to spare.
+     * The most digits a number's plain decimal form may have. Every {@code long} fits several times
+     * over, and so does a {@code double} of ordinary magnitude written to its full precision. A
+     * hundred is also the most characters the engine's parser lets a numeric token be written with
+     * (see {@link #MAX_TOKEN_CHARACTERS}), so a number written in the document and the same number
+     * in {@code variables} are refused alike.
      */
-    static final int MAX_DIGITS = 1000;
+    static final int MAX_DIGITS = 100;
 
     /**
      * A bit length past which a value certainly has more than {@link #MAX_DIGITS} digits (a digit
      * carries less than four bits), so the exact digit count is never computed on a large value.
      */
     private static final int MAX_BITS = 4 * (MAX_DIGITS + 1);
+
+    /**
+     * The most characters one integer or float token of a document may be written with, sign,
+     * point and exponent included. The engine's parser cancels a parse on a longer numeric token
+     * with an error of its own; bounding the token here, at the same length, has every such
+     * document answered by this check instead, with the transport's refusal, before anything
+     * parses it. A token within this many characters has no run of more than this many digits,
+     * which keeps building its number cheap.
+     */
+    static final int MAX_TOKEN_CHARACTERS = 100;
 
     /**
      * The most characters a document's integer and float tokens may be written with between them,
@@ -125,10 +138,10 @@ final class RequestNumbers {
 
     /**
      * Why a GraphQL {@code document} is refused for the numbers written in it, or {@code null} when
-     * there is no reason. It is refused when an integer or float token has more than
-     * {@link #MAX_DIGITS} digits written out in full, by the rule {@link #withinBounds(Object)}
-     * applies to a JSON number, or has more than that many digits in a row in any part of it; and
-     * when its integer and float tokens are written with more than {@link #MAX_LITERAL_CHARACTERS}
+     * there is no reason. It is refused when an integer or float token is written with more than
+     * {@link #MAX_TOKEN_CHARACTERS} characters, or has more than {@link #MAX_DIGITS} digits written
+     * out in full, by the rule {@link #withinBounds(Object)} applies to a JSON number; and when its
+     * integer and float tokens are written with more than {@link #MAX_LITERAL_CHARACTERS}
      * characters between them.
      *
      * <p>A token is what the engine's lexer says is one, so digits in a string, a block string, a
@@ -163,6 +176,10 @@ final class RequestNumbers {
                     return "The numbers in the GraphQL document are written with more than "
                         + MAX_LITERAL_CHARACTERS + " characters in all.";
                 }
+                if (literal.length() > MAX_TOKEN_CHARACTERS) {
+                    return "A number in the GraphQL document is written with more than "
+                        + MAX_TOKEN_CHARACTERS + " characters.";
+                }
                 if (!literalWithinBounds(literal)) {
                     return "A number in the GraphQL document has more than " + MAX_DIGITS
                         + " digits written out in full.";
@@ -175,15 +192,16 @@ final class RequestNumbers {
     }
 
     /**
-     * {@code document} with every run of more than {@code MAX_DIGITS + 1} digits cut to its first
-     * {@code MAX_DIGITS + 1}, and the document itself where it has no such run, which is nearly
-     * always. Only the check reads the cut text; the engine is handed the document.
+     * {@code document} with every run of more than {@code MAX_TOKEN_CHARACTERS + 1} digits cut to
+     * its first {@code MAX_TOKEN_CHARACTERS + 1}, and the document itself where it has no such run,
+     * which is nearly always. Only the check reads the cut text; the engine is handed the document.
      *
      * <p>The cut changes no token's kind and moves no token's edge relative to its neighbours: no
-     * rule of the grammar tells a thousand and one digits in a row from more, in a number, a name,
-     * a string or a comment. A numeric token that held such a run still holds one past
-     * {@link #MAX_DIGITS} and is refused for it, and every other token reads as it did. What the
-     * cut buys is that the lexer, slow on the digits of a number, is never handed a long one.
+     * rule of the grammar tells a hundred and one digits in a row from more, in a number, a name,
+     * a string or a comment. A numeric token that held such a run is still longer than
+     * {@link #MAX_TOKEN_CHARACTERS} and is refused for it, and every other token reads as it did.
+     * What the cut buys is that the lexer, slow on the digits of a number, is never handed a long
+     * one.
      */
     private static String withLongRunsCut(String document) {
         int length = document.length();
@@ -195,11 +213,11 @@ final class RequestNumbers {
                 run++;
                 continue;
             }
-            if (run > MAX_DIGITS + 1) {
+            if (run > MAX_TOKEN_CHARACTERS + 1) {
                 if (cut == null) {
                     cut = new StringBuilder(length);
                 }
-                cut.append(document, copied, at - run + MAX_DIGITS + 1);
+                cut.append(document, copied, at - run + MAX_TOKEN_CHARACTERS + 1);
                 copied = at;
             }
             run = 0;
@@ -208,18 +226,11 @@ final class RequestNumbers {
     }
 
     /**
-     * Whether a numeric token is within the bound: no part of it has more than {@link #MAX_DIGITS}
-     * digits in a row, which also keeps building the number below cheap, and its plain decimal form
-     * has no more than that many digits. An exponent {@link BigDecimal} cannot hold is out of bounds.
+     * Whether a numeric token, already known to be within {@link #MAX_TOKEN_CHARACTERS}, has a plain
+     * decimal form of no more than {@link #MAX_DIGITS} digits. An exponent {@link BigDecimal} cannot
+     * hold is out of bounds.
      */
     private static boolean literalWithinBounds(String literal) {
-        int run = 0;
-        for (int at = 0; at < literal.length(); at++) {
-            run = isDigit(literal.charAt(at)) ? run + 1 : 0;
-            if (run > MAX_DIGITS) {
-                return false;
-            }
-        }
         try {
             return withinBounds(new BigDecimal(literal));
         } catch (NumberFormatException exponentOutOfRange) {

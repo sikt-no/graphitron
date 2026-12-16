@@ -122,15 +122,16 @@ import java.util.function.Supplier;
  *       serves the assets, and the SDL, from its own resource, which returning a
  *       {@link GraphqlEndpoint.Request} does without writing the arms.</li>
  *   <li><b>Numbers in {@code variables}, {@code extensions} and the document are bounded.</b> On
- *       either verb, a number whose plain decimal form has more than a thousand digits is answered
+ *       either verb, a number whose plain decimal form has more than a hundred digits is answered
  *       {@code 422} ({@code 200} under legacy {@code application/json}) before the policy, the
  *       input supplier or the engine runs, and before anything parses the document. That is a
  *       JSON number and an integer or float token of the document: numeric text in a string, a
  *       variable or a string literal alike, is bounded where it is parsed (see
- *       {@code RequestNumbers}). A document whose integer and float tokens are written with more
- *       than ten thousand characters between them is answered the same way: the parser's own
- *       limits do not bound them, and it spends time on them out of proportion to the
- *       request.</li>
+ *       {@code RequestNumbers}). A document is answered the same way when one of its integer or
+ *       float tokens is written with more than a hundred characters, which the parser would refuse
+ *       with an error of its own, and when its integer and float tokens are written with more than
+ *       ten thousand characters between them: the parser's own limits do not bound them together,
+ *       and it spends time on them out of proportion to the request.</li>
  *   <li><b>A request is exactly one JSON object.</b> A POST body, or a GET {@code variables} or
  *       {@code extensions} parameter, with anything but whitespace after its JSON object is
  *       answered {@code 422} as invalid JSON ({@code 200} under legacy {@code application/json}),
@@ -439,9 +440,9 @@ public class GraphqlHttpHandler {
      * @return the resolved operation type, or {@code null} when none resolves (no operation
      *         definitions, or an {@code operationName} matching none)
      * @throws graphql.parser.InvalidSyntaxException if the document cannot be parsed
-     * @throws IllegalArgumentException if the numbers in the document are out of bounds: one with
-     *         more than a thousand digits written out in full, or more than ten thousand characters
-     *         of integer and float tokens in all
+     * @throws IllegalArgumentException if the numbers in the document are out of bounds: one
+     *         written with more than a hundred characters or with more than a hundred digits written
+     *         out in full, or more than ten thousand characters of integer and float tokens in all
      */
     public static OperationDefinition.Operation resolveOperation(String query, String operationName) {
         String refusal = RequestNumbers.documentRefusal(query);

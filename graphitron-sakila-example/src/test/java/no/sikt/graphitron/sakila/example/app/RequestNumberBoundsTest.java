@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 /**
  * {@code GraphqlHttpHandler} bounds the numbers in a request's {@code variables} and
  * {@code extensions}, and the integer and float tokens of its document: one whose plain decimal form
- * has more than a thousand digits is a {@code 422} request error on either verb, answered before the
+ * has more than a hundred digits is a {@code 422} request error on either verb, answered before the
  * engine parses or coerces anything, while ordinary integer, decimal and exponent values execute as
  * before.
  *
@@ -51,6 +51,8 @@ class RequestNumberBoundsTest {
     private static final String APPLICATION_JSON = "application/json";
     private static final String GRAPHQL_RESPONSE_JSON = "application/graphql-response+json";
     private static final String REFUSAL = "digits written out in full";
+    /** Common to every refusal of a document's numbers, and to nothing the engine says. */
+    private static final String DOCUMENT_REFUSAL = "GraphQL document";
     private static final Duration PROMPTLY = Duration.ofSeconds(10);
 
     private static final String INT_QUERY = "query($n: Int) { storeById(store_id: [1]) { customersFirstN(first: $n) { firstName } } }";
@@ -114,29 +116,29 @@ class RequestNumberBoundsTest {
     // ===== the bound itself =====
 
     @Test
-    @DisplayName("A thousand digits written out is within the bound; a thousand and one is not.")
-    void boundIsAThousandDigits() {
-        // 1e999 is a 1 and 999 zeros: within the bound, so the engine coerces it and refuses it as
+    @DisplayName("A hundred digits written out is within the bound; a hundred and one is not.")
+    void boundIsAHundredDigits() {
+        // 1e99 is a 1 and 99 zeros: within the bound, so the engine coerces it and refuses it as
         // out of Int range with its own message.
-        post(body(INT_QUERY, "{\"n\":1e999}", null), GRAPHQL_RESPONSE_JSON)
+        post(body(INT_QUERY, "{\"n\":1e99}", null), GRAPHQL_RESPONSE_JSON)
             .statusCode(422)
             .body("errors[0].message", not(containsString(REFUSAL)));
-        post(body(INT_QUERY, "{\"n\":1e1000}", null), GRAPHQL_RESPONSE_JSON)
+        post(body(INT_QUERY, "{\"n\":1e100}", null), GRAPHQL_RESPONSE_JSON)
             .statusCode(422)
             .body("errors[0].message", containsString(REFUSAL));
-        // The same on the fraction side: 999 zeros then a 1 after the point is 1000 digits.
-        post(body(FLOAT_QUERY, "{\"r\":1e-1000}", null), GRAPHQL_RESPONSE_JSON)
+        // The same on the fraction side: 99 zeros then a 1 after the point is 100 digits.
+        post(body(FLOAT_QUERY, "{\"r\":1e-100}", null), GRAPHQL_RESPONSE_JSON)
             .statusCode(200)
             .body("errors", nullValue());
-        post(body(FLOAT_QUERY, "{\"r\":1e-1001}", null), GRAPHQL_RESPONSE_JSON)
+        post(body(FLOAT_QUERY, "{\"r\":1e-101}", null), GRAPHQL_RESPONSE_JSON)
             .statusCode(422)
             .body("errors[0].message", containsString(REFUSAL));
     }
 
     @Test
-    @DisplayName("A literal with more than a thousand significant digits is refused without an exponent.")
+    @DisplayName("A number with more than a hundred significant digits is refused without an exponent.")
     void longLiteralIsRefused() {
-        String digits = "9".repeat(1001);
+        String digits = "9".repeat(101);
         post(body(FLOAT_QUERY, "{\"r\":" + digits + "}", null), GRAPHQL_RESPONSE_JSON)
             .statusCode(422)
             .body("errors[0].message", containsString(REFUSAL));
@@ -177,7 +179,7 @@ class RequestNumberBoundsTest {
             .body("data.occupantsByStoreId", hasSize(0));
         // An ID literal written as an integer reaches the column as its text too, where the token
         // is within the handler's bound on a document number.
-        String digits = "7".repeat(1_000);
+        String digits = "7".repeat(100);
         promptly(() -> post(body("{ occupantsByStoreId(storeId: [" + digits + "]) { __typename } }", null, null),
                 GRAPHQL_RESPONSE_JSON))
             .statusCode(200)
@@ -220,19 +222,19 @@ class RequestNumberBoundsTest {
                 "query($r: Float = " + digits + ".5) { films(maxRentalRate: $r) @skip(if: true) { title } }"}) {
             promptly(() -> post(body(document, null, null), GRAPHQL_RESPONSE_JSON))
                 .statusCode(422)
-                .body("errors[0].message", containsString(REFUSAL));
+                .body("errors[0].message", containsString(DOCUMENT_REFUSAL));
         }
         promptly(() -> post(body("{ occupantsByStoreId(storeId: [" + digits + "]) { __typename } }", null, null),
                 APPLICATION_JSON))
             .statusCode(200)
-            .body("errors[0].message", containsString(REFUSAL));
+            .body("errors[0].message", containsString(DOCUMENT_REFUSAL));
     }
 
     @Test
-    @DisplayName("A thousand digits in a document number is within the bound; a thousand and one is not, on both verbs.")
-    void documentBoundIsAThousandDigits() {
-        String within = "{ occupantsByStoreId(storeId: [" + "7".repeat(1_000) + "]) { __typename } }";
-        String beyond = "{ occupantsByStoreId(storeId: [" + "7".repeat(1_001) + "]) { __typename } }";
+    @DisplayName("A hundred digits in a document number is within the bound; a hundred and one is not, on both verbs.")
+    void documentBoundIsAHundredDigits() {
+        String within = "{ occupantsByStoreId(storeId: [" + "7".repeat(100) + "]) { __typename } }";
+        String beyond = "{ occupantsByStoreId(storeId: [" + "7".repeat(101) + "]) { __typename } }";
         post(body(within, null, null), GRAPHQL_RESPONSE_JSON)
             .statusCode(200)
             .body("errors", nullValue());
@@ -241,15 +243,16 @@ class RequestNumberBoundsTest {
             .body("errors", nullValue());
         post(body(beyond, null, null), GRAPHQL_RESPONSE_JSON)
             .statusCode(422)
-            .body("errors[0].message", containsString(REFUSAL));
+            .body("errors[0].message", containsString(DOCUMENT_REFUSAL));
         get(beyond, null, null)
             .statusCode(422)
-            .body("errors[0].message", containsString(REFUSAL));
-        // The same on the exponent's side: a 1 and 999 zeros passes the handler, and the engine
-        // refuses it as no Float with its own message; one zero more is the handler's to refuse.
-        post(body("{ films(maxRentalRate: 1e999) @skip(if: true) { title } }", null, null), GRAPHQL_RESPONSE_JSON)
-            .body("errors[0].message", not(containsString(REFUSAL)));
-        post(body("{ films(maxRentalRate: 1e1000) @skip(if: true) { title } }", null, null), GRAPHQL_RESPONSE_JSON)
+            .body("errors[0].message", containsString(DOCUMENT_REFUSAL));
+        // The same on the exponent's side: a 1 and 99 zeros passes the handler and coerces as a
+        // Float; one zero more is the handler's to refuse, though it is written with five characters.
+        post(body("{ films(maxRentalRate: 1e99) @skip(if: true) { title } }", null, null), GRAPHQL_RESPONSE_JSON)
+            .statusCode(200)
+            .body("errors", nullValue());
+        post(body("{ films(maxRentalRate: 1e100) @skip(if: true) { title } }", null, null), GRAPHQL_RESPONSE_JSON)
             .statusCode(422)
             .body("errors[0].message", containsString(REFUSAL));
     }

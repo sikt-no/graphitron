@@ -134,7 +134,7 @@ class OperationGuardTest {
         assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
             assertThatThrownBy(() -> GraphqlHttpHandler.resolveOperation(query, null))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("digits written out in full"));
+                .hasMessageContaining("is written with more than 100 characters"));
     }
 
     @Test
@@ -145,7 +145,7 @@ class OperationGuardTest {
         assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
             assertThatThrownBy(() -> GraphqlHttpHandler.resolveOperation(hidden, null))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("digits written out in full"));
+                .hasMessageContaining("is written with more than 100 characters"));
         // With one, the same digits are the string's.
         String inside = "{ f(a: [\"\"\"abc\\\"\"\" " + "9".repeat(1_500) + " \"\"\"]) }";
         assertThat(GraphqlHttpHandler.resolveOperation(inside, null)).isEqualTo(Operation.QUERY);
@@ -163,11 +163,31 @@ class OperationGuardTest {
     }
 
     @Test
+    @DisplayName("A token is bounded by its characters as the parser counts them, sign, point and exponent included, and by its digits.")
+    void tokenIsBoundedByCharactersAndByDigits() {
+        // 99 digits written with 101 characters, and the value 10 written with 102: within the digit
+        // bound, past the parser's limit on a token's length, so refused here before the parser sees them.
+        for (String literal : new String[] {"-" + "9".repeat(98) + ".5", "1e" + "0".repeat(99) + "1"}) {
+            assertThatThrownBy(() -> GraphqlHttpHandler.resolveOperation("{ f(a: " + literal + ") }", null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("is written with more than 100 characters");
+        }
+        // Written with a hundred characters each, and both resolve.
+        for (String literal : new String[] {"-" + "9".repeat(97) + ".5", "1e" + "0".repeat(97) + "1"}) {
+            assertThat(GraphqlHttpHandler.resolveOperation("{ f(a: " + literal + ") }", null)).isEqualTo(Operation.QUERY);
+        }
+        // Five characters standing for 101 digits: within the parser's limit, past the digit bound.
+        assertThatThrownBy(() -> GraphqlHttpHandler.resolveOperation("{ f(a: 1e100) }", null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("digits written out in full");
+    }
+
+    @Test
     @DisplayName("A document at each bound resolves as any other does, and digits in a string are no number.")
     void documentAtTheBoundsResolves() {
-        assertThat(GraphqlHttpHandler.resolveOperation("{ f(a: " + "9".repeat(1000) + ") }", null))
+        assertThat(GraphqlHttpHandler.resolveOperation("{ f(a: " + "9".repeat(100) + ") }", null))
             .isEqualTo(Operation.QUERY);
-        assertThat(GraphqlHttpHandler.resolveOperation("mutation { f(a: [" + "12345 ".repeat(1999) + "], b: 1e999) }", null))
+        assertThat(GraphqlHttpHandler.resolveOperation("mutation { f(a: [" + "12345 ".repeat(1999) + "], b: 1e99) }", null))
             .isEqualTo(Operation.MUTATION);
         assertThat(GraphqlHttpHandler.resolveOperation("{ f(a: \"" + "9".repeat(50_000) + "\") }", null))
             .isEqualTo(Operation.QUERY);
