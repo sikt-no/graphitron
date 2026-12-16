@@ -110,6 +110,7 @@ On its own this form is a stylistic choice. It exists for composition with xref:
 * When more than one foreign key exists between the source and destination tables for a given hop, `key` is required. The build fails with an ambiguous-reference error otherwise.
 * When `key` is provided alone, `table` is inferred from the FK target. When `table` is provided alone, `key` is inferred when unique. Setting both is allowed but redundant.
 * A `condition`-only hop (no `table`, no `key`) is treated as a join `ON` condition; the generator joins the field's target table and applies the condition. Use this when the join is non-FK or computed.
+* On a field carrying xref:service.adoc[`@service`], the path leads on from the records the service hands back, so the field's type must be bound to a table: on any other type it is refused for good (`SERVICE_REFERENCE_WITHOUT_TABLE`). Following such a path is not generated yet (`SERVICE_REFERENCE_UNSUPPORTED`).
 
 [#path-rules]
 == Path rules

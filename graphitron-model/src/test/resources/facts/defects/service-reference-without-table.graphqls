@@ -1,0 +1,56 @@
+# A @service field writing a path while its type is bound to no table: the service answers the
+# field's value as it is, so a path has nowhere to lead, and never will. Reported at the field's
+# declaration, the detail its type, whatever kind of type: Query.liftedVia a payload with no table,
+# Query.countVia a scalar at the root, Film.upperVia a scalar under a table's row. It is the one
+# finding: the payload's path draws no REFERENCE_WITHOUT_TARGET_TABLE beside it, and a root path no
+# ROOT_REFERENCE_WITHOUT_ROUTINE, since a service gives the path its start. The near misses,
+# Query.filmsLifted and Film.upperPlain, are the same services with no path, and draw nothing.
+
+type Film @table(name: "film") {
+  title: String
+  upperVia: String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
+    @reference(path: [{key: "film_language_id_fkey"}])
+  upperPlain: String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
+}
+
+type FilmsLifted { films: [Film!] }
+
+type Query {
+  liftedVia(ids: [Int!]!): FilmsLifted
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+    @reference(path: [{key: "film_language_id_fkey"}])
+  countVia: Int
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.SampleQueryService", method: "filmCount"})
+    @reference(path: [{table: "language"}])
+  filmsLifted(ids: [Int!]!): FilmsLifted
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  coordinate,      code
+  Film.upperVia,   SERVICE_REFERENCE_WITHOUT_TABLE
+  Query.countVia,  SERVICE_REFERENCE_WITHOUT_TABLE
+  Query.liftedVia, SERVICE_REFERENCE_WITHOUT_TABLE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'SERVICE_REFERENCE_WITHOUT_TABLE'",
+    rows: """
+  code,                            detail
+  SERVICE_REFERENCE_WITHOUT_TABLE, FilmsLifted
+  SERVICE_REFERENCE_WITHOUT_TABLE, Int
+  SERVICE_REFERENCE_WITHOUT_TABLE, String
+  """)
+
+# At the field's declaration, not at the @reference.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  code = 'SERVICE_REFERENCE_WITHOUT_TABLE'
+  AND (graph_name, source_name, source_line, source_column) IN (
+    SELECT graph_name, source_name, source_line, source_column FROM graphql_ast_field_definition_entry)
+  """, rows: """
+  coordinate
+  Film.upperVia
+  Query.countVia
+  Query.liftedVia
+  """)

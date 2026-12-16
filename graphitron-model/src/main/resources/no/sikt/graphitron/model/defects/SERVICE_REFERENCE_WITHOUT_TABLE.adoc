@@ -1,0 +1,16 @@
+Reported at the field, the detail naming its type.
+
+A `@service` field's value is what the method answers. Where the field's type is bound to a table, the records the service hands back are lifted onto that table, and a path may lead on from them to the table the type binds. A path arrives only at a table, so where the type binds none, a payload or another object without `@table`, an interface or a union with no table of its own, a scalar or an enum, the service answers the value itself and the path has nowhere to lead. This is never valid, whatever graphitron learns to generate later. For example:
+
+[source,graphql]
+----
+type FilmsPayload { films: [Film!] }
+
+type Query {
+  filmsVia(ids: [Int!]!): FilmsPayload
+    @service(service: {className: "com.example.FilmService", method: "filmsByIds"})
+    @reference(path: [{key: "film_language_id_fkey"}])
+}
+----
+
+*Next step.* Remove the `@reference`: the service answers the field's value. Where the rows the path would reach are what the field should hold, put the path on a field of a `@table` type under the service's result, or return records of the table the path would reach.

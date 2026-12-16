@@ -1,6 +1,6 @@
--- The path-claims stage's own defects: a path claim with no table to arrive at, two claims an
--- element cannot hold together, the path steps through a @routine among them, and a construct field
--- read another way.
+-- The path-claims stage's own defects: a path claim with no table to arrive at, a path on a @service
+-- field, two claims an element cannot hold together, the path steps through a @routine among them,
+-- and a construct field read another way.
 -- A claim on an output field whose target type has no one table to arrive at, at the claim's written
 -- position: a path written on the field, or a @referenceFor naming a member, that reaches an object
 -- type with no table, a union, or an interface with no table of its own. A single-table interface
@@ -49,7 +49,55 @@ SELECT c.graph_name, c.source_name, c.source_line, c.source_column,
                       AND ef.field_name = f.field_name AND da.directive_name = 'pivot')
    AND NOT EXISTS (SELECT 1 FROM graphitron_claim cc
                     WHERE cc.graph_name = c.graph_name AND cc.coordinate = c.element_coordinate
-                      AND cc.kind = 'CONSTRUCT'))
+                      AND cc.kind = 'CONSTRUCT')
+   -- a path written on a @service field is SERVICE_REFERENCE_WITHOUT_TABLE below
+   AND NOT (c.claim_kind = 'FIELD'
+            AND EXISTS (SELECT 1 FROM graphitron_claim sc
+                         WHERE sc.graph_name = c.graph_name AND sc.coordinate = c.element_coordinate
+                           AND sc.kind = 'SERVICE')))
+UNION ALL
+-- A path written on an output field a @service answers, judged by the field's type. The service's
+-- records are lifted onto the field's table, and a path from them onward arrives only at a table:
+-- where the type binds none, an object, an interface or a union with no table of its own, a scalar
+-- or an enum, the service answers the value itself and a path has nothing to lead to, at the
+-- field's declaration, the detail the type. Where the type binds a table the shape is valid and
+-- not generated yet, at the @reference: the lift does not follow a path. A field where another
+-- claim contends beside the service is the claim conflict and neither of these.
+SELECT fd.graph_name, fd.source_name, fd.source_line, fd.source_column,
+       'SERVICE_REFERENCE_WITHOUT_TABLE' AS code, c.target_type AS detail, 'path-claims' AS stage
+  FROM graphitron_join_path_claim c
+  JOIN graphitron_claim sc
+    ON sc.graph_name = c.graph_name AND sc.coordinate = c.element_coordinate AND sc.kind = 'SERVICE'
+  JOIN graphitron_field f
+    ON f.graph_name = c.graph_name AND f.coordinate = c.element_coordinate
+  JOIN graphitron_type dt
+    ON dt.graph_name = f.graph_name AND dt.type_name = f.type_name
+   AND dt.kind IN ('OBJECT', 'INTERFACE')
+  JOIN graphql_ast_field_definition_entry fd
+    ON fd.graph_name = f.graph_name AND fd.type_name = f.type_name AND fd.name = f.field_name
+ WHERE c.graph_name = ?1 AND (c.claim_kind = 'FIELD'
+   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+                    WHERE tt.graph_name = c.graph_name AND tt.type_name = c.target_type)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_claim_contender o
+                    WHERE o.graph_name = c.graph_name AND o.coordinate = c.element_coordinate
+                      AND o.kind <> 'SERVICE'))
+UNION ALL
+SELECT c.graph_name, c.source_name, c.source_line, c.source_column,
+       'SERVICE_REFERENCE_UNSUPPORTED' AS code, CAST(NULL AS VARCHAR) AS detail, 'path-claims' AS stage
+  FROM graphitron_join_path_claim c
+  JOIN graphitron_claim sc
+    ON sc.graph_name = c.graph_name AND sc.coordinate = c.element_coordinate AND sc.kind = 'SERVICE'
+  JOIN graphitron_field f
+    ON f.graph_name = c.graph_name AND f.coordinate = c.element_coordinate
+  JOIN graphitron_type dt
+    ON dt.graph_name = f.graph_name AND dt.type_name = f.type_name
+   AND dt.kind IN ('OBJECT', 'INTERFACE')
+  JOIN graphitron_tabletype tt
+    ON tt.graph_name = c.graph_name AND tt.type_name = c.target_type
+ WHERE c.graph_name = ?1 AND (c.claim_kind = 'FIELD'
+   AND NOT EXISTS (SELECT 1 FROM graphitron_claim_contender o
+                    WHERE o.graph_name = c.graph_name AND o.coordinate = c.element_coordinate
+                      AND o.kind <> 'SERVICE'))
 UNION ALL
 -- A @routine naming a routine more than one schema declares with a generated call, at the @routine:
 -- nothing says which it calls. The detail is the name as written.

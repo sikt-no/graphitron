@@ -1,0 +1,16 @@
+Reported at the `@reference`. Valid: a `@service` field whose type is bound to a table may write a path on from the records the service hands back; graphitron does not generate it yet.
+
+Graphitron lifts the records a service hands back onto their own table, re-reading the rows by their keys. Following a path from those rows on to the table the field's type binds is not generated for a service yet. For example:
+
+[source,graphql]
+----
+type Language @table(name: "language") { name: String }
+
+type Query {
+  languagesOfFilms(ids: [Int!]!): [Language!]!
+    @service(service: {className: "com.example.FilmService", method: "filmsByIds"})
+    @reference(path: [{key: "film_language_id_fkey"}])
+}
+----
+
+*Instead.* Have the service hand back records of the field's own table, `LanguageRecord` here, and drop the `@reference`; or return the service's own table's type, `Film`, and read the onward rows through a field of it, `Film.language`, which graphitron fetches along the path. See xref:directives/service.adoc#constraints[`@service` constraints].

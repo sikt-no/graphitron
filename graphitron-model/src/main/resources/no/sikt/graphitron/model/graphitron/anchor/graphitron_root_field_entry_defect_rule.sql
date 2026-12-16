@@ -67,7 +67,8 @@ UNION ALL
 -- first @reference with no @routine written before it. A @routine establishes the table-bound
 -- producer a @reference must be part of, and a root field has no source row, so a path written there
 -- departs from nothing until a routine written ahead of it gives it one. A @routine written only after
--- the @reference starts its query too late for it, so that @reference is refused as well.
+-- the @reference starts its query too late for it, so that @reference is refused as well. A @service
+-- gives the path a start too, its records, so a field carrying one is the path-claims stage's to judge.
 SELECT fr.graph_name, fr.source_name, fr.source_line, fr.source_column,
        'ROOT_REFERENCE_WITHOUT_ROUTINE' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage
   FROM graphql_directive_application fr
@@ -88,7 +89,10 @@ SELECT fr.graph_name, fr.source_name, fr.source_line, fr.source_column,
                       AND r.directive_name = 'routine' AND r.source_name = fr.source_name
                       AND (r.source_line < fr.source_line
                            OR (r.source_line = fr.source_line
-                               AND r.source_column < fr.source_column))))
+                               AND r.source_column < fr.source_column)))
+   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application sv
+                    WHERE sv.graph_name = fr.graph_name AND sv.coordinate = fr.coordinate
+                      AND sv.directive_name = 'service'))
 UNION ALL
 -- A @pivot on a root field, of any operation, at the @pivot: a pivot folds an aggregate of the rows
 -- its path reaches into its parent's row, and a root field has no parent row to fold it into. The

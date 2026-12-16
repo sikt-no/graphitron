@@ -1,0 +1,45 @@
+# A @service field whose type is bound to a table, writing a path on from the records the service
+# hands back: valid, the records lifted onto their own table and the path followed from there, but
+# not generated yet, so it is deferred at the @reference. Query.languagesOfFilms lifts the film
+# records FilmCarrierService.filmsByIds hands back and follows film_language_id_fkey to the films'
+# languages; Query.languageOfFilm does the same for one record. Query.films is the near miss, the
+# same service with no path, and draws nothing.
+#
+# The lift with a path is not stated yet, so the rules reading the service's records against the
+# field's table still judge them as the field's own: SERVICE_RETURN_MISMATCH at each field and
+# TYPE_BACKING_TABLE_DISAGREES at Language. They are claimed here as they stand, and go when the
+# service's lift learns to follow a path.
+
+type Film @table(name: "film") { title: String }
+type Language @table(name: "language") { name: String }
+
+type Query {
+  languagesOfFilms(ids: [Int!]!): [Language!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+    @reference(path: [{key: "film_language_id_fkey"}])
+  languageOfFilm(id: Int): Language
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.SampleQueryService", method: "filmByServiceUnchecked"})
+    @reference(path: [{key: "film_language_id_fkey"}])
+  films(ids: [Int!]!): [Film!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  coordinate,             code
+  Language,               TYPE_BACKING_TABLE_DISAGREES
+  Query.languageOfFilm,   SERVICE_REFERENCE_UNSUPPORTED
+  Query.languageOfFilm,   SERVICE_RETURN_MISMATCH
+  Query.languagesOfFilms, SERVICE_REFERENCE_UNSUPPORTED
+  Query.languagesOfFilms, SERVICE_RETURN_MISMATCH
+  """)
+
+# At the @reference, the path the service's lift does not follow yet.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  code = 'SERVICE_REFERENCE_UNSUPPORTED'
+  AND (graph_name, source_name, source_line, source_column) IN (
+    SELECT graph_name, source_name, source_line, source_column FROM graphitron_join_path_claim)
+  """, rows: """
+  coordinate
+  Query.languageOfFilm
+  Query.languagesOfFilms
+  """)
