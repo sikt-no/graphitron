@@ -1,7 +1,7 @@
 ---
 id: R467
 title: "Upgrade graphql-java to 26.2 and publish a graphitron-bom carrying the versions graphitron is built against"
-status: In Progress
+status: In Review
 bucket: tech-debt
 priority: 2
 theme: classification-model
