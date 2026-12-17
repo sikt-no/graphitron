@@ -1,0 +1,111 @@
+# Which of a joined-table participant's fields are read off the base row a page of the interface
+# holds, and which off the participant's own row looked up after it: a field is read off the page row
+# exactly when its path is one step over the participant's join to that base, with no condition,
+# landing on the base. The page-resident identity hop at its simplest is pinned in
+# scenarios/participant-detail-join; this document pins the near misses, the grain, and the key each
+# join names.
+#
+# Event sits on jti_event and Ledger on jti_ledger. Note, on jti_event_note, joins jti_event by
+# jti_event_note_event_fk: its title rides that key and is read off the page row. Its note is a
+# column of jti_event_note, with no path; its changedTitle rides jti_event_note_changed_by_fk, another
+# key to the base that is not the join; its titledTitle rides the join with a condition on the hop;
+# and its tagged walks two steps, over the join and on to jti_event_tag. Each is read off Note's own
+# row, so none has a row.
+#
+# Memo, on jti_event_memo, implements both interfaces and joins each base by a key of its own:
+# jti_event_memo_event_fk to jti_event and jti_event_memo_ledger_fk to jti_ledger. Its title rides the
+# first and is read off jti_event's page alone, its amount rides the second and is read off
+# jti_ledger's alone: one occurrence of each field, resident under one base and not the other, which
+# is why the base is in the relation's key. Its cycled reaches jti_event too, but over three steps.
+#
+# The key each join names: jti_event_memo_event_fk covers both Memo's primary key event_id and its
+# UNIQUE (event_id, event_kind), and the primary key is named, though the unique key sorts first by
+# name. Badge's jti_event_badge_event_fk covers two unique keys of jti_event_badge and not its
+# surrogate primary key, and the first by name is named. Its title rides that join, read off the
+# page row as Note's is.
+#
+# Mark, on jti_event_mark, has a key to jti_event covering no key of its table, so it has no join:
+# PARTICIPANT_JOIN_UNRESOLVED, the defect this document stores. Its title rides that key, one step to
+# the base with no condition, and is no row, since there is no join for it to ride.
+
+interface Event @table(name: "jti_event") @discriminate(on: "event_kind") {
+  eventKind: String @field(name: "event_kind")
+}
+
+interface Ledger @table(name: "jti_ledger") @discriminate(on: "ledger_kind") {
+  ledgerId: Int @field(name: "ledger_id")
+}
+
+type Note implements Event @table(name: "jti_event_note") @discriminator(value: "NOTE") {
+  eventKind: String @field(name: "event_kind")
+  title: String @reference(path: [{key: "jti_event_note_event_fk"}])
+  note: String
+  changedTitle: String @reference(path: [{key: "jti_event_note_changed_by_fk"}]) @field(name: "title")
+  titledTitle: String @reference(path: [{key: "jti_event_note_event_fk", condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+      method: "noteEventTitled"}}]) @field(name: "title")
+  tagged: String @reference(path: [{key: "jti_event_note_event_fk"}, {key: "jti_event_tag_event_fk"}])
+    @field(name: "tag")
+}
+
+type Memo implements Event & Ledger @table(name: "jti_event_memo") @discriminator(value: "MEMO") {
+  eventKind: String @field(name: "event_kind")
+  ledgerId: Int @field(name: "event_id")
+  memo: String
+  title: String @reference(path: [{key: "jti_event_memo_event_fk"}])
+  amount: Float @reference(path: [{key: "jti_event_memo_ledger_fk"}])
+  cycled: String @reference(path: [{key: "jti_event_memo_ledger_fk"}, {key: "jti_event_memo_ledger_fk"},
+    {key: "jti_event_memo_event_fk"}]) @field(name: "title")
+}
+
+type Badge implements Event @table(name: "jti_event_badge") @discriminator(value: "BADGE") {
+  eventKind: String @field(name: "event_kind")
+  badge: String
+  title: String @reference(path: [{key: "jti_event_badge_event_fk"}])
+}
+
+type Mark implements Event @table(name: "jti_event_mark") @discriminator(value: "MARK") {
+  eventKind: String @field(name: "event_kind")
+  title: String @reference(path: [{key: "jti_event_mark_event_fk"}])
+}
+
+type Query {
+  events: [Event!]!
+  ledgers: [Ledger!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_participant_detail_join", rows: """
+  participant_type, base_table, detail_table,    constraint_name,          key_constraint
+  Badge,            jti_event,  jti_event_badge, jti_event_badge_event_fk, jti_event_badge_event_key
+  Memo,             jti_event,  jti_event_memo,  jti_event_memo_event_fk,  jti_event_memo_pkey
+  Memo,             jti_ledger, jti_event_memo,  jti_event_memo_ledger_fk, jti_event_memo_pkey
+  Note,             jti_event,  jti_event_note,  jti_event_note_event_fk,  jti_event_note_pkey
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_page_resident", rows: """
+  coordinate,  base_table, participant_type
+  Badge.title, jti_event,  Badge
+  Memo.amount, jti_ledger, Memo
+  Memo.title,  jti_event,  Memo
+  Note.title,  jti_event,  Note
+  """)
+
+# The near misses are near: each reaches the base by a path the store meets, and the conditioned hop
+# carries its condition method.
+extend schema @assertContains(relation: "graphitron_join_path", rows: """
+  coordinate,        target_table
+  Mark.title,        jti_event
+  Memo.cycled,       jti_event
+  Note.changedTitle, jti_event
+  Note.titledTitle,  jti_event
+  """)
+
+extend schema @assertContains(relation: "graphitron_join_path_step_method", rows: """
+  coordinate,       position, method_name
+  Note.titledTitle, 0,        noteEventTitled
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  coordinate, code
+  Mark,       PARTICIPANT_JOIN_UNRESOLVED
+  """)

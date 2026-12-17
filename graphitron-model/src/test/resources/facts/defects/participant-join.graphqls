@@ -140,12 +140,14 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
   """)
 
 # The near misses' joins, and none for the participants refused: a broken reference infers nothing.
+# Each names the key of its table the foreign key covers: the primary key for Flag, Note and
+# NoteRevision, and for Tag the unique event_id, its surrogate primary key being uncovered.
 extend schema @expectEquals(relation: "graphitron_participant_detail_join", rows: """
-  participant_type, base_table, detail_table,   constraint_name,         source
-  Flag,             jti_event,  jti_event_flag, jti_event_flag_event_fk, DECLARED
-  Note,             jti_event,  jti_event_note, jti_event_note_event_fk, INFERRED
-  NoteRevision,     jti_event,  jti_event_note, jti_event_note_event_fk, INFERRED
-  Tag,              jti_event,  jti_event_tag,  jti_event_tag_event_fk,  INFERRED
+  participant_type, base_table, detail_table,   constraint_name,         source,   key_constraint
+  Flag,             jti_event,  jti_event_flag, jti_event_flag_event_fk, DECLARED, jti_event_flag_pkey
+  Note,             jti_event,  jti_event_note, jti_event_note_event_fk, INFERRED, jti_event_note_pkey
+  NoteRevision,     jti_event,  jti_event_note, jti_event_note_event_fk, INFERRED, jti_event_note_pkey
+  Tag,              jti_event,  jti_event_tag,  jti_event_tag_event_fk,  INFERRED, jti_event_tag_event_id_key
   """)
 
 # Which keys each joined participant's reference reaches jti_event by, whatever else it writes.

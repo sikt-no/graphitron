@@ -6408,7 +6408,7 @@ COMMENT ON COLUMN graphitron_path_element_routine.routine_name IS 'the named rou
 -- A discriminated participant's join to its base: the foreign key from the participant's own table to
 -- the interface's table whose columns cover the primary key or a unique constraint of the participant's
 -- table, declared by a @discriminator writing reference: or inferred from the catalog where none is, the source column
--- saying which. Neither source holds anything of its own yet, so neither has a subtype.
+-- saying which, with the key it covers. Neither source holds anything of its own yet, so neither has a subtype.
 CREATE TABLE graphitron_participant_detail_join (
   graph_name             VARCHAR NOT NULL,
   participant_type       VARCHAR NOT NULL,
@@ -6425,6 +6425,12 @@ CREATE TABLE graphitron_participant_detail_join (
   constraint_table       VARCHAR GENERATED ALWAYS AS (detail_table) NOT NULL,
   constraint_name        VARCHAR NOT NULL,
   source                 VARCHAR NOT NULL,
+  -- The key the foreign key's columns cover is a key of the participant's table, so the table
+  -- holding it is the detail table too, generated from it.
+  key_source_name        VARCHAR GENERATED ALWAYS AS (detail_source_name) NOT NULL,
+  key_schema             VARCHAR GENERATED ALWAYS AS (detail_schema) NOT NULL,
+  key_table              VARCHAR GENERATED ALWAYS AS (detail_table) NOT NULL,
+  key_constraint         VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, participant_type, base_source_name, base_schema, base_table),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   -- The participant, the base it specialises and the table it is bound to, so a type that stops
@@ -6436,9 +6442,11 @@ CREATE TABLE graphitron_participant_detail_join (
   FOREIGN KEY (constraint_source_name, constraint_schema, constraint_table, constraint_name)
     REFERENCES sql_referential_constraint (source_name, table_schema, table_name, constraint_name)
     ON DELETE CASCADE,
+  FOREIGN KEY (key_source_name, key_schema, key_table, key_constraint)
+    REFERENCES sql_constraint (source_name, table_schema, table_name, constraint_name) ON DELETE CASCADE,
   CHECK (source IN ('DECLARED', 'INFERRED'))
 );
-COMMENT ON TABLE graphitron_participant_detail_join IS 'A participant of a discriminated interface on a table of its own and the base table it specialises: one row per participant type and base table, naming the foreign key from the participant''s table to the base, its columns covering the primary key or a unique constraint of the participant''s table. For example Note on jti_event_note joins jti_event by jti_event_note_event_fk, inferred, and Flag on jti_event_flag joins it by jti_event_flag_event_fk, declared.';
+COMMENT ON TABLE graphitron_participant_detail_join IS 'A participant of a discriminated interface on a table of its own and the base table it specialises: one row per participant type and base table, naming the foreign key from the participant''s table to the base and the primary key or unique constraint of the participant''s table its columns cover. For example Note on jti_event_note joins jti_event by jti_event_note_event_fk, inferred, covering jti_event_note_pkey, and Tag on jti_event_tag by jti_event_tag_event_fk, covering the unique jti_event_tag_event_id_key.';
 COMMENT ON COLUMN graphitron_participant_detail_join.graph_name IS 'the owning graph''s partition, anchored by store_graph';
 COMMENT ON COLUMN graphitron_participant_detail_join.participant_type IS 'the participant, with the base and the detail table its row of graphitron_joined_participant, which holds who is a participant of which base';
 COMMENT ON COLUMN graphitron_participant_detail_join.base_source_name IS 'the catalog partition of the base table, the table of the discriminated interface the participant implements';
@@ -6452,6 +6460,10 @@ COMMENT ON COLUMN graphitron_participant_detail_join.constraint_schema IS 'the S
 COMMENT ON COLUMN graphitron_participant_detail_join.constraint_table IS 'the table holding the foreign key, which is the detail table: the join runs from it to the base. Generated from the detail columns, as the two before it are, so nothing writes them';
 COMMENT ON COLUMN graphitron_participant_detail_join.constraint_name IS 'the foreign key''s SQL name. With the three columns before it, sql_referential_constraint''s key; its columns cover every column of the detail table''s primary key or of one of its unique constraints, sql_referential_constraint_reach''s to_one ridden BACKWARD, which is what makes each detail row the specialisation of one base row and each base row specialised by at most one';
 COMMENT ON COLUMN graphitron_participant_detail_join.source IS 'where the join comes from: DECLARED where the participant''s @discriminator(reference:) names it, at graphitron_participant_reference_reach''s one row for this base; INFERRED where the reference reaches no base here and the catalog holds exactly one such foreign key. Neither source holds anything of its own yet, so neither has a subtype';
+COMMENT ON COLUMN graphitron_participant_detail_join.key_source_name IS 'the catalog partition of the table holding the key the foreign key covers, the detail table''s';
+COMMENT ON COLUMN graphitron_participant_detail_join.key_schema IS 'the SQL schema of the same';
+COMMENT ON COLUMN graphitron_participant_detail_join.key_table IS 'the table holding the key the foreign key covers, which is the detail table: a participant row is looked up by a key of its own table. Generated from the detail columns, as the two before it are, so nothing writes them';
+COMMENT ON COLUMN graphitron_participant_detail_join.key_constraint IS 'the PRIMARY KEY or UNIQUE constraint of the detail table whose every column the foreign key''s columns hold, the key a participant row is looked up by from its base row: the primary key where the foreign key covers it, otherwise the covered unique constraint first by name, so a foreign key covering several keys names one and always the same. With the three columns before it, sql_constraint''s key';
 
 -- Which bases a joined participant's written @discriminator reference reaches: the foreign keys its
 -- elements' written keys resolve to that run from the participant's table to a base it specialises,
@@ -12960,6 +12972,39 @@ COMMENT ON COLUMN graphitron_interface_shared_field.graph_name IS 'the owning gr
 COMMENT ON COLUMN graphitron_interface_shared_field.interface_type IS 'the interface its participants answer the field through';
 COMMENT ON COLUMN graphitron_interface_shared_field.field_name IS 'the field name, completing the key: one alias however many participants declare it';
 
+-- Which of a joined participant's field occurrences are read off the base row a page holds, rather
+-- than off the participant's own row looked up after it: the occurrence's path is the one step over
+-- the participant's join, with no condition, landing on the base. Absence is the other answer: a
+-- field with no path, a column of the participant's table, a condition on the hop, a longer path or
+-- another key to the base is read from the participant's row. A participant is bound to its table,
+-- so its fields' occurrences start chains and are shared by every interface it is read under; which
+-- base's page is read is what varies, so the base is in the key.
+CREATE TABLE graphitron_occurrence_page_resident (
+  graph_name       VARCHAR NOT NULL,
+  coordinate       VARCHAR NOT NULL,
+  base_source_name VARCHAR NOT NULL,
+  base_schema      VARCHAR NOT NULL,
+  base_table       VARCHAR NOT NULL,
+  participant_type VARCHAR NOT NULL,
+  target_type      VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, base_source_name, base_schema, base_table),
+  -- The participant's join to this base, so a participant that stops joining it takes its rows.
+  FOREIGN KEY (graph_name, participant_type, base_source_name, base_schema, base_table)
+    REFERENCES graphitron_participant_detail_join (graph_name, participant_type, base_source_name,
+               base_schema, base_table) ON DELETE CASCADE,
+  -- The occurrence's met path, the hop, so a path the reading no longer meets takes its row.
+  FOREIGN KEY (graph_name, coordinate, target_type)
+    REFERENCES graphitron_join_path (graph_name, coordinate, target_type) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_page_resident IS 'A joined participant''s field occurrence read off the row of a base table''s page: one row per field occurrence and base table. For example Individual.displayName, over party_individual_party_id_fkey to party, is one row under party, while Individual.partyId, a column of party_individual, is none.';
+COMMENT ON COLUMN graphitron_occurrence_page_resident.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_page_resident.coordinate IS 'the field occurrence, a field the participant declares, at the coordinate its chain starts at';
+COMMENT ON COLUMN graphitron_occurrence_page_resident.base_source_name IS 'the catalog partition of the base table whose page row the occurrence is read off';
+COMMENT ON COLUMN graphitron_occurrence_page_resident.base_schema IS 'the SQL schema of the base table';
+COMMENT ON COLUMN graphitron_occurrence_page_resident.base_table IS 'the base table, the table of a discriminated interface the participant implements. With the coordinate the key: a participant implementing interfaces over two bases joins each by its own key, and a field riding one of them is read off that base''s page alone';
+COMMENT ON COLUMN graphitron_occurrence_page_resident.participant_type IS 'the participant declaring the field; with the base, graphitron_participant_detail_join''s key, whose foreign key the path rides';
+COMMENT ON COLUMN graphitron_occurrence_page_resident.target_type IS 'the type the occurrence''s one need reaches; with the coordinate, graphitron_join_path''s key, the path of one step that lands on the base';
+
 CREATE TABLE graphitron_occurrence_lookup_key (
   graph_name     VARCHAR   NOT NULL,
   coordinate     VARCHAR   NOT NULL,
@@ -15165,6 +15210,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_filter_term'),
   ('occurrence-bindings', 'graphitron_occurrence_filter_condition'),
   ('occurrence-bindings', 'graphitron_field_cross_column'),
+  ('occurrence-bindings', 'graphitron_occurrence_page_resident'),
   ('occurrence-bindings', 'graphitron_interface_shared_field'),
   ('occurrence-bindings', 'graphitron_occurrence_projection'),
   ('occurrence-bindings', 'graphitron_occurrence_inline_call'),
@@ -16395,6 +16441,9 @@ INSERT INTO meta_grain VALUES
   ('field-cross-column',
    'one scalar field of one table-bound type read one step off its own table, in one graph',
    'graph_name, type_name, field_name', 'sdl'),
+  ('occurrence-base',
+   'one use of one declared field reached along a chain and one base table its declaring participant specialises, in one graph',
+   'graph_name, coordinate, base_source_name, base_schema, base_table', 'sdl'),
   ('interface-shared-field',
    'one field name the participants of one interface answer under one alias, in one graph',
    'graph_name, interface_type, field_name', 'sdl'),
@@ -17990,6 +18039,10 @@ INSERT INTO meta_relation VALUES
    'A scalar field of a table-bound type read one step off its own table: one row per such field.',
    'For example FilmContent.rating, a column of film reached from content over content_film_id_fkey, while FilmContent.title, a column of content itself, has no row.',
    'Whether a field is read across one step rather than off its own row, stated once for the readers that lower it as a correlated read of that step: the discriminated lift of a @service and the discriminated root fetcher. Only the predicate is stored; the step and its columns are graphitron_join_path_step_column''s and the column read there graphitron_occurrence_column''s, which the readers join. Written by occurrence-bindings, the join paths it reads being occurrence-depths''.'),
+  ('graphitron_occurrence_page_resident', 'occurrence-base', 'graphitron',
+   'A joined participant''s field occurrence read off the row of a base table''s page: one row per field occurrence and base table.',
+   'For example Individual.displayName, over party_individual_party_id_fkey to party, is one row under party, while Individual.partyId, a column of party_individual, is none.',
+   'A read of a joined-table interface reads a page of base rows and then looks each participant''s own row up by its key, so a participant''s field reads one of two rows, and the emitter must not decide which. The base row is the right one exactly when the field''s path is one step over the participant''s join to that base with no condition, since the page row is then the row the step would reach; any other path is a real join off the participant''s row, which is the row read where no row is stated. Keyed by base as well as occurrence, since a participant''s field occurrence is shared by every interface it is read under and a participant over two bases joins each by its own key. Derived by occurrence-bindings from graphitron_participant_detail_join (path-elements) and the join path steps (occurrence-depths), cascading from both.'),
   ('graphitron_interface_shared_field', 'interface-shared-field', 'graphitron',
    'A field the participants of an interface answer under one alias, not qualified by participant: one row per interface and field name.',
    'For example Content.title, which Content declares and FilmContent and ShortContent each read under the alias title, is no row, its participants reading it off their own row; a nesting field of FilmContent, or a field Content declares that FilmContent reads across a step, is one.',
@@ -19133,9 +19186,9 @@ INSERT INTO meta_relation VALUES
    'For example {key: "film_pkey"} names public.film''s primary key, which joins each film row to itself.',
    'The key: spelling a field writes to read its parent''s own row through a @table return type on the same table: the identity join. Its foreign key to sql_primary_key is the integrity rule that makes its rows primary keys, so it is a subtype beside the written foreign key rather than a kind column on one relation over both. Whether the walk may ride it is the walk''s question: only as a path''s only element on a field reading one row.'),
   ('graphitron_participant_detail_join', 'participant-base', 'graphitron',
-   'A participant of a discriminated interface on a table of its own and the base table it specialises: one row per participant type and base table, naming the foreign key from the participant''s table to the base, its columns covering the primary key or a unique constraint of the participant''s table.',
-   'For example Note on jti_event_note joins jti_event by jti_event_note_event_fk, inferred, and Flag on jti_event_flag joins it by jti_event_flag_event_fk, declared.',
-   'Which foreign key makes a participant''s rows specialisations of base rows is a fact about the participant, the same for every field returning the interface, so it is stated once at type grain rather than guessed from one of its fields. Coverage, not equality, is the identity test: a foreign key whose columns cover the detail table''s primary key, or any unique constraint of it, makes each base row the base of at most one detail row, as a key extending the detail primary key with the discriminator still does; the catalog states that once as sql_referential_constraint_reach''s to_one ridden BACKWARD. Both sources are written by the path-elements stage that resolves written keys, reading graphitron_joined_participant for who joins which base and graphitron_participant_reference_reach for what the reference names; neither source holds anything of its own yet, so a source column says which wrote the row and neither has a subtype. Its column pairs are the foreign key''s own, read off sql_referential_constraint_column by whoever needs them.'),
+   'A participant of a discriminated interface on a table of its own and the base table it specialises: one row per participant type and base table, naming the foreign key from the participant''s table to the base and the primary key or unique constraint of the participant''s table its columns cover.',
+   'For example Note on jti_event_note joins jti_event by jti_event_note_event_fk, inferred, covering jti_event_note_pkey, and Tag on jti_event_tag by jti_event_tag_event_fk, covering the unique jti_event_tag_event_id_key.',
+   'Which foreign key makes a participant''s rows specialisations of base rows is a fact about the participant, the same for every field returning the interface, so it is stated once at type grain rather than guessed from one of its fields. Coverage, not equality, is the identity test: a foreign key whose columns cover the detail table''s primary key, or any unique constraint of it, makes each base row the base of at most one detail row, as a key extending the detail primary key with the discriminator still does; the catalog states that once as sql_referential_constraint_reach''s to_one ridden BACKWARD. Both sources are written by the path-elements stage that resolves written keys, reading graphitron_joined_participant for who joins which base and graphitron_participant_reference_reach for what the reference names; neither source holds anything of its own yet, so a source column says which wrote the row and neither has a subtype. Its column pairs are the foreign key''s own, read off sql_referential_constraint_column by whoever needs them. The key it covers is stated beside it, since the lookup of a participant''s row after the page reads by that key; where the columns cover several, the primary key is taken, else the unique constraint first by name, so the choice is one and stable.'),
   ('graphitron_participant_reference_reach', 'participant-base-key', 'graphitron',
    'A foreign key a joined participant''s @discriminator reference names from its table to a base it specialises: one row per participant type, base table and foreign key.',
    'For example Flag naming jti_event_flag_event_fk reaches jti_event by it, and Audited naming jti_event_note_changed_by_fk reaches it by a key whose columns hold no key of its table.',

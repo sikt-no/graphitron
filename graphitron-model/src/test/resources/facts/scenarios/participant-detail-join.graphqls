@@ -13,7 +13,9 @@
 # asks for a key equal to the primary key.
 #
 # Each joined participant also reads a column off its base through a @reference naming the same key,
-# which that reading asks for too; the join stated here does not depend on it.
+# which that reading asks for too; the join stated here does not depend on it, and that field is the
+# one read off the base row of the interface's page rather than off the participant's own row. Each
+# join names the key of the participant's table it covers, here each one's primary key.
 
 interface Party @table(name: "party") @discriminate(on: "party_kind") {
   partyId: Int @field(name: "party_id")
@@ -44,10 +46,20 @@ type Film @table(name: "film") { title: String }
 type Query { films: [Film!]! }
 
 extend schema @expectEquals(relation: "graphitron_participant_detail_join", rows: """
-  participant_type, base_table,  detail_table,     constraint_name,                source
-  AppAccount,       jti_subject, jti_app_account,  jti_app_account_subject_fk,     INFERRED
-  Company,          party,       party_company,    party_company_party_id_fkey,    INFERRED
-  Individual,       party,       party_individual, party_individual_party_id_fkey, INFERRED
+  participant_type, base_table,  detail_table,     constraint_name,                source,   key_constraint
+  AppAccount,       jti_subject, jti_app_account,  jti_app_account_subject_fk,     INFERRED, jti_app_account_pkey
+  Company,          party,       party_company,    party_company_party_id_fkey,    INFERRED, party_company_pkey
+  Individual,       party,       party_individual, party_individual_party_id_fkey, INFERRED, party_individual_pkey
+  """)
+
+# Each participant's displayName rides its join, one step with no condition, to the base: read off
+# the base row a page of the interface holds, under that base. partyId and subjectKind are columns of
+# the participant's own table and have no path, so they are read off the participant's row: no row.
+extend schema @expectEquals(relation: "graphitron_occurrence_page_resident", rows: """
+  coordinate,             base_table,  participant_type, target_type
+  AppAccount.displayName, jti_subject, AppAccount,       String
+  Company.displayName,    party,       Company,          String
+  Individual.displayName, party,       Individual,       String
   """)
 
 extend schema @expectEquals(relation: "graphitron_joined_participant", rows: """

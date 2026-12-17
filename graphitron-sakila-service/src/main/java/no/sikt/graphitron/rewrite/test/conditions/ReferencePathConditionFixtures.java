@@ -9,6 +9,8 @@ import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmActor;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmCategory;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmEndorsement;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmsForActor;
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.JtiEvent;
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.JtiEventNote;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Rental;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.RoleAssignment;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.SplitFilterParent;
@@ -168,6 +170,15 @@ public final class ReferencePathConditionFixtures {
      */
     public static Condition splitFilterParentIncluded(SplitFilterParent parent, SplitFilterTarget target) {
         return parent.INCLUDE.isTrue();
+    }
+
+    /**
+     * A hop-0 {@code {key:, condition:}} filter on a joined-table participant's join to its base: the
+     * base row only where it carries a title. A participant field reached over such a hop is read off
+     * the participant's own row, not the base row a page of the interface holds.
+     */
+    public static Condition noteEventTitled(JtiEventNote note, JtiEvent event) {
+        return event.TITLE.isNotNull();
     }
 
     /**

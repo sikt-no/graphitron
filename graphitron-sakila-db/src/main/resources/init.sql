@@ -377,6 +377,12 @@ CREATE TABLE party_company (
 -- columns covering its UNIQUE event_id rather than its primary key: still an identity join, each base
 -- row specialised by at most one tag row. jti_event_mark is the near miss, the same shape with
 -- event_id neither its primary key nor unique, so no key of it is covered and nothing joins it.
+--
+-- jti_event_memo's foreign key to jti_event, on (event_id, event_kind), covers both its primary key
+-- event_id and its UNIQUE (event_id, event_kind): the join names the primary key as the key it
+-- covers. jti_event_badge's covers two unique constraints and not its surrogate primary key: the join
+-- names the first of the two by name. jti_event_memo also specialises a second base, jti_ledger, by
+-- jti_event_memo_ledger_fk on event_id, so a participant on it can implement an interface over each.
 -- -------------------------
 
 CREATE TABLE jti_event (
@@ -422,6 +428,34 @@ CREATE TABLE jti_event_mark (
     event_kind        varchar(20) NOT NULL,
     mark              varchar(64),
     CONSTRAINT jti_event_mark_event_fk
+        FOREIGN KEY (event_id, event_kind) REFERENCES jti_event (event_id, event_kind)
+);
+
+CREATE TABLE jti_ledger (
+    ledger_id   int         PRIMARY KEY,
+    ledger_kind varchar(20) NOT NULL,
+    amount      numeric(10, 2)
+);
+
+CREATE TABLE jti_event_memo (
+    event_id    int         PRIMARY KEY,
+    event_kind  varchar(20) NOT NULL,
+    memo        text,
+    UNIQUE (event_id, event_kind),
+    CONSTRAINT jti_event_memo_event_fk
+        FOREIGN KEY (event_id, event_kind) REFERENCES jti_event (event_id, event_kind),
+    CONSTRAINT jti_event_memo_ledger_fk
+        FOREIGN KEY (event_id) REFERENCES jti_ledger (ledger_id)
+);
+
+CREATE TABLE jti_event_badge (
+    jti_event_badge_id serial      PRIMARY KEY,
+    event_id           int         NOT NULL,
+    event_kind         varchar(20) NOT NULL,
+    badge              varchar(64),
+    CONSTRAINT jti_event_badge_event_key UNIQUE (event_id),
+    CONSTRAINT jti_event_badge_event_kind_key UNIQUE (event_id, event_kind),
+    CONSTRAINT jti_event_badge_event_fk
         FOREIGN KEY (event_id, event_kind) REFERENCES jti_event (event_id, event_kind)
 );
 

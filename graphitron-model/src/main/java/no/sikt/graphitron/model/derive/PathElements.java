@@ -38,7 +38,8 @@ import static org.jooq.impl.DSL.selectOne;
  * <p>Then, once the written keys are merged, which bases each joined participant's
  * {@code @discriminator(reference:)} reaches, {@code graphitron_participant_reference_reach}, and each
  * participant's join to its base, {@code graphitron_participant_detail_join}, declared by a reference
- * reaching it or else inferred from the catalog; the defects judging those joins are raised beside.
+ * reaching it or else inferred from the catalog, with the key of the participant's table it covers;
+ * the defects judging those joins are raised beside.
  */
 public final class PathElements {
 
@@ -79,7 +80,8 @@ public final class PathElements {
         var j = GRAPHITRON_PARTICIPANT_DETAIL_JOIN;
         List<Field<?>> jKey = j.getPrimaryKey().getFields().stream().<Field<?>>map(f -> f).toList();
         List<Field<?>> jColumns = List.of(j.GRAPH_NAME, j.PARTICIPANT_TYPE, j.BASE_SOURCE_NAME, j.BASE_SCHEMA,
-            j.BASE_TABLE, j.DETAIL_SOURCE_NAME, j.DETAIL_SCHEMA, j.DETAIL_TABLE, j.CONSTRAINT_NAME, j.SOURCE);
+            j.BASE_TABLE, j.DETAIL_SOURCE_NAME, j.DETAIL_SCHEMA, j.DETAIL_TABLE, j.CONSTRAINT_NAME, j.SOURCE,
+            j.KEY_CONSTRAINT);
         RuleText.fill(dsl, j, jKey, jColumns, GATHERER, STAGE,
             List.of("graphitron_participant_detail_join_declared_rule", "graphitron_participant_detail_join_inferred_rule"),
             List.of(new Object[] {graphName}, new Object[] {graphName}));
