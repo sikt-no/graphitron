@@ -31,12 +31,14 @@ final class EnumMappingResolver {
      * Outcome of {@link #validateEnumFilter}, exhausted by switch.
      *
      * <ul>
-     *   <li>{@link NotEnum}: the jOOQ column class is not a Java enum. The GraphQL type may
-     *       still be an enum (text-mapped); the caller treats this as "no enum coercion bound".</li>
+     *   <li>{@link NotEnum}: the jOOQ column class is not a Java enum, or the GraphQL type is
+     *       not an enum, so no enum coercion is bound. The GraphQL type may still be an enum
+     *       (text-mapped).</li>
      *   <li>{@link Valid}: every GraphQL enum value maps to a Java enum constant; carries the
      *       Java enum's fully qualified class name.</li>
-     *   <li>{@link Mismatch}: the column is a jOOQ enum but the GraphQL side does not line up;
-     *       carries a composed rejection message for the caller's errors list.</li>
+     *   <li>{@link Mismatch}: the column is a jOOQ enum and the GraphQL enum's values do not
+     *       line up with its constants; carries a composed rejection message for the caller's
+     *       errors list.</li>
      * </ul>
      */
     sealed interface EnumValidation {
@@ -59,9 +61,9 @@ final class EnumMappingResolver {
      *   <li>{@link GraphqlNotEnum}: the GraphQL type name does not resolve to a classified enum,
      *       i.e. it genuinely is not an enum (the verdict is recomputed registry-free through
      *       {@link BuildContext#lookAheadVerdict}, so a mid-walk read cannot miss). The two
-     *       callers treat this differently: the column path (where the Java side is definitely a
-     *       jOOQ enum) surfaces a mismatch; the {@code @service} enum path falls back to an
-     *       unchecked {@code EnumValueOf}.</li>
+     *       callers refuse nothing here: the column path binds no enum coercion, the store having
+     *       refused a non-enum filter on an enum column; the {@code @service} enum path falls back
+     *       to an unchecked {@code EnumValueOf}.</li>
      *   <li>{@link Divergence}: the GraphQL side is a classified enum but one or more values have
      *       no matching Java constant; carries the per-value diff so each caller shapes its own
      *       result (a column-flavoured {@link Mismatch} message, or a typed
@@ -166,9 +168,10 @@ final class EnumMappingResolver {
             return NOT_ENUM;
         }
         return switch (checkEnumConstants(graphqlTypeName, colClass)) {
-            case EnumConstantParity.GraphqlNotEnum ignored -> new EnumValidation.Mismatch(
-                Rejection.structural("column '" + column.sqlName() + "' is a jOOQ enum ("
-                    + colClass.getSimpleName() + ") but GraphQL type '" + graphqlTypeName + "' is not an enum"));
+            // A filter's or a lookup key's is refused by the store as FILTER_ENUM_COLUMN_NOT_ENUM
+            // before the walk reads it; one an overriding @condition stands in for compares nothing,
+            // so it binds no enum coercion.
+            case EnumConstantParity.GraphqlNotEnum ignored -> NOT_ENUM;
             case EnumConstantParity.Valid ignored -> new EnumValidation.Valid(colClass.getName());
             case EnumConstantParity.Divergence d -> {
                 var rendered = d.mismatches().stream()

@@ -1,0 +1,59 @@
+# A filter compares its value with the column it binds, and film.rating holds the mpaa_rating enum,
+# which jOOQ binds to a generated Java enum: a String there would let a client send any value where
+# the column holds a closed set. Query.filmsRated's rating, FilmRatingFilter.rating and
+# Query.filmsByRatingKey's rating, a lookup key, are FILTER_ENUM_COLUMN_NOT_ENUM at their
+# declarations, the detail naming the column.
+#
+# The near misses draw nothing: Query.filmsByRating takes the GraphQL enum MpaaRating, whose values
+# are the constants of the column's Java enum; Query.filmsByTextRating compares a String with text_rating, a varchar; and
+# Query.filmsRatedOwn's rating sits under a @condition written with override: true, which compares it
+# as its author means.
+
+enum MpaaRating {
+  G
+  PG
+  PG_13
+  R
+  NC_17
+}
+
+type Film @table(name: "film") {
+  title: String
+}
+
+input FilmRatingFilter {
+  rating: String
+}
+
+type Query {
+  filmsRated(rating: String): [Film!]! @defaultOrder(primaryKey: true)
+  filmsByFilter(filter: FilmRatingFilter): [Film!]! @defaultOrder(primaryKey: true)
+  filmsByRatingKey(rating: [String] @lookupKey): [Film]!
+  filmsByRating(rating: MpaaRating): [Film!]! @defaultOrder(primaryKey: true)
+  filmsByTextRating(textRating: String @field(name: "text_rating")): [Film!]! @defaultOrder(primaryKey: true)
+  filmsRatedOwn(titlePrefix: String, rating: String): [Film!]! @defaultOrder(primaryKey: true)
+    @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmTitlePrefixCondition"}, override: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'FILTER_ENUM_COLUMN_NOT_ENUM'", rows: """
+  coordinate,                     code
+  FilmRatingFilter.rating,        FILTER_ENUM_COLUMN_NOT_ENUM
+  Query.filmsByRatingKey(rating:), FILTER_ENUM_COLUMN_NOT_ENUM
+  Query.filmsRated(rating:),      FILTER_ENUM_COLUMN_NOT_ENUM
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'FILTER_ENUM_COLUMN_NOT_ENUM'",
+    rows: """
+  code,                        detail
+  FILTER_ENUM_COLUMN_NOT_ENUM, public.film.rating
+  """)
+
+# The enum near miss binds the column through its constants, the text one as sent.
+extend schema @assertContains(relation: "graphitron_occurrence_column_conversion", rows: """
+  coordinate,                            bound,       conversion
+  Query.filmsByRating(rating:),          public.film, ENUM_CONSTANT
+  Query.filmsByTextRating(textRating:),  public.film, DIRECT
+  """)

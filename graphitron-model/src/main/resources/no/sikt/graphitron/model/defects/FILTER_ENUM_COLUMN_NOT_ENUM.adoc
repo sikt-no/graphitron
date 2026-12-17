@@ -1,0 +1,5 @@
+Reported at the argument or input field; the detail names the column.
+
+A filter argument or input field, or a lookup key, compares its value with the column it binds. A column jOOQ binds to a Java enum, generated from a database enum type or bound by a converter, holds a closed set of values. Bound to a `String` or another scalar, the argument would let a client send any value, and the schema would not say which ones the column holds. jOOQ could compare the text, so this is the schema's contract rather than a technical limit: a GraphQL enum states the set.
+
+*Instead.* Declare the argument or input field a GraphQL enum whose values are the constants of the column's Java enum, or write a `@condition` on it with `override: true` that compares the value as you mean it.

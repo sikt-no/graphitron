@@ -4812,8 +4812,8 @@ class GraphQLQueryTest {
             assertThat(buckets.stream().mapToInt(b -> (Integer) b.get("count")).sum())
                 .isEqualTo(connection.get("totalCount"));
             for (var bucket : buckets) {
-                Map<String, Object> filtered = executeOn(snapshot, "{ allContentFaceted(filter: { contentType: [\""
-                    + bucket.get("value") + "\"] }) { totalCount } }");
+                Map<String, Object> filtered = executeOn(snapshot, "{ allContentFaceted(filter: { contentType: ["
+                    + bucket.get("value") + "] }) { totalCount } }");
                 assertThat(((Map<String, Object>) filtered.get("allContentFaceted")).get("totalCount"))
                     .isEqualTo(bucket.get("count"));
             }

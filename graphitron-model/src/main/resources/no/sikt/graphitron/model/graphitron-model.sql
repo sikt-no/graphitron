@@ -17643,6 +17643,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A node id is decoded into its node''s key through the node table''s generated record, and jOOQ generated none for this table: generate records for it, or take the id somewhere it is not decoded.'),
   ('NODE_ID_PARTICIPANT_WITHOUT_NODE', 'error', 'UNSUPPORTED', 'GRAPHITRON_NODE_ID_PARTICIPANT_WITHOUT_NODE',
    'A node id filters a field over several tables, each participant decoding the ids of its own node, and one participant''s table has no node of the id, so the filter cannot say which of its rows an id names: give that participant a node, or filter it with a @condition of its own.'),
+  ('FILTER_ENUM_COLUMN_NOT_ENUM', 'error', 'GRAPHITRON', 'GRAPHITRON_FILTER_ENUM_COLUMN_NOT_ENUM',
+   'A filter argument or input field, or a lookup key, compares a column whose values a Java enum names, a type the database or a converter binds, and is not a GraphQL enum, so a client may send any value where the column holds a closed set: declare a GraphQL enum whose values are the constants of the column''s Java enum, or write a @condition on it with override: true that compares the value as you mean it.'),
   ('FILTER_SCALAR_AGAINST_ARRAY_COLUMN', 'error', 'UNSUPPORTED', 'GRAPHITRON_FILTER_SCALAR_AGAINST_ARRAY_COLUMN',
    'A filter argument or input field of one value is bound to an array column, and one value is no value of an array, so the filter has nothing to compare: declare the argument a list, which is compared with the array whole, or filter the array with a @condition.'),
   ('SERVICE_INPUT_AS_MAP', 'error', 'GRAPHITRON', 'GRAPHITRON_SERVICE_INPUT_AS_MAP',

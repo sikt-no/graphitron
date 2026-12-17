@@ -4808,9 +4808,16 @@ input ActorFacetFilter {
 }
 
 # A facet on the discriminator column of a @table interface, for Query.allContentFaceted and
-# Film.filmContentsFaceted.
+# Film.filmContentsFaceted. The column holds the content_kind enum, so the filter takes its values as
+# a GraphQL enum.
 input ContentFacetFilter {
-    contentType: [String!] @field(name: "CONTENT_TYPE") @asFacet
+    contentType: [ContentKind!] @field(name: "CONTENT_TYPE") @asFacet
+}
+
+enum ContentKind {
+    FILM
+    SHORT
+    PODCAST
 }
 
 # A to-one @reference facet over film_actor's composite key, for Query.filmActorsFaceted.

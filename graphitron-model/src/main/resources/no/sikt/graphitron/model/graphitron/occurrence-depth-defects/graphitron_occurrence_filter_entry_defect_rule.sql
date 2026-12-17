@@ -55,3 +55,29 @@ SELECT DISTINCT ft.graph_name, el.source_name, el.source_line, el.source_column,
                       AND k.directive_name = 'lookupKey'
                     WHERE ao.graph_name = o.graph_name AND ao.coordinate = o.argument_coordinate)
  GROUP BY ft.graph_name, el.source_name, el.source_line, el.source_column
+UNION ALL
+-- A filter term or a lookup key that is no GraphQL enum, compared with a column a Java enum binds, at
+-- the term's declaration: the column holds a closed set of values, and a String or any other scalar
+-- lets a client send a value outside it. A term an override suppresses is no filter's. The detail is
+-- the column.
+SELECT DISTINCT ft.graph_name, el.source_name, el.source_line, el.source_column,
+       'FILTER_ENUM_COLUMN_NOT_ENUM', MIN(sc.table_schema || '.' || sc.table_name || '.' || sc.column_name),
+       'occurrence-depth-defects'
+  FROM graphitron_occurrence_filter_term ft
+  JOIN graphitron_occurrence o ON o.graph_name = ft.graph_name AND o.coordinate = ft.coordinate
+  JOIN graphitron_occurrence_column oc ON oc.graph_name = o.graph_name AND oc.coordinate = o.coordinate
+  JOIN sql_column sc
+    ON sc.source_name = oc.table_source_name AND sc.table_schema = oc.table_schema
+   AND sc.table_name = oc.table_name AND sc.column_name = oc.column_name
+  JOIN sql_enum_binding eb ON eb.source_name = sc.source_name AND eb.class_fqn = sc.binding_type
+  JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
+ WHERE ft.graph_name = ?1
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argument a
+                     JOIN graphitron_type t ON t.graph_name = a.graph_name AND t.type_name = a.named_type
+                    WHERE a.graph_name = o.graph_name AND a.coordinate = o.element_coordinate AND t.kind = 'ENUM')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_field f
+                     JOIN graphitron_type t ON t.graph_name = f.graph_name AND t.type_name = f.named_type
+                    WHERE f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate AND t.kind = 'ENUM')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_overridden ov
+                    WHERE ov.graph_name = ft.graph_name AND ov.coordinate = ft.coordinate)
+ GROUP BY ft.graph_name, el.source_name, el.source_line, el.source_column
