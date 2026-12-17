@@ -70,11 +70,11 @@ import java.util.function.Consumer;
  * {@link #RETAINED_STAMPS} most recently used. {@link #reaped()} is what it released.
  *
  * <p>A file-backed store is held by one process at a time. Every connection inside that process
- * shares it, which covers a reactor build's modules (they run in the Maven JVM) and a session's
- * readers alike; a <em>second process</em> that meets a held file learns so from the operating
- * system in well under a second and fails, saying so. Sharing one file across
- * processes is deliberately not offered: {@link #fileUrl} says why the flag that offered it is
- * refused.
+ * shares it: a dev session's writer and the language-server, query-tool and console readers it
+ * mints. A <em>second process</em>, another module's dev session among them, that meets a held
+ * file learns so from the operating system in well under a second and fails, saying so. Sharing
+ * one file across processes is deliberately not offered: {@link #fileUrl} says why the flag that
+ * offered it is refused.
  *
  * <p>The build does not call this. Codegen executes the same DDL resource through H2 directly,
  * on jOOQ's own connection, so the compile-time surface and this bootstrap agree by reading one
@@ -131,10 +131,10 @@ public final class GraphitronModelStore implements AutoCloseable {
     static final int RETAINED_STAMPS = 3;
 
     /**
-     * The homes this JVM has already swept, normalised. A dev session's modules open one home once
-     * each and the second sweep of a home has nothing left to find, so the sweep runs once per
-     * home per JVM. The set's check-and-set has to be atomic because a reactor built with
-     * {@code -T} puts two modules in one Maven JVM that can reach {@link #openAt} concurrently: nothing
+     * The homes this JVM has already swept, normalised. A home opened again in one JVM (a module's
+     * {@code graphitron:capture} run again in an {@code mvnd} daemon, a test reopening a home) has
+     * nothing left for a second sweep to find, so the sweep runs once per home per JVM. The set's
+     * check-and-set is atomic as cheap insurance against two openers of one home in one JVM: nothing
      * unsafe follows from a double sweep, every deletion race being caught, but the count and byte
      * total would be split across two reports, and the report is the feature's whole user surface on
      * an ordinary build.
@@ -173,9 +173,9 @@ public final class GraphitronModelStore implements AutoCloseable {
      * <p>It was 60 seconds, raised from H2's own default because "a writer that waits its turn
      * beats one that falls back cold". Neither half of that survives. There is no falling back
      * cold, a refused store now failing the run. And the concurrent writers it was raised for were
-     * every module of a workspace sharing one file, which stopped being the arrangement when the
-     * one-shot store became build output under the module's own target: two modules are two files
-     * now, and the session store has one writer. What is left for a budget to buy is a wait nobody
+     * every module of a workspace sharing one file, which is no longer the arrangement: the stores
+     * that are files now have one writer each, {@code graphitron:capture}'s under its module's
+     * target and the dev session's. What is left for a budget to buy is a wait nobody
      * is waiting out.
      *
      * <p><b>One and not zero, which is measured rather than assumed.</b> Zero reads as "no value
@@ -331,20 +331,19 @@ public final class GraphitronModelStore implements AutoCloseable {
      *
      * <p>{@code storeDirectory} is the store's <em>home</em>, at every layer that passes it; the
      * store itself appends a {@code <ddl-hash>-<version>} segment and keeps its file there. The
-     * segment is appended here and not by callers because every opener in every process (the
-     * build mojos, {@code graphitron:dev}'s reader, the LSP, MCP) would have to reproduce it
+     * segment is appended here and not by callers because every opener ({@code graphitron:capture},
+     * {@code graphitron:dev}, or a consumer pinning a home) would have to reproduce it
      * byte-identically, and one that computed it even slightly differently would not fail: it
      * would look in the wrong directory, find nothing, and silently boot cold beside a warm
      * store. The hash is also this class's own ({@link #ddlHash()} reads the DDL this class
      * boots from), so the path is an enforced invariant rather than a published one. The stamped
-     * path is what makes discarding safe: a generator upgrade or a DDL edit opens a
-     * different file instead of meeting a shared store other modules' builds are still warm on,
-     * which is also why a directory nobody holds any more can be released without reasoning about
-     * what might still open it.
+     * path is what makes discarding safe: a generator upgrade or a DDL edit opens a different file
+     * instead of meeting one an older generation wrote, which is also why a directory nobody holds
+     * any more can be released without reasoning about what might still open it.
      *
      * <p>Openers in one JVM share the file: H2 gives one process one database per file and hands
-     * every further connection off it, so a dev session's modules and its readers all open in
-     * milliseconds onto the rows the others committed. A second <em>process</em> is refused
+     * every further connection off it, so a dev session's writer and the readers it mints all open
+     * in milliseconds onto the rows the writer committed. A second <em>process</em> is refused
      * instead, and fails rather than waiting; {@link #fileUrl} carries the reason that is the
      * better trade.
      *

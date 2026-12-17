@@ -184,8 +184,9 @@
                          resolver consults this property the way Maven would inject the parameter.
                          Without the pin, a test constructing a DevMojo writes the developer's or CI
                          runner's actual cache and orphans one workspace segment per @TempDir run.
-                         The three build goals put their store under the module's build directory
-                         and ignore this, so it is a dev-tier pin rather than a blanket one;
+                         generate and validate keep their store in memory and capture puts its own
+                         under the module's build directory, so all three ignore this, which makes it
+                         a dev-tier pin rather than a blanket one;
                          DevMojoTest clears it for the two cases whose subject is the cache branch
                          itself. -->
                     <systemPropertyVariables>
@@ -201,8 +202,9 @@
                 <version>3.10.1</version>
                 <configuration>
                     <cloneProjectsTo>${project.build.directory}/it</cloneProjectsTo>
-                    <!-- Four ITs at a time: each is cloned to its own directory and keeps its store
-                         there, and only the setup projects install, ordered by invoker.ordinal. -->
+                    <!-- Four ITs at a time: each is cloned to its own directory, whatever store it
+                         keeps stays there, and only the setup projects install, ordered by
+                         invoker.ordinal. -->
                     <parallelThreads>4</parallelThreads>
                     <settingsFile>src/it/settings.xml</settingsFile>
                     <postBuildHookScript>verify.groovy</postBuildHookScript>
@@ -216,18 +218,19 @@
                     <showErrors>true</showErrors>
                     <!--
                       No store pin here, and that is the assertion rather than an omission. Every IT
-                      runs generate or capture, whose store is the module's own build output under
-                      the clone's target/, so the tree is hermetic because of where the goal puts
-                      its store rather than because this pom told it somewhere else, and
-                      capture-only's verify.groovy checks exactly that. A pin would take that claim
-                      back and test the pom instead of the goal.
+                      runs generate or capture: generate keeps its store in memory and leaves none
+                      (basic-generate's verify.groovy checks that), and capture's store is the
+                      module's own build output under the clone's target/ (capture-only's
+                      verify.groovy checks that). The tree is hermetic because of where each goal
+                      puts its store rather than because this pom told it somewhere else. A pin
+                      would take that claim back and test the pom instead of the goal.
 
                       What it costs: these ITs used to share one home under three artifactIds, which
-                      exercised the multi-graph store for free. One store per module is one graph per
-                      store, so that exercise is gone from this tier. The population it covered is
-                      covered deliberately in graphitron-model, by
-                      WarmStartRefreshTest.aSiblingGraphsPartitionSurvivesARefresh, which is where a
-                      claim about sibling partitions belongs anyway.
+                      exercised the multi-graph store for free. No two ITs share a store now
+                      (generate keeps none, capture one per module), so that exercise is gone from
+                      this tier. Sibling graphs in one store are covered deliberately in
+                      graphitron-model's own tests, which is where a claim about them belongs
+                      anyway.
                     -->
                     <extraArtifacts>
                         <extraArtifact>no.sikt:graphitron-sakila-db:${project.version}</extraArtifact>
