@@ -932,9 +932,15 @@ consider an sql query a private thing and each emitter should have its own").
     `ROUTINE_WRITE_PATH_FANS_OUT` arm of `graphitron_occurrence_routine_write_entry_defect_rule.sql`
     and by `LiftQuery.Row.slotted`, and the two disagree on a step whose reach the store does not
     state: the rule leaves it unjudged, the lift counts it as reaching several. A relation keyed as
-    `graphitron_join_path` is, filled in `occurrence-depths`, names that fact, and both read it; a
-    lift walking a step of unstated reach becomes a defect, so the fact is total and `LiftQuery.Hop`
-    loses its nullable `toOne`. L3's source lifts are its third reader (architect, 2026-12-16).
+    `graphitron_join_path` is, filled in `occurrence-depths`, names that fact, and both read it. The
+    fact is total because each step states why it reaches what it does: by a key reaching one row, by a
+    key reaching several, or by an authored condition the catalog cannot judge (Alf, 2026-12-17,
+    replacing the plan that a lift over a step of unstated reach be a defect). `ROUTINE_WRITE_PATH_FANS_OUT`
+    fires only over a key reaching several rows, so a single-record routine write through a
+    condition-only step stays accepted; a lift stays slotted only over unfiltered key-to-one steps; the
+    path-level relation states both answers, and `LiftQuery.Hop` loses its nullable `toOne`. L3's
+    source lifts are its third reader (architect, 2026-12-16). R1274 takes it, after its child
+    connection landing.
   * **L20. A key too wide for the keyed derived table is refused for every producer that lifts**
     `open`. `KeyedValues.MAX_KEY_COLUMNS` throws past 21 key columns, and the store refuses the case
     only for a `@service` (`SERVICE_KEY_TOO_WIDE_UNSUPPORTED`, its limit read off `code_tuple_class`).
