@@ -2169,18 +2169,11 @@ class FieldBuilder {
         // shape. Sits before the implicit arm below, which owns the directive-less reading of a
         // coordinate named for its target's `id`.
         if ("ID".equals(typeName) && arg.hasAppliedDirective(DIR_NODE_ID)) {
-            // Composition rejections: @nodeId is incompatible with @field(name:) (the two
-            // target different binding axes — key columns come from the resolved NodeType,
-            // not the directive). @lookupKey is rejected only on the FK-target arm (where
-            // FK is a filter, not a lookup, so @lookupKey is meaningless); on the same-table
-            // arm @lookupKey is a deliberate opt-in that re-enables the N×M lookup shape
-            // (handled inside the SameTable arm below).
-            if (arg.hasAppliedDirective(DIR_FIELD)) {
-                return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                    Rejection.structural("@nodeId arg cannot also carry @field(name:); the directives target different"
-                    + " binding axes (key columns come from the resolved NodeType, not the"
-                    + " @field directive)"));
-            }
+            // @field(name:) beside @nodeId is the store's NODE_ID_WITH_FIELD_NAME, refused before the
+            // walk reads it. @lookupKey is rejected only on the FK-target arm (where FK is a filter,
+            // not a lookup, so @lookupKey is meaningless); on the same-table arm @lookupKey is a
+            // deliberate opt-in that re-enables the N×M lookup shape (handled inside the SameTable
+            // arm below).
             var resolved = plan.byArgName().get(name);
             if (resolved == null) {
                 resolved = ctx.nodeIdLeafResolver().resolve(arg, name, rt,

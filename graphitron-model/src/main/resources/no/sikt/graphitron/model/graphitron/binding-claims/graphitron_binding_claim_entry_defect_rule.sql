@@ -1,5 +1,5 @@
 -- The binding-claims stage's own defects: a @nodeId or a node's id the claims just written judge, at
--- the position written.
+-- the position written, and a @field(name:) written beside a @nodeId where it has no meaning.
 -- A bare @nodeId on an object type's field with no @reference, where the object type is no node:
 -- the id inherits its node from the type it is declared on, and there is none. A type carrying
 -- @node that did not resolve to one is no such type, its own defects saying why. Reported at the
@@ -107,6 +107,23 @@ SELECT f.graph_name, f.source_name, f.source_line, f.source_column,
                       AND x.coordinate = f.type_name || '.' || f.field_name
                       AND x.kind IN ('NODE_ID', 'FOREIGN_NODE_ID', 'COLUMN')))
  GROUP BY f.graph_name, f.source_name, f.source_line, f.source_column
+UNION ALL
+-- A @field(name:) beside a @nodeId on an argument or an input field, at the @field: the id decodes
+-- into its node's whole key, every key taken as composite, so one column named beside it adds
+-- nothing, and a foreign key to land on is chosen with @reference. The detail is the name written.
+SELECT cl.graph_name, fa.source_name, fa.source_line, fa.source_column,
+       'NODE_ID_WITH_FIELD_NAME' AS code, b.name_ref AS detail, 'binding-claims' AS stage
+  FROM graphitron_binding_claim cl
+  JOIN graphitron_element e
+    ON e.graph_name = cl.graph_name AND e.coordinate = cl.coordinate
+   AND e.element_kind IN ('INPUT_FIELD', 'FIELD_ARGUMENT')
+  JOIN graphitron_directive_application_authored fa
+    ON fa.graph_name = cl.graph_name AND fa.coordinate = cl.coordinate
+   AND fa.directive_name = 'field'
+  LEFT JOIN graphitron_ast_binding_entry b
+    ON b.graph_name = fa.graph_name AND b.source_name = fa.source_name
+   AND b.source_line = fa.source_line AND b.source_column = fa.source_column
+ WHERE cl.graph_name = ?1 AND (cl.kind IN ('NODE_ID', 'FOREIGN_NODE_ID') AND fa.source_line IS NOT NULL)
 UNION ALL
 -- A @nodeId on a slot whose type is not ID: every encode and decode is an ID's, so the directive
 -- would bind the wire value undecoded. Reported at the @nodeId, the detail the type written.

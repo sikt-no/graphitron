@@ -22,7 +22,8 @@ SELECT e.graph_name, e.coordinate, 'COLUMN' AS kind, e.coordinate AS claimer, b.
                       AND nid.directive_name = 'nodeId'))
 UNION ALL
 -- @nodeId naming a node of this subgraph, with the node type when one is written, and the
--- @field(name:) beside it as the target its decoded value goes to.
+-- @field(name:) beside it as its target: on an output field what the id is encoded from, and on an
+-- argument or an input field a name the stage's defect rule refuses.
 SELECT e.graph_name, e.coordinate, 'NODE_ID', e.coordinate, n.node_type_ref, t.name_ref,
        CAST(0 AS INTEGER), 'binding-claims', da.source_name, da.source_line, da.source_column,
        e.graph_name, e.coordinate

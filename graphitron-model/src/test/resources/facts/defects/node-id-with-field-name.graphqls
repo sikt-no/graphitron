@@ -1,0 +1,61 @@
+# A @field(name:) beside a @nodeId on an argument or an input field: the id decodes into its node's
+# whole key, every key taken as composite, so one column named beside it adds nothing, and a foreign
+# key to land on is chosen with @reference. NODE_ID_WITH_FIELD_NAME at the @field, the detail the
+# name written, on an argument (Query.inventoriesByFilm(film:)) and on an input field
+# (InventoryFilter.film), a list of ids among them (InventoryFilter.films).
+#
+# The near misses draw nothing: the same ids with @reference naming the foreign key
+# (Query.inventoriesThrough(film:), InventoryFilter.filmThrough), and an @error type's output field,
+# where the @field names the accessor the id is encoded from (FilmInvalid.attemptedFilm).
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node { id: ID! title: String }
+type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
+
+input InventoryFilter {
+  film: ID @nodeId(typeName: "Film") @field(name: "film_id")
+  films: [ID!] @nodeId(typeName: "Film") @field(name: "film_id")
+  filmThrough: ID @nodeId(typeName: "Film") @reference(path: [{key: "inventory_film_id_fkey"}])
+}
+
+type FilmInvalid @error(handlers: [{handler: GENERIC, className: "no.sikt.graphitron.rewrite.test.services.FilmLookupInvalidIdException"}]) {
+  path: [String!]!
+  message: String!
+  attemptedFilm: ID @nodeId(typeName: "Film") @field(name: "attemptedId")
+}
+
+type Query {
+  inventoriesByFilm(film: ID @nodeId(typeName: "Film") @field(name: "film_id")): [Inventory!]!
+  inventoriesThrough(film: ID @nodeId(typeName: "Film") @reference(path: [{key: "inventory_film_id_fkey"}])): [Inventory!]!
+  inventories(filter: InventoryFilter): [Inventory!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'NODE_ID_WITH_FIELD_NAME'", rows: """
+  coordinate
+  InventoryFilter.film
+  InventoryFilter.films
+  Query.inventoriesByFilm(film:)
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'NODE_ID_WITH_FIELD_NAME'",
+    rows: """
+  code,                    detail
+  NODE_ID_WITH_FIELD_NAME, film_id
+  NODE_ID_WITH_FIELD_NAME, film_id
+  NODE_ID_WITH_FIELD_NAME, film_id
+  """)
+
+# Each at its @field application.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  code = 'NODE_ID_WITH_FIELD_NAME'
+  AND (graph_name, coordinate, source_name, source_line, source_column) IN (
+    SELECT graph_name, coordinate, source_name, source_line, source_column
+      FROM graphql_directive_application WHERE directive_name = 'field')
+  """, rows: """
+  coordinate
+  InventoryFilter.film
+  InventoryFilter.films
+  Query.inventoriesByFilm(film:)
+  """)

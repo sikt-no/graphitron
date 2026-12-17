@@ -4458,7 +4458,7 @@ COMMENT ON COLUMN graphitron_binding_claim.coordinate IS 'the declared element c
 COMMENT ON COLUMN graphitron_binding_claim.kind IS 'the kind claimed: COLUMN from @field(name:), NODE_ID from @nodeId, FOREIGN_NODE_ID from @nodeId(typeId:) naming a node another subgraph owns, EXPRESSION from @externalField, VOUCHER from @issue or @accept, each a graphitron_occurrence_binding kind; and CONSTRUCT from @construct, a value built from the parent''s row through its mapping, which binds no place of its own: its occurrence is a nesting occurrence, and the fields of the type it builds bind through graphitron_construct_slot';
 COMMENT ON COLUMN graphitron_binding_claim.claimer IS 'the element whose fact implies the claim, the element itself for every claim written today; with the three columns before it, graphitron_claim''s key';
 COMMENT ON COLUMN graphitron_binding_claim.named IS 'what the claim names, as written: the column for COLUMN, the node type for NODE_ID, the owner''s typeId for FOREIGN_NODE_ID. Null for a bare @nodeId, whose node type the binding infers, and for EXPRESSION, VOUCHER and CONSTRUCT';
-COMMENT ON COLUMN graphitron_binding_claim.target_name IS 'where a NODE_ID claim''s decoded value goes, as a @field(name:) beside the @nodeId writes it: the member of the class an occurrence binds into. Whether a target is meaningful depends on the occurrence''s source, so the claim states it and the reader judges it; null where no @field is written and on every other kind';
+COMMENT ON COLUMN graphitron_binding_claim.target_name IS 'the name a @field(name:) beside a NODE_ID claim''s @nodeId writes: on an output field, what the id is encoded from, as an @error type''s accessor. On an argument or an input field the pair is NODE_ID_WITH_FIELD_NAME, so the claim states the name and the reader judges it; null where no @field is written and on every other kind';
 
 -- ==== SQL catalog facts ===========================================================
 -- What the consumer's database declares, in SQL's vocabulary. jOOQ's generated model is the
@@ -17461,6 +17461,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A nesting type, an object type with no table read off its parent''s row, is reached again inside itself, so a read of it would project an unbounded depth: declare a type of its own for each level the field nests.'),
   ('NESTING_SLOT_TYPES_DIFFER', 'error', 'GRAPHITRON', 'GRAPHITRON_NESTING_SLOT_TYPES_DIFFER',
    'One slot of a nesting type is filled with values of different Java types under different parents, a column''s type or a text''s String, and each field of the type has one fetcher reading the slot as one type: fill the slot with values of one Java type under every parent.'),
+  ('NODE_ID_WITH_FIELD_NAME', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_WITH_FIELD_NAME',
+   'An argument or input field carries @field(name:) beside @nodeId. The id decodes into its node''s whole key, every key taken as composite, so one column named beside it adds nothing: remove @field, and write @reference to choose the foreign key the id lands on.'),
   ('NODE_ID_NOT_ID_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_NOT_ID_TYPE',
    'A @nodeId sits on a slot whose type is not ID, and every encode and decode is an ID''s, so the directive would bind the wire value undecoded: change the type to ID or remove the directive.'),
   ('NODE_WITHOUT_NODE_INTERFACE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_WITHOUT_NODE_INTERFACE',

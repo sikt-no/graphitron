@@ -1,0 +1,5 @@
+Reported at the `@field`, the detail naming the column written.
+
+A `@nodeId` on an argument or an input field decodes the id into its node's key, and graphitron takes every key as composite: the decoded value is the whole key, compared column by column against the key it lands on. A single column named with `@field(name:)` beside it has nothing to select, and does not say which foreign key the id should land through.
+
+*Next step.* Remove the `@field`. Where the id should land through a particular foreign key, name it with xref:directives/reference.adoc[`@reference`], as `@nodeId(typeName: "Film") @reference(path: [{key: "inventory_film_id_fkey"}])`. See xref:directives/nodeId.adoc[`@nodeId`].

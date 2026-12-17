@@ -194,7 +194,7 @@ class FacetedConnectionPipelineTest {
         var schema = TestSchemaHelper.buildSchema("""
             type Film @table(name: "film") @node { title: String }
             input FilmFilter {
-                ids: [ID!] @field(name: "film_id") @nodeId(typeName: "Film") @asFacet
+                ids: [ID!] @nodeId(typeName: "Film") @asFacet
             }
             type Query {
                 films(filter: FilmFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)

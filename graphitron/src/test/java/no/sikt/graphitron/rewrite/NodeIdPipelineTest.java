@@ -1159,19 +1159,6 @@ class NodeIdPipelineTest {
                 assertThat(arg.list()).isTrue();
                 assertThat(arg.targetColumn().sqlName()).isEqualTo("id");
                 assertThat(arg.extraction()).isInstanceOf(CallSiteExtraction.ThrowOnMismatch.class);
-            }),
-
-        FIELD_DIRECTIVE_REJECTED(
-            "@nodeId @field(name:) on the same arg → UnclassifiedField (the directives target "
-                + "different binding axes — key columns come from the resolved NodeType)",
-            """
-            type Baz implements Node @table(name: "baz") @node { id: ID! @nodeId }
-            type Query { bazById(id: ID @nodeId(typeName: "Baz") @field(name: "id")): Baz }
-            """,
-            schema -> {
-                var f = (GraphitronField.UnclassifiedField) schema.field("Query", "bazById");
-                assertThat(f.reason())
-                    .contains("@nodeId arg cannot also carry @field");
             });
 
         final String sdl;

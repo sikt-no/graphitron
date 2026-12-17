@@ -6,7 +6,8 @@
 # @lookupKey, as at the root. @routine with @lookupKey alone is deferred rather than refused, whether
 # or not a path goes on from the routine. A written @service on Query.node
 # is the field's producer and no conflict, the node signature's lookup being no claim, and a
-# @field(name:) beside a @nodeId names where the decoded value goes rather than claiming a column.
+# @field(name:) beside a @nodeId claims no column of its own: on an input field it is refused as
+# NODE_ID_WITH_FIELD_NAME (FilmFilter.filmId) rather than drawing a conflict.
 # A claim is what was written, so a @table the catalog lacks conflicts as much as one it answers.
 # film_fn is no routine the catalog has, which is a defect of its own and not this document's.
 # A @construct is a binding claim, CONSTRUCT: beside a producer claim it is a conflict, and beside
@@ -133,6 +134,12 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   CLAIMS_CONFLICT,         Query.serviceAndRoutineChain
   CLAIMS_CONFLICT,         Query.serviceRoutineAndKey
   CLAIMS_CONFLICT,         Unreached.serviceAndNodeId
+  """)
+
+# The @field beside the input field's @nodeId is its own refusal, not a conflict.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "coordinate = 'FilmFilter.filmId' AND code IN ('NODE_ID_WITH_FIELD_NAME', 'CLAIMS_CONFLICT')", rows: """
+  coordinate,        code
+  FilmFilter.filmId, NODE_ID_WITH_FIELD_NAME
   """)
 
 # The path beside a @construct is the conflict alone.

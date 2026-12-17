@@ -4602,27 +4602,7 @@ class GraphitronSchemaBuilderTest {
                 assertThat(inner.column().sqlName()).isEqualTo("customer_id");
             }) {
             @Override public Set<Class<?>> variants() { return Set.of(InputField.ColumnBackedReferenceField.class); }
-        },
-
-        ID_REFERENCE_MIXED_DIRECTIVES_CANONICAL_WINS(
-            "[ID!] @nodeId + @field(name:) → canonical branch wins, @field(name:) value ignored",
-            """
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
-            type Inventory @table(name: "inventory") { lastUpdate: String }
-            input InventoryFilterInput {
-              filmIds: [ID!] @nodeId(typeName: "Film") @field(name: "BOGUS_NAME")
-            }
-            type Query { inventories(in: InventoryFilterInput): [Inventory!]! }
-            """,
-            schema -> {
-                var qf = (QueryField.QueryTableField) schema.field("Query", "inventories");
-                var gcf = (GeneratedConditionFilter) qf.filters().get(0);
-                var bp = (BodyParam.In) gcf.bodyParams().get(0);
-                assertThat(bp.column().sqlName()).isEqualTo("film_id");
-                var nif = (CallSiteExtraction.NestedInputField) bp.extraction();
-                assertThat(nif.leaf())
-                    .isInstanceOf(no.sikt.graphitron.rewrite.model.CallSiteExtraction.ThrowOnMismatch.class);
-            });
+        };
 
         final String sdl;
         final Consumer<GraphitronSchema> assertions;
