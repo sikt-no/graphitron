@@ -298,8 +298,8 @@ public final class EntryDefects {
         Rule.file("graphitron", "occurrence-tenants", "graphitron_occurrence_tenant_entry_defect_rule");
 
     /**
-     * An update of a tenant's table naming its row by no required value of the tenant column, or
-     * setting that column.
+     * An update of a tenant's table setting the tenant column it does not name its row by; one naming
+     * its row by no required value of the column is {@link #ROUTES}' unrouted write.
      */
     public static final Rule WRITE_TENANTS =
         Rule.file("graphitron", "occurrence-tenants", "graphitron_occurrence_write_tenant_entry_defect_rule");

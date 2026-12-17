@@ -79,20 +79,36 @@ type Mutation {
   dropInventoryUnits(in: [InventoryUnitKeyInput!]!): [ID!]! @mutation(typeName: DELETE, table: "inventory")
 }
 
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_key", rows: """
+  coordinate,                       kind,   key_constraint
+  Mutation.dropFilm,                DELETE, film_pkey
+  Mutation.dropFilms,               DELETE, film_pkey
+  Mutation.dropFilmsStrict,         DELETE, film_pkey
+  Mutation.dropBinByCode,           DELETE, storage_bin_code_key
+  Mutation.dropFilmPayload,         DELETE, film_pkey
+  Mutation.dropFilmsPayload,        DELETE, film_pkey
+  Mutation.dropFilmsWithErrors,     DELETE, film_pkey
+  Mutation.dropFilmGrouped,         DELETE, film_pkey
+  Mutation.dropFilmActors,          DELETE, film_actor_pkey
+  Mutation.dropFilmActorsByBareId,  DELETE, film_actor_pkey
+  Mutation.dropFilmActorsByRefs,    DELETE, film_actor_pkey
+  Mutation.dropInventoryUnits,      DELETE, inventory_pkey
+  """)
+
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write", rows: """
-  coordinate,                  key_constraint,        on_miss
-  Mutation.dropFilm,           film_pkey,             ANSWER_INPUT_KEY
-  Mutation.dropFilms,          film_pkey,             ANSWER_INPUT_KEY
-  Mutation.dropFilmsStrict,    film_pkey,             FAIL
-  Mutation.dropBinByCode,      storage_bin_code_key,  FAIL
-  Mutation.dropFilmPayload,    film_pkey,             ANSWER_INPUT_KEY
-  Mutation.dropFilmsPayload,   film_pkey,             ANSWER_INPUT_KEY
-  Mutation.dropFilmsWithErrors, film_pkey,            ANSWER_INPUT_KEY
-  Mutation.dropFilmGrouped,     film_pkey,             ANSWER_INPUT_KEY
-  Mutation.dropFilmActors,     film_actor_pkey,       ANSWER_INPUT_KEY
-  Mutation.dropFilmActorsByBareId, film_actor_pkey,   ANSWER_INPUT_KEY
-  Mutation.dropFilmActorsByRefs, film_actor_pkey,     FAIL
-  Mutation.dropInventoryUnits, inventory_pkey,        ANSWER_INPUT_KEY
+  coordinate,                       kind,   on_miss
+  Mutation.dropFilm,                DELETE, ANSWER_INPUT_KEY
+  Mutation.dropFilms,               DELETE, ANSWER_INPUT_KEY
+  Mutation.dropFilmsStrict,         DELETE, FAIL
+  Mutation.dropBinByCode,           DELETE, FAIL
+  Mutation.dropFilmPayload,         DELETE, ANSWER_INPUT_KEY
+  Mutation.dropFilmsPayload,        DELETE, ANSWER_INPUT_KEY
+  Mutation.dropFilmsWithErrors,     DELETE, ANSWER_INPUT_KEY
+  Mutation.dropFilmGrouped,         DELETE, ANSWER_INPUT_KEY
+  Mutation.dropFilmActors,          DELETE, ANSWER_INPUT_KEY
+  Mutation.dropFilmActorsByBareId,  DELETE, ANSWER_INPUT_KEY
+  Mutation.dropFilmActorsByRefs,    DELETE, FAIL
+  Mutation.dropInventoryUnits,      DELETE, ANSWER_INPUT_KEY
   """)
 
 extend schema @assertContains(relation: "graphitron_occurrence_identifying_write_column", rows: """

@@ -42,7 +42,8 @@ SELECT ts.graph_name, ts.coordinate, 'TENANT'
 UNION
 (
 -- A value bound to the graph's tenant column, which routes the statement to the tenant's database
--- whether or not a predicate compares it, an overriding condition standing in for that predicate.
+-- whether or not a predicate compares it, an overriding condition standing in for that predicate. Not
+-- a value an update sets the column to: that is the value written, and routes nothing.
 SELECT c.graph_name, c.coordinate, 'TENANT'
   FROM graphitron_occurrence_column c
  WHERE c.graph_name = ?1
@@ -50,6 +51,9 @@ SELECT c.graph_name, c.coordinate, 'TENANT'
                 WHERE tc.graph_name = c.graph_name AND tc.source_name = c.table_source_name
                   AND tc.table_schema = c.table_schema AND tc.table_name = c.table_name
                   AND tc.column_name = c.column_name)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column s
+                    WHERE s.graph_name = c.graph_name AND s.input_coordinate = c.coordinate
+                      AND s.column_name = c.column_name AND s.role = 'SET')
 UNION
 -- An @outbox message's key.
 SELECT l.graph_name, l.landing_coordinate, 'OUTBOX'

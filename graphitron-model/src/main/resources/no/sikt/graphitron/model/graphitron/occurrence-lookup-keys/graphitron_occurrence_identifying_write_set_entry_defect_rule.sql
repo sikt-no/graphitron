@@ -1,6 +1,6 @@
 -- Identifying write set defect rule: the rows the occurrence-lookup-keys stage writes into
--- graphitron_entry_defect, for an update read against the columns just staged: what its input names
--- its row by, and what it sets.
+-- graphitron_entry_defect, for an update read against the key and the columns just staged: what its
+-- input names its row by, and what it sets.
 -- A write written @mutation(multiRow: true) whose input covers no key, of a kind that does not match
 -- rows by a filter, at the field, where each of its input fields binds something: an update sets the
 -- columns of the rows its input names by a key, and a filter naming any number of rows is not one. The
@@ -11,8 +11,8 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_occurrence o ON o.graph_name = w.graph_name AND o.coordinate = w.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE w.graph_name = ?1 AND w.kind = 'UPDATE' AND w.matches = 'MANY'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column c
-                    WHERE c.graph_name = w.graph_name AND c.coordinate = w.coordinate AND c.role = 'KEY')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_key k
+                    WHERE k.graph_name = w.graph_name AND k.coordinate = w.coordinate)
    -- Every leaf of the input binds something: an input field binding nothing has a defect of its own,
    -- and what it would have bound is unknown.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence u
@@ -31,8 +31,8 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_occurrence o ON o.graph_name = w.graph_name AND o.coordinate = w.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE w.graph_name = ?1 AND w.kind = 'UPDATE'
-   AND EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column c
-                WHERE c.graph_name = w.graph_name AND c.coordinate = w.coordinate AND c.role = 'KEY')
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_key k
+                WHERE k.graph_name = w.graph_name AND k.coordinate = w.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column c
                     WHERE c.graph_name = w.graph_name AND c.coordinate = w.coordinate AND c.role = 'SET')
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence u

@@ -64,8 +64,10 @@ SELECT s.graph_name,
            AND c.call = 'producer'
          WHERE oc.graph_name = ?1
         UNION ALL
-        -- Under an insert or a delete, an input field bound to the table it writes, as the walk of the
-        -- input object builds the row it inserts or names the rows it deletes.
+        -- Under an insert, a delete or an update, an input field bound to the table it writes, as the input
+        -- object builds the row an insert writes or names the rows a delete or an update matches. An
+        -- update's column routes only where it names the row, a KEY or a FILTER: a column it sets is the
+        -- value written, not the row's tenant.
         SELECT DISTINCT oc.graph_name, w.coordinate, oc.coordinate || ' ' || oc.bound || ' column', 'COLUMN',
                oc.coordinate, CAST(NULL AS INT)
           FROM graphitron_occurrence_column oc
@@ -75,10 +77,16 @@ SELECT s.graph_name,
           JOIN graphitron_occurrence o
             ON o.graph_name = oc.graph_name AND o.coordinate = oc.coordinate AND o.kind = 'INPUT_FIELD'
           JOIN graphitron_occurrence_producer_write w
-            ON w.graph_name = o.graph_name AND w.coordinate = o.field_coordinate AND w.kind IN ('INSERT', 'DELETE')
+            ON w.graph_name = o.graph_name AND w.coordinate = o.field_coordinate
+           AND w.kind IN ('INSERT', 'UPDATE', 'DELETE')
            AND w.table_source_name = oc.table_source_name AND w.table_schema = oc.table_schema
            AND w.table_name = oc.table_name
          WHERE oc.graph_name = ?1
+           AND (w.kind IN ('INSERT', 'DELETE')
+                OR EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column ic
+                            WHERE ic.graph_name = w.graph_name AND ic.coordinate = w.coordinate
+                              AND ic.input_coordinate = oc.coordinate AND ic.column_name = oc.column_name
+                              AND ic.role IN ('KEY', 'FILTER', 'DROPPED')))
         UNION ALL
         SELECT oc.graph_name, p.coordinate, oc.coordinate || ' ' || oc.bound || ' column', 'COLUMN', oc.coordinate,
                CAST(NULL AS INT)
@@ -95,7 +103,7 @@ SELECT s.graph_name,
          WHERE oc.graph_name = ?1
         UNION ALL
         -- A node id argument or input field whose node's key holds the tenant column, under the @service
-        -- call, the root read, the insert or the delete of the field it is read by.
+        -- call, the root read, the insert, the delete or the update of the field it is read by.
         SELECT n.graph_name, p.coordinate, n.coordinate || ' ' || n.bound || ' ' || n.position,
                'NODE_ID_KEY', n.coordinate, n.position
           FROM graphitron_occurrence_node_id n
@@ -110,6 +118,12 @@ SELECT s.graph_name,
            AND (EXISTS (SELECT 1 FROM graphitron_occurrence_call c
                          WHERE c.graph_name = p.graph_name AND c.coordinate = p.coordinate AND c.call_kind = 'SERVICE'
                            AND c.call = 'producer')
-                OR p.start = 'ROOT' AND p.kind IN ('SELECT', 'LOOKUP', 'INSERT', 'DELETE'))
+                OR p.start = 'ROOT' AND p.kind IN ('SELECT', 'LOOKUP', 'INSERT', 'DELETE')
+                -- An update's id routes only at the key positions it names the row by, never one it sets.
+                OR p.start = 'ROOT' AND p.kind = 'UPDATE'
+                   AND EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column ic
+                                WHERE ic.graph_name = n.graph_name AND ic.coordinate = p.coordinate
+                                  AND ic.input_coordinate = n.coordinate AND ic.position = n.position
+                                  AND ic.role IN ('KEY', 'FILTER', 'DROPPED')))
        ) s (graph_name, producer_coordinate, slot, kind, coordinate, key_position)
  WHERE s.graph_name = ?1

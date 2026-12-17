@@ -7,7 +7,9 @@
 # The near miss draws neither: Mutation.repointScene keys film_scene by its own id, film_id among the
 # key, and points it at a sibling scene through film_scene's foreign key to itself, which sets film_id
 # and parent_scene_no; the film_id it sets is the one the row was found by, only restated, and the id
-# routes the update.
+# routes the update. An update routes only on what names its row: repointScene's tenant is read from its
+# id, at the key position holding film_id, and not from the parent it sets; refilmInventory's film id is
+# a value it sets and no slot, so it has no connection.
 
 extend schema @withConfiguration(tenantColumn: "film_id")
 
@@ -44,4 +46,16 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'WRITE_SETS_TENANT_COLUMN'", rows: """
   code,                     detail
   WRITE_SETS_TENANT_COLUMN, film_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot",
+    where: "producer_coordinate LIKE 'Mutation.%'", rows: """
+  producer_coordinate,   kind,        coordinate,                  key_position, guaranteed, per_element
+  Mutation.repointScene, NODE_ID_KEY, Mutation.repointScene(in.id:), 0,          TRUE,       FALSE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_connection",
+    where: "coordinate LIKE 'Mutation.%'", rows: """
+  coordinate,            outcome
+  Mutation.repointScene, ROUTED
   """)

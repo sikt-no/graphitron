@@ -1,0 +1,51 @@
+# How many rows an update hands, and what its miss reads as, for two shapes the rulings admit and the
+# classifier walk refuses until the store emits the update, so they generate nothing yet and sit here
+# rather than among the scenarios.
+#
+# Mutation.updateKeyedFilm is written @mutation(multiRow: true) and keyed by film's primary key: an
+# update whose input covers a key matches one row by each input whatever multiRow says, so it hands one
+# row and a miss answers null, though graphitron_occurrence_producer_write keeps MANY as written.
+# Mutation.updateFilmPayload takes one input and returns a payload whose data field is a list: it hands
+# one row, which the list holds, and the payload's re-read of it is keyed on one row.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
+type FilmsPayload { films: [Film!] }
+
+input FilmKeyInput {
+  filmId: Int! @field(name: "film_id")
+  title: String
+}
+
+type Query { films: [Film!]! }
+
+type Mutation {
+  updateKeyedFilm(in: FilmKeyInput!): Film @mutation(typeName: UPDATE, multiRow: true)
+  updateFilmPayload(in: FilmKeyInput!): FilmsPayload @mutation(typeName: UPDATE)
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_write", rows: """
+  coordinate,                 kind,   matches, hands
+  Mutation.updateKeyedFilm,   UPDATE, MANY,
+  Mutation.updateFilmPayload, UPDATE, ONE,
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_match", rows: """
+  coordinate,                 matches, hands
+  Mutation.updateKeyedFilm,   ONE,     ONE
+  Mutation.updateFilmPayload, ONE,     ONE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write", rows: """
+  coordinate,                 kind,   on_miss
+  Mutation.updateKeyedFilm,   UPDATE, ANSWER_NULL
+  Mutation.updateFilmPayload, UPDATE, ANSWER_NULL
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+    where: "coordinate LIKE 'Mutation.update%'", rows: """
+  coordinate,                       arity
+  Mutation.updateFilmPayload.films, ONE
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

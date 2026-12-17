@@ -1,5 +1,6 @@
 -- Identifying write defect rule: the rows the occurrence-lookup-keys stage writes into
--- graphitron_entry_defect, for a delete or an update read against the columns and the key just staged.
+-- graphitron_entry_defect, for a delete or an update read against the key, the columns and the overlaps
+-- just staged.
 -- A delete or an update whose input covers no key of the written table, at the field, where each of its
 -- input fields binds something: without @mutation(multiRow: true) a filter that is no key could delete
 -- or set more rows than the input names. An update written multiRow is
@@ -10,8 +11,8 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_occurrence o ON o.graph_name = w.graph_name AND o.coordinate = w.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE w.graph_name = ?1 AND w.kind IN ('UPDATE', 'DELETE') AND w.matches = 'ONE'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column c
-                    WHERE c.graph_name = w.graph_name AND c.coordinate = w.coordinate AND c.role = 'KEY')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_key k
+                    WHERE k.graph_name = w.graph_name AND k.coordinate = w.coordinate)
    -- Every leaf of the input binds something: an input field binding nothing has a defect of its own,
    -- and what it would have bound is unknown.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence u
@@ -36,8 +37,8 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
    AND m.source_line = pw.source_line AND m.source_column = pw.source_column
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE w.graph_name = ?1 AND w.kind = 'DELETE' AND w.matches = 'MANY' AND m.fail_on_missing
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column c
-                    WHERE c.graph_name = w.graph_name AND c.coordinate = w.coordinate AND c.role = 'KEY')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_key k
+                    WHERE k.graph_name = w.graph_name AND k.coordinate = w.coordinate)
 UNION ALL
 -- A delete whose input covers a key, without @mutation(failOnMissing: true), whose key matching no row
 -- has no answer, at the field, the detail saying why: UNIQUE_KEY, the input covers a unique key and
@@ -62,12 +63,8 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
             THEN 'UNIQUE_KEY'
             WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column f
                           WHERE f.graph_name = w.graph_name AND f.coordinate = w.coordinate AND f.role = 'FILTER')
-              OR EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column a
-                           JOIN graphitron_occurrence_identifying_write_column b
-                             ON b.graph_name = a.graph_name AND b.coordinate = a.coordinate
-                            AND b.column_name = a.column_name AND b.role = 'KEY'
-                            AND b.input_coordinate <> a.input_coordinate
-                          WHERE a.graph_name = w.graph_name AND a.coordinate = w.coordinate AND a.role = 'KEY')
+              OR EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_overlap v
+                          WHERE v.graph_name = w.graph_name AND v.coordinate = w.coordinate)
             THEN 'FILTER'
             ELSE 'ID_COLUMNS' END,
        'occurrence-lookup-keys'
@@ -75,8 +72,8 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_occurrence o ON o.graph_name = w.graph_name AND o.coordinate = w.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE w.graph_name = ?1 AND w.kind = 'DELETE'
-   AND EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column c
-                WHERE c.graph_name = w.graph_name AND c.coordinate = w.coordinate AND c.role = 'KEY')
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_key k
+                WHERE k.graph_name = w.graph_name AND k.coordinate = w.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write iw
                     WHERE iw.graph_name = w.graph_name AND iw.coordinate = w.coordinate)
 UNION ALL

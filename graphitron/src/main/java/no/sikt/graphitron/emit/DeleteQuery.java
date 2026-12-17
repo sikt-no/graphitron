@@ -342,7 +342,7 @@ public final class DeleteQuery {
         var out = new HashMap<String, String>();
         store.dsl().select(iw.COORDINATE, iw.ON_MISS)
             .from(iw)
-            .where(iw.GRAPH_NAME.eq(store.graphName()))
+            .where(iw.GRAPH_NAME.eq(store.graphName()), iw.KIND.eq("DELETE"))
             .forEach(r -> out.put(r.value1(), r.value2()));
         return out;
     }

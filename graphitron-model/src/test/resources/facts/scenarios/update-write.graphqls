@@ -1,0 +1,142 @@
+# What the store states for an update beside the roles of its columns: the key its input covers, the
+# columns it binds more than once, and what an explicit null for a nullable reference clears.
+#
+# The covered key is the primary key where the input covers it, else the first unique key it covers:
+# Mutation.relabelBinByCode covers storage_bin's unique code, and Mutation.relabelBin, binding bin_id
+# and code both, the primary key.
+#
+# Several inputs binding one column must agree, whatever their roles, and the update checks it before
+# anything is written (reading AGREE):
+# - Mutation.reparentScene keys film_scene by its own id, (film_id, scene_no), and points it at its
+#   parent through film_scene's foreign key to itself, (film_id, parent_scene_no): film_id twice.
+# - Mutation.reendorse sets endorsed_film by a plain field and by a Film id the foreign key carries.
+# - Mutation.repointItem names catalogue_item's tenant_id through two ids whose foreign keys straddle
+#   the key, the catalogue's and the shelf's.
+# - Mutation.rebookmarkTwice sets bookmarked_film through two Film ids.
+# A delete's overlap filters instead (reading FILTER): Mutation.dropSceneTwice binds film_id by the
+# scene's id and by a plain field, and fails on a miss.
+#
+# A reference given null clears only what nothing else sets or holds as a key:
+# - reparentScene's parent: film_id is KEPT, the row's own id holding it, and parent_scene_no CLEARED.
+# - reendorse's filmRef: endorsed_film is SHARED with the optional endorsedFilm, cleared only where the
+#   call gives that none; reendorseFirmly's required endorsedFilm KEEPs it.
+# - rebookmark's filmRef is the only input on bookmarked_film: CLEARED.
+# - rebookmarkTwice's two Film ids share bookmarked_film, each SHARED with the other.
+# - repointItem's shelf: tenant_id is its own KEY, KEPT, and shelf_code CLEARED.
+# The near miss reparentSceneFirmly takes a required parent, which no call can null: no row.
+#
+# The store states every shape and no defect.
+
+interface Node { id: ID! }
+type FilmScene implements Node @table(name: "film_scene") @node(keyColumns: ["film_id", "scene_no"]) {
+  id: ID! @nodeId
+  label: String
+}
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
+type FilmEndorsement @table(name: "film_endorsement") { note: String }
+type FilmBookmark @table(name: "film_bookmark") { note: String }
+type StorageBin @table(name: "storage_bin") { label: String }
+type Catalogue implements Node @table(name: "catalogue") @node { id: ID! @nodeId }
+type CatalogueShelf implements Node @table(name: "catalogue_shelf") @node { id: ID! @nodeId }
+type CatalogueItem implements Node @table(name: "catalogue_item") @node { id: ID! @nodeId }
+
+input SceneParentInput {
+  id: ID! @nodeId(typeName: "FilmScene")
+  parent: ID @nodeId(typeName: "FilmScene") @reference(path: [{key: "film_scene_parent_fk"}])
+  label: String
+}
+input SceneParentFirmInput {
+  id: ID! @nodeId(typeName: "FilmScene")
+  parent: ID! @nodeId(typeName: "FilmScene") @reference(path: [{key: "film_scene_parent_fk"}])
+}
+input EndorseInput {
+  endorsementId: Int! @field(name: "endorsement_id")
+  filmRef: ID @nodeId(typeName: "Film")
+  endorsedFilm: Int @field(name: "endorsed_film")
+}
+input EndorseFirmInput {
+  endorsementId: Int! @field(name: "endorsement_id")
+  filmRef: ID @nodeId(typeName: "Film")
+  endorsedFilm: Int! @field(name: "endorsed_film")
+}
+input BookmarkInput {
+  bookmarkId: Int! @field(name: "bookmark_id")
+  filmRef: ID @nodeId(typeName: "Film")
+}
+input BookmarkTwiceInput {
+  bookmarkId: Int! @field(name: "bookmark_id")
+  filmRef: ID @nodeId(typeName: "Film")
+  otherFilmRef: ID @nodeId(typeName: "Film")
+}
+input BinCodeInput { code: String! label: String }
+input BinInput { binId: Int! @field(name: "bin_id") code: String! label: String }
+input RepointItemInput {
+  itemNo: Int! @field(name: "item_no")
+  catalogue: ID! @nodeId(typeName: "Catalogue")
+  shelf: ID @nodeId(typeName: "CatalogueShelf")
+}
+input SceneDropInput {
+  id: ID! @nodeId(typeName: "FilmScene")
+  filmId: Int! @field(name: "film_id")
+}
+
+type Query { films: [Film!]! }
+
+type Mutation {
+  reparentScene(in: SceneParentInput!): FilmScene @mutation(typeName: UPDATE)
+  reparentSceneFirmly(in: SceneParentFirmInput!): FilmScene @mutation(typeName: UPDATE)
+  reendorse(in: EndorseInput!): FilmEndorsement @mutation(typeName: UPDATE)
+  reendorseFirmly(in: EndorseFirmInput!): FilmEndorsement @mutation(typeName: UPDATE)
+  rebookmark(in: BookmarkInput!): FilmBookmark @mutation(typeName: UPDATE)
+  rebookmarkTwice(in: BookmarkTwiceInput!): FilmBookmark @mutation(typeName: UPDATE)
+  relabelBinByCode(in: BinCodeInput!): StorageBin @mutation(typeName: UPDATE)
+  relabelBin(in: BinInput!): StorageBin @mutation(typeName: UPDATE)
+  repointItem(in: RepointItemInput!): CatalogueItem @mutation(typeName: UPDATE)
+  dropSceneTwice(in: SceneDropInput!): ID @mutation(typeName: DELETE, table: "film_scene", failOnMissing: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_key", rows: """
+  coordinate,                   kind,   key_constraint
+  Mutation.reparentScene,       UPDATE, film_scene_pkey
+  Mutation.reparentSceneFirmly, UPDATE, film_scene_pkey
+  Mutation.reendorse,           UPDATE, film_endorsement_pkey
+  Mutation.reendorseFirmly,     UPDATE, film_endorsement_pkey
+  Mutation.rebookmark,          UPDATE, film_bookmark_pkey
+  Mutation.rebookmarkTwice,     UPDATE, film_bookmark_pkey
+  Mutation.relabelBinByCode,    UPDATE, storage_bin_code_key
+  Mutation.relabelBin,          UPDATE, storage_bin_pkey
+  Mutation.repointItem,         UPDATE, catalogue_item_pkey
+  Mutation.dropSceneTwice,      DELETE, film_scene_pkey
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_overlap", rows: """
+  coordinate,                   column_name,     kind,   reading
+  Mutation.reparentScene,       film_id,         UPDATE, AGREE
+  Mutation.reparentSceneFirmly, film_id,         UPDATE, AGREE
+  Mutation.reendorse,           endorsed_film,   UPDATE, AGREE
+  Mutation.reendorseFirmly,     endorsed_film,   UPDATE, AGREE
+  Mutation.rebookmarkTwice,     bookmarked_film, UPDATE, AGREE
+  Mutation.repointItem,         tenant_id,       UPDATE, AGREE
+  Mutation.dropSceneTwice,      film_id,         DELETE, FILTER
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_null_clear", rows: """
+  coordinate,               input_coordinate,                         column_name,     clears
+  Mutation.reparentScene,   Mutation.reparentScene(in.parent:),       film_id,         KEPT
+  Mutation.reparentScene,   Mutation.reparentScene(in.parent:),       parent_scene_no, CLEARED
+  Mutation.reendorse,       Mutation.reendorse(in.filmRef:),          endorsed_film,   SHARED
+  Mutation.reendorseFirmly, Mutation.reendorseFirmly(in.filmRef:),    endorsed_film,   KEPT
+  Mutation.rebookmark,      Mutation.rebookmark(in.filmRef:),         bookmarked_film, CLEARED
+  Mutation.rebookmarkTwice, Mutation.rebookmarkTwice(in.filmRef:),    bookmarked_film, SHARED
+  Mutation.rebookmarkTwice, Mutation.rebookmarkTwice(in.otherFilmRef:), bookmarked_film, SHARED
+  Mutation.repointItem,     Mutation.repointItem(in.shelf:),          shelf_code,      CLEARED
+  Mutation.repointItem,     Mutation.repointItem(in.shelf:),          tenant_id,       KEPT
+  """)
+
+extend schema @assertContains(relation: "graphitron_occurrence_identifying_write", rows: """
+  coordinate,              kind,   on_miss
+  Mutation.reparentScene,  UPDATE, ANSWER_NULL
+  Mutation.dropSceneTwice, DELETE, FAIL
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

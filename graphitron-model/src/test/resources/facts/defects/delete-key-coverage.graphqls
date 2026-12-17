@@ -1,7 +1,7 @@
 # What a delete's input names its rows by, and what a key matching no row reads as. The store states
-# each column a delete's input binds with its role, KEY, FILTER or DROPPED, and, where the input
-# covers a key, the key with the reading of a miss: answered with the input key, or failing the call
-# under @mutation(failOnMissing: true). Each refusal below is the field's own:
+# each column a delete's input binds with its role, KEY, FILTER or DROPPED, the key the input covers,
+# and, apart from it, the reading of a miss: answered with the input key, or failing the call under
+# @mutation(failOnMissing: true). A delete covering a key whose miss has no reading keeps its key row. Each refusal below is the field's own:
 #
 # - Mutation.dropFilmsOfYear filters on release_year, no key, without multiRow:
 #   WRITE_INPUT_COVERS_NO_KEY.
@@ -94,12 +94,25 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_c
   Mutation.dropFilmActor,            Mutation.dropFilmActor(in.actorId:),                actor_id,     KEY,
   """)
 
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_key", rows: """
+  coordinate,                    kind,   key_constraint
+  Mutation.dropBinByCode,        DELETE, storage_bin_code_key
+  Mutation.dropFilmTitled,       DELETE, film_pkey
+  Mutation.dropInventory,        DELETE, inventory_pkey
+  Mutation.dropFilmsListed,      DELETE, film_pkey
+  Mutation.dropFilm,             DELETE, film_pkey
+  Mutation.dropBinByCodeStrict,  DELETE, storage_bin_code_key
+  Mutation.dropFilmTitledStrict, DELETE, film_pkey
+  Mutation.dropInventoryUnit,    DELETE, inventory_pkey
+  Mutation.dropFilmActor,        DELETE, film_actor_pkey
+  """)
+
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write", rows: """
-  coordinate,                   key_constraint,    on_miss
-  Mutation.dropFilmsListed,     film_pkey,         ANSWER_INPUT_KEY
-  Mutation.dropFilm,            film_pkey,         ANSWER_INPUT_KEY
-  Mutation.dropBinByCodeStrict, storage_bin_code_key, FAIL
-  Mutation.dropFilmTitledStrict, film_pkey,        FAIL
-  Mutation.dropInventoryUnit,   inventory_pkey,    ANSWER_INPUT_KEY
-  Mutation.dropFilmActor,       film_actor_pkey,   ANSWER_INPUT_KEY
+  coordinate,                    kind,   on_miss
+  Mutation.dropFilmsListed,      DELETE, ANSWER_INPUT_KEY
+  Mutation.dropFilm,             DELETE, ANSWER_INPUT_KEY
+  Mutation.dropBinByCodeStrict,  DELETE, FAIL
+  Mutation.dropFilmTitledStrict, DELETE, FAIL
+  Mutation.dropInventoryUnit,    DELETE, ANSWER_INPUT_KEY
+  Mutation.dropFilmActor,        DELETE, ANSWER_INPUT_KEY
   """)

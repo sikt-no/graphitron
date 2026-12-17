@@ -537,9 +537,12 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_producer_routine", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_write", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_write_returning", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_identifying_write_key", Arm.DERIVED);
         registrations.put("graphitron_occurrence_identifying_write_column", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_identifying_write_overlap", Arm.DERIVED);
         registrations.put("graphitron_occurrence_identifying_write", Arm.DERIVED);
         registrations.put("graphitron_occurrence_identifying_write_match", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_identifying_write_null_clear", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_result", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_connection", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_facet", Arm.DERIVED);

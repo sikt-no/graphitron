@@ -2,7 +2,9 @@
 # input binds with its role: KEY, a column of the key the input covers; DROPPED, a column of the row's
 # own node id beyond that key; SET, every other column, the value written. A node id carried back
 # through the written table's foreign key to itself points at a sibling row, so it sets every column it
-# carries and names no key. Each refusal below is the field's own, or its input field's:
+# carries and names no key. Where the input covers a key the store states it on its own; the writes
+# covering none, retitleFilmsOfYear, its broadcast twin and replyUnkeyed, have no key row. Each refusal
+# below is the field's own, or its input field's:
 #
 # - Mutation.retitleFilmsOfYear names films by release_year, no key, without multiRow:
 #   WRITE_INPUT_COVERS_NO_KEY. Mutation.replyUnkeyed names an email only by the reply it points at, a
@@ -153,4 +155,18 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_c
   Mutation.reply,                       Mutation.reply(in.id:),                                message_no,     KEY,     UPDATE, 1
   Mutation.reply,                       Mutation.reply(in.inReplyTo:),                         in_reply_to_no, SET,     UPDATE, 1
   Mutation.reply,                       Mutation.reply(in.inReplyTo:),                         mailbox_id,     SET,     UPDATE, 0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_key", rows: """
+  coordinate,                    kind,   key_constraint
+  Mutation.touchFilm,            UPDATE, film_pkey
+  Mutation.reshelveItem,         UPDATE, catalogue_item_pkey
+  Mutation.shelveItem,           UPDATE, catalogue_item_pkey
+  Mutation.retitleFilms,         UPDATE, film_pkey
+  Mutation.retitleFilmTwice,     UPDATE, film_pkey
+  Mutation.retitleFilm,          UPDATE, film_pkey
+  Mutation.retitleFilmMultiRow,  UPDATE, film_pkey
+  Mutation.restockInventoryUnit, UPDATE, inventory_pkey
+  Mutation.repointItem,          UPDATE, catalogue_item_pkey
+  Mutation.reply,                UPDATE, email_pkey
   """)

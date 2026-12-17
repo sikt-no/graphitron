@@ -4,8 +4,9 @@
 -- over-long value reaches the database, where a DATABASE handler may or may not catch it. A write
 -- with no errors field is checked and its violations are the field's own errors, so it draws no
 -- finding; a delete writes no column. The columns are the ones an input field under the write's
--- arguments binds on the written table; an update's row key columns identify the row rather than
--- being written, so they do not count. One finding per write, at its field's definition, naming the
+-- arguments binds on the written table; for an update only those it binds as SET, as
+-- graphitron_occurrence_identifying_write_column states the roles, the columns naming the row being
+-- read rather than written. One finding per write, at its field's definition, naming the
 -- table; the columns are a set, which a message is no place for.
 SELECT DISTINCT b.graph_name,
        'dml-write-length-unrouted' AS lint_rule,
@@ -45,13 +46,12 @@ SELECT DISTINCT b.graph_name,
                            AND c.table_name = oc.table_name AND c.column_name = oc.column_name
          WHERE w.graph_name = ?1 AND w.kind IN ('INSERT', 'UPDATE')
            AND c.declared_length IS NOT NULL AND c.binding_type = 'java.lang.String'
-           AND NOT (w.kind = 'UPDATE'
-                    AND EXISTS (SELECT 1 FROM sql_row_key rk
-                                  JOIN sql_constraint_column kc
-                                    ON kc.source_name = rk.source_name AND kc.table_schema = rk.table_schema
-                                   AND kc.table_name = rk.table_name AND kc.constraint_name = rk.constraint_name
-                                 WHERE rk.source_name = c.source_name AND rk.table_schema = c.table_schema
-                                   AND rk.table_name = c.table_name AND kc.column_name = c.column_name))
+           -- An update writes only the columns it sets.
+           AND (w.kind = 'INSERT'
+                OR EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column s
+                            WHERE s.graph_name = w.graph_name AND s.coordinate = w.coordinate
+                              AND s.input_coordinate = a.coordinate AND s.column_name = c.column_name
+                              AND s.role = 'SET'))
            AND NOT EXISTS (SELECT 1 FROM graphql_directive_application da
                              JOIN graphitron_ast_error_handler_entry eh
                                ON eh.graph_name = da.graph_name AND eh.source_name = da.source_name
