@@ -32,8 +32,8 @@ import java.util.function.Function;
  *
  * <p>Each record's statement matches on the columns the store states land in the {@code WHERE}
  * ({@code graphitron_occurrence_identifying_write_clause}) and writes the columns its record changed
- * among those the store states land in the {@code SET}: never a column the key holds, nor one a node
- * id drops. Inside the transaction graphitron owns ({@link OwnedTransactionBody}), with the
+ * among those the store states land in the {@code SET}: never a column it matches on, every column the
+ * row's own node id encodes among them. Inside the transaction graphitron owns ({@link OwnedTransactionBody}), with the
  * {@code @outbox} companions the store states for the field, rows that write the same columns are
  * written in one statement:
  *

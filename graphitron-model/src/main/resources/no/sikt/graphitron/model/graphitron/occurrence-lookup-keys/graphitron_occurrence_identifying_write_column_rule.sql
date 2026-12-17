@@ -1,27 +1,18 @@
 -- Identifying write column rule: the rows the occurrence-lookup-keys stage writes into
 -- graphitron_occurrence_identifying_write_column. Every column of the written table an update's or a
 -- delete's input binds, by the input field binding it, and its role. A column of the key the input
--- covers, as graphitron_occurrence_identifying_write_key states it, is KEY; a node id of the written table's own node whose key columns are the covered key plus
--- more drops its other columns, the key alone naming the row. Every other column a delete binds, and
--- every column where its input covers no key, is a FILTER the statement narrows by; every other
--- column an update binds is a SET it writes. A node id carried back to the written table through its
--- own foreign key to itself points at a sibling row and never names this one, so an update sets every
--- column it carries and covers no key by it.
+-- covers, as graphitron_occurrence_identifying_write_key states it, is KEY. Every other column a node id
+-- of the written table's own node encodes is a FILTER: the id names its row by every column it
+-- carries, whatever else the input binds, so an id whose key columns are the covered key plus more
+-- matches on the rest too. Every other column a delete binds, and every column where its input covers
+-- no key, is a FILTER the statement narrows by; every other column an update binds is a SET it writes.
+-- A node id carried back to the written table through its own foreign key to itself points at a
+-- sibling row and never names this one, so an update sets every column it carries and covers no key
+-- by it.
 SELECT c.graph_name, c.coordinate, c.input_coordinate, c.column_name,
        CASE WHEN c.kind = 'UPDATE' AND c.carrier = 'SELF_REFERENCE' THEN 'SET'
             WHEN kc.column_name IS NOT NULL THEN 'KEY'
-            WHEN c.carrier = 'OWN_ID' AND ck.key_constraint IS NOT NULL
-                 AND NOT EXISTS (SELECT 1 FROM sql_constraint_column kk
-                                  WHERE kk.source_name = c.table_source_name AND kk.table_schema = c.table_schema
-                                    AND kk.table_name = c.table_name AND kk.constraint_name = ck.key_constraint
-                                    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id own
-                                                     WHERE own.graph_name = c.graph_name
-                                                       AND own.coordinate = c.input_coordinate
-                                                       AND own.table_source_name = c.table_source_name
-                                                       AND own.table_schema = c.table_schema
-                                                       AND own.table_name = c.table_name
-                                                       AND own.column_name = kk.column_name))
-            THEN 'DROPPED'
+            WHEN c.carrier = 'OWN_ID' THEN 'FILTER'
             WHEN c.kind = 'UPDATE' THEN 'SET'
             ELSE 'FILTER' END AS role,
        c.kind, c.position, c.table_source_name, c.table_schema, c.table_name

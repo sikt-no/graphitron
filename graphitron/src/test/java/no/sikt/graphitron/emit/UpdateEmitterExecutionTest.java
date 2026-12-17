@@ -352,22 +352,44 @@ class UpdateEmitterExecutionTest {
     }
 
     @Test
-    void aColumnTheIdDropsIsNeitherMatchedOnNorSet() {
+    void everyColumnTheIdCarriesIsMatchedOnAndNeverSet() {
         int[] inventory = new int[1];
         int[] films = new int[2];
         var ran = run("refileInventoryUnit", tx -> {
             films[0] = film(tx, marker(), null);
             films[1] = film(tx, marker(), null);
-            inventory[0] = tx.insertInto(Tables.INVENTORY, Tables.INVENTORY.INVENTORY_ID, Tables.INVENTORY.FILM_ID,
-                    Tables.INVENTORY.STORE_ID)
-                .values(1_000_000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(1_000_000), films[0], 2)
-                .returning(Tables.INVENTORY.INVENTORY_ID).fetchOne(Tables.INVENTORY.INVENTORY_ID);
-            // The id names store 1; the row is in store 2, and stays there.
-            return Map.of("in", Map.of("id", id("InventoryUnit", inventory[0], 1), "filmId", films[1]));
-        }, tx -> tx.select(Tables.INVENTORY.FILM_ID, Tables.INVENTORY.STORE_ID).from(Tables.INVENTORY)
-            .where(Tables.INVENTORY.INVENTORY_ID.eq(inventory[0])).fetchOne().intoList());
+            inventory[0] = insertInventory(tx, films[0], 2);
+            return Map.of("in", Map.of("id", id("InventoryUnit", inventory[0], 2), "filmId", films[1]));
+        }, tx -> filmAndStore(tx, inventory[0]));
         assertThat(ran.after()).containsExactly(films[1], 2);
         assertThat(ran.updates()).singleElement().satisfies(u -> assertThat(setClause(u)).doesNotContain("store_id"));
+    }
+
+    @Test
+    void anIdWhoseTailNoLongerAgreesWithItsRowMatchesNoRow() {
+        int[] inventory = new int[1];
+        int[] films = new int[2];
+        var ran = run("refileInventoryUnit", tx -> {
+            films[0] = film(tx, marker(), null);
+            films[1] = film(tx, marker(), null);
+            inventory[0] = insertInventory(tx, films[0], 2);
+            // The id names store 1; the row is in store 2, so the id names no row and nothing is written.
+            return Map.of("in", Map.of("id", id("InventoryUnit", inventory[0], 1), "filmId", films[1]));
+        }, tx -> filmAndStore(tx, inventory[0]));
+        assertThat(ran.answered()).isNull();
+        assertThat(ran.after()).containsExactly(films[0], 2);
+    }
+
+    private static int insertInventory(DSLContext tx, int film, int store) {
+        return tx.insertInto(Tables.INVENTORY, Tables.INVENTORY.INVENTORY_ID, Tables.INVENTORY.FILM_ID,
+                Tables.INVENTORY.STORE_ID)
+            .values(1_000_000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(1_000_000), film, store)
+            .returning(Tables.INVENTORY.INVENTORY_ID).fetchOne(Tables.INVENTORY.INVENTORY_ID);
+    }
+
+    private static List<Object> filmAndStore(DSLContext tx, int inventory) {
+        return tx.select(Tables.INVENTORY.FILM_ID, Tables.INVENTORY.STORE_ID).from(Tables.INVENTORY)
+            .where(Tables.INVENTORY.INVENTORY_ID.eq(inventory)).fetchOne().intoList();
     }
 
     @Test

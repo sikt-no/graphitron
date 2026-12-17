@@ -3,7 +3,7 @@ Reported at the mutation field, the detail naming the shape: `UNIQUE_KEY`, `FILT
 A `@mutation(typeName: DELETE)` answers a key that matches no row as if its row had been deleted, with the key the input sent. That answer is built from the input, so the input must name rows by exactly the table's primary key, directly or through a node id:
 
 * `UNIQUE_KEY`: the input covers a unique key and not the primary key, and a unique key of a row that is not there cannot be turned into its primary key.
-* `FILTER`: the input filters on a column beside the primary key, so a row the filter spares would be answered as deleted.
+* `FILTER`: the input filters on a column beside the primary key that the row's own node id does not carry, so a row the filter spares would be answered as deleted.
 * `ID_COLUMNS`: an id the field hands encodes columns beyond the primary key, and no node id in the input carries them, so nothing says what the missing row's id would have encoded.
 
 *Next step.* Key the input by the primary key, or by the node id the response encodes, or set `@mutation(failOnMissing: true)` to fail the call on a key that matches no row. See xref:directives/mutation.adoc#when-a-key-matches-no-row[When a DELETE key matches no row].

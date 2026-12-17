@@ -1510,11 +1510,11 @@ class DmlBulkMutationsExecutionTest {
     // InventoryUnit's node key is (inventory_id, store_id) over inventory's primary key
     // inventory_id; FilmCategoryNode's is (last_update, film_id, category_id) over film_category's
     // (film_id, category_id), opening with a column outside the key so its encoder's parameter
-    // order differs from the order RETURNING captures in. An UPDATE or DELETE taking such an id filters on the primary key the
-    // id carries and ignores the rest, so an id minted before the extra column changed still names
-    // its row. An UPDATE whose input type also binds an extra column matches on it, the two agreeing,
-    // and never writes it, so there an id minted before the column changed names no row. Reads keep
-    // filtering on every column.
+    // order differs from the order RETURNING captures in. An UPDATE or DELETE taking such an id
+    // matches on every column it carries, whatever else its input type binds, so an id minted before
+    // an extra column changed names no row: the update answers as a miss, and the delete deletes
+    // nothing and answers the id it was sent. A field beside the id binding an extra column must agree
+    // with it and is never written. Reads filter on every column too.
 
     private static final LocalDateTime MINTED_AT = LocalDateTime.of(2020, 1, 1, 12, 0);
     private static final LocalDateTime STORED_AT = LocalDateTime.of(2021, 6, 15, 8, 30);
@@ -1542,6 +1542,12 @@ class DmlBulkMutationsExecutionTest {
             .where(DSL.field("inventory_id", Integer.class).eq(inventoryId)).execute();
     }
 
+    private static Integer filmOf(DSLContext tx, int inventoryId) {
+        return tx.select(DSL.field("film_id", Integer.class)).from(DSL.table("inventory"))
+            .where(DSL.field("inventory_id", Integer.class).eq(inventoryId))
+            .fetchOne(0, Integer.class);
+    }
+
     private static String inventoryUnitId(int inventoryId, int storeId) {
         return NodeIdEncoder.encodeInventoryUnit(inventoryId, storeId);
     }
@@ -1564,9 +1570,49 @@ class DmlBulkMutationsExecutionTest {
     }
 
     @Test
-    void updateInventoryUnit_anIdMintedBeforeAStoreChange_matchesNoRowWhereTheInputCanBindTheStore() {
-        // The input type binds store_id by storeId as well as by the id, so the update matches on it
-        // whether or not the call sends storeId: an id minted before the row moved names no row.
+    void refileInventoryUnit_byTheCurrentId_setsTheFilmAndLeavesTheStore() {
+        // The input binds store_id by the id alone: matched on beside the primary key, never written.
+        inRolledBackTransaction(tx -> {
+            int filmId = insertFilm(tx, randomMarker("superkey"));
+            int otherFilm = insertFilm(tx, randomMarker("superkey"));
+            int inventoryId = insertInventory(tx, filmId, 2);
+
+            Map<String, Object> data = execute(tx, """
+                mutation { refileInventoryUnit(in: { id: "%s", filmId: %d }) { inventoryUnit { id storeId } } }
+                """.formatted(inventoryUnitId(inventoryId, 2), otherFilm));
+
+            var unit = (Map<String, Object>) ((Map<String, Object>) data.get("refileInventoryUnit")).get("inventoryUnit");
+            assertThat(unit.get("id")).isEqualTo(inventoryUnitId(inventoryId, 2));
+            assertThat(filmOf(tx, inventoryId)).isEqualTo(otherFilm);
+            assertThat(storeOf(tx, inventoryId)).isEqualTo(2);
+        });
+    }
+
+    @Test
+    void refileInventoryUnit_anIdMintedBeforeAStoreChange_matchesNoRowThoughTheInputBindsNoStore() {
+        // Every column the id carries is matched on, whatever else the input type has: the input binds
+        // store_id by nothing but the id, and an id minted before the row moved still names no row.
+        inRolledBackTransaction(tx -> {
+            int filmId = insertFilm(tx, randomMarker("superkey"));
+            int otherFilm = insertFilm(tx, randomMarker("superkey"));
+            int inventoryId = insertInventory(tx, filmId, 1);
+            String minted = inventoryUnitId(inventoryId, 1);
+            moveInventory(tx, inventoryId, 2);
+
+            Map<String, Object> data = execute(tx, """
+                mutation { refileInventoryUnit(in: { id: "%s", filmId: %d }) { inventoryUnit { id } } }
+                """.formatted(minted, otherFilm));
+
+            assertThat(data.get("refileInventoryUnit")).isNull();
+            assertThat(filmOf(tx, inventoryId)).isEqualTo(filmId);
+            assertThat(storeOf(tx, inventoryId)).isEqualTo(2);
+        });
+    }
+
+    @Test
+    void updateInventoryUnit_anIdMintedBeforeAStoreChange_matchesNoRow() {
+        // The update matches on the id's store_id whether or not the call sends storeId: an id minted
+        // before the row moved names no row.
         inRolledBackTransaction(tx -> {
             int inventoryId = insertInventory(tx, insertFilm(tx, randomMarker("superkey")), 1);
             String minted = inventoryUnitId(inventoryId, 1);
@@ -1641,7 +1687,9 @@ class DmlBulkMutationsExecutionTest {
     }
 
     @Test
-    void deleteInventoryUnit_byAStaleId_deletesTheRowAndAnswersTheStoredStore() {
+    void deleteInventoryUnit_byAStaleId_deletesNothingAndAnswersTheSentId() {
+        // The id's store_id is matched on: an id minted before the row moved names no row, so nothing
+        // is deleted and the miss is answered with the id the client sent.
         inRolledBackTransaction(tx -> {
             int inventoryId = insertInventory(tx, insertFilm(tx, randomMarker("superkey")), 1);
             String minted = inventoryUnitId(inventoryId, 1);
@@ -1650,6 +1698,22 @@ class DmlBulkMutationsExecutionTest {
             Map<String, Object> data = execute(tx, """
                 mutation { deleteInventoryUnit(in: { id: "%s" }) { deletedId } }
                 """.formatted(minted));
+
+            var payload = (Map<String, Object>) data.get("deleteInventoryUnit");
+            assertThat(payload.get("deletedId")).isEqualTo(minted);
+            assertThat(storeOf(tx, inventoryId)).isEqualTo(2);
+        });
+    }
+
+    @Test
+    void deleteInventoryUnit_byTheCurrentId_deletesTheRow() {
+        inRolledBackTransaction(tx -> {
+            int inventoryId = insertInventory(tx, insertFilm(tx, randomMarker("superkey")), 1);
+            moveInventory(tx, inventoryId, 2);
+
+            Map<String, Object> data = execute(tx, """
+                mutation { deleteInventoryUnit(in: { id: "%s" }) { deletedId } }
+                """.formatted(inventoryUnitId(inventoryId, 2)));
 
             var payload = (Map<String, Object>) data.get("deleteInventoryUnit");
             assertThat(payload.get("deletedId")).isEqualTo(inventoryUnitId(inventoryId, 2));
@@ -1699,16 +1763,15 @@ class DmlBulkMutationsExecutionTest {
     }
 
     @Test
-    void deleteFilmCategoryNodes_byStaleIds_deletesTheRowsAndAnswersTheStoredLastUpdate() {
+    void deleteFilmCategoryNodes_byCurrentIds_deletesTheRowsInInputOrder() {
         inRolledBackTransaction(tx -> {
             int filmId = insertFilm(tx, randomMarker("superkey"));
-            insertFilmCategory(tx, filmId, 1, MINTED_AT);
-            insertFilmCategory(tx, filmId, 2, MINTED_AT);
-            touchFilmCategories(tx, filmId, STORED_AT);
+            insertFilmCategory(tx, filmId, 1, STORED_AT);
+            insertFilmCategory(tx, filmId, 2, STORED_AT);
 
             Map<String, Object> data = execute(tx, """
                 mutation { deleteFilmCategoryNodes(in: [{ id: "%s" }, { id: "%s" }]) { deletedIds } }
-                """.formatted(filmCategoryNodeId(filmId, 2, MINTED_AT), filmCategoryNodeId(filmId, 1, MINTED_AT)));
+                """.formatted(filmCategoryNodeId(filmId, 2, STORED_AT), filmCategoryNodeId(filmId, 1, STORED_AT)));
 
             assertThat(deletedIds(data, "deleteFilmCategoryNodes")).containsExactly(
                 filmCategoryNodeId(filmId, 2, STORED_AT), filmCategoryNodeId(filmId, 1, STORED_AT));
@@ -1717,18 +1780,38 @@ class DmlBulkMutationsExecutionTest {
     }
 
     @Test
-    void deleteFilmCategoryNodes_missingThenStale_echoesTheInputIdAndKeepsInputOrder() {
+    void deleteFilmCategoryNodes_byStaleIds_deletesNothingAndAnswersTheSentIds() {
+        // Each id's last_update is matched on: ids minted before the rows were touched name no row,
+        // so nothing is deleted and each miss is answered with the id the client sent.
         inRolledBackTransaction(tx -> {
             int filmId = insertFilm(tx, randomMarker("superkey"));
             insertFilmCategory(tx, filmId, 1, MINTED_AT);
+            insertFilmCategory(tx, filmId, 2, MINTED_AT);
             touchFilmCategories(tx, filmId, STORED_AT);
+            String second = filmCategoryNodeId(filmId, 2, MINTED_AT);
+            String first = filmCategoryNodeId(filmId, 1, MINTED_AT);
+
+            Map<String, Object> data = execute(tx, """
+                mutation { deleteFilmCategoryNodes(in: [{ id: "%s" }, { id: "%s" }]) { deletedIds } }
+                """.formatted(second, first));
+
+            assertThat(deletedIds(data, "deleteFilmCategoryNodes")).containsExactly(second, first);
+            assertThat(countFilmCategories(tx, filmId)).isEqualTo(2);
+        });
+    }
+
+    @Test
+    void deleteFilmCategoryNodes_missingThenCurrent_echoesTheInputIdAndKeepsInputOrder() {
+        inRolledBackTransaction(tx -> {
+            int filmId = insertFilm(tx, randomMarker("superkey"));
+            insertFilmCategory(tx, filmId, 1, STORED_AT);
             String missing = filmCategoryNodeId(filmId, 3, MINTED_AT);
 
             Map<String, Object> data = execute(tx, """
                 mutation {
                     deleteFilmCategoryNodes(in: [{ id: "%s" }, { id: "%s" }]) { deletedIds }
                 }
-                """.formatted(missing, filmCategoryNodeId(filmId, 1, MINTED_AT)));
+                """.formatted(missing, filmCategoryNodeId(filmId, 1, STORED_AT)));
 
             assertThat(deletedIds(data, "deleteFilmCategoryNodes"))
                 .containsExactly(missing, filmCategoryNodeId(filmId, 1, STORED_AT));
@@ -1737,22 +1820,23 @@ class DmlBulkMutationsExecutionTest {
     }
 
     @Test
-    void deleteFilmCategoryNodesDirect_missingThenStale_answersTheSentIdAndTheStoredLastUpdate() {
+    void deleteFilmCategoryNodesDirect_missingThenCurrentThenStale_answersEachAndDeletesOnlyTheCurrent() {
         // The direct [ID!] DELETE over a node whose key is not in primary-key-then-tail order: the
-        // missing id is answered as sent, the deleted one with the stored last_update.
+        // missing and the stale id are answered as sent, the deleted one from the row's stored columns.
         inRolledBackTransaction(tx -> {
             int filmId = insertFilm(tx, randomMarker("superkey"));
-            insertFilmCategory(tx, filmId, 1, MINTED_AT);
-            touchFilmCategories(tx, filmId, STORED_AT);
+            insertFilmCategory(tx, filmId, 1, STORED_AT);
+            insertFilmCategory(tx, filmId, 2, STORED_AT);
             String missing = filmCategoryNodeId(filmId, 3, MINTED_AT);
+            String stale = filmCategoryNodeId(filmId, 2, MINTED_AT);
 
             Map<String, Object> data = execute(tx, """
-                mutation { deleteFilmCategoryNodesDirect(in: [{ id: "%s" }, { id: "%s" }]) }
-                """.formatted(missing, filmCategoryNodeId(filmId, 1, MINTED_AT)));
+                mutation { deleteFilmCategoryNodesDirect(in: [{ id: "%s" }, { id: "%s" }, { id: "%s" }]) }
+                """.formatted(missing, filmCategoryNodeId(filmId, 1, STORED_AT), stale));
 
             assertThat((List<String>) data.get("deleteFilmCategoryNodesDirect"))
-                .containsExactly(missing, filmCategoryNodeId(filmId, 1, STORED_AT));
-            assertThat(countFilmCategories(tx, filmId)).isZero();
+                .containsExactly(missing, filmCategoryNodeId(filmId, 1, STORED_AT), stale);
+            assertThat(countFilmCategories(tx, filmId)).isEqualTo(1);
         });
     }
 

@@ -3,19 +3,23 @@
 -- delete whose input covers a key, graphitron_occurrence_identifying_write_key's, read off the
 -- columns, the RETURNING and the match staged before it.
 -- A delete: with @mutation(failOnMissing: true) the call fails. Without it the key is answered with
--- what the input sent, which needs an input keyed by exactly the primary key: no column filtered on
--- beside it, a column bound twice agreeing before anything is deleted so the key sent is one key, and
--- every column of the written row's node key that an
--- id the write hands encodes, beyond the primary key, decoded from a node id the input carries and
--- dropped from the filter, so the answer is the id the client sent. A delete admitting neither has no
--- row; the stage's defect says why.
+-- what the input sent, which needs an input keyed by the primary key: no column filtered on beside it
+-- but one a node id of the written table's own node encodes, a column bound twice agreeing before
+-- anything is deleted so the key sent is one key, and every column of the written row's node key that
+-- an id the write hands encodes, beyond the primary key, decoded from such a node id of the input, so
+-- the answer is the id the client sent. A delete admitting neither has no row; the stage's defect says
+-- why.
 SELECT r.graph_name, r.coordinate, r.kind, r.on_miss
   FROM (SELECT w.graph_name, w.coordinate, w.kind,
                CASE WHEN m.fail_on_missing THEN 'FAIL'
                     WHEN k.constraint_type = 'PRIMARY KEY'
                          AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column f
                                           WHERE f.graph_name = w.graph_name AND f.coordinate = w.coordinate
-                                            AND f.role = 'FILTER')
+                                            AND f.role = 'FILTER'
+                                            AND NOT (f.position IS NOT NULL
+                                                     AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_carried x
+                                                                      WHERE x.graph_name = f.graph_name
+                                                                        AND x.coordinate = f.input_coordinate)))
                          AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_write_returning rt
                                           WHERE rt.graph_name = w.graph_name AND rt.coordinate = w.coordinate
                                             AND NOT EXISTS (SELECT 1 FROM sql_constraint_column pk
@@ -28,7 +32,10 @@ SELECT r.graph_name, r.coordinate, r.kind, r.on_miss
                                                              WHERE d.graph_name = rt.graph_name
                                                                AND d.coordinate = rt.coordinate
                                                                AND d.column_name = rt.column_name
-                                                               AND d.role = 'DROPPED'))
+                                                               AND d.role = 'FILTER' AND d.position IS NOT NULL
+                                                               AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_carried x
+                                                                                WHERE x.graph_name = d.graph_name
+                                                                                  AND x.coordinate = d.input_coordinate)))
                     THEN 'ANSWER_INPUT_KEY' END AS on_miss
           FROM graphitron_occurrence_identifying_write_key w
           JOIN sql_constraint k

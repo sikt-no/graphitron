@@ -16,14 +16,15 @@
 #   table's node decodes (dropFilmActorsByBareId), and by two ids of the tables the key's foreign keys
 #   reference, each decoded into its own key column (dropFilmActorsByRefs).
 # - A node whose key is more than the written table's primary key: inventory's node is keyed on
-#   inventory_id and store_id, the store_id the id carries dropped from the filter, so a deleted row's
-#   id carries the store_id the row held and a miss's the one the input sent (dropInventoryUnits).
+#   inventory_id and store_id, the id naming its row by both, so store_id is a FILTER beside the key
+#   and a miss, the row gone or moved to another store, is answered with the id the input sent
+#   (dropInventoryUnits).
 # - A column bound twice, the bindings checked to agree before anything is deleted and the column then
 #   matched once: film_id by a FilmActor id and by a plain field, a miss answered with the key sent
-#   (dropFilmActorTwice); store_id dropped by an InventoryUnit id and filtered on by a plain field,
-#   failing on a miss (dropInventoryUnitOfStore).
-# Each column a delete binds lands in its WHERE, once, but a column a node id only drops, which has no
-# clause (dropInventoryUnits' store_id). The RETURNING carries the primary key, a node key an id it
+#   (dropFilmActorTwice); store_id filtered on by an InventoryUnit id and by a plain field, failing on
+#   a miss (dropInventoryUnitOfStore).
+# Each column a delete binds lands in its WHERE, once, every column of the row's own node id among
+# them (dropInventoryUnits' store_id). The RETURNING carries the primary key, a node key an id it
 # hands encodes, and every WHERE column: dropFilmsTitled returns film_id and title.
 # The store states every shape and no defect, and graphitron generates each from the store.
 
@@ -141,6 +142,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_c
   Mutation.dropFilmActorTwice,       actor_id,     DELETE, WHERE,  FALSE
   Mutation.dropFilmActorTwice,       film_id,      DELETE, WHERE,  FALSE
   Mutation.dropInventoryUnits,       inventory_id, DELETE, WHERE,  FALSE
+  Mutation.dropInventoryUnits,       store_id,     DELETE, WHERE,  FALSE
   Mutation.dropInventoryUnitOfStore, inventory_id, DELETE, WHERE,  FALSE
   Mutation.dropInventoryUnitOfStore, store_id,     DELETE, WHERE,  FALSE
   """)
@@ -168,8 +170,7 @@ extend schema @assertContains(relation: "graphitron_occurrence_identifying_write
   Mutation.dropFilmActorsByRefs, actor_id,   KEY
   Mutation.dropFilmActorsByRefs, film_id,    KEY
   Mutation.dropInventoryUnits, inventory_id, KEY
-  Mutation.dropInventoryUnits, store_id,     DROPPED
-  Mutation.dropInventoryUnitOfStore, store_id, DROPPED
+  Mutation.dropInventoryUnits, store_id,     FILTER
   Mutation.dropInventoryUnitOfStore, store_id, FILTER
   """)
 

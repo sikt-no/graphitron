@@ -86,7 +86,7 @@ SELECT s.graph_name,
                 OR EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column ic
                             WHERE ic.graph_name = w.graph_name AND ic.coordinate = w.coordinate
                               AND ic.input_coordinate = oc.coordinate AND ic.column_name = oc.column_name
-                              AND ic.role IN ('KEY', 'FILTER', 'DROPPED')))
+                              AND ic.role IN ('KEY', 'FILTER')))
         UNION ALL
         SELECT oc.graph_name, p.coordinate, oc.coordinate || ' ' || oc.bound || ' column', 'COLUMN', oc.coordinate,
                CAST(NULL AS INT)
@@ -124,6 +124,6 @@ SELECT s.graph_name,
                    AND EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column ic
                                 WHERE ic.graph_name = n.graph_name AND ic.coordinate = p.coordinate
                                   AND ic.input_coordinate = n.coordinate AND ic.position = n.position
-                                  AND ic.role IN ('KEY', 'FILTER', 'DROPPED')))
+                                  AND ic.role IN ('KEY', 'FILTER')))
        ) s (graph_name, producer_coordinate, slot, kind, coordinate, key_position)
  WHERE s.graph_name = ?1

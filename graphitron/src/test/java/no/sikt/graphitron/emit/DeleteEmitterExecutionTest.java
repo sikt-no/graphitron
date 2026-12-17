@@ -409,22 +409,26 @@ class DeleteEmitterExecutionTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void aNodeKeysTailIsTheRowsOnAHitAndTheInputsOnAMiss() {
-        int[] inventory = new int[1];
+    void aNodeKeysTailIsMatchedOnAndAMissIsAnsweredWithTheInputsId() {
+        int[] inventory = new int[2];
         int missing = MISSING;
         var ran = run("dropInventoryUnits", tx -> {
             int film = film(tx, title());
-            inventory[0] = tx.insertInto(Tables.INVENTORY, Tables.INVENTORY.INVENTORY_ID, Tables.INVENTORY.FILM_ID,
-                    Tables.INVENTORY.STORE_ID)
-                .values(1_000_000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(1_000_000), film, 2)
-                .returning(Tables.INVENTORY.INVENTORY_ID).fetchOne(Tables.INVENTORY.INVENTORY_ID);
-            // The id names store 1; the row is in store 2. The store_id is no part of the filter.
-            return Map.of("in", List.of(Map.of("id", id("InventoryUnit", inventory[0], 1)),
+            for (int i = 0; i < 2; i++) {
+                inventory[i] = tx.insertInto(Tables.INVENTORY, Tables.INVENTORY.INVENTORY_ID, Tables.INVENTORY.FILM_ID,
+                        Tables.INVENTORY.STORE_ID)
+                    .values(1_000_000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(1_000_000), film, 2)
+                    .returning(Tables.INVENTORY.INVENTORY_ID).fetchOne(Tables.INVENTORY.INVENTORY_ID);
+            }
+            // The first id names the row's store; the second names store 1, the row being in store 2,
+            // and the id's store_id is matched on, so it names no row.
+            return Map.of("in", List.of(Map.of("id", id("InventoryUnit", inventory[0], 2)),
+                Map.of("id", id("InventoryUnit", inventory[1], 1)),
                 Map.of("id", id("InventoryUnit", missing, 7))));
-        }, tx -> tx.fetchCount(Tables.INVENTORY, Tables.INVENTORY.INVENTORY_ID.eq(inventory[0])));
-        assertThat((List<String>) ran.answered())
-            .containsExactly(id("InventoryUnit", inventory[0], 2), id("InventoryUnit", missing, 7));
-        assertThat(ran.after()).isZero();
+        }, tx -> tx.fetchCount(Tables.INVENTORY, Tables.INVENTORY.INVENTORY_ID.in(inventory[0], inventory[1])));
+        assertThat((List<String>) ran.answered()).containsExactly(id("InventoryUnit", inventory[0], 2),
+            id("InventoryUnit", inventory[1], 1), id("InventoryUnit", missing, 7));
+        assertThat(ran.after()).isEqualTo(1);
     }
 
     @Test

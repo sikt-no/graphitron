@@ -5840,13 +5840,13 @@ type DeletedSplitKeyChildrenPayload {
 }
 
 # Superkey node-id fixtures (DmlBulkMutationsExecutionTest): a node key that is the primary key plus
-# more columns. An UPDATE or DELETE taking such an id filters on the primary key it carries and
-# ignores the rest, so an id whose extra column has since changed still names its row. Both tables
-# are claimed by no other node type, so the implicit payload encoder resolves to these.
+# more columns. An UPDATE or DELETE taking such an id matches on every column it encodes, so an id
+# whose extra column has since changed names no row, whatever else the input binds. Both tables are
+# claimed by no other node type, so the implicit payload encoder resolves to these.
 #
-# InventoryUnit's id also encodes store_id, which storeId binds too: the two must agree, a storeId naming
-# another store than the id failing the call. Since the input can bind store_id twice, an update matches
-# on it and never moves the row, so an id minted before the row moved names no row there; a delete still finds it.
+# InventoryUnit's id also encodes store_id. InventoryUnitUpdateInput binds it by storeId too: the two
+# must agree, a storeId naming another store than the id failing the call, and the column is matched
+# on, never set. InventoryUnitRefileInput binds no store_id beside the id and matches on it all the same.
 type InventoryUnit implements Node @table(name: "inventory") @node(keyColumns: ["inventory_id", "store_id"]) {
     id: ID! @nodeId
     storeId: Int! @field(name: "store_id")
@@ -5855,6 +5855,11 @@ type InventoryUnit implements Node @table(name: "inventory") @node(keyColumns: [
 input InventoryUnitUpdateInput {
     id: ID! @nodeId(typeName: "InventoryUnit")
     storeId: Int @field(name: "store_id")
+}
+
+input InventoryUnitRefileInput {
+    id: ID! @nodeId(typeName: "InventoryUnit")
+    filmId: Int @field(name: "film_id")
 }
 
 input InventoryUnitDeleteInput {
@@ -6552,11 +6557,12 @@ type Mutation {
     deleteFilmFailOnMissing(in: FilmDeleteInput!): DeletedFilmIdPayload
         @mutation(typeName: DELETE, table: "film", failOnMissing: true)
 
-    # Superkey node ids (InventoryUnit, FilmCategoryNode above): each filters on the primary key the
-    # id carries and ignores its other columns. Pinned by DmlBulkMutationsExecutionTest's superkey
-    # cases. updateInventoryUnitsDirect is a list UPDATE, which fails on a key named twice, comparing
-    # the primary key, so two ids differing only in store_id name one key twice.
+    # Superkey node ids (InventoryUnit, FilmCategoryNode above): each matches on every column the id
+    # carries. Pinned by DmlBulkMutationsExecutionTest's superkey cases. updateInventoryUnitsDirect is
+    # a list UPDATE, which fails on a key named twice, comparing the primary key, so two ids differing
+    # only in store_id name one key twice.
     updateInventoryUnit(in: InventoryUnitUpdateInput!): InventoryUnitPayload @mutation(typeName: UPDATE)
+    refileInventoryUnit(in: InventoryUnitRefileInput!): InventoryUnitPayload @mutation(typeName: UPDATE)
     updateInventoryUnits(in: [InventoryUnitUpdateInput!]!): InventoryUnitsPayload @mutation(typeName: UPDATE)
     updateInventoryUnitsDirect(in: [InventoryUnitUpdateInput!]!): [InventoryUnit!] @mutation(typeName: UPDATE)
     deleteInventoryUnit(in: InventoryUnitDeleteInput!): DeletedInventoryUnitPayload

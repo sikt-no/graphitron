@@ -29,4 +29,4 @@ SELECT n.graph_name,
            AND EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column ic
                         WHERE ic.graph_name = n.graph_name AND ic.coordinate = p.coordinate
                           AND ic.input_coordinate = n.coordinate AND ic.position = n.position
-                          AND ic.role IN ('KEY', 'FILTER', 'DROPPED')))
+                          AND ic.role IN ('KEY', 'FILTER')))

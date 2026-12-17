@@ -223,7 +223,7 @@ public final class EntryDefects {
     /**
      * What an update's input names its row by and sets, raised by {@link OccurrenceLookupKeys} beside
      * {@link #IDENTIFYING_WRITES} rather than as arms of it: a filter where a key is needed, no column
-     * set, part of the row's own id set, or a key column only an optional input names.
+     * set, or a key column only an optional input names.
      */
     public static final Rule IDENTIFYING_WRITE_SETS =
         Rule.file("graphitron", "occurrence-lookup-keys", "graphitron_occurrence_identifying_write_set_entry_defect_rule");

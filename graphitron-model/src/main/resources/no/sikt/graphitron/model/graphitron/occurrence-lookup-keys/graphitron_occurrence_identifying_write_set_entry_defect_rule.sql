@@ -43,25 +43,6 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
                       AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding b
                                        WHERE b.graph_name = u.graph_name AND b.coordinate = u.coordinate))
 UNION ALL
--- A node id of the written table's own node an update's input takes, some of whose key columns are the
--- key the input covers and some are not, at the input field: the id is the row's own, and setting the
--- columns outside the key would move the row rather than update it. An id covering the whole key and
--- more drops the rest instead.
-SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
-       'WRITE_SETS_PART_OF_OWN_ID', CAST(NULL AS VARCHAR), 'occurrence-lookup-keys'
-  FROM graphitron_occurrence_producer_write w
-  JOIN graphitron_occurrence_identifying_write_column k
-    ON k.graph_name = w.graph_name AND k.coordinate = w.coordinate AND k.role = 'KEY'
-  JOIN graphitron_occurrence_identifying_write_column s
-    ON s.graph_name = k.graph_name AND s.coordinate = k.coordinate AND s.input_coordinate = k.input_coordinate
-   AND s.role = 'SET'
-  JOIN graphitron_occurrence o ON o.graph_name = k.graph_name AND o.coordinate = k.input_coordinate
-  JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
- WHERE w.graph_name = ?1 AND w.kind = 'UPDATE'
-   AND k.position IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_carried x
-                    WHERE x.graph_name = k.graph_name AND x.coordinate = k.input_coordinate)
-UNION ALL
 -- A nullable node id of another table an update's input takes, carried back through one foreign key
 -- whose columns are partly the key the input covers and partly not, that is the only input naming one
 -- of those key columns, at the input field: its key half names the row, and a call leaving it out leaves

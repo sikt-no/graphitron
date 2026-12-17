@@ -1,5 +1,5 @@
 # What a delete's input names its rows by, and what a key matching no row reads as. The store states
-# each column a delete's input binds with its role, KEY, FILTER or DROPPED, the key the input covers,
+# each column a delete's input binds with its role, KEY or FILTER, the key the input covers,
 # and, apart from it, the reading of a miss: answered with the input key, or failing the call under
 # @mutation(failOnMissing: true). A delete covering a key whose miss has no reading keeps its key row. Each refusal below is the field's own:
 #
@@ -10,13 +10,16 @@
 # - Mutation.dropBinByCode covers storage_bin's unique code and not its primary key, and
 #   Mutation.dropFilmTitled filters on title beside film_id, and Mutation.dropInventory hands an
 #   InventoryUnit id encoding store_id, which its plain inventory id does not carry: each is
-#   MISSING_ROW_UNANSWERABLE, the detail naming why.
+#   MISSING_ROW_UNANSWERABLE, the detail naming why. So is Mutation.dropInventoryUnitInStore, whose
+#   InventoryUnit id is answerable alone but whose plain storeId beside it is a filter no id carries,
+#   the detail FILTER.
 # - FilmIdsInput.filmIds is a list of film ids inside one input object: WRITE_INPUT_LIST_UNSUPPORTED.
 #
 # The near misses draw nothing: Mutation.dropFilm keys by film_id and answers a miss with it;
 # Mutation.dropFilmsOfYearBroadcast filters with multiRow, a FILTER and no key row;
 # Mutation.dropBinByCodeStrict and Mutation.dropFilmTitledStrict fail on a miss; Mutation.dropInventoryUnit
-# keys by the InventoryUnit id, whose store_id is dropped from the filter and answers the miss; and
+# keys by the InventoryUnit id, whose store_id is a FILTER beside the key and still answers the miss
+# with the id sent, the filter being the id's own; and
 # Mutation.dropFilmActor keys film_actor by a Film id its foreign key carries and a plain actor id.
 
 interface Node { id: ID! }
@@ -37,6 +40,7 @@ input BinCodeInput { code: String! @field(name: "code") }
 input FilmTitledInput { filmId: Int! @field(name: "film_id") title: String! @field(name: "title") }
 input InventoryKeyInput { inventoryId: Int! @field(name: "inventory_id") }
 input InventoryUnitInput { id: ID! @nodeId(typeName: "InventoryUnit") }
+input InventoryUnitInStoreInput { id: ID! @nodeId(typeName: "InventoryUnit") storeId: Int! @field(name: "store_id") }
 input FilmIdsInput { filmIds: [Int!]! @field(name: "film_id") }
 input FilmActorInput { film: ID! @nodeId(typeName: "Film") actorId: Int! @field(name: "actor_id") }
 
@@ -47,6 +51,7 @@ type Mutation {
   dropBinByCode(in: BinCodeInput!): ID @mutation(typeName: DELETE, table: "storage_bin")
   dropFilmTitled(in: FilmTitledInput!): ID @mutation(typeName: DELETE, table: "film")
   dropInventory(in: InventoryKeyInput!): ID @mutation(typeName: DELETE, table: "inventory")
+  dropInventoryUnitInStore(in: InventoryUnitInStoreInput!): ID @mutation(typeName: DELETE, table: "inventory")
   dropFilmsListed(in: FilmIdsInput!): [ID!] @mutation(typeName: DELETE, table: "film", multiRow: true)
 
   dropFilm(in: FilmKeyInput!): ID @mutation(typeName: DELETE, table: "film")
@@ -64,6 +69,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   MISSING_ROW_UNANSWERABLE,     Mutation.dropBinByCode
   MISSING_ROW_UNANSWERABLE,     Mutation.dropFilmTitled
   MISSING_ROW_UNANSWERABLE,     Mutation.dropInventory
+  MISSING_ROW_UNANSWERABLE,     Mutation.dropInventoryUnitInStore
   WRITE_INPUT_LIST_UNSUPPORTED, FilmIdsInput.filmIds
   """)
 
@@ -72,6 +78,7 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code =
   MISSING_ROW_UNANSWERABLE, UNIQUE_KEY
   MISSING_ROW_UNANSWERABLE, FILTER
   MISSING_ROW_UNANSWERABLE, ID_COLUMNS
+  MISSING_ROW_UNANSWERABLE, FILTER
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_column", rows: """
@@ -82,6 +89,9 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_c
   Mutation.dropFilmTitled,           Mutation.dropFilmTitled(in.filmId:),                film_id,      KEY,
   Mutation.dropFilmTitled,           Mutation.dropFilmTitled(in.title:),                 title,        FILTER,
   Mutation.dropInventory,            Mutation.dropInventory(in.inventoryId:),            inventory_id, KEY,
+  Mutation.dropInventoryUnitInStore, Mutation.dropInventoryUnitInStore(in.id:),          inventory_id, KEY,     0
+  Mutation.dropInventoryUnitInStore, Mutation.dropInventoryUnitInStore(in.id:),          store_id,     FILTER,  1
+  Mutation.dropInventoryUnitInStore, Mutation.dropInventoryUnitInStore(in.storeId:),     store_id,     FILTER,
   Mutation.dropFilmsListed,          Mutation.dropFilmsListed(in.filmIds:),              film_id,      KEY,
   Mutation.dropFilm,                 Mutation.dropFilm(in.filmId:),                      film_id,      KEY,
   Mutation.dropFilmsOfYearBroadcast, Mutation.dropFilmsOfYearBroadcast(in.releaseYear:), release_year, FILTER,
@@ -89,7 +99,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_c
   Mutation.dropFilmTitledStrict,     Mutation.dropFilmTitledStrict(in.filmId:),          film_id,      KEY,
   Mutation.dropFilmTitledStrict,     Mutation.dropFilmTitledStrict(in.title:),           title,        FILTER,
   Mutation.dropInventoryUnit,        Mutation.dropInventoryUnit(in.id:),                 inventory_id, KEY,     0
-  Mutation.dropInventoryUnit,        Mutation.dropInventoryUnit(in.id:),                 store_id,     DROPPED, 1
+  Mutation.dropInventoryUnit,        Mutation.dropInventoryUnit(in.id:),                 store_id,     FILTER,  1
   Mutation.dropFilmActor,            Mutation.dropFilmActor(in.film:),                   film_id,      KEY,     0
   Mutation.dropFilmActor,            Mutation.dropFilmActor(in.actorId:),                actor_id,     KEY,
   """)
@@ -99,6 +109,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_k
   Mutation.dropBinByCode,        DELETE, storage_bin_code_key
   Mutation.dropFilmTitled,       DELETE, film_pkey
   Mutation.dropInventory,        DELETE, inventory_pkey
+  Mutation.dropInventoryUnitInStore, DELETE, inventory_pkey
   Mutation.dropFilmsListed,      DELETE, film_pkey
   Mutation.dropFilm,             DELETE, film_pkey
   Mutation.dropBinByCodeStrict,  DELETE, storage_bin_code_key

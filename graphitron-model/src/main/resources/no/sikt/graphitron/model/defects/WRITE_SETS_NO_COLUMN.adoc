@@ -1,5 +1,5 @@
 Reported at the mutation field.
 
-A `@mutation(typeName: UPDATE)` names its row by the key its input covers and writes the columns its other input fields bind. An input whose every field names the row, a key column or the dropped columns of the row's own node id, binds nothing to write, and an update setting nothing is no update.
+A `@mutation(typeName: UPDATE)` names its row by the key its input covers and writes the columns its other input fields bind. An input whose every field names the row, a key column or another column of the row's own node id, binds nothing to write, and an update setting nothing is no update.
 
 *Next step.* Add an input field for a column to set, outside the key. See xref:directives/mutation.adoc[`@mutation`].

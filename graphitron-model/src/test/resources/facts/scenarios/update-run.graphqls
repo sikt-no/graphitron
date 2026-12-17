@@ -13,7 +13,8 @@
 # description, each a call may leave out. Mutation.reparentScene matches on its own id's film_id and
 # scene_no, the parent's film_id agreeing with it, and sets parent_scene_no and label.
 # Mutation.refileInventoryUnit keys inventory by the id of a node whose key carries store_id beside the
-# primary key: store_id is DROPPED, neither matched on nor set, and film_id alone is SET.
+# primary key, and no other input field binding store_id: the id names its row by both columns, so
+# inventory_id is the key, store_id a FILTER matched on beside it, and film_id alone is SET.
 #
 # The store states every shape and no defect.
 
@@ -79,7 +80,16 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_c
   Mutation.reparentScene,       parent_scene_no, UPDATE, SET,    TRUE
   Mutation.reparentScene,       label,           UPDATE, SET,    TRUE
   Mutation.refileInventoryUnit, inventory_id,    UPDATE, WHERE,  FALSE
+  Mutation.refileInventoryUnit, store_id,        UPDATE, WHERE,  FALSE
   Mutation.refileInventoryUnit, film_id,         UPDATE, SET,    TRUE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_column",
+    where: "coordinate = 'Mutation.refileInventoryUnit'", rows: """
+  coordinate,                   input_coordinate,                         column_name,  role,   position
+  Mutation.refileInventoryUnit, Mutation.refileInventoryUnit(in.id:),     inventory_id, KEY,    0
+  Mutation.refileInventoryUnit, Mutation.refileInventoryUnit(in.id:),     store_id,     FILTER, 1
+  Mutation.refileInventoryUnit, Mutation.refileInventoryUnit(in.filmId:), film_id,      SET,
   """)
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

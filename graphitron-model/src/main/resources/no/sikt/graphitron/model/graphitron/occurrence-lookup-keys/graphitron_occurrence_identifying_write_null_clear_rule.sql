@@ -2,8 +2,9 @@
 -- graphitron_occurrence_identifying_write_null_clear, off graphitron_occurrence_identifying_write_column
 -- just staged. Every column a nullable reference of an update's input carries, a node id carried back
 -- to the written table through one foreign key, and what an explicit null for the reference does to
--- it. KEPT: the column names the row, as the reference's own KEY or another input's, or another input
--- present on every call sets it, so the null leaves it to them. SHARED: other inputs a call may leave
+-- it. KEPT: the column names the row, as the reference's own KEY or another input's KEY or FILTER, a
+-- column the row's own node id encodes among them, or another input present on every call sets it,
+-- so the null leaves it to them. SHARED: other inputs a call may leave
 -- out set it, so the null clears it only where none of them is given a value, which only the call can
 -- say. CLEARED: nothing else binds it, so the null sets it null.
 SELECT c.graph_name, c.coordinate, c.input_coordinate, c.column_name, c.kind,
@@ -11,7 +12,7 @@ SELECT c.graph_name, c.coordinate, c.input_coordinate, c.column_name, c.kind,
                  OR EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column h
                              WHERE h.graph_name = c.graph_name AND h.coordinate = c.coordinate
                                AND h.column_name = c.column_name AND h.input_coordinate <> c.input_coordinate
-                               AND (h.role = 'KEY'
+                               AND (h.role IN ('KEY', 'FILTER')
                                     OR h.role = 'SET'
                                        AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_optional ho
                                                         WHERE ho.graph_name = h.graph_name
