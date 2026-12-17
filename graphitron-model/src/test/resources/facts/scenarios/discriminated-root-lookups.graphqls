@@ -68,7 +68,9 @@ input EventFacetFilter {
   note: [String!] @field(name: "note") @reference(path: [{key: "jti_event_note_event_fk"}]) @asFacet
 }
 
-input ContentFacetFilter { contentType: [String!] @field(name: "CONTENT_TYPE") @asFacet }
+input ContentFacetFilter { contentType: [ContentKind!] @field(name: "CONTENT_TYPE") @asFacet }
+
+enum ContentKind { FILM SHORT PODCAST }
 
 type Query {
   events: [Event!]!
