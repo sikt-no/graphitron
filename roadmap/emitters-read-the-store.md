@@ -801,15 +801,26 @@ consider an sql query a private thing and each emitter should have its own").
     * **L2c. The split query's parent input is `KeyedValues`** `open`. `BatchedRowsFragments`'
       `parentInput` and the index `SplitRowsMethodEmitter` reads move, then every mechanical walk caller,
       `ValuesJoinRowBuilder` going or listed under "Retired vocabulary"; `batch-lookups.adoc` follows.
-  * **L3. A batched list or single child is loaded from the store** `blocked`, on L2 and "The
-    root query fetchers are emitted from the store". It calls whichever `$project` unit the flip
+      Narrowed (2026-12-17): R1274's child load deletes the batched child paths, so L2c moves only the
+      callers that outlive it, `batchedRow` and `CorrelatedChain` for an `@lookupKey` child (L9), the
+      `@splitQuery` pivot and a child routine as first step.
+  * **L3. A batched list or single child is loaded from the store** `blocked`, taken by R1274's
+    landing 7 (Alf, 2026-12-17: the store takes every child shape, plain `@table` children included,
+    the discriminated load being the plain load with its participants' restriction, selection and
+    lookups), which lands it as 7b to 7j and re-points this node as each lands; list and single come
+    after L19. It reads its parent's key off whatever row fetched the parent, so it does not wait on
+    "The root query fetchers are emitted from the store". It calls whichever `$project` unit the flip
     chose (Alf, 2026-11-25). A loader is named by the response path, and by the tenant where the
     connection is routed; the arguments are held by the loader, not used to name it, so two aliases
     with equal arguments and different selections do not share a projection. Whether a field read off
     its parent under one occurrence and loaded under another dispatches or is refused is decided
     here.
-  * **L4. A child connection page is a `LATERAL` load** `blocked`, on L3 and "A connection page
-    calls its order's method". It reads the ordering relations S1 wrote, never
+  * **L4. A child connection page is a `LATERAL` load** `blocked`, taken by R1274's landing 7. Its
+    first slice is on trunk (`a675653f71`): a discriminated child connection, single- or
+    joined-table, is one keyed page per field through `KeyedValues`, cut per parent by `LATERAL`,
+    ordered by a `row_number()` ordinal, `totalCount` grouped on `__idx__`, admitted by one query
+    (`DiscriminatedAdmission`) naming each exclusion; plain children, conditions, routing,
+    multi-hop paths, `@orderBy` and per-parent facets follow in 7b to 7j. It reads the ordering relations S1 wrote, never
     `graphitron_occurrence_order`, which S4 deleted, and its per-parent order is asserted on its own,
     not against the walk's windowed page, which has no outer order and is not fixed.
   * **L5. A polymorphic child is one load** `blocked`, on L3 and the participant decision in "The
@@ -1120,7 +1131,7 @@ the store is not, each emitter's query being its own.
   * **A pivot's fetcher is emitted from the store** `open`. No store piece exists under `emit` yet;
     the pivot is a SelectField, inline in its parent's query, or behind an L3 load under `@splitQuery`.
   * **A batched child's fetcher is emitted from the store, on its stated connection** `blocked`,
-    on L3 and L4, which render it; this node retires most of `BatchedRowsFragments` once they land.
+    on L3 and L4, which render it, both R1274's landing 7; this node retires most of `BatchedRowsFragments` once they land.
     It does not wait for the projection units: its `$project` stays the walk's until that tier flips, as
     the store-emitted roots' does (Alf, 2026-11-25). A child `@routine` arrives as the first step of the
     split's join path, never as a `ROUTINE` producer: a split child routine is a `SELECT` producer
