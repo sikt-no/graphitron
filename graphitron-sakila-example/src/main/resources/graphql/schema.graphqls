@@ -1226,33 +1226,35 @@ type Query {
     # cross-table participant field rides the select list as a subselect, so the paginating
     # statement is the base table alone and one row is one entity.
     allContentConnection(last: Int, before: String): [Content!]! @asConnection
-    # Faceted twin of allContentConnection: facets on a connection over a @table interface. The
-    # counts read the base table under the page's own known-value restriction, so the PODCAST row
-    # no participant names is in no bucket, as it is on no page.
-    allContentFaceted(filter: ContentFacetFilter, last: Int, before: String): [Content!]! @asConnection
 
-    # Connection twin of allParties: the joined-table shape, where the paginating statement also
-    # carries the discriminator-gated detail LEFT JOIN. That join is proven 1:0..1 at build time
-    # (the detail's FK to the base is the detail's own PK), so it composes with seek and limit.
-    # party_id 3 is a base row with no detail row, and it appears mid-walk.
+    # Connection twin of allParties: the page is party's rows alone, each participant looked up on
+    # its detail table after it, so the page's seek and limit see one row per entity. party_id 3 is
+    # a base row with no detail row, and it appears mid-walk.
     allPartiesConnection(last: Int, before: String): [Party!]! @asConnection
 
-    # R389 composite-shared-key joined-table inheritance interface (composite counterpart of
-    # allParties). Each participant declares its own detail @table (jti_app_account / jti_person)
-    # joined to the base jti_subject on the composite key (jti_subject_id, subject_kind). That key
-    # re-declares the discriminator column subject_kind on the detail tables, so once a participant
-    # join fires an unqualified discriminator reference in the generated SELECT projection / LEFT JOIN
-    # ON-clause / WHERE filter is ambiguous and PostgreSQL rejects the query; the interface fetcher
-    # qualifies all three to the base table.
+    # Composite-shared-key joined-table inheritance (composite counterpart of allParties). Each
+    # participant declares its own detail @table (jti_app_account / jti_person), joined to the base
+    # jti_subject on the composite key (jti_subject_id, subject_kind), which re-declares the
+    # discriminator column on the detail tables. The page reads jti_subject alone and each
+    # participant's lookup joins its detail table on that key.
     allSubjects: [Subject!]!
 
-    # R389 fixture: first-class discriminated joined-table (class-table) inheritance. Party is a
-    # TableInterfaceType over the base table 'party'; each participant declares its OWN detail
-    # @table (party_individual / party_company), its inherited displayName via @reference back to
-    # the base, and its own columns on the detail table. The interface fetcher selects FROM party
-    # and emits a discriminator-gated LEFT JOIN per participant to its detail table, projecting the
-    # shared fields off the base and each participant's detail-exclusive columns off its detail alias.
+    # First-class discriminated joined-table (class-table) inheritance. Party is an interface over
+    # the base table 'party'; each participant declares its OWN detail @table (party_individual /
+    # party_company), its inherited displayName via @reference back to the base, and its own columns
+    # on the detail table. The root reads a page of party, the shared fields and the inherited
+    # displayName off the page row, then looks each participant present on the page up on its detail
+    # table by the key its join covers, one statement per participant.
     allParties: [Party!]!
+
+    # Joined-table inheritance over jti_event whose joins are keys the detail tables share with
+    # the base beyond their own primary key: EventNote's foreign key is (event_id, event_kind) over
+    # its primary key event_id, EventBadge's covers a unique key beside its surrogate primary key.
+    # EventPlain sits on jti_event itself. The page reads jti_event; EventNote and EventBadge are
+    # each looked up after it, and event 4 is a NOTE with no note row, which still answers its
+    # eventId and title off the page row.
+    allEvents: [Event!]!
+    allEventsConnection(first: Int, after: String): [Event!]! @asConnection
 
     # R389 standalone use: a joined-table concrete type queried outside its interface. The fetcher
     # selects FROM party_individual and resolves the inherited displayName through the parent
@@ -4807,9 +4809,8 @@ input ActorFacetFilter {
         @reference(path: [{key: "film_actor_actor_id_fkey"}, {key: "film_actor_film_id_fkey"}])
 }
 
-# A facet on the discriminator column of a @table interface, for Query.allContentFaceted and
-# Film.filmContentsFaceted. The column holds the content_kind enum, so the filter takes its values as
-# a GraphQL enum.
+# A facet on the discriminator column of a @table interface, for Film.filmContentsFaceted. The column
+# holds the content_kind enum, so the filter takes its values as a GraphQL enum.
 input ContentFacetFilter {
     contentType: [ContentKind!] @field(name: "CONTENT_TYPE") @asFacet
 }
@@ -5076,16 +5077,13 @@ type FanOwner @table(name: "fan_owner") {
         @asConnection @reference(path: [{key: "fan_base_fan_owner_id_fkey"}])
 }
 
-# R389 COMPOSITE-shared-key discriminated joined-table inheritance fixture (the composite counterpart
-# of the single-column Party fixture). Subject is a discriminated interface over the base jti_subject;
+# Composite-shared-key discriminated joined-table inheritance fixture (the composite counterpart of
+# the single-column Party fixture). Subject is a discriminated interface over the base jti_subject;
 # each concrete type declares its OWN detail @table (jti_app_account / jti_person). The shared
 # composite key (subjectId + subjectKind) is present on the detail tables too (it is their composite
 # PK = composite FK to the base), so those fields carry no @reference; only the base-only displayName
-# does. clientId / fullName are the participants' own detail columns. The defining stress dimension
-# carries over from the R388 workaround this replaces: subject_kind is re-declared on the detail
-# tables via the composite key, so the generated interface fetcher must qualify the discriminator to
-# the base table at the SELECT projection, the LEFT JOIN ON-clause, and the WHERE filter, or
-# PostgreSQL rejects the query as ambiguous once a participant join fires.
+# does. clientId / fullName are the participants' own detail columns. subject_kind is re-declared on
+# the detail tables, so the read qualifies the discriminator to the base table wherever it names it.
 interface Subject @table(name: "jti_subject") @discriminate(on: "subject_kind") {
     subjectId:   Int!    @field(name: "jti_subject_id")
     subjectKind: String! @field(name: "subject_kind")
@@ -5106,13 +5104,11 @@ type Person implements Subject @table(name: "jti_person") @discriminator(value: 
     fullName:    String  @field(name: "full_name")
 }
 
-# R389 first-class discriminated joined-table (class-table) inheritance fixture (single-column
-# shared PK). Party is a TableInterfaceType over the base table 'party' (discriminator party_kind).
-# Each concrete type declares its OWN detail @table; partyId is the shared single-column PK (present
-# on the detail too, so no @reference); displayName is base-only and carries @reference back to the
-# base; birthDate / orgNumber are the participants' own detail columns. Contrast the R388 Subject
-# fixture above, where every participant used @table("jti_subject") (the base) and referenced OUT to
-# detail tables — the workaround R389 replaces.
+# First-class discriminated joined-table (class-table) inheritance fixture (single-column shared
+# PK). Party is an interface over the base table 'party' (discriminator party_kind). Each concrete
+# type declares its OWN detail @table; partyId is the shared single-column PK (present on the detail
+# too, so no @reference); displayName is base-only and carries @reference back to the base;
+# birthDate / orgNumber are the participants' own detail columns.
 interface Party @table(name: "party") @discriminate(on: "party_kind") {
     partyId:     Int!    @field(name: "party_id")
     displayName: String! @field(name: "display_name")
@@ -5128,6 +5124,31 @@ type Company implements Party @table(name: "party_company") @discriminator(value
     partyId:     Int!    @field(name: "party_id")
     displayName: String! @reference(path: [{key: "party_company_party_id_fkey"}]) @field(name: "display_name")
     orgNumber:   String  @field(name: "org_number")
+}
+
+# Joined-table inheritance over jti_event, for Query.allEvents: EventPlain on the base itself, and
+# EventNote and EventBadge on detail tables of their own, each reading title off the base through
+# its join and a column of its own.
+interface Event @table(name: "jti_event") @discriminate(on: "event_kind") {
+    eventId: Int!   @field(name: "event_id")
+    title:   String @field(name: "title")
+}
+
+type EventPlain implements Event @table(name: "jti_event") @discriminator(value: "PLAIN") {
+    eventId: Int!   @field(name: "event_id")
+    title:   String @field(name: "title")
+}
+
+type EventNote implements Event @table(name: "jti_event_note") @discriminator(value: "NOTE") {
+    eventId: Int!   @field(name: "event_id")
+    title:   String @reference(path: [{key: "jti_event_note_event_fk"}]) @field(name: "title")
+    note:    String @field(name: "note")
+}
+
+type EventBadge implements Event @table(name: "jti_event_badge") @discriminator(value: "BADGE") {
+    eventId: Int!   @field(name: "event_id")
+    title:   String @reference(path: [{key: "jti_event_badge_event_fk"}]) @field(name: "title")
+    badge:   String @field(name: "badge")
 }
 
 # stub-interface-union-fetchers.md Track B (B2): plain (multi-table) InterfaceType fixture.

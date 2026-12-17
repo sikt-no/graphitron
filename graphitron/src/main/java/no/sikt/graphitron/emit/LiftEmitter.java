@@ -519,10 +519,6 @@ public final class LiftEmitter {
             throw new IllegalArgumentException(row.participantType() + " on " + row.detail().sqlName()
                 + " has no key to be looked up by");
         }
-        var selectedField = ClassName.get("graphql.schema", "SelectedField");
-        var string = ClassName.get(String.class);
-        var grouped = ParameterizedTypeName.get(ClassName.get("java.util", "Map"), string,
-            ParameterizedTypeName.get(LIST, selectedField));
         var builder = MethodSpec.methodBuilder(methodName)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(ParameterizedTypeName.get(LIST, RECORD))
@@ -530,26 +526,7 @@ public final class LiftEmitter {
             .addParameter(DSL_CONTEXT, "dsl")
             .addParameter(ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD)), "page")
             .addStatement("if (page.isEmpty()) return $T.of()", LIST);
-        var restricted = CodeBlock.of("$T.restrictTo($L, $S)", selectionOccurrences,
-            ProjectionCalls.envSelection(selectionOccurrences, scope), row.participantType());
-        if (row.pageResidentFieldNames().isEmpty()) {
-            builder.addStatement("$T selection = $L", grouped, restricted);
-        } else {
-            var names = CodeBlock.join(row.pageResidentFieldNames().stream()
-                .map(name -> CodeBlock.of("$S", name)).toList(), ", ");
-            var set = ClassName.get("java.util", "Set");
-            // A field read off the page row is the page's to answer, so the lookup leaves it out.
-            builder.addStatement("$T<$T> pageResident = $T.of($L)", set, string, set, names)
-                .addStatement("$T selection = new $T<>()", grouped, ClassName.get("java.util", "LinkedHashMap"))
-                .beginControlFlow("for ($T<$T, $T<$T>> entry : $L.entrySet())",
-                    ClassName.get("java.util", "Map", "Entry"), string, LIST, selectedField, restricted)
-                .addStatement("$T<$T> kept = new $T<>()", LIST, selectedField, ARRAY_LIST)
-                .beginControlFlow("for ($T field : entry.getValue())", selectedField)
-                .addStatement("if (!pageResident.contains(field.getName())) kept.add(field)")
-                .endControlFlow()
-                .addStatement("if (!kept.isEmpty()) selection.put(entry.getKey(), kept)")
-                .endControlFlow();
-        }
+        builder.addCode(lookupSelection(row, selectionOccurrences, scope));
         builder.addComment("Nothing to read off the participant's row, or none of its rows on the page: no statement.")
             .beginControlFlow("if (selection.isEmpty() || page.stream().allMatch($T::isNull))",
                 ClassName.get("java.util", "Objects"))
@@ -573,6 +550,63 @@ public final class LiftEmitter {
         return builder.addCode(declareKeys(input, reads, CodeBlock.of("page")))
             .addCode(scatter("page.size()", statement))
             .addStatement("return rows")
+            .build();
+    }
+
+    /**
+     * The {@code selection} local of {@code row}'s lookup: the participant's own fields in the fetched
+     * field's selection, its page-resident ones dropped.
+     */
+    private static CodeBlock lookupSelection(ParticipantLookupQuery.Row row, ClassName selectionOccurrences,
+                                             ProjectionCalls.SelectionScope scope) {
+        var selectedField = ClassName.get("graphql.schema", "SelectedField");
+        var string = ClassName.get(String.class);
+        var grouped = ParameterizedTypeName.get(ClassName.get("java.util", "Map"), string,
+            ParameterizedTypeName.get(LIST, selectedField));
+        var code = CodeBlock.builder();
+        var restricted = CodeBlock.of("$T.restrictTo($L, $S)", selectionOccurrences,
+            ProjectionCalls.envSelection(selectionOccurrences, scope), row.participantType());
+        if (row.pageResidentFieldNames().isEmpty()) {
+            return code.addStatement("$T selection = $L", grouped, restricted).build();
+        }
+        var names = CodeBlock.join(row.pageResidentFieldNames().stream()
+            .map(name -> CodeBlock.of("$S", name)).toList(), ", ");
+        var set = ClassName.get("java.util", "Set");
+        // A field read off the page row is the page's to answer, so the lookup leaves it out.
+        return code.addStatement("$T<$T> pageResident = $T.of($L)", set, string, set, names)
+            .addStatement("$T selection = new $T<>()", grouped, ClassName.get("java.util", "LinkedHashMap"))
+            .beginControlFlow("for ($T<$T, $T<$T>> entry : $L.entrySet())",
+                ClassName.get("java.util", "Map", "Entry"), string, LIST, selectedField, restricted)
+            .addStatement("$T<$T> kept = new $T<>()", LIST, selectedField, ARRAY_LIST)
+            .beginControlFlow("for ($T field : entry.getValue())", selectedField)
+            .addStatement("if (!pageResident.contains(field.getName())) kept.add(field)")
+            .endControlFlow()
+            .addStatement("if (!kept.isEmpty()) selection.put(entry.getKey(), kept)")
+            .endControlFlow()
+            .build();
+    }
+
+    /**
+     * The fields {@code row}'s lookup selects for each participant row it finds, by
+     * {@link #participantLookup}'s own selection and projection and with no statement run: what a page
+     * row the lookup found no participant row for answers its participant's fields under, each
+     * {@code null}. Empty where the selection holds nothing to read off the participant's row.
+     */
+    public static MethodSpec participantShape(ParticipantLookupQuery.Row row, String methodName,
+                                              ClassName projection, ClassName selectionOccurrences,
+                                              ProjectionCalls.SelectionScope scope, boolean takesDsl) {
+        var fields = ParameterizedTypeName.get(LIST, ParameterizedTypeName.get(FIELD,
+            WildcardTypeName.subtypeOf(Object.class)));
+        var project = ProjectionCalls.fromGrouped(projection, CodeBlock.of("selection"),
+            CodeBlock.of("$L.as($S)", constants(row.detail()), TARGET), ProjectionCalls.NO_ROW_GATE, takesDsl);
+        return MethodSpec.methodBuilder(methodName)
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(fields)
+            .addParameter(ENV, "env")
+            .addParameter(DSL_CONTEXT, "dsl")
+            .addCode(lookupSelection(row, selectionOccurrences, scope))
+            .addStatement("if (selection.isEmpty()) return $T.of()", LIST)
+            .addStatement("return $L", project)
             .build();
     }
 

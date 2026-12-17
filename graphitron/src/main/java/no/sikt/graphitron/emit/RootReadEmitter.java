@@ -92,12 +92,14 @@ public final class RootReadEmitter {
     /**
      * Whether this emitter renders {@code root}: a list, one record or a connection's page, of a table or a
      * routine, in its order or as the request's {@code @orderBy} argument chooses, or a lookup's list or
-     * one record. A root over a discriminated table and a faceted connection are rendered elsewhere until
-     * their piece lands here; a lookup is never a connection.
+     * one record; or a root over a discriminated table the page read admits
+     * ({@link DiscriminatedPageQuery#admits}), which {@link DiscriminatedRootEmitter} renders. A faceted
+     * connection is rendered elsewhere until its piece lands here; a lookup is never a connection.
      */
     public static boolean renders(Emitted root) {
         return root.discriminated() == null && !root.faceted()
-            && (root.keys().isEmpty() || root.pageSize() == null);
+            && (root.keys().isEmpty() || root.pageSize() == null)
+            || DiscriminatedPageQuery.admits(root);
     }
 
     /**
@@ -124,7 +126,8 @@ public final class RootReadEmitter {
         if (!root.list()) {
             return RECORD;
         }
-        return root.keys().isEmpty() ? RESULT_OF_RECORD : LIST_OF_RECORD;
+        // A discriminated page's records are merged with their participants' rows after the fetch.
+        return root.keys().isEmpty() && root.discriminated() == null ? RESULT_OF_RECORD : LIST_OF_RECORD;
     }
 
     /**
@@ -164,6 +167,9 @@ public final class RootReadEmitter {
             throw new IllegalStateException("Graphitron generator bug (root read): " + root.coordinate()
                 + " is no read this emitter renders; its caller dispatched it here regardless");
         }
+        if (DiscriminatedPageQuery.admits(root)) {
+            return DiscriminatedRootEmitter.render(root, names, connection);
+        }
         boolean page = root.pageSize() != null;
         if (page && connection == null) {
             throw new IllegalStateException("Graphitron generator bug (root read): the store states "
@@ -188,7 +194,7 @@ public final class RootReadEmitter {
             CodeBlock.of("$L", source.terminal()), ProjectionCalls.NO_ROW_GATE, root.projectionTakesSession());
         if (page) {
             method.addCode(order(root, names, source.terminal(), true));
-            method.addCode(connectionPage(root, names, connection, source, projection));
+            method.addCode(connectionPage(root, names, connection, source, projection, CodeBlock.of("result")));
             return new Rendered(method.build(), source.helpers());
         }
 
@@ -251,7 +257,7 @@ public final class RootReadEmitter {
      * and for a list the {@code orderBy} local of its sort fields; a page orders, seeks and reads its
      * cursor through the carrier itself.
      */
-    private static CodeBlock order(Emitted root, Names names, String table, boolean page) {
+    static CodeBlock order(Emitted root, Names names, String table, boolean page) {
         var code = CodeBlock.builder();
         if (root.choice() != null) {
             var helper = names.orderByHelper(root.parentType(), root.fieldName());
@@ -299,10 +305,12 @@ public final class RootReadEmitter {
      * projection, the seek over it, the order's carrier ordering and seeking where the page reads its
      * default order and the helper's where the request's argument chooses it, and the store's
      * connection class built over the page, its count reading the same source and condition the page
-     * ran under on the root's own connection where the store states one, else on the request's.
+     * ran under on the root's own connection where the store states one, else on the request's. The
+     * connection is built over {@code rows}, an expression of the page's records read off the fetched
+     * {@code result}.
      */
-    private static CodeBlock connectionPage(Emitted root, Names names, ConnectionsQuery.FieldConnection connection,
-            Source source, CodeBlock projection) {
+    static CodeBlock connectionPage(Emitted root, Names names, ConnectionsQuery.FieldConnection connection,
+            Source source, CodeBlock projection, CodeBlock rows) {
         var helper = names.connectionHelper();
         var code = CodeBlock.builder();
         code.addStatement("Integer first = env.getArgument($S)", "first");
@@ -329,7 +337,8 @@ public final class RootReadEmitter {
         var count = ConnectionConstruction.countOf(CodeBlock.of("new $T($L, pageCondition).count($L)",
             helper.nestedClass("Scoped"), source.from(),
             ConnectionConstruction.closureDsl(helper, root.connection() != null, ConnectionConstruction.COUNT_ENV)));
-        return code.addStatement("return $L", ConnectionConstruction.build(helper, connection, "result", count, null))
+        code.addStatement("$T rows = $L", LIST_OF_RECORD, rows);
+        return code.addStatement("return $L", ConnectionConstruction.build(helper, connection, "rows", count, null))
             .build();
     }
 
@@ -339,7 +348,7 @@ public final class RootReadEmitter {
      * rows off, what the select runs over, its joins on, the shape its answer takes, and the helpers its
      * declarations call, which go into the class beside the body.
      */
-    private record Source(CodeBlock declarations, String terminal, CodeBlock from, Shape shape,
+    record Source(CodeBlock declarations, String terminal, CodeBlock from, Shape shape,
                           List<MethodSpec> helpers) {
 
         /** A source whose answer is the shape the root states, calling no helper. */
@@ -354,7 +363,7 @@ public final class RootReadEmitter {
     }
 
     /** The shape a source's answer takes. */
-    private sealed interface Shape {
+    sealed interface Shape {
 
         /** The root's own: its list, its one record or its connection's page. */
         record Stated() implements Shape {}
@@ -367,7 +376,7 @@ public final class RootReadEmitter {
     }
 
     /** A table, read whole. */
-    private static Source table(TableRef table) {
+    static Source table(TableRef table) {
         String local = localOf(table);
         return new Source(declare(table, local), local, CodeBlock.of("$L", local));
     }
@@ -619,7 +628,7 @@ public final class RootReadEmitter {
     }
 
     /** {@code <Conditions>.<field>Condition(<table>, env.getArguments()[, env][, dsl])}. */
-    private static CodeBlock conditionCall(Emitted root, Names names, String terminal) {
+    static CodeBlock conditionCall(Emitted root, Names names, String terminal) {
         var call = CodeBlock.builder().add("$T.$L($L, env.getArguments()", names.conditionsClass(root.parentType()),
             names.conditionMethod(root.parentType(), root.fieldName()), terminal);
         if (root.condition().takesContext()) {

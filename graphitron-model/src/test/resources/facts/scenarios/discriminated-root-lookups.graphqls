@@ -1,0 +1,76 @@
+# Query roots over interfaces a discriminator tells apart, read as a page of the shared table: one
+# mixing a participant on the shared table with participants on detail tables of their own, and one
+# whose participants all share it.
+#
+# Event's participants are told apart by event_kind on jti_event. Plain sits on jti_event itself. Note
+# joins jti_event_note by jti_event_note_event_fk, a composite key whose columns hold Note's primary
+# key event_id; Badge joins jti_event_badge by jti_event_badge_event_fk, covering a unique key beside
+# its surrogate primary key. Each reads title off jti_event through its join, a field the page row
+# answers, and a column of its own table, which its lookup reads. Query.events reads them as a list
+# and Query.eventsPage as a connection, whose nodes are the page's as the list's are.
+# Ledger's one participant, Memo, joins jti_event_memo by jti_event_memo_ledger_fk, and Query.ledger
+# reads it as one record. Content's participants share content, so Query.contents looks nothing up.
+# Nothing here is refused.
+
+interface Event @table(name: "jti_event") @discriminate(on: "event_kind") {
+  eventId: Int! @field(name: "event_id")
+}
+
+type Plain implements Event @table(name: "jti_event") @discriminator(value: "PLAIN") {
+  eventId: Int! @field(name: "event_id")
+  title: String @field(name: "title")
+}
+
+type Note implements Event @table(name: "jti_event_note") @discriminator(value: "NOTE") {
+  eventId: Int! @field(name: "event_id")
+  title: String @reference(path: [{key: "jti_event_note_event_fk"}]) @field(name: "title")
+  note: String @field(name: "note")
+}
+
+type Badge implements Event @table(name: "jti_event_badge") @discriminator(value: "BADGE") {
+  eventId: Int! @field(name: "event_id")
+  title: String @reference(path: [{key: "jti_event_badge_event_fk"}]) @field(name: "title")
+  badge: String @field(name: "badge")
+}
+
+interface Ledger @table(name: "jti_ledger") @discriminate(on: "ledger_kind") {
+  ledgerId: Int! @field(name: "ledger_id")
+}
+
+type Memo implements Ledger @table(name: "jti_event_memo") @discriminator(value: "MEMO") {
+  ledgerId: Int! @field(name: "event_id")
+  amount: Float @reference(path: [{key: "jti_event_memo_ledger_fk"}]) @field(name: "amount")
+  memo: String @field(name: "memo")
+}
+
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
+  contentId: Int! @field(name: "CONTENT_ID")
+  title: String! @field(name: "TITLE")
+}
+
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
+  contentId: Int! @field(name: "CONTENT_ID")
+  title: String! @field(name: "TITLE")
+}
+
+type ShortContent implements Content @table(name: "content") @discriminator(value: "SHORT") {
+  contentId: Int! @field(name: "CONTENT_ID")
+  title: String! @field(name: "TITLE")
+}
+
+type Query {
+  events: [Event!]!
+  eventsPage(first: Int, after: String): [Event!]! @asConnection
+  ledger: Ledger
+  contents: [Content!]!
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+# Each participant's title is read off the page row, under the base it is looked up from.
+extend schema @expectEquals(relation: "graphitron_occurrence_page_resident", rows: """
+  coordinate,  base_table, participant_type, target_type
+  Badge.title, jti_event,  Badge,            String
+  Memo.amount, jti_ledger, Memo,             Float
+  Note.title,  jti_event,  Note,             String
+  """)

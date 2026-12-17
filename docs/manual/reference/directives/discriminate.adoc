@@ -49,6 +49,8 @@ An implementer may carry a xref:table.adoc[`@table`] of its own, a detail table 
 
 Graphitron infers the join where the detail table holds exactly one such foreign key. Where it holds several, name one with xref:discriminator.adoc[`@discriminator(reference:)`]; where it holds none, the build fails at `@discriminator`. A foreign key whose columns cover neither the primary key nor a unique constraint, such as an audit column pointing back at the interface's table, is not a candidate and needs no naming.
 
+A root `Query` field returning the interface, as a list, one record or a connection, reads a page of the interface's table, restricted to the values its implementers state, then looks each implementer on a table of its own up by the key its join covers: one statement for the page and one per such implementer with rows on the page and a selected field read off its own row. A field the implementer reads off the interface's table through its join, an inherited column, is answered from the page row, so a row of the interface's table with no detail row still resolves its shared and inherited fields, its own columns `null`. A connection pages over the interface's table alone, so its seek and limit count one row per entity.
+
 == Constraints
 
 * The interface must carry xref:table.adoc[`@table`]; without it there is no shared table to branch on, and the build fails. A union cannot carry `@table`, so a union with `@discriminate` always fails this way.
@@ -58,6 +60,7 @@ Graphitron infers the join where the detail table holds exactly one such foreign
 * Every implementing object must carry xref:table.adoc[`@table`] and declare xref:discriminator.adoc[`@discriminator(value:)`]. The build fails at `@discriminate` naming each implementer that lacks either, since no value could tell its rows apart.
 * No two implementers may declare the same value. The build fails at each of them, since the value would tell neither apart.
 * An implementer sits on the interface's `@table`, or on a table of its own joined to it, as <<participants-on-a-table-of-their-own>> describes. For polymorphism across unrelated tables, with no shared table holding a discriminator, omit `@discriminate` and use the multi-table fetcher instead.
+* A root `Query` connection over the interface surfaces no `@asFacet` counts yet: it is xref:../defects.adoc#faceted-discriminated-root-unsupported[`FACETED_DISCRIMINATED_ROOT_UNSUPPORTED`]. The same connection under another type has its facets generated.
 * A field returning an interface one of whose implementers is on a detail table of its own does not filter its rows yet: a `@condition` or a column-compared argument on it is refused as xref:../defects.adoc#joined-table-condition-unsupported[`JOINED_TABLE_CONDITION_UNSUPPORTED`].
 * `@discriminate` cannot be combined with disjoint-table union members. The same single-table requirement applies.
 

@@ -123,7 +123,8 @@ public final class GraphitronSchemaClassGenerator {
                                           String outputPackage, boolean federationLink, ClassName connections,
                                           ClassName vouchers, ClassName generatedScalars,
                                           java.util.Set<String> generatedScalarNames, boolean entityDispatch,
-                                          no.sikt.graphitron.emit.ConstructEmission constructs) {
+                                          no.sikt.graphitron.emit.ConstructEmission constructs,
+                                          Map<String, Map<String, String>> joinedRoutes) {
         String schemaPackage = outputPackage + ".schema";
 
         boolean hasQuery = false, hasMutation = false, hasSubscription = false;
@@ -192,11 +193,15 @@ public final class GraphitronSchemaClassGenerator {
             .sorted(Map.Entry.comparingByKey())
             .forEach(e -> {
                 var tit = (TableInterfaceType) e.getValue();
-                var tableBound = tit.participants().stream()
+                var routes = new java.util.LinkedHashMap<String, String>();
+                tit.participants().stream()
                     .filter(p -> p instanceof ParticipantRef.TableBacked tb && tb.discriminatorValue() != null)
                     .map(p -> (ParticipantRef.TableBacked) p)
-                    .toList();
-                if (tableBound.isEmpty()) return;
+                    .forEach(p -> routes.putIfAbsent(p.discriminatorValue(), p.typeName()));
+                // A participant on a table of its own the page read looks up, which the walk does not
+                // hold as a participant, routes by its value all the same.
+                joinedRoutes.getOrDefault(tit.name(), Map.of()).forEach(routes::putIfAbsent);
+                if (routes.isEmpty()) return;
                 var cb = CodeBlock.builder();
                 cb.add("codeRegistry.typeResolver($S, env -> {\n", tit.name()).indent();
                 cb.addStatement("$T record = ($T) env.getObject()", JOOQ_RECORD, JOOQ_RECORD);
@@ -208,10 +213,8 @@ public final class GraphitronSchemaClassGenerator {
                 cb.addStatement("String discriminatorValue = record.get($T.field($T.name($S)), String.class)",
                     JOOQ_DSL, JOOQ_DSL, MultiTablePolymorphicEmitter.DISCRIMINATOR_COLUMN);
                 cb.add("return switch (discriminatorValue) {\n").indent();
-                for (var p : tableBound) {
-                    cb.add("case $S -> env.getSchema().getObjectType($S);\n",
-                        p.discriminatorValue(), p.typeName());
-                }
+                routes.forEach((value, type) ->
+                    cb.add("case $S -> env.getSchema().getObjectType($S);\n", value, type));
                 cb.add("default -> null;\n");
                 cb.unindent().add("};\n");
                 cb.unindent().add("});\n");

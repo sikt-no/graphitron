@@ -23,6 +23,8 @@ UNION
 -- A root field, which has no source and so no need: a service's the table its result's records
 -- are rows of, which the lift reaches; any other's each participant's table, or its type's, the
 -- type a connection carries for a field returning one, or a routine's function where neither is.
+-- A participant a discriminator tells apart lands on the table it shares with the others too, whose
+-- page the root reads and orders, besides its own where its columns sit apart.
 SELECT o.graph_name,
        o.coordinate,
        r.table_schema || '.' || r.table_name AS bound,
@@ -46,6 +48,19 @@ SELECT o.graph_name,
   JOIN graphitron_occurrence_producer p ON p.graph_name = o.graph_name AND p.coordinate = o.coordinate
   JOIN graphitron_occurrence_participant pt ON pt.graph_name = o.graph_name AND pt.coordinate = o.coordinate
  WHERE o.graph_name = ?1 AND o.kind = 'FIELD' AND p.start = 'ROOT' AND p.kind <> 'SERVICE'
+UNION
+SELECT o.graph_name,
+       o.coordinate,
+       pt.base_schema || '.' || pt.base_name AS bound,
+       'TABLE' AS kind,
+       pt.base_source_name AS table_source_name,
+       pt.base_schema AS table_schema,
+       pt.base_name AS table_name
+  FROM graphitron_occurrence o
+  JOIN graphitron_occurrence_producer p ON p.graph_name = o.graph_name AND p.coordinate = o.coordinate
+  JOIN graphitron_occurrence_participant pt ON pt.graph_name = o.graph_name AND pt.coordinate = o.coordinate
+ WHERE o.graph_name = ?1 AND o.kind = 'FIELD' AND p.start = 'ROOT' AND p.kind <> 'SERVICE'
+   AND pt.recognized_by = 'DISCRIMINATOR'
 UNION
 SELECT o.graph_name,
        o.coordinate,

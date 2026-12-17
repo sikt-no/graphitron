@@ -3,10 +3,14 @@
 # participants on tables of their own, which their tables tell apart; each takes a filter declaring a
 # facet, so each draws FACETED_CONNECTION_UNSUPPORTED at the field.
 #
+# A faceted query root over an interface a @discriminate column tells its participants apart in is not
+# generated yet either, its facets not counted over the discriminated page: Query.contents, whose
+# participants share content, and Query.subjects, whose participants sit on detail tables of their
+# own, each draw FACETED_DISCRIMINATED_ROOT_UNSUPPORTED at the field and nothing else.
+#
 # The near misses are every shape whose facets are generated: Query.customers at the root over a
 # @table-bound object, Store.customers under a table-bound type, fetched in a batch over its stores and
-# counted per store, and Query.contents and Film.contents over a @table interface its participants are
-# told apart in by a @discriminate column, at the root and under a type.
+# counted per store, and Film.contents over the discriminated interface under a type.
 
 type Customer @table(name: "customer") { firstName: String @field(name: "first_name") }
 type Staff @table(name: "staff") { firstName: String @field(name: "first_name") }
@@ -40,6 +44,17 @@ type Film @table(name: "film") {
     @asConnection @reference(path: [{key: "content_film_id_fkey"}]) @defaultOrder(primaryKey: true)
 }
 
+interface Subject @table(name: "jti_subject") @discriminate(on: "subject_kind") {
+  displayName: String! @field(name: "display_name")
+}
+
+type AppAccount implements Subject @table(name: "jti_app_account") @discriminator(value: "APP") {
+  displayName: String! @reference(path: [{key: "jti_app_account_subject_fk"}]) @field(name: "display_name")
+  clientId: String @field(name: "client_id")
+}
+
+input SubjectFilter { displayName: [String!] @field(name: "display_name") @asFacet }
+
 union Person = Customer | Staff
 
 interface Occupant @table(name: "customer") { firstName: String @field(name: "first_name") }
@@ -53,21 +68,26 @@ type Query {
   films: [Film!]!
   customers(filter: CustomerFilter): [Customer!]! @asConnection @defaultOrder(primaryKey: true)
   contents(filter: ContentFilter): [Content!]! @asConnection @defaultOrder(primaryKey: true)
+  subjects(filter: SubjectFilter): [Subject!]! @asConnection @defaultOrder(primaryKey: true)
   people(filter: PersonFilter): [Person!]! @asConnection
   occupants(filter: PersonFilter): [Occupant!]! @asConnection
 }
 
-extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'FACETED_CONNECTION_UNSUPPORTED'", rows: """
-  code,                           coordinate
-  FACETED_CONNECTION_UNSUPPORTED, Query.occupants
-  FACETED_CONNECTION_UNSUPPORTED, Query.people
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'FACET%'", rows: """
+  code,                                   coordinate
+  FACETED_CONNECTION_UNSUPPORTED,         Query.occupants
+  FACETED_CONNECTION_UNSUPPORTED,         Query.people
+  FACETED_DISCRIMINATED_ROOT_UNSUPPORTED, Query.contents
+  FACETED_DISCRIMINATED_ROOT_UNSUPPORTED, Query.subjects
   """)
 
-# The connections whose facets are generated, each a row; the two refused draw none.
+# The connections over one table's rows, each a row, the two discriminated roots among them; the
+# two over several tables draw none.
 extend schema @expectEquals(relation: "graphitron_occurrence_table_facets", rows: """
   coordinate
   Film.contents
   Query.contents
   Query.customers
+  Query.subjects
   Store.customers
   """)

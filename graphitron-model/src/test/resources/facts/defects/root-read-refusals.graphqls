@@ -17,20 +17,6 @@
 # the field, naming the type returned. Query.contentByKey looks up the interface a discriminator tells apart on content,
 # which is not generated yet: LOOKUP_DISCRIMINATED_UNSUPPORTED. Query.content reads the same interface
 # with no lookup, the near miss.
-#
-# A participant on a detail table of its own is joined onto the interface's table, and the root read
-# still takes that join from its first field whose path is one step from the detail table to the
-# shared one. Under Query.subjects, Person reads displayName through jti_person_subject_fk, the near
-# miss; AppAccount's join, jti_app_account_subject_fk, is known, but it has no such field for the
-# read to take it from: PARTICIPANT_DETAIL_UNJOINED, at the participant type, naming the shared
-# table. Under Query.parties,
-# Company is the near miss and Individual, a node whose id is encoded from its key, has a field
-# carrying a node id the joined read does not project yet: PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED,
-# naming the field.
-
-interface Node {
-  id: ID!
-}
 
 type Film @table(name: "film") {
   title: String
@@ -68,37 +54,6 @@ type ShortContent implements Content @table(name: "content") @discriminator(valu
   title:     String! @field(name: "TITLE")
 }
 
-interface Subject @table(name: "jti_subject") @discriminate(on: "subject_kind") {
-  subjectKind: String @field(name: "subject_kind")
-}
-
-type Person implements Subject @table(name: "jti_person") @discriminator(value: "PERSON") {
-  subjectKind: String @field(name: "subject_kind")
-  displayName: String @reference(path: [{key: "jti_person_subject_fk"}]) @field(name: "display_name")
-  fullName: String @field(name: "full_name")
-}
-
-type AppAccount implements Subject @table(name: "jti_app_account") @discriminator(value: "APP") {
-  subjectKind: String @field(name: "subject_kind")
-  clientId: String @field(name: "client_id")
-}
-
-interface Party @table(name: "party") @discriminate(on: "party_kind") {
-  partyId: Int @field(name: "party_id")
-}
-
-type Company implements Party @table(name: "party_company") @discriminator(value: "COMPANY") {
-  partyId: Int @field(name: "party_id")
-  displayName: String @reference(path: [{key: "party_company_party_id_fkey"}]) @field(name: "display_name")
-}
-
-type Individual implements Party & Node @table(name: "party_individual") @discriminator(value: "INDIVIDUAL")
-    @node(typeId: "Individual", keyColumns: ["party_id"]) {
-  partyId: Int @field(name: "party_id")
-  id: ID!
-  displayName: String @reference(path: [{key: "party_individual_party_id_fkey"}]) @field(name: "display_name")
-}
-
 type Query {
   films: [Film!]!
   translations: Texts
@@ -115,20 +70,14 @@ type Query {
   creditsByKey(film_id: [Int!] @lookupKey @field(name: "film_id")): [Credit]!
   content: [Content!]!
   contentByKey(contentId: [Int!] @lookupKey @field(name: "content_id")): [Content]!
-
-  subjects: [Subject!]!
-  parties: [Party!]!
 }
 
 # Each refusal at its site, by coordinate; the near misses draw none of them.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code IN ('PIVOT_AT_ROOT', 'SORT_KEY_ACROSS_PARTICIPANTS', 'LOOKUP_KEY_ON_UNBOUND_TYPE',
-    'LOOKUP_DISCRIMINATED_UNSUPPORTED', 'PARTICIPANT_DETAIL_UNJOINED',
-    'PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED')
+    'LOOKUP_DISCRIMINATED_UNSUPPORTED')
   """, rows: """
   coordinate,           code
-  AppAccount,           PARTICIPANT_DETAIL_UNJOINED
-  Individual,           PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED
   Query.castByKey,      LOOKUP_KEY_ON_UNBOUND_TYPE
   Query.castByLanguage, SORT_KEY_ACROSS_PARTICIPANTS
   Query.contentByKey,   LOOKUP_DISCRIMINATED_UNSUPPORTED
@@ -137,11 +86,9 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   Query.translations,   PIVOT_AT_ROOT
   """)
 
-extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('LOOKUP_DISCRIMINATED_UNSUPPORTED', 'LOOKUP_KEY_ON_UNBOUND_TYPE', 'PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED', 'PARTICIPANT_DETAIL_UNJOINED', 'PIVOT_AT_ROOT', 'SORT_KEY_ACROSS_PARTICIPANTS')",
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('LOOKUP_DISCRIMINATED_UNSUPPORTED', 'LOOKUP_KEY_ON_UNBOUND_TYPE', 'PIVOT_AT_ROOT', 'SORT_KEY_ACROSS_PARTICIPANTS')",
     rows: """
   code,                                   detail
-  PARTICIPANT_DETAIL_UNJOINED,            jti_subject
-  PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED, id
   LOOKUP_KEY_ON_UNBOUND_TYPE,             Cast
   SORT_KEY_ACROSS_PARTICIPANTS,           PATH
   LOOKUP_DISCRIMINATED_UNSUPPORTED,       Content

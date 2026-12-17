@@ -337,7 +337,7 @@ public final class EntryDefects {
 
     /**
      * The keys and lift defects' rule, {@link OccurrenceDepthDefects}. The stage raises its other
-     * families from rules of their own beside it, {@link #RESULT_SHAPES}, {@link #ROUTINE_RETURNS}, {@link #PARTICIPANT_DETAILS}, {@link #COLUMNS},
+     * families from rules of their own beside it, {@link #RESULT_SHAPES}, {@link #ROUTINE_RETURNS}, {@link #COLUMNS},
      * {@link #NEEDS}, {@link #FILTERS}, {@link #ROUTINE_WRITES}, {@link #ROUTINE_READ_PAYLOADS}, {@link #DML_WRITES}, {@link #SPLIT_QUERIES}, {@link #FACET_CARRIERS} and {@link #FACET_REFERENCES}: H2 keeps a parsed copy of a union
      * at every level of its nesting, so no rule nests one deeper than seven.
      */
@@ -353,13 +353,6 @@ public final class EntryDefects {
     public static final Rule ROUTINE_RETURNS =
         Rule.file("graphitron", "occurrence-depth-defects",
             "graphitron_occurrence_routine_return_entry_defect_rule");
-
-    /**
-     * The detail-table participants of a discriminated root read that its joined read cannot serve.
-     */
-    public static final Rule PARTICIPANT_DETAILS =
-        Rule.file("graphitron", "occurrence-depth-defects",
-            "graphitron_occurrence_participant_detail_entry_defect_rule");
 
     /**
      * A filter on a field returning a discriminated interface with a participant on a table of its

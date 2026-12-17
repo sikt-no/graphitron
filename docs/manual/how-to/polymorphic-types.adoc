@@ -57,6 +57,8 @@ type Flag implements Event @table(name: "jti_event_flag")
 
 A foreign key on another column, such as an audit column `changed_by` pointing back at the interface's table, covers neither the primary key nor a unique constraint, so it is never a candidate and needs no naming. See xref:../reference/directives/discriminate.adoc#participants-on-a-table-of-their-own[`@discriminate`: participants on a table of their own].
 
+At the root, a `Query` field returning the interface reads a page of the interface's table and looks each implementer on a table of its own up after it, one statement per implementer the page holds rows of. The page answers what an implementer reads off the interface's table, so a row with no detail row still resolves those fields, and a connection pages over one row per entity. A faceted root connection over the interface is not generated yet: xref:../reference/directives/asFacet.adoc#constraints[`@asFacet` constraints].
+
 == Multi-table: omit `@discriminate`
 
 When the implementers live on different tables, drop `@discriminate` from the interface (or use a union, which never carries one). The interface itself stays unbound; it carries no xref:../reference/directives/table.adoc[`@table`], because there is no shared backing storage:

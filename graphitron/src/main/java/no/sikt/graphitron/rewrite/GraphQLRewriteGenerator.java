@@ -380,9 +380,31 @@ public class GraphQLRewriteGenerator {
         // arguments and the input types only its arguments reach, so the walk's verdict there is not
         // asked either.
         var silenced = services.walkSilenced();
+        // A participant on a table of its own whose every occurrence is a query root the page read
+        // takes is looked up by its join's key, the walk not reading it, so the walk's refusal at the
+        // type is not asked either. Read only over a store that refuses nothing, whose root reads it
+        // states whole.
+        var pageOnly = store == null || !storeFacts.violations().isEmpty()
+            ? java.util.Set.<String>of()
+            : no.sikt.graphitron.emit.DiscriminatedPageQuery.pageOnlyParticipants(store,
+                no.sikt.graphitron.emit.RootQuery.read(store));
+        // So is what the walk defers at such a participant's fields for the joined re-projection, a
+        // route no occurrence of its interfaces takes.
+        var pageOnlyFields = new java.util.HashSet<String>();
+        if (!pageOnly.isEmpty()) {
+            for (var type : schema.types().values()) {
+                if (type instanceof no.sikt.graphitron.rewrite.model.GraphitronType.TableInterfaceType) {
+                    schema.joinedTableReprojectionOf(type.name()).deferrals().stream()
+                        .filter(deferral -> pageOnly.contains(deferral.typeName()))
+                        .forEach(deferral -> pageOnlyFields.add(deferral.typeName() + "." + deferral.fieldName()));
+                }
+            }
+        }
         var walkErrors = new GraphitronSchemaValidator(services::owns).validate(schema).stream()
             .filter(error -> !storeOwned.contains(error.coordinate()))
             .filter(error -> error.coordinate() == null || !silenced.contains(error.coordinate()))
+            .filter(error -> error.coordinate() == null || !pageOnly.contains(error.coordinate()))
+            .filter(error -> error.coordinate() == null || !pageOnlyFields.contains(error.coordinate()))
             .toList();
         var fused = new ArrayList<>(walkErrors);
         fused.addAll(storeFacts.violations());
@@ -819,7 +841,7 @@ public class GraphQLRewriteGenerator {
             case ERROR_MAPPINGS -> ErrorMappingsClassGenerator.generate(schema, outputPackage, errorChannels);
             case SCHEMA_CLASS -> GraphitronSchemaClassGenerator.generate(schema, assembled, schemaShapeRows, outputPackage,
                 federationLink, connections, vouchers, generatedScalars, generatedScalarNames, entityDispatch,
-                constructs);
+                constructs, store == null ? Map.of() : no.sikt.graphitron.emit.DiscriminatedPageQuery.joinedRoutes(store));
             case QUERY_NODE_FETCHER -> QueryNodeFetcherClassGenerator.generate(store);
             case FACADE -> GraphitronFacadeGenerator.generate(schema, outputPackage, federationLink,
                 no.sikt.graphitron.model.schema.OneOfDirectiveSdl.usesOneOf(assembled), sessionIdentity, vouches,

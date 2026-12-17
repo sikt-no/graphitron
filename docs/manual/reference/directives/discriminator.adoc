@@ -57,6 +57,8 @@ type Flag implements Event @table(name: "jti_event_flag")
 
 The rule is coverage, not equality: a foreign key qualifies where its columns cover every column of the implementer table's primary key or of one of its unique constraints. Each implementer row then names one row of the interface's table, and each row of the interface's table is specialised by at most one implementer row. A key that also carries the discriminator column, as both keys above do, qualifies, and so does a key on a `UNIQUE` column of an implementer table whose primary key is a surrogate of its own.
 
+A root `Query` field returning `Event` reads a page of `jti_event` and then looks `Note` and `Flag` up on their own tables by the key their joins cover, one statement each where the page holds their rows and the query selects a field off their own row; see xref:discriminate.adoc#participants-on-a-table-of-their-own[participants on a table of their own].
+
 == Constraints
 
 * `@discriminator` is only meaningful on objects that implement an interface decorated with xref:discriminate.adoc[`@discriminate`]. The build rejects it on objects whose implemented interfaces have no discriminator column.

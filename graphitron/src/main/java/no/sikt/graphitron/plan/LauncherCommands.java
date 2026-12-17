@@ -283,7 +283,7 @@ public final class LauncherCommands {
 
     /**
      * A root the store states whole that RootReadEmitter does not render yet, read off its occurrence:
-     * a root over a discriminated table, or a faceted connection. The table its rows are of, projected
+     * a faceted connection over a plain table. The table its rows are of, projected
      * by its type's unit, its condition method where its table has one, called as the store says it is
      * defined, and a list in its default order or one record, or a connection's page. A single record
      * is null exactly when the read finds no row. A lookup is RootReadEmitter's.
@@ -293,6 +293,11 @@ public final class LauncherCommands {
         if (!root.keys().isEmpty()) {
             throw new IllegalStateException("Graphitron generator bug (root launcher): the store states the lookup "
                 + root.coordinate() + " whole and RootReadEmitter does not render it; a lookup is rendered there");
+        }
+        if (root.discriminated() != null) {
+            throw new IllegalStateException("Graphitron generator bug (root launcher): the store states "
+                + root.coordinate() + " a discriminated root the page read does not take, a faceted connection"
+                + " FACETED_DISCRIMINATED_ROOT_UNSUPPORTED refuses");
         }
         var where = root.condition() == null ? null
             : new GlueCall(units.conditionMethod(root.parentType(), root.fieldName()),
@@ -319,8 +324,7 @@ public final class LauncherCommands {
         return new LauncherCommand(
             units.launcherMethod(root.parentType(), root.fieldName()),
             FieldCoordinates.coordinates(root.parentType(), root.fieldName()),
-            root.discriminated() != null ? discriminatedSourceOf(root, units)
-                : new LaunchSource.AnchorTable(root.table(), units.typeClass(root.returnType())),
+            new LaunchSource.AnchorTable(root.table(), units.typeClass(root.returnType())),
             where,
             new Invocation.Direct(),
             new TenantStrategy.Single(),
@@ -416,71 +420,6 @@ public final class LauncherCommands {
         return new no.sikt.graphitron.rewrite.model.JoinStep.Hop(
             new no.sikt.graphitron.rewrite.model.TableExpr.Catalog(step.target()), on, step.origin(), method,
             step.target().javaFieldName());
-    }
-
-    /**
-     * A discriminated root's source, read off the store: the shared table and its discriminating
-     * column, one branch per participant on it with its projection unit and its cross columns lowered
-     * as the walk lowers them, one branch per participant on a detail table of its own with the
-     * detail columns only it projects, the shared table's terms for those as the base slice, and the
-     * interface's shared fields as the selection restriction. A cross column's hop, and a detail
-     * table's step back to the shared table, is keyed by the foreign key its step rides, as the store
-     * states it.
-     */
-    private static LaunchSource.DiscriminatedTable discriminatedSourceOf(no.sikt.graphitron.emit.RootQuery.Emitted root,
-            GeneratedUnits units) {
-        var told = root.discriminated();
-        var branches = new ArrayList<LaunchSource.DiscriminatedTable.Branch>();
-        for (var participant : told.participants()) {
-            var crosses = participant.crossColumns().stream()
-                .map(cross -> new no.sikt.graphitron.rewrite.model.ParticipantRef.TableBound.CrossTableField(
-                    cross.fieldName(), cross.column(),
-                    new no.sikt.graphitron.rewrite.model.JoinStep.Hop(
-                        new no.sikt.graphitron.rewrite.model.TableExpr.Catalog(cross.target()),
-                        new no.sikt.graphitron.rewrite.model.On.ColumnPairs(
-                            new no.sikt.graphitron.rewrite.model.On.Keying.ForeignKey(cross.key()),
-                            cross.pairs().stream()
-                                .map(pair -> new no.sikt.graphitron.rewrite.model.JoinSlot.FkSlot(pair.from(), pair.to()))
-                                .toList()),
-                        root.table(), null, cross.target().javaFieldName()),
-                    participant.typeName() + "_" + cross.fieldName()))
-                .toList();
-            var tb = new no.sikt.graphitron.rewrite.model.ParticipantRef.TableBound(participant.typeName(),
-                root.table(), participant.value(), crosses);
-            branches.add(new LaunchSource.DiscriminatedTable.Branch.SingleTable(tb, units.typeClass(tb.typeName()),
-                crossTableTerms(tb, told.column())));
-        }
-        for (var joined : told.joined()) {
-            var hop = new no.sikt.graphitron.rewrite.model.JoinStep.Hop(
-                new no.sikt.graphitron.rewrite.model.TableExpr.Catalog(root.table()),
-                new no.sikt.graphitron.rewrite.model.On.ColumnPairs(
-                    new no.sikt.graphitron.rewrite.model.On.Keying.ForeignKey(joined.key()),
-                    joined.toBase().stream()
-                        .map(pair -> new no.sikt.graphitron.rewrite.model.JoinSlot.FkSlot(pair.from(), pair.to()))
-                        .toList()),
-                joined.detail(), null, root.table().javaFieldName());
-            var jtb = new no.sikt.graphitron.rewrite.model.ParticipantRef.JoinedTableBound(joined.typeName(),
-                joined.detail(), joined.value(), hop);
-            branches.add(new LaunchSource.DiscriminatedTable.Branch.JoinedDetail(jtb,
-                joined.details().entrySet().stream()
-                    .map(e -> new LaunchSource.DiscriminatedTable.DetailField(e.getKey(), e.getValue()))
-                    .toList()));
-        }
-        var knownValues = new ArrayList<String>();
-        told.participants().forEach(participant -> knownValues.add(participant.value()));
-        told.joined().forEach(joined -> knownValues.add(joined.value()));
-        return new LaunchSource.DiscriminatedTable(root.table(), told.column(), knownValues,
-            told.baseSlice().stream()
-                .<LaunchSource.DiscriminatedTable.BaseSliceTerm>map(term -> switch (term) {
-                    case no.sikt.graphitron.emit.RootQuery.BaseTerm.Inherited inherited ->
-                        new LaunchSource.DiscriminatedTable.BaseSliceTerm.InheritedRef(inherited.fieldName(),
-                            inherited.baseColumn());
-                    case no.sikt.graphitron.emit.RootQuery.BaseTerm.SharedKey key ->
-                        new LaunchSource.DiscriminatedTable.BaseSliceTerm.SharedKey(key.baseColumn(), key.alias());
-                })
-                .toList(),
-            branches,
-            new LaunchSource.DiscriminatedTable.SelectionRestriction(units.selectionOccurrences(), told.sharedFields()));
     }
 
     /**

@@ -4795,6 +4795,7 @@ class GraphQLQueryTest {
 
     @SuppressWarnings("unchecked")
     @Test
+    @Disabled("faceted discriminated roots are refused until facets on a discriminated root are taken")
     void allContentFaceted_countsOnlyRowsOfAKnownDiscriminatorValue() {
         // The seeded PODCAST row names no participant: it is on no page, so it is in no bucket.
         // Each bucket counts what filtering on its value returns.
@@ -12399,10 +12400,11 @@ class GraphQLQueryTest {
     void allParties_joinedTableInheritance_routesAndProjectsPerParticipantTable() {
         // Acceptance gate (single-column shared-PK fixture). Party is first-class discriminated
         // joined-table inheritance: each participant declares its OWN detail @table and its inherited
-        // displayName via @reference back to the base. The interface fetcher selects FROM party and
-        // LEFT JOINs each detail table gated by the participant's discriminator value. Correctness is
-        // a runtime property (join orientation, discriminator gating, NULL-through), so execute()
-        // carrying no errors plus the per-row assertions below are the proof, not the generated shape.
+        // displayName via @reference back to the base. The root reads a page of party, then looks
+        // each participant on the page up on its detail table: three statements. Correctness is a
+        // runtime property (key orientation, discriminator gating, a base row with no detail row), so
+        // execute() carrying no errors plus the per-row assertions below are the proof.
+        QUERY_COUNT.set(0);
         Map<String, Object> data = execute("""
             { allParties {
                 __typename
@@ -12412,6 +12414,7 @@ class GraphQLQueryTest {
                 ... on Company { orgNumber }
             } }
             """);
+        assertThat(QUERY_COUNT.get()).as("the page, Individual's lookup and Company's").isEqualTo(3);
         List<Map<String, Object>> items = (List<Map<String, Object>>) data.get("allParties");
         assertThat(items).hasSize(3);
 
@@ -12427,12 +12430,92 @@ class GraphQLQueryTest {
         assertThat(sikt.get("orgNumber")).isEqualTo("NO-919477822");
         assertThat(sikt.get("birthDate")).as("the sibling participant's own column is absent on Company rows").isNull();
 
-        // NULL-through: the INDIVIDUAL base row with no matching party_individual detail row still
-        // routes correctly and resolves its base fields, with the detail column NULL.
+        // The INDIVIDUAL base row with no matching party_individual detail row still routes
+        // correctly and resolves its base fields, with the detail column NULL.
         var detached = items.stream().filter(i -> Integer.valueOf(3).equals(i.get("partyId"))).findFirst().orElseThrow();
         assertThat(detached.get("__typename")).isEqualTo("Individual");
         assertThat(detached.get("displayName")).isEqualTo("Detached Individual");
-        assertThat(detached.get("birthDate")).as("LEFT JOIN NULL-through: no detail row, so the detail column is NULL").isNull();
+        assertThat(detached.get("birthDate")).as("no detail row, so the detail column is NULL").isNull();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void allEvents_looksUpEachDetailParticipantOnThePageOnce() {
+        // Event's participants: EventPlain on jti_event itself, EventNote and EventBadge on detail
+        // tables joined by keys beyond their own primary key. The page reads jti_event, the row of a
+        // kind no participant states (ARCHIVED) left off; EventNote and EventBadge are each looked up
+        // once after it. Event 4 is a NOTE with no note row: it still routes and answers eventId and
+        // title off the page row, its note null.
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("""
+            { allEvents {
+                __typename
+                eventId
+                title
+                ... on EventNote { note }
+                ... on EventBadge { badge }
+            } }
+            """);
+        assertThat(QUERY_COUNT.get()).as("the page, EventNote's lookup and EventBadge's").isEqualTo(3);
+        List<Map<String, Object>> items = (List<Map<String, Object>>) data.get("allEvents");
+        assertThat(items).extracting(i -> i.get("eventId")).containsExactlyInAnyOrder(1, 2, 3, 4);
+        var byId = items.stream().collect(java.util.stream.Collectors.toMap(i -> (Integer) i.get("eventId"), i -> i));
+        assertThat(byId.get(1)).containsEntry("__typename", "EventNote").containsEntry("title", "Kickoff")
+            .containsEntry("note", "Agenda first");
+        assertThat(byId.get(2)).containsEntry("__typename", "EventBadge").containsEntry("title", "Launch")
+            .containsEntry("badge", "gold");
+        assertThat(byId.get(3)).containsEntry("__typename", "EventPlain").containsEntry("title", "Retro");
+        assertThat(byId.get(4)).containsEntry("__typename", "EventNote").containsEntry("title", "Detached note")
+            .containsEntry("note", null);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void allEvents_aSelectionThePageAnswersRunsOneStatement() {
+        // Every selected field is read off the page row: the shared ones and each participant's
+        // title through its join. No participant is looked up.
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("{ allEvents { __typename eventId title } }");
+        assertThat(QUERY_COUNT.get()).isEqualTo(1);
+        assertThat((List<Map<String, Object>>) data.get("allEvents"))
+            .extracting(i -> i.get("title")).containsExactlyInAnyOrder("Kickoff", "Launch", "Retro", "Detached note");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void allEventsConnection_pagesTheBaseAndLooksUpEachPage() {
+        // Two pages of two: the first holds events 1 and 2, a NOTE and a BADGE, so both are looked
+        // up; the second holds 3 and 4, a PLAIN and the NOTE with no note row, so only EventNote is.
+        QUERY_COUNT.set(0);
+        Map<String, Object> first = execute("""
+            { allEventsConnection(first: 2) {
+                edges { cursor node { __typename eventId ... on EventNote { note } ... on EventBadge { badge } } }
+                pageInfo { hasNextPage endCursor }
+            } }
+            """);
+        assertThat(QUERY_COUNT.get()).as("the page, EventNote's lookup and EventBadge's").isEqualTo(3);
+        var connection = (Map<String, Object>) first.get("allEventsConnection");
+        var edges = (List<Map<String, Object>>) connection.get("edges");
+        assertThat(edges).extracting(e -> ((Map<String, Object>) e.get("node")).get("eventId")).containsExactly(1, 2);
+        assertThat((Map<String, Object>) edges.get(0).get("node")).containsEntry("note", "Agenda first");
+        assertThat((Map<String, Object>) edges.get(1).get("node")).containsEntry("badge", "gold");
+        var pageInfo = (Map<String, Object>) connection.get("pageInfo");
+        assertThat(pageInfo.get("hasNextPage")).isEqualTo(true);
+
+        QUERY_COUNT.set(0);
+        Map<String, Object> second = execute("""
+            { allEventsConnection(first: 2, after: "%s") {
+                edges { node { __typename eventId ... on EventNote { note } ... on EventBadge { badge } } }
+                pageInfo { hasNextPage }
+            } }
+            """.formatted(pageInfo.get("endCursor")));
+        assertThat(QUERY_COUNT.get()).as("the page and EventNote's lookup").isEqualTo(2);
+        var secondConnection = (Map<String, Object>) second.get("allEventsConnection");
+        var nodes = ((List<Map<String, Object>>) secondConnection.get("edges")).stream()
+            .map(e -> (Map<String, Object>) e.get("node")).toList();
+        assertThat(nodes).extracting(n -> n.get("__typename")).containsExactly("EventPlain", "EventNote");
+        assertThat(nodes.get(1)).containsEntry("eventId", 4).containsEntry("note", null);
+        assertThat(((Map<String, Object>) secondConnection.get("pageInfo")).get("hasNextPage")).isEqualTo(false);
     }
 
     @Test

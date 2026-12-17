@@ -59,10 +59,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * fields alone runs no statement.
  *
  * <p>Note, Badge and Memo are read over the {@code defects/participant-field-residence} fact
- * document, whose one defect is another participant's, since the generator does not yet accept a
- * join whose key is not the foreign key's whole column set, so no scenario can hold them; AppAccount
- * over {@code scenarios/participant-detail-join}. The {@code jti_event} tables hold no seed rows,
- * so the rows each test reads are written in a transaction that is rolled back.
+ * document, whose one defect is another participant's and which holds the near misses of page
+ * residence beside them; AppAccount over {@code scenarios/participant-detail-join}. The rows each
+ * test reads are written in a transaction that is rolled back, under ids the fixture's seed rows do
+ * not take.
  */
 @ExecutionTier
 class ParticipantLookupExecutionTest {

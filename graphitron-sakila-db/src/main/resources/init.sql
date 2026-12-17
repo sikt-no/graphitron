@@ -620,6 +620,22 @@ INSERT INTO party_individual (party_id, birth_date) VALUES
 INSERT INTO party_company (party_id, org_number) VALUES
     (2, 'NO-919477822');
 
+-- jti_event seed data for the discriminated root over jti_event: a NOTE with its note row, a BADGE
+-- with its badge row, a PLAIN row on the base alone, a NOTE (event_id 4) with no note row, and a row
+-- of a kind no participant states (event_id 5), which no read of the interface returns.
+INSERT INTO jti_event (event_kind, title) VALUES
+    ('NOTE',  'Kickoff'),
+    ('BADGE', 'Launch'),
+    ('PLAIN', 'Retro'),
+    ('NOTE',  'Detached note'),
+    ('ARCHIVED', 'Old minutes');
+
+INSERT INTO jti_event_note (event_id, event_kind, note) VALUES
+    (1, 'NOTE', 'Agenda first');
+
+INSERT INTO jti_event_badge (event_id, event_kind, badge) VALUES
+    (2, 'BADGE', 'gold');
+
 -- Fan-out fixture for a discriminated interface's cross-table participant field. fan_detail holds
 -- MANY rows per fan_base row, and the FanAlpha participant's @reference traverses the FK in the
 -- reverse orientation (base -> detail), which the direction-blind slot model accepts. Reading that

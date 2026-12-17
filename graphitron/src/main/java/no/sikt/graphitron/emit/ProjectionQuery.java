@@ -720,14 +720,52 @@ public final class ProjectionQuery {
      * field, so no other participant's projection writes its name.
      */
     private static SelectField<Owner> aliasOwner(Field<String> graph, Field<String> type, Field<String> field) {
+        Field<String> byInterface = field(declaringInterface(graph, type, field));
+        return row(when(foldedParticipant(graph, type), coalesce(byInterface, type)),
+                field(foldedParticipant(graph, type).and(byInterface.isNull())))
+            .mapping((name, participant) -> new Owner(name, Boolean.TRUE.equals(participant)));
+    }
+
+    /**
+     * The type owning the name a projection writes for {@code type.field}, null where it is shared, as
+     * {@link #aliasOwner} states it: the same answer, for a reader that writes or reads one such name
+     * beside the projection.
+     */
+    static Field<String> aliasOwnerName(Field<String> graph, Field<String> type, Field<String> field) {
+        return when(foldedParticipant(graph, type), coalesce(field(declaringInterface(graph, type, field)), type));
+    }
+
+    /**
+     * Whether {@code type} is a participant a discriminated interface tells apart by a column of the
+     * table it sits on itself, so its projection is folded into one select list with its siblings'.
+     * A participant on a table of its own is read off its own row, which no sibling's projection
+     * shares, so it writes the shared names.
+     */
+    private static org.jooq.Condition foldedParticipant(Field<String> graph, Field<String> type) {
+        var pa = GRAPHITRON_OCCURRENCE_PARTICIPANT;
+        return exists(selectOne().from(pa)
+            .where(pa.GRAPH_NAME.eq(graph), pa.PARTICIPANT_TYPE.eq(type), pa.RECOGNIZED_BY.eq("DISCRIMINATOR"),
+                sameTable(pa)));
+    }
+
+    /** The participant row's table is the interface's own. */
+    private static org.jooq.Condition sameTable(no.sikt.graphitron.model.tables.GraphitronOccurrenceParticipant pa) {
+        return pa.TABLE_SOURCE_NAME.eq(pa.BASE_SOURCE_NAME).and(pa.TABLE_SCHEMA.eq(pa.BASE_SCHEMA))
+            .and(pa.TABLE_NAME.eq(pa.BASE_NAME));
+    }
+
+    /**
+     * The first, by name, of the discriminated interfaces folding {@code type} into their select list
+     * that declare {@code field}.
+     */
+    private static org.jooq.Select<? extends org.jooq.Record1<String>> declaringInterface(Field<String> graph,
+            Field<String> type, Field<String> field) {
         var pa = GRAPHITRON_OCCURRENCE_PARTICIPANT;
         var po = GRAPHITRON_OCCURRENCE.as("po");
         var pf = GRAPHITRON_FIELD.as("pf");
         var pft = GRAPHITRON_FIELD_TARGET.as("pft");
         var declared = GRAPHITRON_FIELD.as("declared");
-        var discriminated = exists(selectOne().from(pa)
-            .where(pa.GRAPH_NAME.eq(graph), pa.PARTICIPANT_TYPE.eq(type), pa.RECOGNIZED_BY.eq("DISCRIMINATOR")));
-        var declaringInterface = select(min(pft.TARGET_TYPE_NAME))
+        return select(min(pft.TARGET_TYPE_NAME))
             .from(pa)
             .join(po).on(po.GRAPH_NAME.eq(pa.GRAPH_NAME), po.COORDINATE.eq(pa.COORDINATE))
             .join(pf).on(pf.GRAPH_NAME.eq(po.GRAPH_NAME), pf.COORDINATE.eq(po.ELEMENT_COORDINATE))
@@ -735,10 +773,8 @@ public final class ProjectionQuery {
                 pft.FIELD_NAME.eq(pf.FIELD_NAME))
             .join(declared).on(declared.GRAPH_NAME.eq(pft.GRAPH_NAME), declared.TYPE_NAME.eq(pft.TARGET_TYPE_NAME),
                 declared.FIELD_NAME.eq(field))
-            .where(pa.GRAPH_NAME.eq(graph), pa.PARTICIPANT_TYPE.eq(type), pa.RECOGNIZED_BY.eq("DISCRIMINATOR"));
-        Field<String> byInterface = field(declaringInterface);
-        return row(when(discriminated, coalesce(byInterface, type)), field(discriminated.and(byInterface.isNull())))
-            .mapping((name, participant) -> new Owner(name, Boolean.TRUE.equals(participant)));
+            .where(pa.GRAPH_NAME.eq(graph), pa.PARTICIPANT_TYPE.eq(type), pa.RECOGNIZED_BY.eq("DISCRIMINATOR"),
+                sameTable(pa));
     }
 
     /**

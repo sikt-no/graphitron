@@ -24,13 +24,10 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_EDGE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENUM_VALUE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_CROSS_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ROOT_OPERATION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_INTERFACE_SHARED_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
@@ -96,12 +93,6 @@ public final class RootQuery {
     public enum Reason {
         /** Its rows may be several types', and the store states no read of them it generates. */
         POLYMORPHIC,
-        /**
-         * Its rows are told apart by a discriminator, and a participant on a detail table of its own reads
-         * a field the joined read does not project: a node id, or an inherited reference it would alias
-         * apart from another interface's read of the same type.
-         */
-        JOINED_DETAIL,
         /** It builds a connection the store states no order for, which paging needs. */
         NO_ORDER,
         /**
@@ -267,40 +258,30 @@ public final class RootQuery {
 
     /**
      * The participants of a root whose rows are told apart by a discriminator on the one table they
-     * share: the discriminating column, each participant with its value and the fields it reads one
-     * step off that table, and the fields its interface's participants answer under one alias.
+     * share, as {@link DiscriminatedPageQuery} states them: the discriminating column, each participant
+     * on that table with its value and the fields it reads one step off it, each participant on a table
+     * of its own with its value, its lookup and the fields the page row answers for it, and the fields
+     * its interface's participants answer under one alias, and the participants whose projection reads
+     * the session, which then takes the executing {@code DSLContext}.
      */
-    public record Discriminated(ColumnRef column, List<Participant> participants, List<Joined> joined,
-                                List<BaseTerm> baseSlice, List<String> sharedFields) {
+    public record Discriminated(ColumnRef column, List<Participant> participants,
+                                List<DiscriminatedPageQuery.Detail> details, List<String> sharedFields,
+                                java.util.Set<String> readsSession) {
         public Discriminated {
             Objects.requireNonNull(column, "column");
             participants = List.copyOf(participants);
-            joined = List.copyOf(joined);
-            baseSlice = List.copyOf(baseSlice);
+            details = List.copyOf(details);
             sharedFields = List.copyOf(sharedFields);
+            readsSession = java.util.Set.copyOf(readsSession);
         }
-    }
 
-    /**
-     * A participant on a detail table of its own, joined to the shared one by its key: its type and
-     * value, the detail table, the step from it back to the shared table with the foreign key it rides,
-     * and the detail columns only it projects, with their fields.
-     */
-    public record Joined(String typeName, String value, TableRef detail, List<Pair> toBase, ForeignKeyRef key,
-                         Map<String, ColumnRef> details) {
-        public Joined {
-            toBase = List.copyOf(toBase);
-            details = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(details));
+        /** The type of every participant, on the shared table and on tables of their own. */
+        public List<String> participantTypes() {
+            var types = new ArrayList<String>();
+            participants.forEach(participant -> types.add(participant.typeName()));
+            details.forEach(detail -> types.add(detail.typeName()));
+            return types;
         }
-    }
-
-    /** One term the shared table projects for the joined participants, once under one alias. */
-    public sealed interface BaseTerm {
-        /** An inherited field read off the shared table, under its field name. */
-        record Inherited(String fieldName, ColumnRef baseColumn) implements BaseTerm {}
-
-        /** A key column the detail table shares with the shared table, under the detail column's name. */
-        record SharedKey(ColumnRef baseColumn, String alias) implements BaseTerm {}
     }
 
     /** One participant of a discriminated root: its type, its discriminator value and its cross columns. */
@@ -576,7 +557,7 @@ public final class RootQuery {
         var lookups = lookups(store);
         var choices = choices(store);
         var maxPageSize = maxPageSize(store);
-        var discriminated = discriminated(store);
+        var discriminated = DiscriminatedPageQuery.read(store);
         // What fills each query root routine's parameters, the routine write's own reader, and the graph's
         // node id decodes, read only where a routine argument decodes one.
         var routineArguments = RoutineArgumentQuery.read(store, producers.stream()
@@ -696,6 +677,13 @@ public final class RootQuery {
                 throw new IllegalStateException("Graphitron generator bug (root routine read): the store states "
                     + at.coordinate() + " a routine connection surfacing facets, which"
                     + " FACETED_ROUTINE_CONNECTION_UNSUPPORTED defers");
+            }
+            // Facets over a discriminated page are not counted yet, which the store refuses as
+            // FACETED_DISCRIMINATED_ROOT_UNSUPPORTED.
+            if (faceted && told != null) {
+                throw new IllegalStateException("Graphitron generator bug (root read): the store states "
+                    + at.coordinate() + " a faceted connection over a discriminated interface, which"
+                    + " FACETED_DISCRIMINATED_ROOT_UNSUPPORTED refuses");
             }
             boolean list = connection || "RECORD_LIST".equals(at.shape());
             Integer pageSize = !connection ? null
@@ -1214,280 +1202,6 @@ public final class RootQuery {
         return out;
     }
 
-    /** A discriminated root's participants, or the reason the store does not state them whole yet. */
-    private record Told(Discriminated discriminated, Reason reason) {}
-
-    /**
-     * Each root whose participants are told apart by a discriminator: where every participant is a row
-     * of the one table they share, the discriminating column, each participant's value and cross
-     * columns, and the shared fields of the interface the root answers; where one reads a detail table
-     * of its own, that reason. A root whose participants are told apart by table is none of these.
-     */
-    private static Map<String, Told> discriminated(StoreHandle store) {
-        var x = GRAPHITRON_OCCURRENCE_PARTICIPANT;
-        var p = GRAPHITRON_OCCURRENCE_PRODUCER;
-        var o = GRAPHITRON_OCCURRENCE;
-        var f = GRAPHITRON_FIELD;
-        var ft = GRAPHITRON_FIELD_TARGET;
-        var c = SQL_COLUMN;
-        var graph = store.graphName();
-        record Stated(String coordinate, String type, String recognizedBy, String source, String schema, String table,
-                      String base, String column, String value, String target, String baseSource, String baseSchema) {}
-        var byCoordinate = new LinkedHashMap<String, List<Stated>>();
-        store.dsl()
-            .select(x.COORDINATE, x.PARTICIPANT_TYPE, x.RECOGNIZED_BY, x.TABLE_SOURCE_NAME, x.TABLE_SCHEMA,
-                x.TABLE_NAME, x.BASE_NAME, x.DISCRIMINATOR_COLUMN, x.DISCRIMINATOR_VALUE, ft.TARGET_TYPE_NAME,
-                x.BASE_SOURCE_NAME, x.BASE_SCHEMA)
-            .from(x)
-            .join(p).on(p.GRAPH_NAME.eq(x.GRAPH_NAME), p.COORDINATE.eq(x.COORDINATE), p.START.eq("ROOT"))
-            .join(o).on(o.GRAPH_NAME.eq(p.GRAPH_NAME), o.COORDINATE.eq(p.COORDINATE))
-            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
-            .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME), ft.FIELD_NAME.eq(f.FIELD_NAME))
-            .where(x.GRAPH_NAME.eq(graph))
-            .orderBy(x.COORDINATE, x.PARTICIPANT_TYPE)
-            .forEach(r -> byCoordinate.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(new Stated(r.value1(),
-                r.value2(), r.value3(), r.value4(), r.value5(), r.value6(), r.value7(), r.value8(), r.value9(),
-                r.value10(), r.value11(), r.value12())));
-        var sf = GRAPHITRON_INTERFACE_SHARED_FIELD;
-        var shared = new LinkedHashMap<String, List<String>>();
-        store.dsl().select(sf.INTERFACE_TYPE, sf.FIELD_NAME).from(sf).where(sf.GRAPH_NAME.eq(graph))
-            .orderBy(sf.INTERFACE_TYPE, sf.FIELD_NAME)
-            .forEach(r -> shared.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(r.value2()));
-        // The types some discriminated read takes as participants on the shared table: one of them on a
-        // detail table elsewhere would alias its inherited references two ways.
-        var singleTableParticipants = new java.util.HashSet<String>();
-        byCoordinate.values().forEach(stated -> stated.stream()
-            .filter(st -> "DISCRIMINATOR".equals(st.recognizedBy()) && st.table().equals(st.base()))
-            .forEach(st -> singleTableParticipants.add(st.type())));
-        var out = new LinkedHashMap<String, Told>();
-        byCoordinate.forEach((coordinate, stated) -> {
-            if (stated.stream().noneMatch(s -> "DISCRIMINATOR".equals(s.recognizedBy()))) {
-                return;
-            }
-            if (stated.stream().anyMatch(s -> !"DISCRIMINATOR".equals(s.recognizedBy()))) {
-                out.put(coordinate, new Told(null, Reason.POLYMORPHIC));
-                return;
-            }
-            var first = stated.getFirst();
-            var column = store.dsl().select(c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE)
-                .from(c)
-                .where(c.SOURCE_NAME.eq(first.baseSource()), c.TABLE_SCHEMA.eq(first.baseSchema()),
-                    c.TABLE_NAME.eq(first.base()), c.COLUMN_NAME.equalIgnoreCase(first.column()))
-                .fetchOne(r -> new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4()));
-            var participants = new ArrayList<Participant>();
-            var joined = new ArrayList<Joined>();
-            var baseSlice = new ArrayList<BaseTerm>();
-            var seen = new java.util.HashSet<String>();
-            Reason reason = column == null ? Reason.NOT_ONE_TABLE : null;
-            for (var s : stated) {
-                if (reason != null) {
-                    break;
-                }
-                if (s.table().equals(s.base())) {
-                    var crosses = crossColumns(store, s.type());
-                    if (crosses == null) {
-                        reason = Reason.NOT_ONE_TABLE;
-                    } else {
-                        participants.add(new Participant(s.type(), s.value(), crosses));
-                    }
-                } else {
-                    var detail = tableRef(store, s.source(), s.schema(), s.table());
-                    var join = detail == null ? null : joined(store, s.type(), s.value(), detail, s.base(),
-                        singleTableParticipants, baseSlice, seen);
-                    if (join == null) {
-                        reason = Reason.JOINED_DETAIL;
-                    } else {
-                        joined.add(join);
-                    }
-                }
-            }
-            out.put(coordinate, reason == null
-                ? new Told(new Discriminated(column, participants, joined, baseSlice,
-                    shared.getOrDefault(first.target(), List.of())), null)
-                : new Told(null, reason));
-        });
-        return out;
-    }
-
-    /**
-     * A participant on a detail table of its own, or {@code null} where the joined read does not state it
-     * whole. Its step back to the shared table is the one key path of a field of its own reaching that
-     * table in one step, the inherited field that names the join. Each field reading a column is placed
-     * by the table the column is on: one on the shared table is an inherited field the shared table
-     * projects under the field's name, one of the step's own columns a key it projects under the
-     * detail column's name, any other a detail column only this participant projects. The shared
-     * table's terms are added to {@code baseSlice} once per alias, the first participant's winning.
-     */
-    private static Joined joined(StoreHandle store, String type, String value, TableRef detail, String base,
-                                 java.util.Set<String> singleTableParticipants, List<BaseTerm> baseSlice,
-                                 java.util.Set<String> seen) {
-        var f = GRAPHITRON_FIELD;
-        var oc = GRAPHITRON_OCCURRENCE_COLUMN;
-        var ni = GRAPHITRON_OCCURRENCE_NODE_ID;
-        var sp = GRAPHITRON_JOIN_PATH_STEP;
-        var c = SQL_COLUMN;
-        var graph = store.graphName();
-        String toBase = null;
-        List<Pair> pairs = null;
-        for (var field : store.dsl().select(f.FIELD_NAME).from(f)
-                .where(f.GRAPH_NAME.eq(graph), f.TYPE_NAME.eq(type)).orderBy(f.ORDINAL).fetch(f.FIELD_NAME)) {
-            String coordinate = type + "." + field;
-            var steps = store.dsl().select(sp.POSITION, sp.FROM_TABLE, sp.TO_TABLE).from(sp)
-                .where(sp.GRAPH_NAME.eq(graph), sp.COORDINATE.eq(coordinate)).fetch();
-            if (steps.size() == 1 && steps.getFirst().value1() == 0 && detail.tableName().equals(steps.getFirst().value2())
-                    && base.equals(steps.getFirst().value3())) {
-                toBase = coordinate;
-                pairs = stepPairs(store, coordinate);
-                break;
-            }
-        }
-        if (toBase == null || pairs.isEmpty()) {
-            return null;
-        }
-        var key = foreignKey(store, toBase);
-        if (key == null) {
-            return null;
-        }
-        var details = new LinkedHashMap<String, ColumnRef>();
-        for (var field : store.dsl().select(f.FIELD_NAME).from(f)
-                .where(f.GRAPH_NAME.eq(graph), f.TYPE_NAME.eq(type)).orderBy(f.ORDINAL).fetch(f.FIELD_NAME)) {
-            String coordinate = type + "." + field;
-            if (store.dsl().fetchExists(ni, ni.GRAPH_NAME.eq(graph), ni.COORDINATE.eq(coordinate))) {
-                return null;
-            }
-            var read = store.dsl().select(oc.TABLE_NAME, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE)
-                .from(oc)
-                .join(c).on(c.SOURCE_NAME.eq(oc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(oc.TABLE_SCHEMA),
-                    c.TABLE_NAME.eq(oc.TABLE_NAME), c.COLUMN_NAME.eq(oc.COLUMN_NAME))
-                .where(oc.GRAPH_NAME.eq(graph), oc.COORDINATE.eq(coordinate))
-                .fetch();
-            if (read.size() != 1) {
-                continue;
-            }
-            var row = read.getFirst();
-            var column = new ColumnRef(row.value2(), row.value3(), row.value4(), row.value5());
-            if (base.equals(row.value1())) {
-                if (singleTableParticipants.contains(type)) {
-                    return null;
-                }
-                if (seen.add(field)) {
-                    baseSlice.add(new BaseTerm.Inherited(field, column));
-                }
-            } else if (detail.tableName().equals(row.value1())) {
-                var shared = pairs.stream()
-                    .filter(pair -> pair.from().sqlName().equalsIgnoreCase(column.sqlName()))
-                    .findFirst();
-                if (shared.isPresent()) {
-                    if (seen.add(column.sqlName())) {
-                        baseSlice.add(new BaseTerm.SharedKey(shared.get().to(), column.sqlName()));
-                    }
-                } else {
-                    details.put(field, column);
-                }
-            }
-        }
-        return new Joined(type, value, detail, pairs, key, details);
-    }
-
-    /** The column pairs of the one step of {@code coordinate}'s path, each from the table it leaves to the one it reaches. */
-    private static List<Pair> stepPairs(StoreHandle store, String coordinate) {
-        var sc = GRAPHITRON_JOIN_PATH_STEP_COLUMN;
-        var fc = SQL_COLUMN.as("fc");
-        var tc = SQL_COLUMN.as("tc");
-        return store.dsl()
-            .select(fc.COLUMN_NAME, fc.JOOQ_NAME, fc.BINDING_TYPE, fc.DATABASE_TYPE,
-                tc.COLUMN_NAME, tc.JOOQ_NAME, tc.BINDING_TYPE, tc.DATABASE_TYPE)
-            .from(sc)
-            .join(fc).on(fc.SOURCE_NAME.eq(sc.FROM_SOURCE_NAME), fc.TABLE_SCHEMA.eq(sc.FROM_SCHEMA),
-                fc.TABLE_NAME.eq(sc.FROM_TABLE), fc.COLUMN_NAME.eq(sc.FROM_COLUMN))
-            .join(tc).on(tc.SOURCE_NAME.eq(sc.TO_SOURCE_NAME), tc.TABLE_SCHEMA.eq(sc.TO_SCHEMA),
-                tc.TABLE_NAME.eq(sc.TO_TABLE), tc.COLUMN_NAME.eq(sc.TO_COLUMN))
-            .where(sc.GRAPH_NAME.eq(store.graphName()), sc.COORDINATE.eq(coordinate), sc.POSITION.eq(0))
-            .orderBy(sc.ORDINAL)
-            .fetch(r -> new Pair(new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4()),
-                new ColumnRef(r.value5(), r.value6(), r.value7(), r.value8())));
-    }
-
-    /**
-     * A participant type's cross columns, graphitron_field_cross_column's, each with its step's column
-     * pairs, the foreign key it rides, written or inferred (graphitron_join_path_step_key), and the
-     * column it reads past it;
-     * {@code null} where one has no column bound past its step or rides no foreign key.
-     */
-    private static List<Cross> crossColumns(StoreHandle store, String type) {
-        var cc = GRAPHITRON_FIELD_CROSS_COLUMN;
-        var sc = GRAPHITRON_JOIN_PATH_STEP_COLUMN;
-        var oc = GRAPHITRON_OCCURRENCE_COLUMN;
-        var fc = SQL_COLUMN.as("fc");
-        var tc = SQL_COLUMN.as("tc");
-        var c = SQL_COLUMN;
-        var graph = store.graphName();
-        var out = new ArrayList<Cross>();
-        for (var field : store.dsl().select(cc.FIELD_NAME).from(cc)
-                .where(cc.GRAPH_NAME.eq(graph), cc.TYPE_NAME.eq(type)).orderBy(cc.FIELD_NAME).fetch(cc.FIELD_NAME)) {
-            String coordinate = type + "." + field;
-            var steps = store.dsl()
-                .select(sc.TO_SOURCE_NAME, sc.TO_SCHEMA, sc.TO_TABLE,
-                    fc.COLUMN_NAME, fc.JOOQ_NAME, fc.BINDING_TYPE, fc.DATABASE_TYPE,
-                    tc.COLUMN_NAME, tc.JOOQ_NAME, tc.BINDING_TYPE, tc.DATABASE_TYPE)
-                .from(sc)
-                .join(fc).on(fc.SOURCE_NAME.eq(sc.FROM_SOURCE_NAME), fc.TABLE_SCHEMA.eq(sc.FROM_SCHEMA),
-                    fc.TABLE_NAME.eq(sc.FROM_TABLE), fc.COLUMN_NAME.eq(sc.FROM_COLUMN))
-                .join(tc).on(tc.SOURCE_NAME.eq(sc.TO_SOURCE_NAME), tc.TABLE_SCHEMA.eq(sc.TO_SCHEMA),
-                    tc.TABLE_NAME.eq(sc.TO_TABLE), tc.COLUMN_NAME.eq(sc.TO_COLUMN))
-                .where(sc.GRAPH_NAME.eq(graph), sc.COORDINATE.eq(coordinate), sc.POSITION.eq(0))
-                .orderBy(sc.ORDINAL)
-                .fetch();
-            if (steps.isEmpty()) {
-                return null;
-            }
-            var head = steps.getFirst();
-            var column = store.dsl().select(c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE)
-                .from(oc)
-                .join(c).on(c.SOURCE_NAME.eq(oc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(oc.TABLE_SCHEMA),
-                    c.TABLE_NAME.eq(oc.TABLE_NAME), c.COLUMN_NAME.eq(oc.COLUMN_NAME))
-                .where(oc.GRAPH_NAME.eq(graph), oc.COORDINATE.eq(coordinate), oc.TABLE_SOURCE_NAME.eq(head.value1()),
-                    oc.TABLE_SCHEMA.eq(head.value2()), oc.TABLE_NAME.eq(head.value3()))
-                .fetchOne(r -> new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4()));
-            var target = tableRef(store, head.value1(), head.value2(), head.value3());
-            var key = foreignKey(store, coordinate);
-            if (column == null || target == null || key == null) {
-                return null;
-            }
-            var pairs = steps.stream().map(r -> new Pair(
-                new ColumnRef(r.value4(), r.value5(), r.value6(), r.value7()),
-                new ColumnRef(r.value8(), r.value9(), r.value10(), r.value11()))).toList();
-            out.add(new Cross(field, column, target, pairs, key));
-        }
-        return out;
-    }
-
-    /**
-     * The foreign key the first step of {@code coordinate}'s path rides, written or inferred, as the
-     * catalog names it: its SQL name, the schema's Keys class and its constant there.
-     */
-    private static ForeignKeyRef foreignKey(StoreHandle store, String coordinate) {
-        var wk = GRAPHITRON_JOIN_PATH_STEP_KEY;
-        var k = SQL_CONSTRAINT;
-        var s = SQL_SCHEMA;
-        var graph = store.graphName();
-        var ridden = store.dsl()
-            .select(wk.CONSTRAINT_SOURCE_NAME, wk.CONSTRAINT_SCHEMA, wk.CONSTRAINT_TABLE, wk.CONSTRAINT_NAME)
-            .from(wk).where(wk.GRAPH_NAME.eq(graph), wk.COORDINATE.eq(coordinate), wk.POSITION.eq(0))
-            .fetch();
-        if (ridden.size() != 1) {
-            return null;
-        }
-        var fk = ridden.getFirst();
-        return store.dsl()
-            .select(k.CONSTRAINT_NAME, s.KEYS_CLASS_FQN, k.JOOQ_NAME)
-            .from(k)
-            .join(s).on(s.SOURCE_NAME.eq(k.SOURCE_NAME), s.TABLE_SCHEMA.eq(k.TABLE_SCHEMA))
-            .where(k.SOURCE_NAME.eq(fk.value1()), k.TABLE_SCHEMA.eq(fk.value2()), k.TABLE_NAME.eq(fk.value3()),
-                k.CONSTRAINT_NAME.eq(fk.value4()), s.KEYS_CLASS_FQN.isNotNull())
-            .fetchOne(r -> new ForeignKeyRef(r.value1(), r.value2(), r.value3()));
-    }
-
     /** The largest page the graph's build lets a connection serve, where it set one. */
     private static java.util.OptionalInt maxPageSize(StoreHandle store) {
         var m = STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE;
@@ -1761,6 +1475,13 @@ public final class RootQuery {
         var out = new LinkedHashMap<String, List<Key>>();
         var descending = new java.util.HashSet<String>();
         var hops = sortKeyHops(store);
+        // A root over participants a discriminator tells apart reads a page of the table they share,
+        // so its order is that table's, whatever the participants' own tables order by.
+        var op = GRAPHITRON_OCCURRENCE_PARTICIPANT;
+        var shared = new java.util.HashMap<String, List<String>>();
+        store.dsl().selectDistinct(op.COORDINATE, op.BASE_SOURCE_NAME, op.BASE_SCHEMA, op.BASE_NAME).from(op)
+            .where(op.GRAPH_NAME.eq(store.graphName()), op.RECOGNIZED_BY.eq("DISCRIMINATOR"))
+            .forEach(r -> shared.put(r.value1(), List.of(r.value2(), r.value3(), r.value4())));
         store.dsl()
             .select(o.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE, c.NULLABLE,
                 k.DIRECTION, k.COLLATION, k.KIND, k.CHOICE, k.BOUND, k.POSITION, bt.TABLE_SOURCE_NAME,
@@ -1777,6 +1498,10 @@ public final class RootQuery {
             .where(o.GRAPH_NAME.eq(store.graphName()))
             .orderBy(o.COORDINATE, k.POSITION, k.BOUND)
             .forEach(row -> {
+                var base = shared.get(row.value1());
+                if (base != null && !base.equals(List.of(row.value13(), row.value14(), row.value15()))) {
+                    return;
+                }
                 out.computeIfAbsent(row.value1(), x -> new ArrayList<>()).add(keyOf(
                     row.value2() == null ? null : new ColumnRef(row.value2(), row.value3(), row.value4(), row.value5()),
                     Boolean.TRUE.equals(row.value6()), row.value7(), row.value8(), row.value9(),
