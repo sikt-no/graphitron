@@ -47,7 +47,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
 | `R1248` | graphitron:generate and graphitron:validate hold their fact store in memory | In Review | 2026-12-17 <sub>created 2026-12-10</sub> | [plan](generate-cold-run-store-in-memory.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
-| `R1273` | A stage raises defects at every kind of place its facts are judged at | Spec | 2026-12-16 | [plan](defect-prune-by-stage-and-kind.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
 | `R381` | LSP-guided @reference path authoring | Spec | 2026-08-06 <sub>created 2026-06-25</sub> | [plan](lsp-reference-path-authoring.md) |
 | `R797` | Pull diagnostics, so a client can ask, cancel, and be told to ask again | Spec | 2026-08-21 | [plan](pull-diagnostics-so-a-client-can-ask-and-cancel.md) |
@@ -56,6 +55,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R810` | Transitional surfaces say so where a reader arrives, and say why | Spec | 2026-08-22 | [plan](transitional-surfaces-say-so.md) |
 | `R1251` | A facet value can carry the row its key references <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Ready | 2026-12-10 | [plan](facet-value-carries-referenced-row.md) |
 | `R1137` | A rejected @error type cascades into misleading diagnostics on the types around it | Ready | 2026-10-31 <sub>created 2026-10-30</sub> | [plan](rejected-type-cascades-into-secondary-diagnostics.md) |
+| `R1273` | A stage raises defects at every kind of place its facts are judged at | Ready | 2026-12-17 <sub>created 2026-12-16</sub> | [plan](defect-prune-by-stage-and-kind.md) |
 | `R1217` | An argMapping binds a node id as sent with encoded(...) | Ready | 2026-11-30 | [plan](argmapping-binds-encoded-node-id.md) |
 | `R555` | Deprecate @externalField: fold the computed-field shape into @service | Ready | 2026-08-06 <sub>created 2026-07-28</sub> | [plan](deprecate-externalfield-fold-into-service.md) |
 | `R1131` | A clean build runs in under five minutes <sub>blocked by: [tests-read-shared-fact-stores](tests-read-shared-fact-stores.md)</sub> | In Progress | 2026-12-08 <sub>created 2026-10-30</sub> | [plan](clean-build-under-five-minutes.md) |
@@ -778,7 +778,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R827` [**The registered targets index exemptions are a Java set in a test, so the measurement that argues each one is not in the model**](target-index-exemptions-in-the-model.md) — Backlog, model
 - `R830` [**meta_relation_reference costs 153 ms, and it is the key-constraint projection inlined at both namings**](meta-relation-reference-inlined-key-projection.md) — Backlog, model
 - `R1258` [**A discriminated root's default order lists each key once**](discriminated-root-default-order-lists-each-key-once.md) — Backlog, architecture
-- `R1273` [**A stage raises defects at every kind of place its facts are judged at**](defect-prune-by-stage-and-kind.md) — Spec, architecture
+- `R1273` [**A stage raises defects at every kind of place its facts are judged at**](defect-prune-by-stage-and-kind.md) — Ready, architecture
 - `R528` [**Carry backed-vs-unbacked by permit identity across GraphitronType and ReturnTypeRef**](graphitron-type-permit-identity-splits.md) — Backlog, cleanup
 - `R702` [**Catalog-vs-catalog name comparisons in Java fold case as a hedge; make them exact**](exact-catalog-name-comparisons.md) — Backlog, cleanup
 - `R960` [**Fourteen sql_ relations declare the catalog gatherer while JooqFactCapture writes them**](jooq-written-sql-relations-declare-the-catalog-gatherer.md) — Backlog, cleanup
