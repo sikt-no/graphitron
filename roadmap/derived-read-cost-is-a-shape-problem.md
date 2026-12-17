@@ -128,6 +128,13 @@ built-in directive means what graphql-java executes.
 * **A redeclared `@skip` or `@include` loses to the specification, and says so** `open`. The
   anchor keeps the specification's declaration for those two whatever a document says, and the
   discarded redeclaration is a `graphql_schema_problem` row at its own position.
+* **An argMapping path is captured as one row per name, and no rule cuts it from text** `open`.
+  Capture writes (pair, position, name), "the name at position i of the path one argMapping entry
+  writes", so the step rules join `position = consumed + 1` instead of cutting `path_rest` with
+  `REGEXP_REPLACE` and `SUBSTRING` in `graphitron_argmapping_step_next_rule.sql`, and `path_head`,
+  `path_rest`, the stage tables' `rest` and probably `path_segments` go (from R1232 on Alf's word,
+  2026-12-16). R1232's `@construct` accessor landing walks a mapping path the same way and converts
+  with it.
 * **An application is named by its coordinate, directive and ordinal** `blocked`, on the two below.
   Only the `ast_*_entry` relations key a fact by file, line and column; every other relation names an
   application, and what is written inside one, by names, keeping where it was written only for a
