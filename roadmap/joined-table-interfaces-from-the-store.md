@@ -47,6 +47,8 @@ A discriminated interface whose participants each live on a detail table of thei
 * 2026-12-17, Alf, after landing 7a:
   * (S) No child shape is refused to empty the walk: the store takes every child shape the walk still reads, and the walk's joined-table child route goes once the census shows none on it. Asked whether to refuse the joined-table children 7a does not load as a stated deferral: "I don't see why creating the necessary store emitters is impossible." Walk pieces are deleted in the landing that takes their last reader, not saved for the last landing.
   * (T) The child load is not discriminator-specific: the same landings take plain table children (`ChildField.BatchedTableField`) beside discriminated ones, a discriminated child being the plain load plus the participant restriction, selection and lookups. "The polymorphic shapes are the hard ones, so it's reasonable to land the others while we're doing this." Plain inline table children are not producers and stay R1228's ("A child read inline is emitted from the store").
+  * (U) FS's `Sak.hendelser` is a routed field, so 7c is on RC67's path.
+  * (V) When the store states which units it emits (R1228's "Which units the store emits is a stored verdict"), the verdict is a `graphitron_` relation, not a scaffolding family: "The graphitron family sounds fine."
 
 ## What the consumer found
 
@@ -171,7 +173,7 @@ Each lands green on its own; the architect is consulted at each.
 7. The batched child load, every child (Q, S, T), behind one admission query that every deciding site reads, its verdict a SQL `CASE` naming the exclusion; each landing below deletes an exclusion and the walk pieces it was the last reader of, and `EmissionCensusTest` counts the remainder by reason. It does not wait on R1228's "The root query fetchers are emitted from the store": the loader reads its parent's key off whatever row the parent was fetched by, as `FrameEmitter` already does off a walk-produced row (`into(<key>)`). No landing adds a relation; each reads the one fact named.
    * 7a. The discriminated child connection. Landed at `a675653`: a keyed page per field (`KeyedValues`, a `LATERAL` page per parent, a `row_number()` ordinal), the participant lookups across the batch, `totalCount` grouped on `__idx__`; single-table discriminated interfaces land their needs on the base, so the lift states every discriminated child's start (a `@referenceFor` naming a single-table member became `REFERENCE_FOR_MISPLACED`).
    * 7b. The child condition method, RC67's shape: the page calls it inside the `LATERAL` read off `graphitron_occurrence_condition_signature`, and the child arm of `JOINED_TABLE_CONDITION_UNSUPPORTED` goes.
-   * 7c. Routed connections, the loader named by response path and tenant (R1228 L3's ruling), which also dissolves `SHARED_FIELD`; reads `graphitron_occurrence_connection` through `FrameConnections`. Whether RC67 needs it is checked against FS's schema: a type marked `@requiresVoucher` routes nothing, only a field so marked on an accepting type is routed.
+   * 7c. Routed connections, the loader named by response path and tenant (R1228 L3's ruling), which also dissolves `SHARED_FIELD`; reads `graphitron_occurrence_connection` through `FrameConnections`. RC67 needs it: `Sak.hendelser` is routed (U).
    * 7d. The body split into a page and a selection slot, and plain child connections admitted (T): a plain child's selection calls the `$project` the flip chose, a discriminated child's is the participant selection and lookups. Compile-and-call tests for both.
    * 7e. Paths of several hops or joined by a condition, and lifts whose key is read off the target: the page correlates through the lift as stated (`graphitron_occurrence_producer_lift`, the steps after its start), reusing `LiftEmitter`'s hop join.
    * 7f. `@orderBy`, reading `graphitron_occurrence_ordering_choice` through `OrderMethodQuery`; ahead of it, ordering keys and completions land on the base for an interface with a table of its own, as needs did in landing 3, so the default order is read as stated rather than filtered in `ChildLoadQuery`.
@@ -183,7 +185,7 @@ Each lands green on its own; the architect is consulted at each.
 8. The re-read after a DML write.
 9. The walk's joined-table route deleted; ruling I's interim goes with it, as does `JOINED_TABLE_CONDITION_UNSUPPORTED`.
 
-FS's `Sak.hendelser` needs 1 to 7b, and 7c if its field is routed; RC67 is judged there.
+FS's `Sak.hendelser` needs 1 to 7c; RC67 is judged there.
 
 ### Until it lands
 
