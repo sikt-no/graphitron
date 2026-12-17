@@ -3,11 +3,13 @@
 -- A participant of a query-root read on a detail table of its own, told apart by a discriminator on
 -- the table it shares with the others, with no field joining the detail table to the shared one, at
 -- the participant type: the read joins each such participant's rows onto the shared table's, and
--- the join is named by the type's first field, in declaration order, whose path is one step from the
--- detail table to the shared one and no more. Joined where that step pairs columns and rides one
--- foreign key, written or inferred, the catalog generates a key constant for. Read where every
+-- the join is still taken from the type's first field, in declaration order, whose path is one step
+-- from the detail table to the shared one and no more. Joined where that step pairs columns and rides
+-- one foreign key, written or inferred, the catalog generates a key constant for. Read where every
 -- participant of the read is told apart by the discriminator, a read mixing the two being refused
--- whole. The detail is the shared table.
+-- whole. Raised only where the participant's join to the shared table is known, a row of
+-- graphitron_participant_detail_join: where it is not, the path-elements stage has already said so
+-- at the participant's @discriminator. The detail is the shared table.
 SELECT x.graph_name, el.source_name, el.source_line, el.source_column,
        'PARTICIPANT_DETAIL_UNJOINED' AS code, MIN(x.base_name) AS detail, 'occurrence-depth-defects' AS stage
   FROM graphitron_occurrence_participant x
@@ -19,6 +21,10 @@ SELECT x.graph_name, el.source_name, el.source_line, el.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant y
                     WHERE y.graph_name = x.graph_name AND y.coordinate = x.coordinate
                       AND y.recognized_by = 'TABLE')
+   AND EXISTS (SELECT 1 FROM graphitron_participant_detail_join j
+                WHERE j.graph_name = x.graph_name AND j.participant_type = x.participant_type
+                  AND j.base_source_name = x.base_source_name AND j.base_schema = x.base_schema
+                  AND j.base_table = x.base_name)
    AND NOT EXISTS (
      SELECT 1 FROM graphitron_field g
        JOIN graphitron_join_path_step s

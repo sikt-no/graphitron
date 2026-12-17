@@ -545,6 +545,14 @@ directive @discriminate(
 directive @discriminator(
   """The descriminator value that means an object belongs to this subtype"""
   value: String!
+  """
+  The join from this participant's own table to the interface's table, for a participant on a table
+  of its own: exactly one element naming a foreign key, written from the participant's table to the
+  interface's table, whose columns contain the participant table's primary key. Omitted, the one
+  such foreign key the catalog holds is taken; write it where there are several. Not written on a
+  participant on the interface's own table, which has no join.
+  """
+  reference: [ReferenceElement!]
 ) on OBJECT
 
 directive @node(

@@ -56,6 +56,10 @@ These directives existed in legacy graphitron but are removed in the rewrite. Dr
 
 The following directives have argument-shape changes between legacy and rewrite. Consumers must update existing usages:
 
+==== `@discriminator`
+
+* + reference: [ReferenceElement!]  (rewrite only)
+
 ==== `@externalField`
 
 * + reference: ExternalCodeReference!  (rewrite only)

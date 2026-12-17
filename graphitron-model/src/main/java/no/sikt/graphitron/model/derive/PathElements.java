@@ -9,6 +9,8 @@ import org.jooq.Table;
 import java.util.ArrayList;
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_PARTICIPANT_DETAIL_JOIN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_PARTICIPANT_REFERENCE_REACH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_INFERRED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_MATCHED_KEY;
@@ -32,6 +34,11 @@ import static org.jooq.impl.DSL.selectOne;
  * written references. The tables an element names are staged first, since an inferred or a matched
  * key hangs off the candidate table it comes from. A candidate the reading names again is left as it
  * is, so a relation keyed into these cascades only what is really gone.
+ *
+ * <p>Then, once the written keys are merged, which bases each joined participant's
+ * {@code @discriminator(reference:)} reaches, {@code graphitron_participant_reference_reach}, and each
+ * participant's join to its base, {@code graphitron_participant_detail_join}, declared by a reference
+ * reaching it or else inferred from the catalog; the defects judging those joins are raised beside.
  */
 public final class PathElements {
 
@@ -53,6 +60,31 @@ public final class PathElements {
                 r.TABLE_SCHEMA, r.ROUTINE_NAME),
             noCondition(), GATHERER, STAGE, "graphitron_path_element_routine_rule", graphName);
         keys(dsl, graphName);
+        participantJoins(dsl, graphName);
+    }
+
+    /**
+     * Which bases each joined participant's written reference reaches, then each participant's join to
+     * its base, read off it: the declared and the inferred rows each stated by a rule of their own into
+     * one stage, which never state one participant and base twice, the inferred rule admitting only a
+     * base the reference does not reach. The reach is merged first, since both rules read it.
+     */
+    private static void participantJoins(DSLContext dsl, String graphName) {
+        var x = GRAPHITRON_PARTICIPANT_REFERENCE_REACH;
+        RuleText.stage(dsl, x, x.getPrimaryKey().getFields(),
+            List.of(x.GRAPH_NAME, x.PARTICIPANT_TYPE, x.BASE_SOURCE_NAME, x.BASE_SCHEMA, x.BASE_TABLE,
+                x.CONSTRAINT_SOURCE_NAME, x.CONSTRAINT_SCHEMA, x.CONSTRAINT_TABLE, x.CONSTRAINT_NAME),
+            noCondition(), GATHERER, STAGE, "graphitron_participant_reference_reach_rule", graphName);
+
+        var j = GRAPHITRON_PARTICIPANT_DETAIL_JOIN;
+        List<Field<?>> jKey = j.getPrimaryKey().getFields().stream().<Field<?>>map(f -> f).toList();
+        List<Field<?>> jColumns = List.of(j.GRAPH_NAME, j.PARTICIPANT_TYPE, j.BASE_SOURCE_NAME, j.BASE_SCHEMA,
+            j.BASE_TABLE, j.DETAIL_SOURCE_NAME, j.DETAIL_SCHEMA, j.DETAIL_TABLE, j.CONSTRAINT_NAME, j.SOURCE);
+        RuleText.fill(dsl, j, jKey, jColumns, GATHERER, STAGE,
+            List.of("graphitron_participant_detail_join_declared_rule", "graphitron_participant_detail_join_inferred_rule"),
+            List.of(new Object[] {graphName}, new Object[] {graphName}));
+        RuleText.prune(dsl, j, jKey, noCondition(), graphName);
+        RuleText.merge(dsl, j, jKey, jKey, jColumns, graphName);
     }
 
     /**

@@ -1,0 +1,5 @@
+Reported at the participant's `@discriminator`, the detail naming the foreign keys the participant's table holds to the interface's table, or the interface's table where it holds none.
+
+A participant of a discriminated interface on a table of its own is the specialisation of a row of the interface's table: the read finds that row by a foreign key from the participant's table to the interface's whose columns contain the participant table's primary key, so each participant row meets exactly one base row. Where `@discriminator(reference:)` names no such key, graphitron takes the one the catalog holds. Here the catalog holds none: either no foreign key runs from the participant's table to the interface's, or every one that does leaves out a column of the primary key, as an audit column such as `changed_by` would.
+
+*Next step.* Add a foreign key from the participant's table to the interface's table whose columns contain the participant table's primary key, and name it with `@discriminator(reference: [{key: "..."}])` if the catalog then holds more than one. See xref:directives/discriminator.adoc[`@discriminator`].

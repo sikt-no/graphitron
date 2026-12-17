@@ -7,6 +7,7 @@ import org.jooq.Field;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_TABLE_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOINED_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_TYPE;
@@ -48,6 +49,10 @@ import static org.jooq.impl.DSL.upper;
  * anyway; deciding it here is what turns that refusal from a failed write into the same unresolved
  * application every other authoring mistake becomes. The kind is projected because the dependent
  * carries it, and carrying it is what lets the reference name the type and the kind together.
+ *
+ * <p>Then, off the bindings just merged, {@code graphitron_joined_participant}: each participant of a
+ * discriminated interface bound to a table of its own and the base table it specialises, which the
+ * participant join and its defects read further on.
  */
 public final class TableTypes {
 
@@ -107,5 +112,25 @@ public final class TableTypes {
             .where(resolved.field("candidates", Integer.class).eq(1)));
         RuleText.prune(dsl, b, IDENTITY, noCondition(), graphName);
         RuleText.merge(dsl, b, key, IDENTITY, COLUMNS, graphName);
+        participants(dsl, graphName);
+    }
+
+    /**
+     * Who is a participant of which base, for a participant bound to a table of its own: staged from
+     * its rule off the bindings just merged, a participant that moves table deleted and written again,
+     * so what hangs off it goes with the old table.
+     */
+    private static void participants(DSLContext dsl, String graphName) {
+        var p = GRAPHITRON_JOINED_PARTICIPANT;
+        List<Field<?>> key = p.getPrimaryKey().getFields().stream().<Field<?>>map(f -> f).toList();
+        List<Field<?>> identity = List.of(p.GRAPH_NAME, p.PARTICIPANT_TYPE, p.BASE_SOURCE_NAME, p.BASE_SCHEMA,
+            p.BASE_TABLE, p.DETAIL_SOURCE_NAME, p.DETAIL_SCHEMA, p.DETAIL_TABLE);
+        List<Field<?>> columns = List.of(p.GRAPH_NAME, p.PARTICIPANT_TYPE, p.BASE_SOURCE_NAME, p.BASE_SCHEMA,
+            p.BASE_TABLE, p.DETAIL_SOURCE_NAME, p.DETAIL_SCHEMA, p.DETAIL_TABLE, p.SOURCE_NAME, p.SOURCE_LINE,
+            p.SOURCE_COLUMN);
+        RuleText.fill(dsl, p, key, columns, "graphitron", "table-types", "graphitron_joined_participant_rule",
+            graphName);
+        RuleText.prune(dsl, p, identity, noCondition(), graphName);
+        RuleText.merge(dsl, p, key, identity, columns, graphName);
     }
 }

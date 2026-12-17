@@ -102,6 +102,10 @@ public final class EntryDefects {
     public static final Parts TYPE_BACKING_PARTS =
         new Parts("type-backings", "graphitron", "graphitron_type_backing_entry_defect_part_rule");
 
+    /** The path-elements stage's parts: a participant's candidate joins to its base, where several are. */
+    public static final Parts PATH_ELEMENT_PARTS =
+        new Parts("path-elements", "graphitron", "graphitron_participant_join_entry_defect_part_rule");
+
     /** The outbox stage's parts: a source found that cannot fill a payload key. */
     public static final Parts OUTBOX_PARTS =
         new Parts("outbox", "graphitron", "graphitron_outbox_entry_defect_pair_rule");
@@ -508,6 +512,13 @@ public final class EntryDefects {
     /** The binding-claims stage's rule for a {@code @construct}, judged at the definition it is written on. */
     public static final Rule BINDING_CLAIM_CONSTRUCTS =
         Rule.file("graphitron", "binding-claims", "graphitron_binding_claim_construct_entry_defect_rule");
+
+    /**
+     * The path-elements stage's rule, {@link PathElements}: a discriminated participant's join to its
+     * base, unresolved, ambiguous or declared other than as an identity join.
+     */
+    public static final Rule PATH_ELEMENTS =
+        Rule.file("graphitron", "path-elements", "graphitron_participant_join_entry_defect_rule");
 
     /** The spelled-tables stage's rule, {@link SpelledTables}: a written table name's resolution. */
     public static final Rule SPELLED_TABLES =

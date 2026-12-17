@@ -1,0 +1,136 @@
+# What the store refuses about a discriminated participant's join to its base table, each at the
+# participant's @discriminator, beside the near misses.
+#
+# Event sits on jti_event. Note on jti_event_note infers jti_event_note_event_fk on (event_id,
+# event_kind), the one key back to jti_event containing the primary key event_id, the audit key
+# jti_event_note_changed_by_fk aside; NoteRevision shares jti_event_note and the same join; and Flag
+# on jti_event_flag names jti_event_flag_event_fk of the two keys there, so its reference reaches
+# jti_event by it and its join is declared: the near misses, drawing nothing. Their joins are pinned
+# here rather than in a scenario, since the generator's own reading of a joined-table participant
+# still asks for a key equal to the primary key.
+#
+# Pennant on jti_event_flag names nothing, and two keys back to jti_event contain its primary key:
+# PARTICIPANT_JOIN_AMBIGUOUS, a part naming each. Stray on film has no key to jti_event at all:
+# PARTICIPANT_JOIN_UNRESOLVED, naming the base table.
+#
+# A declared reference that is not one key element from the participant's table to the base
+# containing the participant table's primary key is PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN, the
+# detail saying why: Chained writes two elements, Tabled names a table, Misnamed a key the catalog
+# does not hold, Audited the audit key, which leaves event_id out, and Elsewhere a key between two
+# other tables. Chained and Audited reach jti_event, by keys that are no identity join, and the rest
+# reach nothing; none reaches another base of its own, so none infers a join either.
+#
+# Movie sits on jti_event itself and writes a reference: PARTICIPANT_REFERENCE_ON_SHARED_TABLE,
+# naming the shared table. Screening, on jti_event too, writes none: the near miss.
+
+interface Event @table(name: "jti_event") @discriminate(on: "event_kind") {
+  eventKind: String @field(name: "event_kind")
+}
+
+type Note implements Event @table(name: "jti_event_note") @discriminator(value: "NOTE") {
+  eventKind: String @field(name: "event_kind")
+}
+
+type NoteRevision implements Event @table(name: "jti_event_note") @discriminator(value: "REVISION") {
+  eventKind: String @field(name: "event_kind")
+}
+
+type Flag implements Event @table(name: "jti_event_flag")
+    @discriminator(value: "FLAG", reference: [{key: "jti_event_flag_event_fk"}]) {
+  eventKind: String @field(name: "event_kind")
+}
+
+type Pennant implements Event @table(name: "jti_event_flag") @discriminator(value: "PENNANT") {
+  eventKind: String @field(name: "event_kind")
+}
+
+type Stray implements Event @table(name: "film") @discriminator(value: "STRAY") {
+  eventKind: String @field(name: "title")
+}
+
+type Chained implements Event @table(name: "jti_event_note")
+    @discriminator(value: "CHAINED",
+      reference: [{key: "jti_event_note_event_fk"}, {key: "jti_event_note_changed_by_fk"}]) {
+  eventKind: String @field(name: "event_kind")
+}
+
+type Tabled implements Event @table(name: "jti_event_note")
+    @discriminator(value: "TABLED", reference: [{table: "jti_event"}]) {
+  eventKind: String @field(name: "event_kind")
+}
+
+type Misnamed implements Event @table(name: "jti_event_note")
+    @discriminator(value: "MISNAMED", reference: [{key: "jti_event_note_nothing_fk"}]) {
+  eventKind: String @field(name: "event_kind")
+}
+
+type Audited implements Event @table(name: "jti_event_note")
+    @discriminator(value: "AUDITED", reference: [{key: "jti_event_note_changed_by_fk"}]) {
+  eventKind: String @field(name: "event_kind")
+}
+
+type Elsewhere implements Event @table(name: "jti_event_note")
+    @discriminator(value: "ELSEWHERE", reference: [{key: "film_language_id_fkey"}]) {
+  eventKind: String @field(name: "event_kind")
+}
+
+type Movie implements Event @table(name: "jti_event")
+    @discriminator(value: "MOVIE", reference: [{key: "jti_event_note_event_fk"}]) {
+  eventKind: String @field(name: "event_kind")
+}
+
+type Screening implements Event @table(name: "jti_event") @discriminator(value: "SCREENING") {
+  eventKind: String @field(name: "event_kind")
+}
+
+type Film @table(name: "film") { title: String }
+
+type Query { films: [Film!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  code IN ('PARTICIPANT_JOIN_UNRESOLVED', 'PARTICIPANT_JOIN_AMBIGUOUS',
+    'PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN', 'PARTICIPANT_REFERENCE_ON_SHARED_TABLE')
+  """, rows: """
+  coordinate, code
+  Audited,    PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN
+  Chained,    PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN
+  Elsewhere,  PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN
+  Misnamed,   PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN
+  Movie,      PARTICIPANT_REFERENCE_ON_SHARED_TABLE
+  Pennant,    PARTICIPANT_JOIN_AMBIGUOUS
+  Stray,      PARTICIPANT_JOIN_UNRESOLVED
+  Tabled,     PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
+  code IN ('PARTICIPANT_JOIN_UNRESOLVED', 'PARTICIPANT_JOIN_AMBIGUOUS',
+    'PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN', 'PARTICIPANT_REFERENCE_ON_SHARED_TABLE')
+  """, rows: """
+  code,                                       detail
+  PARTICIPANT_JOIN_AMBIGUOUS,                 jti_event_flag_event_fk
+  PARTICIPANT_JOIN_AMBIGUOUS,                 jti_event_flag_event_id_fk
+  PARTICIPANT_JOIN_UNRESOLVED,                jti_event
+  PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN, several elements
+  PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN, a table or condition element
+  PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN, names no foreign key
+  PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN, does not contain the primary key of jti_event_note
+  PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN, not from jti_event_note to jti_event
+  PARTICIPANT_REFERENCE_ON_SHARED_TABLE,      jti_event
+  """)
+
+# The near misses' joins, and none for the participants refused: a broken reference infers nothing.
+extend schema @expectEquals(relation: "graphitron_participant_detail_join", rows: """
+  participant_type, base_table, detail_table,   constraint_name,         source
+  Flag,             jti_event,  jti_event_flag, jti_event_flag_event_fk, DECLARED
+  Note,             jti_event,  jti_event_note, jti_event_note_event_fk, INFERRED
+  NoteRevision,     jti_event,  jti_event_note, jti_event_note_event_fk, INFERRED
+  """)
+
+# Which keys each joined participant's reference reaches jti_event by, whatever else it writes.
+extend schema @expectEquals(relation: "graphitron_participant_reference_reach", rows: """
+  participant_type, base_table, constraint_name
+  Audited,          jti_event,  jti_event_note_changed_by_fk
+  Chained,          jti_event,  jti_event_note_changed_by_fk
+  Chained,          jti_event,  jti_event_note_event_fk
+  Flag,             jti_event,  jti_event_flag_event_fk
+  """)

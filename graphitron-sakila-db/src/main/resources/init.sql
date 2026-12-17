@@ -360,6 +360,47 @@ CREATE TABLE party_company (
     org_number varchar(64)
 );
 
+-- -------------------------
+-- jti_event (+ jti_event_note, jti_event_flag): the fixture for a participant's join to its base
+-- table, the foreign key from a detail table back to the base whose columns contain the detail
+-- table's primary key. No seed rows: the store reads the catalog alone.
+--
+-- jti_event_note holds two foreign keys to jti_event: jti_event_note_event_fk, composite, whose
+-- columns contain the detail primary key (event_id), and jti_event_note_changed_by_fk, an audit
+-- column that does not. Only the first is an identity join, so inference picks it.
+--
+-- jti_event_flag holds two foreign keys to jti_event that both contain its primary key, so
+-- inference is ambiguous and only a declared @discriminator(reference:) resolves it.
+-- -------------------------
+
+CREATE TABLE jti_event (
+    event_id    serial      PRIMARY KEY,
+    event_kind  varchar(20) NOT NULL,
+    title       varchar(255),
+    UNIQUE (event_id, event_kind)
+);
+
+CREATE TABLE jti_event_note (
+    event_id    int         PRIMARY KEY,
+    event_kind  varchar(20) NOT NULL,
+    note        text,
+    changed_by  int,
+    CONSTRAINT jti_event_note_event_fk
+        FOREIGN KEY (event_id, event_kind) REFERENCES jti_event (event_id, event_kind),
+    CONSTRAINT jti_event_note_changed_by_fk
+        FOREIGN KEY (changed_by) REFERENCES jti_event (event_id)
+);
+
+CREATE TABLE jti_event_flag (
+    event_id    int         PRIMARY KEY,
+    event_kind  varchar(20) NOT NULL,
+    flagged     boolean,
+    CONSTRAINT jti_event_flag_event_id_fk
+        FOREIGN KEY (event_id) REFERENCES jti_event (event_id),
+    CONSTRAINT jti_event_flag_event_fk
+        FOREIGN KEY (event_id, event_kind) REFERENCES jti_event (event_id, event_kind)
+);
+
 -- ===========================
 -- Seed data
 -- ===========================

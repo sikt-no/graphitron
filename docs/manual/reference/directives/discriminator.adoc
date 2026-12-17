@@ -2,13 +2,15 @@
 :description: Pin an implementing object to a discriminator value on the shared @discriminate column.
 :!toc:
 
-Tags an implementing object with the value its parent interface's xref:discriminate.adoc[`@discriminate(on:)`] column must hold for a row to belong to this subtype. Pairs with xref:discriminate.adoc[`@discriminate`] for single-table polymorphism. Without `@discriminate` on the interface there is nothing for the value to match against; without `@discriminator` on each implementer the row mapper has no way to assign rows.
+Tags an implementing object with the value its parent interface's xref:discriminate.adoc[`@discriminate(on:)`] column must hold for a row to belong to this subtype. Pairs with xref:discriminate.adoc[`@discriminate`]. Without `@discriminate` on the interface there is nothing for the value to match against; without `@discriminator` on each implementer the row mapper has no way to assign rows.
+
+An implementer may sit on the interface's table, or on a table of its own whose rows specialise rows of the interface's table (a joined-table participant). For the second, `reference:` names the foreign key that joins the two, where the catalog does not settle it alone.
 
 == SDL signature
 
 [source,graphql]
 ----
-directive @discriminator(value: String!) on OBJECT
+directive @discriminator(value: String!, reference: [ReferenceElement!]) on OBJECT
 ----
 
 == Parameters
@@ -17,6 +19,7 @@ directive @discriminator(value: String!) on OBJECT
 |===
 | Name | Type | Default | Description
 | `value` | `String!` | (required) | The literal database value of the discriminator column that places a row in this subtype. Compared verbatim against the column at row-mapping time; case-sensitive.
+| `reference` | `[ReferenceElement!]` | (none) | For an implementer on a table of its own: the join from that table to the interface's table. Exactly one element naming a foreign key with `key:`, held by the implementer's table and referencing the interface's table, whose columns contain every column of the implementer table's primary key. Omitted, graphitron takes the one such foreign key the catalog holds. Not written on an implementer on the interface's own table.
 |===
 
 == Canonical example
@@ -30,10 +33,35 @@ include::examples/discriminate.graphqls[tag=SingleTableInterface]
 
 Each implementer also carries `@table(name: "content")` (the same table as the interface) and `@discriminator(value: ...)`. At row-mapping time the fetcher reads `content_type`; rows where `content_type = 'FILM'` map to `FilmContent`, rows where `content_type = 'SHORT'` map to `ShortContent`. Rows with any other discriminator value fail to map and surface as a runtime error.
 
+=== An implementer on a table of its own
+
+Here the interface's table, `jti_event`, holds the discriminator and the columns every event shares, and each implementer's own columns sit on a detail table whose primary key also identifies its row in `jti_event`:
+
+[source,graphql]
+----
+interface Event @table(name: "jti_event") @discriminate(on: "event_kind") {
+  eventKind: String @field(name: "event_kind")
+}
+
+type Note implements Event @table(name: "jti_event_note") @discriminator(value: "NOTE") {
+  note: String
+}
+
+type Flag implements Event @table(name: "jti_event_flag")
+    @discriminator(value: "FLAG", reference: [{key: "jti_event_flag_event_fk"}]) {
+  flagged: Boolean
+}
+----
+
+`jti_event_note` holds two foreign keys to `jti_event`: `jti_event_note_event_fk` on `(event_id, event_kind)`, which contains its primary key `event_id`, and `jti_event_note_changed_by_fk` on an audit column, which does not. Only the first can join a note to the event it specialises, so `Note` needs no `reference:`. `jti_event_flag` holds two foreign keys that both contain its primary key, so `Flag` names the one to use.
+
+The rule is containment, not equality: a foreign key whose columns contain every column of the implementer table's primary key meets exactly one row of the interface's table for each implementer row. A key that also carries the discriminator column, as both keys above do, qualifies.
+
 == Constraints
 
 * `@discriminator` is only meaningful on objects that implement an interface decorated with xref:discriminate.adoc[`@discriminate`]. The build rejects it on objects whose implemented interfaces have no discriminator column.
-* The implementer's xref:table.adoc[`@table`] must match the interface's xref:table.adoc[`@table`]. Mixing tables breaks single-table polymorphism.
+* The implementer's xref:table.adoc[`@table`] is the interface's, or a table of its own joined to the interface's by a foreign key whose columns contain the implementer table's primary key. Where no such key exists the build fails at `@discriminator` with xref:../defects.adoc#participant-join-unresolved[`PARTICIPANT_JOIN_UNRESOLVED`]; where several do and `reference:` names none, with xref:../defects.adoc#participant-join-ambiguous[`PARTICIPANT_JOIN_AMBIGUOUS`].
+* `reference:` takes exactly one `{key: ...}` element naming such a foreign key. A chain, a `table:` or `condition:` element, a key the catalog does not hold, a key between other tables or one leaving out a primary-key column fails with xref:../defects.adoc#participant-reference-not-an-identity-join[`PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN`]. On an implementer on the interface's own table it fails with xref:../defects.adoc#participant-reference-on-shared-table[`PARTICIPANT_REFERENCE_ON_SHARED_TABLE`].
 * `value` is matched verbatim against the database column; quoting and case must match the stored value exactly.
 * `value` names the database literal. For a PostgreSQL `enum` column that is the enum literal as spelled in the database (`'PG-13'`), never a Java constant name derived from it (`PG_13`). The build checks the value against the enum's literals and fails on one that is not there.
 * Each implementer of a single `@discriminate` interface must declare a distinct `value`. The build fails at each implementer sharing one, since the value would tell neither apart.

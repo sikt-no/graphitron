@@ -248,7 +248,12 @@ public final class GraphitronAstEntries {
 
     /** The path elements of {@code applications}, each naming the element it decodes. */
     static List<Step> steps(List<Directive> applications) {
-        return elementsOf(applications, "path").stream()
+        return steps(applications, "path");
+    }
+
+    /** The path elements of {@code applications} written in the argument {@code argumentName}. */
+    static List<Step> steps(List<Directive> applications, String argumentName) {
+        return elementsOf(applications, argumentName).stream()
             .map(element -> step(element.application(), element.node()))
             .toList();
     }

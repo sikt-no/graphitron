@@ -18,10 +18,12 @@
 # which is not generated yet: LOOKUP_DISCRIMINATED_UNSUPPORTED. Query.content reads the same interface
 # with no lookup, the near miss.
 #
-# A participant on a detail table of its own is joined onto the interface's table by its first field
-# whose path is one step from the detail table to the shared one. Under Query.subjects, Person reads
-# displayName through jti_person_subject_fk, the near miss; AppAccount has no such field:
-# PARTICIPANT_DETAIL_UNJOINED, at the participant type, naming the shared table. Under Query.parties,
+# A participant on a detail table of its own is joined onto the interface's table, and the root read
+# still takes that join from its first field whose path is one step from the detail table to the
+# shared one. Under Query.subjects, Person reads displayName through jti_person_subject_fk, the near
+# miss; AppAccount's join, jti_app_account_subject_fk, is known, but it has no such field for the
+# read to take it from: PARTICIPANT_DETAIL_UNJOINED, at the participant type, naming the shared
+# table. Under Query.parties,
 # Company is the near miss and Individual, a node whose id is encoded from its key, has a field
 # carrying a node id the joined read does not project yet: PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED,
 # naming the field.

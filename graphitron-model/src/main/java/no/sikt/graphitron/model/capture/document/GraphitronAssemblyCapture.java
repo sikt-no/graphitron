@@ -127,9 +127,12 @@ public final class GraphitronAssemblyCapture {
             EntryDefectTables.derive(dsl, graph, EntryDefects.SPELLED_TABLES.stage());
         }),
         // What each path element names, its spelling resolved against the catalog and classpath
-        // once, keyed by the element.
-        new AnchorStage("path-elements", PathElements.class,
-            (dsl, graph, readAt) -> PathElements.derive(dsl, graph)),
+        // once, keyed by the element; then each discriminated participant's join to its base, which a
+        // written key declares, and the defects judging those joins.
+        new AnchorStage("path-elements", PathElements.class, (dsl, graph, readAt) -> {
+            PathElements.derive(dsl, graph);
+            EntryDefects.derive(dsl, graph, EntryDefects.PATH_ELEMENT_PARTS, EntryDefects.PATH_ELEMENTS);
+        }),
         // Where a field's path ends on a @routine, off the targets and the elements just resolved.
         new AnchorStage("routine-results", RoutineResults.class,
             (dsl, graph, readAt) -> RoutineResults.derive(dsl, graph)),

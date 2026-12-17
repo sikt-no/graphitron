@@ -2,7 +2,7 @@
 :description: Mark an interface or union as single-table polymorphic with a discriminator column.
 :!toc:
 
-Declares that all rows of an interface (or union) live on a single jOOQ table and that one column tells the generator which subtype each row belongs to. Implementing objects pin themselves to that column's value via xref:discriminator.adoc[`@discriminator`]. The pair drives a single-table polymorphic fetcher: one `SELECT` against the shared table, branching by discriminator value at row-mapping time.
+Declares that every row of an interface (or union) has a row on one jOOQ table, the interface's, and that one column of it tells the generator which subtype each row belongs to. Implementing objects pin themselves to that column's value via xref:discriminator.adoc[`@discriminator`]. The pair drives a single-table polymorphic fetcher: one `SELECT` against the shared table, branching by discriminator value at row-mapping time.
 
 Use xref:discriminator.adoc[`@discriminator`] together with this directive on every implementing type. For multi-table polymorphism (different tables per implementer), omit `@discriminate` entirely — the rewrite emits a multi-table fetcher when the interface has no discriminator column.
 
@@ -42,6 +42,13 @@ A read that pulls from another table costs a subquery per row, so which rows run
 ** a read under an implementer's nesting field, an object field that reads the same row;
 ** an xref:externalField.adoc[`@externalField`] method. The method receives the implementer's table, so it can add the discriminator comparison itself when its expression is a subquery.
 
+[[participants-on-a-table-of-their-own]]
+== Participants on a table of their own
+
+An implementer may carry a xref:table.adoc[`@table`] of its own, a detail table whose rows specialise rows of the interface's table: the interface's table holds the discriminator and the shared columns, the detail table the implementer's own. The two are joined by a foreign key from the detail table to the interface's table whose columns contain every column of the detail table's primary key, so each detail row meets exactly one row of the interface's table. The key may equal the primary key, or extend it, for instance with the discriminator column.
+
+Graphitron infers the join where the detail table holds exactly one such foreign key. Where it holds several, name one with xref:discriminator.adoc[`@discriminator(reference:)`]; where it holds none, the build fails at `@discriminator`. A foreign key that leaves out a primary-key column, such as an audit column pointing back at the interface's table, is not a candidate and needs no naming.
+
 == Constraints
 
 * The interface must carry xref:table.adoc[`@table`]; without it there is no shared table to branch on, and the build fails. A union cannot carry `@table`, so a union with `@discriminate` always fails this way.
@@ -50,7 +57,7 @@ A read that pulls from another table costs a subquery per row, so which rows run
 * When the column is a PostgreSQL `enum`, each xref:discriminator.adoc[`@discriminator(value:)`] must be one of that enum's literals. The build fails otherwise, naming the enum type and its literal set; a value outside the enum would otherwise bind as `NULL` and silently match no rows. A `varchar` column's values are not checked, because there is nothing to check them against.
 * Every implementing object must carry xref:table.adoc[`@table`] and declare xref:discriminator.adoc[`@discriminator(value:)`]. The build fails at `@discriminate` naming each implementer that lacks either, since no value could tell its rows apart.
 * No two implementers may declare the same value. The build fails at each of them, since the value would tell neither apart.
-* All implementers must share the interface's `@table` (single-table polymorphism). Implementers on a different table are rejected; for cross-table polymorphism, omit `@discriminate` and use the multi-table fetcher instead.
+* An implementer sits on the interface's `@table`, or on a table of its own joined to it, as <<participants-on-a-table-of-their-own>> describes. For polymorphism across unrelated tables, with no shared table holding a discriminator, omit `@discriminate` and use the multi-table fetcher instead.
 * A field returning an interface one of whose implementers is on a detail table of its own does not filter its rows yet: a `@condition` or a column-compared argument on it is refused as xref:../defects.adoc#joined-table-condition-unsupported[`JOINED_TABLE_CONDITION_UNSUPPORTED`].
 * `@discriminate` cannot be combined with disjoint-table union members. The same single-table requirement applies.
 

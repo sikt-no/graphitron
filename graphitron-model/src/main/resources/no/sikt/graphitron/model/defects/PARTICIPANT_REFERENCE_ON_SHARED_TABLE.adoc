@@ -1,0 +1,5 @@
+Reported at the participant's `@discriminator`.
+
+A participant on the interface's own table is told apart by the discriminator alone: its row is a row of the shared table, so there is no join to the shared table to name. `@discriminator(reference:)` is for a participant on a table of its own.
+
+*Next step.* Leave `reference:` off the participant's `@discriminator`, or move the participant to a table of its own if that is what was meant. See xref:directives/discriminator.adoc[`@discriminator`].

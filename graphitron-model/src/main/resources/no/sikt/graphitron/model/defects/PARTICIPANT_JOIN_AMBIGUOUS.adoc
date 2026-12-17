@@ -1,0 +1,15 @@
+Reported at the participant's `@discriminator`, the detail naming the candidate foreign keys, sorted.
+
+A participant of a discriminated interface on a table of its own joins the interface's table by a foreign key from its own table whose columns contain its table's primary key. Where `@discriminator(reference:)` names none, graphitron takes the one the catalog holds. Here the catalog holds two or more, for instance a key on the primary key alone and another extending it with the discriminator column, and choosing between them is the author's call.
+
+*Next step.* Name the join on the participant:
+
+[source,graphql]
+----
+type Flag implements Event @table(name: "jti_event_flag")
+    @discriminator(value: "FLAG", reference: [{key: "jti_event_flag_event_fk"}]) {
+  flagged: Boolean
+}
+----
+
+See xref:directives/discriminator.adoc[`@discriminator`].

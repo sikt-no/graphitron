@@ -266,6 +266,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphql_ast_directive_application_entry", Arm.DERIVED);
         registrations.put("graphql_element_field", Arm.DERIVED);
         registrations.put("graphitron_tabletype", Arm.DERIVED);
+        registrations.put("graphitron_joined_participant", Arm.DERIVED);
         registrations.put("graphitron_node", Arm.DERIVED);
         registrations.put("graphitron_node_table", Arm.DERIVED);
         registrations.put("graphitron_key_field_binding", Arm.DERIVED);
@@ -556,6 +557,8 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_source_object", Arm.DERIVED);
         registrations.put("graphitron_path_element_key", Arm.DERIVED);
         registrations.put("graphitron_path_element_written_key", Arm.DERIVED);
+        registrations.put("graphitron_participant_reference_reach", Arm.DERIVED);
+        registrations.put("graphitron_participant_detail_join", Arm.DERIVED);
         registrations.put("graphitron_path_element_written_primary_key", Arm.DERIVED);
         registrations.put("graphitron_path_element_inferred_key", Arm.DERIVED);
         registrations.put("graphitron_path_element_matched_key", Arm.DERIVED);

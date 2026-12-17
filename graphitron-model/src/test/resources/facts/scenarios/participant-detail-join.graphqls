@@ -1,0 +1,59 @@
+# A discriminated participant's join to its base table: the foreign key from the participant's own
+# table to the interface's table whose columns contain the participant table's primary key, inferred
+# here where the catalog holds exactly one.
+#
+# Party's participants Individual and Company sit on party_individual and party_company, each with
+# one foreign key to party equal to its primary key: each a participant of party, and inferred.
+# Subject's AppAccount sits on jti_app_account, whose composite key to jti_subject equals its
+# composite primary key: a participant of jti_subject, and inferred. None writes a reference, so none
+# reaches a base by one. A scenario stores no defect, so none of the join's defects is raised. A key extending the primary key, and one declared with
+# @discriminator(reference:) over two candidates, are pinned beside the join's defects in
+# defects/participant-join, since the generator's own reading of a joined-table participant still
+# asks for a key equal to the primary key.
+#
+# Each joined participant also reads a column off its base through a @reference naming the same key,
+# which that reading asks for too; the join stated here does not depend on it.
+
+interface Party @table(name: "party") @discriminate(on: "party_kind") {
+  partyId: Int @field(name: "party_id")
+}
+
+type Individual implements Party @table(name: "party_individual") @discriminator(value: "INDIVIDUAL") {
+  partyId: Int @field(name: "party_id")
+  displayName: String @reference(path: [{key: "party_individual_party_id_fkey"}]) @field(name: "display_name")
+}
+
+type Company implements Party @table(name: "party_company") @discriminator(value: "COMPANY") {
+  partyId: Int @field(name: "party_id")
+  displayName: String @reference(path: [{key: "party_company_party_id_fkey"}]) @field(name: "display_name")
+}
+
+interface Subject @table(name: "jti_subject") @discriminate(on: "subject_kind") {
+  subjectKind: String @field(name: "subject_kind")
+}
+
+type AppAccount implements Subject @table(name: "jti_app_account") @discriminator(value: "APP") {
+  subjectKind: String @field(name: "subject_kind")
+  displayName: String @reference(path: [{key: "jti_app_account_subject_fk"}]) @field(name: "display_name")
+}
+
+type Film @table(name: "film") { title: String }
+
+# No root field returns the interfaces: the join is a fact about the participant, whatever reads it.
+type Query { films: [Film!]! }
+
+extend schema @expectEquals(relation: "graphitron_participant_detail_join", rows: """
+  participant_type, base_table,  detail_table,     constraint_name,                source
+  AppAccount,       jti_subject, jti_app_account,  jti_app_account_subject_fk,     INFERRED
+  Company,          party,       party_company,    party_company_party_id_fkey,    INFERRED
+  Individual,       party,       party_individual, party_individual_party_id_fkey, INFERRED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_joined_participant", rows: """
+  participant_type, base_table,  detail_table
+  AppAccount,       jti_subject, jti_app_account
+  Company,          party,       party_company
+  Individual,       party,       party_individual
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_participant_reference_reach")

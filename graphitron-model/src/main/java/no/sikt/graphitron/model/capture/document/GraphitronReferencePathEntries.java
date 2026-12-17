@@ -4,6 +4,7 @@ import graphql.language.Directive;
 import graphql.language.FieldDefinition;
 import graphql.language.InputValueDefinition;
 import graphql.language.Node;
+import graphql.language.NullValue;
 import graphql.language.ObjectValue;
 import no.sikt.graphitron.model.grammar.QualifiedNameGrammar;
 import org.jooq.Rows;
@@ -35,8 +36,10 @@ import static org.jooq.impl.DSL.val;
  * The writer of the path family: every element of every {@code path} a document writes, and the
  * participant each {@code @referenceFor} names, whichever site the directive was written at. A
  * {@code fields} element of an {@code @order} or {@code @defaultOrder} writes a path too, in the same
- * grammar, its elements and segments decoded here under the element as their parent; only a
- * {@code @reference} or {@code @referenceFor} path is anchored to a declaration for the claims.
+ * grammar, its elements and segments decoded here under the element as their parent, and so does a
+ * {@code @discriminator}'s {@code reference}, naming its participant's join to the base, decoded under
+ * the application; only a {@code @reference} or {@code @referenceFor} path is anchored to a
+ * declaration for the claims.
  *
  * <p>Not a site's writer. {@code @reference} and {@code @referenceFor} both carry
  * {@code path: [ReferenceElement!]!}, and a path is one grammar wherever it is written, so each
@@ -59,7 +62,15 @@ final class GraphitronReferencePathEntries {
                       List<GraphQLAstEntries.Nested<Directive>> applications) {
         var carryingPaths = new ArrayList<Directive>(applied(applications, "reference"));
         carryingPaths.addAll(applied(applications, "referenceFor"));
-        references(stage, graph, carryingPaths);
+        // A @discriminator writing reference: names its participant's join to the base in the same
+        // grammar, so it is an application of the family; it anchors no path, being no field's.
+        var discriminators = applied(applications, "discriminator").stream()
+            .filter(application -> application.getArgument("reference") != null
+                && !(application.getArgument("reference").getValue() instanceof NullValue))
+            .toList();
+        var applicationsWithPaths = new ArrayList<Directive>(carryingPaths);
+        applicationsWithPaths.addAll(discriminators);
+        references(stage, graph, applicationsWithPaths);
         var sorted = new ArrayList<Directive>(applied(applications, "order"));
         sorted.addAll(applied(applications, "defaultOrder"));
         var sortFields = listedIn(sorted, "fields").stream()
@@ -68,10 +79,12 @@ final class GraphitronReferencePathEntries {
             .map(ObjectValue.class::cast)
             .toList();
         var elements = new ArrayList<>(listedIn(carryingPaths, "path"));
+        elements.addAll(listedIn(discriminators, "reference"));
         elements.addAll(listedUnder(sortFields, "path"));
         elements(stage, graph, elements);
         var referenceFor = wrote(applied(applications, "referenceFor"), "type");
         var steps = new ArrayList<>(steps(carryingPaths));
+        steps.addAll(steps(discriminators, "reference"));
         steps.addAll(stepsUnder(sortFields, "path"));
         tableSteps(stage, graph, tabled(steps));
         keySteps(stage, graph, keyed(steps));

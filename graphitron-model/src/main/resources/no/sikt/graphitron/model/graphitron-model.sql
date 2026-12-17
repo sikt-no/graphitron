@@ -2060,7 +2060,7 @@ CREATE TABLE graphitron_ast_reference_entry (
     REFERENCES graphql_ast_directive_application_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_ast_reference_entry IS 'One application of a directive that carries a path, @reference or @referenceFor, at whichever site it was written. For example @reference(path: [{table: "film_actor"}, {table: "actor"}]) on Film.actors gives one row at its at sign.';
+COMMENT ON TABLE graphitron_ast_reference_entry IS 'One application of a directive that carries a path, @reference or @referenceFor, or of @discriminator writing reference:, at whichever site it was written. For example @reference(path: [{table: "film_actor"}, {table: "actor"}]) on Film.actors gives one row at its at sign.';
 COMMENT ON COLUMN graphitron_ast_reference_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphitron_ast_reference_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_reference_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
@@ -2080,20 +2080,20 @@ CREATE TABLE graphitron_ast_reference_element_entry (
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
     REFERENCES graphql_ast_value_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE,
-  -- The value holding the path: a @reference or @referenceFor application, or a fields element of an
-  -- @order or @defaultOrder writing a path in the same grammar; one parent shape for every path, as
-  -- graphitron_ast_path_entry anchors its elements.
+  -- The value holding the path: a @reference or @referenceFor application, a @discriminator writing
+  -- reference:, or a fields element of an @order or @defaultOrder writing a path in the same
+  -- grammar; one parent shape for every path, as graphitron_ast_path_entry anchors its elements.
   FOREIGN KEY (graph_name, source_name, application_line, application_column)
     REFERENCES graphql_ast_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE,
   CHECK (position >= 0)
 );
-COMMENT ON TABLE graphitron_ast_reference_element_entry IS 'One element of a written path, an application of @reference or @referenceFor or a fields element of an @order or @defaultOrder, at its index in the list, whatever it says. For example @reference(path: [{table: "film_actor"}, {}, {key: "film_actor_actor_id_fk"}]) gives three rows at positions 0, 1 and 2, the second naming nothing.';
+COMMENT ON TABLE graphitron_ast_reference_element_entry IS 'One element of a written path, an application of @reference or @referenceFor, the reference of a @discriminator or a fields element of an @order or @defaultOrder, at its index in the list, whatever it says. For example @reference(path: [{table: "film_actor"}, {}, {key: "film_actor_actor_id_fk"}]) gives three rows at positions 0, 1 and 2, the second naming nothing.';
 COMMENT ON COLUMN graphitron_ast_reference_element_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphitron_ast_reference_element_entry.source_name IS 'the file the element was written in, which is the application''s file too';
 COMMENT ON COLUMN graphitron_ast_reference_element_entry.source_line IS 'source line of the element, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_reference_element_entry.source_column IS 'source column of the same. The four columns are the element''s own key in graphql_ast_value_entry';
-COMMENT ON COLUMN graphitron_ast_reference_element_entry.application_line IS 'source line of the value the path was written in, a @reference or @referenceFor application, keyed in graphitron_ast_reference_entry, or a fields element of an ordering, keyed in graphitron_ast_order_field_entry; the file is the element''s own';
+COMMENT ON COLUMN graphitron_ast_reference_element_entry.application_line IS 'source line of the value the path was written in, a @reference or @referenceFor application or a @discriminator writing reference:, keyed in graphitron_ast_reference_entry, or a fields element of an ordering, keyed in graphitron_ast_order_field_entry; the file is the element''s own';
 COMMENT ON COLUMN graphitron_ast_reference_element_entry.application_column IS 'source column of the same';
 COMMENT ON COLUMN graphitron_ast_reference_element_entry.position IS 'the index the element was written at in its path, from 0. A path written as one object rather than a list is a list of that one object, at 0';
 
@@ -2113,7 +2113,7 @@ CREATE TABLE graphitron_ast_reference_table_step_entry (
     REFERENCES graphitron_ast_reference_element_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_ast_reference_table_step_entry IS 'The table a path element of a @reference or @referenceFor application names, at any site, at its position in the list, as written. For example @reference(path: [{table: "film_actor"}, {table: "actor", key: "film_actor_actor_id_fk"}]) gives two rows.';
+COMMENT ON TABLE graphitron_ast_reference_table_step_entry IS 'The table a path element of a @reference or @referenceFor application or a @discriminator''s reference names, at any site, at its position in the list, as written. For example @reference(path: [{table: "film_actor"}, {table: "actor", key: "film_actor_actor_id_fk"}]) gives two rows.';
 COMMENT ON COLUMN graphitron_ast_reference_table_step_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphitron_ast_reference_table_step_entry.source_name IS 'the file the element was written in';
 COMMENT ON COLUMN graphitron_ast_reference_table_step_entry.source_line IS 'source line of the element this row decodes, 1-based per the graphql-java convention';
@@ -2140,7 +2140,7 @@ CREATE TABLE graphitron_ast_reference_key_step_entry (
     REFERENCES graphitron_ast_reference_element_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_ast_reference_key_step_entry IS 'The foreign key a path element of a @reference or @referenceFor application names, at any site, at its position in the list, as written. For example the second element of @reference(path: [{table: "film_actor"}, {table: "actor", key: "film_actor_actor_id_fk"}]) gives one row.';
+COMMENT ON TABLE graphitron_ast_reference_key_step_entry IS 'The foreign key a path element of a @reference or @referenceFor application or a @discriminator''s reference names, at any site, at its position in the list, as written. For example the second element of @reference(path: [{table: "film_actor"}, {table: "actor", key: "film_actor_actor_id_fk"}]) gives one row.';
 COMMENT ON COLUMN graphitron_ast_reference_key_step_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphitron_ast_reference_key_step_entry.source_name IS 'the file the element was written in';
 COMMENT ON COLUMN graphitron_ast_reference_key_step_entry.source_line IS 'source line of the element this row decodes, 1-based per the graphql-java convention';
@@ -4886,6 +4886,7 @@ CREATE TABLE sql_referential_constraint_reach (
   constraint_name VARCHAR NOT NULL,
   direction       VARCHAR NOT NULL,
   to_one          BOOLEAN NOT NULL,
+  holds_primary_key BOOLEAN NOT NULL,
   PRIMARY KEY (source_name, table_schema, table_name, constraint_name, direction),
   FOREIGN KEY (source_name, table_schema, table_name, constraint_name)
     REFERENCES sql_constraint (source_name, table_schema, table_name, constraint_name) ON DELETE CASCADE,
@@ -4898,6 +4899,7 @@ COMMENT ON COLUMN sql_referential_constraint_reach.table_name IS 'the table decl
 COMMENT ON COLUMN sql_referential_constraint_reach.constraint_name IS 'the key''s SQL name; with the three columns before it, the key';
 COMMENT ON COLUMN sql_referential_constraint_reach.direction IS 'FORWARD from the declaring table to the one the key references, arriving on the referenced columns; BACKWARD the other way, arriving on the key''s own columns';
 COMMENT ON COLUMN sql_referential_constraint_reach.to_one IS 'TRUE where the columns the key arrives on cover every column of some PRIMARY KEY or UNIQUE constraint of the table it arrives at, so a row it leaves meets at most one row there: FORWARD wherever the referenced key is one, BACKWARD where the key''s own columns hold a key of the declaring table';
+COMMENT ON COLUMN sql_referential_constraint_reach.holds_primary_key IS 'TRUE where the columns the key arrives on cover every column of the PRIMARY KEY of the table it arrives at, FALSE where they leave one out or the table has none. Ridden BACKWARD, the key''s own columns containing the declaring table''s primary key: the identity test, which makes each row of the declaring table the specialisation of the one row it references, as a joined participant''s table is of its base. Only the primary key, where to_one admits any unique key';
 
 CREATE TABLE sql_table_reference (
   source_name            VARCHAR NOT NULL,
@@ -5136,6 +5138,53 @@ COMMENT ON COLUMN graphitron_tabletype.table_name IS 'the table''s own name as t
 -- row: graph first, so the probe stays inside the graph its writer reads.
 CREATE INDEX graphitron_tabletype_table_ix
   ON graphitron_tabletype (graph_name, table_source_name, table_schema, table_name);
+
+-- Who is a participant of which base, for a participant on a table of its own: read by the
+-- participant's join to its base, by which bases its written reference reaches and by the join's
+-- defects, so it is stated once, beside the bindings it is derived from.
+CREATE TABLE graphitron_joined_participant (
+  graph_name         VARCHAR NOT NULL,
+  participant_type   VARCHAR NOT NULL,
+  base_source_name   VARCHAR NOT NULL,
+  base_schema        VARCHAR NOT NULL,
+  base_table         VARCHAR NOT NULL,
+  detail_source_name VARCHAR NOT NULL,
+  detail_schema      VARCHAR NOT NULL,
+  detail_table       VARCHAR NOT NULL,
+  source_name        VARCHAR NOT NULL,
+  source_line        INT     NOT NULL,
+  source_column      INT     NOT NULL,
+  PRIMARY KEY (graph_name, participant_type, base_source_name, base_schema, base_table),
+  -- Free, the primary key already implying it, and what lets a relation carrying the participant's
+  -- table reference the participant there rather than the binding separately.
+  UNIQUE (graph_name, participant_type, base_source_name, base_schema, base_table,
+          detail_source_name, detail_schema, detail_table),
+  -- The participant and the table it is bound to, so a type that stops being bound there takes its row.
+  FOREIGN KEY (graph_name, participant_type, detail_source_name, detail_schema, detail_table)
+    REFERENCES graphitron_tabletype (graph_name, type_name, table_source_name, table_schema, table_name)
+    ON DELETE CASCADE,
+  FOREIGN KEY (base_source_name, base_schema, base_table)
+    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
+  -- The participant's @discriminator, where its join's defects are raised and its reference is written.
+  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+    REFERENCES graphitron_ast_discriminator_entry (graph_name, source_name, source_line, source_column)
+    ON DELETE CASCADE,
+  -- A participant on the base itself specialises no other table.
+  CHECK (NOT (detail_source_name = base_source_name AND detail_schema = base_schema
+              AND detail_table = base_table))
+);
+COMMENT ON TABLE graphitron_joined_participant IS 'A participant of a discriminated interface bound to a table other than the interface''s, and the base table it specialises: one row per participant type and base table. For example Note on jti_event_note under Event on jti_event is one row, at Note''s @discriminator, while Movie on jti_event itself is none.';
+COMMENT ON COLUMN graphitron_joined_participant.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_joined_participant.participant_type IS 'the participant: an object type carrying @discriminator, a member of an interface carrying @discriminate and bound to a table, and bound to a table of its own other than the interface''s';
+COMMENT ON COLUMN graphitron_joined_participant.base_source_name IS 'the catalog partition of the base table, the table of the discriminated interface the participant implements';
+COMMENT ON COLUMN graphitron_joined_participant.base_schema IS 'the SQL schema of the base table';
+COMMENT ON COLUMN graphitron_joined_participant.base_table IS 'the base table. With the two columns before it, sql_table''s key; part of the key because a type implementing two discriminated interfaces on different tables specialises each, and two interfaces on one table are one row';
+COMMENT ON COLUMN graphitron_joined_participant.detail_source_name IS 'the catalog partition of the participant''s own table, the detail table';
+COMMENT ON COLUMN graphitron_joined_participant.detail_schema IS 'the SQL schema of the detail table';
+COMMENT ON COLUMN graphitron_joined_participant.detail_table IS 'the detail table, the participant''s @table; with the participant, graphitron_tabletype''s binding';
+COMMENT ON COLUMN graphitron_joined_participant.source_name IS 'the file the participant''s @discriminator was written in';
+COMMENT ON COLUMN graphitron_joined_participant.source_line IS 'the @discriminator''s source line, 1-based';
+COMMENT ON COLUMN graphitron_joined_participant.source_column IS 'the @discriminator''s source column. With the three columns before it, graphitron_ast_discriminator_entry''s key: the application a reference: is written on and the join''s defects are raised at';
 
 CREATE TABLE graphitron_node (
   graph_name     VARCHAR NOT NULL,
@@ -6335,6 +6384,90 @@ COMMENT ON COLUMN graphitron_path_element_routine.source_column IS 'the element'
 COMMENT ON COLUMN graphitron_path_element_routine.routine_source_name IS 'the named routine''s catalog partition';
 COMMENT ON COLUMN graphitron_path_element_routine.table_schema IS 'the named routine''s SQL schema';
 COMMENT ON COLUMN graphitron_path_element_routine.routine_name IS 'the named routine''s SQL name. With the two columns before it, sql_routine''s key, which the function''s row in sql_table shares';
+
+-- A discriminated participant's join to its base: the foreign key from the participant's own table to
+-- the interface's table whose columns contain the participant table's primary key, declared by a
+-- @discriminator writing reference: or inferred from the catalog where none is, the source column
+-- saying which. Neither source holds anything of its own yet, so neither has a subtype.
+CREATE TABLE graphitron_participant_detail_join (
+  graph_name             VARCHAR NOT NULL,
+  participant_type       VARCHAR NOT NULL,
+  base_source_name       VARCHAR NOT NULL,
+  base_schema            VARCHAR NOT NULL,
+  base_table             VARCHAR NOT NULL,
+  detail_source_name     VARCHAR NOT NULL,
+  detail_schema          VARCHAR NOT NULL,
+  detail_table           VARCHAR NOT NULL,
+  -- The foreign key is held by the participant's table, the join running from it to the base, so
+  -- the table holding it is the detail table, generated from it.
+  constraint_source_name VARCHAR GENERATED ALWAYS AS (detail_source_name) NOT NULL,
+  constraint_schema      VARCHAR GENERATED ALWAYS AS (detail_schema) NOT NULL,
+  constraint_table       VARCHAR GENERATED ALWAYS AS (detail_table) NOT NULL,
+  constraint_name        VARCHAR NOT NULL,
+  source                 VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, participant_type, base_source_name, base_schema, base_table),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
+  -- The participant, the base it specialises and the table it is bound to, so a type that stops
+  -- being a participant there, or moves table, takes its join.
+  FOREIGN KEY (graph_name, participant_type, base_source_name, base_schema, base_table,
+               detail_source_name, detail_schema, detail_table)
+    REFERENCES graphitron_joined_participant (graph_name, participant_type, base_source_name, base_schema,
+               base_table, detail_source_name, detail_schema, detail_table) ON DELETE CASCADE,
+  FOREIGN KEY (constraint_source_name, constraint_schema, constraint_table, constraint_name)
+    REFERENCES sql_referential_constraint (source_name, table_schema, table_name, constraint_name)
+    ON DELETE CASCADE,
+  CHECK (source IN ('DECLARED', 'INFERRED'))
+);
+COMMENT ON TABLE graphitron_participant_detail_join IS 'A participant of a discriminated interface on a table of its own and the base table it specialises: one row per participant type and base table, naming the foreign key from the participant''s table to the base that contains its primary key. For example Note on jti_event_note joins jti_event by jti_event_note_event_fk, inferred, and Flag on jti_event_flag joins it by jti_event_flag_event_fk, declared.';
+COMMENT ON COLUMN graphitron_participant_detail_join.graph_name IS 'the owning graph''s partition, anchored by store_graph';
+COMMENT ON COLUMN graphitron_participant_detail_join.participant_type IS 'the participant, with the base and the detail table its row of graphitron_joined_participant, which holds who is a participant of which base';
+COMMENT ON COLUMN graphitron_participant_detail_join.base_source_name IS 'the catalog partition of the base table, the table of the discriminated interface the participant implements';
+COMMENT ON COLUMN graphitron_participant_detail_join.base_schema IS 'the SQL schema of the base table';
+COMMENT ON COLUMN graphitron_participant_detail_join.base_table IS 'the base table. With the two columns before it, sql_table''s key; part of the key because a type implementing two discriminated interfaces on different tables joins each';
+COMMENT ON COLUMN graphitron_participant_detail_join.detail_source_name IS 'the catalog partition of the participant''s own table, the detail table';
+COMMENT ON COLUMN graphitron_participant_detail_join.detail_schema IS 'the SQL schema of the detail table';
+COMMENT ON COLUMN graphitron_participant_detail_join.detail_table IS 'the detail table, the participant''s @table. With the seven columns before it, the key into graphitron_joined_participant, whose row the join is for';
+COMMENT ON COLUMN graphitron_participant_detail_join.constraint_source_name IS 'the catalog partition of the table holding the foreign key, the detail table''s';
+COMMENT ON COLUMN graphitron_participant_detail_join.constraint_schema IS 'the SQL schema of the same';
+COMMENT ON COLUMN graphitron_participant_detail_join.constraint_table IS 'the table holding the foreign key, which is the detail table: the join runs from it to the base. Generated from the detail columns, as the two before it are, so nothing writes them';
+COMMENT ON COLUMN graphitron_participant_detail_join.constraint_name IS 'the foreign key''s SQL name. With the three columns before it, sql_referential_constraint''s key; its columns contain every column of the detail table''s primary key, sql_referential_constraint_reach''s holds_primary_key ridden BACKWARD, which is what makes each detail row the specialisation of one base row';
+COMMENT ON COLUMN graphitron_participant_detail_join.source IS 'where the join comes from: DECLARED where the participant''s @discriminator(reference:) names it, at graphitron_participant_reference_reach''s one row for this base; INFERRED where the reference reaches no base here and the catalog holds exactly one such foreign key. Neither source holds anything of its own yet, so neither has a subtype';
+
+-- Which bases a joined participant's written @discriminator reference reaches: the foreign keys its
+-- elements' written keys resolve to that run from the participant's table to a base it specialises,
+-- whatever else the reference writes. The declared join, the inferred join's suppression and the
+-- join's defects each ask it, so it is stated once.
+CREATE TABLE graphitron_participant_reference_reach (
+  graph_name             VARCHAR NOT NULL,
+  participant_type       VARCHAR NOT NULL,
+  base_source_name       VARCHAR NOT NULL,
+  base_schema            VARCHAR NOT NULL,
+  base_table             VARCHAR NOT NULL,
+  constraint_source_name VARCHAR NOT NULL,
+  constraint_schema      VARCHAR NOT NULL,
+  constraint_table       VARCHAR NOT NULL,
+  constraint_name        VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, participant_type, base_source_name, base_schema, base_table, constraint_name),
+  -- The participant and base, with the table holding the key, which is the participant's own: a key
+  -- held elsewhere reaches nothing here.
+  FOREIGN KEY (graph_name, participant_type, base_source_name, base_schema, base_table,
+               constraint_source_name, constraint_schema, constraint_table)
+    REFERENCES graphitron_joined_participant (graph_name, participant_type, base_source_name, base_schema,
+               base_table, detail_source_name, detail_schema, detail_table) ON DELETE CASCADE,
+  FOREIGN KEY (constraint_source_name, constraint_schema, constraint_table, constraint_name)
+    REFERENCES sql_referential_constraint (source_name, table_schema, table_name, constraint_name)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_participant_reference_reach IS 'A foreign key a joined participant''s @discriminator reference names from its table to a base it specialises: one row per participant type, base table and foreign key. For example Flag naming jti_event_flag_event_fk reaches jti_event by it, and Audited naming jti_event_note_changed_by_fk reaches it by a key leaving its primary key out.';
+COMMENT ON COLUMN graphitron_participant_reference_reach.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_participant_reference_reach.participant_type IS 'the participant whose @discriminator writes the reference';
+COMMENT ON COLUMN graphitron_participant_reference_reach.base_source_name IS 'the catalog partition of the base table the foreign key references';
+COMMENT ON COLUMN graphitron_participant_reference_reach.base_schema IS 'the SQL schema of the same';
+COMMENT ON COLUMN graphitron_participant_reference_reach.base_table IS 'the base table. With the four columns before it, the key into graphitron_joined_participant';
+COMMENT ON COLUMN graphitron_participant_reference_reach.constraint_source_name IS 'the catalog partition of the table holding the foreign key, the participant''s own';
+COMMENT ON COLUMN graphitron_participant_reference_reach.constraint_schema IS 'the SQL schema of the same';
+COMMENT ON COLUMN graphitron_participant_reference_reach.constraint_table IS 'the table holding the foreign key, the participant''s detail table, which the reference into graphitron_joined_participant holds it to';
+COMMENT ON COLUMN graphitron_participant_reference_reach.constraint_name IS 'the foreign key''s SQL name, a candidate graphitron_path_element_written_key resolved one of the reference''s elements to. With the three columns before it, sql_referential_constraint''s key';
 
 CREATE TABLE graphitron_routine_result (
   graph_name        VARCHAR NOT NULL,
@@ -14683,6 +14816,7 @@ INSERT INTO meta_stage_write VALUES
   ('call-context-keys', 'graphitron_defect'),
   ('call-context-keys', 'graphitron_defect_detail'),
   ('table-types', 'graphitron_tabletype'),
+  ('table-types', 'graphitron_joined_participant'),
   ('table-types', 'graphitron_entry_defect'),
   ('table-types', 'graphitron_defect'),
   ('table-types', 'graphitron_defect_detail'),
@@ -14792,6 +14926,11 @@ INSERT INTO meta_stage_write VALUES
   ('path-elements', 'graphitron_path_element_table'),
   ('path-elements', 'graphitron_path_element_written_key'),
   ('path-elements', 'graphitron_path_element_written_primary_key'),
+  ('path-elements', 'graphitron_participant_reference_reach'),
+  ('path-elements', 'graphitron_participant_detail_join'),
+  ('path-elements', 'graphitron_entry_defect'),
+  ('path-elements', 'graphitron_defect'),
+  ('path-elements', 'graphitron_defect_detail'),
   ('routine-results', 'graphitron_routine_result'),
   ('occurrences', 'graphitron_occurrence'),
   ('occurrences', 'graphitron_occurrence_chain'),
@@ -15151,6 +15290,8 @@ INSERT INTO meta_stage_dependency VALUES
   ('path-claims', 'field-targets'),
   ('path-claims', 'tenant-columns'),
   ('path-elements', 'spelled-tables'),
+  ('path-elements', 'macro-expansion'),
+  ('path-elements', 'table-types'),
   ('routine-results', 'field-targets'),
   ('routine-results', 'path-elements'),
   ('type-backing-seeds', 'argmapping-sites'),
@@ -15305,6 +15446,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-builds', 'producer-claims'),
   ('occurrence-builds', 'table-types'),
   ('occurrence-builds', 'type-claims'),
+  ('occurrence-depth-defects', 'path-elements'),
   ('occurrence-depth-defects', 'binding-claims'),
   ('occurrence-depth-defects', 'call-parameter-tables'),
   ('occurrence-depth-defects', 'directive-applications'),
@@ -16416,6 +16558,12 @@ INSERT INTO meta_grain VALUES
   ('directive-argument-name',
    'one formal argument of one directive definition in one graph',
    'graph_name, directive_name, argument_name', 'sdl'),
+  ('participant-base',
+   'one participant type of a discriminated interface on a table of its own and one base table it specialises, in one graph',
+   'graph_name, participant_type, base_source_name, base_schema, base_table', 'sdl'),
+  ('participant-base-key',
+   'one foreign key from one participant type''s table to one base table it specialises, in one graph',
+   'graph_name, participant_type, base_source_name, base_schema, base_table, constraint_name', 'sdl'),
   ('path-element-key-candidate',
    'one key a path element rides, in one graph',
    'graph_name, source_name, source_line, source_column, constraint_source_name, constraint_schema, constraint_table, constraint_name', 'catalog'),
@@ -16988,8 +17136,16 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'An interface or union field has participants whose tables'' primary keys have different numbers of columns, and the read over its participants projects every participant''s key into the same columns: give the field participants whose keys have as many columns, or split the interface or union.'),
   ('PARTICIPANT_KEYS_DIFFER_IN_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_PARTICIPANT_KEYS_DIFFER_IN_TYPE',
    'An interface or union field has participants whose tables'' primary keys have columns of different types at one position, as the database exchanges them, and the read over its participants unions every participant''s key column at a position into one column of one type: give the participants keys of one type at each position, or return a single table type.'),
-  ('PARTICIPANT_DETAIL_UNJOINED', 'error', 'GRAPHITRON', 'GRAPHITRON_PARTICIPANT_DETAIL_UNJOINED',
-   'A query-root field returns an interface whose participants a discriminator tells apart on its table, and a participant on a detail table of its own has no field whose path is one step from the detail table to the shared one riding one foreign key, so nothing names the join its rows are read through: give the participant a field read off the shared table with @reference(path: [{key: ...}]) naming the foreign key from the detail table.'),
+  ('PARTICIPANT_DETAIL_UNJOINED', 'error', 'UNSUPPORTED', 'GRAPHITRON_PARTICIPANT_DETAIL_UNJOINED',
+   'A query-root field returns an interface whose participants a discriminator tells apart on its table, and a participant on a detail table of its own, whose join to the shared table is known, has no field read off the shared table naming that join, which the read joining the detail table still needs: give the participant a field read off the shared table with @reference(path: [{key: ...}]) naming the foreign key from the detail table.'),
+  ('PARTICIPANT_JOIN_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_PARTICIPANT_JOIN_UNRESOLVED',
+   'A participant of a discriminated interface on a table of its own declares no join to the interface''s table, and no foreign key from its table to the interface''s contains its table''s primary key, so nothing says which base row a participant row specialises: add such a foreign key, or name one with @discriminator(reference: [{key: ...}]).'),
+  ('PARTICIPANT_JOIN_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_PARTICIPANT_JOIN_AMBIGUOUS',
+   'A participant of a discriminated interface on a table of its own declares no join to the interface''s table, and two or more foreign keys from its table to the interface''s contain its table''s primary key, so either could be the join: name one with @discriminator(reference: [{key: ...}]).'),
+  ('PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN', 'error', 'GRAPHITRON', 'GRAPHITRON_PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN',
+   'A participant''s @discriminator(reference:) is not one element naming a foreign key from the participant''s table to the interface''s table whose columns contain the participant table''s primary key, which is the only join that makes a participant row the specialisation of one base row: write exactly one {key: ...} element naming such a foreign key, or leave reference: off where the catalog holds just one.'),
+  ('PARTICIPANT_REFERENCE_ON_SHARED_TABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_PARTICIPANT_REFERENCE_ON_SHARED_TABLE',
+   'A participant on the interface''s own table writes @discriminator(reference:), and a row of the shared table is the participant''s row, with no join to name: leave reference: off.'),
   ('JOINED_TABLE_CONDITION_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_JOINED_TABLE_CONDITION_UNSUPPORTED',
    'A field returns an interface whose participants a discriminator tells apart on its table, one of them on a table of its own, and filters its rows with a @condition or an argument compared to a column, which the read over the interface''s table does not apply yet: leave the filter off the field, or return a single-table interface.'),
   ('PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED',
@@ -18540,11 +18696,11 @@ INSERT INTO meta_relation VALUES
    'For example summary: String @condition(condition: {className: "no.example.Conditions", method: "visibleFilm"}, override: true) gives one row reading TRUE, and the same on an argument without override: one reading NULL.',
    'A decode of one directive application, keyed by the application''s own position, on graphitron_ast_binding_entry''s terms: one relation for every site the definition admits, an output field, an argument and an input field, the site being one join away. It was two relations, one per site, and once the class, method and argMapping each carried had gone to graphitron_ast_code_reference_entry and graphitron_ast_argmapping_pair_entry, stated once for every site, what was left was one column under the same key, which the site told apart and nothing else. Written where the application names a class, as the code reference is. The override flag is nullable and the definition''s own default is not filled in: what an omitted argument falls back to already stands in graphql_directive_argument.default_value_sdl, and supplying it here would lose the difference between a default taken and a value written, which is exactly the difference a reader reporting on an author''s intent needs.'),
   ('graphitron_ast_reference_entry', 'sdl-declaration-site', 'graphitron',
-   'One application of a directive that carries a path, @reference or @referenceFor, at whichever site it was written.',
+   'One application of a directive that carries a path, @reference or @referenceFor, or of @discriminator writing reference:, at whichever site it was written.',
    'For example @reference(path: [{table: "film_actor"}, {table: "actor"}]) on Film.actors gives one row at its at sign.',
    'A key-only decode, and not empty for being one: a path''s elements hang from it and cascade with it, so a path has an application to belong to rather than reaching one through the value tree''s holder chain. Both directives carry the same path and are written at a field, an argument and an input field alike, so one relation serves the six combinations, the directive and the site being the applied-directive row''s to say.'),
   ('graphitron_ast_reference_element_entry', 'sdl-written-value', 'graphitron',
-   'One element of a written path, an application of @reference or @referenceFor or a fields element of an @order or @defaultOrder, at its index in the list, whatever it says.',
+   'One element of a written path, an application of @reference or @referenceFor, the reference of a @discriminator or a fields element of an @order or @defaultOrder, at its index in the list, whatever it says.',
    'For example @reference(path: [{table: "film_actor"}, {}, {key: "film_actor_actor_id_fk"}]) gives three rows at positions 0, 1 and 2, the second naming nothing.',
    'Entries capture and do not validate, so an element exists whatever it names: one naming none of a table, a key and a condition, which the element type allows, is a row here and a defect for a detection to state, where before it was in no relation at all and a path read through the step relations had a hole at its index. A field the element type does not declare is not admitted by the definition, so assembly reports it and DirectiveLegality keeps the application out of the entries. The table and key step relations are its subtypes, one per kind of name an element writes; a condition it writes is the code reference''s, written inside it.'),
   ('graphitron_ast_field_path_entry', 'sdl-field-path-position', 'graphitron',
@@ -18560,11 +18716,11 @@ INSERT INTO meta_relation VALUES
    'For example media: [Media!] @referenceFor(type: "Book", path: [{table: "book"}]) gives one row reading Book.',
    'A decode of one directive application, keyed by the application''s own position. Unlike @reference this directive names something besides its path, so its application adds the participant to the path family''s application decode, at whichever site it was written; its path elements are the shared element and step entries, so a participant name is read without touching the steps. Repeated applications are independent, one per participant, where repeated @reference applications concatenate: that difference is a fact about what the two directives mean and shows up here only as a relation the steps reference. Declaring one participant twice is a build error and no key here states it, two documents naming one participant being two rows this relation transcribes and a detection reports.'),
   ('graphitron_ast_reference_table_step_entry', 'sdl-written-value', 'graphitron',
-   'The table a path element of a @reference or @referenceFor application names, at any site, at its position in the list, as written.',
+   'The table a path element of a @reference or @referenceFor application or a @discriminator''s reference names, at any site, at its position in the list, as written.',
    'For example @reference(path: [{table: "film_actor"}, {table: "actor", key: "film_actor_actor_id_fk"}]) gives two rows.',
    'A path element states a table, a key, a condition, or several of those at once, and each stated table or key is a row of its own relation at the element''s shared position, a condition being the code reference written inside the element, which a condition naming no class or no method is refused for lacking. That is what makes every column here total: the alternative is one relation of nine nullable columns whose legal combinations no constraint over that shape could state, which is the shape the @error handlers were split to avoid. A reader wanting the whole element joins them on the position; a reader wanting only the tables a path names reads one relation and no predicate. Both directives that carry a path, at every site they are written at, write here: an element is one input type wherever it is spelled, and which directive and which site it sits under are facts of its application, reached through the element''s value entry, rather than of the element. So a rule over path elements is written once per fact and reads one relation. The rows hang off the element''s entry, which every element has whatever it says, so the application and the index it was written at are its columns and an element writing none of them is still an element.'),
   ('graphitron_ast_reference_key_step_entry', 'sdl-written-value', 'graphitron',
-   'The foreign key a path element of a @reference or @referenceFor application names, at any site, at its position in the list, as written.',
+   'The foreign key a path element of a @reference or @referenceFor application or a @discriminator''s reference names, at any site, at its position in the list, as written.',
    'For example the second element of @reference(path: [{table: "film_actor"}, {table: "actor", key: "film_actor_actor_id_fk"}]) gives one row.',
    'A path element states a table, a key, a condition, or several of those at once, and each stated table or key is a row of its own relation at the element''s shared position, a condition being the code reference written inside the element, which a condition naming no class or no method is refused for lacking. That is what makes every column here total: the alternative is one relation of nine nullable columns whose legal combinations no constraint over that shape could state, which is the shape the @error handlers were split to avoid. A reader wanting the whole element joins them on the position; a reader wanting only the tables a path names reads one relation and no predicate. Both directives that carry a path, at every site they are written at, write here: an element is one input type wherever it is spelled, and which directive and which site it sits under are facts of its application, reached through the element''s value entry, rather than of the element. So a rule over path elements is written once per fact and reads one relation. Whether the named constraint exists is a question for the catalog and belongs where the resolving happens.'),
   ('graphitron_ast_connection_entry', 'sdl-declaration-site', 'graphitron',
@@ -18848,6 +19004,10 @@ INSERT INTO meta_relation VALUES
    'A graph type that resolved to exactly one catalog table: one row per type whose @table spelling the catalog answered unambiguously.',
    'For example a Film type over @table(name: "film") draws a row naming the film table in the schema that declares it, while a spelling two schemas both declare draws none and is found by anti-join against the entry the author wrote.',
    'The settled half of the type-to-table binding, and the whole of the relation rather than a column beside an unsettled one. A spelling two schemas both declare resolves to two tables and to no row here; which types those are is the anti-join against the @table decode, so ambiguity stays answerable and is answered where the author''s writing lives. Storing both populations with a count is what the relation this replaces does, and the cost of that is measurable: eleven of its readers spell the same candidates = 1 predicate and four forget to, which on a multi-schema catalog multiplies their rows silently. The key is the graph and the type, and it is the settledness itself; a relation admitting an ambiguous binding could not carry it. It carries a foreign key into sql_table too, cascading on delete, and is the first graph-keyed relation here to point into the source-keyed catalog: the cascade is what makes that sound, a shared source being recrawled whole and taking the bindings that named it with it, where without one it could not be recrawled at all while a graph still referenced it. Written as a stage of the graphitron gatherer because both sides are already in hand there: the catalog crawler runs before it by declared dependency and the @table decode is the gatherer''s own, one flush earlier. The type-name fallback and the exclusion of the three root operation types are resolution rules and live here, the decode being what the author wrote and nothing more.'),
+  ('graphitron_joined_participant', 'participant-base', 'graphitron',
+   'A participant of a discriminated interface bound to a table other than the interface''s, and the base table it specialises: one row per participant type and base table.',
+   'For example Note on jti_event_note under Event on jti_event is one row, at Note''s @discriminator, while Movie on jti_event itself is none.',
+   'Who is a participant of which base was a derived table spelled seven times across the participant join''s rules, from the @discriminator and @discriminate applications, the interface membership and both bindings. Stored once, in the table-types stage, the earliest whose reads cover it: the bindings are its own and the membership is written by macro-expansion before it. It carries the @discriminator it was derived from, where the join''s defects are raised, and cascades from the participant''s binding, so a type that moves table or stops implementing the interface takes its row and what hangs off it.'),
   ('graphitron_node', 'node-type', 'graphitron',
    'Which of a graph''s types are nodes, with the wire type id each answers to: one row per node type, from the authored population and the published one alike.',
    'For example a Customer carrying @node over @table draws a row, a type merely implementing Node over a table whose class publishes __NODE_TYPE_ID draws one beside it, and a @node on a type with no @table draws none.',
@@ -18904,6 +19064,14 @@ INSERT INTO meta_relation VALUES
    'A table''s own primary key a path element''s key: spelling names: one row per element and candidate key.',
    'For example {key: "film_pkey"} names public.film''s primary key, which joins each film row to itself.',
    'The key: spelling a field writes to read its parent''s own row through a @table return type on the same table: the identity join. Its foreign key to sql_primary_key is the integrity rule that makes its rows primary keys, so it is a subtype beside the written foreign key rather than a kind column on one relation over both. Whether the walk may ride it is the walk''s question: only as a path''s only element on a field reading one row.'),
+  ('graphitron_participant_detail_join', 'participant-base', 'graphitron',
+   'A participant of a discriminated interface on a table of its own and the base table it specialises: one row per participant type and base table, naming the foreign key from the participant''s table to the base that contains its primary key.',
+   'For example Note on jti_event_note joins jti_event by jti_event_note_event_fk, inferred, and Flag on jti_event_flag joins it by jti_event_flag_event_fk, declared.',
+   'Which foreign key makes a participant''s rows specialisations of base rows is a fact about the participant, the same for every field returning the interface, so it is stated once at type grain rather than guessed from one of its fields. Containment, not equality, is the single-valued test: a key extending the detail primary key with the discriminator still names one base row, which the catalog states once as sql_referential_constraint_reach''s holds_primary_key. Both sources are written by the path-elements stage that resolves written keys, reading graphitron_joined_participant for who joins which base and graphitron_participant_reference_reach for what the reference names; neither source holds anything of its own yet, so a source column says which wrote the row and neither has a subtype. Its column pairs are the foreign key''s own, read off sql_referential_constraint_column by whoever needs them.'),
+  ('graphitron_participant_reference_reach', 'participant-base-key', 'graphitron',
+   'A foreign key a joined participant''s @discriminator reference names from its table to a base it specialises: one row per participant type, base table and foreign key.',
+   'For example Flag naming jti_event_flag_event_fk reaches jti_event by it, and Audited naming jti_event_note_changed_by_fk reaches it by a key leaving its primary key out.',
+   'Whether a participant''s written reference reaches a base, this one or another of its own, decides whether the join there is declared, whether one is inferred and which defect the reference draws, and those three rules each spelled it from the elements, their written keys and the catalog. Derived in the path-elements stage once graphitron_path_element_written_key is merged, from graphitron_joined_participant, whose row it cascades from; whatever else the reference writes, a chain or a table element, the rules judging its shape read the elements themselves.'),
   ('graphitron_path_element_table', 'path-element-table-candidate', 'graphitron',
    'A table a path element names: one row per element and candidate table.',
    'For example {table: "film_actor"} names public.film_actor, and {table: "multischema_a.note"} names that schema''s note alone.',
@@ -19139,7 +19307,7 @@ INSERT INTO meta_relation VALUES
   ('sql_referential_constraint_reach', 'referential-reach', 'jooq',
    'One way a foreign key is ridden, and whether a row it leaves meets at most one row where it arrives.',
    'For example film_actor_actor_id_fkey ridden FORWARD meets one actor, and ridden BACKWARD many film_actor rows.',
-   'Whether a hop along a key reaches one row is a function of the catalog alone, and it was spelled inline at each rule that asked it: the join path step''s to-one rule and the sort key path''s hop each tested the arriving columns against every key of the arriving table. Stated once here, both join on the key and the way they rode it. Derived rather than transcribed, on sql_column_spelling''s terms: a closure the catalog gatherer computes over rows it has just written, in the family whose facts it is about, with no graph partition. Both directions are stated, so a reader joins on the way it rode rather than inverting a flag.'),
+   'Whether a hop along a key reaches one row is a function of the catalog alone, and it was spelled inline at each rule that asked it: the join path step''s to-one rule and the sort key path''s hop each tested the arriving columns against every key of the arriving table. Stated once here, both join on the key and the way they rode it. Derived rather than transcribed, on sql_column_spelling''s terms: a closure the catalog gatherer computes over rows it has just written, in the family whose facts it is about, with no graph partition. Both directions are stated, so a reader joins on the way it rode rather than inverting a flag. Whether the arriving columns hold the primary key itself is stated beside to_one, since the identity test a joined participant''s join asks is that and not any unique key.'),
   ('sql_referential_constraint', 'table-constraint', 'jooq',
    'One foreign key''s reference to the constraint it resolves against.',
    'For example film_actor''s foreign key to film, referencing the film_pkey constraint of public.film.',
