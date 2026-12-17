@@ -379,22 +379,6 @@ class ListOfInputFilterPipelineTest {
     }
 
     @Test
-    void emptyPathReferenceCell_joinsAnOwnTableLevel() {
-        var schema = build("""
-            input PairInput {
-                actorId: Int! @field(name: "actor_id")
-                filmId: Int! @field(name: "film_id") @reference(path: [])
-            }
-            input PairFilter { pairs: [PairInput] }
-            """ + FILM_ACTOR + """
-            type Query { filmActors(filter: PairFilter): [FilmActor!]! }
-            """);
-
-        var rowIn = (BodyParam.RowIn) single(bodyParams(schema, "filmActors"));
-        assertThat(rowIn.columns()).extracting(c -> c.sqlName()).containsExactly("actor_id", "film_id");
-    }
-
-    @Test
     void nullableReachedCell_classifiesAsRemotePartialRowIn() {
         var schema = build("""
             input NameInput {

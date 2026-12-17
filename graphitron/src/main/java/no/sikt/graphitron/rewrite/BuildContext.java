@@ -1568,14 +1568,9 @@ class BuildContext {
             Object pathValue = pathArg != null ? pathArg.getValue() : null;
             List<?> appElements = pathValue instanceof List<?> l ? l
                 : pathValue != null ? List.of(pathValue) : List.of();
-            if (applications.size() > 1 && appElements.stream().noneMatch(v -> v instanceof Map<?, ?>)) {
-                // Element-less inference resolves the FK between the field's endpoints; inside a
-                // multi-application chain an application has no endpoints of its own, so each
-                // must state its hops (same rule as parseChainSegment's routine-chain segments).
-                return new ParsedPath(List.of(),
-                    "an @reference application composing a table chain must carry at least one "
-                    + "path element — hops in a multi-application chain are stated explicitly",
-                    new TerminalTargetVerdict.NotApplicable());
+            if (appElements.stream().noneMatch(v -> v instanceof Map<?, ?>)) {
+                throw new IllegalStateException("@reference on '" + fieldName + "' writes an empty"
+                    + " path, which the store refuses as REFERENCE_PATH_EMPTY before the walk reads it");
             }
             elements.addAll(appElements);
         }
@@ -1776,9 +1771,8 @@ class BuildContext {
      * routine node or another segment follows), which gates the terminal {@code {condition:}}
      * target-from-return-table resolution in {@link #resolvePathElements}.
      *
-     * <p>An application with no path elements is an error, exactly as in {@link #parsePath}'s
-     * multi-application arm: element-less inference resolves the FK between the field's
-     * endpoints, and inside a chain an application has no endpoints of its own.
+     * <p>An application with no path elements never reaches here: the store refuses it as
+     * {@code REFERENCE_PATH_EMPTY}.
      */
     ChainSegment parseChainSegment(graphql.schema.GraphQLAppliedDirective refApplication,
             String fieldName, String startSqlTableName, String targetSqlTableName,
@@ -1788,9 +1782,9 @@ class BuildContext {
         List<?> elements = pathValue instanceof List<?> l ? l
             : pathValue != null ? List.of(pathValue) : List.of();
         if (elements.stream().noneMatch(v -> v instanceof Map<?, ?>)) {
-            return new ChainSegment(List.of(),
-                "an @reference application composing a routine chain must carry at least one "
-                + "path element — hops out of a routine result cannot be inferred");
+            throw new IllegalStateException("@reference on '" + fieldName + "' writes an empty path"
+                + " in a routine chain, which the store refuses as REFERENCE_PATH_EMPTY before the walk"
+                + " reads it");
         }
         var resolvedElements = new ArrayList<JoinStep>();
         var errors = new ArrayList<String>();
@@ -3162,17 +3156,15 @@ class BuildContext {
                     var direct = new no.sikt.graphitron.rewrite.model.CallSiteExtraction.Direct();
                     Optional<ArgConditionRef> cond = buildInputFieldCondition(field, parentTypeName, name, conditionFailures);
                     // Plain (non-@nodeId) @reference: the predicate fires against the resolved
-                    // column. An empty path means the column is on the field's own table, so it
-                    // binds Local; a non-empty path means `col` is the terminal column on a joined
-                    // table, which is the carrier's own columns() and so binds Remote.
+                    // column, the terminal column on a joined table, which is the carrier's own
+                    // columns() and so binds Remote; an empty path is the store's
+                    // REFERENCE_PATH_EMPTY, refused before the walk reads it.
                     // selfReference=false: the self-FK fact (the all-SET routing) is decided only
                     // at the @nodeId discrimination site; a bare @reference is not a self-FK carrier.
                     return new InputFieldResolution.Resolved(new InputField.ColumnBackedReferenceField(
                         parentTypeName, name, locationOf(field), typeName, nonNull, list,
                         List.of(col), path.elements(),
-                        path.elements().isEmpty()
-                            ? new FilterBinding.Local(List.of(col))
-                            : new FilterBinding.Remote(),
+                        new FilterBinding.Remote(),
                         false, cond, direct,
                         writeBound(field, resolvedTable, List.of(col), direct)));
                 })

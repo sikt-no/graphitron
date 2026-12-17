@@ -1,0 +1,48 @@
+# A @reference written with an empty path, @reference(path: []), names no step: it is
+# REFERENCE_PATH_EMPTY at the application, wherever it is written. On a field (Film.language) it
+# says no more than writing no @reference, where the step is inferred; inside a chain of
+# applications (Film.chained) the empty application leaves its step unsaid; on an argument
+# (Query.films(title:)) and an input field (FilmFilter.title) it reaches no table the column could be
+# on. A root @routine's empty hop is root-routine-read's. Each near miss writes its step and draws
+# nothing.
+
+type Language @table(name: "language") { name: String }
+
+type Film @table(name: "film") {
+  title: String
+  language: Language @reference(path: [])
+  chained: Language @reference(path: [{key: "film_language_id_fkey"}]) @reference(path: [])
+  "The near miss: the step written."
+  spoken: Language @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+input FilmFilter {
+  title: String @reference(path: [])
+  languageName: String @field(name: "name") @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type Query {
+  films(title: String @reference(path: []), filter: FilmFilter): [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'REFERENCE_PATH_EMPTY'", rows: """
+  coordinate
+  Film.chained
+  Film.language
+  FilmFilter.title
+  Query.films(title:)
+  """)
+
+# Each at its @reference: the chained field draws it once, at its second, empty application.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  code = 'REFERENCE_PATH_EMPTY'
+  AND (graph_name, source_name, source_line, source_column) IN (
+    SELECT graph_name, source_name, source_line, source_column FROM graphitron_ast_reference_entry)
+  """, rows: """
+  coordinate
+  Film.chained
+  Film.language
+  FilmFilter.title
+  Query.films(title:)
+  """)

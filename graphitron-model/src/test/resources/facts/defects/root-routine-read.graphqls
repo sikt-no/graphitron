@@ -40,8 +40,10 @@
 # ending the path), ROUTINE_RETURN_NOT_OBJECT; and a return bound to a table no step from the
 # result reaches (Query.actorsForActor), NO_ROUTE_TO_TARGET at the @routine.
 #
-# A @reference written with no elements after the routine (Query.filmsForActorEmptyHop) asks for the
-# step the store infers, as with no @reference at all: from the result to film by film_id.
+# A @reference written with no elements after the routine (Query.filmsForActorEmptyHop, and
+# Query.titlesForActorEmptyHop beside its return's own defect) names no step out of the routine's
+# result, which nothing could infer: REFERENCE_PATH_EMPTY at the @reference. A path naming its step
+# (Query.languagesOfFilms, Query.actorsOfFilms) draws none.
 
 enum Rating { G PG PG_13 R NC_17 }
 enum LooseRating { G LOOSE }
@@ -206,11 +208,12 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   Query.titlesForActorEmptyHop, ROUTINE_RETURN_NOT_OBJECT
   """)
 
-# The empty hop's step, inferred as for a routine with no @reference.
-extend schema @expectEquals(relation: "graphitron_join_path_step",
-    where: "coordinate = 'Query.filmsForActorEmptyHop'", rows: """
-  coordinate,                  target_type, position, element_place, from_table,      to_table
-  Query.filmsForActorEmptyHop, FilmRow,     0,        ,              films_for_actor, film
+# The empty hops, each at its @reference; the paths naming their steps draw none.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'REFERENCE_PATH_EMPTY'", rows: """
+  coordinate,                   code
+  Query.filmsForActorEmptyHop,  REFERENCE_PATH_EMPTY
+  Query.titlesForActorEmptyHop, REFERENCE_PATH_EMPTY
   """)
 
 # The facet refusals, at the producing field: each faceted routine connection is deferred, and the

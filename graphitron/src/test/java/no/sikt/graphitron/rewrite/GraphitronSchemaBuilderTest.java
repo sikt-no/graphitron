@@ -5935,25 +5935,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void elementLessReferenceApplicationInChainRejectsAsStructural() {
-        // Element-less inference resolves the FK between the field's endpoints; inside a
-        // multi-application chain an application has no endpoints of its own.
-        var schema = build("""
-            type Actor @table(name: "actor") { firstName: String }
-            type Film @table(name: "film") {
-              castActors: [Actor!]
-                @reference(path: [{key: "film_actor_film_id_fkey"}])
-                @reference(path: [])
-                @defaultOrder(primaryKey: true)
-            }
-            type Query { film: Film }
-            """);
-        var f = (UnclassifiedField) schema.field("Film", "castActors");
-        assertThat(f.rejection()).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(f.reason()).contains("must carry at least one path element");
-    }
-
-    @Test
     void childRoutineThenHopsChainClassifiesWithNameMatchedHop() {
         // The child mirror of the root routine-then-hops chain: the lateral routine node heads
         // the chain (correlated on the implicit head), the @reference hop lands the terminus on

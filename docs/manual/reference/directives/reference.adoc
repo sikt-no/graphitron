@@ -105,7 +105,7 @@ On its own this form is a stylistic choice. It exists for composition with xref:
 
 == Constraints
 
-* In a chain of several applications, every application must carry at least one path element; an element-less application is rejected with `must carry at least one path element` (element-less FK inference resolves between the field's endpoints, and an application inside a chain has no endpoints of its own).
+* Every application carries at least one path element. An empty `path: []` names no step and is refused wherever it is written (`REFERENCE_PATH_EMPTY`): where the step can be inferred, write no `@reference`; in a chain of several applications, or after a xref:routine.adoc[`@routine`], there is nothing to infer it from.
 * Repetition is legal only on output field definitions. Repeated `@reference` on an argument or an input field is rejected, pointing at the field-level composition surface.
 * When more than one foreign key exists between the source and destination tables for a given hop, `key` is required. The build fails with an ambiguous-reference error otherwise.
 * When `key` is provided alone, `table` is inferred from the FK target. When `table` is provided alone, `key` is inferred when unique. Setting both is allowed but redundant.

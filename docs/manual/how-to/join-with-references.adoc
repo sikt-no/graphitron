@@ -321,7 +321,7 @@ The choice is operational, not semantic; xref:split-vs-inline.adoc[How-to: When 
 [#pitfalls]
 == Pitfalls
 
-* *An empty `path:` says nothing.* `@reference(path: [])` is legal SDL, and on a filter it is inert rather than an error: with no hops there is nothing to leave the table for, so the column resolves against the field's own table and the filter is the plain local comparison a directive-less field would have produced. If you meant to reach a joined column, the path needs at least one hop.
+* *An empty `path:` is refused.* `@reference(path: [])` parses as SDL but names no hop, so the build refuses it wherever it is written (`REFERENCE_PATH_EMPTY`). Where the step between two tables can be inferred, leave `@reference` out; otherwise write the hop.
 * *Multi-FK pairs require explicit `key:` or `table:`.* When more than one FK exists between two tables for a given hop, the build fails with an ambiguous-reference diagnostic. Pick one with `key:` (preferred when the FK has a stable name) or `table:` (preferred when the FK is unique-but-unnamed in your conventions, and the destination disambiguates).
 * *`table:` requires unique-FK-between-the-pair.* Otherwise the field classifies as `UnclassifiedField` and the build rejects. The diagnostic spells out the candidate FKs; switch to `key:` to disambiguate.
 * *Implicit references work only when one FK exists.* The example schema's `Store.customers` works without `@reference` because `customer ↔ store` has exactly one FK; `Store.manager` cannot omit `@reference` because `store ↔ staff` has two FKs.

@@ -1,0 +1,5 @@
+Reported at the `@reference`.
+
+A `@reference` states a path, and `path: []` states none. Where the step between two tables can be inferred, writing no `@reference` already asks for it, so the empty application adds nothing; inside a chain of applications, or after a `@routine`, there is nothing to infer the step from, and the empty path leaves it unsaid.
+
+*Next step.* Write the step the path takes, as `path: [{table: "film"}]` or `path: [{key: "film_language_id_fkey"}]`, or remove the `@reference` where the inferred step is the one you mean. See xref:../how-to/join-with-references.adoc[Join with references].

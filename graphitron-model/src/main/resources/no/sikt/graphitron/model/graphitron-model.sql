@@ -17373,6 +17373,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A chain link''s condition method has more than one declaration taking the table the link departs and the table it arrives at, and none of them is more specific than the others, so the generated call is ambiguous and does not compile.'),
   ('TABLE_NAMES_ROUTINE', 'error', 'GRAPHITRON', 'GRAPHITRON_TABLE_NAMES_ROUTINE',
    'A @table names a table-valued function, and a type is not bound to a function: the field carrying @routine binds its return type to the routine''s result, so the directive is removed.'),
+  ('REFERENCE_PATH_EMPTY', 'error', 'GRAPHITRON', 'GRAPHITRON_REFERENCE_PATH_EMPTY',
+   'A @reference writes an empty path, path: [], which names no step: a path takes at least one element, and a field the step between its tables is inferred for writes no @reference at all.'),
   ('REFERENCE_WITHOUT_TARGET_TABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_REFERENCE_WITHOUT_TARGET_TABLE',
    'A path written on an output field, or a @referenceFor naming a member, reaches a type with no one table, an object type without @table, a union or an interface with no table of its own, so the path has nowhere to arrive and no catalog could make it resolve.'),
   ('SERVICE_REFERENCE_WITHOUT_TABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_SERVICE_REFERENCE_WITHOUT_TABLE',

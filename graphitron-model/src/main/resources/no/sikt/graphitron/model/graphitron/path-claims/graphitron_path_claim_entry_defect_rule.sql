@@ -1,6 +1,6 @@
 -- The path-claims stage's own defects: a path claim with no table to arrive at, a path on a @service
--- field, two claims an element cannot hold together, the path steps through a @routine among them,
--- and a construct field read another way.
+-- field, a @reference writing no element, two claims an element cannot hold together, the path steps
+-- through a @routine among them, and a construct field read another way.
 -- A claim on an output field whose target type has no one table to arrive at, at the claim's written
 -- position: a path written on the field, or a @referenceFor naming a member, that reaches an object
 -- type with no table, a union, or an interface with no table of its own. A single-table interface
@@ -98,6 +98,25 @@ SELECT c.graph_name, c.source_name, c.source_line, c.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_claim_contender o
                     WHERE o.graph_name = c.graph_name AND o.coordinate = c.element_coordinate
                       AND o.kind <> 'SERVICE'))
+UNION ALL
+-- A @reference whose path is written empty, @reference(path: []), at the application: it names no
+-- step, so it says nothing a missing @reference would not, and inside a chain of applications or after
+-- a @routine nothing could infer the step it leaves out. Every site alike, a field, an argument or an
+-- input field.
+SELECT r.graph_name, r.source_name, r.source_line, r.source_column, 'REFERENCE_PATH_EMPTY' AS code,
+       CAST(NULL AS VARCHAR) AS detail, 'path-claims' AS stage
+  FROM graphitron_ast_reference_entry r
+ WHERE r.graph_name = ?1 AND (
+   -- a @reference: neither a @referenceFor nor a @discriminator writing reference:
+   NOT EXISTS (SELECT 1 FROM graphitron_ast_reference_for_entry rf
+                WHERE rf.graph_name = r.graph_name AND rf.source_name = r.source_name
+                  AND rf.source_line = r.source_line AND rf.source_column = r.source_column)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_discriminator_entry di
+                    WHERE di.graph_name = r.graph_name AND di.source_name = r.source_name
+                      AND di.source_line = r.source_line AND di.source_column = r.source_column)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_reference_element_entry e
+                    WHERE e.graph_name = r.graph_name AND e.source_name = r.source_name
+                      AND e.application_line = r.source_line AND e.application_column = r.source_column))
 UNION ALL
 -- A @routine naming a routine more than one schema declares with a generated call, at the @routine:
 -- nothing says which it calls. The detail is the name as written.

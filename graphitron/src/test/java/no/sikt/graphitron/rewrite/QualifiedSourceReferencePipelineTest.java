@@ -110,21 +110,12 @@ class QualifiedSourceReferencePipelineTest {
             "widget: Widget @reference(path: [{key: \"signal_widget_id_fkey\"}])"));
     }
 
-    // ---- Phase 2: the {table:} form and empty inference (same author shape, shared primitive) ----
+    // ---- Phase 2: the {table:} form (same author shape, shared primitive) ----
 
     @Test
     void tableForm_qualifiedSource_resolvesAndOrients() {
         assertOrientedSignalToWidget(firstHop(
             "multischema_a.signal",
             "widget: Widget @reference(path: [{table: \"widget\"}])"));
-    }
-
-    @Test
-    void emptyInference_qualifiedSource_resolvesAndOrients() {
-        // Empty path: the directive is present but names no element, so parsePath infers the
-        // single FK between the (schema-qualified) parent table and the return type's table.
-        assertOrientedSignalToWidget(firstHop(
-            "multischema_a.signal",
-            "widget: Widget @reference(path: [])"));
     }
 }

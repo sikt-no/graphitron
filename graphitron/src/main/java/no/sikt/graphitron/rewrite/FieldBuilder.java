@@ -2389,18 +2389,10 @@ class FieldBuilder {
             return new ArgumentRef.ScalarArg.ColumnBackedArg(
                 name, typeName, nonNull, list, List.of(refColumnRef), refExtraction,
                 argCondition, fieldOverride, refIsLookupKey, refPath.elements(),
-                // Which table the resolved column lives on follows the path, not the directive's
-                // presence. A non-empty path leaves the field's own table, so the column is the
-                // terminal one and the predicate goes through the EXISTS. An element-less
-                // `@reference(path: [])` is legal SDL and inert here: empty-path FK inference needs
-                // a target table, an argument site has none (parsePath is called with a null
-                // target), so the path stays empty and resolveColumnForReference falls back to the
-                // field's own table. That column binds Local, which is the bare predicate the
-                // directive-less arm below would have produced. Same fork, same reason, as the
-                // input-field sibling in BuildContext.classifyInputField.
-                refPath.elements().isEmpty()
-                    ? new FilterBinding.Local(List.of(refColumnRef))
-                    : new FilterBinding.Remote());
+                // The path leaves the field's own table, so the column is the terminal one and the
+                // predicate goes through the EXISTS; an empty path is the store's
+                // REFERENCE_PATH_EMPTY, refused before the walk reads it.
+                new FilterBinding.Remote());
         }
 
         // Scalar arg: bind to column
