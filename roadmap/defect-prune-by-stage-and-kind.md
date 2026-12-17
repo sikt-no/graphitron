@@ -22,6 +22,8 @@ Filip, 2026-12-16, on the question R1129's handover consultation left open ("may
 
 The page wording below was signed off by Filip, 2026-12-16. It lands with the code, not before, since the page would otherwise describe a prune the code does not run; it goes in in the page's own voice, the commit message carrying the record: the ruling's words, Filip's sign-off, the passages changed and this item (`roadmap/workflow.adoc`, capturing a ruling).
 
+Filip, 2026-12-17, signed off the detail sentence of § Ownership as proposed under § Signed-off detail sentence. It lands with the code on the same terms.
+
 ## Signed-off passages
 
 `docs/architecture/explanation/defects-as-facts.adoc` § Ownership. Today:
@@ -36,7 +38,7 @@ Proposed:
 
 Contradicted: none. Alf's 2026-12-02 ruling makes `stage` the column identifying a defect subtype, which `fact-model.adoc` reads within `graphitron_entry_defect` ("`stage` identifies an entry defect's subtype"); that stands. What changes is the supertype's prune, which no ruling states. The precedent extended is `fact-model.adoc`'s "the kind and the call's kind together are the owner" (Alf, 2026-11-13).
 
-## Passage awaiting sign-off
+## Signed-off detail sentence
 
 The sentence that follows the signed-off passage in § Ownership describes the detail prune, and this change makes it wrong:
 
@@ -46,7 +48,7 @@ Proposed:
 
 > A detail row names the stage that wrote it, which is the stage that raised its defect, and that stage stages its details the same way after its defects, pruning the details of its own stage and kind that the reading no longer states under a defect it still raises, the kind read off the defect a detail hangs under, as a pair carrying no kind is sliced by the kind of the fill it hangs under, and as `fact-model.adoc` describes for every stage-written relation.
 
-This brings the page in line with the rule Filip signed off and adds no rule of its own. It still changes a page's statement of a rule, so it needs Filip's sign-off before Ready. If he would rather leave it unsigned, the fallback is to drop the sentence's last clause and let the signed passage, which already says "a defect's details going with it", carry the rule.
+This brings the page in line with the rule Filip signed off and adds no rule of its own. Because it still changes how the page states a rule, it went to Filip, who signed it off as proposed on 2026-12-17.
 
 ## Implementation
 
@@ -87,7 +89,7 @@ A *kind* is the kind of place a defect is at: `ENTRY` (a written position in an 
 
 These land with the code and are recorded in its commit message (`roadmap/workflow.adoc`, capturing a ruling):
 
-* `defects-as-facts.adoc` § Ownership: the signed-off passage, and the detail sentence once signed (§ Passage awaiting sign-off).
+* `defects-as-facts.adoc` § Ownership: the signed-off passage and the signed-off detail sentence (§ Signed-off detail sentence).
 * `fact-model.adoc`: the staging history's entry-defect sentence, as signed off.
 
 ## Tests
@@ -133,6 +135,8 @@ Spec → Ready review (session_01FY5Uvw8gvxkLNnahyP1nBU), 2026-12-17: request re
 Question 1 holds. A stage can raise defects at more than one kind of place without its writes deleting each other. So the `<outbox>` block's faults under `EVERY_MUTATION` are raised by `outbox`, the stage whose facts they judge, and `configuration` stops depending on `outbox`. A consumer sees the same defects at the same places, each now under the stage that judged it. The mechanism the Goal blames is the one in the tree: `DefectSupertype.stage` prunes the details and the supertype by `stage` alone, and no stage calls it twice today. The plan extends shapes the tree already has: the call-kind slice with a pair sliced by the kind of the fill above it, the subtype's generated `kind`, and the `stage` column identifying the subtype. It stands up no parallel mechanism.
 
 1. **The page text the implementer lands is not settled.** § Passage awaiting sign-off says the detail sentence "needs Filip's sign-off before Ready". It names a fallback if he declines: drop the sentence's last clause. Nothing in the item or its history records either answer; commit `27b07c3` covers the passages signed before this sentence was found. Until it is settled, the implementer cannot know which text § Ownership gets, and choosing between the two named arms is not the reviewer's call (`roadmap/workflow.adoc`, findings not fixes). Satisfied by recording Filip's answer under § Decision: his sign-off of the proposed sentence, or his choice of the fallback, with the date. The returning pass then checks only that record.
+
+   Response: Filip signed off the proposed sentence on 2026-12-17, recorded under § Decision. The fallback is withdrawn and the section is renamed § Signed-off detail sentence.
 
 Corrected in passing: the roster positions in § The outbox block's faults read `outbox` 50, `configuration` 51; they are 52 and 53 in `meta_stage` today. The argument does not change.
 
