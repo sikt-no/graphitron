@@ -174,7 +174,8 @@ class LintRuleCasesTest {
     private static final Map<String, String> PINNED_BY_FACTS = Map.of(
         "connection-order-not-unique", "scenarios/order-not-unique",
         "list-order-not-unique", "scenarios/order-not-unique",
-        "dml-write-length-unrouted", "scenarios/write-length-unrouted");
+        "dml-write-length-unrouted", "scenarios/write-length-unrouted",
+        "lookupkey-redundant-on-single-key", "scenarios/lookupkey-redundant-on-single-key");
 
     @Test
     @DisplayName("each rule draws exactly the findings its corpus offends it with")

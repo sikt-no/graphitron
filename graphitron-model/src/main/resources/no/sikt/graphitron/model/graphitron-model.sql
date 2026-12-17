@@ -14270,6 +14270,7 @@ INSERT INTO lint_rule VALUES
   ('connection-order-not-unique', 'ENGINE', 'WARNING'),
   ('list-order-not-unique', 'ENGINE', 'WARNING'),
   ('dml-write-length-unrouted', 'ENGINE', 'WARNING'),
+  ('lookupkey-redundant-on-single-key', 'ENGINE', 'WARNING'),
   ('splitquery-redundant-on-discriminated-interface-child', 'CLASSIFIER', 'WARNING'),
   ('redundant-record-directive', 'CLASSIFIER', 'WARNING'),
   ('asconnection-same-table-pk-in', 'CLASSIFIER', 'WARNING'),

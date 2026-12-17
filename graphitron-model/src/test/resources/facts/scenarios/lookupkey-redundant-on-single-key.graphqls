@@ -1,0 +1,54 @@
+# A field returning one value, keyed by arguments each of one value that cover a key identifying a row,
+# reads that row whether or not the arguments are lookup keys: lookupkey-redundant-on-single-key warns
+# at each @lookupKey application, with a fix deleting it. Query.filmByKey keys film by its primary
+# key at the root, Language.filmByKey below it, and Query.filmActorByKey by both columns of
+# film_actor's primary key, one finding per application.
+#
+# The near misses draw nothing: Query.filmsByKey takes a list of keys and answers one position per
+# key, and Language.films is no lookup at all.
+
+type Film @table(name: "film") {
+  title: String
+}
+
+type FilmActor @table(name: "film_actor") {
+  lastUpdate: String @field(name: "last_update")
+}
+
+type Language @table(name: "language") {
+  name: String
+  filmByKey(film_id: Int! @lookupKey @field(name: "film_id")): Film
+    @reference(path: [{key: "film_language_id_fkey"}])
+  films: [Film!]! @reference(path: [{key: "film_language_id_fkey"}]) @defaultOrder(primaryKey: true)
+}
+
+type Query {
+  filmByKey(film_id: Int! @lookupKey @field(name: "film_id")): Film
+  filmActorByKey(film_id: Int! @lookupKey @field(name: "film_id"), actor_id: Int! @lookupKey @field(name: "actor_id")): FilmActor
+  filmsByKey(film_id: [Int!] @lookupKey @field(name: "film_id")): [Film]!
+  languages: [Language!]! @defaultOrder(primaryKey: true)
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect")
+
+# One finding per application, at the directive.
+extend schema @expectEquals(relation: "lint_finding_entry", where: "lint_rule = 'lookupkey-redundant-on-single-key'", rows: """
+  lint_rule,                         source_line, source_column
+  lookupkey-redundant-on-single-key, 20,          27
+  lookupkey-redundant-on-single-key, 26,          27
+  lookupkey-redundant-on-single-key, 27,          32
+  lookupkey-redundant-on-single-key, 27,          83
+  """)
+
+# Worded with the field, and the way out.
+extend schema @assertContains(relation: "lint_finding", where: "lint_rule = 'lookupkey-redundant-on-single-key'", rows: """
+  kind,  message
+  ENTRY, "Query.filmByKey: @lookupKey has no effect on a single key; one value keyed by a key identifying a row reads that row as a plain filter on the same argument does. Remove @lookupKey, or add 'lookupkey-redundant-on-single-key' to <disabledRules> in the <lint> block."
+  """)
+
+# The fix deletes the directive, the at sign and its name.
+extend schema @expectEquals(relation: "lint_finding_fix_edit",
+    where: "lint_rule = 'lookupkey-redundant-on-single-key' AND replacement = '' AND start_line = 26", rows: """
+  position, start_line, start_column, end_line, end_column
+  0,        26,         27,           26,       37
+  """)

@@ -39,6 +39,7 @@ public enum LintRule {
     CONNECTION_ORDER_NOT_UNIQUE("connection-order-not-unique", Source.ENGINE),
     LIST_ORDER_NOT_UNIQUE("list-order-not-unique", Source.ENGINE),
     DML_WRITE_LENGTH_UNROUTED("dml-write-length-unrouted", Source.ENGINE),
+    LOOKUPKEY_REDUNDANT_ON_SINGLE_KEY("lookupkey-redundant-on-single-key", Source.ENGINE),
 
     // Classifier-owned advisories (surfaced and tagged here, not re-derived; no engine visitor).
     SPLITQUERY_REDUNDANT_ON_DISCRIMINATED_INTERFACE_CHILD(
