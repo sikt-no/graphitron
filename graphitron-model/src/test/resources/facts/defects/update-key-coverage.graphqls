@@ -25,7 +25,8 @@
 # The near misses draw nothing: Mutation.retitleFilm keys by film_id and sets the title;
 # Mutation.retitleFilmMultiRow is the same with multiRow, which matches one row by each input whatever
 # multiRow says; Mutation.restockInventoryUnit keys by an InventoryUnit id whose store_id is dropped and
-# sets store_id from a field of its own; Mutation.repointItem takes the optional shelf beside a required
+# sets store_id from a field of its own, which must agree with the id's, so the update cannot move the
+# unit to another store; Mutation.repointItem takes the optional shelf beside a required
 # catalogue id carrying the same tenant_id, which pins it; and Mutation.reply keys an email by its own
 # id and sets both columns of the reply it points at, mailbox_id among them, the value the row was
 # found by.
@@ -155,6 +156,11 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_c
   Mutation.reply,                       Mutation.reply(in.id:),                                message_no,     KEY,     UPDATE, 1
   Mutation.reply,                       Mutation.reply(in.inReplyTo:),                         in_reply_to_no, SET,     UPDATE, 1
   Mutation.reply,                       Mutation.reply(in.inReplyTo:),                         mailbox_id,     SET,     UPDATE, 0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_overlap", where: "coordinate = 'Mutation.restockInventoryUnit'", rows: """
+  coordinate,                    column_name, kind,   reading
+  Mutation.restockInventoryUnit, store_id,    UPDATE, AGREE
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_key", rows: """
