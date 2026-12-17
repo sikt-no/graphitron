@@ -28,9 +28,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * A root over one table whose {@code @orderBy} argument picks its order by is helped by one spec,
  * whichever route states it: the client's one order, and on a connection the cursor encoding the
- * columns that spec sorts by. The store's spec equals the walk's on what the helper
- * reads, so a cursor handed out before the store emitted the root reads its next page after. The
- * schema is the {@code scenarios/root-order-spec} fact document, walked and read once for the class.
+ * columns that spec sorts by. The store's choice and keys state what the walk's spec does on what the
+ * helper reads, so a cursor handed out before the store emitted the root reads its next page after.
+ * Each side is projected straight into the strings the helper and the cursor read, the store's
+ * {@link RootQuery.Key} and {@link RootQuery.Hop} with no walk model between. The schema is the
+ * {@code scenarios/root-order-spec} fact document, walked and read once for the class. The test
+ * retires with the walk's root {@link OrderBySpec}.
  */
 @PipelineTier
 @Execution(ExecutionMode.CONCURRENT)
@@ -71,7 +74,9 @@ class RootOrderArgumentParityTest {
     @ParameterizedTest
     @ValueSource(strings = {"filmsPicked", "filmsPickedPage"})
     void theStoreStatesTheSpecTheWalksHelperReads(String fieldName) {
-        assertThat(helperShape(storeSpecOf(emitted(fieldName)))).isEqualTo(helperShape(walkSpec(fieldName)));
+        var emitted = emitted(fieldName);
+        assertThat(emitted.choice()).as("the store's choice on Query." + fieldName).isNotNull();
+        assertThat(storeShape(emitted)).isEqualTo(helperShape(walkSpec(fieldName)));
     }
 
     /**
@@ -83,28 +88,50 @@ class RootOrderArgumentParityTest {
     @ParameterizedTest
     @ValueSource(strings = {"filmsByKeys", "filmsByKeysPage", "filmsByPath", "filmsByPathPage"})
     void theStoreStatesTheSortKeysTheWalkDoes(String fieldName) {
-        var emitted = emitted(fieldName);
-        OrderBySpec spec = emitted.choice() != null
-            ? storeSpecOf(emitted)
-            : fixedOf(emitted.order(), new int[1]);
-        assertThat(helperShape(spec)).isEqualTo(helperShape(walkSpec(fieldName)));
+        assertThat(storeShape(emitted(fieldName))).isEqualTo(helperShape(walkSpec(fieldName)));
     }
 
-    /**
-     * The store's choice as the walk's spec, for comparing what each states key by key.
-     */
-    private static OrderBySpec.Argument storeSpecOf(RootQuery.Emitted root) {
+    /** What the helper and the cursor read of the store's order: its choice where it offers one, else its keys. */
+    private static List<String> storeShape(RootQuery.Emitted root) {
+        var out = new ArrayList<String>();
         var choice = root.choice();
-        var ordinal = new int[1];
-        var named = choice.orders().entrySet().stream()
-            .map(e -> new OrderBySpec.NamedOrder(e.getKey(), fixedOf(e.getValue(), ordinal)))
-            .toList();
-        var base = fixedOf(root.order(), ordinal);
-        return new OrderBySpec.Argument(choice.argument(), choice.inputType(), choice.nonNull(), named,
-            choice.sortField(), choice.directionField(), base.entries().isEmpty() ? new OrderBySpec.None() : base);
+        if (choice == null) {
+            out.add("fixed " + keysShape(root.order()));
+            return out;
+        }
+        out.add(choice.argument() + " " + choice.inputType() + " " + choice.nonNull()
+            + " " + choice.sortField() + " " + choice.directionField());
+        choice.orders().forEach((name, keys) -> out.add("named " + name + " " + keysShape(keys)));
+        out.add("base " + (root.order().isEmpty() ? "none" : keysShape(root.order())));
+        return out;
     }
 
-    /** What the helper and the cursor read of a spec. */
+    private static String keysShape(List<RootQuery.Key> keys) {
+        return keys.stream()
+            .map(key -> keyShape(key) + " " + key.direction() + " " + key.collation() + " " + key.nullable())
+            .collect(Collectors.joining(", ", "[", "]"))
+            + " uniformAsc " + keys.stream().allMatch(key -> "ASC".equals(key.direction()));
+    }
+
+    private static String keyShape(RootQuery.Key key) {
+        return switch (key.derived()) {
+            case null -> key.column().sqlName();
+            case RootQuery.Derived.Path path -> "path " + path.hops().stream()
+                .map(RootOrderArgumentParityTest::hopShape).toList() + " lands " + key.column().sqlName();
+        };
+    }
+
+    /** A path key's hop, as the helper reads one: the table it reaches, the foreign key it rides and its column pairs. */
+    private static String hopShape(RootQuery.Hop hop) {
+        assertThat(hop).as("a hop this document's keys take rides a foreign key")
+            .isInstanceOf(RootQuery.Hop.KeyHop.class);
+        var key = (RootQuery.Hop.KeyHop) hop;
+        return key.target().tableName() + " via FK '" + key.key().sqlName() + "' "
+            + key.pairs().stream().map(pair -> pair.from().sqlName()).toList()
+            + "->" + key.pairs().stream().map(pair -> pair.to().sqlName()).toList();
+    }
+
+    /** What the helper and the cursor read of the walk's spec. */
     private static List<String> helperShape(OrderBySpec spec) {
         var out = new ArrayList<String>();
         if (spec instanceof OrderBySpec.Fixed fixed) {
@@ -118,7 +145,11 @@ class RootOrderArgumentParityTest {
         out.add(argument.name() + " " + argument.typeName() + " " + argument.nonNull()
             + " " + argument.sortFieldName() + " " + argument.directionFieldName());
         argument.namedOrders().forEach(named -> out.add("named " + named.name() + " " + fixedShape(named.order())));
-        out.add("base " + (argument.base() instanceof OrderBySpec.Fixed fixed ? fixedShape(fixed) : argument.base()));
+        out.add("base " + switch (argument.base()) {
+            case OrderBySpec.Fixed fixed -> fixedShape(fixed);
+            case OrderBySpec.None none -> "none";
+            default -> argument.base().toString();
+        });
         return out;
     }
 
@@ -144,43 +175,5 @@ class RootOrderArgumentParityTest {
                     + method.method().methodName();
             };
         };
-    }
-
-    /**
-     * An order's keys as the walk's fixed order, ascending throughout where every key is: a column of
-     * the root's own table, or a key down a path, numbered by {@code ordinal} as the walk's resolver
-     * numbers a field's keys.
-     */
-    private static OrderBySpec.Fixed fixedOf(List<RootQuery.Key> keys, int[] ordinal) {
-        var entries = keys.stream()
-            .<OrderBySpec.OrderEntry>map(key -> {
-                var direction = OrderBySpec.SortDirection.valueOf(key.direction());
-                return switch (key.derived()) {
-                    case null -> new OrderBySpec.ColumnOrderEntry(key.column(), key.collation(), direction,
-                        key.nullable());
-                    case RootQuery.Derived.Path path -> new OrderBySpec.SortKeyEntry(
-                        new OrderBySpec.SortKey.Path(path.hops().stream()
-                            .map(RootOrderArgumentParityTest::hopOf).toList(), key.column()),
-                        key.collation(), direction, ordinal[0]++);
-                };
-            })
-            .toList();
-        return new OrderBySpec.Fixed(entries,
-            entries.stream().allMatch(e -> e.direction() == OrderBySpec.SortDirection.ASC));
-    }
-
-    /** A path key's hop as the walk's, an unfiltered join on the foreign key it rides. */
-    private static no.sikt.graphitron.rewrite.model.JoinStep.Hop hopOf(RootQuery.Hop path) {
-        assertThat(path).as("a hop this document's keys take rides a foreign key")
-            .isInstanceOf(RootQuery.Hop.KeyHop.class);
-        var hop = (RootQuery.Hop.KeyHop) path;
-        return new no.sikt.graphitron.rewrite.model.JoinStep.Hop(
-            new no.sikt.graphitron.rewrite.model.TableExpr.Catalog(hop.target()),
-            new no.sikt.graphitron.rewrite.model.On.ColumnPairs(
-                new no.sikt.graphitron.rewrite.model.On.Keying.ForeignKey(hop.key()),
-                hop.pairs().stream()
-                    .map(pair -> new no.sikt.graphitron.rewrite.model.JoinSlot.FkSlot(pair.from(), pair.to()))
-                    .toList()),
-            hop.origin(), null, hop.target().javaFieldName());
     }
 }

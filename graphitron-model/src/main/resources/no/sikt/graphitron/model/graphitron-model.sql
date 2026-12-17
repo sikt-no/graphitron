@@ -12972,13 +12972,14 @@ COMMENT ON COLUMN graphitron_interface_shared_field.graph_name IS 'the owning gr
 COMMENT ON COLUMN graphitron_interface_shared_field.interface_type IS 'the interface its participants answer the field through';
 COMMENT ON COLUMN graphitron_interface_shared_field.field_name IS 'the field name, completing the key: one alias however many participants declare it';
 
--- Which of a joined participant's field occurrences are read off the base row a page holds, rather
--- than off the participant's own row looked up after it: the occurrence's path is the one step over
--- the participant's join, with no condition, landing on the base. Absence is the other answer: a
--- field with no path, a column of the participant's table, a condition on the hop, a longer path or
--- another key to the base is read from the participant's row. A participant is bound to its table,
--- so its fields' occurrences start chains and are shared by every interface it is read under; which
--- base's page is read is what varies, so the base is in the key.
+-- Which of a joined participant's field occurrences the base row a page holds answers, rather than
+-- the participant's own row looked up after it, and off which column of the base: a scalar or enum
+-- field whose path is the one step over the participant's join, with no condition, landing on the
+-- base (HOP), or one reading a column of the participant's table the join's foreign key pairs with a
+-- column of the base (JOIN_COLUMN). Absence is the other answer: any other field is read from the
+-- participant's row. A participant is bound to its table, so its fields' occurrences start chains and
+-- are shared by every interface it is read under; which base's page is read is what varies, so the
+-- base is in the key.
 CREATE TABLE graphitron_occurrence_page_resident (
   graph_name       VARCHAR NOT NULL,
   coordinate       VARCHAR NOT NULL,
@@ -12987,6 +12988,8 @@ CREATE TABLE graphitron_occurrence_page_resident (
   base_table       VARCHAR NOT NULL,
   participant_type VARCHAR NOT NULL,
   target_type      VARCHAR NOT NULL,
+  kind             VARCHAR NOT NULL,
+  base_column      VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, coordinate, base_source_name, base_schema, base_table),
   -- The participant's join to this base, so a participant that stops joining it takes its rows.
   FOREIGN KEY (graph_name, participant_type, base_source_name, base_schema, base_table)
@@ -12994,16 +12997,22 @@ CREATE TABLE graphitron_occurrence_page_resident (
                base_schema, base_table) ON DELETE CASCADE,
   -- The occurrence's met path, the hop, so a path the reading no longer meets takes its row.
   FOREIGN KEY (graph_name, coordinate, target_type)
-    REFERENCES graphitron_join_path (graph_name, coordinate, target_type) ON DELETE CASCADE
+    REFERENCES graphitron_join_path (graph_name, coordinate, target_type) ON DELETE CASCADE,
+  -- The base column the page row answers it with, so a recrawled catalog without it takes the row.
+  FOREIGN KEY (base_source_name, base_schema, base_table, base_column)
+    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE,
+  CHECK (kind IN ('HOP', 'JOIN_COLUMN'))
 );
-COMMENT ON TABLE graphitron_occurrence_page_resident IS 'A joined participant''s field occurrence read off the row of a base table''s page: one row per field occurrence and base table. For example Individual.displayName, over party_individual_party_id_fkey to party, is one row under party, while Individual.partyId, a column of party_individual, is none.';
+COMMENT ON TABLE graphitron_occurrence_page_resident IS 'A joined participant''s field occurrence the row of a base table''s page answers, off one column of the base: one row per field occurrence and base table. For example Individual.displayName, over party_individual_party_id_fkey to party, is one row under party, as is Individual.partyId, a column of party_individual that key pairs with party.party_id; a column the key does not hold is none.';
 COMMENT ON COLUMN graphitron_occurrence_page_resident.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_page_resident.coordinate IS 'the field occurrence, a field the participant declares, at the coordinate its chain starts at';
 COMMENT ON COLUMN graphitron_occurrence_page_resident.base_source_name IS 'the catalog partition of the base table whose page row the occurrence is read off';
 COMMENT ON COLUMN graphitron_occurrence_page_resident.base_schema IS 'the SQL schema of the base table';
 COMMENT ON COLUMN graphitron_occurrence_page_resident.base_table IS 'the base table, the table of a discriminated interface the participant implements. With the coordinate the key: a participant implementing interfaces over two bases joins each by its own key, and a field riding one of them is read off that base''s page alone';
 COMMENT ON COLUMN graphitron_occurrence_page_resident.participant_type IS 'the participant declaring the field; with the base, graphitron_participant_detail_join''s key, whose foreign key the path rides';
-COMMENT ON COLUMN graphitron_occurrence_page_resident.target_type IS 'the type the occurrence''s one need reaches; with the coordinate, graphitron_join_path''s key, the path of one step that lands on the base';
+COMMENT ON COLUMN graphitron_occurrence_page_resident.target_type IS 'the type the occurrence''s one need reaches; with the coordinate, graphitron_join_path''s key: on HOP the path of one step that lands on the base, on JOIN_COLUMN the empty path on the participant''s own table';
+COMMENT ON COLUMN graphitron_occurrence_page_resident.kind IS 'how the page row answers it: HOP, the field''s path being the one step over the participant''s join with no condition, landing on the base column it reads; JOIN_COLUMN, the field reading with no path a column of the participant''s table the join''s foreign key pairs with the base column';
+COMMENT ON COLUMN graphitron_occurrence_page_resident.base_column IS 'the column of the base the page row answers the field with: on HOP the column it reads there, on JOIN_COLUMN the one the join''s foreign key pairs its own column with. With the base, sql_column''s key';
 
 CREATE TABLE graphitron_occurrence_lookup_key (
   graph_name     VARCHAR   NOT NULL,
@@ -18050,9 +18059,9 @@ INSERT INTO meta_relation VALUES
    'For example FilmContent.rating, a column of film reached from content over content_film_id_fkey, while FilmContent.title, a column of content itself, has no row.',
    'Whether a field is read across one step rather than off its own row, stated once for the readers that lower it as a correlated read of that step: the discriminated lift of a @service and the discriminated root fetcher. Only the predicate is stored; the step and its columns are graphitron_join_path_step_column''s and the column read there graphitron_occurrence_column''s, which the readers join. Written by occurrence-bindings, the join paths it reads being occurrence-depths''.'),
   ('graphitron_occurrence_page_resident', 'occurrence-base', 'graphitron',
-   'A joined participant''s field occurrence read off the row of a base table''s page: one row per field occurrence and base table.',
-   'For example Individual.displayName, over party_individual_party_id_fkey to party, is one row under party, while Individual.partyId, a column of party_individual, is none.',
-   'A read of a joined-table interface reads a page of base rows and then looks each participant''s own row up by its key, so a participant''s field reads one of two rows, and the emitter must not decide which. The base row is the right one exactly when the field''s path is one step over the participant''s join to that base with no condition, since the page row is then the row the step would reach; any other path is a real join off the participant''s row, which is the row read where no row is stated. Keyed by base as well as occurrence, since a participant''s field occurrence is shared by every interface it is read under and a participant over two bases joins each by its own key. Derived by occurrence-bindings from graphitron_participant_detail_join (path-elements) and the join path steps (occurrence-depths), cascading from both.'),
+   'A joined participant''s field occurrence the row of a base table''s page answers, off one column of the base: one row per field occurrence and base table.',
+   'For example Individual.displayName, over party_individual_party_id_fkey to party, is one row under party, as is Individual.partyId, a column of party_individual that key pairs with party.party_id; a column the key does not hold is none.',
+   'A read of a joined-table interface reads a page of base rows and then looks each participant''s own row up by its key, so a participant''s field reads one of two rows, and no emitter may decide which: the page read projects what the row states and the lookup leaves exactly that out, each reading it with its own query. The base row answers a scalar or enum field whose path is one step over the participant''s join to that base with no condition, landing on the one column it reads, since the page row is then the row the step would reach, and one reading with no path a column of the participant''s table the join''s foreign key pairs with a base column, the two holding one value wherever the participant''s row exists; any other field is read off the participant''s row, which is the row read where no row is stated. Keyed by base as well as occurrence, since a participant''s field occurrence is shared by every interface it is read under and a participant over two bases joins each by its own key. Derived by occurrence-bindings from graphitron_participant_detail_join (path-elements), the join path steps (occurrence-depths), the columns its own stage binds before it and the catalog''s foreign key columns, cascading from the join, the path and the base column.'),
   ('graphitron_interface_shared_field', 'interface-shared-field', 'graphitron',
    'A field the participants of an interface answer under one alias, not qualified by participant: one row per interface and field name.',
    'For example Content.title, which Content declares and FilmContent and ShortContent each read under the alias title, is no row, its participants reading it off their own row; a nesting field of FilmContent, or a field Content declares that FilmContent reads across a step, is one.',

@@ -137,10 +137,10 @@ class ParticipantLookupExecutionTest {
             .containsExactly("event_id=ledger_id");
         assertThat(pairs("AppAccount@jti_subject")).as("a composite key, in key order")
             .containsExactly("jti_subject_id=jti_subject_id", "subject_kind=subject_kind");
-        assertThat(rows.get("Note@jti_event").pageResidentFieldNames()).containsExactly("title");
-        assertThat(rows.get("Memo@jti_event").pageResidentFieldNames()).containsExactly("title");
-        assertThat(rows.get("Memo@jti_ledger").pageResidentFieldNames()).containsExactly("amount");
-        assertThat(rows.get("Badge@jti_event").pageResidentFieldNames()).containsExactly("title");
+        assertThat(rows.get("Note@jti_event").pageResidentFieldNames()).containsExactly("eventKind", "title");
+        assertThat(rows.get("Memo@jti_event").pageResidentFieldNames()).containsExactly("eventKind", "ledgerId", "title");
+        assertThat(rows.get("Memo@jti_ledger").pageResidentFieldNames()).containsExactly("amount", "ledgerId");
+        assertThat(rows.get("Badge@jti_event").pageResidentFieldNames()).containsExactly("eventKind", "title");
     }
 
     @Test

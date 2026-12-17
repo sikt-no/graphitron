@@ -473,7 +473,7 @@ public final class LiftEmitter {
      * public static List<Record> noteLookup(DataFetchingEnvironment env, DSLContext dsl,
      *         List<? extends Record> page) {
      *     if (page.isEmpty()) return List.of();
-     *     Set<String> pageResident = Set.of("title");
+     *     Set<String> pageResident = Set.of("eventId", "title", "__typename");
      *     Map<String, List<SelectedField>> selection = <the participant's selection, its page-resident fields dropped>;
      *     if (selection.isEmpty() || page.stream().allMatch(Objects::isNull)) return Collections.<Record>nCopies(page.size(), null);
      *     JtiEventNote target = Tables.JTI_EVENT_NOTE.as("target");
@@ -555,7 +555,10 @@ public final class LiftEmitter {
 
     /**
      * The {@code selection} local of {@code row}'s lookup: the participant's own fields in the fetched
-     * field's selection, its page-resident ones dropped.
+     * field's selection, its page-resident ones dropped, and the type name, which no participant row
+     * holds: graphql-java answers {@code __typename} off the type the resolver picks, by the
+     * discriminator the page row carries, so a selection of it alone reads nothing off the
+     * participant's row.
      */
     private static CodeBlock lookupSelection(ParticipantLookupQuery.Row row, ClassName selectionOccurrences,
                                              ProjectionCalls.SelectionScope scope) {
@@ -563,17 +566,15 @@ public final class LiftEmitter {
         var string = ClassName.get(String.class);
         var grouped = ParameterizedTypeName.get(ClassName.get("java.util", "Map"), string,
             ParameterizedTypeName.get(LIST, selectedField));
-        var code = CodeBlock.builder();
         var restricted = CodeBlock.of("$T.restrictTo($L, $S)", selectionOccurrences,
             ProjectionCalls.envSelection(selectionOccurrences, scope), row.participantType());
-        if (row.pageResidentFieldNames().isEmpty()) {
-            return code.addStatement("$T selection = $L", grouped, restricted).build();
-        }
-        var names = CodeBlock.join(row.pageResidentFieldNames().stream()
-            .map(name -> CodeBlock.of("$S", name)).toList(), ", ");
+        var names = new ArrayList<CodeBlock>();
+        row.pageResidentFieldNames().forEach(name -> names.add(CodeBlock.of("$S", name)));
+        names.add(CodeBlock.of("$S", TYPENAME));
         var set = ClassName.get("java.util", "Set");
         // A field read off the page row is the page's to answer, so the lookup leaves it out.
-        return code.addStatement("$T<$T> pageResident = $T.of($L)", set, string, set, names)
+        return CodeBlock.builder()
+            .addStatement("$T<$T> pageResident = $T.of($L)", set, string, set, CodeBlock.join(names, ", "))
             .addStatement("$T selection = new $T<>()", grouped, ClassName.get("java.util", "LinkedHashMap"))
             .beginControlFlow("for ($T<$T, $T<$T>> entry : $L.entrySet())",
                 ClassName.get("java.util", "Map", "Entry"), string, LIST, selectedField, restricted)

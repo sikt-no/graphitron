@@ -14,11 +14,12 @@ import static org.jooq.impl.DSL.noCondition;
  * Writes the facts a discriminated read of an interface's participants scopes each participant by:
  * {@code graphitron_field_cross_column}, a scalar field read one step off its type's own table, and
  * {@code graphitron_interface_shared_field}, a field the participants answer under one alias, and
- * {@code graphitron_occurrence_page_resident}, a joined participant's field read off its base's page
- * row, each from its rule file in the stage's folder, staged.
+ * {@code graphitron_occurrence_page_resident}, a joined participant's field its base's page row
+ * answers, each from its rule file in the stage's folder, staged.
  *
  * <p>A step of {@link OccurrenceBindings}: the join paths the rules read are occurrence-depths', and
- * the participant joins the residence reads are path-elements'.
+ * the participant joins the residence reads are path-elements', and the columns it reads this
+ * stage's own, bound before it.
  */
 public final class ParticipantFields {
 
@@ -43,7 +44,7 @@ public final class ParticipantFields {
         var residentKey = List.of(r.GRAPH_NAME, r.COORDINATE, r.BASE_SOURCE_NAME, r.BASE_SCHEMA, r.BASE_TABLE);
         RuleText.stage(dsl, r, residentKey,
             List.of(r.GRAPH_NAME, r.COORDINATE, r.BASE_SOURCE_NAME, r.BASE_SCHEMA, r.BASE_TABLE,
-                r.PARTICIPANT_TYPE, r.TARGET_TYPE),
+                r.PARTICIPANT_TYPE, r.TARGET_TYPE, r.KIND, r.BASE_COLUMN),
             noCondition(), "graphitron", "occurrence-bindings", "graphitron_occurrence_page_resident_rule", graph);
     }
 }

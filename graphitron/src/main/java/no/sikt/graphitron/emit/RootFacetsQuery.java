@@ -22,6 +22,10 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_FAC
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TABLE_FACETS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_TABLE;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
+import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
+import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
+import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
+import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
 
@@ -58,11 +62,27 @@ public final class RootFacetsQuery {
      * One step a facet's path takes: the table it reaches, the column pairs it joins on, from the table
      * it leaves to the one it reaches, and the condition methods it joins by, each taking both tables.
      */
-    public record Step(TableRef target, List<RootQuery.Pair> pairs, List<RootQuery.JoinMethod> methods) {
+    public record Step(TableRef target, List<Pair> pairs, List<JoinMethod> methods) {
         public Step {
             Objects.requireNonNull(target, "target");
             pairs = List.copyOf(pairs);
             methods = List.copyOf(methods);
+        }
+    }
+
+    /** One column pair a step joins on: the column of the table it leaves and the one it reaches. */
+    public record Pair(ColumnRef from, ColumnRef to) {
+        public Pair {
+            Objects.requireNonNull(from, "from");
+            Objects.requireNonNull(to, "to");
+        }
+    }
+
+    /** A condition method a step joins by, taking the table it leaves and the one it reaches. */
+    public record JoinMethod(String className, String methodName) {
+        public JoinMethod {
+            Objects.requireNonNull(className, "className");
+            Objects.requireNonNull(methodName, "methodName");
         }
     }
 
@@ -124,7 +144,7 @@ public final class RootFacetsQuery {
         var pn = GRAPHITRON_PATH_NEED_TABLE;
         var js = GRAPHITRON_JOIN_PATH_STEP;
         return multiset(
-            select(OrderMethodQuery.table(js.TO_SOURCE_NAME, js.TO_SCHEMA, js.TO_TABLE, "facet_step_to"), pairs(js),
+            select(target(js), pairs(js),
                     methods(js))
                 .from(pn)
                 .join(js).on(js.GRAPH_NAME.eq(pn.GRAPH_NAME), js.COORDINATE.eq(pn.COORDINATE),
@@ -140,8 +160,46 @@ public final class RootFacetsQuery {
             }));
     }
 
+    /**
+     * The table the step reaches, as the catalog states it: its names and generated classes, its
+     * primary key in key order and its columns in declaration order; {@code null} where the catalog
+     * holds no such table. At most one row, the table's key.
+     */
+    private static Field<TableRef> target(GraphitronJoinPathStep js) {
+        var t = SQL_TABLE.as("facet_step_table");
+        var s = SQL_SCHEMA.as("facet_step_schema");
+        var pk = SQL_PRIMARY_KEY.as("facet_step_pk");
+        var cc = SQL_CONSTRAINT_COLUMN.as("facet_step_pk_column");
+        var kc = SQL_COLUMN.as("facet_step_key");
+        var c = SQL_COLUMN.as("facet_step_column");
+        var keys = multiset(
+            select(kc.COLUMN_NAME, kc.JOOQ_NAME, kc.BINDING_TYPE, kc.DATABASE_TYPE)
+                .from(pk)
+                .join(cc).on(cc.SOURCE_NAME.eq(pk.SOURCE_NAME), cc.TABLE_SCHEMA.eq(pk.TABLE_SCHEMA),
+                    cc.TABLE_NAME.eq(pk.TABLE_NAME), cc.CONSTRAINT_NAME.eq(pk.CONSTRAINT_NAME))
+                .join(kc).on(kc.SOURCE_NAME.eq(cc.SOURCE_NAME), kc.TABLE_SCHEMA.eq(cc.TABLE_SCHEMA),
+                    kc.TABLE_NAME.eq(cc.TABLE_NAME), kc.COLUMN_NAME.eq(cc.COLUMN_NAME))
+                .where(pk.SOURCE_NAME.eq(t.SOURCE_NAME), pk.TABLE_SCHEMA.eq(t.TABLE_SCHEMA),
+                    pk.TABLE_NAME.eq(t.TABLE_NAME))
+                .orderBy(cc.POSITION))
+            .convertFrom(rs -> rs.map(r -> new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4())));
+        var columns = multiset(
+            select(c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE)
+                .from(c)
+                .where(c.SOURCE_NAME.eq(t.SOURCE_NAME), c.TABLE_SCHEMA.eq(t.TABLE_SCHEMA), c.TABLE_NAME.eq(t.TABLE_NAME))
+                .orderBy(c.ORDINAL))
+            .convertFrom(rs -> rs.map(r -> new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4())));
+        return multiset(
+            select(t.TABLE_NAME, t.JOOQ_NAME, t.CLASS_FQN, t.RECORD_CLASS_FQN, s.TABLES_CLASS_FQN, keys, columns)
+                .from(t)
+                .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
+                .where(t.SOURCE_NAME.eq(js.TO_SOURCE_NAME), t.TABLE_SCHEMA.eq(js.TO_SCHEMA), t.TABLE_NAME.eq(js.TO_TABLE)))
+            .convertFrom(rs -> rs.isEmpty() ? null : rs.map(r -> new TableRef(r.value1(), r.value2(), r.value3(),
+                r.value4(), r.value5(), r.value6(), r.value7())).getFirst());
+    }
+
     /** The step's column pairs in pair order, each the column of the table it leaves beside the one it reaches. */
-    private static Field<List<RootQuery.Pair>> pairs(GraphitronJoinPathStep js) {
+    private static Field<List<Pair>> pairs(GraphitronJoinPathStep js) {
         var jc = GRAPHITRON_JOIN_PATH_STEP_COLUMN;
         var fc = SQL_COLUMN.as("facet_step_from_column");
         var tc = SQL_COLUMN.as("facet_step_to_column");
@@ -156,12 +214,12 @@ public final class RootFacetsQuery {
                 .where(jc.GRAPH_NAME.eq(js.GRAPH_NAME), jc.COORDINATE.eq(js.COORDINATE),
                     jc.TARGET_TYPE.eq(js.TARGET_TYPE), jc.POSITION.eq(js.POSITION))
                 .orderBy(jc.ORDINAL))
-            .convertFrom(rs -> rs.map(r -> new RootQuery.Pair(new ColumnRef(r.value1(), r.value2(), r.value3(),
+            .convertFrom(rs -> rs.map(r -> new Pair(new ColumnRef(r.value1(), r.value2(), r.value3(),
                 r.value4()), new ColumnRef(r.value5(), r.value6(), r.value7(), r.value8()))));
     }
 
     /** The condition methods the step joins by, each taking the table it leaves and the one it reaches. */
-    private static Field<List<RootQuery.JoinMethod>> methods(GraphitronJoinPathStep js) {
+    private static Field<List<JoinMethod>> methods(GraphitronJoinPathStep js) {
         var jm = GRAPHITRON_JOIN_PATH_STEP_METHOD;
         return multiset(
             select(jm.METHOD_CLASS_NAME, jm.METHOD_NAME)
@@ -169,6 +227,6 @@ public final class RootFacetsQuery {
                 .where(jm.GRAPH_NAME.eq(js.GRAPH_NAME), jm.COORDINATE.eq(js.COORDINATE),
                     jm.TARGET_TYPE.eq(js.TARGET_TYPE), jm.POSITION.eq(js.POSITION))
                 .orderBy(jm.METHOD_CLASS_NAME, jm.METHOD_NAME))
-            .convertFrom(rs -> rs.map(r -> new RootQuery.JoinMethod(r.value1(), r.value2())));
+            .convertFrom(rs -> rs.map(r -> new JoinMethod(r.value1(), r.value2())));
     }
 }

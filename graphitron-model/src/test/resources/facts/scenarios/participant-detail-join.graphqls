@@ -52,14 +52,18 @@ extend schema @expectEquals(relation: "graphitron_participant_detail_join", rows
   Individual,       party,       party_individual, party_individual_party_id_fkey, INFERRED, party_individual_pkey
   """)
 
-# Each participant's displayName rides its join, one step with no condition, to the base: read off
-# the base row a page of the interface holds, under that base. partyId and subjectKind are columns of
-# the participant's own table and have no path, so they are read off the participant's row: no row.
+# Each participant's displayName rides its join, one step with no condition, to the base: the base
+# row a page of the interface holds answers it, under that base, off the column it reads there.
+# partyId and subjectKind are columns of the participant's own table with no path that its join's
+# foreign key holds, so the page row answers each too, off the base column the key pairs it with.
 extend schema @expectEquals(relation: "graphitron_occurrence_page_resident", rows: """
-  coordinate,             base_table,  participant_type, target_type
-  AppAccount.displayName, jti_subject, AppAccount,       String
-  Company.displayName,    party,       Company,          String
-  Individual.displayName, party,       Individual,       String
+  coordinate,             base_table,  participant_type, target_type, kind,        base_column
+  AppAccount.displayName, jti_subject, AppAccount,       String,      HOP,         display_name
+  AppAccount.subjectKind, jti_subject, AppAccount,       String,      JOIN_COLUMN, subject_kind
+  Company.displayName,    party,       Company,          String,      HOP,         display_name
+  Company.partyId,        party,       Company,          Int,         JOIN_COLUMN, party_id
+  Individual.displayName, party,       Individual,       String,      HOP,         display_name
+  Individual.partyId,     party,       Individual,       Int,         JOIN_COLUMN, party_id
   """)
 
 extend schema @expectEquals(relation: "graphitron_joined_participant", rows: """

@@ -1478,12 +1478,13 @@ public final class RootQuery {
         var descending = new java.util.HashSet<String>();
         var hops = sortKeyHops(store);
         // A root over participants a discriminator tells apart reads a page of the table they share,
-        // so its order is that table's, whatever the participants' own tables order by.
+        // so its order is that table's, and not the order of a participant's table of its own, which
+        // the root binds for its lookup.
         var op = GRAPHITRON_OCCURRENCE_PARTICIPANT;
-        var shared = new java.util.HashMap<String, List<String>>();
-        store.dsl().selectDistinct(op.COORDINATE, op.BASE_SOURCE_NAME, op.BASE_SCHEMA, op.BASE_NAME).from(op)
-            .where(op.GRAPH_NAME.eq(store.graphName()), op.RECOGNIZED_BY.eq("DISCRIMINATOR"))
-            .forEach(r -> shared.put(r.value1(), List.of(r.value2(), r.value3(), r.value4())));
+        var notOwnTable = notExists(selectOne().from(op).where(op.GRAPH_NAME.eq(bt.GRAPH_NAME),
+            op.COORDINATE.eq(bt.COORDINATE), op.RECOGNIZED_BY.eq("DISCRIMINATOR"),
+            op.TABLE_SOURCE_NAME.eq(bt.TABLE_SOURCE_NAME), op.TABLE_SCHEMA.eq(bt.TABLE_SCHEMA),
+            op.TABLE_NAME.eq(bt.TABLE_NAME), op.TABLE_NAME.ne(op.BASE_NAME)));
         store.dsl()
             .select(o.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE, c.NULLABLE,
                 k.DIRECTION, k.COLLATION, k.KIND, k.CHOICE, k.BOUND, k.POSITION, bt.TABLE_SOURCE_NAME,
@@ -1497,13 +1498,9 @@ public final class RootQuery {
                 kc.BOUND.eq(k.BOUND), kc.POSITION.eq(k.POSITION))
             .leftJoin(c).on(c.SOURCE_NAME.eq(kc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
                 c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
-            .where(o.GRAPH_NAME.eq(store.graphName()))
+            .where(o.GRAPH_NAME.eq(store.graphName()), notOwnTable)
             .orderBy(o.COORDINATE, k.POSITION, k.BOUND)
             .forEach(row -> {
-                var base = shared.get(row.value1());
-                if (base != null && !base.equals(List.of(row.value13(), row.value14(), row.value15()))) {
-                    return;
-                }
                 out.computeIfAbsent(row.value1(), x -> new ArrayList<>()).add(keyOf(
                     row.value2() == null ? null : new ColumnRef(row.value2(), row.value3(), row.value4(), row.value5()),
                     Boolean.TRUE.equals(row.value6()), row.value7(), row.value8(), row.value9(),

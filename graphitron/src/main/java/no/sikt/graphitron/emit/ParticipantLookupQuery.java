@@ -30,8 +30,9 @@ import static org.jooq.impl.DSL.selectDistinct;
  * table the join's foreign key covers, in key order. A key column is one of the foreign key's
  * columns, since the foreign key covers the key, and the foreign key pairs it with the column of the
  * base it references, which a page of the base holds: so the lookup reads each key position off the
- * page row, whatever produced the page. The page-resident names are
- * {@code graphitron_occurrence_page_resident}'s, by field name, under this base.
+ * page row, whatever produced the page. The page-resident names are what the page row of this base
+ * answers for the participant, {@code graphitron_occurrence_page_resident}'s, by field name, which the
+ * lookup leaves out.
  */
 public final class ParticipantLookupQuery {
 

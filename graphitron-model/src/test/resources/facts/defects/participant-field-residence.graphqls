@@ -1,13 +1,15 @@
-# Which of a joined-table participant's fields are read off the base row a page of the interface
-# holds, and which off the participant's own row looked up after it: a field is read off the page row
-# exactly when its path is one step over the participant's join to that base, with no condition,
-# landing on the base. The page-resident identity hop at its simplest is pinned in
-# scenarios/participant-detail-join; this document pins the near misses, the grain, and the key each
-# join names.
+# Which of a joined-table participant's fields the base row a page of the interface holds answers,
+# and which are read off the participant's own row looked up after it: a scalar or enum field is
+# answered by the page row when its path is one step over the participant's join to that base, with
+# no condition, landing on the base column it reads (HOP), or when it reads with no path a column of
+# the participant's table that the join's foreign key pairs with a column of the base (JOIN_COLUMN).
+# The page-resident identity hop at its simplest is pinned in scenarios/participant-detail-join; this
+# document pins the near misses, the grain, and the key each join names.
 #
 # Event sits on jti_event and Ledger on jti_ledger. Note, on jti_event_note, joins jti_event by
-# jti_event_note_event_fk: its title rides that key and is read off the page row. Its note is a
-# column of jti_event_note, with no path; its changedTitle rides jti_event_note_changed_by_fk, another
+# jti_event_note_event_fk: its title rides that key and is read off the page row, and its eventKind is
+# a column of jti_event_note that key holds, answered by the jti_event column it pairs it with. Its
+# note is a column of jti_event_note the key does not hold, with no path; its changedTitle rides jti_event_note_changed_by_fk, another
 # key to the base that is not the join; its titledTitle rides the join with a condition on the hop;
 # and its tagged walks two steps, over the join and on to jti_event_tag. Each is read off Note's own
 # row, so none has a row.
@@ -16,7 +18,8 @@
 # jti_event_memo_event_fk to jti_event and jti_event_memo_ledger_fk to jti_ledger. Its title rides the
 # first and is read off jti_event's page alone, its amount rides the second and is read off
 # jti_ledger's alone: one occurrence of each field, resident under one base and not the other, which
-# is why the base is in the relation's key. Its cycled reaches jti_event too, but over three steps.
+# is why the base is in the relation's key. Its ledgerId, event_id of jti_event_memo, is held by both
+# keys, so each base's page answers it, by the column its own key pairs event_id with. Its cycled reaches jti_event too, but over three steps.
 #
 # The key each join names: jti_event_memo_event_fk covers both Memo's primary key event_id and its
 # UNIQUE (event_id, event_kind), and the primary key is named, though the unique key sorts first by
@@ -83,11 +86,16 @@ extend schema @expectEquals(relation: "graphitron_participant_detail_join", rows
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_page_resident", rows: """
-  coordinate,  base_table, participant_type
-  Badge.title, jti_event,  Badge
-  Memo.amount, jti_ledger, Memo
-  Memo.title,  jti_event,  Memo
-  Note.title,  jti_event,  Note
+  coordinate,     base_table, participant_type, kind,        base_column
+  Badge.eventKind, jti_event, Badge,            JOIN_COLUMN, event_kind
+  Badge.title,    jti_event,  Badge,            HOP,         title
+  Memo.amount,    jti_ledger, Memo,             HOP,         amount
+  Memo.eventKind, jti_event,  Memo,             JOIN_COLUMN, event_kind
+  Memo.ledgerId,  jti_event,  Memo,             JOIN_COLUMN, event_id
+  Memo.ledgerId,  jti_ledger, Memo,             JOIN_COLUMN, ledger_id
+  Memo.title,     jti_event,  Memo,             HOP,         title
+  Note.eventKind, jti_event,  Note,             JOIN_COLUMN, event_kind
+  Note.title,     jti_event,  Note,             HOP,         title
   """)
 
 # The near misses are near: each reaches the base by a path the store meets, and the conditioned hop

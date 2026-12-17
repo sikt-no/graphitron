@@ -81,12 +81,18 @@ type Query {
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
 
-# Each participant's title is read off the page row, under the base it is looked up from.
+# What the page row answers for each participant, under the base it is looked up from: its title or
+# amount, read through its join off the base, and its id, a column of its own table its join holds,
+# off the base column the join pairs it with. Its note, badge or memo, a column of its own table the
+# join does not hold, is its lookup's to read: no row.
 extend schema @expectEquals(relation: "graphitron_occurrence_page_resident", rows: """
-  coordinate,  base_table, participant_type, target_type
-  Badge.title, jti_event,  Badge,            String
-  Memo.amount, jti_ledger, Memo,             Float
-  Note.title,  jti_event,  Note,             String
+  coordinate,    base_table, participant_type, target_type, kind,        base_column
+  Badge.eventId, jti_event,  Badge,            Int,         JOIN_COLUMN, event_id
+  Badge.title,   jti_event,  Badge,            String,      HOP,         title
+  Memo.amount,   jti_ledger, Memo,             Float,       HOP,         amount
+  Memo.ledgerId, jti_ledger, Memo,             Int,         JOIN_COLUMN, ledger_id
+  Note.eventId,  jti_event,  Note,             Int,         JOIN_COLUMN, event_id
+  Note.title,    jti_event,  Note,             String,      HOP,         title
   """)
 
 # The two faceted roots are connections whose facets are generated.

@@ -3,6 +3,8 @@ package no.sikt.graphitron.emit;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.model.jooq.ForeignKeyRef;
 import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.tables.GraphitronParticipantDetailJoin;
+import org.jooq.Field;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -10,12 +12,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_DISCRIMINATOR_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_CROSS_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_INTERFACE_SHARED_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOINED_INTERFACE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOINED_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
@@ -26,15 +30,17 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PARTICIPANT_DETAIL_JOIN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE_SESSION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_REFERENTIAL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
-import static org.jooq.impl.DSL.or;
-import static org.jooq.impl.DSL.notExists;
+import static no.sikt.graphitron.model.Tables.SQL_TABLE;
+import static org.jooq.impl.DSL.coalesce;
+import static org.jooq.impl.DSL.exists;
+import static org.jooq.impl.DSL.multiset;
+import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
 
 /**
@@ -47,17 +53,16 @@ import static org.jooq.impl.DSL.selectOne;
  * value and the fields it reads one step off that table, each participant on a table of its own with
  * its value, its lookup and the fields the page row answers for it, and the fields of the interface the
  * participants answer under one alias. A participant on a table of its own is looked up after the page
- * by the key its join covers ({@code graphitron_participant_detail_join}); the page row answers two
- * kinds of its fields, which the lookup then leaves out:
+ * by the key its join covers ({@code graphitron_participant_detail_join}); the page row answers what
+ * {@code graphitron_occurrence_page_resident} states it answers, which the lookup then leaves out:
  * <ul>
- * <li>a field read off the base row ({@code graphitron_occurrence_page_resident}) whose one column is
- * a column of the base and whose type is a scalar or an enum, under the name its fetcher reads it by,
- * the shared result-key alias or its owner's ({@link ProjectionQuery});
- * <li>a field with no path reading a column of the participant's table that the join's foreign key
- * pairs with a column of the base: the two hold one value wherever the participant row exists, and
- * the base's is there where it does not.
+ * <li>a field read off the base through the participant's join (HOP), under the name its fetcher
+ * reads it by, the shared result-key alias or its owner's ({@link ProjectionQuery});
+ * <li>a field reading a column of the participant's table that the join's foreign key pairs with a
+ * column of the base (JOIN_COLUMN), under that column: the two hold one value wherever the participant
+ * row exists, and the base's is there where it does not.
  * </ul>
- * Any other page-resident field is the lookup's to read, off the participant's row through its path.
+ * Any other field is the lookup's to read, off the participant's row.
  *
  * <p>A root none of whose participants a discriminator tells apart is none of these; one mixing the
  * two is {@link RootQuery.Reason#POLYMORPHIC}; and one whose column, a participant's table or a
@@ -76,6 +81,13 @@ public final class DiscriminatedPageQuery {
             Objects.requireNonNull(typeName, "typeName");
             Objects.requireNonNull(lookup, "lookup");
             reads = List.copyOf(reads);
+        }
+
+        /** A participant's join to one base: the lookup it is read by and what the base's page row answers for it. */
+        record Join(ParticipantLookupQuery.Row lookup, List<PageRead> reads) {
+            Join {
+                reads = List.copyOf(reads);
+            }
         }
     }
 
@@ -144,13 +156,8 @@ public final class DiscriminatedPageQuery {
         store.dsl().select(sf.INTERFACE_TYPE, sf.FIELD_NAME).from(sf).where(sf.GRAPH_NAME.eq(graph))
             .orderBy(sf.INTERFACE_TYPE, sf.FIELD_NAME)
             .forEach(r -> shared.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(r.value2()));
-        // Each participant's lookup on each base it specialises, read only where a root has one.
-        java.util.function.Supplier<Map<String, ParticipantLookupQuery.Row>> lookups = memoized(() -> {
-            var out = new LinkedHashMap<String, ParticipantLookupQuery.Row>();
-            ParticipantLookupQuery.read(store).forEach(row ->
-                out.put(row.participantType() + "@" + row.base().sqlName(), row));
-            return out;
-        });
+        // Each participant's join to each base it specialises, read only where a root has one.
+        java.util.function.Supplier<Map<String, Detail.Join>> joins = memoized(() -> joins(store));
         // The types whose projection reads the session.
         var ts = GRAPHITRON_TABLETYPE_SESSION;
         java.util.function.Supplier<java.util.Set<String>> sessionTypes = memoized(() -> java.util.Set.copyOf(
@@ -186,19 +193,12 @@ public final class DiscriminatedPageQuery {
                     participants.add(new RootQuery.Participant(s.type(), s.value(), crosses));
                 } else {
                     // A participant with no join is refused as PARTICIPANT_JOIN_UNRESOLVED.
-                    var lookup = lookups.get().get(s.type() + "@" + s.base());
-                    if (lookup == null || lookup.key().isEmpty()) {
+                    var join = joins.get().get(s.type() + "@" + s.base());
+                    if (join == null || join.lookup().key().isEmpty()) {
                         out.put(coordinate, new Told(null, RootQuery.Reason.NOT_ONE_TABLE));
                         return;
                     }
-                    var reads = reads(store, s);
-                    // What the page row answers, the type name among it, its discriminator telling it.
-                    var answered = new java.util.TreeSet<String>();
-                    reads.forEach(read -> answered.add(read.fieldName()));
-                    answered.add(LiftEmitter.TYPENAME);
-                    details.add(new Detail(s.type(), s.value(), new ParticipantLookupQuery.Row(lookup.participantType(),
-                        lookup.base(), lookup.detail(), lookup.keyConstraint(), lookup.key(),
-                        List.copyOf(answered)), reads));
+                    details.add(new Detail(s.type(), s.value(), join.lookup(), join.reads()));
                 }
             }
             var types = stated.stream().map(Stated::type).toList();
@@ -210,86 +210,128 @@ public final class DiscriminatedPageQuery {
     }
 
     /**
-     * The fields of the participant {@code s} states, on a table of its own, that the page row of its
-     * base answers: its page-resident scalars read off one column of the base, and its columns the
-     * join's foreign key pairs with one of the base's, each in field order.
+     * Each participant's join to each base it specialises, by {@code <participant>@<base>}: the
+     * participant's own table, the key its rows are looked up by, and what the page row of the base
+     * answers for it ({@code graphitron_occurrence_page_resident}). One row per participant and base,
+     * the key and the page reads nested beneath it on the join's key.
      */
-    private static List<PageRead> reads(StoreHandle store, Stated s) {
-        var graph = store.graphName();
+    private static Map<String, Detail.Join> joins(StoreHandle store) {
         var j = GRAPHITRON_PARTICIPANT_DETAIL_JOIN;
+        var bt = SQL_TABLE.as("page_base_table");
+        var bs = SQL_SCHEMA.as("page_base_schema");
+        var dt = SQL_TABLE.as("page_detail_table");
+        var ds = SQL_SCHEMA.as("page_detail_schema");
+        var out = new LinkedHashMap<String, Detail.Join>();
+        store.dsl()
+            .select(j.PARTICIPANT_TYPE, j.KEY_CONSTRAINT,
+                bt.TABLE_NAME, bt.CLASS_FQN, bs.TABLES_CLASS_FQN, bt.JOOQ_NAME, bt.RECORD_CLASS_FQN,
+                dt.TABLE_NAME, dt.CLASS_FQN, ds.TABLES_CLASS_FQN, dt.JOOQ_NAME, dt.RECORD_CLASS_FQN,
+                key(j), pageReads(j))
+            .from(j)
+            .join(bt).on(bt.SOURCE_NAME.eq(j.BASE_SOURCE_NAME), bt.TABLE_SCHEMA.eq(j.BASE_SCHEMA),
+                bt.TABLE_NAME.eq(j.BASE_TABLE))
+            .join(bs).on(bs.SOURCE_NAME.eq(bt.SOURCE_NAME), bs.TABLE_SCHEMA.eq(bt.TABLE_SCHEMA))
+            .join(dt).on(dt.SOURCE_NAME.eq(j.DETAIL_SOURCE_NAME), dt.TABLE_SCHEMA.eq(j.DETAIL_SCHEMA),
+                dt.TABLE_NAME.eq(j.DETAIL_TABLE))
+            .join(ds).on(ds.SOURCE_NAME.eq(dt.SOURCE_NAME), ds.TABLE_SCHEMA.eq(dt.TABLE_SCHEMA))
+            .where(j.GRAPH_NAME.eq(store.graphName()))
+            .forEach(r -> {
+                // What the page answers is what its lookup leaves out, by field name.
+                var answered = r.value14().stream().map(PageRead::fieldName).distinct().sorted().toList();
+                var lookup = new ParticipantLookupQuery.Row(r.value1(),
+                    new LiftQuery.Table(r.value3(), r.value4(), r.value5(), r.value6(), r.value7()),
+                    new LiftQuery.Table(r.value8(), r.value9(), r.value10(), r.value11(), r.value12()),
+                    r.value2(), r.value13(), answered);
+                out.put(r.value1() + "@" + r.value3(), new Detail.Join(lookup, r.value14()));
+            });
+        return out;
+    }
+
+    /**
+     * The join's key, in key order: each column of {@code key_constraint}, the same column among the
+     * foreign key's, and the base column the foreign key references at that position.
+     */
+    private static Field<List<ParticipantLookupQuery.KeyColumn>> key(GraphitronParticipantDetailJoin j) {
+        var kc = SQL_CONSTRAINT_COLUMN.as("page_key_column");
+        var fc = SQL_CONSTRAINT_COLUMN.as("page_join_column");
+        var rc = SQL_REFERENTIAL_CONSTRAINT_COLUMN.as("page_join_reference");
+        var bc = SQL_CONSTRAINT_COLUMN.as("page_referenced_column");
+        var c = SQL_COLUMN.as("page_detail_key");
+        var b = SQL_COLUMN.as("page_base_key");
+        return multiset(
+            select(c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE,
+                b.COLUMN_NAME, b.JOOQ_NAME, b.BINDING_TYPE, b.DATABASE_TYPE)
+                .from(kc)
+                .join(c).on(c.SOURCE_NAME.eq(kc.SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
+                    c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
+                .join(fc).on(fc.SOURCE_NAME.eq(j.CONSTRAINT_SOURCE_NAME), fc.TABLE_SCHEMA.eq(j.CONSTRAINT_SCHEMA),
+                    fc.TABLE_NAME.eq(j.CONSTRAINT_TABLE), fc.CONSTRAINT_NAME.eq(j.CONSTRAINT_NAME),
+                    fc.COLUMN_NAME.eq(kc.COLUMN_NAME))
+                .join(rc).on(rc.SOURCE_NAME.eq(fc.SOURCE_NAME), rc.TABLE_SCHEMA.eq(fc.TABLE_SCHEMA),
+                    rc.TABLE_NAME.eq(fc.TABLE_NAME), rc.CONSTRAINT_NAME.eq(fc.CONSTRAINT_NAME),
+                    rc.POSITION.eq(fc.POSITION))
+                .join(bc).on(bc.SOURCE_NAME.eq(rc.REFERENCED_SOURCE_NAME), bc.TABLE_SCHEMA.eq(rc.REFERENCED_SCHEMA),
+                    bc.TABLE_NAME.eq(rc.REFERENCED_TABLE), bc.CONSTRAINT_NAME.eq(rc.REFERENCED_CONSTRAINT_NAME),
+                    bc.POSITION.eq(rc.REFERENCED_POSITION))
+                .join(b).on(b.SOURCE_NAME.eq(bc.SOURCE_NAME), b.TABLE_SCHEMA.eq(bc.TABLE_SCHEMA),
+                    b.TABLE_NAME.eq(bc.TABLE_NAME), b.COLUMN_NAME.eq(bc.COLUMN_NAME))
+                .where(kc.SOURCE_NAME.eq(j.KEY_SOURCE_NAME), kc.TABLE_SCHEMA.eq(j.KEY_SCHEMA),
+                    kc.TABLE_NAME.eq(j.KEY_TABLE), kc.CONSTRAINT_NAME.eq(j.KEY_CONSTRAINT))
+                .orderBy(kc.POSITION))
+            .convertFrom(rs -> rs.map(r -> new ParticipantLookupQuery.KeyColumn(
+                new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4()),
+                new ColumnRef(r.value5(), r.value6(), r.value7(), r.value8()))));
+    }
+
+    /**
+     * What the page row of the join's base answers for its participant, in field order, as
+     * {@code graphitron_occurrence_page_resident} states it: each field with the base column it is
+     * answered by, and on JOIN_COLUMN the participant table's own column, whose name its fetcher reads.
+     */
+    private static Field<List<PageRead>> pageReads(GraphitronParticipantDetailJoin j) {
         var pr = GRAPHITRON_OCCURRENCE_PAGE_RESIDENT;
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
-        var t = GRAPHITRON_TYPE;
         var oc = GRAPHITRON_OCCURRENCE_COLUMN;
-        var oc1 = GRAPHITRON_OCCURRENCE_COLUMN.as("oc1");
-        var c = SQL_COLUMN;
-        var scalar = t.KIND.in("SCALAR", "ENUM");
-        var out = new ArrayList<PageRead>();
-        // A page-resident scalar read off one column of the base.
-        store.dsl()
-            .select(f.FIELD_NAME, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE,
-                ProjectionQuery.aliasOwnerName(f.GRAPH_NAME, f.TYPE_NAME, f.FIELD_NAME), f.ORDINAL)
-            .from(pr)
-            .join(o).on(o.GRAPH_NAME.eq(pr.GRAPH_NAME), o.COORDINATE.eq(pr.COORDINATE))
-            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
-            .join(t).on(t.GRAPH_NAME.eq(f.GRAPH_NAME), t.TYPE_NAME.eq(f.NAMED_TYPE))
-            .join(oc).on(oc.GRAPH_NAME.eq(pr.GRAPH_NAME), oc.COORDINATE.eq(pr.COORDINATE),
-                oc.TABLE_SOURCE_NAME.eq(pr.BASE_SOURCE_NAME), oc.TABLE_SCHEMA.eq(pr.BASE_SCHEMA),
-                oc.TABLE_NAME.eq(pr.BASE_TABLE))
-            .join(c).on(c.SOURCE_NAME.eq(oc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(oc.TABLE_SCHEMA),
-                c.TABLE_NAME.eq(oc.TABLE_NAME), c.COLUMN_NAME.eq(oc.COLUMN_NAME))
-            .where(pr.GRAPH_NAME.eq(graph), pr.PARTICIPANT_TYPE.eq(s.type()),
-                pr.BASE_SOURCE_NAME.eq(s.baseSource()), pr.BASE_SCHEMA.eq(s.baseSchema()), pr.BASE_TABLE.eq(s.base()),
-                scalar,
-                // One column, the base's.
-                notExists(selectOne().from(oc1).where(oc1.GRAPH_NAME.eq(oc.GRAPH_NAME),
-                    oc1.COORDINATE.eq(oc.COORDINATE), oc1.BOUND.ne(oc.BOUND))))
-            .orderBy(f.ORDINAL)
-            .forEach(r -> out.add(new PageRead.Resident(r.value1(),
-                new ColumnRef(r.value2(), r.value3(), r.value4(), r.value5()), ProjectionEmitter.aliasPrefix(r.value6()))));
-        // A column of the participant's own table, read with no path, that the join's foreign key pairs
-        // with a column of the base.
-        var jp = GRAPHITRON_JOIN_PATH;
-        var fc = SQL_CONSTRAINT_COLUMN.as("join_column");
-        var rc = SQL_REFERENTIAL_CONSTRAINT_COLUMN;
-        var bc = SQL_CONSTRAINT_COLUMN.as("referenced_column");
-        var b = SQL_COLUMN.as("base_column");
-        store.dsl()
-            .select(f.FIELD_NAME, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE,
-                b.COLUMN_NAME, b.JOOQ_NAME, b.BINDING_TYPE, b.DATABASE_TYPE)
-            .from(j)
-            .join(f).on(f.GRAPH_NAME.eq(j.GRAPH_NAME), f.TYPE_NAME.eq(j.PARTICIPANT_TYPE))
-            .join(t).on(t.GRAPH_NAME.eq(f.GRAPH_NAME), t.TYPE_NAME.eq(f.NAMED_TYPE))
-            .join(oc).on(oc.GRAPH_NAME.eq(f.GRAPH_NAME), oc.COORDINATE.eq(f.COORDINATE),
-                oc.TABLE_SOURCE_NAME.eq(j.DETAIL_SOURCE_NAME), oc.TABLE_SCHEMA.eq(j.DETAIL_SCHEMA),
-                oc.TABLE_NAME.eq(j.DETAIL_TABLE))
-            .join(c).on(c.SOURCE_NAME.eq(oc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(oc.TABLE_SCHEMA),
-                c.TABLE_NAME.eq(oc.TABLE_NAME), c.COLUMN_NAME.eq(oc.COLUMN_NAME))
-            .join(fc).on(fc.SOURCE_NAME.eq(j.CONSTRAINT_SOURCE_NAME), fc.TABLE_SCHEMA.eq(j.CONSTRAINT_SCHEMA),
-                fc.TABLE_NAME.eq(j.CONSTRAINT_TABLE), fc.CONSTRAINT_NAME.eq(j.CONSTRAINT_NAME),
-                fc.COLUMN_NAME.eq(oc.COLUMN_NAME))
-            .join(rc).on(rc.SOURCE_NAME.eq(fc.SOURCE_NAME), rc.TABLE_SCHEMA.eq(fc.TABLE_SCHEMA),
-                rc.TABLE_NAME.eq(fc.TABLE_NAME), rc.CONSTRAINT_NAME.eq(fc.CONSTRAINT_NAME),
-                rc.POSITION.eq(fc.POSITION))
-            .join(bc).on(bc.SOURCE_NAME.eq(rc.REFERENCED_SOURCE_NAME), bc.TABLE_SCHEMA.eq(rc.REFERENCED_SCHEMA),
-                bc.TABLE_NAME.eq(rc.REFERENCED_TABLE), bc.CONSTRAINT_NAME.eq(rc.REFERENCED_CONSTRAINT_NAME),
-                bc.POSITION.eq(rc.REFERENCED_POSITION))
-            .join(b).on(b.SOURCE_NAME.eq(bc.SOURCE_NAME), b.TABLE_SCHEMA.eq(bc.TABLE_SCHEMA),
-                b.TABLE_NAME.eq(bc.TABLE_NAME), b.COLUMN_NAME.eq(bc.COLUMN_NAME))
-            .where(j.GRAPH_NAME.eq(graph), j.PARTICIPANT_TYPE.eq(s.type()), j.BASE_SOURCE_NAME.eq(s.baseSource()),
-                j.BASE_SCHEMA.eq(s.baseSchema()), j.BASE_TABLE.eq(s.base()), scalar,
-                // With no path off the participant's own table: its own column.
-                notExists(selectOne().from(jp).where(jp.GRAPH_NAME.eq(f.GRAPH_NAME), jp.COORDINATE.eq(f.COORDINATE),
-                    or(jp.TARGET_SOURCE_NAME.ne(j.DETAIL_SOURCE_NAME), jp.TARGET_SCHEMA.ne(j.DETAIL_SCHEMA),
-                        jp.TARGET_TABLE.ne(j.DETAIL_TABLE)))),
-                notExists(selectOne().from(oc1).where(oc1.GRAPH_NAME.eq(oc.GRAPH_NAME),
-                    oc1.COORDINATE.eq(oc.COORDINATE), oc1.BOUND.ne(oc.BOUND))))
-            .orderBy(f.ORDINAL)
-            .forEach(r -> out.add(new PageRead.JoinColumn(r.value1(),
-                new ColumnRef(r.value6(), r.value7(), r.value8(), r.value9()),
-                new ColumnRef(r.value2(), r.value3(), r.value4(), r.value5()))));
-        return out;
+        var b = SQL_COLUMN.as("page_base_column");
+        var d = SQL_COLUMN.as("page_detail_column");
+        return multiset(
+            select(pr.KIND, f.FIELD_NAME, b.COLUMN_NAME, b.JOOQ_NAME, b.BINDING_TYPE, b.DATABASE_TYPE,
+                    d.COLUMN_NAME, d.JOOQ_NAME, d.BINDING_TYPE, d.DATABASE_TYPE,
+                    ProjectionQuery.aliasOwnerName(f.GRAPH_NAME, f.TYPE_NAME, f.FIELD_NAME))
+                .from(pr)
+                .join(o).on(o.GRAPH_NAME.eq(pr.GRAPH_NAME), o.COORDINATE.eq(pr.COORDINATE))
+                .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+                .join(b).on(b.SOURCE_NAME.eq(pr.BASE_SOURCE_NAME), b.TABLE_SCHEMA.eq(pr.BASE_SCHEMA),
+                    b.TABLE_NAME.eq(pr.BASE_TABLE), b.COLUMN_NAME.eq(pr.BASE_COLUMN))
+                // The participant table's column a JOIN_COLUMN field reads, which a HOP field has none of.
+                .leftJoin(oc).on(oc.GRAPH_NAME.eq(pr.GRAPH_NAME), oc.COORDINATE.eq(pr.COORDINATE),
+                    oc.TABLE_SOURCE_NAME.eq(j.DETAIL_SOURCE_NAME), oc.TABLE_SCHEMA.eq(j.DETAIL_SCHEMA),
+                    oc.TABLE_NAME.eq(j.DETAIL_TABLE))
+                .leftJoin(d).on(d.SOURCE_NAME.eq(oc.TABLE_SOURCE_NAME), d.TABLE_SCHEMA.eq(oc.TABLE_SCHEMA),
+                    d.TABLE_NAME.eq(oc.TABLE_NAME), d.COLUMN_NAME.eq(oc.COLUMN_NAME))
+                .where(pr.GRAPH_NAME.eq(j.GRAPH_NAME), pr.PARTICIPANT_TYPE.eq(j.PARTICIPANT_TYPE),
+                    pr.BASE_SOURCE_NAME.eq(j.BASE_SOURCE_NAME), pr.BASE_SCHEMA.eq(j.BASE_SCHEMA),
+                    pr.BASE_TABLE.eq(j.BASE_TABLE))
+                .orderBy(f.ORDINAL))
+            .convertFrom(rs -> rs.map(r -> {
+                var base = new ColumnRef(r.value3(), r.value4(), r.value5(), r.value6());
+                return switch (r.value1()) {
+                    case "HOP" -> new PageRead.Resident(r.value2(), base, ProjectionEmitter.aliasPrefix(r.value11()));
+                    case "JOIN_COLUMN" -> {
+                        if (r.value7() == null) {
+                            throw new IllegalStateException("Graphitron generator bug (discriminated root read): the"
+                                + " store states " + r.value2() + " answered by the page as a column of its own table"
+                                + " its join holds, and binds it no column there");
+                        }
+                        yield new PageRead.JoinColumn(r.value2(), base,
+                            new ColumnRef(r.value7(), r.value8(), r.value9(), r.value10()));
+                    }
+                    default -> throw new IllegalStateException("Graphitron generator bug (discriminated root read):"
+                        + " the store states " + r.value2() + " answered by the page row as " + r.value1()
+                        + ", where it is HOP or JOIN_COLUMN");
+                };
+            }));
     }
 
     /**
@@ -376,10 +418,10 @@ public final class DiscriminatedPageQuery {
      * The participants on tables of their own whose every occurrence the page read takes: each type
      * with a join to the base of a joined-table interface it implements, every occurrence of a field
      * returning such an interface being a query root {@link #admits} takes, out of {@code roots}, or the
-     * nodes of such a root's connection. The
-     * page looks such a participant up by its join's key, so a refusal the schema walk raises at the
-     * type for want of a field naming the join is no refusal of what is generated. A participant with
-     * no such occurrence, or one the walk reads, is not among them.
+     * nodes of such a root's connection, its {@code nodes} or its edges' {@code node}. The page looks
+     * such a participant up by its join's key, so a refusal the schema walk raises at the type for want
+     * of a field naming the join is no refusal of what is generated. A participant with no such
+     * occurrence, or one the walk reads, is not among them.
      */
     public static java.util.Set<String> pageOnlyParticipants(StoreHandle store, Map<String, RootQuery.Result> roots) {
         var j = GRAPHITRON_PARTICIPANT_DETAIL_JOIN;
@@ -388,9 +430,17 @@ public final class DiscriminatedPageQuery {
         var ft = GRAPHITRON_FIELD_TARGET;
         var f = GRAPHITRON_FIELD;
         var o = GRAPHITRON_OCCURRENCE;
+        // An occurrence a connection's records are read under: the connection's nodes, its parent the
+        // producing occurrence, or its edges' node, its grandparent, each a field of the type the
+        // connection builds or of that type's edge.
+        var nodes = GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION.as("nodes_of");
+        var edges = GRAPHITRON_OCCURRENCE.as("edges");
+        var node = GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION.as("node_of");
+        var gc = GRAPHITRON_CONNECTION;
+        var producer = coalesce(nodes.COORDINATE, node.COORDINATE, o.COORDINATE);
         var reaching = new java.util.TreeMap<String, List<String>>();
         store.dsl()
-            .select(j.PARTICIPANT_TYPE, o.COORDINATE)
+            .select(j.PARTICIPANT_TYPE, producer)
             .from(j)
             .join(tm).on(tm.GRAPH_NAME.eq(j.GRAPH_NAME), tm.MEMBER_TYPE_NAME.eq(j.PARTICIPANT_TYPE))
             .join(ji).on(ji.GRAPH_NAME.eq(tm.GRAPH_NAME), ji.TYPE_NAME.eq(tm.CONTAINER_NAME),
@@ -399,27 +449,18 @@ public final class DiscriminatedPageQuery {
             .leftJoin(ft).on(ft.GRAPH_NAME.eq(ji.GRAPH_NAME), ft.TARGET_TYPE_NAME.eq(ji.TYPE_NAME))
             .leftJoin(f).on(f.GRAPH_NAME.eq(ft.GRAPH_NAME), f.TYPE_NAME.eq(ft.TYPE_NAME), f.FIELD_NAME.eq(ft.FIELD_NAME))
             .leftJoin(o).on(o.GRAPH_NAME.eq(f.GRAPH_NAME), o.ELEMENT_COORDINATE.eq(f.COORDINATE), o.KIND.eq("FIELD"))
+            .leftJoin(nodes).on(nodes.GRAPH_NAME.eq(o.GRAPH_NAME), nodes.COORDINATE.eq(o.PARENT_COORDINATE),
+                nodes.CONNECTION_TYPE_NAME.eq(f.TYPE_NAME))
+            .leftJoin(edges).on(edges.GRAPH_NAME.eq(o.GRAPH_NAME), edges.COORDINATE.eq(o.PARENT_COORDINATE))
+            .leftJoin(node).on(node.GRAPH_NAME.eq(edges.GRAPH_NAME), node.COORDINATE.eq(edges.PARENT_COORDINATE),
+                exists(selectOne().from(gc).where(gc.GRAPH_NAME.eq(node.GRAPH_NAME),
+                    gc.TYPE_NAME.eq(node.CONNECTION_TYPE_NAME), gc.EDGE_TYPE_NAME.eq(f.TYPE_NAME))))
             .where(j.GRAPH_NAME.eq(store.graphName()))
             .forEach(r -> reaching.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(r.value2()));
-        // A connection's nodes and its edges' node are the connection's own occurrence's to read.
-        var pc = GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
-        var connections = new java.util.HashSet<>(store.dsl().select(pc.COORDINATE).from(pc)
-            .where(pc.GRAPH_NAME.eq(store.graphName())).fetch(pc.COORDINATE));
-        java.util.function.UnaryOperator<String> producer = coordinate -> {
-            for (var suffix : List.of(".nodes", ".edges.node")) {
-                if (coordinate.endsWith(suffix)) {
-                    var connection = coordinate.substring(0, coordinate.length() - suffix.length());
-                    if (connections.contains(connection)) {
-                        return connection;
-                    }
-                }
-            }
-            return coordinate;
-        };
         var out = new java.util.TreeSet<String>();
         reaching.forEach((type, coordinates) -> {
             boolean pageOnly = coordinates.stream().allMatch(coordinate -> coordinate != null
-                && roots.get(producer.apply(coordinate)) instanceof RootQuery.Emitted root && admits(root));
+                && roots.get(coordinate) instanceof RootQuery.Emitted root && admits(root));
             if (pageOnly) {
                 out.add(type);
             }
@@ -428,25 +469,28 @@ public final class DiscriminatedPageQuery {
     }
 
     /**
-     * Each participant on a table of its own of each interface a discriminator tells apart, by the
-     * interface and then its discriminator value: what a row of the page names its type by.
+     * Each participant on a table of its own of each joined-table interface, by the interface and then
+     * the value its {@code @discriminator} writes: what a row of the page names its type by. One row per
+     * interface and participant, read at the type and not at any field returning it.
      */
     public static Map<String, Map<String, String>> joinedRoutes(StoreHandle store) {
-        var x = GRAPHITRON_OCCURRENCE_PARTICIPANT;
-        var o = GRAPHITRON_OCCURRENCE;
-        var f = GRAPHITRON_FIELD;
-        var ft = GRAPHITRON_FIELD_TARGET;
+        var ji = GRAPHITRON_JOINED_INTERFACE;
+        var tm = GRAPHITRON_TYPE_MEMBER;
+        var jp = GRAPHITRON_JOINED_PARTICIPANT;
+        var de = GRAPHITRON_AST_DISCRIMINATOR_ENTRY;
         var routes = new java.util.TreeMap<String, Map<String, String>>();
         store.dsl()
-            .selectDistinct(ft.TARGET_TYPE_NAME, x.DISCRIMINATOR_VALUE, x.PARTICIPANT_TYPE)
-            .from(x)
-            .join(o).on(o.GRAPH_NAME.eq(x.GRAPH_NAME), o.COORDINATE.eq(x.COORDINATE))
-            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
-            .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME), ft.FIELD_NAME.eq(f.FIELD_NAME))
-            .where(x.GRAPH_NAME.eq(store.graphName()), x.RECOGNIZED_BY.eq("DISCRIMINATOR"),
-                x.DISCRIMINATOR_VALUE.isNotNull(), x.TABLE_NAME.ne(x.BASE_NAME))
-            .orderBy(ft.TARGET_TYPE_NAME, x.DISCRIMINATOR_VALUE)
-            .forEach(r -> routes.computeIfAbsent(r.value1(), k -> new java.util.TreeMap<>()).putIfAbsent(r.value2(), r.value3()));
+            .select(ji.TYPE_NAME, de.DISCRIMINATOR_VALUE, jp.PARTICIPANT_TYPE)
+            .from(ji)
+            .join(tm).on(tm.GRAPH_NAME.eq(ji.GRAPH_NAME), tm.CONTAINER_NAME.eq(ji.TYPE_NAME))
+            .join(jp).on(jp.GRAPH_NAME.eq(tm.GRAPH_NAME), jp.PARTICIPANT_TYPE.eq(tm.MEMBER_TYPE_NAME),
+                jp.BASE_SOURCE_NAME.eq(ji.TABLE_SOURCE_NAME), jp.BASE_SCHEMA.eq(ji.TABLE_SCHEMA),
+                jp.BASE_TABLE.eq(ji.TABLE_NAME))
+            .join(de).on(de.GRAPH_NAME.eq(jp.GRAPH_NAME), de.SOURCE_NAME.eq(jp.SOURCE_NAME),
+                de.SOURCE_LINE.eq(jp.SOURCE_LINE), de.SOURCE_COLUMN.eq(jp.SOURCE_COLUMN))
+            .where(ji.GRAPH_NAME.eq(store.graphName()))
+            .orderBy(ji.TYPE_NAME, de.DISCRIMINATOR_VALUE, jp.PARTICIPANT_TYPE)
+            .forEach(r -> routes.computeIfAbsent(r.value1(), k -> new java.util.TreeMap<>()).put(r.value2(), r.value3()));
         return routes;
     }
 
