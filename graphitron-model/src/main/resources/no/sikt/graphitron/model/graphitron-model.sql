@@ -7850,14 +7850,14 @@ CREATE TABLE graphitron_entry_defect_member (
   member_type_name VARCHAR   NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, code, stage, member_type_name),
   -- The directive application it is about, so an application the reading no longer writes takes its
-  -- rows with it. The defect is raised from these rows, so it names none of them.
+  -- rows with it. The defect is raised from these rows, so it carries none of them as a key.
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
     REFERENCES graphql_ast_directive_application_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE,
   -- The codes each stage names members under, which its defect rule raises at the directive.
   CHECK ((stage = 'table-types' AND code IN ('DISCRIMINATOR_MISSING', 'TABLE_INTERFACE_PARTICIPANT_UNBOUND'))
-      OR (stage = 'occurrence-builds'
-          AND code IN ('NODE_ID_MEMBER_NOT_NODE_TYPE', 'NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER')))
+      OR (stage = 'binding-claims' AND code = 'NODE_ID_MEMBER_NOT_NODE_TYPE')
+      OR (stage = 'occurrence-builds' AND code = 'NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER'))
 );
 COMMENT ON TABLE graphitron_entry_defect_member IS 'One member a polymorphic @nodeId''s or a @discriminate''s defect names: one row per defect and member, the defect raised from these rows. For example a union of Film and Actor whose @nodeId lands on a parameter taking FilmRecord draws an Actor row reading NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, and the NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER defect at the @nodeId is raised from it.';
 COMMENT ON COLUMN graphitron_entry_defect_member.graph_name IS 'the owning graph''s partition, carried from the directive application';
@@ -14921,6 +14921,7 @@ INSERT INTO meta_stage_write VALUES
   ('table-types', 'graphitron_defect'),
   ('table-types', 'graphitron_defect_detail'),
   ('table-types', 'graphitron_entry_defect_member'),
+  ('binding-claims', 'graphitron_entry_defect_member'),
   ('nodes', 'graphitron_node'),
   ('nodes', 'graphitron_node_table'),
   ('nodes', 'graphitron_entry_defect'),
@@ -15820,9 +15821,10 @@ INSERT INTO meta_stage_write_kind VALUES
   ('type-backings', 'graphitron_type_backing', 'declared_via', 'ACCESSOR');
 
 
--- The members a per-member defect names split the same way between the two stages naming them.
+-- The members a per-member defect names split the same way between the three stages naming them.
 INSERT INTO meta_stage_write_kind VALUES
   ('table-types', 'graphitron_entry_defect_member', 'stage', 'table-types'),
+  ('binding-claims', 'graphitron_entry_defect_member', 'stage', 'binding-claims'),
   ('occurrence-builds', 'graphitron_entry_defect_member', 'stage', 'occurrence-builds');
 
 -- The element family splits between its two writers by origin (Alf, 2026-12-01): each stages,
@@ -17434,14 +17436,12 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'An argMapping path names a key column past a @nodeId that reaches no one key column of its node: the name it gives is no key column, or the id is an interface''s or a union''s, one key per member. Name a key column of the node after the id, or end the path on the id: a @service or @condition parameter then takes the whole decoded key, an @outbox payload key the id as clients see it.'),
   ('NODE_ID_COLUMN_UNNAMED', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_COLUMN_UNNAMED',
    'An argMapping path ends on a @nodeId, naming no key column of it, at a parameter that takes neither the node''s record nor a tuple of its key, or at a $tenant pair, read as the tenant column, and a key column is one the path names: add the column after the id, as filter.actorRef.actor_id. A node id is never handed on as sent; to pass the id as the client sent it, drop @nodeId from the argument.'),
-  ('NODE_ID_CONTAINER_NOT_AT_A_SLOT', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_CONTAINER_NOT_AT_A_SLOT',
-   'A @nodeId(typeName:) names an interface or union, which an id decodes per member only into a @service parameter, and here the value reaches none: name one node type, or move the polymorphic id to the @service input.'),
+  ('NODE_ID_CONTAINER_NOT_AT_A_SLOT', 'error', 'UNSUPPORTED', 'GRAPHITRON_NODE_ID_CONTAINER_NOT_AT_A_SLOT',
+   'A @nodeId(typeName:) names an interface or union, which a @nodeId may name anywhere, and here the value reaches no @service parameter or member, the one place graphitron decodes such an id per member yet: name one node type, or move the polymorphic id to the @service input.'),
   ('NODE_ID_SINGLE_TABLE_CONTAINER', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_SINGLE_TABLE_CONTAINER',
    'A @nodeId(typeName:) names an interface or union that carries @table itself, so its id has one table and no members to decode against: name one of its node types, or make it a @node type.'),
-  ('NODE_ID_NO_TABLE_MEMBERS', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_NO_TABLE_MEMBERS',
-   'A @nodeId(typeName:) names an interface or union none of whose members carries @table, so no member has a key to decode its id against: name a node type, or give its members tables.'),
   ('NODE_ID_MEMBER_NOT_NODE_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_MEMBER_NOT_NODE_TYPE',
-   'A @nodeId(typeName:) names an interface or union with a table-bound member that is not a @node type, so an id of that member cannot be decoded: annotate the member with @node.'),
+   'A @nodeId(typeName:) names an interface or union with a member that is not a node, bound to no table or bound to one without @node, so an id of that member has no type id and key to decode against: make every member a node, or name a type whose members all are.'),
   ('NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER',
    'A @nodeId(typeName:) naming an interface or union decodes into a @service parameter or bean member that a member''s record is not, so that member''s id cannot be handed over: declare it as a type every member''s record is, such as org.jooq.Record or TableRecord<?>.'),
   ('NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED',

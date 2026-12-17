@@ -295,7 +295,7 @@ Five things are build errors rather than surprises at runtime, and two are not s
   id or a list, is refused. A routine parameter takes one key column's value, and only one node
   type's id names a key column; an id of several node types decodes per member into a record, which
   only a xref:service.adoc[`@service`] parameter takes. Name one node type in `typeName:`. An id handed
-  to the parameter whole is refused at the `@nodeId` (`NODE_ID_CONTAINER_NOT_AT_A_SLOT`); a pair
+  to the parameter whole is deferred at the `@nodeId` (`NODE_ID_CONTAINER_NOT_AT_A_SLOT`); a pair
   projecting a key column out of such an id is refused at the `@routine` instead, the id having a key
   per member (`ARGMAPPING_KEY_COLUMN_UNRESOLVED`), and the `@nodeId` draws nothing beside it. Neither
   deferral below is reported beside either.

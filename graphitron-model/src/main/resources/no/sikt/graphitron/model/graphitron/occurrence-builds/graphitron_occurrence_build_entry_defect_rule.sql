@@ -142,8 +142,9 @@ SELECT rd.graph_name, rd.source_name, rd.source_line, rd.source_column, rd.code,
             COALESCE(da.source_column, el.source_column)
   ) rd
 UNION ALL
--- A polymorphic id whose value reaches no Java parameter, at the @nodeId: the decode per member is
--- a @service parameter's, and anywhere else the value binds a predicate or is encoded. A routine's
+-- A polymorphic id whose value reaches no Java parameter, at the @nodeId: a valid id graphitron does
+-- not generate yet, the decode per member being only a @service parameter's, and anywhere else the
+-- value binds a predicate or is encoded. A routine's
 -- parameter, a root's or a child's step, holds one key column's value, which names one node type, so
 -- it is no slot for a polymorphic id either. Quiet where the field runs an @externalField, whose
 -- parameters are not stated here, and where its @service resolved to no method, whose own defect
@@ -183,21 +184,15 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
                                          AND po.element_coordinate = fo.element_coordinate))
 UNION ALL
 -- A polymorphic id at a parameter whose container cannot be decoded per member, at the @nodeId: a
--- container carrying @table itself, which binds one table and no members, a container none of
--- whose members binds a table, or a parameter whose shape is not the argument's.
+-- container carrying @table itself, which binds one table and no members, or a parameter whose shape
+-- is not the argument's. A container whose members bind no table is binding-claims'
+-- NODE_ID_MEMBER_NOT_NODE_TYPE, its members being no nodes.
 SELECT v.graph_name, da.source_name, da.source_line, da.source_column, v.code,
        MIN(v.parameter_name), 'occurrence-builds'
   FROM (SELECT cl.graph_name, cl.coordinate AS element_coordinate, cp.parameter_name,
                CASE WHEN EXISTS (SELECT 1 FROM graphitron_tabletype ct
                                   WHERE ct.graph_name = cl.graph_name AND ct.type_name = cl.named)
-                    THEN 'NODE_ID_SINGLE_TABLE_CONTAINER'
-                    WHEN NOT EXISTS (SELECT 1 FROM graphitron_type_member pm
-                                       JOIN graphitron_tabletype mt
-                                         ON mt.graph_name = pm.graph_name
-                                        AND mt.type_name = pm.member_type_name
-                                      WHERE pm.graph_name = cl.graph_name
-                                        AND pm.container_name = cl.named)
-                    THEN 'NODE_ID_NO_TABLE_MEMBERS' END AS code
+                    THEN 'NODE_ID_SINGLE_TABLE_CONTAINER' END AS code
           FROM graphitron_binding_claim_container k
           JOIN graphitron_binding_claim cl
             ON cl.graph_name = k.graph_name AND cl.coordinate = k.coordinate AND cl.kind = k.kind

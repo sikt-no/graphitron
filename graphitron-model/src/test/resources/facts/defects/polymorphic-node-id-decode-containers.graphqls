@@ -2,6 +2,11 @@
 # member reported with its two flags, the record supertype a slot is assignable from, and the
 # verdicts that refuse the decode. The incumbent per-node-type defect view stays quiet on every
 # such slot, since the container resolves no key shape for it to read.
+#
+# Naming a container is valid at every @nodeId, and every participant must be a node: a participant
+# bound to a table without @node (Rental) or to none (Ghost) is NODE_ID_MEMBER_NOT_NODE_TYPE at the
+# @nodeId, wherever it is written, each such participant a member row and a part of the detail. Outside a @service's parameter or member the container is NODE_ID_CONTAINER_NOT_AT_A_SLOT,
+# a deferral: graphitron does not generate that read yet. Query.occupantsWithRental draws both.
 
 type Customer implements Occupant @table(name: "customer") @node {
   firstName: String @field(name: "first_name")
@@ -101,6 +106,11 @@ type Query {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReviewService", method: "assignOccupantByArgument"})
   anything(occupant: ID @nodeId(typeName: "Anything")): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReviewService", method: "assignOccupantByArgument"})
+  # Two participants that are no node, one on a table and one on none.
+  mixed(occupant: ID @nodeId(typeName: "MixedOccupant")): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReviewService", method: "assignOccupantByArgument"})
+  # A participant that is no node at a filter, where the container is deferred too.
+  occupantsWithRental(occupant: ID @nodeId(typeName: "WithRental")): [Customer!]!
   media(occupant: ID @nodeId(typeName: "MediaItem")): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReviewService", method: "assignOccupantByArgument"})
   # The container and a node type at one read-side field, as arguments and as input fields ...
@@ -125,19 +135,22 @@ type Query {
 
 # Each refusal is one defect at the @nodeId, an input field's at its declaration.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
-  code IN ('NODE_ID_CONTAINER_NOT_AT_A_SLOT', 'NODE_ID_SINGLE_TABLE_CONTAINER', 'NODE_ID_NO_TABLE_MEMBERS', 'NODE_ID_MEMBER_NOT_NODE_TYPE', 'NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER', 'NODE_ID_SLOT_SHAPE_MISMATCH')
+  code IN ('NODE_ID_CONTAINER_NOT_AT_A_SLOT', 'NODE_ID_SINGLE_TABLE_CONTAINER', 'NODE_ID_MEMBER_NOT_NODE_TYPE', 'NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER', 'NODE_ID_SLOT_SHAPE_MISMATCH')
   """, rows: """
   coordinate,                   code
   Customer.occupantId,          NODE_ID_CONTAINER_NOT_AT_A_SLOT
   MediaFilter.itemId,           NODE_ID_CONTAINER_NOT_AT_A_SLOT
   OccupantFilter.occupantId,    NODE_ID_CONTAINER_NOT_AT_A_SLOT
-  Query.anything(occupant:),    NODE_ID_NO_TABLE_MEMBERS
+  Query.anything(occupant:),    NODE_ID_MEMBER_NOT_NODE_TYPE
   Query.greet(userId:),         NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER
   Query.inventories(item:),     NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.keyless(occupant:),     NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER
   Query.media(occupant:),       NODE_ID_SINGLE_TABLE_CONTAINER
   Query.mediaItems(item:),      NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  Query.mixed(occupant:),       NODE_ID_MEMBER_NOT_NODE_TYPE
   Query.occupants(occupant:),   NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  Query.occupantsWithRental(occupant:), NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  Query.occupantsWithRental(occupant:), NODE_ID_MEMBER_NOT_NODE_TYPE
   Query.titleTitlecase(films:), NODE_ID_SLOT_SHAPE_MISMATCH
   Query.withRental(occupant:),  NODE_ID_MEMBER_NOT_NODE_TYPE
   OccupantCustomerAssignmentInput.occupant, NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER
@@ -146,6 +159,10 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
 # The members a per-member defect names, beneath it; the members sharing a table name none.
 extend schema @expectEquals(relation: "graphitron_entry_defect_member", rows: """
   code,                                 member_type_name
+  NODE_ID_MEMBER_NOT_NODE_TYPE,         Ghost
+  NODE_ID_MEMBER_NOT_NODE_TYPE,         Ghost
+  NODE_ID_MEMBER_NOT_NODE_TYPE,         Rental
+  NODE_ID_MEMBER_NOT_NODE_TYPE,         Rental
   NODE_ID_MEMBER_NOT_NODE_TYPE,         Rental
   NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, Customer
   NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, FilmListing
@@ -241,6 +258,23 @@ extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
   code,                            detail
   NODE_ID_LANDS_ON_TABLE,          public.store
   NODE_ID_CONTAINER_NOT_AT_A_SLOT, MediaItem
+  """)
+
+# Each participant that is no node is a part of the member defect's detail, in name order.
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'NODE_ID_MEMBER_NOT_NODE_TYPE'", rows: """
+  code,                         part, detail
+  NODE_ID_MEMBER_NOT_NODE_TYPE, 0,    Ghost
+  NODE_ID_MEMBER_NOT_NODE_TYPE, 0,    Ghost
+  NODE_ID_MEMBER_NOT_NODE_TYPE, 1,    Rental
+  NODE_ID_MEMBER_NOT_NODE_TYPE, 0,    Rental
+  NODE_ID_MEMBER_NOT_NODE_TYPE, 0,    Rental
+  """)
+
+# A container naming a deferral is UNSUPPORTED: a valid id graphitron does not read there yet.
+extend schema @assertContains(relation: "graphitron_defect_type", rows: """
+  code,                            basis
+  NODE_ID_CONTAINER_NOT_AT_A_SLOT, UNSUPPORTED
+  NODE_ID_MEMBER_NOT_NODE_TYPE,    GRAPHITRON
   """)
 
 

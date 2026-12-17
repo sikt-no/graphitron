@@ -106,8 +106,10 @@ public final class BindingClaims {
             ft.VALUE_TYPE, ft.KIND);
         RuleText.stage(dsl, ft, fillTypeKey, fillTypeKey, ft.KIND.eq("LITERAL"), "graphitron", STAGE,
             "graphitron_field_slot_fill_literal_type_rule", graph);
-        EntryDefects.derive(dsl, graph, EntryDefects.BINDING_CLAIMS, EntryDefects.BINDING_CLAIM_FOREIGNS,
-            EntryDefects.BINDING_CLAIM_CONSTRUCTS);
+        // The members a polymorphic @nodeId names that are no node, which the member defect is raised from.
+        EntryDefectMembers.derive(dsl, graph, EntryDefectMembers.BINDING_CLAIMS, STAGE);
+        EntryDefects.derive(dsl, graph, EntryDefects.BINDING_CLAIM_MEMBER_PARTS, EntryDefects.BINDING_CLAIMS,
+            EntryDefects.BINDING_CLAIM_FOREIGNS, EntryDefects.BINDING_CLAIM_CONSTRUCTS);
     }
 
     /** {@code column} of the staged subtype, which names the claim's columns as the claim does. */

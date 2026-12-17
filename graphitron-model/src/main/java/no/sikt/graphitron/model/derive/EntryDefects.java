@@ -110,6 +110,13 @@ public final class EntryDefects {
     public static final Parts NODE_KEY_COLUMN_PARTS =
         new Parts("node-key-columns", "graphitron", "graphitron_node_key_column_entry_defect_part_rule");
 
+    /**
+     * The binding-claims stage's parts: a polymorphic {@code @nodeId}'s members that are no node, a part
+     * per member. Its member defect is raised from these rows alone.
+     */
+    public static final Parts BINDING_CLAIM_MEMBER_PARTS =
+        new Parts("binding-claims", "graphitron", "graphitron_binding_claim_member_entry_defect_part_rule");
+
     /** The path-elements stage's parts: a participant's candidate joins to its base, where several are. */
     public static final Parts PATH_ELEMENT_PARTS =
         new Parts("path-elements", "graphitron", "graphitron_participant_join_entry_defect_part_rule");

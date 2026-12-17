@@ -1,5 +1,5 @@
-Reported at the `@nodeId`, the members it concerns named beneath it.
+Reported at the `@nodeId`, the detail naming each participant that is not a node.
 
-An id of an interface or union is decoded per member, against the member's own type id and key. A member bound to a table that is not a node has neither, so its ids cannot be told apart from the others' or decoded.
+An interface or union in `typeName:` says the id is one of its participants' ids, decoded against that participant's own type id and key. A participant bound to no table, or bound to one and not a node, has neither, so its ids cannot be told apart from the others' or decoded.
 
-*Next step.* Make each such member a node, with xref:directives/node.adoc[`@node`] and `implements Node`, or name a type whose table-bound members are all nodes. See xref:directives/nodeId.adoc#polymorphic-record-slot[Decoding an id of any implementation into a record supertype].
+*Next step.* Make each such participant a node, with xref:directives/node.adoc[`@node`] and `implements Node`, or name a type whose participants are all nodes. See xref:directives/nodeId.adoc#polymorphic-record-slot[Decoding an id of any implementation into a record supertype].
