@@ -548,8 +548,8 @@ directive @discriminator(
   """
   The join from this participant's own table to the interface's table, for a participant on a table
   of its own: exactly one element naming a foreign key, written from the participant's table to the
-  interface's table, whose columns contain the participant table's primary key. Omitted, the one
-  such foreign key the catalog holds is taken; write it where there are several. Not written on a
+  interface's table, whose columns cover the primary key or a unique constraint of the participant's
+  table. Omitted, the one such foreign key the catalog holds is taken; write it where there are several. Not written on a
   participant on the interface's own table, which has no join.
   """
   reference: [ReferenceElement!]

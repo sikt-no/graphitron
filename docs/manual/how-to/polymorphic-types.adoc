@@ -43,9 +43,9 @@ Subtype-only fields can still pull from another table. `FilmContent.rating` reac
 
 === Implementers on a table of their own
 
-An implementer may keep its own columns on a detail table of its own, with the discriminator and the shared columns on the interface's table. It carries its own xref:../reference/directives/table.adoc[`@table`] and its xref:../reference/directives/discriminator.adoc[`@discriminator(value:)`] as before, and graphitron joins the detail table to the interface's by the foreign key from the detail table whose columns contain the detail table's primary key. With one such key you write nothing more.
+An implementer may keep its own columns on a detail table of its own, with the discriminator and the shared columns on the interface's table. It carries its own xref:../reference/directives/table.adoc[`@table`] and its xref:../reference/directives/discriminator.adoc[`@discriminator(value:)`] as before, and graphitron joins the detail table to the interface's by the foreign key from the detail table whose columns cover the detail table's primary key or a unique constraint of it. With one such key you write nothing more.
 
-Name the join when the detail table holds several foreign keys back to the interface's table that all contain its primary key, for example one on the key alone and one on the key and the discriminator:
+Name the join when the detail table holds several foreign keys back to the interface's table whose columns all cover its primary key or a unique constraint, for example one on the key alone and one on the key and the discriminator:
 
 [source,graphql]
 ----
@@ -55,7 +55,7 @@ type Flag implements Event @table(name: "jti_event_flag")
 }
 ----
 
-A foreign key on another column, such as an audit column `changed_by` pointing back at the interface's table, does not contain the primary key, so it is never a candidate and needs no naming. See xref:../reference/directives/discriminate.adoc#participants-on-a-table-of-their-own[`@discriminate`: participants on a table of their own].
+A foreign key on another column, such as an audit column `changed_by` pointing back at the interface's table, covers neither the primary key nor a unique constraint, so it is never a candidate and needs no naming. See xref:../reference/directives/discriminate.adoc#participants-on-a-table-of-their-own[`@discriminate`: participants on a table of their own].
 
 == Multi-table: omit `@discriminate`
 
@@ -165,7 +165,7 @@ Single-table layouts hinge on the literal database value matching xref:../refere
 * *Whitespace.* Trailing spaces on `CHAR(N)` columns are part of the stored value. Either trim at write time or include the padding in the `value:`.
 * *Duplicate values.* Two implementers with the same `value:` collapse to one branch; the second is unreachable. The build does not currently reject this, so audit for it.
 * *Unknown values.* A row whose discriminator column carries a value no implementer claims fails to map and surfaces as a runtime error. Either backfill the column or add an implementer.
-* *Mixing tables.* An implementer declares the interface's `@table`, or a table of its own joined to it by a foreign key containing its primary key, as above. For tables with no shared table between them, omit `@discriminate` and use the multi-table fetcher instead.
+* *Mixing tables.* An implementer declares the interface's `@table`, or a table of its own joined to it by a foreign key whose columns cover its primary key or a unique constraint, as above. For tables with no shared table between them, omit `@discriminate` and use the multi-table fetcher instead.
 * *Missing column.* `@discriminate(on:)` must name a real column on the shared table. The build fails to resolve if it does not exist, listing the table's columns as candidates.
 * *Enum columns.* A PostgreSQL `enum` discriminator works as it stands, with values bound through the column's own type. `value:` names the enum literal as the database spells it (`'PG-13'`), not a Java constant name derived from it (`PG_13`), and the build rejects a value the enum does not carry rather than letting it bind as `NULL` and match nothing.
 

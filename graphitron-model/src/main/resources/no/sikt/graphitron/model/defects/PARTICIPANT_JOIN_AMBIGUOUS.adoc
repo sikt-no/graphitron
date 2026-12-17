@@ -1,6 +1,6 @@
 Reported at the participant's `@discriminator`, the detail naming the candidate foreign keys, sorted.
 
-A participant of a discriminated interface on a table of its own joins the interface's table by a foreign key from its own table whose columns contain its table's primary key. Where `@discriminator(reference:)` names none, graphitron takes the one the catalog holds. Here the catalog holds two or more, for instance a key on the primary key alone and another extending it with the discriminator column, and choosing between them is the author's call.
+A participant of a discriminated interface on a table of its own joins the interface's table by a foreign key from its own table whose columns cover its table's primary key or a unique constraint of it. Where `@discriminator(reference:)` names none, graphitron takes the one the catalog holds. Here the catalog holds two or more, for instance a key on the primary key alone and another extending it with the discriminator column, and choosing between them is the author's call.
 
 *Next step.* Name the join on the participant:
 

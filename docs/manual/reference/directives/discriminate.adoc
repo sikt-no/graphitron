@@ -45,9 +45,9 @@ A read that pulls from another table costs a subquery per row, so which rows run
 [[participants-on-a-table-of-their-own]]
 == Participants on a table of their own
 
-An implementer may carry a xref:table.adoc[`@table`] of its own, a detail table whose rows specialise rows of the interface's table: the interface's table holds the discriminator and the shared columns, the detail table the implementer's own. The two are joined by a foreign key from the detail table to the interface's table whose columns contain every column of the detail table's primary key, so each detail row meets exactly one row of the interface's table. The key may equal the primary key, or extend it, for instance with the discriminator column.
+An implementer may carry a xref:table.adoc[`@table`] of its own, a detail table whose rows specialise rows of the interface's table: the interface's table holds the discriminator and the shared columns, the detail table the implementer's own. The two are joined by a foreign key from the detail table to the interface's table whose columns cover every column of the detail table's primary key or of one of its unique constraints, so each detail row meets exactly one row of the interface's table and each row of the interface's table at most one detail row. The key may equal the primary key, or extend it, for instance with the discriminator column, or sit on a `UNIQUE` column of a detail table with a surrogate primary key of its own.
 
-Graphitron infers the join where the detail table holds exactly one such foreign key. Where it holds several, name one with xref:discriminator.adoc[`@discriminator(reference:)`]; where it holds none, the build fails at `@discriminator`. A foreign key that leaves out a primary-key column, such as an audit column pointing back at the interface's table, is not a candidate and needs no naming.
+Graphitron infers the join where the detail table holds exactly one such foreign key. Where it holds several, name one with xref:discriminator.adoc[`@discriminator(reference:)`]; where it holds none, the build fails at `@discriminator`. A foreign key whose columns cover neither the primary key nor a unique constraint, such as an audit column pointing back at the interface's table, is not a candidate and needs no naming.
 
 == Constraints
 

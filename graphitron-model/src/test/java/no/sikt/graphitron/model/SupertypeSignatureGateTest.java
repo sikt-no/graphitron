@@ -214,6 +214,11 @@ class SupertypeSignatureGateTest {
         // table spelled and as the nullable copy the anchor rule asks for, so no one foreign key covers
         // the payload and the gate sees them.
         Set.of("graphitron_join_path_step_matched_key", "graphitron_join_path_step_primary_key"),
+        // Whether a hop reaches one row, at two grains: a foreign key ridden one way, a catalog fact,
+        // and a join path's step, a graph's. The step reads the key's answer where it rides one and
+        // answers a name-matched step itself, so the step's relation is derived from the key's, not a
+        // copy of it a supertype would fold.
+        Set.of("graphitron_join_path_step_to_one", "sql_referential_constraint_reach"),
         // A table named at two grains: the one an outbox block configures, one per graph, and the
         // table a write's RETURNING column belongs to, one per write and column. The write's copy is
         // the written table its write states, carried so the column can reference the catalog's, not

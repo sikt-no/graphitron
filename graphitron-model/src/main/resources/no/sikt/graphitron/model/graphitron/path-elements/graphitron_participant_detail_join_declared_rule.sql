@@ -1,8 +1,9 @@
 -- Participant detail join declared rule: the declared rows of graphitron_participant_detail_join.
 -- Where a joined participant's @discriminator writes reference: as exactly one element, naming a key
--- and no table or condition, which reaches the base by exactly one foreign key, and that key contains
--- the participant table's primary key. A declared reference applies to the base it reaches; one that
--- is not such a join states no row, and the defect rule says why.
+-- and no table or condition, which reaches the base by exactly one foreign key, and that key's columns
+-- cover the primary key or a unique constraint of the participant's table. A declared reference
+-- applies to the base it reaches; one that is not such a join states no row, and the defect rule says
+-- why.
 SELECT p.graph_name, p.participant_type, p.base_source_name, p.base_schema, p.base_table,
        p.detail_source_name, p.detail_schema, p.detail_table, x.constraint_name, 'DECLARED' AS source
   FROM graphitron_joined_participant p
@@ -13,7 +14,7 @@ SELECT p.graph_name, p.participant_type, p.base_source_name, p.base_schema, p.ba
   JOIN sql_referential_constraint_reach h
     ON h.source_name = x.constraint_source_name AND h.table_schema = x.constraint_schema
    AND h.table_name = x.constraint_table AND h.constraint_name = x.constraint_name
-   AND h.direction = 'BACKWARD' AND h.holds_primary_key
+   AND h.direction = 'BACKWARD' AND h.to_one
  WHERE p.graph_name = ?1
    -- Reaching the base by one key.
    AND NOT EXISTS (SELECT 1 FROM graphitron_participant_reference_reach x2

@@ -2,23 +2,27 @@
 # participant's @discriminator, beside the near misses.
 #
 # Event sits on jti_event. Note on jti_event_note infers jti_event_note_event_fk on (event_id,
-# event_kind), the one key back to jti_event containing the primary key event_id, the audit key
-# jti_event_note_changed_by_fk aside; NoteRevision shares jti_event_note and the same join; and Flag
-# on jti_event_flag names jti_event_flag_event_fk of the two keys there, so its reference reaches
-# jti_event by it and its join is declared: the near misses, drawing nothing. Their joins are pinned
-# here rather than in a scenario, since the generator's own reading of a joined-table participant
-# still asks for a key equal to the primary key.
+# event_kind), the one key back to jti_event whose columns cover the primary key event_id, the audit
+# key jti_event_note_changed_by_fk aside; NoteRevision shares jti_event_note and the same join; Tag on
+# jti_event_tag infers jti_event_tag_event_fk, whose columns cover not the surrogate primary key but
+# the UNIQUE event_id; and Flag on jti_event_flag names jti_event_flag_event_fk of the two keys there,
+# so its reference reaches jti_event by it and its join is declared: the near misses, drawing nothing.
+# Their joins are pinned here rather than in a scenario, since the generator's own reading of a
+# joined-table participant still asks for a key equal to the primary key.
 #
-# Pennant on jti_event_flag names nothing, and two keys back to jti_event contain its primary key:
-# PARTICIPANT_JOIN_AMBIGUOUS, a part naming each. Stray on film has no key to jti_event at all:
-# PARTICIPANT_JOIN_UNRESOLVED, naming the base table.
+# Pennant on jti_event_flag names nothing, and two keys back to jti_event cover its primary key:
+# PARTICIPANT_JOIN_AMBIGUOUS, a part naming each. Stray on film has no key to jti_event at all, and
+# Mark on jti_event_mark has one whose columns cover neither its primary key nor a unique constraint:
+# PARTICIPANT_JOIN_UNRESOLVED for each, naming the base table.
 #
-# A declared reference that is not one key element from the participant's table to the base
-# containing the participant table's primary key is PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN, the
-# detail saying why: Chained writes two elements, Tabled names a table, Misnamed a key the catalog
-# does not hold, Audited the audit key, which leaves event_id out, and Elsewhere a key between two
-# other tables. Chained and Audited reach jti_event, by keys that are no identity join, and the rest
-# reach nothing; none reaches another base of its own, so none infers a join either.
+# A declared reference that is not one key element from the participant's table to the base whose
+# columns cover the primary key or a unique constraint of the participant's table is
+# PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN, the detail saying why: Chained writes two elements,
+# Tabled names a table, Misnamed a key the catalog does not hold, Audited the audit key, which covers
+# no key of jti_event_note, Stamp jti_event_mark's only key, which covers none of jti_event_mark, and
+# Elsewhere a key between two other tables. Chained, Audited and Stamp reach jti_event, by keys that
+# are no identity join, and the rest reach nothing; none reaches another base of its own, so none
+# infers a join either.
 #
 # Movie sits on jti_event itself and writes a reference: PARTICIPANT_REFERENCE_ON_SHARED_TABLE,
 # naming the shared table. Screening, on jti_event too, writes none: the near miss.
@@ -37,6 +41,19 @@ type NoteRevision implements Event @table(name: "jti_event_note") @discriminator
 
 type Flag implements Event @table(name: "jti_event_flag")
     @discriminator(value: "FLAG", reference: [{key: "jti_event_flag_event_fk"}]) {
+  eventKind: String @field(name: "event_kind")
+}
+
+type Tag implements Event @table(name: "jti_event_tag") @discriminator(value: "TAG") {
+  eventKind: String @field(name: "event_kind")
+}
+
+type Mark implements Event @table(name: "jti_event_mark") @discriminator(value: "MARK") {
+  eventKind: String @field(name: "event_kind")
+}
+
+type Stamp implements Event @table(name: "jti_event_mark")
+    @discriminator(value: "STAMP", reference: [{key: "jti_event_mark_event_fk"}]) {
   eventKind: String @field(name: "event_kind")
 }
 
@@ -95,9 +112,11 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   Audited,    PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN
   Chained,    PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN
   Elsewhere,  PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN
+  Mark,       PARTICIPANT_JOIN_UNRESOLVED
   Misnamed,   PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN
   Movie,      PARTICIPANT_REFERENCE_ON_SHARED_TABLE
   Pennant,    PARTICIPANT_JOIN_AMBIGUOUS
+  Stamp,      PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN
   Stray,      PARTICIPANT_JOIN_UNRESOLVED
   Tabled,     PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN
   """)
@@ -110,10 +129,12 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
   PARTICIPANT_JOIN_AMBIGUOUS,                 jti_event_flag_event_fk
   PARTICIPANT_JOIN_AMBIGUOUS,                 jti_event_flag_event_id_fk
   PARTICIPANT_JOIN_UNRESOLVED,                jti_event
+  PARTICIPANT_JOIN_UNRESOLVED,                jti_event
   PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN, several elements
   PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN, a table or condition element
   PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN, names no foreign key
-  PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN, does not contain the primary key of jti_event_note
+  PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN, covers no primary or unique key of jti_event_mark
+  PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN, covers no primary or unique key of jti_event_note
   PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN, not from jti_event_note to jti_event
   PARTICIPANT_REFERENCE_ON_SHARED_TABLE,      jti_event
   """)
@@ -124,6 +145,7 @@ extend schema @expectEquals(relation: "graphitron_participant_detail_join", rows
   Flag,             jti_event,  jti_event_flag, jti_event_flag_event_fk, DECLARED
   Note,             jti_event,  jti_event_note, jti_event_note_event_fk, INFERRED
   NoteRevision,     jti_event,  jti_event_note, jti_event_note_event_fk, INFERRED
+  Tag,              jti_event,  jti_event_tag,  jti_event_tag_event_fk,  INFERRED
   """)
 
 # Which keys each joined participant's reference reaches jti_event by, whatever else it writes.
@@ -133,4 +155,5 @@ extend schema @expectEquals(relation: "graphitron_participant_reference_reach", 
   Chained,          jti_event,  jti_event_note_changed_by_fk
   Chained,          jti_event,  jti_event_note_event_fk
   Flag,             jti_event,  jti_event_flag_event_fk
+  Stamp,            jti_event,  jti_event_mark_event_fk
   """)

@@ -3,8 +3,8 @@
 -- A declared reference that is not an identity join, for a joined participant. The detail is the
 -- first thing wrong, in this order: several elements; an element naming a table or carrying a
 -- condition; a key resolving to no foreign key; no foreign key from the participant's table to a
--- base of the participant, naming the first base by name; or none whose columns contain the
--- participant table's primary key.
+-- base of the participant, naming the first base by name; or none whose columns cover the
+-- primary key or a unique constraint of the participant's table.
 SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
        'PARTICIPANT_REFERENCE_NOT_AN_IDENTITY_JOIN' AS code, n.detail, 'path-elements' AS stage
   FROM (SELECT o.graph_name, o.source_name, o.source_line, o.source_column,
@@ -41,9 +41,9 @@ SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
                                    JOIN sql_referential_constraint_reach h
                                      ON h.source_name = x.constraint_source_name AND h.table_schema = x.constraint_schema
                                     AND h.table_name = x.constraint_table AND h.constraint_name = x.constraint_name
-                                    AND h.direction = 'BACKWARD' AND h.holds_primary_key
+                                    AND h.direction = 'BACKWARD' AND h.to_one
                                   WHERE x.graph_name = o.graph_name AND x.participant_type = o.participant_type)
-                  THEN 'does not contain the primary key of ' || o.detail_table
+                  THEN 'covers no primary or unique key of ' || o.detail_table
               END AS detail
          FROM (SELECT p.graph_name, p.participant_type, p.source_name, p.source_line, p.source_column,
                       p.detail_table, MIN(p.base_table) AS base_table
@@ -80,10 +80,11 @@ SELECT DISTINCT va.graph_name, va.source_name, va.source_line, va.source_column,
                     WHERE p.graph_name = va.graph_name AND p.participant_type = va.coordinate)
 UNION ALL
 -- A joined participant writing no reference that reaches this base, its reference reaching another
--- base of its own if it writes one, and no foreign key from its table to the base containing its
--- table's primary key, once however many bases are unresolved. The detail names the base table, the
--- first by name where several are unresolved: the foreign keys the participant's table does hold to
--- it are the catalog's to list, and each leaves out a primary-key column.
+-- base of its own if it writes one, and no foreign key from its table to the base whose columns cover
+-- its table's primary key or a unique constraint of it, once however many bases are unresolved. The
+-- detail names the base table, the first by name where several are unresolved: the foreign keys the
+-- participant's table does hold to it are the catalog's to list, and each leaves a column out of every
+-- such key.
 SELECT p.graph_name, p.source_name, p.source_line, p.source_column,
        'PARTICIPANT_JOIN_UNRESOLVED' AS code, MIN(p.base_table) AS detail, 'path-elements' AS stage
   FROM graphitron_joined_participant p
@@ -101,7 +102,7 @@ SELECT p.graph_name, p.source_name, p.source_line, p.source_column,
                      JOIN sql_referential_constraint_reach h
                        ON h.source_name = rc.source_name AND h.table_schema = rc.table_schema
                       AND h.table_name = rc.table_name AND h.constraint_name = rc.constraint_name
-                      AND h.direction = 'BACKWARD' AND h.holds_primary_key
+                      AND h.direction = 'BACKWARD' AND h.to_one
                     WHERE rc.source_name = p.detail_source_name AND rc.table_schema = p.detail_schema
                       AND rc.table_name = p.detail_table AND rc.referenced_source_name = p.base_source_name
                       AND rc.referenced_schema = p.base_schema AND rc.referenced_table = p.base_table)

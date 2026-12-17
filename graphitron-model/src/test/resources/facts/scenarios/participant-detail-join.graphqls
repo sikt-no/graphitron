@@ -1,12 +1,13 @@
 # A discriminated participant's join to its base table: the foreign key from the participant's own
-# table to the interface's table whose columns contain the participant table's primary key, inferred
-# here where the catalog holds exactly one.
+# table to the interface's table whose columns cover the primary key or a unique constraint of the
+# participant's table, inferred here where the catalog holds exactly one.
 #
 # Party's participants Individual and Company sit on party_individual and party_company, each with
 # one foreign key to party equal to its primary key: each a participant of party, and inferred.
 # Subject's AppAccount sits on jti_app_account, whose composite key to jti_subject equals its
 # composite primary key: a participant of jti_subject, and inferred. None writes a reference, so none
-# reaches a base by one. A scenario stores no defect, so none of the join's defects is raised. A key extending the primary key, and one declared with
+# reaches a base by one. A scenario stores no defect, so none of the join's defects is raised. A key
+# extending the primary key, one covering a unique constraint instead, and one declared with
 # @discriminator(reference:) over two candidates, are pinned beside the join's defects in
 # defects/participant-join, since the generator's own reading of a joined-table participant still
 # asks for a key equal to the primary key.

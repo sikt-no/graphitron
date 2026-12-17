@@ -361,9 +361,10 @@ CREATE TABLE party_company (
 );
 
 -- -------------------------
--- jti_event (+ jti_event_note, jti_event_flag): the fixture for a participant's join to its base
--- table, the foreign key from a detail table back to the base whose columns contain the detail
--- table's primary key. No seed rows: the store reads the catalog alone.
+-- jti_event (+ jti_event_note, jti_event_flag, jti_event_tag, jti_event_mark): the fixture for a
+-- participant's join to its base table, the foreign key from a detail table back to the base whose
+-- columns cover the detail table's primary key or a unique constraint of it. No seed rows: the store
+-- reads the catalog alone.
 --
 -- jti_event_note holds two foreign keys to jti_event: jti_event_note_event_fk, composite, whose
 -- columns contain the detail primary key (event_id), and jti_event_note_changed_by_fk, an audit
@@ -371,6 +372,11 @@ CREATE TABLE party_company (
 --
 -- jti_event_flag holds two foreign keys to jti_event that both contain its primary key, so
 -- inference is ambiguous and only a declared @discriminator(reference:) resolves it.
+--
+-- jti_event_tag has a surrogate primary key of its own, and its one foreign key to jti_event has
+-- columns covering its UNIQUE event_id rather than its primary key: still an identity join, each base
+-- row specialised by at most one tag row. jti_event_mark is the near miss, the same shape with
+-- event_id neither its primary key nor unique, so no key of it is covered and nothing joins it.
 -- -------------------------
 
 CREATE TABLE jti_event (
@@ -398,6 +404,24 @@ CREATE TABLE jti_event_flag (
     CONSTRAINT jti_event_flag_event_id_fk
         FOREIGN KEY (event_id) REFERENCES jti_event (event_id),
     CONSTRAINT jti_event_flag_event_fk
+        FOREIGN KEY (event_id, event_kind) REFERENCES jti_event (event_id, event_kind)
+);
+
+CREATE TABLE jti_event_tag (
+    jti_event_tag_id serial      PRIMARY KEY,
+    event_id         int         NOT NULL UNIQUE,
+    event_kind       varchar(20) NOT NULL,
+    tag              varchar(64),
+    CONSTRAINT jti_event_tag_event_fk
+        FOREIGN KEY (event_id, event_kind) REFERENCES jti_event (event_id, event_kind)
+);
+
+CREATE TABLE jti_event_mark (
+    jti_event_mark_id serial      PRIMARY KEY,
+    event_id          int         NOT NULL,
+    event_kind        varchar(20) NOT NULL,
+    mark              varchar(64),
+    CONSTRAINT jti_event_mark_event_fk
         FOREIGN KEY (event_id, event_kind) REFERENCES jti_event (event_id, event_kind)
 );
 
