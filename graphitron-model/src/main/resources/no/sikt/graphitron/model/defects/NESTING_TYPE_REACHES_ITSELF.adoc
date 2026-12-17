@@ -1,0 +1,5 @@
+Reported at the field that reaches the type again, the detail naming the type.
+
+A nesting type has no table of its own: its fields are read off the row of the field above it, in the same statement. A nesting type that holds itself, directly or through another nesting type, asks that statement for one more level of the same projection at every level, with nothing to say where it stops.
+
+*Next step.* Declare a type for each level the data actually nests, so each level names what it reads, or bind the inner type to a table with xref:directives/table.adoc[`@table`] so it is read as rows of its own.

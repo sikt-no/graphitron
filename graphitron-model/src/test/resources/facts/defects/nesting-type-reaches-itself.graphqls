@@ -1,0 +1,66 @@
+# A nesting type, an object type with no table read off its parent's row, that reaches itself again:
+# a read of it would project an unbounded depth. FilmDetails.nested reaches FilmDetails directly
+# under Film.details, and FilmOuter.inner and FilmInner.outer reach each other, the cycle closing at
+# FilmInner.outer under Film.outer. Each is NESTING_TYPE_REACHES_ITSELF at the field closing the
+# cycle, the detail the type reached again. The occurrence closing the cycle is still a nesting
+# occurrence, and grows no fields.
+#
+# The near misses draw nothing: one nesting type under two fields of one parent (Film.first and
+# Film.second, both FilmFacts), and a table type reached again under itself (Film.language.films),
+# which starts a read of its own rather than nesting.
+
+type Language @table(name: "language") {
+  name: String
+  films: [Film!]! @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type Film @table(name: "film") {
+  title: String
+  details: FilmDetails
+  outer: FilmOuter
+  first: FilmFacts
+  second: FilmFacts
+  language: Language @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type FilmDetails {
+  length: Int
+  nested: FilmDetails
+}
+
+type FilmOuter {
+  title: String
+  inner: FilmInner
+}
+
+type FilmInner {
+  length: Int
+  outer: FilmOuter
+}
+
+type FilmFacts { length: Int }
+
+type Query { films: [Film!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'NESTING_TYPE_REACHES_ITSELF'", rows: """
+  coordinate
+  FilmDetails.nested
+  FilmInner.outer
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'NESTING_TYPE_REACHES_ITSELF'",
+    rows: """
+  code,                        detail
+  NESTING_TYPE_REACHES_ITSELF, FilmDetails
+  NESTING_TYPE_REACHES_ITSELF, FilmOuter
+  """)
+
+# The occurrences closing the cycles are nesting occurrences, and nothing grows under them.
+extend schema @assertContains(relation: "graphitron_occurrence_nesting", rows: """
+  coordinate,                 target_type
+  Film.details.nested,        FilmDetails
+  Film.outer.inner.outer,     FilmOuter
+  """)
+extend schema @assertEmpty(relation: "graphitron_occurrence",
+    where: "coordinate LIKE 'Film.details.nested.%' OR coordinate LIKE 'Film.outer.inner.outer.%'")

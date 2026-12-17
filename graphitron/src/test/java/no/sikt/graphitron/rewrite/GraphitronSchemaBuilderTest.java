@@ -1704,17 +1704,6 @@ class GraphitronSchemaBuilderTest {
                 });
             }),
 
-        SELF_REFERENTIAL_CYCLE_DETECTED(
-            "self-referential nested type → UnclassifiedField with circular-reference message",
-            """
-            type FilmDetails { title: String nested: FilmDetails }
-            type Film @table(name: "film") { details: FilmDetails }
-            type Query { film: Film }
-            """,
-            schema -> assertThat(schema.field("Film", "details"))
-                .isInstanceOfSatisfying(UnclassifiedField.class, uf ->
-                    assertThat(uf.reason()).contains("circular type reference", "FilmDetails"))),
-
         SHARED_NESTED_TYPE_ACROSS_PARENTS_COMPATIBLE(
             "two @table parents referencing the same nested type classify independently",
             """

@@ -17455,6 +17455,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A @construct is reached where its field''s occurrence reads no table row, under an object a service hands back or with no source at all, and graphitron fills a construct''s slots only from the columns of its parent''s row yet: reach it from a @table type.'),
   ('NODE_ID_FOREIGN_NESTING_DEFERRED', 'error', 'UNSUPPORTED', 'GRAPHITRON_NODE_ID_FOREIGN_NESTING_DEFERRED',
    'A @nodeId(typeId:, keyColumns:) sits on a field of a nesting type no @construct builds, read off its parent''s row, which graphitron does not generate yet: move it to a field of the @table parent, or reach the type through @construct.'),
+  ('NESTING_TYPE_REACHES_ITSELF', 'error', 'GRAPHITRON', 'GRAPHITRON_NESTING_TYPE_REACHES_ITSELF',
+   'A nesting type, an object type with no table read off its parent''s row, is reached again inside itself, so a read of it would project an unbounded depth: declare a type of its own for each level the field nests.'),
   ('NESTING_SLOT_TYPES_DIFFER', 'error', 'GRAPHITRON', 'GRAPHITRON_NESTING_SLOT_TYPES_DIFFER',
    'One slot of a nesting type is filled with values of different Java types under different parents, a column''s type or a text''s String, and each field of the type has one fetcher reading the slot as one type: fill the slot with values of one Java type under every parent.'),
   ('NODE_ID_NOT_ID_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_NOT_ID_TYPE',

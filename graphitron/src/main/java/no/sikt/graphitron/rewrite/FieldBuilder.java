@@ -1666,7 +1666,9 @@ class FieldBuilder {
                 ctx.addDiagnostic(diagnostic);
             }
             if (expandingTypes.contains(elementTypeName)) {
-                return new UnclassifiedField(parentTypeName, name, location, Rejection.invalidSchema("circular type reference detected while expanding '" + elementTypeName + "'"));
+                throw new IllegalStateException("nesting type '" + elementTypeName + "' reaches itself under '"
+                    + parentTypeName + "." + name + "', which the store refuses as NESTING_TYPE_REACHES_ITSELF"
+                    + " before the walk reads it");
             }
             var newExpanding = new LinkedHashSet<>(expandingTypes);
             newExpanding.add(elementTypeName);

@@ -353,6 +353,10 @@ public final class EntryDefects {
     public static final Rule JOINED_CONDITIONS =
         Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_joined_condition_entry_defect_rule");
 
+    /** A nesting type reached again inside itself, whose read would have no last level. */
+    public static final Rule NESTINGS =
+        Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_nesting_entry_defect_rule");
+
     /** The column or member a field reads or writes, naming none or several. */
     public static final Rule COLUMNS = Rule.file("graphitron", "occurrence-depth-defects",
             "graphitron_occurrence_column_entry_defect_rule");
