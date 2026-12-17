@@ -1,0 +1,5 @@
+Reported at the `@node`, the detail's parts naming the pinned `keyColumns` in order and then the class's `\\__NODE_KEY_COLUMNS`.
+
+The table's generated class publishes a type id and a key as `\\__NODE_TYPE_ID` and `\\__NODE_KEY_COLUMNS`, and the node answers to that same type id. A type id is a wire format: an id carrying it is decoded against one key, in one order. Two different keys under one type id would read the same id two ways, or encode ids nobody else can decode.
+
+*Next step.* Make `keyColumns` the class's columns in the class's order, or remove it and let the class's key stand. If the node is meant to be an identity of its own, give it a `typeId` of its own on `@node`: under its own type id its pinned key stands. See xref:directives/node.adoc[`@node`].

@@ -102,6 +102,14 @@ public final class EntryDefects {
     public static final Parts TYPE_BACKING_PARTS =
         new Parts("type-backings", "graphitron", "graphitron_type_backing_entry_defect_part_rule");
 
+    /**
+     * The node-key-columns stage's parts: a node pinning a key other than the one its table's class
+     * publishes under the same type id, a part per column of each list. Its defects are raised from
+     * these rows alone.
+     */
+    public static final Parts NODE_KEY_COLUMN_PARTS =
+        new Parts("node-key-columns", "graphitron", "graphitron_node_key_column_entry_defect_part_rule");
+
     /** The path-elements stage's parts: a participant's candidate joins to its base, where several are. */
     public static final Parts PATH_ELEMENT_PARTS =
         new Parts("path-elements", "graphitron", "graphitron_participant_join_entry_defect_part_rule");

@@ -1283,7 +1283,7 @@ class GraphitronMcpServerTest {
     }
 
     /**
-     * {@code undecided/node-key-columns}: one node per tier of each half of a node's identity, the
+     * {@code defects/node-key-columns}: one node per tier of each half of a node's identity, the
      * key columns claimed by the document. {@code PublishedPinned} writes its id and its column,
      * {@code Reordered} writes its columns in an order of its own, {@code Lang} writes neither and
      * takes its type name and its table's primary key, {@code Published} is a node by inference and
@@ -1293,7 +1293,7 @@ class GraphitronMcpServerTest {
     @Test
     @SuppressWarnings("unchecked")
     void schemaReportsANodesResolvedTypeIdAndKeyColumnsWithWhereEachCameFrom() {
-        var document = FACTS.view("undecided/node-key-columns");
+        var document = FACTS.view("defects/node-key-columns");
         assertThat((Map<String, Object>) onlyType(document, "PublishedPinned").get("node"))
             .as("the id and the columns as written, over what the table's class publishes")
             .containsExactly(Map.entry("typeId", "pinned"), Map.entry("typeIdOrigin", "SDL_DECLARED"),

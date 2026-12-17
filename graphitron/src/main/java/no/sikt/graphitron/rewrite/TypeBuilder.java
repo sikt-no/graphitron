@@ -48,8 +48,6 @@ import no.sikt.graphitron.rewrite.model.ParticipantRef;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.model.ScalarResolution;
 import no.sikt.graphitron.model.jooq.TableRef;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -103,7 +101,6 @@ import no.sikt.graphitron.model.diagnostics.ValidationError;
  */
 class TypeBuilder {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(TypeBuilder.class);
 
     private static final Set<String> ROOT_TYPE_NAMES = Set.of("Query", "Mutation", "Subscription");
 
@@ -774,9 +771,8 @@ class TypeBuilder {
      * <p>{@code classifyType} is a value-builder over SDL + bindings + catalog with no registry
      * writes, so re-invoking it here yields the same verdict. It is not fully side-effect-free:
      * the {@code @table @discriminate} interface arm registers located diagnostics
-     * ({@code ctx.addDiagnostic} in {@link #buildParticipantList}'s join resolution) and the
-     * {@code @node} keyColumns order mismatch logs a {@code LOGGER.warn}, so re-invocation can
-     * repeat those emissions.
+     * ({@code ctx.addDiagnostic} in {@link #buildParticipantList}'s join resolution), so
+     * re-invocation can repeat those emissions.
      */
     private GraphitronType participantClassification(String typeName) {
         var named = (GraphQLNamedType) ctx.schema.getType(typeName);
@@ -1465,36 +1461,19 @@ class TypeBuilder {
                 NodeDeclaration.isResolvable(objType));
         }
 
-        // Both @node and metadata present. SDL wins — it is the author's published wire-format
-        // contract, decoupled from whatever the jOOQ generator happens to output:
-        //  - typeId: SDL overrides silently. The entire point of @node(typeId:) is to let
-        //    authors pin the wire format independent of the jOOQ table name.
-        //  - keyColumns: SDL overrides. If the column *sets* differ, one side is wrong about
-        //    the schema — hard error. If sets are equal but *order* differs, SDL wins with a
-        //    WARN (the author pinned a specific order; worth surfacing but not blocking).
-        //  - Values omitted on an axis fall through to metadata.
+        // Both @node and metadata present, and SDL wins on each axis it names. A pinned key under the
+        // type id the metadata publishes is the metadata's key in its order, the store refusing any
+        // other as NODE_KEY_DISAGREES_WITH_METADATA before the walk reads it; under a type id of its
+        // own the node is a separate identity and its pinned key stands. An axis omitted falls through
+        // to the metadata.
         var meta = metadata.get();
         String resolvedTypeId = sdlTypeId != null ? sdlTypeId : meta.typeId();
         var provenance = new NodeProvenance(
             sdlTypeId != null ? NodeProvenance.Origin.DECLARED : NodeProvenance.Origin.METADATA,
             sdlKeyColumnNames.isEmpty() ? NodeProvenance.Origin.METADATA : NodeProvenance.Origin.DECLARED);
-        List<ColumnRef> resolvedKeyColumns;
-        if (sdlKeyColumnNames.isEmpty()) {
-            resolvedKeyColumns = List.copyOf(meta.keyColumns());
-        } else {
-            if (!columnSetsMatch(sdlKeyColumns, meta.keyColumns())) {
-                return new UnclassifiedType(name, location, Rejection.structural(
-                    "@node(keyColumns: " + keyColumnsLiteral(sdlKeyColumns)
-                    + ") on " + name + " disagrees with KjerneJooqGenerator metadata (keyColumns: "
-                    + keyColumnsLiteral(meta.keyColumns())
-                    + ") — the column sets are different; one side is wrong about the schema"));
-            }
-            if (!columnListsMatch(sdlKeyColumns, meta.keyColumns())) {
-                LOGGER.warn("@node(keyColumns: {}) on {} pins an order different from KjerneJooqGenerator metadata ({}); SDL order wins",
-                    keyColumnsLiteral(sdlKeyColumns), name, keyColumnsLiteral(meta.keyColumns()));
-            }
-            resolvedKeyColumns = List.copyOf(sdlKeyColumns);
-        }
+        List<ColumnRef> resolvedKeyColumns = sdlKeyColumnNames.isEmpty()
+            ? List.copyOf(meta.keyColumns())
+            : List.copyOf(sdlKeyColumns);
         return buildNodeType(name, location, tableRef, resolvedTypeId, resolvedKeyColumns, provenance,
                 NodeDeclaration.isResolvable(objType));
     }
@@ -1517,30 +1496,6 @@ class TypeBuilder {
             tableRef);
         return new NodeType(name, location, tableRef, typeId, keyColumns, encodeMethod, decodeMethod,
             provenance, resolvable);
-    }
-
-    private static boolean columnListsMatch(List<ColumnRef> a, List<ColumnRef> b) {
-        if (a.size() != b.size()) return false;
-        for (int i = 0; i < a.size(); i++) {
-            if (!a.get(i).sqlName().equalsIgnoreCase(b.get(i).sqlName())) return false;
-        }
-        return true;
-    }
-
-    private static boolean columnSetsMatch(List<ColumnRef> a, List<ColumnRef> b) {
-        if (a.size() != b.size()) return false;
-        var aNames = a.stream().map(c -> c.sqlName().toLowerCase()).collect(Collectors.toSet());
-        var bNames = b.stream().map(c -> c.sqlName().toLowerCase()).collect(Collectors.toSet());
-        return aNames.equals(bNames);
-    }
-
-    private static String keyColumnsLiteral(List<ColumnRef> cols) {
-        var sb = new StringBuilder("[");
-        for (int i = 0; i < cols.size(); i++) {
-            if (i > 0) sb.append(", ");
-            sb.append('"').append(cols.get(i).sqlName()).append('"');
-        }
-        return sb.append(']').toString();
     }
 
     /**

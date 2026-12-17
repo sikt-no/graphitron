@@ -54,7 +54,8 @@ import static org.jooq.impl.DSL.val;
  * needs no fold, reading catalog rows on both sides.
  *
  * <p>Then, from the key columns just written, {@code graphitron_node_key_is_primary}: the nodes whose
- * key is exactly their table's primary key, from its own rule.
+ * key is exactly their table's primary key, from its own rule; and last the stage's defects, a pinned
+ * key the table's class publishes otherwise under the same type id.
  *
  * <p>Runs as a stage of the graphitron gatherer after {@link Nodes}, whose rows every tier here
  * stands on. Stated here rather than inside the gatherer so the seeding harness makes the same call.
@@ -96,6 +97,7 @@ public final class NodeKeyColumns {
         RuleText.stage(dsl, p, p.getPrimaryKey().getFields(), List.of(p.GRAPH_NAME, p.TYPE_NAME),
             noCondition(), "graphitron", "node-key-columns", "graphitron_node_key_is_primary_rule",
             graphName);
+        EntryDefects.derive(dsl, graphName, EntryDefects.NODE_KEY_COLUMN_PARTS);
     }
 
     /**

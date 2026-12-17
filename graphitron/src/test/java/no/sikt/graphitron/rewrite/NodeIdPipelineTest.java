@@ -120,33 +120,6 @@ class NodeIdPipelineTest {
                     .containsExactly("id_1", "id_2");
             }),
 
-        KEY_COLUMNS_ORDER_ONLY_DIFFERS_SDL_WINS(
-            "`@node(keyColumns: [...])` with same set but different order from metadata → NodeType with SDL order (WARN logged but not blocking)",
-            """
-            type Foo implements Node @table(name: "bar") @node(typeId: "Bar", keyColumns: ["id_2", "id_1"]) { id: ID! name: String }
-            type Query { foo: Foo }
-            """,
-            schema -> {
-                var t = (GraphitronType.NodeType) schema.type("Foo");
-                assertThat(t.typeId()).isEqualTo("Bar");
-                assertThat(t.nodeKeyColumns()).extracting(ColumnRef::sqlName)
-                    .containsExactly("id_2", "id_1");
-            }),
-
-        KEY_COLUMNS_SET_DIFFERS_HARD_ERROR(
-            "`@node(keyColumns: [...])` with different *set* from metadata → UnclassifiedType (one side wrong about the schema)",
-            """
-            type Foo implements Node @table(name: "bar") @node(keyColumns: ["id_1"]) { id: ID! name: String }
-            type Query { foo: Foo }
-            """,
-            schema -> {
-                var t = (GraphitronType.UnclassifiedType) schema.type("Foo");
-                assertThat(t.reason())
-                    .contains("column sets are different")
-                    .contains("[\"id_1\"]")
-                    .contains("[\"id_1\", \"id_2\"]");
-            }),
-
         TYPE_ID_ONLY_DISAGREES_KEY_COLUMNS_OMITTED(
             "`@node(typeId: \"Foo\")` without keyColumns → NodeType (SDL typeId wins silently; keyColumns fall through to metadata)",
             """
@@ -466,8 +439,8 @@ class NodeIdPipelineTest {
                 .isEqualTo("decodeFooB")),
 
         EXPLICIT_TYPENAME_TAKES_KEY_ORDER_FROM_THE_NAMED_NODE(
-            "@node(keyColumns:) pins an order different from the table's KjerneJooqGenerator "
-                + "metadata (SDL order wins at type classification, with a WARN). The @nodeId leaf "
+            "@node(keyColumns:) under a typeId of its own pins an order different from the table's "
+                + "KjerneJooqGenerator metadata (SDL order wins at type classification). The @nodeId leaf "
                 + "must project the columns in the named type's order, matching the order its "
                 + "decode helper returns values in; a metadata-keyed read would pair decoded "
                 + "values with the columns transposed.",

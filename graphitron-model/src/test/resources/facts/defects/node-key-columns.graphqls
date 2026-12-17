@@ -7,6 +7,15 @@
 # published_elsewhere names a different column in each tier (alt pinned, code published, id the
 # primary key), and case_twins has "Code" and "code", which its codegen names CAPITAL_CODE and
 # CODE.
+#
+# A pinned key and the one the table's class publishes are judged by the type id. Under the type id
+# the class publishes they are one wire format and must be the same columns in the same order: a
+# pinned order of its own (ReorderedPinned, pk_b, pk_a, pk_c against the class's pk_a, pk_b, pk_c) or
+# a pinned list naming fewer columns (NarrowedPinned, pk_a against pk_a, pk_b) is
+# NODE_KEY_DISAGREES_WITH_METADATA at the @node, its pinned columns and then the class's as the
+# detail's parts; a list naming the class's columns in its order (AgreeingPinned) draws nothing.
+# Under a type id of its own (PublishedPinned, typeId "pinned" over PublishedElsewhere's table) the
+# node is a separate identity and its pinned key stands.
 
 interface Node { id: ID! }
 
@@ -23,6 +32,13 @@ type Published implements Node @table(name: "published_elsewhere") { id: ID! }
 # Pinned beats both.
 type PublishedPinned implements Node @table(name: "published_elsewhere")
   @node(typeId: "pinned", keyColumns: ["alt"]) { id: ID! }
+
+# Pinned under the type id the class publishes, which answers for these types: the class's list in
+# its own order, a list in another order, and a shorter one.
+type AgreeingPinned implements Node @table(name: "level_a") @node(keyColumns: ["k1", "k2"]) { id: ID! }
+type ReorderedPinned implements Node @table(name: "reordered_pk_parent")
+  @node(keyColumns: ["pk_b", "pk_a", "pk_c"]) { id: ID! }
+type NarrowedPinned implements Node @table(name: "xlat_comp_parent") @node(keyColumns: ["pk_a"]) { id: ID! }
 
 # A pinned generated name resolves to the column; a spelling two columns fold onto names neither.
 type GeneratedName implements Node @table(name: "case_twins") @node(keyColumns: ["CAPITAL_CODE"]) { id: ID! }
@@ -50,6 +66,9 @@ type Query {
   unkeyeds: [Unkeyed!]!
   publisheds: [Published!]!
   publishedPinneds: [PublishedPinned!]!
+  agreeingPinneds: [AgreeingPinned!]!
+  reorderedPinneds: [ReorderedPinned!]!
+  narrowedPinneds: [NarrowedPinned!]!
   generatedNames: [GeneratedName!]!
   foldeds: [Folded!]!
   missings: [Missing!]!
@@ -62,7 +81,7 @@ type Query {
   evs: [Ev!]!
 }
 
-extend schema @expectEquals(relation: "graphitron_node_keycolumn", rows: """
+extend schema @expectEquals(relation: "graphitron_node_keycolumn", where: "type_name NOT LIKE '%Pinned' OR type_name = 'PublishedPinned'", rows: """
   type_name,       position, column_name, column_origin
   GeneratedName,   0,        Code,        SDL_PINNED
   Lang,            0,        language_id, CATALOG_PRIMARY_KEY
@@ -79,7 +98,7 @@ extend schema @expectEquals(relation: "graphitron_node_keycolumn", rows: """
 # table's class publishes on a node by inference, and otherwise the type's own name, whether or not
 # its key columns resolve. A type that is no node, here because it implements nothing or binds no
 # table, has no row.
-extend schema @expectEquals(relation: "graphitron_node", rows: """
+extend schema @expectEquals(relation: "graphitron_node", where: "type_name NOT LIKE '%Pinned' OR type_name = 'PublishedPinned'", rows: """
   type_name,       type_id,            type_id_origin
   Folded,          Folded,             TYPE_NAME
   GeneratedName,   GeneratedName,      TYPE_NAME
@@ -92,4 +111,36 @@ extend schema @expectEquals(relation: "graphitron_node", rows: """
   Reordered,       Reordered,          TYPE_NAME
   Shorter,         Shorter,            TYPE_NAME
   Unkeyed,         Unkeyed,            TYPE_NAME
+  """)
+
+# A pinned key the class publishes otherwise under one type id, at the @node; the agreeing list and
+# the type id of its own draw nothing.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'NODE_KEY_DISAGREES_WITH_METADATA'", rows: """
+  coordinate
+  NarrowedPinned
+  ReorderedPinned
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'NODE_KEY_DISAGREES_WITH_METADATA'",
+    rows: """
+  code,                             part, detail
+  NODE_KEY_DISAGREES_WITH_METADATA, 0,    keyColumns: pk_a
+  NODE_KEY_DISAGREES_WITH_METADATA, 1,    __NODE_KEY_COLUMNS: pk_a
+  NODE_KEY_DISAGREES_WITH_METADATA, 2,    __NODE_KEY_COLUMNS: pk_b
+  NODE_KEY_DISAGREES_WITH_METADATA, 0,    keyColumns: pk_b
+  NODE_KEY_DISAGREES_WITH_METADATA, 1,    keyColumns: pk_a
+  NODE_KEY_DISAGREES_WITH_METADATA, 2,    keyColumns: pk_c
+  NODE_KEY_DISAGREES_WITH_METADATA, 3,    __NODE_KEY_COLUMNS: pk_a
+  NODE_KEY_DISAGREES_WITH_METADATA, 4,    __NODE_KEY_COLUMNS: pk_b
+  NODE_KEY_DISAGREES_WITH_METADATA, 5,    __NODE_KEY_COLUMNS: pk_c
+  """)
+
+# The pinned keys stand where they are pinned, the agreeing one and the refused ones alike.
+extend schema @assertContains(relation: "graphitron_node_keycolumn", rows: """
+  type_name,       position, column_name, column_origin
+  AgreeingPinned,  0,        k1,          SDL_PINNED
+  AgreeingPinned,  1,        k2,          SDL_PINNED
+  ReorderedPinned, 0,        pk_b,        SDL_PINNED
+  NarrowedPinned,  0,        pk_a,        SDL_PINNED
   """)
