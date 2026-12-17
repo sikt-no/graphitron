@@ -1,7 +1,7 @@
 ---
 id: R1248
 title: "graphitron:generate and graphitron:validate hold their fact store in memory"
-status: In Progress
+status: In Review
 bucket: dx
 priority: 4
 theme: dev-loop
@@ -35,7 +35,7 @@ losing it is the cost this item accepts.
 Four further changes follow for a consumer. A run that starts warm today no longer does: a rerun
 without `clean`, and a module's second and later `generate` or `validate` executions, capture cold
 like the first. Measured here, that costs a one-execution rerun 4.7 s on 19.4 s and this
-repository's twelve-execution module 8.5 s on 66.9 s; on the reporter's build the in-memory rerun
+repository's thirteen-execution module 12.1 s on 69.4 s; on the reporter's build the in-memory rerun
 was the faster one, so what a consumer pays depends on what its warm start saved. A build goal can
 no longer fail on a store it cannot open (a directory it cannot create, a file another process
 holds, a file damaged by hand), because it opens none. The diagnostic path changes: a refused
@@ -155,6 +155,12 @@ it as a cost to consumers.
 
 The implementation below was written at take-up and held back, not committed. Its shape (and the
 take-up consultation recorded at the end) stands, the decision being to accept the regression.
+
+**Decided (Filip, 2026-12-17): accept subject 2's measured regression, +12.1 s on 69.4 s.** The
+acceptance pricing under the implementation handover put subject 2, now thirteen executions, at
++12.1 s [+9.2 to +15.7], over the bound the decision of 2026-12-14 implied on that machine (8.8 s,
+or 9.6 s scaled for the thirteenth execution). The Done-gate review left the figure to Filip rather
+than read it as accepted; he accepts the measured figure, and the Goal quotes it.
 
 **Signed off (Filip, 2026-12-15): the three questions this spec left open.**
 
@@ -606,3 +612,33 @@ every run of both arms.
   reactor's peak, so neither reading shows the stores' heap; the per-subject figures above are
   where it shows (subject 3: 279 against 657 MB).
 
+
+## Rework handover (2026-12-17)
+
+For the Done-gate review's two findings, by session_01FY5UvwFrn7bp3UwU8kCtw7.
+
+1. **Subject 2:** Filip's ruling is recorded under the decisions above (2026-12-17, accept +12.1 s
+   on 69.4 s), and the Goal quotes that figure for the thirteen-execution module. No code changed,
+   so the acceptance pricing stands as measured.
+2. **Retirement sweep:** `docs(R1248)` rewrites the `graphitron-maven-plugin/pom.xml` comments. The
+   surefire comment names `generate` and `validate` (no store) and `capture` (one under the
+   module's build directory), all three ignoring the dev pin. The invoker comments say which IT
+   checks each goal's placement (`basic-generate` none, `capture-only` one), and the "What it costs"
+   paragraph drops its citation of `WarmStartRefreshTest.aSiblingGraphsPartitionSurvivesARefresh`,
+   a test that no longer exists. `GraphitronModelStore`'s javadoc no longer has a reactor build's
+   modules sharing one file: the class javadoc, `openAt(Path)`, `SWEPT_HOMES` and
+   `LOCK_TIMEOUT_MILLIS` now name the connections that share a file (one dev session's writer and
+   the readers it mints) and the stores that are files (`capture`'s, one per module, and the dev
+   session's).
+
+**Architect consultation** (`principles-architect`, on the first draft of 2): it caught that the
+first rewording, "a dev session's modules (they run in its one JVM)", was wrong, since one
+`DevMojo` execution serves one module and another module's session is a second process that
+`openAt` refuses; it named the four further passages and the dead test citation. All adopted.
+Noted and not taken, being outside this item: `openAt`'s failure message names a dev session in
+the same checkout as the likely holder, which is wrong for `capture`'s file and is a message change
+a consumer sees; and `console(int)`'s javadoc calls several dev sessions in one workspace the
+ordinary case, which predates this item.
+
+Retired-vocabulary sweep over javadoc, comments, `.adoc` and roadmap bodies outside this item and
+the changelog: no hits.
