@@ -17,12 +17,11 @@
 # the Java enum has no constant for throws when sent: Query.filmsRatedLoosely, whose LOOSE names no
 # MpaaRating, is ENUM_CONSTANT_MISSING.
 #
-# A root routine's connection surfacing facets is valid and not generated yet: its page reads the
-# routine's call, and facet counts group over a table's rows. Query.filmsForActorFaceted, a facet on
-# its result's own title, is FACETED_ROUTINE_CONNECTION_UNSUPPORTED. A facet a @reference binds counts
-# distinct rows of the connection's table by its primary key, which a routine's result has none of:
-# Query.filmsForActorByFilm is FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED, naming the facet, beside the
-# deferral, which it would still draw once the deferral is lifted.
+# A root routine's connection surfacing facets counts them over the rows its call returns:
+# Query.filmsForActorFaceted, a facet on its result's own title, is a near miss, a connection whose
+# facets are generated. A facet a @reference binds counts distinct rows of the connection's table by its
+# primary key, which a routine's result has none of: Query.filmsForActorByFilm is
+# FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED, naming the facet, and that alone.
 #
 # The rest of what a root routine read can get wrong, each refused at a root Query field as at any
 # other: a name resolving to no callable, blank (Query.byBlankName) or a scalar function
@@ -216,14 +215,12 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   Query.titlesForActorEmptyHop, REFERENCE_PATH_EMPTY
   """)
 
-# The facet refusals, at the producing field: each faceted routine connection is deferred, and the
-# facet a @reference binds is refused beside it.
+# The facet refusal, at the producing field: the facet a @reference binds. The faceted routine
+# connection with a facet on its result's own column draws none.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code LIKE 'FACET%'", rows: """
   coordinate,                 code
-  Query.filmsForActorByFilm,  FACETED_ROUTINE_CONNECTION_UNSUPPORTED
   Query.filmsForActorByFilm,  FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED
-  Query.filmsForActorFaceted, FACETED_ROUTINE_CONNECTION_UNSUPPORTED
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED')",
@@ -262,8 +259,9 @@ extend schema @expectEquals(relation: "graphitron_occurrence_row_input",
   Query.byTitleFilter(title:),        films_for_actor
   """)
 
-# A root routine read's faceted connection is no connection whose facets are generated.
-extend schema @assertAbsent(relation: "graphitron_occurrence_table_facets", rows: """
+# A root routine read's faceted connection is a connection whose facets are generated, grouping the
+# rows its call returns.
+extend schema @expectEquals(relation: "graphitron_occurrence_table_facets", rows: """
   coordinate
   Query.filmsForActorByFilm
   Query.filmsForActorFaceted

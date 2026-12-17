@@ -10,7 +10,12 @@
 # and Query.eventsPage as a connection, whose nodes are the page's as the list's are.
 # Ledger's one participant, Memo, joins jti_event_memo by jti_event_memo_ledger_fk, and Query.ledger
 # reads it as one record. Content's participants share content, so Query.contents looks nothing up.
-# Nothing here is refused.
+#
+# Query.eventsFaceted and Query.contentsFaceted are faceted connections over the two shapes, the one
+# with participants on tables of their own and the one whose participants all share content. Each
+# counts a facet on the shared table's discriminating column, and Query.eventsFaceted a facet reached
+# through jti_event_note_event_fk from jti_event to the note it is specialised by, the step its filter's
+# path takes stated with its column pairs. Nothing here is refused.
 
 interface Event @table(name: "jti_event") @discriminate(on: "event_kind") {
   eventId: Int! @field(name: "event_id")
@@ -58,11 +63,20 @@ type ShortContent implements Content @table(name: "content") @discriminator(valu
   title: String! @field(name: "TITLE")
 }
 
+input EventFacetFilter {
+  kind: [String!] @field(name: "event_kind") @asFacet
+  note: [String!] @field(name: "note") @reference(path: [{key: "jti_event_note_event_fk"}]) @asFacet
+}
+
+input ContentFacetFilter { contentType: [String!] @field(name: "CONTENT_TYPE") @asFacet }
+
 type Query {
   events: [Event!]!
   eventsPage(first: Int, after: String): [Event!]! @asConnection
+  eventsFaceted(filter: EventFacetFilter, first: Int, after: String): [Event!]! @asConnection
   ledger: Ledger
   contents: [Content!]!
+  contentsFaceted(filter: ContentFacetFilter, first: Int, after: String): [Content!]! @asConnection
 }
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
@@ -73,4 +87,35 @@ extend schema @expectEquals(relation: "graphitron_occurrence_page_resident", row
   Badge.title, jti_event,  Badge,            String
   Memo.amount, jti_ledger, Memo,             Float
   Note.title,  jti_event,  Note,             String
+  """)
+
+# The two faceted roots are connections whose facets are generated.
+extend schema @expectEquals(relation: "graphitron_occurrence_table_facets", rows: """
+  coordinate
+  Query.contentsFaceted
+  Query.eventsFaceted
+  """)
+
+# Each facet, by the filter field occurrence its values arrive through, and the column that occurrence
+# binds: the discriminating columns on the shared tables, and the note on the table the step reaches.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_facet", rows: """
+  coordinate,            facet_name,  position, filter_argument_name, filter_coordinate
+  Query.contentsFaceted, contentType, 1,        filter,               Query.contentsFaceted(filter.contentType:)
+  Query.eventsFaceted,   kind,        1,        filter,               Query.eventsFaceted(filter.kind:)
+  Query.eventsFaceted,   note,        2,        filter,               Query.eventsFaceted(filter.note:)
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_column", where: "coordinate LIKE '%(filter.%'", rows: """
+  coordinate,                                 table_name,     column_name
+  Query.contentsFaceted(filter.contentType:), content,        content_type
+  Query.eventsFaceted(filter.kind:),          jti_event,      event_kind
+  Query.eventsFaceted(filter.note:),          jti_event_note, note
+  """)
+
+# The reached facet's one step, from the shared table to the note, on the foreign key's two columns.
+extend schema @expectEquals(relation: "graphitron_join_path_step_column",
+    where: "coordinate = 'Query.eventsFaceted(filter.note:)'", rows: """
+  position, ordinal, from_table, from_column, to_table,       to_column
+  0,        0,       jti_event,  event_id,    jti_event_note, event_id
+  0,        1,       jti_event,  event_kind,  jti_event_note, event_kind
   """)

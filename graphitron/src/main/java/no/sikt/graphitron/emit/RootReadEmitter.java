@@ -60,7 +60,7 @@ public final class RootReadEmitter {
     /** The locals a body declares itself, which no parameter's local may take. */
     private static final Set<String> TAKEN = Set.of("dsl", "env", "condition", "orderBy", "ordering", "extraFields",
         "first", "last", "after", "before", "page", "result", "pageCondition", "selectFields", "n", "rows", "i",
-        "input", "keys", "flat", "out", "r", "idx", "ordered");
+        "input", "keys", "flat", "out", "r", "idx", "ordered", "facetBase", "facetConditions", "facetSpecs");
 
     private RootReadEmitter() {}
 
@@ -76,6 +76,16 @@ public final class RootReadEmitter {
         String orderByHelper(String parentType, String fieldName);
         ClassName conditionsClass(String parentType);
         String conditionMethod(String parentType, String fieldName);
+
+        /**
+         * The method of {@link #conditionsClass} a faceted connection's filters are rendered as with
+         * every facet's own predicate left out, which the facets count under.
+         */
+        String facetBaseConditionMethod(String parentType, String fieldName);
+
+        /** The method of {@link #conditionsClass} one facet's own predicate is rendered as, alone. */
+        String facetConditionMethod(String parentType, String fieldName, String facet);
+
         ClassName projectionUnit(String typeName);
         ClassName selectionOccurrences();
         ClassName connectionHelper();
@@ -93,12 +103,11 @@ public final class RootReadEmitter {
      * Whether this emitter renders {@code root}: a list, one record or a connection's page, of a table or a
      * routine, in its order or as the request's {@code @orderBy} argument chooses, or a lookup's list or
      * one record; or a root over a discriminated table the page read admits
-     * ({@link DiscriminatedPageQuery#admits}), which {@link DiscriminatedRootEmitter} renders. A faceted
-     * connection is rendered elsewhere until its piece lands here; a lookup is never a connection.
+     * ({@link DiscriminatedPageQuery#admits}), which {@link DiscriminatedRootEmitter} renders. A
+     * connection's page counts its facets where it surfaces them; a lookup is never a connection.
      */
     public static boolean renders(Emitted root) {
-        return root.discriminated() == null && !root.faceted()
-            && (root.keys().isEmpty() || root.pageSize() == null)
+        return root.discriminated() == null && (root.keys().isEmpty() || root.pageSize() == null)
             || DiscriminatedPageQuery.admits(root);
     }
 
@@ -194,7 +203,7 @@ public final class RootReadEmitter {
             CodeBlock.of("$L", source.terminal()), ProjectionCalls.NO_ROW_GATE, root.projectionTakesSession());
         if (page) {
             method.addCode(order(root, names, source.terminal(), true));
-            method.addCode(connectionPage(root, names, connection, source, projection, CodeBlock.of("result")));
+            method.addCode(connectionPage(root, names, connection, source, projection, CodeBlock.of("result"), null));
             return new Rendered(method.build(), source.helpers());
         }
 
@@ -305,12 +314,14 @@ public final class RootReadEmitter {
      * projection, the seek over it, the order's carrier ordering and seeking where the page reads its
      * default order and the helper's where the request's argument chooses it, and the store's
      * connection class built over the page, its count reading the same source and condition the page
-     * ran under on the root's own connection where the store states one, else on the request's. The
+     * ran under on the root's own connection where the store states one, else on the request's, and
+     * where it surfaces facets, their buckets counted on that connection too ({@link #facets}). The
      * connection is built over {@code rows}, an expression of the page's records read off the fetched
-     * {@code result}.
+     * {@code result}. {@code restriction}, where not {@code null}, is a predicate the page's condition
+     * carries beside the root's filters, which the facets count under too.
      */
     static CodeBlock connectionPage(Emitted root, Names names, ConnectionsQuery.FieldConnection connection,
-            Source source, CodeBlock projection, CodeBlock rows) {
+            Source source, CodeBlock projection, CodeBlock rows, CodeBlock restriction) {
         var helper = names.connectionHelper();
         var code = CodeBlock.builder();
         code.addStatement("Integer first = env.getArgument($S)", "first");
@@ -338,8 +349,106 @@ public final class RootReadEmitter {
             helper.nestedClass("Scoped"), source.from(),
             ConnectionConstruction.closureDsl(helper, root.connection() != null, ConnectionConstruction.COUNT_ENV)));
         code.addStatement("$T rows = $L", LIST_OF_RECORD, rows);
-        return code.addStatement("return $L", ConnectionConstruction.build(helper, connection, "rows", count, null))
+        CodeBlock facetsOf = null;
+        if (connection.faceted()) {
+            code.add(facets(root, names, source, restriction));
+            facetsOf = ConnectionConstruction.facetsOf(helper, connection, root.connection() != null);
+        } else if (root.faceted()) {
+            throw new IllegalStateException("Graphitron generator bug (root read): the store states facets of "
+                + root.coordinate() + " and a connection class for its field filling none");
+        }
+        return code.addStatement("return $L", ConnectionConstruction.build(helper, connection, "rows", count, facetsOf))
             .build();
+    }
+
+    /**
+     * The locals a connection's facets closure buckets ({@link ConnectionConstruction#facetsOf}): the
+     * root's filters with every facet's own predicate left out, and {@code restriction} where there is
+     * one, as {@code facetBase}; each facet's own predicate by its name, as {@code facetConditions}; and
+     * per facet, as {@code facetSpecs}, what its counts group: a facet taking no step groups the rows of
+     * the read's own source by its column and counts rows, and a facet reached by steps joins them onto
+     * the table the rows are read off, each step on its column pairs and the condition methods it joins
+     * by, groups by its column on the last step's table and counts distinct rows of the read's table by
+     * that table's primary key, since a step may reach several rows for one.
+     */
+    private static CodeBlock facets(Emitted root, Names names, Source source, CodeBlock restriction) {
+        if (root.condition() == null) {
+            throw new IllegalStateException("Graphitron generator bug (root read): the store states "
+                + root.coordinate() + " a faceted connection with no condition method, where its facets are"
+                + " filters and every filtered field has one");
+        }
+        var helper = names.connectionHelper();
+        String table = source.terminal();
+        var code = CodeBlock.builder();
+        var base = conditionsCall(root, names, names.facetBaseConditionMethod(root.parentType(), root.fieldName()), table);
+        code.addStatement("$T facetBase = $L", CONDITION,
+            restriction == null ? base : CodeBlock.of("$L.and($L)", base, restriction));
+        code.addStatement("$T<$T, $T> facetConditions = new $T<>()", MAP, String.class, CONDITION,
+            ClassName.get("java.util", "LinkedHashMap"));
+        for (var facet : root.facets()) {
+            code.addStatement("facetConditions.put($S, $L)", facet.name(), conditionsCall(root, names,
+                names.facetConditionMethod(root.parentType(), root.fieldName(), facet.name()), table));
+        }
+        var spec = helper.nestedClass("FacetSpec");
+        var anyField = ParameterizedTypeName.get(ClassName.get("org.jooq", "Field"), WildcardTypeName.subtypeOf(Object.class));
+        var specs = new ArrayList<CodeBlock>();
+        for (int i = 0; i < root.facets().size(); i++) {
+            var facet = root.facets().get(i);
+            if (facet.steps().isEmpty()) {
+                specs.add(CodeBlock.of("new $T($S, $L, $L.$L, $L, new $T[0])", spec, facet.name(), source.from(), table,
+                    facet.column().javaName(), facet.valueNullable(), anyField));
+                continue;
+            }
+            if (root.table().primaryKeyColumns().isEmpty()) {
+                throw new IllegalStateException("Graphitron generator bug (root read): the store states "
+                    + root.coordinate() + " a facet reached by steps over " + root.table().tableName()
+                    + ", which has no primary key, where FACET_REFERENCE_WITHOUT_PRIMARY_KEY refuses it");
+            }
+            var joined = CodeBlock.builder().add("$L", table);
+            String left = table;
+            for (int h = 0; h < facet.steps().size(); h++) {
+                var step = facet.steps().get(h);
+                String alias = "facet" + i + "Step" + h;
+                code.addStatement("$T $L = $T.$L.as($S)", CatalogRefs.tableClass(step.target()), alias,
+                    CatalogRefs.constantsClass(step.target()), step.target().javaFieldName(), alias);
+                var on = new ArrayList<CodeBlock>();
+                for (var pair : step.pairs()) {
+                    on.add(ColumnComparison.equality(left, pair.from(), alias, pair.to()));
+                }
+                for (var method : step.methods()) {
+                    on.add(CodeBlock.of("$T.$L($L, $L)", CatalogRefs.className(method.className()),
+                        method.methodName(), left, alias));
+                }
+                if (on.isEmpty()) {
+                    throw new IllegalStateException("Graphitron generator bug (root read): the store states a step"
+                        + " of " + root.coordinate() + "'s facet " + facet.name() + " joining on nothing, where every"
+                        + " step joins on a key's columns or a condition method");
+                }
+                joined.add(".join($L).on($L)", alias, CodeBlock.join(on, ", "));
+                left = alias;
+            }
+            var key = new ArrayList<CodeBlock>();
+            for (var column : root.table().primaryKeyColumns()) {
+                key.add(CodeBlock.of("$L.$L", table, column.javaName()));
+            }
+            specs.add(CodeBlock.of("new $T($S, $L, $L.$L, $L, new $T[] {$L})", spec, facet.name(), joined.build(), left,
+                facet.column().javaName(), facet.valueNullable(), anyField, CodeBlock.join(key, ", ")));
+        }
+        return code.addStatement("$T<$T> facetSpecs = $T.of($L)", LIST, spec, LIST, CodeBlock.join(specs, ",\n"))
+            .build();
+    }
+
+    /** {@code <Conditions>.<method>(<table>, env.getArguments()[, env][, dsl])}, called as the root's own condition is. */
+    private static CodeBlock conditionsCall(Emitted root, Names names, String method, String table) {
+        var call = CodeBlock.builder().add("$T.$L($L, env.getArguments()", names.conditionsClass(root.parentType()),
+            method, table);
+        if (root.condition().takesContext()) {
+            call.add(", env");
+        }
+        if (root.condition().takesSession()) {
+            call.add(", dsl");
+        }
+        return call.add(")").build();
     }
 
     /**
@@ -629,14 +738,6 @@ public final class RootReadEmitter {
 
     /** {@code <Conditions>.<field>Condition(<table>, env.getArguments()[, env][, dsl])}. */
     static CodeBlock conditionCall(Emitted root, Names names, String terminal) {
-        var call = CodeBlock.builder().add("$T.$L($L, env.getArguments()", names.conditionsClass(root.parentType()),
-            names.conditionMethod(root.parentType(), root.fieldName()), terminal);
-        if (root.condition().takesContext()) {
-            call.add(", env");
-        }
-        if (root.condition().takesSession()) {
-            call.add(", dsl");
-        }
-        return call.add(")").build();
+        return conditionsCall(root, names, names.conditionMethod(root.parentType(), root.fieldName()), terminal);
     }
 }

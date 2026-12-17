@@ -24,6 +24,8 @@ import java.util.List;
  *
  * <p>The page is {@link RootReadEmitter}'s read of a table: the root's condition method over it and
  * its rows restricted to the participants' values, its order, its list, one record or connection page.
+ * A connection's facets count the shared table's rows under the same restriction, so a row of a value
+ * no participant states is in no bucket, as it is on no page and in no count.
  * What it selects is the discriminator under the alias the type resolver reads, each participant on
  * the shared table's projection gated by its value with the fields it reads one step off the table,
  * and for each participant on a table of its own the base columns its lookup's key is read off and the
@@ -32,7 +34,8 @@ import java.util.List;
  * <pre>{@code
  * public static List<Record> rowsParties(DSLContext dsl, DataFetchingEnvironment env) {
  *     Party partyTable = Tables.PARTY;
- *     Condition condition = DSL.noCondition().and(<party_kind in ('INDIVIDUAL', 'COMPANY')>);
+ *     Condition knownValues = <party_kind in ('INDIVIDUAL', 'COMPANY')>;
+ *     Condition condition = DSL.noCondition().and(knownValues);
  *     Map<String, List<SelectedField>> selection = SelectionOccurrences.ownFields(env.getSelectionSet());
  *     LinkedHashSet<Field<?>> fields = new LinkedHashSet<>();
  *     fields.add(<party_kind>.as("__discriminator__"));
@@ -72,6 +75,9 @@ public final class DiscriminatedRootEmitter {
     private static final TypeName GROUPED = ParameterizedTypeName.get(MAP, ClassName.get(String.class),
         ParameterizedTypeName.get(LIST, SELECTED_FIELD));
 
+    /** The local the page's restriction to the participants' values is bound to. */
+    private static final String KNOWN = "knownValues";
+
     private DiscriminatedRootEmitter() {}
 
     /** The body, its participants method and each participant's lookup and shape, which go beside it. */
@@ -98,15 +104,17 @@ public final class DiscriminatedRootEmitter {
         String table = source.terminal();
         method.addCode(source.declarations());
 
-        // The root's condition, and its rows kept to the participants' values.
+        // The root's condition, and its rows kept to the participants' values, a restriction bound once
+        // so a page's facets count under it as its page and its count do.
         var condition = root.condition() == null
             ? CodeBlock.of("$T.noCondition()", DSL)
             : RootReadEmitter.conditionCall(root, names, table);
         var values = new ArrayList<CodeBlock>();
         told.participants().forEach(participant -> values.add(value(table, told.column(), participant.value())));
         told.details().forEach(detail -> values.add(value(table, told.column(), detail.value())));
-        method.addStatement("$T condition = $L.and($L.in($L))", CONDITION, condition, discriminator(table, told.column()),
+        method.addStatement("$T $L = $L.in($L)", CONDITION, KNOWN, discriminator(table, told.column()),
             CodeBlock.join(values, ", "));
+        method.addStatement("$T condition = $L.and($L)", CONDITION, condition, KNOWN);
 
         var scope = ProjectionCalls.SelectionScope.of(page);
         method.addStatement("$T selection = $L", GROUPED, ProjectionCalls.envSelection(names.selectionOccurrences(), scope));
@@ -137,7 +145,7 @@ public final class DiscriminatedRootEmitter {
             method.addCode(RootReadEmitter.connectionPage(root, names, connection, source,
                 CodeBlock.of("new $T<>(fields)", ARRAY_LIST),
                 looksUp ? CodeBlock.of("$L(env, dsl, result, page.pageSize())", participantsName)
-                    : CodeBlock.of("result")));
+                    : CodeBlock.of("result"), CodeBlock.of("$L", KNOWN)));
             return new RootReadEmitter.Rendered(method.build(), helpers);
         }
         if (!root.list()) {

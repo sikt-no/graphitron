@@ -101,12 +101,11 @@ public final class DiscriminatedPageQuery {
     /**
      * Whether the page read takes {@code root}: the one admission predicate every site deciding a
      * root reads. A query root over a discriminated table the store states whole, a list, one record
-     * or a connection's page, but a lookup, which the store refuses as
-     * {@code LOOKUP_DISCRIMINATED_UNSUPPORTED}, and a faceted connection, which the store refuses as
-     * {@code FACETED_DISCRIMINATED_ROOT_UNSUPPORTED}.
+     * or a connection's page, faceted or not, but a lookup, which the store refuses as
+     * {@code LOOKUP_DISCRIMINATED_UNSUPPORTED}.
      */
     public static boolean admits(RootQuery.Emitted root) {
-        return root.discriminated() != null && !root.faceted() && root.keys().isEmpty() && root.routine() == null;
+        return root.discriminated() != null && root.keys().isEmpty() && root.routine() == null;
     }
 
     /** A root's participants, or the reason the store does not state them whole. */

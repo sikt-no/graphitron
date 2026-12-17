@@ -8,13 +8,18 @@ import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
 import com.palantir.javapoet.WildcardTypeName;
+import graphql.GraphQLContext;
 import graphql.schema.DataFetchingEnvironment;
 import graphql.schema.DataFetchingEnvironmentImpl;
 import graphql.schema.SelectedField;
+import no.sikt.graphitron.command.GlobalCommand;
+import no.sikt.graphitron.command.UnitRef;
+import no.sikt.graphitron.model.grammar.FacetNaming;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.generators.schema.GraphitronClientExceptionClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.ColumnValuesClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator;
+import no.sikt.graphitron.rewrite.generators.util.FacetsClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.OrderByResultClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.PageInfoClassGenerator;
 import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
@@ -60,7 +65,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * participant merged with its row, or with its fields each {@code null} where it has none, and the
  * field the page row answers for it under the name its fetcher reads; a page row of a participant on
  * the shared table kept as it is; rows of a value no participant states left off; one record looked up
- * the same way; and a root whose participants all share the table looking nothing up. Read over the
+ * the same way; and a root whose participants all share the table looking nothing up. A faceted
+ * connection's facets count the shared table's rows under the participants' values, so the buckets of
+ * its discriminating column sum to its count and a row of a value no participant states is in neither;
+ * a facet reached by a step counts the shared table's rows its step reaches. The conditions methods the
+ * bodies call are stubbed to filter nothing, so the facets themselves are what is checked. Read over the
  * {@code scenarios/discriminated-root-lookups} fact document. Each test writes its rows in a
  * transaction that is rolled back, in an id range of its own, and reads only those back.
  */
@@ -92,6 +101,24 @@ class DiscriminatedRootEmitterExecutionTest {
         @Override
         public String conditionMethod(String parentType, String fieldName) {
             return fieldName + "Condition";
+        }
+
+
+        @Override
+
+        public String facetBaseConditionMethod(String parentType, String fieldName) {
+
+            return fieldName + "FacetBaseCondition";
+
+        }
+
+
+        @Override
+
+        public String facetConditionMethod(String parentType, String fieldName, String facet) {
+
+            return fieldName + "Facet_" + facet + "Condition";
+
         }
 
         @Override
@@ -128,19 +155,41 @@ class DiscriminatedRootEmitterExecutionTest {
     @BeforeAll
     static void emit() throws Exception {
         var read = FACTS.read(DOCUMENT, graph -> new Read(RootQuery.read(graph.handle()),
-            OrderMethodQuery.read(graph.handle())));
+            OrderMethodQuery.read(graph.handle()), ConnectionsQuery.read(graph.handle()),
+            ConnectionsQuery.byField(graph.handle())));
         rendered = new LinkedHashMap<>();
         var host = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
-        for (var field : List.of("events", "ledger", "contents")) {
+        var conditions = TypeSpec.classBuilder("Conditions").addModifiers(Modifier.PUBLIC);
+        for (var field : List.of("events", "ledger", "contents", "eventsFaceted", "contentsFaceted")) {
             var root = (RootQuery.Emitted) read.roots().get("Query." + field);
             assertThat(DiscriminatedPageQuery.admits(root)).as(field).isTrue();
-            var render = RootReadEmitter.render(root, NAMES, null);
+            var connection = root.pageSize() == null ? null : read.byField().at("Query", field);
+            var render = RootReadEmitter.render(root, NAMES, connection);
             rendered.put(field, render);
             host.addMethod(render.body());
             render.helpers().forEach(host::addMethod);
+            if (root.faceted()) {
+                conditions.addMethod(conditionStub(root, NAMES.conditionMethod("Query", field)));
+                conditions.addMethod(conditionStub(root, NAMES.facetBaseConditionMethod("Query", field)));
+                for (var facet : root.facets()) {
+                    conditions.addMethod(conditionStub(root, NAMES.facetConditionMethod("Query", field, facet.name())));
+                }
+            }
         }
         var units = new ArrayList<JavaFile>();
         units.add(JavaFile.builder(PACKAGE, host.build()).build());
+        units.add(JavaFile.builder(PACKAGE, conditions.build()).build());
+        units.add(JavaFile.builder(PACKAGE + ".schema", errorRouterStub()).build());
+        var runtime = new ConnectionsEmitter.Runtime(
+            ClassName.get(PACKAGE + ".util", PageInfoClassGenerator.CLASS_NAME),
+            ClassName.get(PACKAGE + ".util", FacetsClassGenerator.CLASS_NAME),
+            ClassName.get(PACKAGE + ".schema", "ErrorRouter"));
+        for (var spec : ConnectionsEmitter.emit(read.shapes(), PACKAGE, runtime)) {
+            units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
+        }
+        for (var spec : FacetsClassGenerator.generate(facetsCommand(read.shapes(), read.byField()), PACKAGE)) {
+            units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
+        }
         units.add(JavaFile.builder(PACKAGE, selectionStub()).build());
         for (var type : List.of("Plain", "Note", "Badge", "Memo", "FilmContent", "ShortContent")) {
             units.add(JavaFile.builder(PACKAGE, projectionStub(type)).build());
@@ -177,7 +226,66 @@ class DiscriminatedRootEmitterExecutionTest {
         occurrences = harness.load(PACKAGE + ".SelectionOccurrences");
     }
 
-    private record Read(Map<String, RootQuery.Result> roots, List<OrderMethodQuery.Order> orders) {}
+    private record Read(Map<String, RootQuery.Result> roots, List<OrderMethodQuery.Order> orders,
+                        ConnectionsQuery.Shapes shapes, ConnectionsQuery.FieldConnections byField) {}
+
+    /** A conditions method the bodies call, filtering nothing, taking what the root's condition takes. */
+    private static MethodSpec conditionStub(RootQuery.Emitted root, String name) {
+        var method = MethodSpec.methodBuilder(name).addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(ClassName.get("org.jooq", "Condition"))
+            .addParameter(ParameterizedTypeName.get(ClassName.get("org.jooq", "Table"),
+                WildcardTypeName.subtypeOf(Object.class)), "table")
+            .addParameter(ParameterizedTypeName.get(ClassName.get(Map.class), ClassName.get(String.class),
+                ClassName.get(Object.class)), "arguments");
+        if (root.condition().takesContext()) {
+            method.addParameter(DataFetchingEnvironment.class, "env");
+        }
+        if (root.condition().takesSession()) {
+            method.addParameter(DSLContext.class, "dsl");
+        }
+        return method.addStatement("return $T.noCondition()", DSL.class).build();
+    }
+
+    /** The router a faceted connection's registration routes a failure through, with the one member it calls. */
+    private static TypeSpec errorRouterStub() {
+        return TypeSpec.classBuilder("ErrorRouter").addModifiers(Modifier.PUBLIC)
+            .addMethod(MethodSpec.methodBuilder("surfaceClientErrorOrRedact")
+                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                .returns(Object.class)
+                .addParameter(Throwable.class, "thrown")
+                .addParameter(DataFetchingEnvironment.class, "env")
+                .addStatement("return null")
+                .build())
+            .build();
+    }
+
+    /**
+     * The facets records the connections build, a component per facet each faceted field surfaces, each
+     * naming the value record its buckets are, as the generator's plan reads them off the store.
+     */
+    private static GlobalCommand.Facets facetsCommand(ConnectionsQuery.Shapes shapes,
+                                                      ConnectionsQuery.FieldConnections byField) {
+        var facetsTypeNames = new java.util.HashMap<String, String>();
+        shapes.connections().stream().filter(c -> c.facetsTypeName() != null)
+            .forEach(c -> facetsTypeNames.put(c.typeName(), c.facetsTypeName()));
+        var records = new ArrayList<GlobalCommand.FacetsRecord>();
+        var valueTypes = new java.util.TreeSet<String>();
+        for (var connection : byField.byCoordinate().values()) {
+            if (!connection.faceted()) {
+                continue;
+            }
+            var components = new ArrayList<GlobalCommand.FacetComponent>();
+            for (var facet : connection.facets()) {
+                var valueType = FacetNaming.facetValueTypeName(facet.valueTypeName(), facet.valueNullable());
+                valueTypes.add(valueType);
+                components.add(new GlobalCommand.FacetComponent(facet.name(), valueType));
+            }
+            records.add(new GlobalCommand.FacetsRecord(facetsTypeNames.get(connection.connectionTypeName()),
+                components));
+        }
+        return new GlobalCommand.Facets(new UnitRef(PACKAGE + ".util", FacetsClassGenerator.CLASS_NAME),
+            List.copyOf(valueTypes), records);
+    }
 
     /** The request context the connection helper reads its statement's {@code DSLContext} off, unread here. */
     private static TypeSpec contextStub() {
@@ -303,6 +411,106 @@ class DiscriminatedRootEmitterExecutionTest {
         assertThat(ran.statements()).isEqualTo(1);
         assertThat(ran.rows()).isNotEmpty()
             .extracting(r -> r.get("__discriminator__")).allMatch(value -> Set.of("FILM", "SHORT").contains(value));
+    }
+
+    @Test
+    void aFacetedRootsDiscriminatingColumnBucketsSumToItsCountAndAValueNoParticipantStatesIsInNoBucket() {
+        var read = rolledBack(tx -> {
+            event(tx, 930041, "NOTE");
+            event(tx, 930042, "PLAIN");
+            event(tx, 930043, "OTHER");
+            tx.insertInto(Tables.JTI_EVENT_NOTE, Tables.JTI_EVENT_NOTE.EVENT_ID, Tables.JTI_EVENT_NOTE.EVENT_KIND,
+                    Tables.JTI_EVENT_NOTE.NOTE)
+                .values(930041, "NOTE", "faceted note").execute();
+            return faceted(tx, "eventsFaceted", Tables.JTI_EVENT,
+                Tables.JTI_EVENT.EVENT_KIND.in("PLAIN", "NOTE", "BADGE"), "kind", "note");
+        });
+        assertThat(read.totalCount()).as("the rows under the participants' values").isEqualTo(read.expected());
+        var kinds = read.buckets().get("kind");
+        assertThat(kinds.keySet()).as("a value no participant states is in no bucket")
+            .isSubsetOf("PLAIN", "NOTE", "BADGE").contains("PLAIN", "NOTE");
+        assertThat(kinds.values().stream().mapToInt(Integer::intValue).sum())
+            .as("the discriminating column's buckets sum to the count").isEqualTo(read.totalCount());
+        assertThat(read.buckets().get("note")).as("a facet reached through the step to the note")
+            .containsEntry("faceted note", 1);
+    }
+
+    @Test
+    void aFacetedRootWhoseParticipantsShareTheTableBucketsItsRowsUnderTheirValues() {
+        var read = rolledBack(tx -> faceted(tx, "contentsFaceted", Tables.CONTENT,
+            Tables.CONTENT.CONTENT_TYPE.in(no.sikt.graphitron.rewrite.test.jooq.public_.enums.ContentKind.FILM,
+                no.sikt.graphitron.rewrite.test.jooq.public_.enums.ContentKind.SHORT), "contentType"));
+        assertThat(read.totalCount()).isEqualTo(read.expected()).isPositive();
+        var types = read.buckets().get("contentType");
+        assertThat(types.keySet()).as("a value no participant states is in no bucket")
+            .containsExactlyInAnyOrder("FILM", "SHORT");
+        assertThat(types.values().stream().mapToInt(Integer::intValue).sum()).isEqualTo(read.totalCount());
+    }
+
+    /** A faceted root's count, the count it is expected to equal, and its buckets by facet, by value. */
+    private record Faceted(int totalCount, int expected, Map<String, Map<Object, Integer>> buckets) {}
+
+    /**
+     * Calls the faceted root {@code name} on {@code tx}, reading its count and the named facets off the
+     * connection it builds, and the rows of {@code table} under {@code known} for the count to equal.
+     */
+    private static Faceted faceted(DSLContext tx, String name, org.jooq.Table<?> table, org.jooq.Condition known,
+                                   String... facets) {
+        try {
+            var context = harness.load(PACKAGE + ".schema.GraphitronContext");
+            context.getField("dsl").set(null, tx);
+            var selected = new ArrayList<String>(List.of("edges"));
+            selected.addAll(List.of(facets));
+            DataFetchingEnvironment env = DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
+                .graphQLContext(GraphQLContext.newContext()
+                    .of(context, context.getConstructor().newInstance()).build())
+                .selectionSet(selecting(selected)).build();
+            var connection = bodies.get(name).invoke(null, tx, env);
+            int count = ((Number) member(connection, "totalCount", env)).intValue();
+            var record = member(connection, "facets", env);
+            var buckets = new LinkedHashMap<String, Map<Object, Integer>>();
+            for (var facet : facets) {
+                var values = new LinkedHashMap<Object, Integer>();
+                for (var bucket : (List<?>) member(record, FacetsClassGenerator.memberName(facet))) {
+                    values.put(String.valueOf(member(bucket, "value")), (Integer) member(bucket, "count"));
+                }
+                buckets.put(facet, values);
+            }
+            return new Faceted(count, tx.fetchCount(table, known), buckets);
+        } catch (InvocationTargetException e) {
+            throw e.getCause() instanceof RuntimeException r ? r : new IllegalStateException(e.getCause());
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Object member(Object target, String name, Object... args) throws ReflectiveOperationException {
+        for (Method m : target.getClass().getMethods()) {
+            if (m.getName().equals(name) && m.getParameterCount() == args.length) {
+                m.setAccessible(true);
+                return m.invoke(target, args);
+            }
+        }
+        throw new AssertionError(target.getClass().getSimpleName() + " has no member " + name);
+    }
+
+    /** A selection on the connection of the fields named, as {@code readsPage} and the facets read it. */
+    private static graphql.schema.DataFetchingFieldSelectionSet selecting(List<String> names) {
+        var fields = names.stream().map(name -> (SelectedField) Proxy.newProxyInstance(
+            SelectedField.class.getClassLoader(), new Class<?>[] {SelectedField.class},
+            (proxy, method, args) -> switch (method.getName()) {
+                case "getName", "getResultKey" -> name;
+                case "toString" -> name;
+                default -> null;
+            })).toList();
+        return (graphql.schema.DataFetchingFieldSelectionSet) Proxy.newProxyInstance(
+            graphql.schema.DataFetchingFieldSelectionSet.class.getClassLoader(),
+            new Class<?>[] {graphql.schema.DataFetchingFieldSelectionSet.class},
+            (proxy, method, args) -> switch (method.getName()) {
+                case "getImmediateFields", "getFields" -> fields;
+                case "contains", "containsAnyOf", "containsAllOf" -> true;
+                default -> null;
+            });
     }
 
     private static Map<Integer, Record> byEventId(List<Record> rows) {
@@ -432,6 +640,10 @@ class DiscriminatedRootEmitterExecutionTest {
             .addField(FieldSpec.builder(strings, "PROJECTED", Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
                 .initializer("new $T<>()", ArrayList.class).build())
             .addMethod(MethodSpec.methodBuilder("ownFields").addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                .returns(grouped)
+                .addParameter(ClassName.get("graphql.schema", "DataFetchingFieldSelectionSet"), "set")
+                .addStatement("return SELECTION").build())
+            .addMethod(MethodSpec.methodBuilder("connectionNodes").addModifiers(Modifier.PUBLIC, Modifier.STATIC)
                 .returns(grouped)
                 .addParameter(ClassName.get("graphql.schema", "DataFetchingFieldSelectionSet"), "set")
                 .addStatement("return SELECTION").build())

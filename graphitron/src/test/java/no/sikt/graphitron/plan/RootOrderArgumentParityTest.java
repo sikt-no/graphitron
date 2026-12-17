@@ -86,7 +86,7 @@ class RootOrderArgumentParityTest {
         var emitted = emitted(fieldName);
         OrderBySpec spec = emitted.choice() != null
             ? storeSpecOf(emitted)
-            : LauncherCommands.fixedOf(emitted.order(), new int[1]);
+            : fixedOf(emitted.order(), new int[1]);
         assertThat(helperShape(spec)).isEqualTo(helperShape(walkSpec(fieldName)));
     }
 
@@ -97,9 +97,9 @@ class RootOrderArgumentParityTest {
         var choice = root.choice();
         var ordinal = new int[1];
         var named = choice.orders().entrySet().stream()
-            .map(e -> new OrderBySpec.NamedOrder(e.getKey(), LauncherCommands.fixedOf(e.getValue(), ordinal)))
+            .map(e -> new OrderBySpec.NamedOrder(e.getKey(), fixedOf(e.getValue(), ordinal)))
             .toList();
-        var base = LauncherCommands.fixedOf(root.order(), ordinal);
+        var base = fixedOf(root.order(), ordinal);
         return new OrderBySpec.Argument(choice.argument(), choice.inputType(), choice.nonNull(), named,
             choice.sortField(), choice.directionField(), base.entries().isEmpty() ? new OrderBySpec.None() : base);
     }
@@ -144,5 +144,43 @@ class RootOrderArgumentParityTest {
                     + method.method().methodName();
             };
         };
+    }
+
+    /**
+     * An order's keys as the walk's fixed order, ascending throughout where every key is: a column of
+     * the root's own table, or a key down a path, numbered by {@code ordinal} as the walk's resolver
+     * numbers a field's keys.
+     */
+    private static OrderBySpec.Fixed fixedOf(List<RootQuery.Key> keys, int[] ordinal) {
+        var entries = keys.stream()
+            .<OrderBySpec.OrderEntry>map(key -> {
+                var direction = OrderBySpec.SortDirection.valueOf(key.direction());
+                return switch (key.derived()) {
+                    case null -> new OrderBySpec.ColumnOrderEntry(key.column(), key.collation(), direction,
+                        key.nullable());
+                    case RootQuery.Derived.Path path -> new OrderBySpec.SortKeyEntry(
+                        new OrderBySpec.SortKey.Path(path.hops().stream()
+                            .map(RootOrderArgumentParityTest::hopOf).toList(), key.column()),
+                        key.collation(), direction, ordinal[0]++);
+                };
+            })
+            .toList();
+        return new OrderBySpec.Fixed(entries,
+            entries.stream().allMatch(e -> e.direction() == OrderBySpec.SortDirection.ASC));
+    }
+
+    /** A path key's hop as the walk's, an unfiltered join on the foreign key it rides. */
+    private static no.sikt.graphitron.rewrite.model.JoinStep.Hop hopOf(RootQuery.Hop path) {
+        assertThat(path).as("a hop this document's keys take rides a foreign key")
+            .isInstanceOf(RootQuery.Hop.KeyHop.class);
+        var hop = (RootQuery.Hop.KeyHop) path;
+        return new no.sikt.graphitron.rewrite.model.JoinStep.Hop(
+            new no.sikt.graphitron.rewrite.model.TableExpr.Catalog(hop.target()),
+            new no.sikt.graphitron.rewrite.model.On.ColumnPairs(
+                new no.sikt.graphitron.rewrite.model.On.Keying.ForeignKey(hop.key()),
+                hop.pairs().stream()
+                    .map(pair -> new no.sikt.graphitron.rewrite.model.JoinSlot.FkSlot(pair.from(), pair.to()))
+                    .toList()),
+            hop.origin(), null, hop.target().javaFieldName());
     }
 }

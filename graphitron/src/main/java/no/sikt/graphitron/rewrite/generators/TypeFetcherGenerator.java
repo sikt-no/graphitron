@@ -1341,6 +1341,16 @@ public class TypeFetcherGenerator {
             }
 
             @Override
+            public String facetBaseConditionMethod(String parentType, String fieldName) {
+                return units.facetBaseConditionMethod(parentType, fieldName).methodName();
+            }
+
+            @Override
+            public String facetConditionMethod(String parentType, String fieldName, String facet) {
+                return units.facetConditionMethod(parentType, fieldName, facet).methodName();
+            }
+
+            @Override
             public String orderByHelper(String parentType, String fieldName) {
                 return units.orderByHelperMethod(parentType, fieldName).methodName();
             }

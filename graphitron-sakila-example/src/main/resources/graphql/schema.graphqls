@@ -1226,6 +1226,10 @@ type Query {
     # cross-table participant field rides the select list as a subselect, so the paginating
     # statement is the base table alone and one row is one entity.
     allContentConnection(last: Int, before: String): [Content!]! @asConnection
+    # Faceted twin of allContentConnection: facets on a connection over a @table interface. The
+    # counts read the base table under the page's own known-value restriction, so the PODCAST row
+    # no participant names is in no bucket, as it is on no page.
+    allContentFaceted(filter: ContentFacetFilter, last: Int, before: String): [Content!]! @asConnection
 
     # Connection twin of allParties: the page is party's rows alone, each participant looked up on
     # its detail table after it, so the page's seek and limit see one row per entity. party_id 3 is
@@ -1255,6 +1259,10 @@ type Query {
     # eventId and title off the page row.
     allEvents: [Event!]!
     allEventsConnection(first: Int, after: String): [Event!]! @asConnection
+    # Faceted twin of allEventsConnection: a facet on the discriminating column, counted over
+    # jti_event under the page's known-value restriction, so the ARCHIVED row is in no bucket, and a
+    # facet reached through jti_event_note_event_fk, counting the events each note value specialises.
+    allEventsFaceted(filter: EventFacetFilter, first: Int, after: String): [Event!]! @asConnection
 
     # R389 standalone use: a joined-table concrete type queried outside its interface. The fetcher
     # selects FROM party_individual and resolves the inherited displayName through the parent
@@ -4809,8 +4817,9 @@ input ActorFacetFilter {
         @reference(path: [{key: "film_actor_actor_id_fkey"}, {key: "film_actor_film_id_fkey"}])
 }
 
-# A facet on the discriminator column of a @table interface, for Film.filmContentsFaceted. The column
-# holds the content_kind enum, so the filter takes its values as a GraphQL enum.
+# A facet on the discriminator column of a @table interface, for Query.allContentFaceted and
+# Film.filmContentsFaceted. The column holds the content_kind enum, so the filter takes its values as
+# a GraphQL enum.
 input ContentFacetFilter {
     contentType: [ContentKind!] @field(name: "CONTENT_TYPE") @asFacet
 }
@@ -5124,6 +5133,13 @@ type Company implements Party @table(name: "party_company") @discriminator(value
     partyId:     Int!    @field(name: "party_id")
     displayName: String! @reference(path: [{key: "party_company_party_id_fkey"}]) @field(name: "display_name")
     orgNumber:   String  @field(name: "org_number")
+}
+
+# Facets over jti_event, for Query.allEventsFaceted: one on the discriminating column and one on a
+# column of jti_event_note, which a @reference path from jti_event reaches.
+input EventFacetFilter {
+    eventKind: [String!] @field(name: "event_kind") @asFacet
+    note:      [String!] @field(name: "note") @reference(path: [{key: "jti_event_note_event_fk"}]) @asFacet
 }
 
 # Joined-table inheritance over jti_event, for Query.allEvents: EventPlain on the base itself, and

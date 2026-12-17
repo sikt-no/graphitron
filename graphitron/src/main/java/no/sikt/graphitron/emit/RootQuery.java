@@ -152,14 +152,15 @@ public final class RootQuery {
      * rows are read from, and the steps on to {@code table}, {@code null} for a read of a table.
      * {@code connection} is the connection the store states the root runs on, {@code null} where it runs
      * on the request's own; {@code projectionTakesSession} is whether its type's projection reads the
-     * session, its {@code $project} then taking the executing {@code DSLContext}. {@code faceted} is
-     * whether the connection surfaces facets, which {@link FacetsQuery} states.
+     * session, its {@code $project} then taking the executing {@code DSLContext}. {@code facets} are the
+     * facets a connection surfaces, in the order it surfaces them, as {@link RootFacetsQuery} reads them,
+     * none for a connection surfacing none and for a list or a record.
      */
     public record Emitted(String coordinate, String parentType, String fieldName, String returnType,
                           TableRef table, boolean list, List<Key> order, DefaultOrder defaultOrder,
                           Signature condition,
                           List<LookupArg> keys, Choice choice, Integer pageSize, Discriminated discriminated,
-                          boolean faceted, Routine routine, ConnectionQuery.Outcome connection,
+                          List<RootFacetsQuery.Facet> facets, Routine routine, ConnectionQuery.Outcome connection,
                           boolean projectionTakesSession)
             implements Result {
         public Emitted {
@@ -170,6 +171,12 @@ public final class RootQuery {
             Objects.requireNonNull(table, "table");
             order = List.copyOf(order);
             keys = List.copyOf(keys);
+            facets = List.copyOf(facets);
+        }
+
+        /** Whether the connection surfaces facets. */
+        public boolean faceted() {
+            return !facets.isEmpty();
         }
     }
 
@@ -558,6 +565,7 @@ public final class RootQuery {
         var choices = choices(store);
         var maxPageSize = maxPageSize(store);
         var discriminated = DiscriminatedPageQuery.read(store);
+        var facets = RootFacetsQuery.read(store);
         // What fills each query root routine's parameters, the routine write's own reader, and the graph's
         // node id decodes, read only where a routine argument decodes one.
         var routineArguments = RoutineArgumentQuery.read(store, producers.stream()
@@ -671,19 +679,13 @@ public final class RootQuery {
                 out.put(at.coordinate(), notYet(at, Reason.NOT_ONE_TABLE));
                 continue;
             }
-            // A routine's connection groups no facets over its call, which the store defers as
-            // FACETED_ROUTINE_CONNECTION_UNSUPPORTED.
-            if (routine != null && faceted) {
-                throw new IllegalStateException("Graphitron generator bug (root routine read): the store states "
-                    + at.coordinate() + " a routine connection surfacing facets, which"
-                    + " FACETED_ROUTINE_CONNECTION_UNSUPPORTED defers");
-            }
-            // Facets over a discriminated page are not counted yet, which the store refuses as
-            // FACETED_DISCRIMINATED_ROOT_UNSUPPORTED.
-            if (faceted && told != null) {
+            // A faceted connection's facets are stated wherever its facets are generated; the store
+            // refuses every other faceted connection.
+            var surfaced = faceted ? facets.get(at.coordinate()) : List.<RootFacetsQuery.Facet>of();
+            if (surfaced == null || faceted && surfaced.isEmpty()) {
                 throw new IllegalStateException("Graphitron generator bug (root read): the store states "
-                    + at.coordinate() + " a faceted connection over a discriminated interface, which"
-                    + " FACETED_DISCRIMINATED_ROOT_UNSUPPORTED refuses");
+                    + at.coordinate() + " a connection filling facets and states it no facet it generates, where"
+                    + " FACETED_CONNECTION_UNSUPPORTED refuses a faceted connection whose facets are not generated");
             }
             boolean list = connection || "RECORD_LIST".equals(at.shape());
             Integer pageSize = !connection ? null
@@ -705,7 +707,7 @@ public final class RootQuery {
                 signature, lookup ? lookups.get(at.coordinate()) : List.of(),
                 // A lookup has no order of its own: its list follows its keys.
                 lookup ? null : choices.get(at.coordinate()),
-                pageSize, told == null ? null : told.discriminated(), faceted,
+                pageSize, told == null ? null : told.discriminated(), surfaced,
                 routine == null ? null : routine.routine(),
                 row.value20() == null ? null : ConnectionQuery.Outcome.valueOf(row.value20()),
                 sessionTypes.contains(at.returnType())));

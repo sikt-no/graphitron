@@ -268,7 +268,7 @@ public final class OrderMethodQuery {
      * declaration order, {@code null} where the store holds no such table. At most one row, the
      * table's key; {@code alias} keeps each place it is read apart.
      */
-    private static Field<TableRef> table(Field<String> source, Field<String> schema, Field<String> name,
+    static Field<TableRef> table(Field<String> source, Field<String> schema, Field<String> name,
                                          String alias) {
         var t = SQL_TABLE.as(alias + "_table");
         var s = SQL_SCHEMA.as(alias + "_schema");

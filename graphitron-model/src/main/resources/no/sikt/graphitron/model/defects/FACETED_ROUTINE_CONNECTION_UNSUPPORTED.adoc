@@ -1,22 +1,11 @@
 Reported at the connection field. The schema is valid; the build stops until graphitron generates the shape.
 
-A connection read through a `@routine` may take a filter with `@asFacet` fields, at the root `Query` type, where the routine's call is the connection's rows:
+A connection under another type may step through a `@routine` on its path, here on to the `film` rows its result names, and take a filter with `@asFacet` fields:
 
 [source,graphql]
 ----
 input TitleFacetFilter { title: [String!] @field(name: "title") @asFacet }
 
-type Query {
-  filmsForActorFaceted(actorId: Int!, minLength: Int!, filter: TitleFacetFilter): [ActorFilm!]! @asConnection
-    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
-    @defaultOrder(fields: [{name: "film_id"}])
-}
-----
-
-or under another type, where the connection's path steps through the routine, here on to the `film` rows its result names:
-
-[source,graphql]
-----
 type Actor @table(name: "actor") {
   recentFilms(minLength: Int!, filter: TitleFacetFilter): [Film!] @asConnection
     @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
@@ -24,6 +13,6 @@ type Actor @table(name: "actor") {
 }
 ----
 
-A root connection's page reads the routine's call, its arguments bound, and a child connection's pages each parent's rows through that call. The facet counts are grouped over the rows of a table the connection reads, and graphitron does not group them through a routine's call yet, at the root or per parent.
+Each parent's page reads its rows through the routine's call. The facet counts are grouped per parent over the rows of a table the connection reads, and graphitron does not group them through a routine's call yet. The same facets on a root `Query` connection reading a routine's call are generated.
 
 *Instead.* Remove `@asFacet` from the filter's fields, or read the connection from a `@table` type without the routine and filter it there. See xref:directives/asFacet.adoc#constraints[`@asFacet` constraints].

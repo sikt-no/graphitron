@@ -212,8 +212,8 @@ public final class LauncherCommands {
             ? no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections.empty()
             : no.sikt.graphitron.emit.ConnectionsQuery.byField(store);
         var units = new GeneratedUnits(outputPackage);
-        // Each faceted connection's facets by field, which every launcher of one groups by: a root's, a
-        // batched child's, over a plain or a discriminated table.
+        // Each faceted connection's facets by field, which every launcher of one groups by: a batched
+        // child's, an interface result's and a root's the store holds back.
         var facets = store == null
             ? FieldFacets.EMPTY
             : FieldFacets.of(no.sikt.graphitron.emit.FacetsQuery.read(store));
@@ -238,10 +238,14 @@ public final class LauncherCommands {
                 var launcher = switch (verdict) {
                     case NONE -> throw new IllegalStateException("unreachable: NONE is filtered above");
                     case DML_REENTRY -> dmlRowOf(schema, requireDmlCarrier(field), units);
-                    case ROOT_CATALOG -> roots.get(field.qualifiedName())
-                        instanceof no.sikt.graphitron.emit.RootQuery.Emitted emitted
-                        ? storeRootRow(emitted, units, facets)
-                        : rootCatalogRow(schema, field, conditions, units, facets);
+                    case ROOT_CATALOG -> {
+                        if (roots.get(field.qualifiedName()) instanceof no.sikt.graphitron.emit.RootQuery.Emitted emitted) {
+                            throw new IllegalStateException("Graphitron generator bug (root launcher): the store states "
+                                + emitted.coordinate() + " whole and RootReadEmitter does not render it; every root the"
+                                + " store states whole is rendered there");
+                        }
+                        yield rootCatalogRow(schema, field, conditions, units, facets);
+                    }
                     case BATCHED_CHILD_CATALOG -> batchedChildRow(schema, field, conditions, units, batchedGlue,
                         facets);
                 };
@@ -282,74 +286,6 @@ public final class LauncherCommands {
     }
 
     /**
-     * A root the store states whole that RootReadEmitter does not render yet, read off its occurrence:
-     * a faceted connection over a plain table. The table its rows are of, projected
-     * by its type's unit, its condition method where its table has one, called as the store says it is
-     * defined, and a list in its default order or one record, or a connection's page. A single record
-     * is null exactly when the read finds no row. A lookup is RootReadEmitter's.
-     */
-    private static LauncherCommand storeRootRow(no.sikt.graphitron.emit.RootQuery.Emitted root,
-            GeneratedUnits units, FieldFacets facets) {
-        if (!root.keys().isEmpty()) {
-            throw new IllegalStateException("Graphitron generator bug (root launcher): the store states the lookup "
-                + root.coordinate() + " whole and RootReadEmitter does not render it; a lookup is rendered there");
-        }
-        if (root.discriminated() != null) {
-            throw new IllegalStateException("Graphitron generator bug (root launcher): the store states "
-                + root.coordinate() + " a discriminated root the page read does not take, a faceted connection"
-                + " FACETED_DISCRIMINATED_ROOT_UNSUPPORTED refuses");
-        }
-        var where = root.condition() == null ? null
-            : new GlueCall(units.conditionMethod(root.parentType(), root.fieldName()),
-                root.condition().takesContext(), root.condition().takesSession());
-        ResultShape result;
-        if (root.pageSize() != null) {
-            // A connection pages in its chosen or default order, which the store states for every one
-            // it emits.
-            Ordering ordering = root.choice() != null
-                ? new Ordering.Helper(units.orderByHelperMethod(root.parentType(), root.fieldName()),
-                    units.orderByResult())
-                : columnsOf(fixedOf(root.order(), new int[1]), root, units);
-            result = new ResultShape.Connection(ordering, root.pageSize(), units.connectionHelper(),
-                storeFacetPlanOf(root, facets, units));
-        } else if (root.list() && root.choice() != null) {
-            result = new ResultShape.RecordList(new Ordering.Helper(
-                units.orderByHelperMethod(root.parentType(), root.fieldName()), units.orderByResult()));
-        } else if (root.list()) {
-            var fixed = fixedOf(root.order(), new int[1]);
-            result = new ResultShape.RecordList(fixed.entries().isEmpty() ? null : columnsOf(fixed, root, units));
-        } else {
-            result = new ResultShape.SingleRecord();
-        }
-        return new LauncherCommand(
-            units.launcherMethod(root.parentType(), root.fieldName()),
-            FieldCoordinates.coordinates(root.parentType(), root.fieldName()),
-            new LaunchSource.AnchorTable(root.table(), units.typeClass(root.returnType())),
-            where,
-            new Invocation.Direct(),
-            new TenantStrategy.Single(),
-            result,
-            units.selectionOccurrences());
-    }
-
-    /**
-     * A faceted root connection's facet plan, read off the store, {@code null} where it surfaces no
-     * facets: the base fragment and each facet's own, called as the root's condition method is, each
-     * facet grouping by the column its filter binds, on the connection's table or across the steps its
-     * path takes, and the table's primary key as the key a facet across steps counts distinct.
-     */
-    private static FacetPlan storeFacetPlanOf(no.sikt.graphitron.emit.RootQuery.Emitted root,
-            FieldFacets facets, GeneratedUnits units) {
-        if (!root.faceted()) {
-            return null;
-        }
-        return facetPlanOf(root.parentType(), root.fieldName(), facets,
-            root.condition() == null ? null : new GlueCall(units.conditionMethod(root.parentType(), root.fieldName()),
-                root.condition().takesContext(), root.condition().takesSession()),
-            root.table().primaryKeyColumns(), units);
-    }
-
-    /**
      * A connection's facet plan from the store's facets of its field, {@code null} where the field
      * surfaces none: the base fragment and each facet's own, called as the field's condition
      * method {@code where} is, and {@code distinctKey}, the connection's table's primary key, the key a
@@ -377,7 +313,7 @@ public final class LauncherCommands {
             distinctKey, units);
     }
 
-    /** A facet plan from the store's facets of one field; see {@link #storeFacetPlanOf}. */
+    /** A facet plan from the store's facets of one field, each facet grouping by the column its filter binds. */
     private static FacetPlan facetPlanOf(String parentType, String fieldName,
             List<no.sikt.graphitron.emit.FacetsQuery.Facet> facets, boolean takesEnv, boolean takesDsl,
             boolean takesKeys, List<no.sikt.graphitron.model.jooq.ColumnRef> distinctKey, GeneratedUnits units) {
@@ -420,57 +356,6 @@ public final class LauncherCommands {
         return new no.sikt.graphitron.rewrite.model.JoinStep.Hop(
             new no.sikt.graphitron.rewrite.model.TableExpr.Catalog(step.target()), on, step.origin(), method,
             step.target().javaFieldName());
-    }
-
-    /**
-     * An order's keys as a fixed order, ascending throughout where every key is: a column of the list's
-     * own table, or a key down a path, numbered by {@code ordinal} as the
-     * walk's resolver numbers a field's keys, since the emitted method a path key calls and the alias
-     * its cursor reads are named by it.
-     */
-    static OrderBySpec.Fixed fixedOf(List<no.sikt.graphitron.emit.RootQuery.Key> keys, int[] ordinal) {
-        var entries = keys.stream()
-            .<OrderBySpec.OrderEntry>map(key -> {
-                var direction = OrderBySpec.SortDirection.valueOf(key.direction());
-                return switch (key.derived()) {
-                    case null -> new OrderBySpec.ColumnOrderEntry(key.column(), key.collation(), direction,
-                        key.nullable());
-                    case no.sikt.graphitron.emit.RootQuery.Derived.Path path -> new OrderBySpec.SortKeyEntry(
-                        new OrderBySpec.SortKey.Path(path.hops().stream().map(LauncherCommands::hopOf).toList(),
-                            key.column()), key.collation(), direction, ordinal[0]++);
-                };
-            })
-            .toList();
-        return new OrderBySpec.Fixed(entries,
-            entries.stream().allMatch(e -> e.direction() == OrderBySpec.SortDirection.ASC));
-    }
-
-    /**
-     * A path key's hop, an unfiltered join on the foreign key it rides, from the table it leaves. A root
-     * this renders is discriminated or faceted, and neither reads a function's result, so a hop matched
-     * from one never reaches here.
-     */
-    private static no.sikt.graphitron.rewrite.model.JoinStep.Hop hopOf(no.sikt.graphitron.emit.RootQuery.Hop path) {
-        if (!(path instanceof no.sikt.graphitron.emit.RootQuery.Hop.KeyHop hop)) {
-            throw new IllegalStateException("Graphitron generator bug (root launcher): a sort key hop from '"
-                + path.origin().tableName() + "' to '" + path.target().tableName() + "' is matched from a"
-                + " function's result, which a discriminated or faceted root does not read");
-        }
-        return new no.sikt.graphitron.rewrite.model.JoinStep.Hop(
-            new no.sikt.graphitron.rewrite.model.TableExpr.Catalog(hop.target()),
-            new no.sikt.graphitron.rewrite.model.On.ColumnPairs(
-                new no.sikt.graphitron.rewrite.model.On.Keying.ForeignKey(hop.key()),
-                hop.pairs().stream()
-                    .map(pair -> new no.sikt.graphitron.rewrite.model.JoinSlot.FkSlot(pair.from(), pair.to()))
-                    .toList()),
-            hop.origin(), null, hop.target().javaFieldName());
-    }
-
-    /** A root's fixed order rendered inline, with the methods its path keys call minted on the root's fetchers. */
-    private static Ordering.Columns columnsOf(OrderBySpec.Fixed fixed, no.sikt.graphitron.emit.RootQuery.Emitted root,
-            GeneratedUnits units) {
-        return new Ordering.Columns(fixed,
-            sortKeyMethods(fixed, units.fetchers(root.parentType()), root.fieldName(), units));
     }
 
     /**

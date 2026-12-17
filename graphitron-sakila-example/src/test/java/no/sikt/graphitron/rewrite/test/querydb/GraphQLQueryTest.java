@@ -4795,7 +4795,6 @@ class GraphQLQueryTest {
 
     @SuppressWarnings("unchecked")
     @Test
-    @Disabled("faceted discriminated roots are refused until facets on a discriminated root are taken")
     void allContentFaceted_countsOnlyRowsOfAKnownDiscriminatorValue() {
         // The seeded PODCAST row names no participant: it is on no page, so it is in no bucket.
         // Each bucket counts what filtering on its value returns.
@@ -12516,6 +12515,55 @@ class GraphQLQueryTest {
         assertThat(nodes).extracting(n -> n.get("__typename")).containsExactly("EventPlain", "EventNote");
         assertThat(nodes.get(1)).containsEntry("eventId", 4).containsEntry("note", null);
         assertThat(((Map<String, Object>) secondConnection.get("pageInfo")).get("hasNextPage")).isEqualTo(false);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void allEventsFaceted_countsTheBaseUnderItsKnownValuesAndAFacetReachedOnADetailTable() {
+        // The eventKind facet counts jti_event under the page's known-value restriction: the ARCHIVED
+        // row no participant states is on no page and in no bucket, and the buckets sum to totalCount.
+        // The note facet is reached from jti_event through jti_event_note_event_fk: event 1's note row
+        // is the one note, and event 4, a NOTE with no note row, reaches none.
+        Map<String, Object> data = execute("""
+            { allEventsFaceted {
+                totalCount
+                facets { eventKind { value count } note { value count } }
+            } }
+            """);
+        var connection = (Map<String, Object>) data.get("allEventsFaceted");
+        var facets = (Map<String, Object>) connection.get("facets");
+        var kinds = (List<Map<String, Object>>) facets.get("eventKind");
+        assertThat(kinds).extracting(b -> b.get("value"), b -> b.get("count"))
+            .containsExactlyInAnyOrder(tuple("NOTE", 2), tuple("BADGE", 1), tuple("PLAIN", 1));
+        assertThat(kinds.stream().mapToInt(b -> (Integer) b.get("count")).sum())
+            .isEqualTo(connection.get("totalCount"));
+        assertThat((List<Map<String, Object>>) facets.get("note")).extracting(b -> b.get("value"), b -> b.get("count"))
+            .containsExactly(tuple("Agenda first", 1));
+
+        // Filtering on a facet narrows the page and the other facet, and leaves its own buckets whole.
+        Map<String, Object> notes = execute("""
+            { allEventsFaceted(filter: { eventKind: ["NOTE"] }) {
+                totalCount
+                edges { node { eventId } }
+                facets { eventKind { value count } note { value count } }
+            } }
+            """);
+        var noted = (Map<String, Object>) notes.get("allEventsFaceted");
+        assertThat(noted.get("totalCount")).isEqualTo(2);
+        assertThat((List<Map<String, Object>>) noted.get("edges"))
+            .extracting(e -> ((Map<String, Object>) e.get("node")).get("eventId")).containsExactlyInAnyOrder(1, 4);
+        var notedFacets = (Map<String, Object>) noted.get("facets");
+        assertThat((List<Map<String, Object>>) notedFacets.get("eventKind")).extracting(b -> b.get("value"))
+            .containsExactlyInAnyOrder("NOTE", "BADGE", "PLAIN");
+        assertThat((List<Map<String, Object>>) notedFacets.get("note")).extracting(b -> b.get("count"))
+            .containsExactly(1);
+        Map<String, Object> agenda = execute("""
+            { allEventsFaceted(filter: { note: ["Agenda first"] }) { totalCount edges { node { eventId } } } }
+            """);
+        var agendaConnection = (Map<String, Object>) agenda.get("allEventsFaceted");
+        assertThat(agendaConnection.get("totalCount")).isEqualTo(1);
+        assertThat((List<Map<String, Object>>) agendaConnection.get("edges"))
+            .extracting(e -> ((Map<String, Object>) e.get("node")).get("eventId")).containsExactly(1);
     }
 
     @Test

@@ -60,7 +60,6 @@ A root `Query` field returning the interface, as a list, one record or a connect
 * Every implementing object must carry xref:table.adoc[`@table`] and declare xref:discriminator.adoc[`@discriminator(value:)`]. The build fails at `@discriminate` naming each implementer that lacks either, since no value could tell its rows apart.
 * No two implementers may declare the same value. The build fails at each of them, since the value would tell neither apart.
 * An implementer sits on the interface's `@table`, or on a table of its own joined to it, as <<participants-on-a-table-of-their-own>> describes. For polymorphism across unrelated tables, with no shared table holding a discriminator, omit `@discriminate` and use the multi-table fetcher instead.
-* A root `Query` connection over the interface surfaces no `@asFacet` counts yet: it is xref:../defects.adoc#faceted-discriminated-root-unsupported[`FACETED_DISCRIMINATED_ROOT_UNSUPPORTED`]. The same connection under another type has its facets generated.
 * A field returning an interface one of whose implementers is on a detail table of its own does not filter its rows yet: a `@condition` or a column-compared argument on it is refused as xref:../defects.adoc#joined-table-condition-unsupported[`JOINED_TABLE_CONDITION_UNSUPPORTED`].
 * `@discriminate` cannot be combined with disjoint-table union members. The same single-table requirement applies.
 

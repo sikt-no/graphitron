@@ -29,8 +29,9 @@ import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 
 /**
- * The facets each faceted connection surfaces, read off the store by producing occurrence, whichever
- * launcher pages it: a root's, a batched child's, over a plain or a discriminated table. Which faceted
+ * The facets each faceted connection surfaces, read off the store by producing occurrence, for the
+ * launchers that still page it: a batched child's and an interface result's, and a root the store
+ * holds back. A root the store states whole reads its facets through {@link RootFacetsQuery}. Which faceted
  * connections graphitron generates facets for is the store's {@code graphitron_entry_defect} to say
  * ({@code FACETED_CONNECTION_UNSUPPORTED} and its siblings): a refused one stops the build before any
  * reader looks at it, so this reads every faceted producer and decides nothing again.
