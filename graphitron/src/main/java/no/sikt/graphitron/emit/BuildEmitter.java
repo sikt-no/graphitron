@@ -68,9 +68,36 @@ public final class BuildEmitter {
      * into the same record, after every plain write so their agreement check sees it, a conflict
      * naming every input field writing the column; and last a node id sent as an explicit null, which
      * nulls the columns it would have written that no other field wrote.
+     *
+     * <p>Where no fact of the store says which columns must agree, as for an insert or a service's
+     * record, {@code decodeInto}'s own check on the record's dirty flags decides it: every column a
+     * decode finds already set must agree. An identifying write's agreement is the store's, and is
+     * built by {@link #identifyingRecordHelper}.
      */
     public static MethodSpec recordHelper(BuildQuery.RecordBuild build, String name,
                                           NodeIdDecodeEmitter.Runtime runtime) {
+        return recordHelper(build, name, runtime, Optional.empty());
+    }
+
+    /**
+     * The helper that makes an identifying write's record, as {@link #recordHelper} does, except that
+     * which columns must agree is the store's alone: {@code agree} names the columns
+     * {@code graphitron_occurrence_identifying_write_overlap} states several input fields bind, by
+     * their generated names. Each node id is decoded into a record of its own, so the decode checks
+     * nothing; then each of its columns in {@code agree} that another field already set is checked to
+     * agree, a disagreement failing the call naming every input field writing it, and every other
+     * column taken as decoded. A column the build writes from more than one field that {@code agree}
+     * does not name is a generator bug: the store and the build disagree on the input's bindings.
+     */
+    public static MethodSpec identifyingRecordHelper(BuildQuery.RecordBuild build, String name,
+                                                     NodeIdDecodeEmitter.Runtime runtime,
+                                                     java.util.Set<String> agree) {
+        return recordHelper(build, name, runtime, Optional.of(java.util.Set.copyOf(agree)));
+    }
+
+    private static MethodSpec recordHelper(BuildQuery.RecordBuild build, String name,
+                                           NodeIdDecodeEmitter.Runtime runtime,
+                                           Optional<java.util.Set<String>> agree) {
         var type = SessionIdentityRows.classOf(build.recordClass());
         var table = SessionIdentityRows.classOf(build.tablesClass());
         var method = MethodSpec.methodBuilder(name)
@@ -116,8 +143,20 @@ public final class BuildEmitter {
             var reach = reach(member.path(), groups);
             method.beginControlFlow("if ($L$L.get($S) instanceof $T $L)", reach.condition(), reach.map(),
                 member.path().getLast(), STRING, id);
-            NodeIdDecodeEmitter.into(method, CodeBlock.of("out"), member.decode().orElseThrow(), id,
-                conflictLabel(build, member), runtime);
+            if (agree.isPresent()) {
+                var shared = sharedColumns(build, member);
+                var unstated = shared.stream().filter(c -> !agree.get().contains(c)).toList();
+                if (!unstated.isEmpty()) {
+                    throw new IllegalStateException("Graphitron generator bug (identifying write): "
+                        + String.join(".", member.path()) + " decodes into " + unstated
+                        + ", which another input field writes, and the store states no agreement for it");
+                }
+                NodeIdDecodeEmitter.agreeing(method, CodeBlock.of("out"), member.decode().orElseThrow(), id,
+                    agree.get(), conflictLabel(build, member), runtime);
+            } else {
+                NodeIdDecodeEmitter.into(method, CodeBlock.of("out"), member.decode().orElseThrow(), id,
+                    conflictLabel(build, member), runtime);
+            }
             method.endControlFlow();
         }
         for (var member : build.decodes()) {
@@ -155,6 +194,19 @@ public final class BuildEmitter {
             map = next;
         }
         return new Reach(condition.build(), map);
+    }
+
+    /** The columns {@code member}'s decode writes that another input field of {@code build} writes too. */
+    private static List<String> sharedColumns(BuildQuery.RecordBuild build, BuildQuery.Member member) {
+        var columns = member.decode().orElseThrow().columnJavaNames();
+        var others = new java.util.HashSet<String>();
+        build.columns().forEach(c -> others.add(c.columnJavaName()));
+        for (var other : build.decodes()) {
+            if (other != member) {
+                others.addAll(other.decode().orElseThrow().columnJavaNames());
+            }
+        }
+        return columns.stream().filter(others::contains).toList();
     }
 
     /**

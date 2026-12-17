@@ -18,6 +18,13 @@
 # - A node whose key is more than the written table's primary key: inventory's node is keyed on
 #   inventory_id and store_id, the store_id the id carries dropped from the filter, so a deleted row's
 #   id carries the store_id the row held and a miss's the one the input sent (dropInventoryUnits).
+# - A column bound twice, the bindings checked to agree before anything is deleted and the column then
+#   matched once: film_id by a FilmActor id and by a plain field, a miss answered with the key sent
+#   (dropFilmActorTwice); store_id dropped by an InventoryUnit id and filtered on by a plain field,
+#   failing on a miss (dropInventoryUnitOfStore).
+# Each column a delete binds lands in its WHERE, once, but a column a node id only drops, which has no
+# clause (dropInventoryUnits' store_id). The RETURNING carries the primary key, a node key an id it
+# hands encodes, and every WHERE column: dropFilmsTitled returns film_id and title.
 # The store states every shape and no defect, and graphitron generates each from the store.
 
 interface Node { id: ID! }
@@ -58,6 +65,8 @@ input FilmKeyGroup { filmId: Int! @field(name: "film_id") }
 input FilmGroupedInput { keys: FilmKeyGroup! }
 input FilmActorBareIdInput { id: ID! }
 input FilmActorRefsInput { actor: ID! @nodeId(typeName: "Actor") film: ID! @nodeId(typeName: "Film") }
+input FilmActorTwiceInput { id: ID! @nodeId(typeName: "FilmActor") filmId: Int! @field(name: "film_id") }
+input InventoryUnitOfStoreInput { id: ID! @nodeId(typeName: "InventoryUnit") storeId: Int! @field(name: "store_id") }
 
 type Query { node(id: ID!): Node }
 
@@ -77,6 +86,9 @@ type Mutation {
   dropFilmActorsByBareId(in: [FilmActorBareIdInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film_actor")
   dropFilmActorsByRefs(in: [FilmActorRefsInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film_actor", failOnMissing: true)
   dropInventoryUnits(in: [InventoryUnitKeyInput!]!): [ID!]! @mutation(typeName: DELETE, table: "inventory")
+  dropFilmActorTwice(in: FilmActorTwiceInput!): ID @mutation(typeName: DELETE, table: "film_actor")
+  dropInventoryUnitOfStore(in: InventoryUnitOfStoreInput!): ID
+    @mutation(typeName: DELETE, table: "inventory", failOnMissing: true)
 }
 
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_key", rows: """
@@ -93,6 +105,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_k
   Mutation.dropFilmActorsByBareId,  DELETE, film_actor_pkey
   Mutation.dropFilmActorsByRefs,    DELETE, film_actor_pkey
   Mutation.dropInventoryUnits,      DELETE, inventory_pkey
+  Mutation.dropFilmActorTwice,      DELETE, film_actor_pkey
+  Mutation.dropInventoryUnitOfStore, DELETE, inventory_pkey
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write", rows: """
@@ -109,6 +123,38 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write",
   Mutation.dropFilmActorsByBareId,  DELETE, ANSWER_INPUT_KEY
   Mutation.dropFilmActorsByRefs,    DELETE, FAIL
   Mutation.dropInventoryUnits,      DELETE, ANSWER_INPUT_KEY
+  Mutation.dropFilmActorTwice,      DELETE, ANSWER_INPUT_KEY
+  Mutation.dropInventoryUnitOfStore, DELETE, FAIL
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_overlap", rows: """
+  coordinate,                        column_name, kind,   reading
+  Mutation.dropFilmActorTwice,       film_id,     DELETE, AGREE
+  Mutation.dropInventoryUnitOfStore, store_id,    DELETE, AGREE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_clause",
+    where: "coordinate IN ('Mutation.dropFilmsTitled', 'Mutation.dropFilmActorTwice', 'Mutation.dropInventoryUnits', 'Mutation.dropInventoryUnitOfStore')",
+    rows: """
+  coordinate,                        column_name,  kind,   clause, may_be_absent
+  Mutation.dropFilmsTitled,          title,        DELETE, WHERE,  FALSE
+  Mutation.dropFilmActorTwice,       actor_id,     DELETE, WHERE,  FALSE
+  Mutation.dropFilmActorTwice,       film_id,      DELETE, WHERE,  FALSE
+  Mutation.dropInventoryUnits,       inventory_id, DELETE, WHERE,  FALSE
+  Mutation.dropInventoryUnitOfStore, inventory_id, DELETE, WHERE,  FALSE
+  Mutation.dropInventoryUnitOfStore, store_id,     DELETE, WHERE,  FALSE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_write_returning",
+    where: "coordinate IN ('Mutation.dropFilmsTitled', 'Mutation.dropFilmActorTwice', 'Mutation.dropInventoryUnits')",
+    rows: """
+  coordinate,                  column_name
+  Mutation.dropFilmsTitled,    film_id
+  Mutation.dropFilmsTitled,    title
+  Mutation.dropFilmActorTwice, actor_id
+  Mutation.dropFilmActorTwice, film_id
+  Mutation.dropInventoryUnits, inventory_id
+  Mutation.dropInventoryUnits, store_id
   """)
 
 extend schema @assertContains(relation: "graphitron_occurrence_identifying_write_column", rows: """
@@ -123,6 +169,8 @@ extend schema @assertContains(relation: "graphitron_occurrence_identifying_write
   Mutation.dropFilmActorsByRefs, film_id,    KEY
   Mutation.dropInventoryUnits, inventory_id, KEY
   Mutation.dropInventoryUnits, store_id,     DROPPED
+  Mutation.dropInventoryUnitOfStore, store_id, DROPPED
+  Mutation.dropInventoryUnitOfStore, store_id, FILTER
   """)
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

@@ -46,7 +46,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * answers every row its filter matched, from a list of filters or one; a key is read from inside a
  * grouping input field, from an id the written table's node decodes, or from ids of the tables its
  * foreign keys reference; a node keyed on more than the primary key carries the column the row held,
- * or the one the input sent where the key matched nothing. Each case runs in a
+ * or the one the input sent where the key matched nothing; a column two input fields bind is checked
+ * to agree before anything is deleted, a disagreement failing the call. Each case runs in a
  * transaction it rolls back, setting up the rows it deletes there.
  */
 @ExecutionTier
@@ -75,7 +76,7 @@ class DeleteEmitterExecutionTest {
             "dropFilm", "dropFilms", "dropFilmsStrict", "dropBinByCode", "dropFilmPayload", "dropFilmsPayload",
             "dropFilmsWithErrors", "dropFilmsOfTitle", "dropFilmsTitled", "dropFilmsTitledPayload",
             "dropFilmGrouped", "dropFilmActors", "dropFilmActorsByBareId", "dropFilmActorsByRefs",
-            "dropInventoryUnits");
+            "dropInventoryUnits", "dropFilmActorTwice", "dropInventoryUnitOfStore");
         var outbox = new OutboxEmitter.Runtime(ClassName.get(OutboxFailureRuntime.class).nestedClass("EmitException"),
             (member, coordinate) -> {
                 throw new AssertionError("the document's deletes carry no @outbox");
@@ -494,5 +495,69 @@ class DeleteEmitterExecutionTest {
         assertThatThrownBy(() -> run("dropFilmActorsByRefs",
                 tx -> Map.of("in", List.of(Map.of("actor", id("Actor", 1), "film", id("Film", MISSING)))), tx -> null))
             .isInstanceOfSatisfying(Failed.class, failed -> assertThat(failed.getCause()).isInstanceOf(zeroRowsMatched));
+    }
+
+    /** The film_actor rows of {@code film}. */
+    private static Function<DSLContext, Integer> castOf(int[] film) {
+        return tx -> tx.fetchCount(Tables.FILM_ACTOR, Tables.FILM_ACTOR.FILM_ID.eq(film[0]));
+    }
+
+    @Test
+    void aColumnTwoFieldsBindIsMatchedOnceWhereTheyAgree() {
+        int[] film = new int[1];
+        var ran = run("dropFilmActorTwice", tx -> {
+            film[0] = film(tx, title());
+            tx.insertInto(Tables.FILM_ACTOR, Tables.FILM_ACTOR.ACTOR_ID, Tables.FILM_ACTOR.FILM_ID).values(1, film[0]).execute();
+            return Map.of("in", Map.of("id", id("FilmActor", 1, film[0]), "filmId", film[0]));
+        }, castOf(film));
+        assertThat(ran.answered()).isEqualTo(id("FilmActor", 1, film[0]));
+        assertThat(ran.after()).isZero();
+        assertThat(ran.deletes()).isEqualTo(1);
+    }
+
+    @Test
+    void aColumnTwoFieldsBindFailsTheCallBeforeAnythingIsDeletedWhereTheyDisagree() {
+        int[] film = new int[2];
+        assertThatThrownBy(() -> run("dropFilmActorTwice", tx -> {
+            film[0] = film(tx, title());
+            film[1] = film(tx, title());
+            tx.insertInto(Tables.FILM_ACTOR, Tables.FILM_ACTOR.ACTOR_ID, Tables.FILM_ACTOR.FILM_ID).values(1, film[0]).execute();
+            tx.insertInto(Tables.FILM_ACTOR, Tables.FILM_ACTOR.ACTOR_ID, Tables.FILM_ACTOR.FILM_ID).values(1, film[1]).execute();
+            return Map.of("in", Map.of("id", id("FilmActor", 1, film[0]), "filmId", film[1]));
+        }, tx -> List.of(castOf(new int[] {film[0]}).apply(tx), castOf(new int[] {film[1]}).apply(tx))))
+            .isInstanceOfSatisfying(Failed.class, failed -> {
+                assertThat(failed.getCause()).isInstanceOf(graphql.GraphqlErrorException.class)
+                    .hasMessageContaining("Conflicting values supplied for");
+                assertThat(failed.left).as("neither row is deleted").isEqualTo(List.of(1, 1));
+            });
+    }
+
+    @Test
+    void aNodeKeysTailAFieldFiltersOnMustAgreeWithTheId() {
+        int[] inventory = new int[1];
+        Setup setup = tx -> {
+            int film = film(tx, title());
+            inventory[0] = tx.insertInto(Tables.INVENTORY, Tables.INVENTORY.INVENTORY_ID, Tables.INVENTORY.FILM_ID,
+                    Tables.INVENTORY.STORE_ID)
+                .values(1_000_000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(1_000_000), film, 2)
+                .returning(Tables.INVENTORY.INVENTORY_ID).fetchOne(Tables.INVENTORY.INVENTORY_ID);
+            return Map.of();
+        };
+        Function<DSLContext, Integer> left = tx -> tx.fetchCount(Tables.INVENTORY,
+            Tables.INVENTORY.INVENTORY_ID.eq(inventory[0]));
+        assertThatThrownBy(() -> run("dropInventoryUnitOfStore", tx -> {
+            setup.arguments(tx);
+            return Map.of("in", Map.of("id", id("InventoryUnit", inventory[0], 1), "storeId", 2));
+        }, left))
+            .isInstanceOfSatisfying(Failed.class, failed -> {
+                assertThat(failed.getCause()).isInstanceOf(graphql.GraphqlErrorException.class);
+                assertThat(failed.left).isEqualTo(1);
+            });
+        var ran = run("dropInventoryUnitOfStore", tx -> {
+            setup.arguments(tx);
+            return Map.of("in", Map.of("id", id("InventoryUnit", inventory[0], 2), "storeId", 2));
+        }, left);
+        assertThat(ran.answered()).isEqualTo(id("InventoryUnit", inventory[0], 2));
+        assertThat(ran.after()).isZero();
     }
 }

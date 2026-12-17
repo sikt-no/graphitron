@@ -1,20 +1,32 @@
 # What the store states for an update beside the roles of its columns: the key its input covers, the
-# columns it binds more than once, and what an explicit null for a nullable reference clears.
+# columns it binds more than once, the one clause of its statement each column lands in, what its
+# RETURNING carries, what an explicit null for a nullable reference clears, and, for a list, the order
+# it answers in and its empty answer.
 #
 # The covered key is the primary key where the input covers it, else the first unique key it covers:
 # Mutation.relabelBinByCode covers storage_bin's unique code, and Mutation.relabelBin, binding bin_id
 # and code both, the primary key.
 #
-# Several inputs binding one column must agree, whatever their roles, and the update checks it before
-# anything is written (reading AGREE):
+# Several inputs binding one column must agree, whatever their roles and whatever the verb, and the
+# write checks it before anything is written (reading AGREE):
 # - Mutation.reparentScene keys film_scene by its own id, (film_id, scene_no), and points it at its
 #   parent through film_scene's foreign key to itself, (film_id, parent_scene_no): film_id twice.
 # - Mutation.reendorse sets endorsed_film by a plain field and by a Film id the foreign key carries.
 # - Mutation.repointItem names catalogue_item's tenant_id through two ids whose foreign keys straddle
 #   the key, the catalogue's and the shelf's.
 # - Mutation.rebookmarkTwice sets bookmarked_film through two Film ids.
-# A delete's overlap filters instead (reading FILTER): Mutation.dropSceneTwice binds film_id by the
-# scene's id and by a plain field, and fails on a miss.
+# - Mutation.dropSceneTwice, a delete, binds film_id by the scene's id and by a plain field, and fails
+#   on a miss: a delete's bindings agree as an update's do.
+#
+# Each column lands in one clause. A column some binding holds as the key is matched on and never set:
+# reparentScene's film_id, its own id's KEY and its parent's SET, is WHERE, and repointItem's tenant_id
+# too. Every other column an update binds is SET: reparentScene's parent_scene_no and label. A SET
+# column every binding of which a call may leave out may be absent (parent_scene_no, label, the
+# shared endorsed_film of reendorse); one a required field sets may not (reendorseFirmly's). The
+# RETURNING carries the primary key and every WHERE column: relabelBinByCode returns bin_id and code.
+#
+# Mutation.relabelBins, a list of inputs answered as a list of the table's type, owes its answer in the
+# order of in and answers an empty list empty; the single relabelBin owes neither.
 #
 # A reference given null clears only what nothing else sets or holds as a key:
 # - reparentScene's parent: film_id is KEPT, the row's own id holding it, and parent_scene_no CLEARED.
@@ -92,6 +104,7 @@ type Mutation {
   relabelBinByCode(in: BinCodeInput!): StorageBin @mutation(typeName: UPDATE)
   relabelBin(in: BinInput!): StorageBin @mutation(typeName: UPDATE)
   repointItem(in: RepointItemInput!): CatalogueItem @mutation(typeName: UPDATE)
+  relabelBins(in: [BinInput!]!): [StorageBin!] @mutation(typeName: UPDATE)
   dropSceneTwice(in: SceneDropInput!): ID @mutation(typeName: DELETE, table: "film_scene", failOnMissing: true)
 }
 
@@ -106,6 +119,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_k
   Mutation.relabelBinByCode,    UPDATE, storage_bin_code_key
   Mutation.relabelBin,          UPDATE, storage_bin_pkey
   Mutation.repointItem,         UPDATE, catalogue_item_pkey
+  Mutation.relabelBins,         UPDATE, storage_bin_pkey
   Mutation.dropSceneTwice,      DELETE, film_scene_pkey
   """)
 
@@ -117,7 +131,63 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_o
   Mutation.reendorseFirmly,     endorsed_film,   UPDATE, AGREE
   Mutation.rebookmarkTwice,     bookmarked_film, UPDATE, AGREE
   Mutation.repointItem,         tenant_id,       UPDATE, AGREE
-  Mutation.dropSceneTwice,      film_id,         DELETE, FILTER
+  Mutation.dropSceneTwice,      film_id,         DELETE, AGREE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_clause", rows: """
+  coordinate,                   column_name,     kind,   clause, may_be_absent
+  Mutation.reparentScene,       film_id,         UPDATE, WHERE,  FALSE
+  Mutation.reparentScene,       scene_no,        UPDATE, WHERE,  FALSE
+  Mutation.reparentScene,       parent_scene_no, UPDATE, SET,    TRUE
+  Mutation.reparentScene,       label,           UPDATE, SET,    TRUE
+  Mutation.reparentSceneFirmly, film_id,         UPDATE, WHERE,  FALSE
+  Mutation.reparentSceneFirmly, scene_no,        UPDATE, WHERE,  FALSE
+  Mutation.reparentSceneFirmly, parent_scene_no, UPDATE, SET,    FALSE
+  Mutation.reendorse,           endorsement_id,  UPDATE, WHERE,  FALSE
+  Mutation.reendorse,           endorsed_film,   UPDATE, SET,    TRUE
+  Mutation.reendorseFirmly,     endorsement_id,  UPDATE, WHERE,  FALSE
+  Mutation.reendorseFirmly,     endorsed_film,   UPDATE, SET,    FALSE
+  Mutation.rebookmark,          bookmark_id,     UPDATE, WHERE,  FALSE
+  Mutation.rebookmark,          bookmarked_film, UPDATE, SET,    TRUE
+  Mutation.rebookmarkTwice,     bookmark_id,     UPDATE, WHERE,  FALSE
+  Mutation.rebookmarkTwice,     bookmarked_film, UPDATE, SET,    TRUE
+  Mutation.relabelBinByCode,    code,            UPDATE, WHERE,  FALSE
+  Mutation.relabelBinByCode,    label,           UPDATE, SET,    TRUE
+  Mutation.relabelBin,          bin_id,          UPDATE, WHERE,  FALSE
+  Mutation.relabelBin,          code,            UPDATE, SET,    FALSE
+  Mutation.relabelBin,          label,           UPDATE, SET,    TRUE
+  Mutation.repointItem,         tenant_id,       UPDATE, WHERE,  FALSE
+  Mutation.repointItem,         item_no,         UPDATE, WHERE,  FALSE
+  Mutation.repointItem,         catalog_code,    UPDATE, SET,    FALSE
+  Mutation.repointItem,         shelf_code,      UPDATE, SET,    TRUE
+  Mutation.relabelBins,         bin_id,          UPDATE, WHERE,  FALSE
+  Mutation.relabelBins,         code,            UPDATE, SET,    FALSE
+  Mutation.relabelBins,         label,           UPDATE, SET,    TRUE
+  Mutation.dropSceneTwice,      film_id,         DELETE, WHERE,  FALSE
+  Mutation.dropSceneTwice,      scene_no,        DELETE, WHERE,  FALSE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_write_returning",
+    where: "coordinate IN ('Mutation.relabelBinByCode', 'Mutation.reparentScene', 'Mutation.repointItem')", rows: """
+  coordinate,                column_name
+  Mutation.relabelBinByCode, bin_id
+  Mutation.relabelBinByCode, code
+  Mutation.reparentScene,    film_id
+  Mutation.reparentScene,    scene_no
+  Mutation.repointItem,      tenant_id
+  Mutation.repointItem,      item_no
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_input_order",
+    where: "coordinate IN ('Mutation.relabelBins', 'Mutation.relabelBin')", rows: """
+  coordinate,           argument_coordinate,      declared_by
+  Mutation.relabelBins, Mutation.relabelBins(in:), WRITE_SHAPE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_empty",
+    where: "coordinate IN ('Mutation.relabelBins', 'Mutation.relabelBin')", rows: """
+  coordinate,           empty
+  Mutation.relabelBins, LIST
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_null_clear", rows: """

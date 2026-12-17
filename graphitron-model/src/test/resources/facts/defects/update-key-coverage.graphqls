@@ -163,6 +163,16 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_o
   Mutation.restockInventoryUnit, store_id,    UPDATE, AGREE
   """)
 
+# store_id, dropped by the unit's own id and set by storeId, is matched on and not set: an update does
+# not move the row its id names. Retitling a film by its key sets title alone.
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_clause", where: "coordinate IN ('Mutation.restockInventoryUnit', 'Mutation.retitleFilm')", rows: """
+  coordinate,                    column_name,  kind,   clause, may_be_absent
+  Mutation.restockInventoryUnit, inventory_id, UPDATE, WHERE,  FALSE
+  Mutation.restockInventoryUnit, store_id,     UPDATE, WHERE,  FALSE
+  Mutation.retitleFilm,          film_id,      UPDATE, WHERE,  FALSE
+  Mutation.retitleFilm,          title,        UPDATE, SET,    TRUE
+  """)
+
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_key", rows: """
   coordinate,                    kind,   key_constraint
   Mutation.touchFilm,            UPDATE, film_pkey

@@ -10,15 +10,13 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONDITION_PARENT_KEYS_FILL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RETURNING;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.noCondition;
 
 /**
  * The {@code occurrence-bindings} stage: what each occurrence binds once {@link OccurrenceDepths} has
- * resolved where every occurrence's rows come from. The producers' lifts, the node ids and the key
- * columns each write's RETURNING carries off them, the columns
+ * resolved where every occurrence's rows come from. The producers' lifts, the node ids, the columns
  * a node id's key is carried back to through its path's one foreign key, and the key
  * columns argMapping paths project out of them, the columns and how a caller's value becomes each, the nesting fields read off their
  * parent's row, the vouchers, the {@code @externalField} expressions and their calls, the tables and
@@ -48,14 +46,6 @@ public final class OccurrenceBindings {
         OccurrenceNestings.write(dsl, graph);
         OccurrenceLifts.write(dsl, graph);
         OccurrenceNodeIds.write(dsl, graph);
-        // The columns each write's RETURNING carries: the written table's primary key, and the key of
-        // the node the id decisions just written say a field of the write encodes off the written row.
-        var wr = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RETURNING;
-        RuleText.stage(dsl, wr, List.of(wr.GRAPH_NAME, wr.COORDINATE, wr.COLUMN_NAME),
-            List.of(wr.GRAPH_NAME, wr.COORDINATE, wr.COLUMN_NAME, wr.TABLE_SOURCE_NAME, wr.TABLE_SCHEMA,
-                wr.TABLE_NAME),
-            noCondition(), "graphitron", "occurrence-bindings", "graphitron_occurrence_producer_write_returning_rule",
-            graph);
         OccurrenceForeignNodeIds.write(dsl, graph);
         OccurrenceNodeIdCarriedColumns.write(dsl, graph);
         LandingKeyColumns.write(dsl, graph);

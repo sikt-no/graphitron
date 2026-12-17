@@ -5378,6 +5378,14 @@ input DeleteFilmActorByNodeIdInput {
     id: ID! @nodeId(typeName: "FilmActor")
 }
 
+# A DELETE input binding film_id twice, by the FilmActor id and by a plain field: the two must
+# agree, a disagreement failing the call before anything is deleted, and the statement matches
+# film_id once.
+input DeleteFilmActorTwiceInput {
+    id: ID! @nodeId(typeName: "FilmActor")
+    filmId: Int! @field(name: "film_id")
+}
+
 # R130 execution-tier fixture: single-PK @node type whose PK column (`id`) is a
 # client-supplied varchar (not SERIAL), so `id: ID! @nodeId` on an INSERT input
 # classifies as ColumnField with NodeIdDecodeKeys extraction. Drives the
@@ -6350,6 +6358,9 @@ type Mutation {
     # column.
     deleteFilmActorByNodeId(in: DeleteFilmActorByNodeIdInput!): ID @mutation(typeName: DELETE, table: "film_actor")
     deleteFilmActorsByNodeId(in: [DeleteFilmActorByNodeIdInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film_actor")
+    # film_id bound by the id and by a plain field, which must agree before anything is deleted.
+    # Pinned by DmlBulkMutationsExecutionTest's deleteFilmActorTwice cases.
+    deleteFilmActorTwice(in: DeleteFilmActorTwiceInput!): ID @mutation(typeName: DELETE, table: "film_actor")
 
     # R266 execution-tier proof of the UK-covering single-row delete. The input covers the
     # UNIQUE `code` (not the PK), so the store identifies the row by the unique key; the emitted

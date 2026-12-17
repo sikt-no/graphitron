@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_CLAUSE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_MATCH;
@@ -14,6 +15,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_OVERLAP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_INPUT_ORDER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RETURNING;
 import static org.jooq.impl.DSL.noCondition;
 
 /**
@@ -24,8 +26,12 @@ import static org.jooq.impl.DSL.noCondition;
  * staged; then, for each update and delete, the key its input covers, into
  * {@code graphitron_occurrence_identifying_write_key}, the columns its input binds and their roles, into
  * {@code graphitron_occurrence_identifying_write_column}, the columns it binds more than once, into
- * {@code graphitron_occurrence_identifying_write_overlap}, how many rows it matches and hands, into
- * {@code graphitron_occurrence_identifying_write_match}, what a key matching no row reads as, into
+ * {@code graphitron_occurrence_identifying_write_overlap}, the one clause of its statement each column
+ * lands in, into {@code graphitron_occurrence_identifying_write_clause}, how many rows it matches and
+ * hands, into {@code graphitron_occurrence_identifying_write_match}, the columns every write's
+ * RETURNING carries, the primary key, a node key an id it hands encodes, and the columns an update or
+ * a delete matches on, into {@code graphitron_occurrence_producer_write_returning}, what a key matching
+ * no row reads as, into
  * {@code graphitron_occurrence_identifying_write}, and what an explicit null for an update's nullable
  * reference clears, into {@code graphitron_occurrence_identifying_write_null_clear}, each read off those
  * staged before it; last, the defects of a {@code @lookupKey} those keys cannot state, of a delete whose
@@ -73,10 +79,23 @@ public final class OccurrenceLookupKeys {
             List.of(ov.GRAPH_NAME, ov.COORDINATE, ov.COLUMN_NAME, ov.KIND, ov.READING, ov.TABLE_SOURCE_NAME,
                 ov.TABLE_SCHEMA, ov.TABLE_NAME),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_identifying_write_overlap_rule", graph);
+        var cl = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_CLAUSE;
+        RuleText.stage(dsl, cl, List.of(cl.GRAPH_NAME, cl.COORDINATE, cl.COLUMN_NAME),
+            List.of(cl.GRAPH_NAME, cl.COORDINATE, cl.COLUMN_NAME, cl.KIND, cl.CLAUSE, cl.MAY_BE_ABSENT,
+                cl.TABLE_SOURCE_NAME, cl.TABLE_SCHEMA, cl.TABLE_NAME),
+            noCondition(), "graphitron", STAGE, "graphitron_occurrence_identifying_write_clause_rule", graph);
         var im = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_MATCH;
         RuleText.stage(dsl, im, List.of(im.GRAPH_NAME, im.COORDINATE),
             List.of(im.GRAPH_NAME, im.COORDINATE, im.MATCHES, im.HANDS),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_identifying_write_match_rule", graph);
+        // Every write's RETURNING, an insert's among them: the columns an update or a delete matches on
+        // are the clauses just staged, so the relation is written here rather than beside the node id
+        // decisions it also reads.
+        var wr = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RETURNING;
+        RuleText.stage(dsl, wr, List.of(wr.GRAPH_NAME, wr.COORDINATE, wr.COLUMN_NAME),
+            List.of(wr.GRAPH_NAME, wr.COORDINATE, wr.COLUMN_NAME, wr.TABLE_SOURCE_NAME, wr.TABLE_SCHEMA,
+                wr.TABLE_NAME),
+            noCondition(), "graphitron", STAGE, "graphitron_occurrence_producer_write_returning_rule", graph);
         var iw = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE;
         RuleText.stage(dsl, iw, List.of(iw.GRAPH_NAME, iw.COORDINATE),
             List.of(iw.GRAPH_NAME, iw.COORDINATE, iw.KIND, iw.ON_MISS),

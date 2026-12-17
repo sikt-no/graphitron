@@ -76,6 +76,44 @@ public final class NodeIdDecodeEmitter {
     }
 
     /**
+     * Decodes the {@code String} local {@code id} into {@code target} as {@link #into} does, except
+     * that the decode checks nothing itself: the id is decoded into a record of its own, refused where
+     * {@code decodeInto} answers null for it, and each of its columns copied into {@code target}. A
+     * column named in {@code agree}, by its generated name, that another writer already set on
+     * {@code target} is checked instead, both values as the column holds them, each written through the
+     * column's own conversion, and a disagreement fails
+     * the request naming the input field {@code label}. Which columns are checked is its caller's to
+     * say, from the store.
+     */
+    public static void agreeing(MethodSpec.Builder method, CodeBlock target, NodeIdDecodeQuery.Decode d, String id,
+                                java.util.Set<String> agree, String label, Runtime runtime) {
+        var record = SessionIdentityRows.classOf(d.recordClass());
+        var decoded = "decoded" + Character.toUpperCase(id.charAt(0)) + id.substring(1);
+        method.addStatement("$T $L = $T.decodeInto(new $T(), $S, $L, $L)",
+                record, decoded, runtime.nodeIdEncoder(), record, d.typeId(), id, columns(d))
+            .beginControlFlow("if ($L == null)", decoded)
+            .addCode(refuse(d, id, runtime))
+            .endControlFlow();
+        var table = SessionIdentityRows.classOf(d.tablesClass());
+        for (var column : d.columnJavaNames()) {
+            var field = CodeBlock.of("$T.$L.$L", table, d.tableField(), column);
+            if (agree.contains(column)) {
+                method.beginControlFlow("if ($L.touched($L))", target, field)
+                    .beginControlFlow("if (!$T.equals($L.get($L), $L.get($L)))",
+                        java.util.Objects.class, target, field, decoded, field)
+                    .addStatement("throw $T.newErrorException().message($S).build()",
+                        ClassName.get("graphql", "GraphqlErrorException"), "Conflicting values supplied for " + label)
+                    .endControlFlow()
+                    .nextControlFlow("else")
+                    .addStatement("$L.set($L, $L.get($L))", target, field, decoded, field)
+                    .endControlFlow();
+            } else {
+                method.addStatement("$L.set($L, $L.get($L))", target, field, decoded, field);
+            }
+        }
+    }
+
+    /**
      * Decodes the {@code String} local {@code id} into a new record of the decode's table, declared
      * as {@code decoded}, refusing an id {@code decodeInto} answers null for.
      */

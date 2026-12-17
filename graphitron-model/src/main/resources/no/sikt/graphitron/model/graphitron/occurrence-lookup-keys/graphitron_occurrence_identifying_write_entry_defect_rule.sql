@@ -43,8 +43,7 @@ UNION ALL
 -- A delete whose input covers a key, without @mutation(failOnMissing: true), whose key matching no row
 -- has no answer, at the field, the detail saying why: UNIQUE_KEY, the input covers a unique key and
 -- not the primary key, which a row that is not there cannot be turned into; FILTER, a column is
--- filtered on beside the primary key, or bound twice, so a row the filter spares would be answered as
--- deleted; ID_COLUMNS, an id the write hands encodes a column beyond the primary key that no node id
+-- filtered on beside the primary key, so a row the filter spares would be answered as deleted; ID_COLUMNS, an id the write hands encodes a column beyond the primary key that no node id
 -- of the input carries, so nothing says what the missing row's id would have encoded.
 SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
        'MISSING_ROW_UNANSWERABLE',
@@ -63,8 +62,6 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
             THEN 'UNIQUE_KEY'
             WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column f
                           WHERE f.graph_name = w.graph_name AND f.coordinate = w.coordinate AND f.role = 'FILTER')
-              OR EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_overlap v
-                          WHERE v.graph_name = w.graph_name AND v.coordinate = w.coordinate)
             THEN 'FILTER'
             ELSE 'ID_COLUMNS' END,
        'occurrence-lookup-keys'

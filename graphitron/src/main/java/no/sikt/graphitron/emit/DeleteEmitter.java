@@ -21,19 +21,21 @@ import java.util.Objects;
  *
  * <p>The delete's body, {@code public static <field>Call(DataFetchingEnvironment env, DSLContext dsl)},
  * builds each input object the argument holds into the written table's jOOQ record
- * ({@link BuildEmitter#recordHelper}), then deletes the rows they name in one statement, inside the
- * transaction graphitron owns ({@link OwnedTransactionBody}), with the {@code @outbox} companions the
+ * ({@link BuildEmitter#identifyingRecordHelper}), checking that the input fields binding one column
+ * agree on it where {@code graphitron_occurrence_identifying_write_overlap} states the column, a
+ * disagreement failing the call before anything is deleted; then deletes the rows they name in one
+ * statement, inside the transaction graphitron owns ({@link OwnedTransactionBody}), with the {@code @outbox} companions the
  * store states for the field:
  *
  * <pre>{@code
  * DELETE FROM film WHERE (film_id) IN ((?), (?), ...) RETURNING film_id
  * }</pre>
  *
- * <p>The {@code WHERE} compares the columns the store gives the role of a key or a filter
- * ({@code graphitron_occurrence_identifying_write_column}), each input object a row of values; a field
+ * <p>The {@code WHERE} compares the columns the store states the delete matches on, each once
+ * ({@code graphitron_occurrence_identifying_write_clause}), each input object a row of values; a field
  * the client left out reads as {@code NULL} and matches no row. The statement returns the columns
- * {@code graphitron_occurrence_producer_write_returning} states, and the key's columns besides. Where
- * the input covers a key, the rows deleted are matched back to the inputs by it, so the answer is in
+ * {@code graphitron_occurrence_producer_write_returning} states, the key and the matched columns among
+ * them. Where the input covers a key, the rows deleted are matched back to the inputs by it, so the answer is in
  * the input's order and a key named twice is answered in each place. A key matching no row reads as
  * {@code graphitron_occurrence_identifying_write} says: answered with the input that named it, whose
  * record holds the key and the node key columns its id decoded; or, with
@@ -119,7 +121,8 @@ public final class DeleteEmitter {
         var helpers = new ArrayList<MethodSpec>();
         var payloadFields = new LinkedHashMap<String, MethodSpec>();
         String recordHelper = row.name() + "Record";
-        helpers.add(BuildEmitter.recordHelper(row.build().build(), recordHelper, runtime.decode()));
+        helpers.add(BuildEmitter.identifyingRecordHelper(row.build().build(), recordHelper, runtime.decode(),
+            row.agree().stream().map(LiftQuery.KeyColumn::javaName).collect(java.util.stream.Collectors.toSet())));
 
         var record = recordClass(row);
         var table = CodeBlock.of("$T.$L", CatalogRefs.className(row.table().constantsClassName()),
@@ -132,12 +135,14 @@ public final class DeleteEmitter {
                 returningColumns.add(c);
             }
         }
-        // The key's columns, which the rows deleted are matched back to the inputs by.
-        for (var c : row.key()) {
-            if (!returningNames.contains(c.javaName())) {
-                returningNames.add(c.javaName());
-                returningColumns.add(c);
-            }
+        // The key's columns, which the rows deleted are matched back to the inputs by, are among the
+        // columns the store states the RETURNING carries.
+        var unreturned = row.key().stream().map(LiftQuery.KeyColumn::javaName)
+            .filter(c -> !returningNames.contains(c)).toList();
+        if (!unreturned.isEmpty()) {
+            throw new IllegalStateException("Graphitron generator bug (delete): " + row.coordinate()
+                + " matches its rows back to the inputs by its key, and the store states its RETURNING carries no "
+                + unreturned);
         }
         var returned = CodeBlock.join(returningColumns.stream()
             .map(c -> CodeBlock.of("$L.$L", table, c.javaName())).toList(), ", ");

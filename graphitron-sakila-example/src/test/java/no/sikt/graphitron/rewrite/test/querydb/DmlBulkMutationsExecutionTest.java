@@ -915,6 +915,46 @@ class DmlBulkMutationsExecutionTest {
     }
 
     @Test
+    void deleteFilmActorTwice_bindingsAgree_deletesTheRowTheyName() {
+        // film_id is bound by the FilmActor id and by the plain filmId; the two agree, so the row is
+        // deleted and the call answers the id it was sent.
+        inRolledBackTransaction(tx -> {
+            int film = insertFilm("DML-BULK-CAST-" + java.util.UUID.randomUUID());
+            seedFilmActor(tx, 1, film);
+            String nodeId = NodeIdEncoder.encode("FilmActor", 1, film);
+            Map<String, Object> data = execute(tx, """
+                mutation { deleteFilmActorTwice(in: { id: "%s", filmId: %d }) }
+                """.formatted(nodeId, film));
+            assertThat(data.get("deleteFilmActorTwice")).isEqualTo(nodeId);
+            assertThat(countFilmActor(tx, 1, film)).isZero();
+        });
+    }
+
+    @Test
+    void deleteFilmActorTwice_bindingsDisagree_failsBeforeDeletingAnything() {
+        // The id names (1, film) and filmId names another film: the store states the two bindings
+        // of film_id must agree, so the call fails before the statement runs, and neither the row
+        // the id names nor the row the plain field would name is deleted.
+        inRolledBackTransaction(tx -> {
+            int film = insertFilm("DML-BULK-CAST-" + java.util.UUID.randomUUID());
+            int other = insertFilm("DML-BULK-CAST-" + java.util.UUID.randomUUID());
+            seedFilmActor(tx, 1, film);
+            seedFilmActor(tx, 1, other);
+            String nodeId = NodeIdEncoder.encode("FilmActor", 1, film);
+            graphql.ExecutionResult result = executeRaw(tx, """
+                mutation { deleteFilmActorTwice(in: { id: "%s", filmId: %d }) }
+                """.formatted(nodeId, other));
+            // The disagreement is no client error the fetcher passes through, so the client reads a
+            // redacted reference; the emitter's own test pins the message.
+            assertThat(result.getErrors()).singleElement()
+                .satisfies(e -> assertThat(e.getMessage()).contains("Reference:"));
+            assertThat(((Map<String, Object>) result.getData()).get("deleteFilmActorTwice")).isNull();
+            assertThat(countFilmActor(tx, 1, film)).isEqualTo(1);
+            assertThat(countFilmActor(tx, 1, other)).isEqualTo(1);
+        });
+    }
+
+    @Test
     void deleteFilmActorByNodeId_malformedId_failsWithTheDecodeClientError() {
         graphql.ExecutionResult result = executeRaw("""
             mutation { deleteFilmActorByNodeId(in: { id: "not-a-node-id" }) }

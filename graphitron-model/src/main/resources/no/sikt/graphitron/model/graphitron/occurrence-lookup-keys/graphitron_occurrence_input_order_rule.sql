@@ -4,8 +4,8 @@
 -- argument naming one item per element, answered with one item per element. Two things declare one.
 -- A root lookup whose @lookupKey argument is a list, the first such argument in declaration order
 -- where several parallel lists key it; a child lookup, @splitQuery or inline, answers its parent and
--- is no root field, so it declares nothing. And by shape alone, an insert, a delete or a routine on the mutation
--- root whose field returns a list and takes exactly one list argument, whose elements, scalars or input
+-- is no root field, so it declares nothing. And by shape alone, an insert, an update, a delete or a
+-- routine on the mutation root whose field returns a list and takes exactly one list argument, whose elements, scalars or input
 -- objects, it writes one each; only list arguments are counted, so scalars beside the list, a routine's
 -- customer id say, leave the shape whole. A filter list without @lookupKey on a query field declares
 -- nothing. Each kind's reader decides how it keeps the order.
@@ -34,7 +34,7 @@ SELECT p.graph_name, p.coordinate, k.coordinate, 'WRITE_SHAPE'
   JOIN graphitron_occurrence k
     ON k.graph_name = p.graph_name AND k.parent_coordinate = p.coordinate AND k.kind = 'FIELD_ARGUMENT'
   JOIN graphitron_argument a ON a.graph_name = k.graph_name AND a.coordinate = k.element_coordinate
- WHERE p.graph_name = ?1 AND p.kind IN ('INSERT', 'DELETE', 'ROUTINE') AND p.start = 'ROOT' AND f.is_list AND a.is_list
+ WHERE p.graph_name = ?1 AND p.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE') AND p.start = 'ROOT' AND f.is_list AND a.is_list
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence k2
                      JOIN graphitron_argument a2
                        ON a2.graph_name = k2.graph_name AND a2.coordinate = k2.element_coordinate

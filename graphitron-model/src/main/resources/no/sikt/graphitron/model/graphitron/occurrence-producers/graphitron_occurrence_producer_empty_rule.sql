@@ -1,8 +1,9 @@
 -- Empty answer rule: the rows the occurrence-producers stage writes into graphitron_occurrence_producer_empty.
 -- A list of table-bound records answers an empty list: a service's whatever the method returns them
 -- in, a root lookup's, keyed by its own list of keys, given none of which it finds no row, and an
--- insert's, which writes no row for an empty list of inputs. A root delete's list of ids answers an
--- empty list too, deleting no row for an empty list of inputs. A node
+-- insert's, which writes no row for an empty list of inputs, and an update's, which sets none. A root
+-- update's or delete's list of ids answers an empty list too, writing no row for an empty list of
+-- inputs. A node
 -- fetcher decodes its ids rather than keying a table, and a filter's empty list filters nothing, so
 -- neither answers empty.
 SELECT r.graph_name,
@@ -14,11 +15,11 @@ SELECT r.graph_name,
  WHERE r.graph_name = ?1
    AND (r.table_name IS NOT NULL AND r.shape = 'RECORD_LIST'
         AND (p.kind = 'SERVICE'
-             OR p.kind = 'INSERT' AND p.start = 'ROOT'
+             OR p.kind IN ('INSERT', 'UPDATE') AND p.start = 'ROOT'
              OR p.kind = 'LOOKUP' AND p.start = 'ROOT'
                 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_node pn
                                  WHERE pn.graph_name = p.graph_name AND pn.coordinate = p.coordinate))
-        OR p.kind = 'DELETE' AND p.start = 'ROOT' AND r.shape = 'SCALAR'
+        OR p.kind IN ('UPDATE', 'DELETE') AND p.start = 'ROOT' AND r.shape = 'SCALAR'
            AND EXISTS (SELECT 1 FROM graphitron_occurrence o
                          JOIN graphitron_field f
                            ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

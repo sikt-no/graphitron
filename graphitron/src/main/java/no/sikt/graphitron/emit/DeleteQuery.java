@@ -16,11 +16,14 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILT_CLASS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_CLAUSE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_MATCH;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_OVERLAP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
+import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 
@@ -29,8 +32,10 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
  * builds into the written table's jOOQ record, the columns it matches rows by and what it hands back.
  * The store states the write ({@code graphitron_occurrence_producer_write}, kind {@code DELETE}), the
  * record the argument is built into ({@code graphitron_occurrence_built_class}, read through
- * {@link BuildQuery#writes}), the role each column the input binds plays
- * ({@code graphitron_occurrence_identifying_write_column}), what a key matching no row reads as
+ * {@link BuildQuery#writes}), the key its input covers ({@code graphitron_occurrence_identifying_write_key}),
+ * the columns its statement matches on ({@code graphitron_occurrence_identifying_write_clause}'s
+ * {@code WHERE} rows), the columns several inputs bind, which must agree
+ * ({@code graphitron_occurrence_identifying_write_overlap}), what a key matching no row reads as
  * ({@code graphitron_occurrence_identifying_write}), how many rows it hands
  * ({@code graphitron_occurrence_identifying_write_match}), the columns its RETURNING carries
  * ({@code graphitron_occurrence_producer_write_returning}), and the answer: the node ids of the rows
@@ -51,10 +56,12 @@ public final class DeleteQuery {
      * matches rows by, the key among them, the columns its RETURNING carries, what a key matching no
      * row reads as, and the answer.
      *
-     * @param match   the columns the statement's {@code WHERE} compares, the key's and the filter's, in
-     *                the written table's column order
+     * @param match   the columns the statement's {@code WHERE} compares, the key's and the filter's, each
+     *                once, in the written table's column order
      * @param key     the columns of the key the input covers, in the written table's column order; empty
      *                where it covers none, and the delete removes every row its filter matches
+     * @param agree   the columns several input fields bind, each checked to agree before anything is
+     *                deleted, in the written table's column order
      * @param onMiss  what a key matching no row reads as; empty where the input covers no key
      * @param handsMany whether the delete hands its answer many rows, as the store decides it: a list
      *                argument, or every row a filter matches where the input covers no key
@@ -62,8 +69,8 @@ public final class DeleteQuery {
     public record Row(String coordinate, String typeName, String fieldName, String argumentName,
                       boolean argumentList, BuildQuery.Result.Columns build, LiftQuery.Table table,
                       List<LiftQuery.KeyColumn> match, List<LiftQuery.KeyColumn> key,
-                      List<LiftQuery.KeyColumn> returning, Optional<OnMiss> onMiss, boolean handsMany,
-                      Answer answer) {
+                      List<LiftQuery.KeyColumn> agree, List<LiftQuery.KeyColumn> returning,
+                      Optional<OnMiss> onMiss, boolean handsMany, Answer answer) {
         public Row {
             Objects.requireNonNull(coordinate, "coordinate");
             Objects.requireNonNull(argumentName, "argumentName");
@@ -71,6 +78,7 @@ public final class DeleteQuery {
             Objects.requireNonNull(table, "table");
             match = List.copyOf(match);
             key = List.copyOf(key);
+            agree = List.copyOf(agree);
             returning = List.copyOf(returning);
             Objects.requireNonNull(onMiss, "onMiss");
             Objects.requireNonNull(answer, "answer");
@@ -136,8 +144,6 @@ public final class DeleteQuery {
     private record Delete(String coordinate, String typeName, String fieldName, String namedType, boolean list,
                           String shape, String argumentCoordinate, String argumentName, boolean argumentList,
                           boolean handsMany, LiftQuery.Table table) {}
-
-    private record Role(LiftQuery.KeyColumn column, String role) {}
 
     /**
      * Every delete with what its fetchers are rendered from beside it: the frames, the connections the
@@ -224,7 +230,9 @@ public final class DeleteQuery {
         var nodes = InsertQuery.nodeTypes(store);
         var fields = InsertQuery.payloadFields(store, "DELETE");
         var returning = InsertQuery.returning(store, "DELETE");
-        var roles = roles(store);
+        var matches = clauses(store);
+        var keys = keys(store);
+        var agreements = agreements(store);
         var misses = misses(store);
         var out = new ArrayList<Row>();
         for (var delete : deletes(store)) {
@@ -233,10 +241,8 @@ public final class DeleteQuery {
             if (!(build instanceof BuildQuery.Result.Columns columns) || returned == null) {
                 continue;
             }
-            var columnRoles = roles.getOrDefault(delete.coordinate(), List.of());
-            var match = columnRoles.stream().filter(r -> r.role().equals("KEY") || r.role().equals("FILTER"))
-                .map(Role::column).toList();
-            var key = columnRoles.stream().filter(r -> r.role().equals("KEY")).map(Role::column).toList();
+            var match = matches.getOrDefault(delete.coordinate(), List.of());
+            var key = keys.getOrDefault(delete.coordinate(), List.of());
             var onMiss = Optional.ofNullable(misses.get(delete.coordinate())).map(OnMiss::valueOf);
             if (!key.isEmpty() && onMiss.isEmpty() || match.isEmpty()) {
                 continue;
@@ -267,7 +273,8 @@ public final class DeleteQuery {
                 continue;
             }
             out.add(new Row(delete.coordinate(), delete.typeName(), delete.fieldName(), delete.argumentName(),
-                delete.argumentList(), columns, delete.table(), match, key, returned, onMiss, delete.handsMany(),
+                delete.argumentList(), columns, delete.table(), match, key,
+                agreements.getOrDefault(delete.coordinate(), List.of()), returned, onMiss, delete.handsMany(),
                 answer));
         }
         return List.copyOf(out);
@@ -313,26 +320,62 @@ public final class DeleteQuery {
     }
 
     /**
-     * The role each column a delete's input binds plays, by the delete, once per column in the written
-     * table's column order: a column two input fields bind plays the role the store gave it once.
+     * The columns each delete's statement matches on, its {@code WHERE} clauses, by the delete, each
+     * once in the written table's column order.
      */
-    private static Map<String, List<Role>> roles(StoreHandle store) {
-        var ic = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_COLUMN;
+    private static Map<String, List<LiftQuery.KeyColumn>> clauses(StoreHandle store) {
+        var cl = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_CLAUSE;
         var c = SQL_COLUMN;
-        var out = new LinkedHashMap<String, List<Role>>();
-        store.dsl().selectDistinct(ic.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, ic.ROLE, c.ORDINAL,
-                c.DATABASE_TYPE)
-            .from(ic)
-            .join(c).on(c.SOURCE_NAME.eq(ic.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(ic.TABLE_SCHEMA),
-                c.TABLE_NAME.eq(ic.TABLE_NAME), c.COLUMN_NAME.eq(ic.COLUMN_NAME))
-            .where(ic.GRAPH_NAME.eq(store.graphName()), ic.KIND.eq("DELETE"))
-            .orderBy(ic.COORDINATE, c.ORDINAL)
-            .forEach(r -> {
-                var roles = out.computeIfAbsent(r.value1(), k -> new ArrayList<>());
-                if (roles.stream().noneMatch(x -> x.column().sqlName().equals(r.value2()))) {
-                    roles.add(new Role(new LiftQuery.KeyColumn(r.value2(), r.value3(), r.value4(), r.value7()), r.value5()));
-                }
-            });
+        return grouped(store.dsl()
+            .select(cl.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE)
+            .from(cl)
+            .join(c).on(c.SOURCE_NAME.eq(cl.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(cl.TABLE_SCHEMA),
+                c.TABLE_NAME.eq(cl.TABLE_NAME), c.COLUMN_NAME.eq(cl.COLUMN_NAME))
+            .where(cl.GRAPH_NAME.eq(store.graphName()), cl.KIND.eq("DELETE"), cl.CLAUSE.eq("WHERE"))
+            .orderBy(cl.COORDINATE, c.ORDINAL)
+            .fetch());
+    }
+
+    /** The columns of the key each delete's input covers, by the delete, in the written table's column order. */
+    private static Map<String, List<LiftQuery.KeyColumn>> keys(StoreHandle store) {
+        var ik = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_KEY;
+        var kc = SQL_CONSTRAINT_COLUMN;
+        var c = SQL_COLUMN;
+        return grouped(store.dsl()
+            .select(ik.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE)
+            .from(ik)
+            .join(kc).on(kc.SOURCE_NAME.eq(ik.TABLE_SOURCE_NAME), kc.TABLE_SCHEMA.eq(ik.TABLE_SCHEMA),
+                kc.TABLE_NAME.eq(ik.TABLE_NAME), kc.CONSTRAINT_NAME.eq(ik.KEY_CONSTRAINT))
+            .join(c).on(c.SOURCE_NAME.eq(kc.SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
+                c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
+            .where(ik.GRAPH_NAME.eq(store.graphName()), ik.KIND.eq("DELETE"))
+            .orderBy(ik.COORDINATE, c.ORDINAL)
+            .fetch());
+    }
+
+    /**
+     * The columns several input fields of each delete bind, which the store reads as agreeing, by the
+     * delete, in the written table's column order.
+     */
+    private static Map<String, List<LiftQuery.KeyColumn>> agreements(StoreHandle store) {
+        var ov = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_OVERLAP;
+        var c = SQL_COLUMN;
+        return grouped(store.dsl()
+            .select(ov.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE)
+            .from(ov)
+            .join(c).on(c.SOURCE_NAME.eq(ov.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(ov.TABLE_SCHEMA),
+                c.TABLE_NAME.eq(ov.TABLE_NAME), c.COLUMN_NAME.eq(ov.COLUMN_NAME))
+            .where(ov.GRAPH_NAME.eq(store.graphName()), ov.KIND.eq("DELETE"), ov.READING.eq("AGREE"))
+            .orderBy(ov.COORDINATE, c.ORDINAL)
+            .fetch());
+    }
+
+    /** Rows of a delete's coordinate and a column's catalog facts, grouped by the delete in order. */
+    private static Map<String, List<LiftQuery.KeyColumn>> grouped(
+            org.jooq.Result<org.jooq.Record5<String, String, String, String, String>> rows) {
+        var out = new LinkedHashMap<String, List<LiftQuery.KeyColumn>>();
+        rows.forEach(r -> out.computeIfAbsent(r.value1(), k -> new ArrayList<>())
+            .add(new LiftQuery.KeyColumn(r.value2(), r.value3(), r.value4(), r.value5())));
         return out;
     }
 

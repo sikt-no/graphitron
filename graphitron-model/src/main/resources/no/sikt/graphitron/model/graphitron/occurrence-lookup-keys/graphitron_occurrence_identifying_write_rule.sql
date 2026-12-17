@@ -1,10 +1,11 @@
 -- Identifying write rule: the rows the occurrence-lookup-keys stage writes into
 -- graphitron_occurrence_identifying_write, what a key matching no row reads as, for every update or
 -- delete whose input covers a key, graphitron_occurrence_identifying_write_key's, read off the
--- columns, their overlaps and the match staged before it.
+-- columns, the RETURNING and the match staged before it.
 -- A delete: with @mutation(failOnMissing: true) the call fails. Without it the key is answered with
--- what the input sent, which needs an input keyed by exactly the primary key: every primary key column
--- bound once, no column filtered on beside it, and every column of the written row's node key that an
+-- what the input sent, which needs an input keyed by exactly the primary key: no column filtered on
+-- beside it, a column bound twice agreeing before anything is deleted so the key sent is one key, and
+-- every column of the written row's node key that an
 -- id the write hands encodes, beyond the primary key, decoded from a node id the input carries and
 -- dropped from the filter, so the answer is the id the client sent. A delete admitting neither has no
 -- row; the stage's defect says why.
@@ -15,8 +16,6 @@ SELECT r.graph_name, r.coordinate, r.kind, r.on_miss
                          AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column f
                                           WHERE f.graph_name = w.graph_name AND f.coordinate = w.coordinate
                                             AND f.role = 'FILTER')
-                         AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_overlap v
-                                          WHERE v.graph_name = w.graph_name AND v.coordinate = w.coordinate)
                          AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_write_returning rt
                                           WHERE rt.graph_name = w.graph_name AND rt.coordinate = w.coordinate
                                             AND NOT EXISTS (SELECT 1 FROM sql_constraint_column pk

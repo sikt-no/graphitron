@@ -1,7 +1,9 @@
--- Write returning rule: the rows the occurrence-bindings stage writes into
+-- Write returning rule: the rows the occurrence-lookup-keys stage writes into
 -- graphitron_occurrence_producer_write_returning, the columns of the written table a write's RETURNING
--- carries, once graphitron_occurrence_node_id_type has decided which node every id belongs to. The
--- written table's primary key, which every further read of the written rows lifts them by.
+-- carries, once graphitron_occurrence_node_id_type has decided which node every id belongs to and
+-- graphitron_occurrence_identifying_write_clause, staged just before, which columns an update or a
+-- delete matches on. The written table's primary key, which every further read of the written rows
+-- lifts them by.
 SELECT w.graph_name, w.coordinate, kc.column_name, w.table_source_name, w.table_schema, w.table_name
   FROM graphitron_occurrence_producer_write w
   JOIN sql_constraint k
@@ -46,3 +48,9 @@ SELECT w.graph_name, w.coordinate, nk.column_name, w.table_source_name, w.table_
    AND nk.table_name = w.table_name
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_several_types s
                     WHERE s.graph_name = t.graph_name AND s.coordinate = t.coordinate)
+UNION
+-- The columns an update or a delete matches its rows on, its WHERE: the key its input covers, which the
+-- rows written are matched back to the inputs by, and every column it filters on beside it.
+SELECT c.graph_name, c.coordinate, c.column_name, c.table_source_name, c.table_schema, c.table_name
+  FROM graphitron_occurrence_identifying_write_clause c
+ WHERE c.graph_name = ?1 AND c.clause = 'WHERE'
