@@ -73,7 +73,7 @@ A *kind* is the kind of place a defect is at: `ENTRY` (a written position in an 
 * `Outboxes.derive` ends with `ConfigurationDefects.write(dsl, graph, "outbox", "graphitron_outbox_configuration_defect_rule")`, after `EntryDefects.derive`. Once the prune is sliced, the order between the two writes does not matter; last is where a stage writes its defects. `Outboxes`' class javadoc names both kinds it raises.
 * `ConfigurationDefects`' class javadoc drops the outbox block, the `outbox` reads and the sentence "a stage prunes its defects by stage, so each stage writes one subtype". It says that the `configuration` stage judges the lint block, the session and `<begin><fields>`, and that `write` serves every stage raising configuration defects: `configuration`, `tenant-columns` and `outbox`.
 * `meta_stage_write` gains `('outbox', 'graphitron_configuration_defect')`. `configuration` keeps its row, since it still raises configuration defects.
-* `meta_stage_dependency` drops `('configuration', 'outbox')`: nothing `configuration` reads is written by `outbox`. The roster position stays (`outbox` 50, `configuration` 51), because `lint-findings` depends on `configuration` and the order is otherwise free; moving it buys nothing.
+* `meta_stage_dependency` drops `('configuration', 'outbox')`: nothing `configuration` reads is written by `outbox`. The roster position stays (`outbox` 52, `configuration` 53), because `lint-findings` depends on `configuration` and the order is otherwise free; moving it buys nothing.
 * `meta_stage_write_kind` gains no row. No stage rule reads `graphitron_configuration_defect` or `graphitron_defect`. Their readers are views and Java, which read after every stage. So the stage-order gate does not need the split declared. If `DefectStageGateTest` or `RelationRegistrationGateTest` asks for one anyway, follow the gate; that row is then `('outbox', 'graphitron_configuration_defect', 'stage', 'outbox')`, beside the entry defect's.
 
 ### DDL comments
@@ -123,3 +123,16 @@ Once the arms sit together under `outbox/`, the stage spells some graph-level an
 * "the common payload has no key reading `executionId` / `responseKey`" is written with `COUNT` in the begin entry rule and `NOT EXISTS` in the configuration rule.
 
 Storing such an answer once, as `graphitron_outbox_target_fault` already does for a target's fault, is a follow-up for its own Backlog item, not this one.
+
+## Reviewer findings
+
+### Round 1
+
+Spec → Ready review (session_01FY5Uvw8gvxkLNnahyP1nBU), 2026-12-17: request revisions, question 2, on one unmet precondition. The design is otherwise ready to hand over.
+
+Question 1 holds. A stage can raise defects at more than one kind of place without its writes deleting each other. So the `<outbox>` block's faults under `EVERY_MUTATION` are raised by `outbox`, the stage whose facts they judge, and `configuration` stops depending on `outbox`. A consumer sees the same defects at the same places, each now under the stage that judged it. The mechanism the Goal blames is the one in the tree: `DefectSupertype.stage` prunes the details and the supertype by `stage` alone, and no stage calls it twice today. The plan extends shapes the tree already has: the call-kind slice with a pair sliced by the kind of the fill above it, the subtype's generated `kind`, and the `stage` column identifying the subtype. It stands up no parallel mechanism.
+
+1. **The page text the implementer lands is not settled.** § Passage awaiting sign-off says the detail sentence "needs Filip's sign-off before Ready". It names a fallback if he declines: drop the sentence's last clause. Nothing in the item or its history records either answer; commit `27b07c3` covers the passages signed before this sentence was found. Until it is settled, the implementer cannot know which text § Ownership gets, and choosing between the two named arms is not the reviewer's call (`roadmap/workflow.adoc`, findings not fixes). Satisfied by recording Filip's answer under § Decision: his sign-off of the proposed sentence, or his choice of the fallback, with the date. The returning pass then checks only that record.
+
+Corrected in passing: the roster positions in § The outbox block's faults read `outbox` 50, `configuration` 51; they are 52 and 53 in `meta_stage` today. The argument does not change.
+
