@@ -85,8 +85,8 @@ type Query {
   serviceAndRoutine: [Film!]!
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
     @routine(name: "film_fn")
-  routineAndKey(id: ID @lookupKey): [Film!]! @routine(name: "film_fn")
-  routineChainAndKey(id: ID @lookupKey): [Film!]! @routine(name: "film_fn") @reference(path: [{table: "film"}])
+  routineAndKey(id: ID @lookupKey): [Film]! @routine(name: "film_fn")
+  routineChainAndKey(id: ID @lookupKey): [Film]! @routine(name: "film_fn") @reference(path: [{table: "film"}])
   "A root @routine that a path goes on from claims as the one ending there does, so it conflicts with a @service."
   serviceAndRoutineChain: [Film!]!
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})

@@ -767,23 +767,6 @@ class GraphitronSchemaBuilderTest {
             @Override public Set<Class<?>> variants() { return Set.of(BatchedTableField.class); }
         },
 
-        SPLIT_LOOKUP_TABLE_SINGLE_CARDINALITY_REJECTED(
-            "single-cardinality @splitQuery @lookupKey → UnclassifiedField (§1b rejection)",
-            """
-            type Customer @table(name: "customer") { firstName: String }
-            type Store @table(name: "store") {
-                customer(customer_id: ID! @lookupKey): Customer @splitQuery
-            }
-            type Query { store: Store }
-            """,
-            schema -> {
-                assertThat(schema.field("Store", "customer")).isInstanceOf(UnclassifiedField.class);
-                assertThat(((UnclassifiedField) schema.field("Store", "customer")).reason())
-                    .contains("Single-cardinality @splitQuery @lookupKey is not supported");
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(BatchedTableField.class); }
-        },
-
         SPLIT_TABLE_MULTI_HOP_SINGLE_CARDINALITY(
             "single-cardinality @splitQuery with multi-hop parent-holds-FK path → BatchedTableField, first-hop FK SourceKey (R324)",
             """

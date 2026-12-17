@@ -32,7 +32,7 @@ input CustomerEmailKey {
 
 type Query {
     stores: [Store!]!
-    customersByIdKey(key: [CustomerIdKey!]! @lookupKey): [Customer!]!
+    customersByIdKey(key: [CustomerIdKey!]! @lookupKey): [Customer]!
     node(id: ID!): Node
 }
 

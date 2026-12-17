@@ -56,8 +56,8 @@ input NarrowKey {
 }
 
 type Query {
-    widesByKey(key: [WideKey!]! @lookupKey): [TooWide!]!
-    widesByNarrowKey(key: [NarrowKey!]! @lookupKey): [TooWide!]!
+    widesByKey(key: [WideKey!]! @lookupKey): [TooWide]!
+    widesByNarrowKey(key: [NarrowKey!]! @lookupKey): [TooWide]!
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",

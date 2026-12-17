@@ -1,0 +1,35 @@
+# A field below the root returning one value, looked up by its table's primary key, reads that value
+# inline; read in a query of its own with @splitQuery it needs a batched lookup answering one value
+# per parent, which is not generated yet. Language.filmByKeySplit is LOOKUP_SINGLE_SPLIT_UNSUPPORTED
+# at the field, the detail the type it returns.
+#
+# The near misses draw nothing: Language.filmByKey, the same lookup inline, and Language.filmsByKey,
+# a list looked up in a query of its own.
+
+type Film @table(name: "film") {
+  title: String
+}
+
+type Language @table(name: "language") {
+  name: String
+  filmByKey(film_id: Int! @lookupKey @field(name: "film_id")): Film
+    @reference(path: [{key: "film_language_id_fkey"}])
+  filmByKeySplit(film_id: Int! @lookupKey @field(name: "film_id")): Film @splitQuery
+    @reference(path: [{key: "film_language_id_fkey"}])
+  filmsByKey(film_id: [Int!] @lookupKey @field(name: "film_id")): [Film!]! @splitQuery
+    @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type Query {
+  languages: [Language!]! @defaultOrder(primaryKey: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  coordinate,              code
+  Language.filmByKeySplit, LOOKUP_SINGLE_SPLIT_UNSUPPORTED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'LOOKUP_SINGLE_SPLIT_UNSUPPORTED'", rows: """
+  code,                            detail
+  LOOKUP_SINGLE_SPLIT_UNSUPPORTED, Film
+  """)

@@ -1,0 +1,5 @@
+Reported at the field; the detail is its type.
+
+A key may match no row, and a lookup answers such a key with `null`: a field returning one value holds `null`, and a root field returning a list holds `null` at the key's position. A result declared non-null cannot hold it, so GraphQL turns one unmatched key into an error that nulls the whole field, and for a list every matched key with it. `neighbour(city_id: Int! @lookupKey): City!` and `filmsByKey(film_id: [Int!] @lookupKey): [Film!]!` are refused; `City` and `[Film]!` are accepted. Below the root a list lookup narrows the parent's rows rather than answering positions, so its elements may stay non-null.
+
+*Next step.* Declare the result nullable: drop the `!` on a single result, or on a root lookup's list elements. xref:directives/lookupKey.adoc#constraints[`@lookupKey` constraints] lists the rules.

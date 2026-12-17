@@ -64,10 +64,6 @@ class BatchedLookupValidationTest {
     private static final LoaderRegistration R_LR_SINGLE = TestFixtures.loaderRegistration(RT_SINGLE, false, false);
     private static final LoaderRegistration R_LR_LIST = TestFixtures.loaderRegistration(RT_LIST, false, false);
 
-    // Single-cardinality @splitQuery @lookupKey is rejected at classifier time in
-    // FieldBuilder; the emitter-level validator no longer carries a fallback check
-    // for it. Classifier-level coverage lives in GraphitronSchemaBuilderTest.
-
     // Record-sourced + condition-join first hop classifies straight to
     // AuthorError upstream; the validator does not surface a deferred-rejection for it.
 

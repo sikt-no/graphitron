@@ -264,6 +264,7 @@ class EmissionCensusTest {
             .containsEntry("NOTHING", List.of("Film.actors actor", "Film.actorsBySplitLookup actor", "Film.actorsOrderedBySplitLookup actor",
                 "Film.filmDetails.actorsByLookup actor", "Film.info.castByKey actor",
                 "Film.inlineBundle.actorsByKey actor", "Film.inlineBundle.actorsByKeyViaJunctionCondition actor",
+                "Language.filmByKey film",
                 "Query.categoryById category", "Query.customerById customer",
                 "Query.customerByIdKey customer", "Query.customersByAddressKey customer",
                 "Query.customersByEmailAndAddress customer", "Query.customersByIdKey customer",
@@ -363,7 +364,7 @@ class EmissionCensusTest {
                 "Film.inlineBundle.language", "Film.inlineBundle.languageFiltered", "Film.original.language",
                 "Film.sameRow", "Film.sameRowNested.row", "Film.spoken.language", "FilmActor.actor",
                 "FilmSameRow.film", "FilmSameRow.language", "HostLabelsWithFilms.languageFilms",
-                "Language.filmsInlineByOriginalLanguage",
+                "Language.filmByKey", "Language.filmsInlineByOriginalLanguage",
                 "Language.filmsInlineByOriginalLanguageDesc", "PivotNestingHost.labelsWithFilms",
                 "PivotNestingHost.origin.language", "SplitFilterParent.targetInline", "Store.customers"))
             .containsEntry("NARROWED_LIST", List.of("Actor.filmCards", "Actor.films", "Actor.filmsNested", "Actor.recentFilms",

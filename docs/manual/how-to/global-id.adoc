@@ -117,7 +117,7 @@ The rewrite emits a `VALUES(idx, film_id) JOIN film ON film.film_id = values.fil
 [source,graphql]
 ----
 type Query {
-    filmActorByNodeId(id: [ID!]! @lookupKey): [FilmActor!]!
+    filmActorByNodeId(id: [ID!]! @lookupKey): [FilmActor]!
 }
 ----
 

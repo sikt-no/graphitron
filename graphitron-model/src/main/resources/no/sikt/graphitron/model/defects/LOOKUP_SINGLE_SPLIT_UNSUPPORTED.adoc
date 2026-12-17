@@ -1,0 +1,5 @@
+Reported at the field; the detail names the type it returns.
+
+A field below the root returning one value may be looked up by keys identifying a row, and graphitron reads that value inline, in the parent's query. With `@splitQuery` the value is read in a query of its own, batched over the parents through a DataLoader, and a batched lookup answering one value per parent is not generated yet.
+
+*Instead.* Drop `@splitQuery`, which reads the value inline, or return a list, which a batched lookup narrows per parent.

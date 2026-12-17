@@ -63,10 +63,9 @@ class InlineLookupValidationTest {
 
     enum Case implements ValidatorCase {
 
-        // Single-cardinality @lookupKey is now rejected at classifier time (argres Phase 2a C1);
-        // it cannot reach the validator. Kept as a structural-validator smoke test: the model
-        // record itself is constructible, and the validator has no extra errors to add.
-        SINGLE_NOW_PROJECTED("single return — no validator errors; classifier rejection prevents reaching this state",
+        // A single child looked up by keys identifying a row reads that row inline; the validator
+        // has no errors to add.
+        SINGLE_NOW_PROJECTED("single return, inline-projected, no validator errors",
             new TableField("Language", "film", null, filmReturn(new FieldWrapper.Single(true)), FK_PATH, List.of(), new OrderBySpec.None(), null,
                 KEYED_LOOKUP,
                 TestFixtures.pcFor(FK_PATH, TestFixtures.languageTable()), AliasOwner.shared(), no.sikt.graphitron.rewrite.model.AliasScope.rowOwner()),

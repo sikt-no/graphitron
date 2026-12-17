@@ -69,7 +69,7 @@ type Query {
 
     # Composite-PK NodeId @lookupKey: each opaque ID decodes to (actor_id, film_id),
     # joined via VALUES(idx, actor_id, film_id) on both PK columns.
-    filmActorByNodeId(id: [ID!]! @lookupKey): [FilmActor!]!
+    filmActorByNodeId(id: [ID!]! @lookupKey): [FilmActor]!
 }
 
 input FilmSameTableNodeIdInput {

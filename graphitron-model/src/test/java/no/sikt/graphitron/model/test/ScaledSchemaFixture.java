@@ -152,7 +152,7 @@ public final class ScaledSchemaFixture {
         IntStream.range(0, units).forEach(i -> sdl.append("""
               films%1$d(filter: FilmFilter%1$d): [Film%1$d!]!
               film%1$d(id: ID! @nodeId(typeName: "Film%1$d")): Film%1$d
-              filmsByKey%1$d(film_id: [ID] @lookupKey): [Film%1$d!]!
+              filmsByKey%1$d(film_id: [ID] @lookupKey): [Film%1$d]!
               inventoryForFilm%1$d(id: ID! @nodeId(typeName: "Film%1$d")): [Inventory%1$d!]!
               media%1$d(filmId: Int @field(name: "film_id")): [Media%1$d!]!
             """.formatted(i)));

@@ -1432,7 +1432,6 @@ class FieldBuilder {
             boolean hasSplitQuery = forcesSplitDelivery(fieldDef)
                 || returnType.wrapper() instanceof FieldWrapper.Connection
                 || routedByVoucher(parentTypeName, name);
-            boolean hasLookupKey  = hasLookupKeyAnywhere(fieldDef);
             // Synthesise the step-0 parent correlation once per carrier — both inline and
             // split-rows arms below read this through their @reference-carrying record header.
             // The split-query batch grain is a projection off this arm
@@ -1447,15 +1446,6 @@ class FieldBuilder {
                 throw new IllegalStateException("the split field " + parentTypeName + "." + name
                     + " has no correlation to its parent, which the store refuses as NO_ROUTE_TO_TARGET"
                     + " before the walk reads it");
-            }
-            // The lookup gate routes and rejects (connection on either arm; single-cardinality
-            // split); the mint below is the same fetch leaf either way, with the resolution
-            // riding as payload.
-            if (hasLookupKey) {
-                var lookupResolved = lookupKeyResolver.resolveAtChild(returnType, hasSplitQuery);
-                if (lookupResolved instanceof LookupKeyDirectiveResolver.Resolved.Rejected r) {
-                    return new UnclassifiedField(parentTypeName, name, location, r.rejection());
-                }
             }
             if (hasSplitQuery) {
                 var parentSplitSource = deriveSplitQuerySource(tbtParentCorrelation, returnType);
@@ -4595,23 +4585,16 @@ class FieldBuilder {
             ? buildNodeIdArgPlan(fieldDef, tableBound.table(), null)
             : NodeIdArgPlan.EMPTY;
         if (hasLookupKeyAnywhere(fieldDef)) {
-            return switch (lookupKeyResolver.resolveAtRoot(lookupReturnType)) {
-                case LookupKeyDirectiveResolver.Resolved.Rejected r ->
-                    new UnclassifiedField(parentTypeName, name, location, r.rejection());
-                case LookupKeyDirectiveResolver.Resolved.Ok ok -> {
-                    var tb = ok.returnType();
-                    // The plan was built against `lookupReturnType.table()` which equals `tb.table()`
-                    // for the lookup-promotion path (resolveAtRoot.Ok preserves the table); reuse
-                    // it rather than rebuilding.
-                    var components = resolveTableFieldComponents(parentTypeName, fieldDef, tb.table(), lookupTypeName, lookupPlan);
-                    yield switch (components) {
-                        case TableFieldComponents.Rejected rj ->
-                            new UnclassifiedField(parentTypeName, name, location, rj.rejection());
-                        case TableFieldComponents.Ok tfc ->
-                            new QueryField.QueryTableField(parentTypeName, name, location, tb,
-                                tfc.filters(), tfc.orderBy(), tfc.pagination(), tfc.lookup());
-                    };
-                }
+            var tb = lookupKeyResolver.resolveAtRoot(lookupReturnType);
+            // The plan was built against `lookupReturnType.table()` which equals `tb.table()`
+            // (resolveAtRoot hands the return type back as it is); reuse it rather than rebuilding.
+            var components = resolveTableFieldComponents(parentTypeName, fieldDef, tb.table(), lookupTypeName, lookupPlan);
+            return switch (components) {
+                case TableFieldComponents.Rejected rj ->
+                    new UnclassifiedField(parentTypeName, name, location, rj.rejection());
+                case TableFieldComponents.Ok tfc ->
+                    new QueryField.QueryTableField(parentTypeName, name, location, tb,
+                        tfc.filters(), tfc.orderBy(), tfc.pagination(), tfc.lookup());
             };
         }
 

@@ -1922,6 +1922,17 @@ class GraphQLQueryTest {
         assertThat(data).containsEntry("languageBySingleKey", null);
     }
 
+    // ===== single child lookup =====
+
+    @Test
+    void languageFilmByKey_answersTheNamedFilmOrNull() {
+        Map<String, Object> data = execute("{ languageBySingleKey(language_id: 1) {"
+            + " own: filmByKey(film_id: 1) { title } missing: filmByKey(film_id: 999999) { title } } }");
+        var language = (Map<?, ?>) data.get("languageBySingleKey");
+        assertThat(language.get("own")).isEqualTo(Map.of("title", "ACADEMY DINOSAUR"));
+        assertThat(language.get("missing")).isNull();
+    }
+
     // ===== customerById lookup query =====
 
     @Test

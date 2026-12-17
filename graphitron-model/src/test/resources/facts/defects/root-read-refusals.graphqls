@@ -109,12 +109,12 @@ type Query {
   castByLanguage: [Cast!]!
     @defaultOrder(fields: [{name: "name", path: [{key: "film_language_id_fkey"}]}])
 
-  filmsByKey(film_id: [Int!] @lookupKey @field(name: "film_id")): [Film!]!
-  castByKey(film_id: [Int!] @lookupKey @field(name: "film_id")): [Cast!]!
-  summariesByKey(film_id: [Int!] @lookupKey @field(name: "film_id")): [Summary!]!
-  creditsByKey(film_id: [Int!] @lookupKey @field(name: "film_id")): [Credit!]!
+  filmsByKey(film_id: [Int!] @lookupKey @field(name: "film_id")): [Film]!
+  castByKey(film_id: [Int!] @lookupKey @field(name: "film_id")): [Cast]!
+  summariesByKey(film_id: [Int!] @lookupKey @field(name: "film_id")): [Summary]!
+  creditsByKey(film_id: [Int!] @lookupKey @field(name: "film_id")): [Credit]!
   content: [Content!]!
-  contentByKey(contentId: [Int!] @lookupKey @field(name: "content_id")): [Content!]!
+  contentByKey(contentId: [Int!] @lookupKey @field(name: "content_id")): [Content]!
 
   subjects: [Subject!]!
   parties: [Party!]!

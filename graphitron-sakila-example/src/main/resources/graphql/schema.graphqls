@@ -4107,6 +4107,10 @@ type Language @table(name: "language") {
     # @splitQuery path (SplitRowsMethodEmitter) with the same mixed filter.
     filmsByMixedFilterSplit(filter: FilmMixedNodeIdConditionFilter): [Film!]! @splitQuery
         @reference(path: [{key: "film_language_id_fkey"}])
+    # A single child looked up by its table's primary key, read inline: the language's film the
+    # caller names, or null where it is another language's or none at all.
+    filmByKey(film_id: Int! @lookupKey @field(name: "film_id")): Film
+        @reference(path: [{key: "film_language_id_fkey"}])
 }
 
 # Execution-tier fixture for per-participant @nodeId decode routes. The reported shape: a filter

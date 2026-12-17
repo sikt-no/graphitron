@@ -3,7 +3,6 @@ package no.sikt.graphitron.rewrite;
 import no.sikt.graphitron.rewrite.generators.TypeFetcherGenerator;
 import no.sikt.graphitron.rewrite.generators.util.TypeSpecAssertions;
 import no.sikt.graphitron.rewrite.model.ChildField;
-import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.LookupMapping;
 import org.junit.jupiter.api.Test;
 
@@ -111,22 +110,5 @@ class LookupPipelineTest {
         var methodNames = filmClass.methodSpecs().stream().map(m -> m.name()).toList();
         assertThat(methodNames).contains("$project", "filmActorsInputRows");
         assertThat(TypeSpecAssertions.hasFieldsArm(filmClass, "filmActors")).isTrue();
-    }
-
-    @Test
-    void singleCardinalityLookupKey_classifiesAsUnclassifiedField() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Actor @table(name: "actor") { name: String }
-            type Film @table(name: "film") {
-                actor(actor_id: ID! @lookupKey): Actor
-                    @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
-            }
-            type Query { film: Film }
-            """);
-
-        var field = schema.field("Film", "actor");
-        assertThat(field).isInstanceOf(GraphitronField.UnclassifiedField.class);
-        assertThat(((GraphitronField.UnclassifiedField) field).reason())
-            .contains("Single-cardinality @lookupKey is not supported");
     }
 }

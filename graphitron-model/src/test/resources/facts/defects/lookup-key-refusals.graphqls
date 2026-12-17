@@ -59,7 +59,7 @@ type City @table(name: "city") {
 
 type AddressRow @table(name: "address") {
     address: String
-    neighbour(city_id: Int! @lookupKey @field(name: "city_id")): City!
+    neighbour(city_id: Int! @lookupKey @field(name: "city_id")): City
         @reference(path: [{key: "address_city_id_fkey"}, {key: "city_country_id_fkey"}, {key: "city_country_id_fkey"}])
 }
 
