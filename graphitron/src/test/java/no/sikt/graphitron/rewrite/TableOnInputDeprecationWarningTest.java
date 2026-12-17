@@ -135,7 +135,6 @@ class TableOnInputDeprecationWarningTest {
     @Test
     void updateConsumedInput_warnsNamingReturnDerivation() {
         // UPDATE's write target derives from the @table return, the third per-verb wording arm.
-        // The input covers the film PK so the walker's PK-or-UK identification succeeds.
         var schema = TestSchemaHelper.buildSchema("""
             type Film @table(name: "film") { filmId: Int! @field(name: "film_id") title: String }
             type Query { x: String }
@@ -146,9 +145,6 @@ class TableOnInputDeprecationWarningTest {
             type Mutation { updateFilm(in: FilmUpdateInput!): Film @mutation(typeName: UPDATE) }
             """);
 
-        assertThat(writeArmOf(schema, "updateFilm"))
-            .as("sanity: the return-derived UPDATE classifies as a DML update write")
-            .isInstanceOf(OperationMember.Write.Update.class);
         assertThat(schema.warnings())
             .filteredOn(w -> w.message().contains("FilmUpdateInput") && w.message().contains(IGNORED_FRAGMENT))
             .as("UPDATE-consumed input warns, naming the return-derived replacement")

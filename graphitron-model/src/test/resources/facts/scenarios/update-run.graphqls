@@ -1,0 +1,85 @@
+# The updates an execution test runs against the database: what each answers where a key matches no
+# row, and which columns its statement may set.
+#
+# A key matching no row reads by the update's return:
+# - Mutation.patchFilm, one input answered as the table's type: ANSWER_NULL.
+# - Mutation.patchFilmPayload, one input into a payload: ANSWER_NULL, the whole payload null.
+# - Mutation.patchFilms and Mutation.patchFilmIds, a list answered as the table's type or as ids:
+#   LEAVE_OUT, the inputs that missed absent from the answer.
+# - Mutation.patchFilmsPayload, a list into a payload: FAIL_COUNTING_MISSES, the call failing with
+#   every input that missed counted.
+#
+# Each column lands in one clause. Mutation.patchFilms matches on film_id and may set title and
+# description, each a call may leave out. Mutation.reparentScene matches on its own id's film_id and
+# scene_no, the parent's film_id agreeing with it, and sets parent_scene_no and label.
+# Mutation.refileInventoryUnit keys inventory by the id of a node whose key carries store_id beside the
+# primary key: store_id is DROPPED, neither matched on nor set, and film_id alone is SET.
+#
+# The store states every shape and no defect.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
+type FilmScene implements Node @table(name: "film_scene") @node(keyColumns: ["film_id", "scene_no"]) {
+  id: ID! @nodeId
+  label: String
+}
+type InventoryUnit implements Node @table(name: "inventory") @node(keyColumns: ["inventory_id", "store_id"]) {
+  id: ID! @nodeId
+}
+
+input FilmPatch {
+  filmId: Int! @field(name: "film_id")
+  title: String
+  description: String
+}
+input SceneParentInput {
+  id: ID! @nodeId(typeName: "FilmScene")
+  parent: ID @nodeId(typeName: "FilmScene") @reference(path: [{key: "film_scene_parent_fk"}])
+  label: String
+}
+input InventoryUnitRefile {
+  id: ID! @nodeId(typeName: "InventoryUnit")
+  filmId: Int @field(name: "film_id")
+}
+
+type FilmPayload { film: Film }
+type FilmsPayload { films: [Film!] }
+
+type Query { films: [Film!]! }
+
+type Mutation {
+  patchFilm(in: FilmPatch!): Film @mutation(typeName: UPDATE)
+  patchFilmPayload(in: FilmPatch!): FilmPayload @mutation(typeName: UPDATE)
+  patchFilms(in: [FilmPatch!]!): [Film!] @mutation(typeName: UPDATE)
+  patchFilmIds(in: [FilmPatch!]!): [ID!] @mutation(typeName: UPDATE, table: "film")
+  patchFilmsPayload(in: [FilmPatch!]!): FilmsPayload @mutation(typeName: UPDATE)
+  reparentScene(in: SceneParentInput!): FilmScene @mutation(typeName: UPDATE)
+  refileInventoryUnit(in: InventoryUnitRefile!): InventoryUnit @mutation(typeName: UPDATE)
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write", rows: """
+  coordinate,                   kind,   on_miss
+  Mutation.patchFilm,           UPDATE, ANSWER_NULL
+  Mutation.patchFilmPayload,    UPDATE, ANSWER_NULL
+  Mutation.patchFilms,          UPDATE, LEAVE_OUT
+  Mutation.patchFilmIds,        UPDATE, LEAVE_OUT
+  Mutation.patchFilmsPayload,   UPDATE, FAIL_COUNTING_MISSES
+  Mutation.reparentScene,       UPDATE, ANSWER_NULL
+  Mutation.refileInventoryUnit, UPDATE, ANSWER_NULL
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_clause",
+    where: "coordinate IN ('Mutation.patchFilms', 'Mutation.reparentScene', 'Mutation.refileInventoryUnit')", rows: """
+  coordinate,                   column_name,     kind,   clause, may_be_absent
+  Mutation.patchFilms,          film_id,         UPDATE, WHERE,  FALSE
+  Mutation.patchFilms,          title,           UPDATE, SET,    TRUE
+  Mutation.patchFilms,          description,     UPDATE, SET,    TRUE
+  Mutation.reparentScene,       film_id,         UPDATE, WHERE,  FALSE
+  Mutation.reparentScene,       scene_no,        UPDATE, WHERE,  FALSE
+  Mutation.reparentScene,       parent_scene_no, UPDATE, SET,    TRUE
+  Mutation.reparentScene,       label,           UPDATE, SET,    TRUE
+  Mutation.refileInventoryUnit, inventory_id,    UPDATE, WHERE,  FALSE
+  Mutation.refileInventoryUnit, film_id,         UPDATE, SET,    TRUE
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

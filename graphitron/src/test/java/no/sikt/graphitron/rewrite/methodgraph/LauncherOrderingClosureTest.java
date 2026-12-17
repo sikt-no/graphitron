@@ -138,30 +138,6 @@ class LauncherOrderingClosureTest {
             });
     }
 
-    /**
-     * The exemption's membership, read off the production switch and never restated here: the arms
-     * whose list rows carry no ordering are exactly the arms that switch exempts. An arm that stopped
-     * projecting the ordering it projects today would show up on the left and not the right.
-     */
-    @Test
-    void theArmsWithAnAbsentSlotAreExactlyTheExemptArms() {
-        Set<String> absentSlot = new LinkedHashSet<>();
-        Set<String> exempt = new LinkedHashSet<>();
-        for (LauncherCommand row : listRows()) {
-            String arm = row.source().getClass().getSimpleName();
-            if (((ResultShape.RecordList) row.result()).ordering() == null) {
-                absentSlot.add(arm);
-            }
-            if (LauncherCommands.orderIsEntailedBySource(row.source())) {
-                exempt.add(arm);
-            }
-        }
-        assertThat(exempt)
-            .as("the corpus must exercise the exemption, or this leg says nothing")
-            .isNotEmpty();
-        assertThat(absentSlot).containsExactlyInAnyOrderElementsOf(exempt);
-    }
-
     // ===== Helpers =====
 
     private static List<LauncherCommand> listRows() {

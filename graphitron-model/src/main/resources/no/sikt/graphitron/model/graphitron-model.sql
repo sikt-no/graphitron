@@ -12803,7 +12803,7 @@ CREATE TABLE graphitron_occurrence_producer_empty (
 COMMENT ON TABLE graphitron_occurrence_producer_empty IS 'The empty answer a producer has for a call given nothing: one row per service, root lookup, root insert, root update or root delete occurrence whose result is a collection the generated code can build empty. For example Mutation.rateFilms, returning [Film!]! over film, answers an empty list, as Query.filmsByKey, a lookup keyed by its own list of film ids, does, and a service returning a single Film has no row.';
 COMMENT ON COLUMN graphitron_occurrence_producer_empty.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_producer_empty.coordinate IS 'the producer''s occurrence; with the graph, the grain';
-COMMENT ON COLUMN graphitron_occurrence_producer_empty.empty IS 'the collection it answers empty: LIST, a list of table-bound records, an update''s or a delete''s list of ids or a method returning a List, a Collection or an Iterable; SET, a method returning a Set; RESULT, a method returning a jOOQ Result, built empty over the record''s table';
+COMMENT ON COLUMN graphitron_occurrence_producer_empty.empty IS 'the collection it answers empty: LIST, a list of table-bound records, an update''s or a delete''s list of ids or a method returning a List, a Collection or an Iterable; SET, a method returning a Set; RESULT, a method returning a jOOQ Result, built empty over the record''s table, or a root insert''s or update''s payload taking a list of inputs, built empty over the table it writes';
 
 -- The connection each producer of a graph whose ConnectionKey has a part runs on, a tenant column or an
 -- accepting type's vouched-for fields, and the parts of its key.

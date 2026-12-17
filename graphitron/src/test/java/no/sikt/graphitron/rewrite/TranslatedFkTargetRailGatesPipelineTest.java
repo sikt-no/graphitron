@@ -70,23 +70,6 @@ class TranslatedFkTargetRailGatesPipelineTest {
         """;
 
     @Test
-    void updateRail_rejectsWithTheSharedCause() {
-        var schema = TestSchemaHelper.buildSchema(PARENT_AND_CHILD + """
-            input UpdateChildRefInput {
-                childId: String! @field(name: "child_id")
-                parentRef: ID! @nodeId(typeName: "ParentNode")
-            }
-            type Query { x: String }
-            type Mutation {
-                updateChildRef(in: UpdateChildRefInput!): ID @mutation(typeName: UPDATE, table: "child_ref")
-            }
-            """, NODEID_CTX);
-
-        var f = (UnclassifiedField) schema.field("Mutation", "updateChildRef");
-        assertThat(f.reason()).contains("parentRef").contains(SHARED_CAUSE);
-    }
-
-    @Test
     void lookupKeyRail_rejectsWithTheSharedCause() {
         // The query-side rail: an arg-level @lookupKey over a plain input whose field is the
         // translated carrier. The lookup shape is a VALUES join over columns of the return table,
@@ -130,23 +113,6 @@ class TranslatedFkTargetRailGatesPipelineTest {
                     {key: "film_category_category_id_fkey"}
                 ])
         """;
-
-    @Test
-    void updateRail_rejectsAJunctionCarrierWithTheSharedCause() {
-        var schema = TestSchemaHelper.buildSchema(FILM_AND_CATEGORY + """
-            input UpdateFilmInput {
-                title: String!
-            """ + JUNCTION_LEAF + """
-            }
-            type Query { x: String }
-            type Mutation {
-                updateFilm(in: UpdateFilmInput!): ID @mutation(typeName: UPDATE, table: "film")
-            }
-            """);
-
-        var f = (UnclassifiedField) schema.field("Mutation", "updateFilm");
-        assertThat(f.reason()).contains("categoryRef").contains(SHARED_CAUSE);
-    }
 
     @Test
     void lookupKeyRail_rejectsAJunctionCarrierWithTheSharedCause() {

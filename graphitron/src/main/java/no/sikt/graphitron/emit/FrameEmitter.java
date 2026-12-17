@@ -314,9 +314,13 @@ public final class FrameEmitter {
             case Body.Call call -> CodeBlock.of("$T.$L(env, $L)", call.owner(), call.method(), dsl);
             case Body.LauncherCall launcher -> CodeBlock.of("$T.$L($L, env)", launcher.owner(), launcher.method(), dsl);
         });
+        // A write's single row that matched nothing answers the whole payload null, not a payload of nulls.
         var answer = bodyAnswersOutcome
             ? CodeBlock.of("$T.<$T>newResult().data(value)$L.build()", RESULT, declared, handDown)
-            : success(row, declared, CodeBlock.of("value"), runtime, handDown);
+            : row.bodyKind() == FrameQuery.BodyKind.WRITE && row.outcome().isPresent()
+                ? CodeBlock.of("$T.<$T>newResult().data(value == null ? null : new $T.Success<>(value))$L.build()",
+                    RESULT, declared, runtime.outcome(), handDown)
+                : success(row, declared, CodeBlock.of("value"), runtime, handDown);
         return method
             .addStatement("return $L", answer)
             .nextControlFlow("catch ($T thrown)", Exception.class)

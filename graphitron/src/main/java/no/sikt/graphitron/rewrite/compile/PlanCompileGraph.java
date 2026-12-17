@@ -205,6 +205,7 @@ public final class PlanCompileGraph {
             addRootReadEdges();
             addInsertEdges();
             addDeleteEdges();
+            addUpdateEdges();
             addFetcherEdgeRows();
             addEncoderLeafEdges();
             addEnumHelperLeafEdges();
@@ -819,6 +820,52 @@ public final class PlanCompileGraph {
                     UnitRef payloadFetchers = fetchersByTypeName.get(payload.typeName());
                     if (payloadFetchers != null) {
                         precise(payloadFetchers, owner);
+                    }
+                }
+            }
+        }
+
+        /**
+         * The updates the store renders, which launch through no row, read as the inserts are: the
+         * parent's fetchers class projects the rows written through the projection unit of each type it
+         * lifts them onto, encodes a node id through the encoder, which also decodes one an input
+         * carries, and throws the miss exception where a list into a payload fails on a miss; a payload
+         * only updates return gets a fetchers class of its own, which calls the update's parent class
+         * for every field it reads the rows written through.
+         */
+        private void addUpdateEdges() {
+            for (var row : no.sikt.graphitron.emit.UpdateQuery.read(store)) {
+                UnitRef owner = fetchersByTypeName.get(row.typeName());
+                if (owner == null || !owner.packageName().endsWith("." + GeneratedUnits.SUB_FETCHERS)) {
+                    throw new IllegalStateException("the update " + row.coordinate()
+                        + " has no fetchers class for its parent type " + row.typeName());
+                }
+                var units = new GeneratedUnits(owner.packageName().substring(0,
+                    owner.packageName().length() - GeneratedUnits.SUB_FETCHERS.length() - 1));
+                declared(owner, require(GlobalUnitKind.SELECTION_OCCURRENCES));
+                refOf(GlobalUnitKind.NODE_ID_ENCODER).ifPresent(encoder -> declared(owner, encoder));
+                if (row.onMiss() == no.sikt.graphitron.emit.UpdateQuery.OnMiss.FAIL_COUNTING_MISSES) {
+                    precise(owner, require(GlobalUnitKind.ZERO_ROWS_MATCHED_EXCEPTION));
+                }
+                switch (row.answer()) {
+                    case no.sikt.graphitron.emit.InsertQuery.Answer.Records records -> {
+                        precise(owner, units.typeClass(records.lift().targetType()));
+                        records.discriminated().ifPresent(d -> d.participants()
+                            .forEach(p -> precise(owner, units.typeClass(p.typeName()))));
+                    }
+                    case no.sikt.graphitron.emit.InsertQuery.Answer.Ids ids ->
+                        precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));
+                    case no.sikt.graphitron.emit.InsertQuery.Answer.Payload payload -> {
+                        if (!payload.keysOnly()) {
+                            payload.data().forEach(d -> precise(owner, units.typeClass(d.lift().targetType())));
+                            if (!payload.ids().isEmpty()) {
+                                precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));
+                            }
+                            UnitRef payloadFetchers = fetchersByTypeName.get(payload.typeName());
+                            if (payloadFetchers != null) {
+                                precise(payloadFetchers, owner);
+                            }
+                        }
                     }
                 }
             }

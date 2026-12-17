@@ -177,11 +177,12 @@ public final class LiftQuery {
     }
 
     /**
-     * The inserts on the mutation root whose rows the store states lifted ({@code graphitron_occurrence_lift}):
-     * the rows the insert wrote, read off the written table by its key, one or a list as the field
-     * returns them. Apart from {@link #read}, whose rows stay the services' and the routine writes'.
+     * The inserts and updates on the mutation root whose rows the store states lifted
+     * ({@code graphitron_occurrence_lift}): the rows the write wrote, read off the written table by its
+     * key, one or a list as the field returns them. Apart from {@link #read}, whose rows stay the
+     * services' and the routine writes'.
      */
-    public static List<Row> inserts(StoreHandle store) {
+    public static List<Row> writes(StoreHandle store) {
         var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
         var l = GRAPHITRON_OCCURRENCE_LIFT;
         var o = GRAPHITRON_OCCURRENCE;
@@ -201,7 +202,7 @@ public final class LiftQuery {
             .join(t).on(t.SOURCE_NAME.eq(l.ANCHOR_SOURCE_NAME), t.TABLE_SCHEMA.eq(l.ANCHOR_SCHEMA),
                 t.TABLE_NAME.eq(l.ANCHOR_TABLE))
             .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
-            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq("INSERT"))
+            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.in("INSERT", "UPDATE"))
             .orderBy(w.COORDINATE)
             .fetch(rec -> new Row(rec.value1(), rec.value2(), "RECORD_LIST".equals(rec.value3()), true,
                 new Table(rec.value4(), rec.value5(), rec.value6(), rec.value7(), rec.value8()),
@@ -209,12 +210,13 @@ public final class LiftQuery {
     }
 
     /**
-     * The fields of an insert's payload reading the rows the insert wrote by their keys
-     * ({@code graphitron_occurrence_producer_lift}, read {@code COLUMNS}, under an insert): the table
-     * the keys name, read off for every key the insert hands its payload, one or a list as the field
-     * returns them. A payload under the mutation root is one, so the keys are lifted whole.
+     * The fields of an insert's or an update's payload reading the rows the write wrote by their keys
+     * ({@code graphitron_occurrence_producer_lift}, read {@code COLUMNS}, under the write): the table
+     * the keys name, read off for every key the write hands its payload, one or a list as the field
+     * returns them. A payload under the mutation root is one, so the keys are lifted whole. A payload
+     * an insert and an update share is read alike under both.
      */
-    public static List<Row> insertPayloads(StoreHandle store) {
+    public static List<Row> writePayloads(StoreHandle store) {
         var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
         var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
         var r = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
@@ -236,7 +238,7 @@ public final class LiftQuery {
             .join(t).on(t.SOURCE_NAME.eq(kr.KEY_SOURCE_NAME), t.TABLE_SCHEMA.eq(kr.KEY_SCHEMA),
                 t.TABLE_NAME.eq(kr.KEY_TABLE))
             .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
-            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq("INSERT"))
+            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.in("INSERT", "UPDATE"))
             .orderBy(o.COORDINATE)
             .fetch(rec -> new Row(rec.value1(), rec.value2(), "RECORD_LIST".equals(rec.value3()), true,
                 new Table(rec.value4(), rec.value5(), rec.value6(), rec.value7(), rec.value8()),

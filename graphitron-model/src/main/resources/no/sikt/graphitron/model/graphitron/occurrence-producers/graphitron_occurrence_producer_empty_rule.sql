@@ -25,6 +25,23 @@ SELECT r.graph_name,
                            ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
                         WHERE o.graph_name = r.graph_name AND o.coordinate = r.coordinate AND f.is_list))
 UNION ALL
+-- A root insert's or update's payload, its field taking a list argument, answers an empty result over
+-- the table it writes, writing no row for an empty list of inputs.
+SELECT r.graph_name,
+       r.coordinate,
+       'RESULT'
+  FROM graphitron_occurrence_producer_result r
+  JOIN graphitron_occurrence_producer p
+    ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate
+ WHERE r.graph_name = ?1 AND r.shape = 'OBJECT'
+   AND p.kind IN ('INSERT', 'UPDATE') AND p.start = 'ROOT'
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence o
+                 JOIN graphitron_field f
+                   ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+                 JOIN graphitron_argument a
+                   ON a.graph_name = f.graph_name AND a.type_name = f.type_name AND a.field_name = f.field_name
+                WHERE o.graph_name = r.graph_name AND o.coordinate = r.coordinate AND a.is_list)
+UNION ALL
 -- Any other result answers the collection its method returns, where it is one.
 SELECT r.graph_name,
        r.coordinate,

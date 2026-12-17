@@ -1745,16 +1745,17 @@ class TenantDivinedRoutingExecutionTest {
     }
 
     @Test
-    void updateSceneParent_crossTenantParent_refusedBeforeAnyConnection() {
+    void updateSceneParent_crossTenantParent_refusedBeforeAnythingIsWritten() {
         var result = execute("mutation { updateFilmSceneParent(in: { id: \""
             + NodeIdEncoder.encodeFilmScene(2, 2) + "\", parent: \""
             + NodeIdEncoder.encodeFilmScene(1, 1) + "\" }) }");
         assertThat(result.getErrors()).isNotEmpty();
         assertThat(result.getErrors().toString())
-            .as("the tenant fold refuses it, not the per-tenant foreign key")
-            .contains("Tenant bindings disagree");
-        assertThat(TENANT_1_OPENED.get() + TENANT_2_OPENED.get())
-            .as("the parent's tenant co-binds, so the disagreement precedes acquisition")
+            .as("the id and the parent both bind film_id, the tenant column, and must agree: the write's"
+                + " agreement check refuses it, not the per-tenant foreign key")
+            .contains("Conflicting values supplied for");
+        assertThat(TENANT_1_OPENED.get())
+            .as("the write routes on the id's tenant; the parent's database is never opened")
             .isZero();
 
         assertThat(tenant2SceneParent(2)).isNull();
@@ -1781,8 +1782,8 @@ class TenantDivinedRoutingExecutionTest {
             + "{ id: \"" + NodeIdEncoder.encodeFilmScene(2, 3) + "\", parent: \""
             + NodeIdEncoder.encodeFilmScene(1, 1) + "\" }]) }");
         assertThat(result.getErrors()).isNotEmpty();
-        assertThat(result.getErrors().toString()).contains("Tenant bindings disagree");
-        assertThat(TENANT_1_OPENED.get() + TENANT_2_OPENED.get()).isZero();
+        assertThat(result.getErrors().toString()).contains("Conflicting values supplied for");
+        assertThat(TENANT_1_OPENED.get()).isZero();
         assertThat(tenant2SceneParent(2)).as("neither row changed").isNull();
         assertThat(tenant2SceneParent(3)).isNull();
 

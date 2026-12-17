@@ -3670,13 +3670,13 @@ class FieldBuilder {
             return new StoreOwnedField(parentTypeName, name, location);
         }
 
-        // A mutation root INSERT or DELETE is the store's whole in the same way: the store writes the
-        // rows, renders what the field returns and any payload's fields, and refuses every shape it does
-        // not render.
+        // A mutation root INSERT, UPDATE or DELETE is the store's whole in the same way: the store
+        // writes the rows, renders what the field returns and any payload's fields, and refuses every
+        // shape it does not render.
         if (isMutationRoot && fieldDef.hasAppliedDirective(DIR_MUTATION) && !fieldDef.hasAppliedDirective(DIR_ROUTINE)
                 && MutationInputResolver.parseDmlKind(fieldDef)
                     instanceof MutationInputResolver.DmlKindResult.Kind(var kind)
-                && (kind == DmlKind.INSERT || kind == DmlKind.DELETE)) {
+                && (kind == DmlKind.INSERT || kind == DmlKind.UPDATE || kind == DmlKind.DELETE)) {
             return boundAsOperationRoot(parentTypeName)
                 ? new StoreOwnedField(parentTypeName, name, location)
                 : unboundRootField(parentTypeName, name, location);

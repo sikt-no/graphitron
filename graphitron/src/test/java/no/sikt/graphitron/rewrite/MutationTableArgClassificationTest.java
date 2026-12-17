@@ -76,46 +76,6 @@ class MutationTableArgClassificationTest {
         assertThat(schema.diagnostics()).isEmpty();
     }
 
-    @Test
-    void mutationTableArg_onUpdate_classifiesViaRung2() {
-        // UPDATE is in TABLE_ARG_SUPPORTED_VERBS: @mutation(table:) is the rung-2 write target for
-        // the encoded-ID / scalar-return shape whose return names no table. No @table on the input.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId filmId: Int! @field(name: "film_id") title: String }
-            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
-            type Query { x: String }
-            type Mutation { updateFilm(in: FilmInput!): ID @mutation(typeName: UPDATE, table: "film") }
-            """);
-        assertThat(schema.field("Mutation", "updateFilm"))
-            .as("@mutation(table:) on UPDATE names the rung-2 write target and classifies")
-            .isInstanceOf(no.sikt.graphitron.rewrite.model.MutationField.DmlTableField.class);
-        assertThat(schema.diagnostics()).isEmpty();
-    }
-
-    @Test
-    void validatorMirror_nonOverrideUnboundField_rejectsOnTheFieldDerivedPath() {
-        // Validator-bypass pin: a @condition(override: false) field with no resolving column is a
-        // validator-side input-field rejection. Input fields are resolved per consuming field
-        // (never in a registry type walk), so without the call-site mirror
-        // (GraphitronSchemaValidator.collectInputFieldRejections) the rule would slip through.
-        String fieldDerivedSdl = """
-            type Film implements Node @table(name: "film") @node { id: ID! @nodeId filmId: Int! @field(name: "film_id") }
-            input FilmUpdateInput {
-              filmId: Int! @field(name: "film_id")
-              title: String
-              syntheticName: String
-                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "syntheticNameCondition"}, override: false)
-            }
-            type Query { x: String }
-            type Mutation { updateFilm(in: FilmUpdateInput!): ID @mutation(typeName: UPDATE, table: "film") }
-            """;
-
-        assertThat(validate(TestSchemaHelper.buildSchema(fieldDerivedSdl)))
-            .extracting(ValidationError::message)
-            .as("field-derived path surfaces the @condition(override: false) rule")
-            .anyMatch(m -> m.contains("syntheticName") && m.contains("@condition(override: false)"));
-    }
-
     // ===== INSERT write target derived from the return type =====
     //
     // The INSERT lattice: rung 1 (the return's own @table, preferred), rung 2 (@mutation(table:)),
@@ -185,72 +145,4 @@ class MutationTableArgClassificationTest {
     // must-agree cross-check. Assertions read the classified-model carriers (InputArgRef,
     // UpdateRows), never a string diff of emitted bodies.
 
-    @Test
-    void updateDirectTableReturn_returnDerived_classifies() {
-        // A direct @table return (updateFilm(...): Film) names the write target on the return
-        // type. The input covers the film PK (film_id) so the walker's PK-or-UK identification
-        // succeeds.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { filmId: Int! @field(name: "film_id") title: String }
-            type Query { x: String }
-            input FilmUpdateInput {
-              filmId: Int! @field(name: "film_id")
-              title: String @field(name: "title")
-            }
-            type Mutation { updateFilm(in: FilmUpdateInput!): Film @mutation(typeName: UPDATE) }
-            """);
-
-        var mut = (DmlTableField) schema.field("Mutation", "updateFilm");
-        assertThat(updateArgOf(mut).table().tableName())
-            .as("the write target derives from the @table return type")
-            .isEqualTo("film");
-        assertThat(updateRowsOf(mut))
-            .as("the walker produced the SET/WHERE carrier against the derived table")
-            .isNotNull();
-        assertThat(schema.diagnostics()).isEmpty();
-    }
-
-    @Test
-    void updatePayload_single_returnDerived_classifies() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { filmId: Int! @field(name: "film_id") title: String }
-            type FilmPayload { film: Film }
-            type Query { x: String }
-            input FilmUpdateInput {
-              filmId: Int! @field(name: "film_id")
-              title: String @field(name: "title")
-            }
-            type Mutation { updateFilmPayload(in: FilmUpdateInput!): FilmPayload @mutation(typeName: UPDATE) }
-            """);
-
-        var mut = (MutationDmlRecordField) schema.field("Mutation", "updateFilmPayload");
-        assertThat(updateArgOf(mut).table().tableName())
-            .as("the write target derives from the payload's @table data field")
-            .isEqualTo("film");
-        assertThat(updateRowsOf(mut)).isNotNull();
-        assertThat(schema.diagnostics()).isEmpty();
-    }
-
-    @Test
-    void updatePayload_bulk_returnDerived_classifies() {
-        // A bulk payload-returning UPDATE (list input, list @table-element data field).
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { filmId: Int! @field(name: "film_id") title: String }
-            type FilmsPayload { films: [Film!] }
-            type Query { x: String }
-            input FilmUpdateInput {
-              filmId: Int! @field(name: "film_id")
-              title: String @field(name: "title")
-            }
-            type Mutation { updateFilms(in: [FilmUpdateInput!]!): FilmsPayload @mutation(typeName: UPDATE) }
-            """);
-
-        var mut = (MutationBulkDmlRecordField) schema.field("Mutation", "updateFilms");
-        assertThat(updateArgOf(mut).table().tableName())
-            .as("the write target derives from the payload's @table-element data field")
-            .isEqualTo("film");
-        assertThat(mut.write().listInput()).isTrue();
-        assertThat(updateRowsOf(mut)).isNotNull();
-        assertThat(schema.diagnostics()).isEmpty();
-    }
 }

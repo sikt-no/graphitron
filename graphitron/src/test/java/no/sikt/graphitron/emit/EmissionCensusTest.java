@@ -57,6 +57,7 @@ class EmissionCensusTest {
     private static List<OrderMethodQuery.Order> orders;
     private static List<InsertQuery.Row> inserts;
     private static DeleteQuery.Rows deletes;
+    private static UpdateQuery.Rows updates;
     private static List<NodeIdEncoderQuery.Node> nodes;
     /** The multi-tenant example's root reads, under the tenant column its build configures. */
     private static Map<String, RootQuery.Result> tenantRoots;
@@ -78,6 +79,7 @@ class EmissionCensusTest {
                 orders = OrderMethodQuery.read(handle);
                 inserts = InsertQuery.read(handle);
                 deletes = DeleteQuery.framed(handle);
+                updates = UpdateQuery.framed(handle);
                 nodes = NodeIdEncoderQuery.read(handle);
                 return null;
             });
@@ -982,6 +984,71 @@ class EmissionCensusTest {
         assertThat(emitted).as("the deletes the store emits").isNotEmpty();
         assertThat(emitted).as("every delete of the example schema is emitted")
             .containsExactlyInAnyOrderElementsOf(deletes.fields());
+    }
+
+    @Test
+    void theCensusOfTheExampleSchemasUpdates() {
+        var host = ClassName.get("census", "Updates");
+        var type = TypeSpec.classBuilder(host).addModifiers(Modifier.PUBLIC);
+        var units = new java.util.HashMap<String, TypeSpec>();
+        var outbox = new OutboxEmitter.Runtime(ClassName.get("census", "EmitException"),
+            (member, coordinate) -> com.palantir.javapoet.CodeBlock.of("null"),
+            new OutboxEmitter.ErrorReads() {
+                @Override
+                public com.palantir.javapoet.CodeBlock typeChoice(String containerName, String sourceLocal, String envLocal) {
+                    return com.palantir.javapoet.CodeBlock.of("null");
+                }
+
+                @Override
+                public com.palantir.javapoet.CodeBlock fieldRead(String memberType, String field, String sourceLocal,
+                                                                 String envLocal) {
+                    return com.palantir.javapoet.CodeBlock.of("null");
+                }
+            });
+        var runtime = new UpdateEmitter.Runtime("census", ClassName.get("census", "SelectionOccurrences"),
+            target -> ClassName.get("census", target),
+            new NodeIdDecodeEmitter.Runtime(ClassName.get("census.util", NodeIdEncoderClassGenerator.CLASS_NAME), "census"),
+            outbox, t -> false);
+        var emitted = new java.util.TreeSet<String>();
+        for (var row : updates.rows()) {
+            // Without its @outbox companions, which the outbox emitters' own censuses cover.
+            var rendered = UpdateEmitter.render(row, OutboxQuery.FieldOutbox.none(), runtime);
+            emitted.add(row.coordinate());
+            type.addMethod(rendered.body());
+            rendered.helpers().forEach(type::addMethod);
+            rendered.payloadFields().values().forEach(type::addMethod);
+            var targets = new ArrayList<String>();
+            if (row.answer() instanceof InsertQuery.Answer.Records records) {
+                targets.add(records.lift().targetType());
+                records.discriminated().ifPresent(d -> d.participants().forEach(p -> targets.add(p.typeName())));
+            }
+            if (row.answer() instanceof InsertQuery.Answer.Payload payload) {
+                payload.data().forEach(d -> targets.add(d.lift().targetType()));
+            }
+            targets.forEach(t -> units.putIfAbsent("census." + t, LiftEmitterPipelineTest.projectionStub(t)));
+        }
+        units.put(host.canonicalName(), type.build());
+        units.put("census.SelectionOccurrences", discriminatingSelectionStub());
+        units.put("census.schema.OwnedConnections", LiftEmitterPipelineTest.ownedConnectionsStub());
+        for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(nodes, "census", List.of())) {
+            units.put("census.util." + spec.name(), spec);
+        }
+        for (TypeSpec spec : ColumnValuesClassGenerator.generate()) {
+            units.put("census.util." + spec.name(), spec);
+        }
+        for (TypeSpec spec : GraphitronClientExceptionClassGenerator.generate()) {
+            units.put("census.schema." + spec.name(), spec);
+        }
+        for (TypeSpec spec : no.sikt.graphitron.rewrite.generators.schema.ZeroRowsMatchedExceptionClassGenerator.generate()) {
+            units.put("census.schema." + spec.name(), spec);
+        }
+        for (TypeSpec spec : no.sikt.graphitron.rewrite.generators.util.GraphitronTransactionProviderGenerator.generate("census")) {
+            units.put("census.schema." + spec.name(), spec);
+        }
+        EmittedCodeHarness.compileStrictly(units).close();
+        assertThat(emitted).as("the updates the store emits").isNotEmpty();
+        assertThat(emitted).as("every update of the example schema is emitted")
+            .containsExactlyInAnyOrderElementsOf(updates.fields());
     }
 
     /**

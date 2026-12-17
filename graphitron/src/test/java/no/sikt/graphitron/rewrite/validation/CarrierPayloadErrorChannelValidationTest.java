@@ -44,43 +44,6 @@ class CarrierPayloadErrorChannelValidationTest {
         """;
 
     @Test
-    void dmlPayloadWithErrors_nonNullListDataField_isAccepted() {
-        // A non-null plain list answers [] on the error arm, so it has a value to give there.
-        var schema = TestSchemaHelper.buildSchema(ERRORS + FILM + """
-            type FilmsPayload { films: [Film!]! errors: [CarrierError] }
-            type Mutation { updateFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film") }
-            """);
-        assertThat(schema.field("Mutation", "updateFilms"))
-            .isInstanceOf(MutationField.MutationBulkDmlRecordField.class);
-        assertThat(validate(schema)).isEmpty();
-    }
-
-    @Test
-    void dmlPayloadWithErrors_nonNullListOfNullableDataField_isAccepted() {
-        var schema = TestSchemaHelper.buildSchema(ERRORS + FILM + """
-            type FilmsPayload { films: [Film]! errors: [CarrierError] }
-            type Mutation { updateFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film") }
-            """);
-        assertThat(schema.field("Mutation", "updateFilms"))
-            .isInstanceOf(MutationField.MutationBulkDmlRecordField.class);
-        assertThat(validate(schema)).isEmpty();
-    }
-
-    @Test
-    void dmlPayloadWithErrors_nullableDataField_validatesUnderTheWrapperSiblingRules() {
-        // The positive case the sibling rules must admit: the record-sourced data field narrows
-        // Outcome.Success through the parent-source binding seam.
-        var schema = TestSchemaHelper.buildSchema(ERRORS + FILM + """
-            type FilmsPayload { films: [Film!] errors: [CarrierError] }
-            type Mutation { updateFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film") }
-            """);
-        assertThat(schema.field("Mutation", "updateFilms"))
-            .isInstanceOf(MutationField.MutationBulkDmlRecordField.class);
-        assertThat(((ChildField.ErrorsField) schema.field("FilmsPayload", "errors"))).isInstanceOf(no.sikt.graphitron.rewrite.model.ChildField.ErrorsField.class);
-        assertThat(validate(schema)).isEmpty();
-    }
-
-    @Test
     void routinePayloadWithErrors_nonNullListDataField_isAccepted() {
         // The routine classifier's own rule exempts a list data field (the zero-row re-read is an
         // empty list); with an errors field the Outcome error arm renders it [] too, so the shared

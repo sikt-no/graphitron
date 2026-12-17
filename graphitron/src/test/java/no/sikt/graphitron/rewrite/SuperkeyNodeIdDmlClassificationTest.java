@@ -47,21 +47,4 @@ class SuperkeyNodeIdDmlClassificationTest {
         return columns.stream().map(ColumnRef::sqlName).toList();
     }
 
-    @Test
-    void superkeyUpdatePayload_capturesThePrimaryKeyAlone() {
-        // InventoryUnit's id needs store_id, but an UPDATE payload re-reads its rows by primary
-        // key, so it captures no more.
-        assertThat(sqlNames(returningOf("updateInventoryUnits").primaryKey())).containsExactly("inventory_id");
-    }
-
-    @Test
-    void superkeyUpdate_filtersOnThePrimaryKeyAndDropsTheRest() {
-        var updateRows = updateRowsOf((DmlWriteField) SCHEMA.field("Mutation", "updateInventoryUnits"));
-        assertThat(updateRows.keyColumns()).extracting(k -> k.targetColumn().sqlName()).containsExactly("inventory_id");
-        assertThat(updateRows.droppedColumns()).singleElement().satisfies(kc -> {
-            assertThat(kc.targetColumn().sqlName()).isEqualTo("store_id");
-            assertThat(kc.decodeSlot()).isEqualTo(1);
-        });
-        assertThat(updateRows.setColumns()).extracting(s -> s.sdlFieldName()).containsExactly("storeId");
-    }
 }

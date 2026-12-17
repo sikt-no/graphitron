@@ -282,7 +282,8 @@ class LegacyNodeKeyExecutionTest {
     }
 
     @Test
-    void updateInventoryItemsDirect_aRowsLegacyAndCurrentIds_failOnTheDuplicateKeyGuard() {
+    void updateInventoryItemsDirect_aRowsLegacyAndCurrentIds_failAsADuplicateKey() {
+        // A list naming one key twice fails before anything is written, and the client reads why.
         inRolledBackTransaction(tx -> {
             int inventoryId = insertInventory(tx);
             var logged = new CopyOnWriteArrayList<Throwable>();
@@ -292,9 +293,9 @@ class LegacyNodeKeyExecutionTest {
                 }
                 """.formatted(legacyId(inventoryId), currentId(inventoryId)),
                 (thrown, reference, env) -> logged.add(thrown));
-            assertThat(result.getErrors()).isNotEmpty();
-            assertThat(logged).singleElement()
-                .satisfies(t -> assertThat(t.getMessage()).contains("duplicate"));
+            assertThat(result.getErrors()).singleElement()
+                .satisfies(e -> assertThat(e.getMessage()).contains("more than once"));
+            assertThat(logged).isEmpty();
             assertThat(storeOf(tx, inventoryId)).isEqualTo(1);
         });
     }

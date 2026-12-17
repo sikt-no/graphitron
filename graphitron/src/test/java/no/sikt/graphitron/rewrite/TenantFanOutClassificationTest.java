@@ -176,26 +176,6 @@ class TenantFanOutClassificationTest {
     // ===== The rejection ladder =====
 
     @Test
-    void markerOnMutationFieldRejects() {
-        var schema = build("""
-            type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
-            input InventoryUpdateInput {
-                inventoryId: Int! @field(name: "inventory_id")
-                filmId: Int! @field(name: "film_id")
-            }
-            type Language @table(name: "language") { name: String }
-            type Query { languages: [Language!]! }
-            type Mutation {
-                updateInventory(in: InventoryUpdateInput!): Inventory
-                    @mutation(typeName: UPDATE) @tenantFanOut
-            }
-            """);
-
-        assertFanOutRejection(schema, "Mutation.updateInventory",
-            "a write fanned across every claimed tenant is not supported", "tenantFanOut");
-    }
-
-    @Test
     void markerOnAFieldOfANestingParentRejects_v1SupportsRootsAndTableParents() {
         // A nesting type's members never reach the fold as classified OutputField coordinates,
         // so the marker sweep (the completeness backstop) is what turns this into a rejection:

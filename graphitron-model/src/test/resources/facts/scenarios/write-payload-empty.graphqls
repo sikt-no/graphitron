@@ -1,0 +1,50 @@
+# What a root write returning a payload answers for an empty list of inputs, under a database-per-tenant
+# build whose tenant column is film_id. Mutation.retitleFilms and Mutation.castActors take a list, read
+# their tenant once per element, and write no row for an empty list: each answers an empty result over
+# the table it writes, without a connection. Mutation.retitleFilm and Mutation.castActor take one input,
+# whose tenant value is required, so a call cannot come without one: no empty answer.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
+type FilmActor @table(name: "film_actor") { actorId: Int! @field(name: "actor_id") }
+type Language @table(name: "language") { name: String }
+
+input FilmRetitle { id: ID! @nodeId(typeName: "Film") title: String }
+input FilmActorCast {
+  actorId: Int! @field(name: "actor_id")
+  filmId: Int! @field(name: "film_id")
+}
+
+type FilmsPayload { films: [Film] }
+type FilmPayload { film: Film }
+type FilmActorsPayload { filmActors: [FilmActor] }
+type FilmActorPayload { filmActor: FilmActor }
+
+type Query { languages: [Language!]! }
+
+type Mutation {
+  retitleFilms(in: [FilmRetitle!]!): FilmsPayload @mutation(typeName: UPDATE)
+  retitleFilm(in: FilmRetitle!): FilmPayload @mutation(typeName: UPDATE)
+  castActors(in: [FilmActorCast!]!): FilmActorsPayload @mutation(typeName: INSERT, table: "film_actor")
+  castActor(in: FilmActorCast!): FilmActorPayload @mutation(typeName: INSERT, table: "film_actor")
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_empty",
+    where: "coordinate LIKE 'Mutation.%'", rows: """
+  coordinate,            empty
+  Mutation.retitleFilms, RESULT
+  Mutation.castActors,   RESULT
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_connection_part",
+    where: "coordinate LIKE 'Mutation.%'", rows: """
+  coordinate,            part,   when_empty
+  Mutation.retitleFilms, TENANT, EMPTY
+  Mutation.retitleFilm,  TENANT, UNREACHABLE
+  Mutation.castActors,   TENANT, EMPTY
+  Mutation.castActor,    TENANT, UNREACHABLE
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

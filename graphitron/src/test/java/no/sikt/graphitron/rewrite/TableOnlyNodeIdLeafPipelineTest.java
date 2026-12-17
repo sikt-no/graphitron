@@ -32,63 +32,6 @@ class TableOnlyNodeIdLeafPipelineTest {
         """;
 
     @Test
-    void dmlUpdate_twoReferencesToOneCodeTable_setBothForeignKeysFromTheCatalogDecode() {
-        var schema = TestSchemaHelper.buildSchema(STUDIEPROGRAM + """
-            input OppdaterStudierettInput {
-                studierettId: Int! @field(name: "studierett_id")
-                programId: ID @nodeId(typeName: "Studieprogram")
-                    @reference(path: [{key: "studierett_studieprogram_id_fkey"}])
-                registrarId: ID @nodeId(typeName: "Studieprogram")
-                    @reference(path: [{key: "studierett_registrar_studieprogram_fkey"}])
-            }
-            type Query { x: String }
-            type Mutation {
-                oppdaterStudierett(in: OppdaterStudierettInput!): Studierett @mutation(typeName: UPDATE)
-            }
-            """);
-
-        var field = schema.field("Mutation", "oppdaterStudierett");
-        assertThat(field).isInstanceOf(MutationField.DmlTableField.class);
-        var updateRows = (UpdateRows.Identified) updateRowsOf((MutationField.DmlTableField) field);
-        assertThat(updateRows.keyColumns()).extracting(k -> k.targetColumn().sqlName())
-            .containsExactly("studierett_id");
-        assertThat(updateRows.setColumns())
-            .extracting(s -> s.sdlFieldName() + ":" + s.targetColumn().sqlName())
-            .containsExactlyInAnyOrder("programId:studieprogram_id", "registrarId:registrar_studieprogram");
-        assertThat(updateRows.setColumns()).allSatisfy(set -> assertThat(set.extraction())
-            .isInstanceOfSatisfying(CallSiteExtraction.NodeIdDecodeKeys.class,
-                keys -> assertThat(keys.decodeMethod().methodName()).isEqualTo("decodeStudieprogram")));
-    }
-
-    @Test
-    void dmlUpdate_autoDiscoveredCompositeForeignKeyInPermutedOrder() {
-        // studierett's two foreign keys make discovery ambiguous; reordered_fk_child has one, to a
-        // composite key it declares in a different column order than the metadata's key.
-        var schema = TestSchemaHelper.buildSchema("""
-            type ReorderedPkParent @table(name: "reordered_pk_parent") @node(resolvable: false) {
-                pkB: String @field(name: "pk_b")
-            }
-            type ReorderedChild @table(name: "reordered_fk_child") { childId: String! @field(name: "child_id") }
-            input UpdateReorderedChildInput {
-                childId: String! @field(name: "child_id")
-                parentId: ID! @nodeId(typeName: "ReorderedPkParent")
-            }
-            type Query { x: String }
-            type Mutation {
-                updateReorderedChild(in: UpdateReorderedChildInput!): ReorderedChild @mutation(typeName: UPDATE)
-            }
-            """);
-
-        var field = schema.field("Mutation", "updateReorderedChild");
-        assertThat(field).isInstanceOf(MutationField.DmlTableField.class);
-        var updateRows = (UpdateRows.Identified) updateRowsOf((MutationField.DmlTableField) field);
-        assertThat(updateRows.keyColumns()).extracting(k -> k.targetColumn().sqlName())
-            .containsExactly("child_id");
-        assertThat(updateRows.setColumns()).extracting(s -> s.targetColumn().sqlName())
-            .containsExactly("fk_a", "fk_b", "fk_c");
-    }
-
-    @Test
     void filterInputField_scalarId() {
         var schema = TestSchemaHelper.buildSchema(STUDIEPROGRAM + """
             input StudierettFilter { studieprogram: ID @nodeId(typeName: "Studieprogram")

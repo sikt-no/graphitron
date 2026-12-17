@@ -48,19 +48,6 @@ class NestedInputDmlExecutionTest {
         return result.getData();
     }
 
-    /**
-     * Run a mutation that must fail at a runtime guard. The guard throws an
-     * {@link IllegalArgumentException} which {@code ErrorRouter.redact} maps to a correlation-id
-     * error on the wire (the internal message is deliberately not exposed), so the observable
-     * contract is "the operation errored and wrote nothing" — asserted here as a non-empty error
-     * list; callers additionally assert the target row is unchanged.
-     */
-    private void executeExpectingError(String query) {
-        var input = Graphitron.newExecutionInput(dsl, "{}", "test-user").query(query).build();
-        var result = graphql.execute(input);
-        assertThat(result.getErrors()).as("expected the runtime guard to surface a graphql error").isNotEmpty();
-    }
-
     private int insertFilm(String title, String description) {
         return dsl.insertInto(DSL.table("film"))
             .set(DSL.field("title"), title)
@@ -70,13 +57,13 @@ class NestedInputDmlExecutionTest {
             .fetchOne().value1();
     }
 
-    private String dbTitle(int filmId) {
-        return dsl.select(DSL.field("title", String.class)).from(DSL.table("film"))
+    private String dbDescription(int filmId) {
+        return dsl.select(DSL.field("description", String.class)).from(DSL.table("film"))
             .where(DSL.field("film_id", Integer.class).eq(filmId)).fetchOne().value1();
     }
 
-    private String dbDescription(int filmId) {
-        return dsl.select(DSL.field("description", String.class)).from(DSL.table("film"))
+    private String dbTitle(int filmId) {
+        return dsl.select(DSL.field("title", String.class)).from(DSL.table("film"))
             .where(DSL.field("film_id", Integer.class).eq(filmId)).fetchOne().value1();
     }
 
@@ -186,18 +173,21 @@ class NestedInputDmlExecutionTest {
     }
 
     @Test
-    void updateFilmsNested_divergentNestedShape_tripsUniformShapeGuard() {
+    void updateFilmsNested_divergentNestedShape_updatesEachRowByItsOwnShape() {
         int a = insertFilm("R186-div-a-" + UUID.randomUUID(), "da");
         int b = insertFilm("R186-div-b-" + UUID.randomUUID(), "db");
-        // Row 0 presents the `title` leaf; row 1 presents `description`. The per-nesting-node
-        // uniform-shape guard rejects the divergence (one VALUES column list cannot fit both).
-        executeExpectingError("""
+        // Row 0 presents the `title` leaf; row 1 presents `description`. One statement cannot set both
+        // shapes, so each row is updated by its own, and neither sets the column the other gave.
+        execute("""
             mutation { updateFilmsNested(in: [
                 { filmId: %d, details: { title: "x" } },
                 { filmId: %d, details: { description: "y" } }
             ]) { filmId } }
             """.formatted(a, b));
-        assertThat(dbTitle(a)).as("the guarded bulk statement wrote nothing").startsWith("R186-div-a-");
+        assertThat(dbTitle(a)).isEqualTo("x");
+        assertThat(dbDescription(a)).isEqualTo("da");
+        assertThat(dbTitle(b)).startsWith("R186-div-b-");
+        assertThat(dbDescription(b)).isEqualTo("y");
     }
 
     // ---- DELETE ---------------------------------------------------------------------------------

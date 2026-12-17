@@ -19,6 +19,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SEVE
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_EMPTY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READ_SCOPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY;
@@ -27,6 +28,7 @@ import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_TENANT_COLUMN;
+import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
@@ -110,7 +112,7 @@ public final class ConnectionQuery {
 
     /**
      * The connections the store routes whole, by the schema coordinate the walk's tenant fold keys its
-     * edges by, one outcome per occurrence: each {@code @service} producer's, each insert's and delete's, and each query root
+     * edges by, one outcome per occurrence: each {@code @service} producer's, each insert's, update's and delete's, and each query root
      * {@code @routine} read's, the routine its read scope states, whose tenant only its {@code @tenant}
      * names. The fold leaves those fields' routing to the store and reads what each hands its subtree
      * off this.
@@ -124,7 +126,7 @@ public final class ConnectionQuery {
             .from(c)
             .join(p).on(p.GRAPH_NAME.eq(c.GRAPH_NAME), p.COORDINATE.eq(c.COORDINATE))
             .join(o).on(o.GRAPH_NAME.eq(c.GRAPH_NAME), o.COORDINATE.eq(c.COORDINATE))
-            .where(c.GRAPH_NAME.eq(store.graphName()), p.KIND.in("SERVICE", "INSERT", "DELETE")
+            .where(c.GRAPH_NAME.eq(store.graphName()), p.KIND.in("SERVICE", "INSERT", "UPDATE", "DELETE")
                 .or(p.KIND.eq("ROUTINE").and(exists(selectOne().from(rsc)
                     .where(rsc.GRAPH_NAME.eq(p.GRAPH_NAME), rsc.COORDINATE.eq(p.COORDINATE))))))
             .fetch()
@@ -156,6 +158,7 @@ public final class ConnectionQuery {
         var several = GRAPHITRON_OCCURRENCE_NODE_ID_SEVERAL_TYPES;
         var e = GRAPHITRON_OCCURRENCE_PRODUCER_EMPTY;
         var r = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
+        var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
         var rt = SQL_TABLE.as("rt");
         var rs = SQL_SCHEMA.as("rs");
         var names = multiset(select(st.NAME).from(st)
@@ -181,8 +184,11 @@ public final class ConnectionQuery {
             .leftJoin(p).on(p.GRAPH_NAME.eq(c.GRAPH_NAME), p.COORDINATE.eq(c.COORDINATE), p.PART.eq("TENANT"))
             .leftJoin(e).on(e.GRAPH_NAME.eq(c.GRAPH_NAME), e.COORDINATE.eq(c.COORDINATE))
             .leftJoin(r).on(r.GRAPH_NAME.eq(e.GRAPH_NAME), r.COORDINATE.eq(e.COORDINATE))
-            .leftJoin(rt).on(rt.SOURCE_NAME.eq(r.TABLE_SOURCE_NAME), rt.TABLE_SCHEMA.eq(r.TABLE_SCHEMA),
-                rt.TABLE_NAME.eq(r.TABLE_NAME))
+            // A result's table, or for a write's payload, whose result names none, the table it writes.
+            .leftJoin(w).on(w.GRAPH_NAME.eq(e.GRAPH_NAME), w.COORDINATE.eq(e.COORDINATE))
+            .leftJoin(rt).on(rt.SOURCE_NAME.eq(coalesce(r.TABLE_SOURCE_NAME, w.TABLE_SOURCE_NAME)),
+                rt.TABLE_SCHEMA.eq(coalesce(r.TABLE_SCHEMA, w.TABLE_SCHEMA)),
+                rt.TABLE_NAME.eq(coalesce(r.TABLE_NAME, w.TABLE_NAME)))
             .leftJoin(rs).on(rs.SOURCE_NAME.eq(rt.SOURCE_NAME), rs.TABLE_SCHEMA.eq(rt.TABLE_SCHEMA))
             .where(c.GRAPH_NAME.eq(store.graphName()))
             .orderBy(c.COORDINATE)

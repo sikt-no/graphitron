@@ -25,39 +25,4 @@ import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 @PipelineTier
 class DmlDialectRequirementClassificationTest {
 
-    @Test
-    void singleRowUpdate_carriesNone() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            input FilmUpdateInput {
-                filmId: Int! @field(name: "film_id")
-                title: String! @field(name: "title")
-            }
-            type Query { x: String }
-            type Mutation { updateFilm(in: FilmUpdateInput!): Film @mutation(typeName: UPDATE) }
-            """);
-        var f = (MutationField.DmlTableField) schema.field("Mutation", "updateFilm");
-        assertThat(f.dialectRequirement()).isEqualTo(DialectRequirement.None.INSTANCE);
-    }
-
-    @Test
-    void bulkUpdate_requiresPostgresFamily() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            input FilmUpdateInput {
-                filmId: Int! @field(name: "film_id")
-                title: String! @field(name: "title")
-            }
-            type Query { x: String }
-            type Mutation { updateFilms(in: [FilmUpdateInput!]!): [Film!]! @mutation(typeName: UPDATE) }
-            """);
-        var f = (MutationField.DmlTableField) schema.field("Mutation", "updateFilms");
-        assertThat(f.dialectRequirement())
-            .isInstanceOfSatisfying(DialectRequirement.RequiresFamily.class, r -> {
-                assertThat(r.family()).isEqualTo(SqlDialectFamily.POSTGRES);
-                assertThat(r.reason())
-                    .contains("requires PostgreSQL")
-                    .contains("UPDATE ... FROM (VALUES ...)");
-            });
-    }
 }

@@ -32,8 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * hand-off (a nesting leaf passes its table row through; a pivot leaf hands its slots the
  * graphitron-built jOOQ record).
  *
- * <p>The {@code Record} arm reaches the walk through the DML payload documents ({@code dml-payloads}
- * among them): a payload's data field re-projects off the written record.
+ * <p>The {@code Record} arm reaches the walk through the DML payload documents: a payload's data field re-projects off the written record.
  *
  * <p>{@link #everyChildFieldLeafIsCoveredOrDocumented()} keeps it honest as the leaf set grows:
  * every concrete {@link ChildField} sealed leaf is either observed by the corpus walk or carries a

@@ -172,14 +172,13 @@ class FetcherEdgeRelationTest {
     }
 
     /**
-     * The DML write gets no row: its re-select projection rides the reentry launcher row, its
-     * encode/decode plumbing is the edge view's leaf-derived concern, and its WHERE surface
-     * rides walker carriers rendered inline (no condition row exists to reference).
+     * A DML write gets no row: it is a store-owned field, its fetcher rendered whole from the store,
+     * so it has no launcher row either.
      */
     @Test
     void dmlWriteCoordinateHasNoRow() {
         assertThat(rowFor("Mutation", "updateFilm")).isNull();
-        assertThat(plan.launchers().rowFor("Mutation", "updateFilm")).isPresent();
+        assertThat(plan.launchers().rowFor("Mutation", "updateFilm")).isEmpty();
     }
 
     private static FetcherEdgeCommand rowFor(String typeName, String fieldName) {

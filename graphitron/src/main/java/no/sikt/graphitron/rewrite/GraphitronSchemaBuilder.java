@@ -1180,7 +1180,8 @@ public class GraphitronSchemaBuilder {
      *
      * <p>Reads the verb and its input off {@link OperationMember.Write.Dml} rather than off the
      * field leaf, so the arms are the sealed verb set and the compiler checks exhaustiveness; an
-     * INSERT or a DELETE, which the store owns whole, is read off its {@code @mutation} directive.
+     * INSERT, an UPDATE or a DELETE, which the store owns whole, is read off its {@code @mutation}
+     * directive.
      * {@link MutationField.MutationRoutineWriteField} is deliberately absent: a routine write names
      * no input table, so an input consumed only by one falls through to the filter wording, which is
      * correct for it.
@@ -1194,14 +1195,14 @@ public class GraphitronSchemaBuilder {
                     consumed.putIfAbsent(w.inputArg().inputTypeName(), DmlKind.UPDATE);
             }
         }
-        // An INSERT or a DELETE is the store's whole and no classified field: its input is read off
-        // the field's own @mutation and its one input-object argument.
+        // An INSERT, an UPDATE or a DELETE is the store's whole and no classified field: its input is
+        // read off the field's own @mutation and its one input-object argument.
         var mutation = ctx.schema.getMutationType();
         if (mutation != null) {
             for (var fieldDef : mutation.getFieldDefinitions()) {
                 if (!(MutationInputResolver.parseDmlKind(fieldDef)
                         instanceof MutationInputResolver.DmlKindResult.Kind(var kind))
-                        || (kind != DmlKind.INSERT && kind != DmlKind.DELETE)) {
+                        || (kind != DmlKind.INSERT && kind != DmlKind.UPDATE && kind != DmlKind.DELETE)) {
                     continue;
                 }
                 for (var argument : fieldDef.getArguments()) {

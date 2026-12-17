@@ -35,8 +35,8 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
  * ({@code graphitron_occurrence_producer_write}, kind {@code INSERT}), the record the argument is built
  * into ({@code graphitron_occurrence_built_class}, read through {@link BuildQuery#writes}), and the answer:
  * the rows written, lifted by their keys ({@code graphitron_occurrence_lift}, read through
- * {@link LiftQuery#inserts}); their node ids ({@code graphitron_occurrence_node_id_type}); or a payload,
- * whose fields each read the rows by the keys handed down ({@link LiftQuery#insertPayloads}), encode
+ * {@link LiftQuery#writes}); their node ids ({@code graphitron_occurrence_node_id_type}); or a payload,
+ * whose fields each read the rows by the keys handed down ({@link LiftQuery#writePayloads}), encode
  * their node ids, or carry the errors ({@code graphitron_errors_field}).
  *
  * <p>Admission is those facts being present. Whether the schema is valid is the build's question,
@@ -235,21 +235,10 @@ public final class InsertQuery {
      */
     public static List<Row> read(StoreHandle store) {
         var builds = BuildQuery.writes(store);
-        var lifts = new HashMap<String, LiftQuery.Row>();
-        LiftQuery.inserts(store).forEach(l -> lifts.put(l.coordinate(), l));
-        var payloadLifts = new HashMap<String, LiftQuery.Row>();
-        LiftQuery.insertPayloads(store).forEach(l -> payloadLifts.put(l.coordinate(), l));
-        var nodesByName = new HashMap<String, NodeIdEncoderQuery.Node>();
-        NodeIdEncoderQuery.read(store).forEach(n -> nodesByName.put(n.typeName(), n));
-        var nodes = nodeTypes(store);
-        var fields = payloadFields(store, "INSERT");
-        var lengths = lengths(store);
-        var validating = validating(store);
-        var sharedPayloads = sharedPayloads(store);
+        var answers = Answers.read(store, "INSERT");
+        var lengths = lengths(store, "INSERT");
+        var validating = validating(store, "INSERT");
         var returning = returning(store, "INSERT");
-        var targets = new HashMap<String, String>();
-        lifts.forEach((coordinate, lift) -> targets.put(coordinate, lift.targetType()));
-        var discriminated = DiscriminatedQuery.read(store, targets);
         var out = new ArrayList<Row>();
         for (var insert : inserts(store)) {
             var build = builds.get(insert.argumentCoordinate());
@@ -261,23 +250,84 @@ public final class InsertQuery {
             if (!(build instanceof BuildQuery.Result.Columns columns) || returned == null) {
                 continue;
             }
-            var shape = insert.shape();
-            boolean polymorphic = insert.typeKind().equals("INTERFACE") || insert.typeKind().equals("UNION");
+            var answer = answers.answer(insert.coordinate(), insert.shape(), insert.typeKind(), insert.namedType(),
+                insert.list());
+            if (answer.isEmpty()) {
+                continue;
+            }
+            out.add(new Row(insert.coordinate(), insert.typeName(), insert.fieldName(), insert.argumentName(),
+                insert.argumentList(), columns, insert.table(), insert.key(), returned, insert.handsMany(),
+                answer.get(), lengths.getOrDefault(insert.coordinate(), List.of()),
+                validating.contains(insert.coordinate())));
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * What the writes of one kind on the mutation root hand back, read once for every write of the
+     * kind: an insert's and an update's answers take one shape, the rows written lifted, their node
+     * ids, or a payload reading them, so a payload an insert and an update share reads alike under both.
+     */
+    static final class Answers {
+        private final Map<String, LiftQuery.Row> lifts;
+        private final Map<String, LiftQuery.Row> payloadLifts;
+        private final Map<String, NodeIdEncoderQuery.Node> nodesByName;
+        private final Map<String, String> nodes;
+        private final Map<String, List<PayloadField>> fields;
+        private final Set<String> sharedPayloads;
+        private final Map<String, DiscriminatedQuery.Row> discriminated;
+        private final String kind;
+
+        private Answers(Map<String, LiftQuery.Row> lifts, Map<String, LiftQuery.Row> payloadLifts,
+                        Map<String, NodeIdEncoderQuery.Node> nodesByName, Map<String, String> nodes,
+                        Map<String, List<PayloadField>> fields, Set<String> sharedPayloads,
+                        Map<String, DiscriminatedQuery.Row> discriminated, String kind) {
+            this.lifts = lifts;
+            this.payloadLifts = payloadLifts;
+            this.nodesByName = nodesByName;
+            this.nodes = nodes;
+            this.fields = fields;
+            this.sharedPayloads = sharedPayloads;
+            this.discriminated = discriminated;
+            this.kind = kind;
+        }
+
+        /** The answers of every write of {@code kind}, {@code INSERT} or {@code UPDATE}. */
+        static Answers read(StoreHandle store, String kind) {
+            var lifts = new HashMap<String, LiftQuery.Row>();
+            LiftQuery.writes(store).forEach(l -> lifts.put(l.coordinate(), l));
+            var payloadLifts = new HashMap<String, LiftQuery.Row>();
+            LiftQuery.writePayloads(store).forEach(l -> payloadLifts.put(l.coordinate(), l));
+            var nodesByName = new HashMap<String, NodeIdEncoderQuery.Node>();
+            NodeIdEncoderQuery.read(store).forEach(n -> nodesByName.put(n.typeName(), n));
+            var targets = new HashMap<String, String>();
+            lifts.forEach((coordinate, lift) -> targets.put(coordinate, lift.targetType()));
+            return new Answers(lifts, payloadLifts, nodesByName, nodeTypes(store), payloadFields(store, kind),
+                sharedPayloads(store), DiscriminatedQuery.read(store, targets), kind);
+        }
+
+        /**
+         * The answer of the write at {@code coordinate}, whose result has {@code shape}, whose field's
+         * type is of {@code typeKind} and named {@code namedType}, and which is a list where
+         * {@code list}; empty where the store does not read it off the rows written.
+         */
+        Optional<Answer> answer(String coordinate, String shape, String typeKind, String namedType, boolean list) {
+            boolean polymorphic = typeKind.equals("INTERFACE") || typeKind.equals("UNION");
             Answer answer = switch (shape) {
-                case "SINGLE_RECORD", "RECORD_LIST" -> !lifts.containsKey(insert.coordinate())
-                        || polymorphic && !discriminated.containsKey(insert.coordinate())
+                case "SINGLE_RECORD", "RECORD_LIST" -> !lifts.containsKey(coordinate)
+                        || polymorphic && !discriminated.containsKey(coordinate)
                     ? null
-                    : new Answer.Records(lifts.get(insert.coordinate()),
-                        Optional.ofNullable(polymorphic ? discriminated.get(insert.coordinate()) : null));
-                case "SCALAR" -> nodes.containsKey(insert.coordinate())
-                    ? new Answer.Ids(node(nodes, nodesByName, insert.coordinate()), insert.list())
+                    : new Answer.Records(lifts.get(coordinate),
+                        Optional.ofNullable(polymorphic ? discriminated.get(coordinate) : null));
+                case "SCALAR" -> nodes.containsKey(coordinate)
+                    ? new Answer.Ids(node(nodes, nodesByName, coordinate), list)
                     : null;
                 case "OBJECT" -> {
                     var data = new ArrayList<DataField>();
                     var ids = new ArrayList<IdField>();
                     var errors = new ArrayList<String>();
                     boolean unread = false;
-                    for (var field : fields.getOrDefault(insert.coordinate(), List.of())) {
+                    for (var field : fields.getOrDefault(coordinate, List.of())) {
                         if (field.errors()) {
                             errors.add(field.fieldName());
                         } else if (payloadLifts.containsKey(field.coordinate())) {
@@ -289,20 +339,14 @@ public final class InsertQuery {
                             unread = true;
                         }
                     }
-                    yield unread ? null : new Answer.Payload(insert.namedType(), data, ids, errors,
-                        sharedPayloads.contains(insert.namedType()));
+                    yield unread ? null : new Answer.Payload(namedType, data, ids, errors,
+                        sharedPayloads.contains(namedType));
                 }
-                default -> throw new IllegalStateException("Graphitron generator bug (insert): " + insert.coordinate()
-                    + " states the result " + shape + ", which an insert does not hand back");
+                default -> throw new IllegalStateException("Graphitron generator bug (" + kind.toLowerCase(java.util.Locale.ROOT)
+                    + "): " + coordinate + " states the result " + shape + ", which a write does not hand back");
             };
-            if (answer == null) {
-                continue;
-            }
-            out.add(new Row(insert.coordinate(), insert.typeName(), insert.fieldName(), insert.argumentName(),
-                insert.argumentList(), columns, insert.table(), insert.key(), returned, insert.handsMany(), answer,
-                lengths.getOrDefault(insert.coordinate(), List.of()), validating.contains(insert.coordinate())));
+            return Optional.ofNullable(answer);
         }
-        return List.copyOf(out);
     }
 
     private static <V> V required(Map<String, V> byCoordinate, String coordinate, String what) {
@@ -411,10 +455,10 @@ public final class InsertQuery {
         return out;
     }
     /**
-     * The text columns of a declared length each insert writes, by the insert: every such column of the
-     * written table, which a string value written into it is checked against.
+     * The text columns of a declared length each write of {@code kind} writes, by the write: every such
+     * column of the written table, which a string value written into it is checked against.
      */
-    private static Map<String, List<Length>> lengths(StoreHandle store) {
+    static Map<String, List<Length>> lengths(StoreHandle store, String kind) {
         var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
         var c = SQL_COLUMN;
         var out = new HashMap<String, List<Length>>();
@@ -422,7 +466,7 @@ public final class InsertQuery {
             .from(w)
             .join(c).on(c.SOURCE_NAME.eq(w.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(w.TABLE_SCHEMA),
                 c.TABLE_NAME.eq(w.TABLE_NAME))
-            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq("INSERT"), c.DECLARED_LENGTH.isNotNull(),
+            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq(kind), c.DECLARED_LENGTH.isNotNull(),
                 c.BINDING_TYPE.eq(String.class.getName()))
             .orderBy(w.COORDINATE, c.ORDINAL)
             .forEach(r -> out.computeIfAbsent(r.value1(), k -> new ArrayList<>())
@@ -431,10 +475,10 @@ public final class InsertQuery {
     }
 
     /**
-     * The inserts whose outcome claims validation: a member of the errors field of the payload they
-     * return is an {@code @error} with a {@code VALIDATION} handler, by coordinate.
+     * The writes of {@code kind} whose outcome claims validation: a member of the errors field of the
+     * payload they return is an {@code @error} with a {@code VALIDATION} handler, by coordinate.
      */
-    private static java.util.Set<String> validating(StoreHandle store) {
+    static java.util.Set<String> validating(StoreHandle store, String kind) {
         var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
@@ -456,13 +500,13 @@ public final class InsertQuery {
             .join(eh).on(eh.GRAPH_NAME.eq(da.GRAPH_NAME), eh.SOURCE_NAME.eq(da.SOURCE_NAME),
                 eh.APPLICATION_LINE.eq(da.SOURCE_LINE), eh.APPLICATION_COLUMN.eq(da.SOURCE_COLUMN),
                 eh.HANDLER.eq("VALIDATION"))
-            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq("INSERT"))
+            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq(kind))
             .fetch(w.COORDINATE));
     }
 
     /**
-     * The payload types an insert returns that a field other than an insert also returns, by name: a
-     * field no insert occurrence is of.
+     * The payload types an insert or an update returns that a field other than an insert or an update
+     * also returns, by name: a field no occurrence of such a write is of.
      */
     private static java.util.Set<String> sharedPayloads(StoreHandle store) {
         var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
@@ -476,9 +520,10 @@ public final class InsertQuery {
             .join(o).on(o.GRAPH_NAME.eq(w.GRAPH_NAME), o.COORDINATE.eq(w.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(other).on(other.GRAPH_NAME.eq(f.GRAPH_NAME), other.NAMED_TYPE.eq(f.NAMED_TYPE))
-            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq("INSERT"),
+            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.in("INSERT", "UPDATE"),
                 org.jooq.impl.DSL.notExists(org.jooq.impl.DSL.selectOne().from(oo)
-                    .join(ow).on(ow.GRAPH_NAME.eq(oo.GRAPH_NAME), ow.COORDINATE.eq(oo.COORDINATE), ow.KIND.eq("INSERT"))
+                    .join(ow).on(ow.GRAPH_NAME.eq(oo.GRAPH_NAME), ow.COORDINATE.eq(oo.COORDINATE),
+                        ow.KIND.in("INSERT", "UPDATE"))
                     .where(oo.GRAPH_NAME.eq(other.GRAPH_NAME), oo.ELEMENT_COORDINATE.eq(other.COORDINATE))))
             .fetch(f.NAMED_TYPE));
     }

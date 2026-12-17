@@ -4,12 +4,8 @@ import no.sikt.graphitron.rewrite.test.EachTestRolledBack;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.ExecutionInput;
 import graphql.GraphQL;
-import graphql.GraphQLContext;
-import graphql.schema.DataFetchingEnvironment;
-import graphql.schema.DataFetchingEnvironmentImpl;
 import no.sikt.graphitron.generated.Graphitron;
 import no.sikt.graphitron.generated.schema.FetcherErrorLog;
-import no.sikt.graphitron.generated.schema.GraphitronContext;
 import no.sikt.graphitron.generated.schema.ZeroRowsMatchedException;
 import no.sikt.graphitron.generated.util.NodeIdEncoder;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
@@ -37,9 +33,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * fields wired in the Sakila schema. Pinned in this tier because the bulk arms
  * have execution-only semantics not visible at compile or pipeline tier: an
  * absent field takes its column default, alone or beside rows that supply it
- * (INSERT); the dynamic SET walk (UPDATE); the uniform-shape / duplicate-tuple
- * guards (UPDATE), which reject the input and leave the database unchanged;
- * and the typed empty-list short-circuit.
+ * (INSERT); the SET of the columns each input gives (UPDATE), rows of differing
+ * shapes updated one by one, and a key named twice failing before anything is
+ * written; and the typed empty-list short-circuit.
  */
 @ExecutionTier
 @ExtendWith(EachTestRolledBack.class)
@@ -201,80 +197,6 @@ class DmlBulkMutationsExecutionTest {
             """.formatted(id, updated, missingId));
         List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("updateFilms");
         assertThat(rows).extracting(r -> r.get("title")).containsExactly(updated);
-    }
-
-    // ===== the reentry companion as a directly-assertable seam =====
-    //
-    // rows<Name> is a public static unit keyed by the write's RETURNING result, so its
-    // row-per-write contract is assertable with a hand-built keys Result, the only way to
-    // reach duplicate keys: the GraphQL surfaces cannot produce them (bulk UPDATE
-    // rejects duplicate lookup tuples before SQL, INSERT never repeats a PK, and PostgreSQL
-    // reports each target row at most once through RETURNING). The synthetic environment
-    // carries the two GraphQLContext entries the companion reads (DSLContext + the
-    // GraphitronContext singleton) and a one-field selection ({@code filmId}), because the
-    // projection is fully selection-gated: an empty selection projects only the row-present
-    // sentinel, and the assertion below needs a real column to identify rows by.
-
-    private static final graphql.schema.SelectedField FILM_ID_FIELD =
-        new graphql.schema.SelectedField() {
-            @Override public String getName() { return "filmId"; }
-            @Override public String getQualifiedName() { return "filmId"; }
-            @Override public String getFullyQualifiedName() { return "Film.filmId"; }
-            @Override public List<graphql.schema.GraphQLObjectType> getObjectTypes() { return List.of(); }
-            @Override public List<String> getObjectTypeNames() { return List.of("Film"); }
-            @Override public List<graphql.schema.GraphQLFieldDefinition> getFieldDefinitions() { return List.of(); }
-            @Override public graphql.schema.GraphQLOutputType getType() { throw new UnsupportedOperationException(); }
-            @Override public Map<String, Object> getArguments() { return Map.of(); }
-            @Override public int getLevel() { return 1; }
-            @Override public boolean isConditional() { return false; }
-            @Override public String getAlias() { return null; }
-            @Override public String getResultKey() { return "filmId"; }
-            @Override public graphql.schema.SelectedField getParentField() { return null; }
-            @Override public graphql.schema.DataFetchingFieldSelectionSet getSelectionSet() { return null; }
-        };
-
-    private static final graphql.schema.DataFetchingFieldSelectionSet FILM_ID_SELECTION =
-        new graphql.schema.DataFetchingFieldSelectionSet() {
-            @Override public boolean contains(String fieldGlobPattern) { return "filmId".equals(fieldGlobPattern); }
-            @Override public boolean containsAnyOf(String first, String... rest) { return contains(first); }
-            @Override public boolean containsAllOf(String first, String... rest) { return contains(first) && rest.length == 0; }
-            @Override public List<graphql.schema.SelectedField> getFields() { return List.of(FILM_ID_FIELD); }
-            @Override public List<graphql.schema.SelectedField> getImmediateFields() { return List.of(FILM_ID_FIELD); }
-            @Override public List<graphql.schema.SelectedField> getFields(String glob, String... rest) { return getFields(); }
-            @Override public Map<String, List<graphql.schema.SelectedField>> getFieldsGroupedByResultKey() { return Map.of("filmId", List.of(FILM_ID_FIELD)); }
-            @Override public Map<String, List<graphql.schema.SelectedField>> getFieldsGroupedByResultKey(String glob, String... rest) { return getFieldsGroupedByResultKey(); }
-        };
-
-    @Test
-    void rowsUpdateFilms_duplicateKeys_yieldOnePayloadRowPerKeyInKeysOrder() {
-        // Row-per-write, not row-per-distinct-key: keys [B, A, A] must produce payload
-        // [B, A, A]. A keys-IN spelling would collapse the duplicate (IN dedupes) and leave
-        // the order to the scan; the VALUES (idx, pk) join makes both deliberate.
-        String tA = randomMarker("R489-DUP-A");
-        String tB = randomMarker("R489-DUP-B");
-        Integer idA = insertFilm(tA);
-        Integer idB = insertFilm(tB);
-        var film = no.sikt.graphitron.rewrite.test.jooq.public_.Tables.FILM;
-        org.jooq.Result<org.jooq.Record1<Integer>> keys = dsl.newResult(film.FILM_ID);
-        keys.add(dsl.newRecord(film.FILM_ID).value1(idB));
-        keys.add(dsl.newRecord(film.FILM_ID).value1(idA));
-        keys.add(dsl.newRecord(film.FILM_ID).value1(idA));
-        DataFetchingEnvironment env = DataFetchingEnvironmentImpl
-            .newDataFetchingEnvironment()
-            .graphQLContext(GraphQLContext.newContext()
-                .of(DSLContext.class, dsl,
-                    GraphitronContext.class, GraphitronContext.GraphitronContextImpl.INSTANCE)
-                .build())
-            .selectionSet(FILM_ID_SELECTION)
-            .build();
-        List<org.jooq.Record> payload =
-            no.sikt.graphitron.generated.fetchers.MutationFetchers.rowsUpdateFilms(keys, env);
-        // The one-field selection projects film_id through its ordinary column arm, giving
-        // each payload row the identity the assertion needs to pin what this test is about:
-        // one payload row per keys row, in keys order.
-        assertThat(payload).extracting(r -> r.get(film.FILM_ID))
-            .as("one payload row per keys row, aligned with keys order")
-            .containsExactly(idB, idA, idA);
     }
 
     @Test
@@ -601,28 +523,30 @@ class DmlBulkMutationsExecutionTest {
     // ===== runtime-guard rejection paths =====
 
     @Test
-    void updateFilms_divergentInputShapes_raisesError() {
-        // Uniform-shape guard: row 0 keyset `{filmId, title}` versus row 1 `{filmId,
-        // title, description}`; the guard fires before any SQL dispatch.
-        String origTitle = randomMarker("R77F-UPD-DIV");
-        Integer id = insertFilm(origTitle);
-        graphql.ExecutionResult result = executeRaw("""
+    void updateFilms_divergentInputShapes_updateEachRowByItsOwnShape() {
+        // Row 0 sets {title}, row 1 {title, description}: one statement cannot set both shapes, so
+        // each row is updated by its own, in one transaction, and row 0's description is left alone.
+        Integer first = insertFilm(randomMarker("R77F-UPD-DIV-A"), "kept");
+        Integer second = insertFilm(randomMarker("R77F-UPD-DIV-B"), "replaced");
+        Map<String, Object> data = execute("""
             mutation {
                 updateFilms(in: [
                     { filmId: %d, title: "x" },
                     { filmId: %d, title: "y", description: "d" }
-                ]) { filmId }
+                ]) { filmId title description }
             }
-            """.formatted(id, id));
-        assertThat(result.getErrors()).isNotEmpty();
-        assertFilmUnchanged(id, origTitle);
+            """.formatted(first, second));
+        assertThat((List<Map<String, Object>>) data.get("updateFilms"))
+            .extracting(r -> r.get("filmId"), r -> r.get("title"), r -> r.get("description"))
+            .containsExactly(
+                org.assertj.core.groups.Tuple.tuple(first, "x", "kept"),
+                org.assertj.core.groups.Tuple.tuple(second, "y", "d"));
     }
 
     @Test
     void updateFilms_duplicateLookupKeys_raisesError() {
-        // Duplicate-tuple guard: bulk UPDATE rejects when two rows share the same
-        // lookup-key tuple (PostgreSQL UPDATE...FROM(VALUES) has undefined behavior
-        // when the join produces multiple matches per target row). Fires before SQL.
+        // A list naming one key twice fails before anything is written: each row is updated once
+        // per call, and the client reads why.
         String origTitle = randomMarker("R77F-UPD-DUP");
         Integer id = insertFilm(origTitle);
         graphql.ExecutionResult result = executeRaw("""
@@ -633,7 +557,8 @@ class DmlBulkMutationsExecutionTest {
                 ]) { filmId }
             }
             """.formatted(id, id));
-        assertThat(result.getErrors()).isNotEmpty();
+        assertThat(result.getErrors()).singleElement()
+            .satisfies(e -> assertThat(e.getMessage()).contains("more than once"));
         assertFilmUnchanged(id, origTitle);
     }
 
@@ -944,10 +869,9 @@ class DmlBulkMutationsExecutionTest {
             graphql.ExecutionResult result = executeRaw(tx, """
                 mutation { deleteFilmActorTwice(in: { id: "%s", filmId: %d }) }
                 """.formatted(nodeId, other));
-            // The disagreement is no client error the fetcher passes through, so the client reads a
-            // redacted reference; the emitter's own test pins the message.
+            // The disagreement is the client's to fix, so it reads the message, not a redacted reference.
             assertThat(result.getErrors()).singleElement()
-                .satisfies(e -> assertThat(e.getMessage()).contains("Reference:"));
+                .satisfies(e -> assertThat(e.getMessage()).startsWith("Conflicting values supplied for"));
             assertThat(((Map<String, Object>) result.getData()).get("deleteFilmActorTwice")).isNull();
             assertThat(countFilmActor(tx, 1, film)).isEqualTo(1);
             assertThat(countFilmActor(tx, 1, other)).isEqualTo(1);
@@ -1588,7 +1512,9 @@ class DmlBulkMutationsExecutionTest {
     // (film_id, category_id), opening with a column outside the key so its encoder's parameter
     // order differs from the order RETURNING captures in. An UPDATE or DELETE taking such an id filters on the primary key the
     // id carries and ignores the rest, so an id minted before the extra column changed still names
-    // its row. Reads keep filtering on every column.
+    // its row. An UPDATE whose input type also binds an extra column matches on it, the two agreeing,
+    // and never writes it, so there an id minted before the column changed names no row. Reads keep
+    // filtering on every column.
 
     private static final LocalDateTime MINTED_AT = LocalDateTime.of(2020, 1, 1, 12, 0);
     private static final LocalDateTime STORED_AT = LocalDateTime.of(2021, 6, 15, 8, 30);
@@ -1621,30 +1547,58 @@ class DmlBulkMutationsExecutionTest {
     }
 
     @Test
-    void updateInventoryUnit_byAnIdMintedBeforeAStoreChange_updatesTheRowAndReturnsTheNewStore() {
+    void updateInventoryUnit_storeIdDisagreeingWithTheId_failsAsAClientErrorAndWritesNothing() {
+        // The id carries store_id and storeId writes it: the two must agree, so a storeId naming
+        // another store than the id fails before anything is written, and the client reads why.
         inRolledBackTransaction(tx -> {
             int inventoryId = insertInventory(tx, insertFilm(tx, randomMarker("superkey")), 1);
-            String minted = inventoryUnitId(inventoryId, 1);
 
-            Map<String, Object> moved = execute(tx, """
+            var result = executeRaw(tx, """
                 mutation { updateInventoryUnit(in: { id: "%s", storeId: 2 }) { inventoryUnit { id storeId } } }
-                """.formatted(minted));
-            var unit = (Map<String, Object>) ((Map<String, Object>) moved.get("updateInventoryUnit")).get("inventoryUnit");
-            assertThat(unit.get("id")).isEqualTo(inventoryUnitId(inventoryId, 2));
-            assertThat(unit.get("storeId")).isEqualTo(2);
+                """.formatted(inventoryUnitId(inventoryId, 1)));
 
-            // The minted id now encodes a store the row is no longer in; it still names the row.
-            Map<String, Object> back = execute(tx, """
-                mutation { updateInventoryUnit(in: { id: "%s", storeId: 1 }) { inventoryUnit { id } } }
-                """.formatted(minted));
-            var backUnit = (Map<String, Object>) ((Map<String, Object>) back.get("updateInventoryUnit")).get("inventoryUnit");
-            assertThat(backUnit.get("id")).isEqualTo(minted);
+            assertThat(result.getErrors()).singleElement()
+                .satisfies(e -> assertThat(e.getMessage()).startsWith("Conflicting values supplied for"));
             assertThat(storeOf(tx, inventoryId)).isEqualTo(1);
         });
     }
 
     @Test
-    void updateInventoryUnits_bulkByStaleIds_updatesEveryRowAndReturnsTheNewStores() {
+    void updateInventoryUnit_anIdMintedBeforeAStoreChange_matchesNoRowWhereTheInputCanBindTheStore() {
+        // The input type binds store_id by storeId as well as by the id, so the update matches on it
+        // whether or not the call sends storeId: an id minted before the row moved names no row.
+        inRolledBackTransaction(tx -> {
+            int inventoryId = insertInventory(tx, insertFilm(tx, randomMarker("superkey")), 1);
+            String minted = inventoryUnitId(inventoryId, 1);
+            moveInventory(tx, inventoryId, 2);
+
+            Map<String, Object> data = execute(tx, """
+                mutation { updateInventoryUnit(in: { id: "%s" }) { inventoryUnit { id storeId } } }
+                """.formatted(minted));
+            assertThat(data.get("updateInventoryUnit")).isNull();
+            assertThat(storeOf(tx, inventoryId)).isEqualTo(2);
+        });
+    }
+
+    @Test
+    void updateInventoryUnit_storeIdBesideAnIdMintedBeforeAStoreChange_matchesNoRowAndWritesNothing() {
+        // storeId agreeing with the id is matched on, not written: an update does not move the row
+        // its id names. The row has since moved, so the pair matches no row and the payload is null.
+        inRolledBackTransaction(tx -> {
+            int inventoryId = insertInventory(tx, insertFilm(tx, randomMarker("superkey")), 1);
+            String minted = inventoryUnitId(inventoryId, 1);
+            moveInventory(tx, inventoryId, 2);
+
+            Map<String, Object> data = execute(tx, """
+                mutation { updateInventoryUnit(in: { id: "%s", storeId: 1 }) { inventoryUnit { id storeId } } }
+                """.formatted(minted));
+            assertThat(data.get("updateInventoryUnit")).isNull();
+            assertThat(storeOf(tx, inventoryId)).isEqualTo(2);
+        });
+    }
+
+    @Test
+    void updateInventoryUnits_bulkByStaleIdsBesideTheirStores_failAsMissesAndWriteNothing() {
         inRolledBackTransaction(tx -> {
             int filmId = insertFilm(tx, randomMarker("superkey"));
             int first = insertInventory(tx, filmId, 1);
@@ -1652,42 +1606,36 @@ class DmlBulkMutationsExecutionTest {
             String firstMinted = inventoryUnitId(first, 1);
             String secondMinted = inventoryUnitId(second, 1);
             moveInventory(tx, first, 2);
-            moveInventory(tx, second, 2);
 
-            Map<String, Object> data = execute(tx, """
+            var result = executeRaw(tx, """
                 mutation {
-                    updateInventoryUnits(in: [{ id: "%s", storeId: 1 }, { id: "%s", storeId: 2 }]) {
+                    updateInventoryUnits(in: [{ id: "%s", storeId: 1 }, { id: "%s", storeId: 1 }]) {
                         inventoryUnits { id }
                     }
                 }
                 """.formatted(secondMinted, firstMinted));
 
-            var units = (List<Map<String, Object>>) ((Map<String, Object>) data.get("updateInventoryUnits")).get("inventoryUnits");
-            assertThat(units).extracting(u -> u.get("id"))
-                .containsExactly(inventoryUnitId(second, 1), inventoryUnitId(first, 2));
-            assertThat(storeOf(tx, second)).isEqualTo(1);
+            assertThat(result.getErrors()).isNotEmpty();
             assertThat(storeOf(tx, first)).isEqualTo(2);
+            assertThat(storeOf(tx, second)).isEqualTo(1);
         });
     }
 
     @Test
-    void updateInventoryUnitsDirect_twoIdsDifferingOnlyInStore_failOnTheDuplicateKeyGuardAndWriteNothing() {
-        // Both ids name one row by its primary key. The VALUES join would hand that row two input
-        // rows and silently lose one, so the guard compares the key the WHERE joins on.
+    void updateInventoryUnitsDirect_twoIdsDifferingOnlyInStore_failAsADuplicateKeyAndWriteNothing() {
+        // Both ids name one row by its primary key, each agreeing with its own storeId. A list
+        // naming one key twice fails before anything is written, and the client reads why.
         inRolledBackTransaction(tx -> {
             int inventoryId = insertInventory(tx, insertFilm(tx, randomMarker("superkey")), 1);
-            var logged = new CopyOnWriteArrayList<LoggedUnmatched>();
 
-            var result = runWithLog(tx, """
+            var result = executeRaw(tx, """
                 mutation {
-                    updateInventoryUnitsDirect(in: [{ id: "%s", storeId: 2 }, { id: "%s", storeId: 2 }]) { id }
+                    updateInventoryUnitsDirect(in: [{ id: "%s", storeId: 1 }, { id: "%s", storeId: 2 }]) { id }
                 }
-                """.formatted(inventoryUnitId(inventoryId, 1), inventoryUnitId(inventoryId, 2)),
-                (thrown, reference, env) -> logged.add(new LoggedUnmatched(thrown, reference)));
+                """.formatted(inventoryUnitId(inventoryId, 1), inventoryUnitId(inventoryId, 2)));
 
-            assertThat(result.getErrors()).isNotEmpty();
-            assertThat(logged).singleElement()
-                .satisfies(l -> assertThat(l.thrown().getMessage()).contains("duplicate"));
+            assertThat(result.getErrors()).singleElement()
+                .satisfies(e -> assertThat(e.getMessage()).contains("more than once"));
             assertThat(storeOf(tx, inventoryId)).isEqualTo(1);
         });
     }

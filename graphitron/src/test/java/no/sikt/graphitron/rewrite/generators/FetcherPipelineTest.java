@@ -252,87 +252,6 @@ class FetcherPipelineTest {
     // UPDATE guards (uniform-shape, duplicate-tuple) plus its Postgres dialect guard. An INSERT is
     // emitted from the store; its statement shape is left to the execution tier.
 
-    @Test
-    void dmlUpdateField_bulkInput_emitsValuesJoinWithUniformShapeAndDuplicateKeyAndDialectGuards() {
-        var sdl = """
-            type Film @table(name: "film") { title: String }
-            input FilmUpdateInput {
-                filmId: Int! @field(name: "film_id")
-                title: String! @field(name: "title")
-                description: String @field(name: "description")
-            }
-            type Query { dummy: String }
-            type Mutation { updateFilms(in: [FilmUpdateInput!]!): [Film!]! @mutation(typeName: UPDATE) }
-            """;
-        var updateFilms = method(findSpec("MutationFetchers", sdl), "updateFilms");
-        var body = updateFilms.code().toString();
-        assertThat(body)
-            .as("R63: Postgres dialect guard now renders from the typed DialectRequirement, but the "
-                + "emitted self-contained family() check is byte-identical to the former inline guard")
-            .contains("if (!\"POSTGRES\".equals(dsl.dialect().family().name()))")
-            .as("bulk arm binds in as List<Map<?,?>> (getArgument inference, no cast)")
-            .contains("java.util.List<java.util.Map<?, ?>> in = env.getArgument")
-            .contains("if (in.isEmpty())")
-            .as("uniform-shape guard runs before the SET map is built")
-            .contains("java.util.Set<?> firstKeys = in.get(0).keySet()")
-            .contains("if (!in.get(rowIdx).keySet().equals(firstKeys))")
-            .as("v-table column-name list and per-row cells walk firstKeys for setFields")
-            .contains("vColNames.add(")
-            .contains("if (firstKeys.contains(\"title\"))")
-            .contains("if (firstKeys.contains(\"description\"))")
-            .as("imperative for-loop builds vRows (control flow inside, not a stream lambda)")
-            .contains("for (java.util.Map<?, ?> row : in)")
-            .contains("vRows.add(")
-            .contains("org.jooq.impl.DSL.values(vRows.toArray(")
-            .contains(".as(\"v\", vColNames.toArray")
-            .as("SET map references v.field(t.col), not bound values directly")
-            .contains("sets.put(")
-            .contains("v.field(")
-            .as("duplicate-lookup-key guard via HashSet<List<Object>>")
-            .contains("seenKeys")
-            .contains("java.util.List.of(")
-            .as("the guard compares the key as coerced at its column, as the WHERE joins on it")
-            .contains(".getDataType(), row.get(\"filmId\")))")
-            .contains("if (seenKeys.size() != in.size())")
-            .as("chain shape: update().set().from(v).where()")
-            .contains(".update(")
-            .contains(".set(sets)")
-            .contains(".from(v)")
-            .contains(".where(");
-        assertThat(updateFilms.returnType().toString())
-            .isEqualTo("graphql.execution.DataFetcherResult<java.util.List<org.jooq.Record>>");
-    }
-
-    @Test
-    void dmlSingleRowUpdateField_emitsDynamicSetWalkOverInKeySet() {
-        // Single-row UPDATE has PATCH missing-vs-null semantics: omitted columns drop out of
-        // SET, explicit nulls bind typed null. The structural pin is the per-column
-        // "if (in.containsKey(name)) { sets.put(...) }" gate.
-        var sdl = """
-            type Film @table(name: "film") { title: String }
-            input FilmUpdateInput {
-                filmId: Int! @field(name: "film_id")
-                title: String @field(name: "title")
-                description: String @field(name: "description")
-            }
-            type Query { dummy: String }
-            type Mutation { updateFilm(in: FilmUpdateInput!): Film @mutation(typeName: UPDATE) }
-            """;
-        var updateFilm = method(findSpec("MutationFetchers", sdl), "updateFilm");
-        var body = updateFilm.code().toString();
-        assertThat(body)
-            .as("single-row arm keeps Map<?,?> cast (no List<Map<?,?>>)")
-            .contains("java.util.Map<?, ?> in = (java.util.Map<?, ?>) env.getArgument")
-            .doesNotContain("java.util.List<java.util.Map<?, ?>>")
-            .as("dynamic SET walk gates each setField on in.containsKey")
-            .contains("if (in.containsKey(\"title\"))")
-            .contains("if (in.containsKey(\"description\"))")
-            .contains("sets.put(")
-            .as("each SET value is coerced at its column behind the size bound")
-            .contains("util.ColumnValues.fromWire(")
-            .contains(".getDataType(), in.get(\"description\"))");
-    }
-
     // ===== single-table discriminated interface as a DML return =====
     // Body-content assertions (justified as in TypeFetcherGeneratorTest's discriminator tests): the
     // return-half re-projection has no structural equivalent, and the load-bearing facts are the
@@ -359,28 +278,6 @@ class FetcherPipelineTest {
         type Query { content: Content }
         """;
 
-    @Test
-    void dmlUpdateField_discriminatedInterfaceReturn_reprojectsThroughDiscriminator() {
-        var sdl = DISCRIMINATED_CONTENT_TYPES + """
-            input ContentUpdateInput {
-              contentId: Int! @field(name: "CONTENT_ID")
-              title: String @field(name: "TITLE")
-            }
-            type Mutation { updateContent(in: ContentUpdateInput!): Content @mutation(typeName: UPDATE, table: "content") }
-            """;
-        var mutationFetchers = findSpec("MutationFetchers", sdl);
-        var updateContent = method(mutationFetchers, "updateContent");
-        assertThat(updateContent.code().toString())
-            .contains(".inTransaction(dsl, tx ->")
-            .contains("rowsUpdateContent(keys, env)");
-        assertThat(method(mutationFetchers, "rowsUpdateContent").code().toString())
-            .contains("__discriminator__")
-            .contains("FilmContent.$project(")
-            .contains("ShortContent.$project(")
-            .contains("FilmContent_rating")
-            .contains("keys.value1()");
-    }
-
     // ===== DML reentry companion: correlation rendered through the VALUES-join primitive =====
     // Body-content assertions (justified as the discriminated tests above): the load-bearing
     // facts are that the bulk companion keys its follow-up SELECT through the VALUES (idx, key...)
@@ -388,44 +285,6 @@ class FetcherPipelineTest {
     // keys-IN spelling does not regrow on the reentry path, and that the single arm stays the
     // legible degenerate (plain key equality, no VALUES table, no ORDER BY). The behavioral
     // contract itself is pinned at the execution tier (DmlBulkMutationsExecutionTest).
-
-    @Test
-    void dmlBulkProjectedReturn_companionRendersValuesJoinOrderedByIdx() {
-        var sdl = """
-            type Film @table(name: "film") { title: String }
-            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
-            type Query { dummy: String }
-            type Mutation { updateFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: UPDATE) }
-            """;
-        var rowsBody = method(findSpec("MutationFetchers", sdl), "rowsUpdateFilms").code().toString();
-        assertThat(rowsBody)
-            .as("keys become the VALUES (idx, key...) derived table")
-            .contains(".values(keyRows)")
-            .contains("\"keysInput\", \"idx\", \"film_id\"")
-            .as("the follow-up SELECT joins the target over the carried correlation")
-            .contains(".join(keysInput)")
-            .as("payload aligns with RETURNING order via ORDER BY idx")
-            .contains(".orderBy(keysInput.field(\"idx\"")
-            .as("the keys-IN spelling is retired on the reentry path")
-            .doesNotContain(".in(keys.getValues(");
-    }
-
-    @Test
-    void dmlSingleProjectedReturn_companionKeepsPlainKeyEquality() {
-        var sdl = """
-            type Film @table(name: "film") { title: String }
-            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
-            type Query { dummy: String }
-            type Mutation { updateFilm(in: FilmInput!): Film @mutation(typeName: UPDATE) }
-            """;
-        var rowsBody = method(findSpec("MutationFetchers", sdl), "rowsUpdateFilm").code().toString();
-        assertThat(rowsBody)
-            .as("single arm renders the degenerate: plain PK equality off the keys record")
-            .contains(".eq(keys.value1())")
-            .as("no VALUES table and no ORDER BY at row-count 1")
-            .doesNotContain(".values(")
-            .doesNotContain(".orderBy(");
-    }
 
     // ===== Column fields → wired via ColumnFetcher =====
 

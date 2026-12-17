@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_OUTPUT_PACKAGE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -34,8 +35,8 @@ class LauncherMembershipTest {
     // Every launch family in one fixture: the two root catalog shapes (plain table, discriminated
     // interface), the four batched child shapes (plain
     // split, split lookup at list-per-key cardinality, split pivot, discriminated interface at
-    // list cardinality), and all four reentry-carrying DML return arms. The Boolean DELETE is
-    // the deliberate non-member witness: present in the model, no row.
+    // list cardinality). The Boolean DELETE and the UPDATEs are the deliberate non-member
+    // witnesses: present in the model, no row, the UPDATEs because the store renders them.
     private static final String SDL = """
         interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
           contentId: Int! @field(name: "CONTENT_ID")
@@ -75,19 +76,23 @@ class LauncherMembershipTest {
         }
         type Mutation {
           updateFilm(in: FilmInput!): Film @mutation(typeName: UPDATE)
-          updateFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: UPDATE)
-          updateContent(in: ContentInput!): Content @mutation(typeName: UPDATE, table: "content")
           updateContents(in: [ContentInput!]!): [Content!]! @mutation(typeName: UPDATE, table: "content")
           deleteFilm(in: FilmKeyInput!): Boolean @mutation(typeName: DELETE, table: "film")
         }
         """;
 
-    /** The 10 minting coordinates the fixture exercises, pinned so the fixture stays honest. */
+    /**
+     * The 6 minting coordinates the fixture exercises, pinned so the fixture stays honest. A write
+     * is a store-owned field, its fetcher rendered whole from the store, so neither update mints a
+     * launcher row.
+     */
     private static final List<String> EXPECTED_COVERED = List.of(
         "Query.films", "Query.content",
-        "Film.titleTextsSplit", "Film.actorsSplit", "Film.languages", "Film.contents",
-        "Mutation.updateFilm", "Mutation.updateFilms",
-        "Mutation.updateContent", "Mutation.updateContents");
+        "Film.titleTextsSplit", "Film.actorsSplit", "Film.languages", "Film.contents");
+
+    /** The reentry arms, which only a walk-classified write minted; a write is the store's now. */
+    private static final Set<Class<?>> STORE_OWNED_SOURCES = Set.of(
+        LaunchSource.ProjectedReentry.class, LaunchSource.DiscriminatedReentry.class);
 
     /** The fixture, walked once for the class. */
     private static final GraphitronSchema schema = TestSchemaHelper.buildSchema(SDL);
@@ -126,18 +131,18 @@ class LauncherMembershipTest {
         assertThat(observedFamilies)
             .as("every launch family the walk still mints is observed over the fixture (NONE"
                 + " included: the non-member witnesses)")
-            .containsExactlyInAnyOrder(Launch.NONE, Launch.DML_REENTRY, Launch.ROOT_CATALOG,
-                Launch.BATCHED_CHILD_CATALOG);
+            .containsExactlyInAnyOrder(Launch.NONE, Launch.ROOT_CATALOG, Launch.BATCHED_CHILD_CATALOG);
 
         var observedSources = new LinkedHashSet<Class<?>>();
         for (var row : relation.rows()) {
             observedSources.add(row.source().getClass());
         }
         assertThat(observedSources)
-            .as("every declared LaunchSource arm is produced over the fixture; a new arm must"
-                + " extend the fixture (or enumerate itself here with a prose reason)")
+            .as("every declared LaunchSource arm but the store-owned writes' is produced over the"
+                + " fixture; a new arm must extend the fixture (or enumerate itself here with a prose reason)")
             .containsExactlyInAnyOrderElementsOf(
-                GeneratorCoverageTest.sealedLeaves(LaunchSource.class));
+                GeneratorCoverageTest.sealedLeaves(LaunchSource.class).stream()
+                    .filter(c -> !STORE_OWNED_SOURCES.contains(c)).toList());
     }
 
     /**

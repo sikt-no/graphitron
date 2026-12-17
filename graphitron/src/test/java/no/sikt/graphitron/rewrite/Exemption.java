@@ -67,6 +67,18 @@ public sealed interface Exemption {
     }
 
     /**
+     * The classifier no longer mints the leaf: what it modelled is the store's now, and
+     * {@link #owner} names the store reader that took it over, compile-checked. The leaf stays only
+     * until the walk code that still names it is deleted. Leaves the list with the leaf.
+     */
+    record Retired(Class<?> owner, String reason) implements Exemption {
+        public Retired {
+            Objects.requireNonNull(owner, "a retired leaf names the store reader that took it over");
+            requireReason(reason);
+        }
+    }
+
+    /**
      * Demonstrated, but only under a catalog the corpus harness cannot reach (the harness
      * hard-wires one {@code RunContext}); {@link #demonstratedBy} is the covering test on
      * the other catalog, compile-checked. Leaves the list when the harness gains a per-example

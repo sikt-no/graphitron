@@ -60,7 +60,8 @@ public final class NodeIdDecodeEmitter {
     /**
      * Decodes the {@code String} local {@code id} into {@code target}, a record of the decode's table
      * the caller has made, refusing an id {@code decodeInto} answers null for. A column another
-     * writer already set to another value fails the request naming the input field {@code label}.
+     * writer already set to another value fails the request naming the input field {@code label}, a
+     * client error whose message reaches the client.
      */
     public static void into(MethodSpec.Builder method, CodeBlock target, NodeIdDecodeQuery.Decode d, String id,
                             String label, Runtime runtime) {
@@ -70,8 +71,8 @@ public final class NodeIdDecodeEmitter {
             .addCode(refuse(d, id, runtime))
             .endControlFlow()
             .nextControlFlow("catch ($T e)", runtime.nodeIdEncoder().nestedClass(NodeIdHelperNames.COLUMN_CONFLICT))
-            .addStatement("throw $T.newErrorException().message($S).build()",
-                ClassName.get("graphql", "GraphqlErrorException"), "Conflicting values supplied for " + label)
+            .addStatement("throw new $T($S)", NodeIdDecodeFailure.clientException(runtime.outputPackage()),
+                "Conflicting values supplied for " + label)
             .endControlFlow();
     }
 
@@ -82,7 +83,7 @@ public final class NodeIdDecodeEmitter {
      * column named in {@code agree}, by its generated name, that another writer already set on
      * {@code target} is checked instead, both values as the column holds them, each written through the
      * column's own conversion, and a disagreement fails
-     * the request naming the input field {@code label}. Which columns are checked is its caller's to
+     * the request naming the input field {@code label}, a client error whose message reaches the client. Which columns are checked is its caller's to
      * say, from the store.
      */
     public static void agreeing(MethodSpec.Builder method, CodeBlock target, NodeIdDecodeQuery.Decode d, String id,
@@ -101,8 +102,8 @@ public final class NodeIdDecodeEmitter {
                 method.beginControlFlow("if ($L.touched($L))", target, field)
                     .beginControlFlow("if (!$T.equals($L.get($L), $L.get($L)))",
                         java.util.Objects.class, target, field, decoded, field)
-                    .addStatement("throw $T.newErrorException().message($S).build()",
-                        ClassName.get("graphql", "GraphqlErrorException"), "Conflicting values supplied for " + label)
+                    .addStatement("throw new $T($S)", NodeIdDecodeFailure.clientException(runtime.outputPackage()),
+                        "Conflicting values supplied for " + label)
                     .endControlFlow()
                     .nextControlFlow("else")
                     .addStatement("$L.set($L, $L.get($L))", target, field, decoded, field)

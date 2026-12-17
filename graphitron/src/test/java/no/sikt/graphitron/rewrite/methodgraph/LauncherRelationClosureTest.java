@@ -2,8 +2,6 @@ package no.sikt.graphitron.rewrite.methodgraph;
 
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.test.Scenario;
-import no.sikt.graphitron.command.Invocation;
-import no.sikt.graphitron.command.LaunchSource;
 import no.sikt.graphitron.command.LauncherCommand;
 import no.sikt.graphitron.common.configuration.TestConfiguration;
 import no.sikt.graphitron.plan.LauncherAxisPins;
@@ -14,8 +12,7 @@ import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.model.ChildField;
-import no.sikt.graphitron.rewrite.model.DmlReturnExpression;
-import no.sikt.graphitron.rewrite.model.MutationField;
+import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.OutputField;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.BeforeAll;
@@ -55,9 +52,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * batched polymorphic pair is the one decided emitted-and-uncommitted population (its rows
  * methods are named through the same {@code GeneratedUnits} scheme with no row behind them);
  * the fixture instantiates its interface half, so a producer that started minting rows for it
- * fails both the model → row equality and the explicit negative pin here. The Encoded-DML pin
- * keeps the other deliberate absence visible: an encoded return arm carries no reentry, by the
- * fact, not by omission.
+ * fails both the model → row equality and the explicit negative pin here. The UPDATE pins
+ * keep the other deliberate absence visible: an UPDATE is store-owned and mints no row.
  */
 @PipelineTier
 class LauncherRelationClosureTest {
@@ -181,29 +177,13 @@ class LauncherRelationClosureTest {
                 + " through the GeneratedUnits scheme with no launcher row behind them")
             .isEmpty();
 
-        // Encoded DML: the return arm carries no reentry, so the coordinate mints no row. The
-        // model leg is the return-arm fact.
-        var retitleFilm = (MutationField.DmlTableField) model.field("Mutation", "retitleFilm");
-        assertThat(retitleFilm.returnExpression())
-            .as("an UPDATE returning ID carries the encoded-single return arm")
-            .isInstanceOf(DmlReturnExpression.EncodedSingle.class);
-        assertThat(LauncherCommands.covers(model, retitleFilm))
-            .as("the membership verdict excludes the encoded return arms (no reentry member)")
-            .isFalse();
-        assertThat(launchers.rowFor("Mutation", "retitleFilm")).isEmpty();
-
-        // Projected DML: the reentry companion's name rides the row's UnitMethodRef (the one
-        // minting locus), the source arm carries the correlation, and the delivery is the
-        // ReturningKeyed biconditional partner.
-        OutputField updateFilm = (OutputField) model.field("Mutation", "updateFilm");
-        assertThat(updateFilm.emitsKeyedReQuery()).isTrue();
-        assertThat(launchers.rowFor("Mutation", "updateFilm"))
-            .hasValueSatisfying(row -> {
-                assertThat(row.unit().methodName()).isEqualTo("rowsUpdateFilm");
-                assertThat(row.unit().owner().fqcn())
-                    .isEqualTo(OUTPUT_PACKAGE + ".fetchers.MutationFetchers");
-                assertThat(row.source()).isInstanceOf(LaunchSource.ProjectedReentry.class);
-                assertThat(row.invocation()).isInstanceOf(Invocation.ReturningKeyed.class);
-            });
+        // An UPDATE is the store's to render: whatever it returns, the coordinate is store-owned
+        // and launches through no row.
+        for (var coordinate : List.of("retitleFilm", "updateFilm")) {
+            assertThat(model.field("Mutation", coordinate))
+                .as("an UPDATE classifies to the store-owned field")
+                .isInstanceOf(GraphitronField.StoreOwnedField.class);
+            assertThat(launchers.rowFor("Mutation", coordinate)).isEmpty();
+        }
     }
 }

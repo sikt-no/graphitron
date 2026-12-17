@@ -596,23 +596,6 @@ class TenantBindingClassificationTest {
     }
 
     @Test
-    void aDmlWriteToAGlobalTableKeepsTheDefaultSource() {
-        var schema = build("""
-            type Language @table(name: "language") { name: String }
-            input LanguageUpdateInput { languageId: Int! @field(name: "language_id") name: String! @field(name: "name") }
-            type Query { languages: [Language!]! }
-            type Mutation {
-                updateLanguage(in: LanguageUpdateInput!): Language @mutation(typeName: UPDATE)
-            }
-            """);
-
-        assertThat(schema.tenantBindingOf("Mutation", "updateLanguage"))
-            .isEqualTo(TenantBinding.Untenanted.DefaultSource.INSTANCE);
-        assertThat(schema.tenantBindingOf("Query", "languages"))
-            .isEqualTo(TenantBinding.Untenanted.GlobalRead.INSTANCE);
-    }
-
-    @Test
     void nodeDispatchIsNoRoutingSite() {
         // Its dispatcher reads each node's tenant off the store's node facts, so the field has no arm.
         var schema = build("""
@@ -801,28 +784,6 @@ class TenantBindingClassificationTest {
     }
 
     @Test
-    void aFieldThatCanBuildItsEmptyAnswerAnswersEmpty() {
-        var schema = build(EMPTY_LIST_TYPES + """
-            extend type Query {
-                filmsByKey(filmId: [Int!]! @field(name: "film_id") @lookupKey): [Film]!
-            }
-            type Mutation {
-                retitleFilms(in: [UpdateFilmInput!]!): FilmsRetitledPayload
-                    @mutation(typeName: UPDATE, table: "film")
-            }
-            """);
-
-        var emptyList = new TenantBinding.WhenNoTenant.AnswerEmpty(TenantBinding.EmptyValue.EmptyList.INSTANCE);
-        assertThat(whenNoTenant(schema, "Query", "filmsByKey")).isEqualTo(emptyList);
-        assertThat(whenNoTenant(schema, "Mutation", "retitleFilms"))
-            .isInstanceOfSatisfying(TenantBinding.WhenNoTenant.AnswerEmpty.class,
-                empty -> assertThat(empty.value()).isInstanceOfSatisfying(
-                    TenantBinding.EmptyValue.EmptyResult.class,
-                    result -> assertThat(result.table().tableName()).isEqualToIgnoringCase("film")));
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
-    }
-
-    @Test
     void aFieldThatCannotBuildItsEmptyAnswerRefusesNamingTheEmptyArgument() {
         var schema = build("""
             interface Node { id: ID! }
@@ -847,30 +808,6 @@ class TenantBindingClassificationTest {
 
     // ===== The decoded-key projection: the tenant sits inside a node id =====
 
-    @Test
-    void updateKeyedByASuperkeyNodeIdRoutesOnTheDroppedTenantColumn() {
-        // The same id keying an UPDATE that moves the row to another store: the id's film_id is
-        // neither filtered on nor written, and the statement still routes on it.
-        var schema = build("""
-            type Inventory implements Node @table(name: "inventory")
-                    @node(keyColumns: ["inventory_id", "film_id"]) {
-                id: ID! @nodeId
-            }
-            type Language @table(name: "language") { name: String }
-            type Query { languages: [Language!]! }
-            type Mutation {
-                moveInventory(in: MoveInventoryInput!): ID
-                    @mutation(typeName: UPDATE, table: "inventory")
-            }
-            input MoveInventoryInput {
-                id: ID! @nodeId(typeName: "Inventory")
-                storeId: Int @field(name: "store_id")
-            }
-            """);
-
-        assertRoutesOnTheDecodedTenantSlot(schema, "moveInventory");
-    }
-
     private static void assertRoutesOnTheDecodedTenantSlot(GraphitronSchema schema, String mutation) {
         var bound = (TenantBinding.ArgumentBound) schema.tenantBindingOf("Mutation", mutation);
         assertThat(bound.primary().slotName()).isEqualTo("id");
@@ -879,34 +816,6 @@ class TenantBindingClassificationTest {
         assertThat(bound.primary().projection())
             .isInstanceOfSatisfying(TenantBinding.SlotProjection.DecodedKeySlot.class,
                 decoded -> assertThat(decoded.slot()).isEqualTo(1));
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
-    }
-
-    @Test
-    void updateKeyedByArityOneNodeIdDivinesTheDecodedSlot() {
-        // The arity-1 carrier: the decoded key is one column and that column is the tenant. Before
-        // the projection axis this minted a raw read of the base64 id as the tenant value.
-        var schema = build("""
-            type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
-                id: ID! @nodeId
-                title: String
-            }
-            type Language @table(name: "language") { name: String }
-            type Query { languages: [Language!]! }
-            type Mutation {
-                updateFilm(in: UpdateFilmInput!): Film @mutation(typeName: UPDATE, table: "film")
-            }
-            input UpdateFilmInput {
-                id: ID! @nodeId(typeName: "Film")
-                title: String @field(name: "title")
-            }
-            """);
-
-        var bound = (TenantBinding.ArgumentBound) schema.tenantBindingOf("Mutation", "updateFilm");
-        assertThat(bound.primary().slotName()).isEqualTo("id");
-        assertThat(bound.primary().projection())
-            .isInstanceOfSatisfying(TenantBinding.SlotProjection.DecodedKeySlot.class,
-                decoded -> assertThat(decoded.slot()).isZero());
         assertThat(schema.tenantBindings().rejections()).isEmpty();
     }
 
@@ -934,61 +843,6 @@ class TenantBindingClassificationTest {
         assertThat(schema.tenantBindings().rejections()).isEmpty();
     }
 
-    @Test
-    void childBelowANodeIdKeyedWriteInherits() {
-        // The cascade: the every-path fold reads the same direct-binding predicate, so a write
-        // that now divines establishes a context for its whole subtree instead of cascading the
-        // root's rejection down it.
-        var schema = build("""
-            type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
-                id: ID! @nodeId
-                title: String
-                inventories: [Inventory!]! @splitQuery
-                    @reference(path: [{key: "inventory_film_id_fkey"}])
-            }
-            type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
-            type Language @table(name: "language") { name: String }
-            type Query { languages: [Language!]! }
-            type Mutation {
-                updateFilm(in: UpdateFilmInput!): Film @mutation(typeName: UPDATE, table: "film")
-            }
-            input UpdateFilmInput {
-                id: ID! @nodeId(typeName: "Film")
-                title: String @field(name: "title")
-            }
-            """);
-
-        assertThat(schema.tenantBindingOf("Film", "inventories"))
-            .isInstanceOf(TenantBinding.Inherited.class);
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
-    }
-
-    @Test
-    void tenantColumnInAnUpdateSetPartitionRejects() {
-        // Routing on a SET-side tenant column would send the statement to the destination tenant
-        // and update a row that is not there; under database-per-tenant no UPDATE can move a row
-        // between databases at all.
-        var schema = build("""
-            type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
-            type Language @table(name: "language") { name: String }
-            type Query { languages: [Language!]! }
-            type Mutation {
-                updateInventory(in: UpdateInventoryFilmInput!): Inventory
-                    @mutation(typeName: UPDATE, table: "inventory")
-            }
-            input UpdateInventoryFilmInput {
-                inventoryId: Int! @field(name: "inventory_id")
-                filmId: Int! @field(name: "film_id")
-            }
-            """);
-
-        assertThat(schema.tenantBindingOf("Mutation", "updateInventory")).isNull();
-        assertThat(schema.tenantBindings().rejections())
-            .anyMatch(e -> e.rejection() instanceof Rejection.AuthorError.NoTenantBinding r
-                && r.coordinate().equals("Mutation.updateInventory")
-                && r.detail().contains("SET clause"));
-    }
-
     private static final String FILM_SCENE_SDL = """
         type FilmScene implements Node @table(name: "film_scene")
                 @node(keyColumns: ["film_id", "scene_no"]) {
@@ -1009,57 +863,6 @@ class TenantBindingClassificationTest {
             label: String @field(name: "label")
         }
         """;
-
-    @Test
-    void selfFkReferenceSharingTheTenantColumnCoBindsAfterTheWhereSlot() {
-        // parent's self-FK (film_id, parent_scene_no) lands film_id in SET, but the walker has
-        // already checked it equal to id's film_id, so it names the same tenant: it co-binds
-        // rather than declining, and the agreement fold refuses a parent in another tenant.
-        var schema = build(FILM_SCENE_SDL);
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
-
-        for (var field : List.of("updateFilmSceneParent", "updateFilmSceneParents")) {
-            var bound = (TenantBinding.ArgumentBound) schema.tenantBindingOf("Mutation", field);
-            assertThat(bound.bindings()).extracting(TenantBinding.BoundSlot::slotName)
-                .containsExactly("id", "parent");
-            for (var slot : bound.bindings()) {
-                assertThat(slot.read())
-                    .isEqualTo(new TenantBinding.SlotRead.NestedInput("in", List.of(slot.slotName())));
-                assertThat(slot.projection())
-                    .isInstanceOfSatisfying(TenantBinding.SlotProjection.DecodedKeySlot.class,
-                        decoded -> assertThat(decoded.slot()).isZero());
-            }
-        }
-    }
-
-    @Test
-    void decodedReferenceWritingAnOutOfKeyTenantColumnStillRejects() {
-        // inventory's key is inventory_id alone, so the Film reference lifts film_id into SET with
-        // nothing in WHERE to agree with: a real move between tenants. The rule is keyed on the
-        // walker's agreement obligation, not on the carrier decoding a node id.
-        var schema = build("""
-            type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
-                id: ID! @nodeId
-            }
-            type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
-            type Language @table(name: "language") { name: String }
-            type Query { languages: [Language!]! }
-            type Mutation {
-                updateInventory(in: UpdateInventoryFilmRefInput!): Inventory
-                    @mutation(typeName: UPDATE, table: "inventory")
-            }
-            input UpdateInventoryFilmRefInput {
-                inventoryId: Int! @field(name: "inventory_id")
-                filmRef: ID! @nodeId(typeName: "Film")
-            }
-            """);
-
-        assertThat(schema.tenantBindingOf("Mutation", "updateInventory")).isNull();
-        assertThat(schema.tenantBindings().rejections())
-            .anyMatch(e -> e.rejection() instanceof Rejection.AuthorError.NoTenantBinding r
-                && r.coordinate().equals("Mutation.updateInventory")
-                && r.detail().contains("SET clause"));
-    }
 
     @Test
     void pruningNodeIdLeafOnAPolymorphicRootRejectsWithItsOwnMessage() {
@@ -1341,17 +1144,6 @@ class TenantBindingClassificationTest {
 
         assertThat(schema.tenantBindings().rejections()).isEmpty();
         assertThat(slotNames(schema, "Query", "filmActorsWhere")).containsExactly("id", "others");
-    }
-
-    @Test
-    void aWriteKeepsEverySlot() {
-        // One statement across two tenants has no correct execution, so a write's optional id keeps
-        // voting beside its required one (selfFkReferenceSharingTheTenantColumnCoBindsAfterTheWhereSlot
-        // pins the shape slot by slot).
-        var schema = build(FILM_SCENE_SDL);
-
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
-        assertThat(slotNames(schema, "Mutation", "updateFilmSceneParent")).containsExactly("id", "parent");
     }
 
     @Test
