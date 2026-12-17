@@ -57,4 +57,12 @@ extend schema @expectEquals(relation: "graphitron_joined_participant", rows: """
   Individual,       party,       party_individual
   """)
 
+# Each interface has a participant on a table of its own, so each is a joined-table interface over its
+# own table, the base.
+extend schema @expectEquals(relation: "graphitron_joined_interface", rows: """
+  type_name, table_name
+  Party,     party
+  Subject,   jti_subject
+  """)
+
 extend schema @assertEmpty(relation: "graphitron_participant_reference_reach")

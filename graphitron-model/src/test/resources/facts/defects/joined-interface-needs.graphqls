@@ -1,0 +1,156 @@
+# Where a field returning a joined-table interface lands its path and its arguments: on the
+# interface's own table, the base its page is read off, with one need targeting the interface rather
+# than one per participant on the participant's detail table.
+#
+# Event sits on jti_event, Note on jti_event_note and Tag on jti_event_tag, each a participant on a
+# table of its own, so Event is a joined-table interface. Content sits on content with both its
+# members, FilmContent and ShortContent, on content too: a single-table interface, and no joined one.
+#
+# NoteAudit, on jti_event_note, writes a path to the base, jti_event_note_changed_by_fk: its
+# changedBy needs Event once, landing on jti_event where the path arrives, and draws no
+# NO_ROUTE_TO_TARGET. Its changes(title:) copies that need, landing on the base too. At the root,
+# Query.events(title:) lands on the base by argumentTableBound, and so do the input fields of its
+# filter. Query.events(note:) compares a column only jti_event_note has, and the base has none of
+# that name: COLUMN_UNRESOLVED. EventFilter.titleLike carries a @condition, which the read over the
+# base does not call yet: JOINED_TABLE_CONDITION_UNSUPPORTED.
+#
+# Query.events(eventId:) is a bare @nodeId, and resolves against the one node over the base, EventNode.
+#
+# A @referenceFor naming a participant at an argument, Query.eventsBy(noteBy:), or at an input field,
+# EventRefFilter.taggedBy, matches no need, the field's arguments landing on the base:
+# REFERENCE_FOR_MISPLACED at each, naming the field. Query.contents(title:), the near miss under a
+# single-table interface, needs each of its members, landing on content as before. A root field has
+# no source table and so no need of its own; its arguments have.
+#
+# The generator's own reading of a joined-table participant still asks for a key equal to the
+# primary key, which Note's composite key extends, so the document sits among the defects.
+
+interface Node { id: ID! }
+
+interface Event @table(name: "jti_event") @discriminate(on: "event_kind") {
+  eventKind: String @field(name: "event_kind")
+  title: String
+}
+
+type Note implements Event @table(name: "jti_event_note") @discriminator(value: "NOTE") {
+  eventKind: String @field(name: "event_kind")
+  title: String @reference(path: [{key: "jti_event_note_event_fk"}])
+  note: String
+}
+
+type Tag implements Event @table(name: "jti_event_tag") @discriminator(value: "TAG") {
+  eventKind: String @field(name: "event_kind")
+  title: String @reference(path: [{key: "jti_event_tag_event_fk"}])
+  tag: String
+}
+
+type EventNode implements Node @table(name: "jti_event") @node { id: ID! }
+
+type NoteAudit @table(name: "jti_event_note") {
+  note: String
+  changedBy: Event @reference(path: [{key: "jti_event_note_changed_by_fk"}])
+  changes(title: String): [Event!]! @reference(path: [{key: "jti_event_note_changed_by_fk"}])
+}
+
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
+  title: String
+}
+
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
+  title: String
+}
+
+type ShortContent implements Content @table(name: "content") @discriminator(value: "SHORT") {
+  title: String
+}
+
+input EventFilter {
+  title: String
+  titleLike: String @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.MultiTableConditionFixtures",
+      method: "firstNamePrefix"}, override: true)
+}
+
+input EventRefFilter {
+  taggedBy: ID @nodeId(typeName: "EventNode")
+    @referenceFor(type: "Tag", path: [{key: "jti_event_tag_event_fk"}])
+}
+
+type Query {
+  noteAudits: [NoteAudit!]!
+  events(title: String, note: String, eventId: ID @nodeId, filter: EventFilter): [Event!]!
+  eventsBy(
+    noteBy: ID @nodeId(typeName: "EventNode")
+      @referenceFor(type: "Note", path: [{key: "jti_event_note_changed_by_fk"}]),
+    refs: EventRefFilter): [Event!]!
+  contents(title: String): [Content!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_joined_interface", rows: """
+  type_name, table_name
+  Event,     jti_event
+  """)
+
+extend schema @expectEquals(relation: "graphitron_path_need_table",
+    where: "coordinate LIKE 'NoteAudit.c%' OR coordinate LIKE 'Query.events%'", rows: """
+  coordinate,                              target_type, rule,               start_table,    landing_table
+  NoteAudit.changedBy,                     Event,       fieldTableBound,    jti_event_note, jti_event
+  NoteAudit.changes,                       Event,       fieldTableBound,    jti_event_note, jti_event
+  NoteAudit.changes(title:),               Event,       argumentCopy,       jti_event,      jti_event
+  Query.events(eventId:),                  Event,       argumentTableBound, jti_event,      jti_event
+  Query.events(filter.title:),             Event,       inputFieldCopy,     jti_event,      jti_event
+  Query.events(filter.titleLike:),         Event,       inputFieldCopy,     jti_event,      jti_event
+  Query.events(filter:),                   Event,       argumentTableBound, jti_event,      jti_event
+  Query.events(note:),                     Event,       argumentTableBound, jti_event,      jti_event
+  Query.events(title:),                    Event,       argumentTableBound, jti_event,      jti_event
+  Query.eventsBy(noteBy:),                 Event,       argumentTableBound, jti_event,      jti_event
+  Query.eventsBy(refs.taggedBy:),          Event,       inputFieldCopy,     jti_event,      jti_event
+  Query.eventsBy(refs:),                   Event,       argumentTableBound, jti_event,      jti_event
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", where: "code = 'NO_ROUTE_TO_TARGET'",
+    rows: """
+  coordinate
+  NoteAudit.changedBy
+  NoteAudit.changes
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_column",
+    where: "coordinate IN ('NoteAudit.changes(title:)', 'Query.events(title:)', 'Query.events(filter.title:)')",
+    rows: """
+  coordinate,                  table_name, column_name
+  NoteAudit.changes(title:),   jti_event,  title
+  Query.events(filter.title:), jti_event,  title
+  Query.events(title:),        jti_event,  title
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type",
+    where: "coordinate = 'Query.events(eventId:)'", rows: """
+  coordinate,             bound,            basis,                  node_type_name, table_name
+  Query.events(eventId:), public.jti_event, TARGET_TABLE_NODE_TYPE, EventNode,      jti_event
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code IN ('COLUMN_UNRESOLVED', 'JOINED_TABLE_CONDITION_UNSUPPORTED', 'REFERENCE_FOR_MISPLACED')",
+    rows: """
+  coordinate,                code
+  EventFilter.titleLike,     JOINED_TABLE_CONDITION_UNSUPPORTED
+  EventRefFilter.taggedBy,   REFERENCE_FOR_MISPLACED
+  Query.events(note:),       COLUMN_UNRESOLVED
+  Query.eventsBy(noteBy:),   REFERENCE_FOR_MISPLACED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code IN ('JOINED_TABLE_CONDITION_UNSUPPORTED', 'REFERENCE_FOR_MISPLACED')", rows: """
+  code,                               detail
+  JOINED_TABLE_CONDITION_UNSUPPORTED, Query.events
+  REFERENCE_FOR_MISPLACED,            Query.eventsBy
+  REFERENCE_FOR_MISPLACED,            Query.eventsBy
+  """)
+
+extend schema @expectEquals(relation: "graphitron_path_need_table", where: "coordinate LIKE 'Query.contents%'",
+    rows: """
+  coordinate,             target_type,  rule,           start_table, landing_table
+  Query.contents(title:), FilmContent,  argumentMember, content,     content
+  Query.contents(title:), ShortContent, argumentMember, content,     content
+  """)

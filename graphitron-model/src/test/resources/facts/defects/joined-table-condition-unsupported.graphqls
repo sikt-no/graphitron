@@ -1,13 +1,11 @@
 # A field returning an interface whose participants a discriminator tells apart, each on a detail
-# table of its own joined onto the interface's, reads its rows off the interface's table, and a filter
-# on it is bound to the participants' tables and never applied there:
-# JOINED_TABLE_CONDITION_UNSUPPORTED, at the @condition as written, or at an argument compared to a
-# column, the detail naming the field. Query.partiesWhere carries it on the field,
-# Query.partiesNamed on an argument, Query.partiesFiltered on an input field, and Query.partiesById
-# compares an argument to party_id, a column every detail table has, so it binds there and is never
-# compared on party. An argument compared to a column only the interface's table has is
-# COLUMN_UNRESOLVED already and draws nothing more. The near miss, Query.contentNamed, filters a
-# single-table interface, every participant on the interface's own table, and draws nothing.
+# table of its own joined onto the interface's, reads its rows off the interface's table, and a
+# @condition on it is never called there: JOINED_TABLE_CONDITION_UNSUPPORTED, at the @condition as
+# written, the detail naming the field. Query.partiesWhere carries it on the field,
+# Query.partiesNamed on an argument and Query.partiesFiltered on an input field. Query.partiesById
+# compares an argument to party_id, which lands on party, the interface's own table, and binds and is
+# compared there, drawing nothing. The near miss, Query.contentNamed, filters a single-table
+# interface, every participant on the interface's own table, and draws nothing.
 
 interface Party @table(name: "party") @discriminate(on: "party_kind") {
   partyId:     Int!    @field(name: "party_id")
@@ -58,7 +56,6 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   Query.partiesWhere,                JOINED_TABLE_CONDITION_UNSUPPORTED
   Query.partiesNamed(firstName:),    JOINED_TABLE_CONDITION_UNSUPPORTED
   PartyFilter.firstName,             JOINED_TABLE_CONDITION_UNSUPPORTED
-  Query.partiesById(partyId:),       JOINED_TABLE_CONDITION_UNSUPPORTED
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail",
@@ -67,5 +64,10 @@ extend schema @expectEquals(relation: "graphitron_defect_detail",
   JOINED_TABLE_CONDITION_UNSUPPORTED, Query.partiesWhere
   JOINED_TABLE_CONDITION_UNSUPPORTED, Query.partiesNamed
   JOINED_TABLE_CONDITION_UNSUPPORTED, Query.partiesFiltered
-  JOINED_TABLE_CONDITION_UNSUPPORTED, Query.partiesById
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_column",
+    where: "coordinate = 'Query.partiesById(partyId:)'", rows: """
+  coordinate,                  table_name, column_name
+  Query.partiesById(partyId:), party,      party_id
   """)

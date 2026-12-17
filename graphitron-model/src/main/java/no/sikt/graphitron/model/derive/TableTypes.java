@@ -7,6 +7,7 @@ import org.jooq.Field;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_TABLE_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOINED_INTERFACE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOINED_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
@@ -52,7 +53,9 @@ import static org.jooq.impl.DSL.upper;
  *
  * <p>Then, off the bindings just merged, {@code graphitron_joined_participant}: each participant of a
  * discriminated interface bound to a table of its own and the base table it specialises, which the
- * participant join and its defects read further on.
+ * participant join and its defects read further on; and off those, {@code graphitron_joined_interface}:
+ * each discriminated interface bound to a table one of whose members is such a participant, where the
+ * need rules land a field returning it and its arguments on the base.
  */
 public final class TableTypes {
 
@@ -132,5 +135,21 @@ public final class TableTypes {
             graphName);
         RuleText.prune(dsl, p, identity, noCondition(), graphName);
         RuleText.merge(dsl, p, key, identity, columns, graphName);
+        joinedInterfaces(dsl, graphName);
+    }
+
+    /**
+     * Which discriminated interfaces have a participant on a table of their own, staged from its rule
+     * off the participants just merged; an interface that moves table is deleted and written again.
+     */
+    private static void joinedInterfaces(DSLContext dsl, String graphName) {
+        var j = GRAPHITRON_JOINED_INTERFACE;
+        List<Field<?>> key = j.getPrimaryKey().getFields().stream().<Field<?>>map(f -> f).toList();
+        List<Field<?>> columns = List.of(j.GRAPH_NAME, j.TYPE_NAME, j.TABLE_SOURCE_NAME, j.TABLE_SCHEMA,
+            j.TABLE_NAME);
+        RuleText.fill(dsl, j, key, columns, "graphitron", "table-types", "graphitron_joined_interface_rule",
+            graphName);
+        RuleText.prune(dsl, j, columns, noCondition(), graphName);
+        RuleText.merge(dsl, j, key, columns, columns, graphName);
     }
 }

@@ -5184,6 +5184,28 @@ COMMENT ON COLUMN graphitron_joined_participant.source_name IS 'the file the par
 COMMENT ON COLUMN graphitron_joined_participant.source_line IS 'the @discriminator''s source line, 1-based';
 COMMENT ON COLUMN graphitron_joined_participant.source_column IS 'the @discriminator''s source column. With the three columns before it, graphitron_ast_discriminator_entry''s key: the application a reference: is written on and the join''s defects are raised at';
 
+-- Which discriminated interfaces read their rows off a base table whose participants specialise it on
+-- tables of their own: read by the need rules, which land such an interface's field and arguments on
+-- the base rather than on each participant's table, so it is stated once beside the participants.
+CREATE TABLE graphitron_joined_interface (
+  graph_name        VARCHAR NOT NULL,
+  type_name         VARCHAR NOT NULL,
+  table_source_name VARCHAR NOT NULL,
+  table_schema      VARCHAR NOT NULL,
+  table_name        VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, type_name),
+  -- The interface and its own table, the base, so an interface that stops being bound there takes its row.
+  FOREIGN KEY (graph_name, type_name, table_source_name, table_schema, table_name)
+    REFERENCES graphitron_tabletype (graph_name, type_name, table_source_name, table_schema, table_name)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_joined_interface IS 'A discriminated interface bound to a table with a member specialising that table on a table of its own: one row per interface type. For example Event on jti_event, whose member Note sits on jti_event_note, is one row naming jti_event, while Content, every member of which sits on content itself, is none.';
+COMMENT ON COLUMN graphitron_joined_interface.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_joined_interface.type_name IS 'the interface: it carries @discriminate, is bound to a table, and has a member in graphitron_joined_participant over that table';
+COMMENT ON COLUMN graphitron_joined_interface.table_source_name IS 'the catalog partition of the interface''s table, the base';
+COMMENT ON COLUMN graphitron_joined_interface.table_schema IS 'the SQL schema of the base';
+COMMENT ON COLUMN graphitron_joined_interface.table_name IS 'the base, the interface''s own table, which a field returning the interface reads its page off. With the two columns before it and the key, graphitron_tabletype''s binding';
+
 CREATE TABLE graphitron_node (
   graph_name     VARCHAR NOT NULL,
   type_name      VARCHAR NOT NULL,
@@ -8487,7 +8509,7 @@ CREATE TABLE graphitron_path_need (
 COMMENT ON TABLE graphitron_path_need IS 'One type an occurrence must reach from its source: one row per occurrence and target type, with whether the path toward it starts on a table or on an object. For example Query.search(languageId:), an argument of a field returning a union of Film and Language, needs Film and Language, each from a table.';
 COMMENT ON COLUMN graphitron_path_need.graph_name IS 'the owning graph''s partition, carried from the occurrence';
 COMMENT ON COLUMN graphitron_path_need.coordinate IS 'the occurrence whose need this is, at its nested coordinate; with the graph, a reference into graphitron_occurrence, so a need goes with the occurrence';
-COMMENT ON COLUMN graphitron_path_need.target_type IS 'the type the occurrence reaches: a field''s target where it has a table or none; each member with a table of a union, a multi-table interface or a single-table interface, never the interface itself; for an argument or input field, each type its parent''s needs reach. With the coordinate the key, as a claim is keyed by its element and target type';
+COMMENT ON COLUMN graphitron_path_need.target_type IS 'the type the occurrence reaches: a field''s target where it has a table or none, a joined-table interface in graphitron_joined_interface included, whose page is read off its own table; each member with a table of a union, a multi-table interface or a single-table interface, never that interface itself; for an argument or input field, each type its parent''s needs reach. With the coordinate the key, as a claim is keyed by its element and target type';
 COMMENT ON COLUMN graphitron_path_need.start_kind IS 'TABLE where the path starts on one of the occurrence''s source tables, graphitron_path_need_table; OBJECT where it starts on the object the occurrence''s values are read off. Carried into each subtype''s key so a subtype of the other kind cannot be written';
 COMMENT ON COLUMN graphitron_path_need.target_graph_ref IS 'the graph half of the target type''s key, nullable so the type''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_path_need.target_type_ref IS 'the type half of the target type''s key, equal to target_type while the type stands; null where the type is none graphitron_type holds';
@@ -14849,6 +14871,7 @@ INSERT INTO meta_stage_write VALUES
   ('call-context-keys', 'graphitron_defect_detail'),
   ('table-types', 'graphitron_tabletype'),
   ('table-types', 'graphitron_joined_participant'),
+  ('table-types', 'graphitron_joined_interface'),
   ('table-types', 'graphitron_entry_defect'),
   ('table-types', 'graphitron_defect'),
   ('table-types', 'graphitron_defect_detail'),
@@ -16622,6 +16645,9 @@ INSERT INTO meta_grain VALUES
   ('bound-table-type',
    'one graph type that resolved to exactly one catalog table, in one graph',
    'graph_name, type_name', 'catalog'),
+  ('joined-interface',
+   'one discriminated interface whose base table a member specialises on a table of its own, in one graph',
+   'graph_name, type_name', 'catalog'),
   ('node-type',
    'one graph type that is a node, in one graph',
    'graph_name, type_name', 'catalog'),
@@ -17085,7 +17111,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('REFERENCE_FOR_DUPLICATE_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_REFERENCE_FOR_DUPLICATE_TYPE',
    'Two @referenceFor applications on one field name the same type, and only the first one written is used.'),
   ('REFERENCE_FOR_MISPLACED', 'error', 'GRAPHITRON', 'GRAPHITRON_REFERENCE_FOR_MISPLACED',
-   'A @referenceFor states one participant''s join path from the parent''s row, and the field it sits on has no participants to route: a root field, a field returning one type, or one returning a single-table interface, whose participants share its table. It means something only on a field below the root returning a union or an interface with no table of its own; remove it, or write the field''s path with @reference.'),
+   'A @referenceFor states one participant''s join path from the parent''s row, and the field it sits on has no participants to route: a root field, a field returning one type, or one returning a single-table interface, whose participants share its table. It means something only on a field below the root returning a union or an interface with no table of its own. On an argument or input field it names a participant of a joined-table interface the field returns, whose arguments land on the interface''s own table and not on a participant''s. Remove it, or write the path with @reference.'),
   ('ELEMENT_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_ELEMENT_UNRESOLVED',
    'A chain link names something the catalog and the classpath do not have, a foreign key, a table, a condition method or a routine with a generated call, so the chain stops here and the generator emits no join at all; a root field''s leading @routine naming no routine is the same name claimed in vain, and the field calls nothing; and an ordering''s index the table the field reads does not have, named in the detail, leaves nothing to sort by.'),
   ('NO_ROUTE_FROM_DEPARTURE', 'error', 'GRAPHITRON', 'GRAPHITRON_NO_ROUTE_FROM_DEPARTURE',
@@ -17181,7 +17207,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('PARTICIPANT_REFERENCE_ON_SHARED_TABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_PARTICIPANT_REFERENCE_ON_SHARED_TABLE',
    'A participant on the interface''s own table writes @discriminator(reference:), and a row of the shared table is the participant''s row, with no join to name: leave reference: off.'),
   ('JOINED_TABLE_CONDITION_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_JOINED_TABLE_CONDITION_UNSUPPORTED',
-   'A field returns an interface whose participants a discriminator tells apart on its table, one of them on a table of its own, and filters its rows with a @condition or an argument compared to a column, which the read over the interface''s table does not apply yet: leave the filter off the field, or return a single-table interface.'),
+   'A field returns an interface whose participants a discriminator tells apart on its table, one of them on a table of its own, and filters its rows with a @condition, which the read over the interface''s table does not call yet: leave the condition off the field, or return a single-table interface.'),
   ('PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED',
    'A query-root field returns an interface whose participants a discriminator tells apart on its table, and a participant on a detail table of its own has a field carrying a node id, which the read joining the detail table does not project yet: leave the node id off the participant''s fields, or keep the participant on the shared table.'),
   ('DISCRIMINATED_OWN_TABLE_SHARED_ELSEWHERE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_DISCRIMINATED_OWN_TABLE_SHARED_ELSEWHERE_UNSUPPORTED',
@@ -19046,6 +19072,10 @@ INSERT INTO meta_relation VALUES
    'A participant of a discriminated interface bound to a table other than the interface''s, and the base table it specialises: one row per participant type and base table.',
    'For example Note on jti_event_note under Event on jti_event is one row, at Note''s @discriminator, while Movie on jti_event itself is none.',
    'Who is a participant of which base was a derived table spelled seven times across the participant join''s rules, from the @discriminator and @discriminate applications, the interface membership and both bindings. Stored once, in the table-types stage, the earliest whose reads cover it: the bindings are its own and the membership is written by macro-expansion before it. It carries the @discriminator it was derived from, where the join''s defects are raised, and cascades from the participant''s binding, so a type that moves table or stops implementing the interface takes its row and what hangs off it.'),
+  ('graphitron_joined_interface', 'joined-interface', 'graphitron',
+   'A discriminated interface bound to a table with a member specialising that table on a table of its own: one row per interface type.',
+   'For example Event on jti_event, whose member Note sits on jti_event_note, is one row naming jti_event, while Content, every member of which sits on content itself, is none.',
+   'Which interfaces are joined-table decides where a field returning one lands its path and its arguments: on the base, the page being a base-table query, rather than on each participant''s detail table. The need rules read it, and the read admitting such a field will, so it is stored once rather than spelled from the @discriminate application, the membership and graphitron_joined_participant by each. Written in the table-types stage right after the participants it reads, and cascading from the interface''s binding.'),
   ('graphitron_node', 'node-type', 'graphitron',
    'Which of a graph''s types are nodes, with the wire type id each answers to: one row per node type, from the authored population and the published one alike.',
    'For example a Customer carrying @node over @table draws a row, a type merely implementing Node over a table whose class publishes __NODE_TYPE_ID draws one beside it, and a @node on a type with no @table draws none.',

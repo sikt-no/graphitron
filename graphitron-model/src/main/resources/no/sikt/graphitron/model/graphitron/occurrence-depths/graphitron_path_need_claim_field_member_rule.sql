@@ -1,6 +1,7 @@
 -- The fieldMember rule's claims on the occurrences at the depth ?3, carrying its priority ?2: a field
 -- whose target is an interface or a union needs each member with a table, starting on its source
--- table and landing on the member's.
+-- table and landing on the member's. A joined-table interface is fieldTableBound's, landing once on
+-- its own table.
 SELECT DISTINCT o.graph_name, o.coordinate, pm.member_type_name AS target_type, 'fieldMember' AS rule,
        st.table_source_name AS start_source_name, st.table_schema AS start_schema,
        st.table_name AS start_table,
@@ -16,3 +17,5 @@ SELECT DISTINCT o.graph_name, o.coordinate, pm.member_type_name AS target_type, 
   JOIN graphitron_type_member pm ON pm.graph_name = ft.graph_name AND pm.container_name = ft.target_type_name
   JOIN graphitron_tabletype mt ON mt.graph_name = pm.graph_name AND mt.type_name = pm.member_type_name
  WHERE o.graph_name = ?1 AND o.depth = ?3 AND o.kind = 'FIELD'
+   AND NOT EXISTS (SELECT 1 FROM graphitron_joined_interface ji
+                    WHERE ji.graph_name = ft.graph_name AND ji.type_name = ft.target_type_name)

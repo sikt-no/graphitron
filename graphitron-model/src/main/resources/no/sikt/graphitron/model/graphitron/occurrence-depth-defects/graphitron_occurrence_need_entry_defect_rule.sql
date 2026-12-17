@@ -28,7 +28,8 @@ UNION ALL
 -- join path between them, whose column is on that other table, at the term's declaration: the filter
 -- compares on the row's own table, and nothing says how to reach the column from it. An argument
 -- of a root field returning an interface with a table of its own lands on each member's table from
--- the interface's, and no path is inferred for an argument. A term an override suppresses, or the key
+-- the interface's, unless the interface is joined-table and its arguments land on its own table,
+-- and no path is inferred for an argument. A term an override suppresses, or the key
 -- of a @lookupKey, is no filter's. The detail names the two tables.
 SELECT DISTINCT ft.graph_name, el.source_name, el.source_line, el.source_column, 'NO_ROUTE_TO_TARGET',
        MIN(pn.start_schema || '.' || pn.start_table || ' to ' || pn.landing_schema || '.' || pn.landing_table),
@@ -356,3 +357,25 @@ SELECT o.graph_name, COALESCE(f.source_name, a.source_name),
                       AND x.kind IN ('NODE_ID', 'FOREIGN_NODE_ID', 'COLUMN'))
  GROUP BY o.graph_name, COALESCE(f.source_name, a.source_name),
           COALESCE(f.source_line, a.source_line), COALESCE(f.source_column, a.source_column)
+UNION ALL
+-- A @referenceFor on an argument or input field naming a member of the joined-table interface its
+-- field returns, at the application, the detail naming the field, the first by name where an input
+-- field is read under several. Such a field's arguments and input fields need the interface itself,
+-- landing on its table, so no need targets the member and the path would be silently ignored.
+SELECT rf.graph_name, rf.source_name, rf.source_line, rf.source_column, 'REFERENCE_FOR_MISPLACED',
+       MIN(fo.element_coordinate), 'occurrence-depth-defects'
+  FROM graphitron_join_path_claim rf
+  JOIN graphitron_occurrence o
+    ON o.graph_name = rf.graph_name AND o.element_coordinate = rf.element_coordinate
+   AND o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
+  JOIN graphitron_occurrence fo ON fo.graph_name = o.graph_name AND fo.coordinate = o.field_coordinate
+  JOIN graphitron_field f ON f.graph_name = fo.graph_name AND f.coordinate = fo.element_coordinate
+  JOIN graphitron_field_target ft
+    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
+ WHERE rf.graph_name = ?1 AND rf.claim_kind = 'REFERENCE_FOR'
+   AND EXISTS (SELECT 1 FROM graphitron_joined_interface ji
+                 JOIN graphitron_type_member m
+                   ON m.graph_name = ji.graph_name AND m.container_name = ji.type_name
+                WHERE ji.graph_name = ft.graph_name AND ji.type_name = ft.target_type_name
+                  AND m.member_type_name = rf.target_type)
+ GROUP BY rf.graph_name, rf.source_name, rf.source_line, rf.source_column
