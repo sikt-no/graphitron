@@ -236,14 +236,15 @@ public final class GraphClasses {
         return recorded.equals(current);
     }
 
-    /** The version of each versioned relation's rows of every entry on the classpath, under the classpath. */
+    /** The version of each class relation's rows of every entry on the classpath, under the classpath. */
     private static org.jooq.Select<org.jooq.Record4<String, String, String, Long>> versions(DSLContext dsl,
                                                                                          String classpath) {
         var e = CODE_CLASSPATH_ENTRY;
         var v = CODE_ENTRY_VERSION;
         return dsl.select(e.CLASSPATH_ID, v.SOURCE_NAME, v.RELATION_NAME, v.VERSION).from(e)
             .join(v).on(v.SOURCE_NAME.eq(e.SOURCE_NAME))
-            .where(e.CLASSPATH_ID.eq(classpath));
+            .where(e.CLASSPATH_ID.eq(classpath))
+            .and(v.RELATION_NAME.in(EntryVersions.CLASS_RELATIONS));
     }
 
     /**

@@ -22,14 +22,15 @@ import static org.jooq.impl.DSL.selectDistinct;
 
 /**
  * Writes when a nesting occurrence is absent. First it stages
- * {@code graphitron_occurrence_absence_column}, the parent-row columns whose null makes a field under
- * a nesting field absent. Then, a depth at a time from the deepest nesting occurrence, it writes that
- * depth's {@code graphitron_occurrence_provable_member} rows, the fields the query can decide absent
- * and how, and from them {@code graphitron_occurrence_nesting_absence}, each nesting occurrence the
- * query can prove absent and whether any or all of its members decide it. A nesting field is a member
- * its parent can prove only where its own absence row is there, which the depth below wrote. The
- * absence columns merge last, each under its member. Every relation is staged, pruned of what the
- * reading no longer finds and merged.
+ * {@code graphitron_occurrence_absence_column} and {@code graphitron_occurrence_absence_value}, the
+ * parent-row columns and the filled values whose null makes a field under a nesting field absent, and
+ * from them, once, the COLUMNS and VALUES {@code graphitron_occurrence_provable_member} rows they
+ * prove. Then, a depth at a time from the deepest nesting occurrence, it writes that depth's NESTING
+ * members and from every member the depth's {@code graphitron_occurrence_nesting_absence}, each
+ * nesting occurrence the query can prove absent and whether any or all of its members decide it. A
+ * nesting field is a member its parent can prove only where its own absence row is there, which the
+ * depth below wrote. The absence columns and values merge last, each under its member. Every relation
+ * is staged, pruned of what the reading no longer finds and merged.
  *
  * <p>A step of {@link OccurrenceBindings}, run once {@link OccurrenceColumns} and
  * {@link OccurrenceNestings} are staged, the join paths it reads being {@link OccurrenceDepths}'.
@@ -40,6 +41,10 @@ public final class OccurrenceAbsences {
 
     /** The stage whose folder holds the rule files. */
     private static final String STAGE = "occurrence-bindings";
+
+    private static final String COLUMNS = "COLUMNS";
+    private static final String VALUES = "VALUES";
+    private static final String NESTING = "NESTING";
 
     /** States the graph's nesting absences, and prunes what the reading no longer finds. */
     public static void derive(DSLContext dsl, String graph) {
@@ -63,16 +68,24 @@ public final class OccurrenceAbsences {
         var p = GRAPHITRON_OCCURRENCE_PROVABLE_MEMBER;
         List<Field<?>> memberKey = List.of(p.GRAPH_NAME, p.COORDINATE);
         List<Field<?>> members = List.of(p.GRAPH_NAME, p.COORDINATE, p.NESTING_COORDINATE, p.PROOF);
+        // The COLUMNS and VALUES members, once for every depth: each a projection of its staged evidence,
+        // which depends on no absence below it, pruned of its own proof and merged.
+        RuleText.fill(dsl, p, memberKey, members, evidenced(c, c.GRAPH_NAME, c.COORDINATE, c.NESTING_COORDINATE, COLUMNS));
+        RuleText.prune(dsl, p, members, p.PROOF.eq(COLUMNS), graph);
+        RuleText.merge(dsl, p, memberKey, memberKey, members, graph);
+        RuleText.fill(dsl, p, memberKey, members, evidenced(v, v.GRAPH_NAME, v.COORDINATE, v.NESTING_COORDINATE, VALUES));
+        RuleText.prune(dsl, p, members, p.PROOF.eq(VALUES), graph);
+        RuleText.merge(dsl, p, memberKey, memberKey, members, graph);
         var a = GRAPHITRON_OCCURRENCE_NESTING_ABSENCE;
         List<Field<?>> key = List.of(a.GRAPH_NAME, a.COORDINATE);
         List<Field<?>> columns = List.of(a.GRAPH_NAME, a.COORDINATE, a.MODE);
         for (int depth = deepest; depth >= 0; depth--) {
             var atDepth = select(o.COORDINATE).from(o).where(o.GRAPH_NAME.eq(graph), o.DEPTH.eq(depth));
-            var nestingsAtDepth = select(n.COORDINATE).from(n)
-                .join(o).on(o.GRAPH_NAME.eq(n.GRAPH_NAME), o.COORDINATE.eq(n.COORDINATE))
-                .where(n.GRAPH_NAME.eq(graph), o.DEPTH.eq(depth));
-            RuleText.fill(dsl, p, memberKey, members, members(graph, nestingsAtDepth));
-            RuleText.prune(dsl, p, members, p.NESTING_COORDINATE.in(atDepth), graph);
+            // The NESTING members, from their rule over the absences a depth below, then this depth's
+            // absences, which read every member of a nesting occurrence at the depth.
+            RuleText.fill(dsl, p, memberKey, members, "graphitron", STAGE,
+                "graphitron_occurrence_provable_member_nesting_rule", graph, depth);
+            RuleText.prune(dsl, p, members, p.NESTING_COORDINATE.in(atDepth).and(p.PROOF.eq(NESTING)), graph);
             RuleText.merge(dsl, p, memberKey, memberKey, members, graph);
             RuleText.fill(dsl, a, key, columns, "graphitron", STAGE, "graphitron_occurrence_nesting_absence_rule",
                 graph, depth);
@@ -86,30 +99,19 @@ public final class OccurrenceAbsences {
     }
 
     /**
-     * The provable members of the nesting occurrences {@code nestings} selects: a COLUMNS member where
-     * the staged absence columns hold the field, a VALUES member where the staged absence values hold
-     * it, a NESTING member where it is a nesting field with an absence row of its own.
+     * The members one kind of staged evidence proves, {@code proof}: a projection of the staged
+     * absence columns or values, each of which carries the nesting occurrence its field is a member of.
      */
-    private static org.jooq.Select<?> members(String graph, org.jooq.Select<org.jooq.Record1<String>> nestings) {
-        var o = GRAPHITRON_OCCURRENCE;
-        var staged = RuleText.staged(GRAPHITRON_OCCURRENCE_ABSENCE_COLUMN).as("s");
-        var sGraph = field(name("s", GRAPHITRON_OCCURRENCE_ABSENCE_COLUMN.GRAPH_NAME.getName()), String.class);
-        var sCoordinate = field(name("s", GRAPHITRON_OCCURRENCE_ABSENCE_COLUMN.COORDINATE.getName()), String.class);
-        var values = RuleText.staged(GRAPHITRON_OCCURRENCE_ABSENCE_VALUE).as("v");
-        var vGraph = field(name("v", GRAPHITRON_OCCURRENCE_ABSENCE_VALUE.GRAPH_NAME.getName()), String.class);
-        var vCoordinate = field(name("v", GRAPHITRON_OCCURRENCE_ABSENCE_VALUE.COORDINATE.getName()), String.class);
-        var na = GRAPHITRON_OCCURRENCE_NESTING_ABSENCE;
-        return selectDistinct(sGraph, sCoordinate, o.PARENT_COORDINATE, inline("COLUMNS"))
-            .from(staged)
-            .join(o).on(o.GRAPH_NAME.eq(sGraph), o.COORDINATE.eq(sCoordinate))
-            .where(o.PARENT_COORDINATE.in(nestings))
-            .unionAll(selectDistinct(vGraph, vCoordinate, o.PARENT_COORDINATE, inline("VALUES"))
-                .from(values)
-                .join(o).on(o.GRAPH_NAME.eq(vGraph), o.COORDINATE.eq(vCoordinate))
-                .where(o.PARENT_COORDINATE.in(nestings)))
-            .unionAll(select(na.GRAPH_NAME, na.COORDINATE, o.PARENT_COORDINATE, inline("NESTING"))
-                .from(na)
-                .join(o).on(o.GRAPH_NAME.eq(na.GRAPH_NAME), o.COORDINATE.eq(na.COORDINATE))
-                .where(na.GRAPH_NAME.eq(graph), o.PARENT_COORDINATE.in(nestings)));
+    private static org.jooq.Select<?> evidenced(org.jooq.Table<?> evidence, Field<String> graphName,
+                                                Field<String> coordinate, Field<String> nestingCoordinate,
+                                                String proof) {
+        var staged = RuleText.staged(evidence).as("s");
+        return selectDistinct(at("s", graphName), at("s", coordinate), at("s", nestingCoordinate), inline(proof))
+            .from(staged);
+    }
+
+    /** {@code column} of the staged relation aliased {@code alias}. */
+    private static <T> Field<T> at(String alias, Field<T> column) {
+        return field(name(alias, column.getName()), column.getType());
     }
 }

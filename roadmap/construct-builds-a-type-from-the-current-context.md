@@ -351,10 +351,32 @@ Step 3's landing restructure (2026-12-16), in the commit `feat(R1232): a @constr
 - **A construct occurrence read from more than one table has no column landing**, and its entries are not judged; every construct occurrence the tree has is read from one.
 - **The refusal is one rule shape in two files**, the argmapping-landings parts rule and the occurrence-bindings parts rule, each slicing the entries by directive: a stage's parts are one file of its own folder.
 
+Step 3's rework into rule files (2026-12-17), after Alf's ruling of 2026-12-16 that a stage's derivation over stored relations is a SQL rule file in its stage folder and that each usage owns its query, now stated in `fact-model.adoc`. Where it departs from the plan:
+
+- **"One resolver for an accessor chain" is one stored fact, not one Java resolver.** `code_read_slot_name` states each name a class offers with the number of members it reaches, one row per class and name (the members stay `code_read_slot`'s, joined on the name), derived by the code gatherer's `slot-names` stage per classpath entry whose read slots moved (`code_entry_slot_name_reading`, `code_read_slot` now versioned in `code_entry_version`); `code_read_slot.delivered_class` is the class a chain looks its next name up on. A field's own accessor path (`graphitron_accessor_path_rule`, `graphitron_accessor_path_step_rule`) and the construct's accessor landing each join it in their own rule, filtering a reach of one, so both still resolve a name only where exactly one member answers it.
+- **The accessor landing's steps are walked as far as the path resolves**, stepped a position at a time as `graphitron_argmapping_step` is (`graphitron_argmapping_landing_accessor_step_head_rule`, `_next_rule`), and the landing is the step at the path's last name (`graphitron_argmapping_landing_accessor_rule`): a path stopping short keeps its steps and has no landing. The steps reference the pair, the construct occurrence and `code_read_slot`, not the landing; the landing references the class it reaches in `code_class`.
+- **The value fill is a rule** (`graphitron_occurrence_slot_fill_value_rule`), staged as a source of `graphitron_occurrence_slot_fill` with no subtype.
+- **After the architect's pre-handover read (2026-12-23):**
+  - `code_read_slot_name` was re-keyed from one row per member to one per class and name.
+  - The construct pass-through is its own rule (`graphitron_accessor_path_construct_rule`), so each accessor path rule is one `UNION` deep.
+  - Whether a construct's mapping binds an occurrence is stored once, `graphitron_occurrence_construct_bound`, written by the `occurrences` stage, and the rules that tested the parent's `CONSTRUCT` claim inline join it.
+  - The accessor landing references its last step (`last_position`), and the construct's fetcher reads its chain through the landing.
+  - What a construct builds from is stored at the field, `graphitron_construct_parent` (`ROW`, `OBJECT`, `CONSTANT`, only where its occurrences agree), written at `occurrence-values`; the generator reads it instead of counting texts and keeping the first occurrence it met.
+  - The provable members are written as the stage writes a supertype: the `COLUMNS` and `VALUES` rows projected from their staged absence rows, which now carry `nesting_coordinate`, and the `NESTING` rows from their own rule (`graphitron_occurrence_provable_member_nesting_rule`); no member is derived by a query spelled in Java.
+  - The plan test no longer asserts the walk's classification.
+- **After the architect's second read (2026-12-23):**
+  - "Reads nothing of its parent" is one predicate: `graphitron_construct_parent` states `CONSTANT` where every pair of the mapping is a text, `OBJECT` where every occurrence is an object of one known class, `ROW` where every occurrence reads a table row, and nothing otherwise. `CONSTRUCT_SOURCE_UNSUPPORTED` is the absence of that row, raised at `occurrence-values` (moved from `occurrence-bindings`), except where only the classes differ, which `TYPE_BACKING_CONTESTED` refuses at the type. The generator reads `ROW` explicitly rather than taking absence as a row. `defects/construct-source-unsupported` pins a construct of texts that leaves a slot unfilled, under a row and under a row and an object: `CONSTANT`, refused only by `PARAMETER_UNFILLED`.
+  - The `COLUMNS` and `VALUES` provable members are projected once, before the depth loop; only the `NESTING` members are written a depth at a time.
+  - Why any occurrence of an `OBJECT` construct stands for them all is stated on `graphitron_construct_parent.parent_kind` rather than in the generator.
+  - `fact-model.adoc`'s case sentence names what `code_read_slot_name` states after the re-key.
+
 ## Retired vocabulary
 
 - `graphitron_occurrence_slot_fill_value` and `graphitron_occurrence_slot_fill_value_step`: an accessor landing of the pair filling the slot, `graphitron_argmapping_landing_accessor` and its steps.
 - The two construct arms of `ARGMAPPING_PATH_UNRESOLVED` in the occurrence-bindings parts rule (a table arm and an object arm): the construct entries' slice of the landing anti-join.
+- `class-slot-name-member`, `code_read_slot_name`'s grain while it held one row per member: `class-slot-name`.
+- `OccurrenceAbsences.members`, the provable members spelled as a jOOQ query: the projection of the staged absence rows and `graphitron_occurrence_provable_member_nesting_rule`.
+- `AccessorChains`, the shared jOOQ resolver of an accessor chain: `code_read_slot_name`, which a field's own accessor path and the construct's accessor landing each join in their own rule.
 - `graphitron_argmapping_landing_landing_ix`: `graphitron_argmapping_landing_occurrence_landing_ix`, on the subtype holding `landing_coordinate`.
 - `graphitron_occurrence_condition_parent_keys_entry_defect_pair_rule` and `EntryDefects.CONDITION_PARENT_KEY_PARTS`: `graphitron_occurrence_binding_entry_defect_pair_rule` and `EntryDefects.OCCURRENCE_BINDING_PARTS`, occurrence-bindings' one parts rule, named for its stage rather than for its first refusal.
 

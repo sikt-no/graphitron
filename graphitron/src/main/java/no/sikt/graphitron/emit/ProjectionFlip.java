@@ -274,11 +274,10 @@ public final class ProjectionFlip {
             }
         }));
         constructs.declaringTypes().forEach((coordinate, type) -> {
-            // A constant reads nothing of its parent, and an object construct reads its accessors, so no
-            // parent query has to select for either.
-            if (!constructs.objectConstructs().containsKey(coordinate)
-                    && !nestings.containsKey(coordinate) && !units.containsKey(type)
-                    && constructs.constantOf(coordinate).isEmpty()) {
+            // Only a construct reading its parent's row needs its parent's query to select for it: a
+            // constant reads nothing of its parent, and an object construct reads its accessors.
+            if (constructs.readsRow(coordinate)
+                    && !nestings.containsKey(coordinate) && !units.containsKey(type)) {
                 held.add(coordinate + " reaches " + constructs.constructs().get(coordinate) + " from " + type
                     + ", which has no projection unit");
             }

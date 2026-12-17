@@ -90,8 +90,7 @@ public final class OccurrenceBindings {
         EntryDefectKeyColumns.derive(dsl, graph, EntryDefects.BINDINGS.stage());
         EntryDefects.derive(dsl, graph, EntryDefects.OCCURRENCE_BINDING_PARTS, EntryDefects.BINDINGS,
             EntryDefects.METHOD_BINDINGS, EntryDefects.FIELD_READS, EntryDefects.FILTER_CONDITIONS,
-            EntryDefects.NESTINGS,
-            EntryDefects.CONSTRUCTS, EntryDefects.FOREIGN_NODE_IDS);
+            EntryDefects.NESTINGS, EntryDefects.FOREIGN_NODE_IDS);
     }
 
     /**

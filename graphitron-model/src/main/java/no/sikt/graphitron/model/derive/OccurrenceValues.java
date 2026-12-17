@@ -40,7 +40,8 @@ public final class OccurrenceValues {
             STAGE, "graphitron_occurrence_value_rule", graph);
         // The values each constructed type holds, once every kind of fill is stated.
         ConstructComponents.write(dsl, graph);
-        // Last, the stage's defects: the fills of a nesting type's slots that disagree in type.
-        EntryDefects.derive(dsl, graph, EntryDefects.NESTING_SLOTS);
+        // Last, the stage's defects: the fills of a nesting type's slots that disagree in type, and a
+        // construct field the store states no parent for.
+        EntryDefects.derive(dsl, graph, EntryDefects.NESTING_SLOTS, EntryDefects.CONSTRUCTS);
     }
 }

@@ -126,11 +126,8 @@ SELECT n.graph_name, COALESCE(da.source_name, gf.source_name),
    AND gs.is_jooq_record = FALSE
    -- A field under a @construct reads the slot its parent's mapping fills, never a member of its own
    -- name; a mapping naming no member is ARGMAPPING_PATH_UNRESOLVED's.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence po
-                     JOIN graphitron_binding_claim bc
-                       ON bc.graph_name = po.graph_name AND bc.coordinate = po.element_coordinate
-                    WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate
-                      AND bc.kind = 'CONSTRUCT')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_construct_bound cb
+                    WHERE cb.graph_name = o.graph_name AND cb.coordinate = o.coordinate)
    -- A name starting with $ that is no sigil is FIELD_NAME_SIGIL_UNKNOWN's, raised at federation-vocabulary.
    AND NOT (LEFT(f.bound_name, 1) = '$' AND f.bound_name <> '$errors')
    AND NOT (EXISTS (SELECT 1 FROM graphitron_result rr

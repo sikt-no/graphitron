@@ -65,12 +65,12 @@ class CodeRecaptureTest {
 
     /**
      * The code relations whose rows a reading of the classpath states, and the class files beside
-     * them. Not the classpaths' classes and their exits, which are derived per ordered classpath and
-     * per entry after the reading and say on their own terms when they are written again.
+     * them. Not the classpaths' classes, their exits and the slot names, which are derived per ordered
+     * classpath and per entry after the reading and say on their own terms when they are written again.
      */
     private static final Set<String> DERIVED = Set.of("CODE_CLASSPATH", "CODE_CLASSPATH_ENTRY",
         "CODE_CLASSPATH_CLASS", "CODE_CLASSPATH_READING_ENTRY", "CODE_GRAPH_CLASSPATH", "CODE_CLASS_EXIT",
-        "CODE_ENTRY_EXIT_READING");
+        "CODE_ENTRY_EXIT_READING", "CODE_READ_SLOT_NAME", "CODE_ENTRY_SLOT_NAME_READING");
 
     /**
      * Film names a nested class in a signature, which the census leaves out and the code gatherer
@@ -119,9 +119,10 @@ class CodeRecaptureTest {
             capture(lent, graph, SubjectConfig.none(), classpath);
             assertThat(written(dsl, graph))
                 .as("the changed class's rows alone: the member it dropped deleted and the one it gained"
-                    + " inserted, at the method, its arm and its slot, and the files restated")
+                    + " inserted, at the method, its arm and its slot, the entry's read slot version moved,"
+                    + " and the files restated")
                 .containsExactlyInAnyOrderEntriesOf(Map.of("CODE_METHOD", 2L, "CODE_SERVICE_METHOD", 2L,
-                    "CODE_READ_SLOT", 2L, "STORE_CLASS_FILE", 2L));
+                    "CODE_READ_SLOT", 2L, "CODE_ENTRY_VERSION", 1L, "STORE_CLASS_FILE", 2L));
             assertThat(dsl.select(CODE_METHOD.METHOD_NAME).from(CODE_METHOD)
                     .where(CODE_METHOD.SOURCE_NAME.eq(films.toString()))
                     .and(CODE_METHOD.METHOD_NAME.startsWith("get"))

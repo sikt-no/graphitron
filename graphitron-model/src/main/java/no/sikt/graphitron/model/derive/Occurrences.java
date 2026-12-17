@@ -8,6 +8,7 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONSTRUCT_BOUND;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_INPUT_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CHAIN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
@@ -93,6 +94,7 @@ public final class Occurrences {
             chain(dsl, graph, depth + 1);
         }
         inputTypes(dsl, graph);
+        constructBound(dsl, graph);
     }
 
     /**
@@ -130,6 +132,14 @@ public final class Occurrences {
         RuleText.stage(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE),
             List.of(t.GRAPH_NAME, t.COORDINATE, t.TYPE_NAME, t.TYPE_KIND, t.IS_LIST, t.JAVA_CLASS),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_input_type_rule", graph);
+    }
+
+    /** The occurrences a {@code @construct}'s mapping binds, each directly under the construct field's. */
+    private static void constructBound(DSLContext dsl, String graph) {
+        var b = GRAPHITRON_OCCURRENCE_CONSTRUCT_BOUND;
+        RuleText.stage(dsl, b, List.of(b.GRAPH_NAME, b.COORDINATE),
+            List.of(b.GRAPH_NAME, b.COORDINATE, b.CONSTRUCT_COORDINATE),
+            noCondition(), "graphitron", STAGE, "graphitron_occurrence_construct_bound_rule", graph);
     }
 
     /** The chains' starts, at depth 0, answering how many the reading states. */

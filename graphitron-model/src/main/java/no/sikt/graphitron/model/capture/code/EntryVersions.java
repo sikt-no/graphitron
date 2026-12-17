@@ -18,13 +18,15 @@ import java.util.TreeSet;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS_DECLARED_SUPERTYPE;
 import static no.sikt.graphitron.model.Tables.CODE_ENTRY_VERSION;
+import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
 import static org.jooq.impl.DSL.any;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.val;
 
 /**
  * The writer of {@code code_entry_version}: for each classpath entry, a count moved every time the
- * code gatherer writes a row of the entry's {@code code_class} or {@code code_class_declared_supertype}.
+ * code gatherer writes a row of the entry's {@code code_class}, {@code code_class_declared_supertype} or
+ * {@code code_read_slot}.
  *
  * <p>What a derivation over those rows records and compares, rather than when an entry was read: an
  * entry is opened, or its stamp verified, far more often than its classes change, and a count only
@@ -38,8 +40,15 @@ final class EntryVersions {
 
     private EntryVersions() {}
 
-    /** The relations a version is kept of, which are the ones the class derivations read. */
-    static final List<Table<?>> VERSIONED = List.of(CODE_CLASS, CODE_CLASS_DECLARED_SUPERTYPE);
+    /**
+     * The relations a version is kept of, which are the ones the anchor stages derive from: the class
+     * relations {@link GraphClasses} and {@link ClassExits} read, and the read slots {@link SlotNames}
+     * reads.
+     */
+    static final List<Table<?>> VERSIONED = List.of(CODE_CLASS, CODE_CLASS_DECLARED_SUPERTYPE, CODE_READ_SLOT);
+
+    /** The names of the class relations among {@link #VERSIONED}, the versions a classpath's classes record. */
+    static final List<String> CLASS_RELATIONS = List.of(nameOf(CODE_CLASS), nameOf(CODE_CLASS_DECLARED_SUPERTYPE));
 
     /** The name a relation's versions are kept under, as the store declares it. */
     static String nameOf(Table<?> relation) {

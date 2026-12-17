@@ -226,6 +226,7 @@ class RelationRegistrationGateTest {
         registrations.put("code_graph_classpath", Arm.UNSHADOWED);
         // The reading an entry's class exits were last derived from, on the same terms.
         registrations.put("code_entry_exit_reading", Arm.UNSHADOWED);
+        registrations.put("code_entry_slot_name_reading", Arm.UNSHADOWED);
         // The version of an entry's classes those readings compare, moved by every write of them:
         // the run's own bookkeeping, which the walk has nothing to agree with. WarmStartRefreshTest
         // pins that a write moves it and a recapture finding the classes as they were does not.
@@ -408,6 +409,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_error_handler_source", Arm.DERIVED);
         registrations.put("graphitron_type_arrival", Arm.DERIVED);
         registrations.put("graphitron_occurrence_input_type", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_construct_bound", Arm.DERIVED);
         registrations.put("graphitron_edge", Arm.DERIVED);
         registrations.put("graphitron_connection", Arm.DERIVED);
         registrations.put("graphitron_field_position", Arm.DERIVED);
@@ -417,6 +419,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_field_value_source", Arm.DERIVED);
         registrations.put("code_classpath_class", Arm.DERIVED);
         registrations.put("code_class_exit", Arm.DERIVED);
+        registrations.put("code_read_slot_name", Arm.DERIVED);
         registrations.put("graphitron_argmapping_match", Arm.DERIVED);
         registrations.put("graphitron_fetcher", Arm.DERIVED);
         registrations.put("graphitron_producer", Arm.DERIVED);
@@ -429,6 +432,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_slot_fill_column", Arm.DERIVED);
         registrations.put("graphitron_field_slot_fill_type", Arm.DERIVED);
         registrations.put("graphitron_construct_component", Arm.DERIVED);
+        registrations.put("graphitron_construct_parent", Arm.DERIVED);
         registrations.put("graphitron_claim", Arm.DERIVED);
         registrations.put("graphitron_claim_contender", Arm.DERIVED);
         registrations.put("graphitron_condition_parent_keys_fill", Arm.DERIVED);

@@ -4342,6 +4342,7 @@ CREATE TABLE graphitron_argmapping_landing_accessor (
   target_class_name       VARCHAR   NOT NULL,
   target_class_source_ref VARCHAR,
   target_class_name_ref   VARCHAR,
+  last_position           INT       NOT NULL,
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
                call_coordinate),
   CHECK (kind = 'ACCESSOR'),
@@ -4369,6 +4370,7 @@ COMMENT ON COLUMN graphitron_argmapping_landing_accessor.declared_type IS 'the t
 COMMENT ON COLUMN graphitron_argmapping_landing_accessor.target_class_name IS 'the class the chain reaches: its last member''s element class where it delivers a container, else its erased class, else the type it declares';
 COMMENT ON COLUMN graphitron_argmapping_landing_accessor.target_class_source_ref IS 'the classpath entry half of the class''s code_class key, nullable so the class''s removal sets the reference null rather than cascading; null where none of the graph''s entries declares the class, a primitive among them';
 COMMENT ON COLUMN graphitron_argmapping_landing_accessor.target_class_name_ref IS 'the name half of the class''s key, equal to target_class_name while the class stands';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor.last_position IS 'the position of the chain''s last member call, its graphitron_argmapping_landing_accessor_step row: the landing is that step, and the chain is every step of the pair under the occurrence up to it';
 
 CREATE TABLE graphitron_argmapping_landing_accessor_step (
   graph_name       VARCHAR   NOT NULL,
@@ -4386,16 +4388,18 @@ CREATE TABLE graphitron_argmapping_landing_accessor_step (
   slot_descriptor  VARCHAR   NOT NULL,
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
                call_coordinate, position),
-  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
-               call_coordinate)
-    REFERENCES graphitron_argmapping_landing_accessor (graph_name, coordinate, directive_name, ordinal, owner,
-                                                       target_kind, target_name, call_coordinate)
+  -- The pair, so a step cannot outlive what an author wrote.
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name)
+    REFERENCES graphitron_argmapping_pair (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name)
     ON DELETE CASCADE,
+  -- The construct occurrence, so a place the corpus no longer reaches takes its rows.
+  FOREIGN KEY (graph_name, call_coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
   CHECK (position >= 0)
 );
-COMMENT ON TABLE graphitron_argmapping_landing_accessor_step IS 'One member call an accessor landing makes: one row per landing and position. For example languageId: ref.languageId on @construct at LanguageHolder.owner calls ref() at 0 and languageId() at 1.';
+COMMENT ON TABLE graphitron_argmapping_landing_accessor_step IS 'One member a @construct mapping entry''s path calls on the parent''s object under one occurrence of the construct field, as far as the path resolves: one row per entry, construct occurrence and position. For example languageId: ref.languageId on @construct at LanguageHolder.owner calls ref() at 0 and languageId() at 1.';
 COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.coordinate IS 'the construct field; with the six columns after it and call_coordinate, the accessor landing';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.coordinate IS 'the construct field; with the six columns after it, the pair, and with call_coordinate the accessor landing where the path resolves';
 COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.directive_name IS 'always construct';
 COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.ordinal IS 'its application''s ordinal';
 COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.owner IS 'what the mapping is written under in its application';
@@ -4404,7 +4408,7 @@ COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.target_name IS 'th
 COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.call_coordinate IS 'the construct occurrence, completing the landing''s key';
 COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.position IS 'the call''s place in the chain, 0 for the member called on the parent''s object, completing the key';
 COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.slot_source_name IS 'the classpath entry of the member called';
-COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.slot_class_name IS 'the class declaring the member, the one the step before delivers';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.slot_class_name IS 'the class offering the member: the parent''s object''s at position 0, and the class the step before delivers at each later one, as the graph''s classpath resolves its name';
 COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.slot_method_name IS 'the member''s method';
 COMMENT ON COLUMN graphitron_argmapping_landing_accessor_step.slot_descriptor IS 'the member''s descriptor, completing its code_read_slot key';
 
@@ -5664,12 +5668,12 @@ CREATE TABLE code_entry_version (
   version       BIGINT  NOT NULL,
   PRIMARY KEY (source_name, relation_name),
   FOREIGN KEY (source_name) REFERENCES store_source (source_name) ON DELETE CASCADE,
-  CHECK (relation_name IN ('code_class', 'code_class_declared_supertype')),
+  CHECK (relation_name IN ('code_class', 'code_class_declared_supertype', 'code_read_slot')),
   CHECK (version >= 1)
 );
 COMMENT ON TABLE code_entry_version IS 'The version of one code relation''s rows of one classpath entry, deleted only with the entry and never within a standing one: one row per entry and relation. For example the consumer''s target/classes at code_class version 3, moved from 2 by the reading that found a class added there, and left at 3 by every recompile since that changed no class.';
 COMMENT ON COLUMN code_entry_version.source_name IS 'the classpath entry, a store_source key; the key''s leading dimension, so an entry that leaves takes its versions with it by cascade';
-COMMENT ON COLUMN code_entry_version.relation_name IS 'the code relation whose rows of the entry are versioned, completing the key: code_class or code_class_declared_supertype, the two a graph''s class derivations read';
+COMMENT ON COLUMN code_entry_version.relation_name IS 'the code relation whose rows of the entry are versioned, completing the key: code_class or code_class_declared_supertype, the two a graph''s class derivations read, or code_read_slot, which the slot names are derived from';
 COMMENT ON COLUMN code_entry_version.version IS 'a count moved by one every time the code gatherer writes a row of the relation for the entry, by a prune, a merge, a session handle''s rows added or a class file''s prune taking classes by cascade, and by nothing else: 1 at the first. An entry opened or verified with its rows as they were keeps it. Compared for equality by what a derivation recorded, never as later or earlier, and never reset while the entry stands, so a value a derivation recorded is never stated again of other rows';
 
 CREATE TABLE code_classpath (
@@ -5905,6 +5909,7 @@ CREATE TABLE code_read_slot (
   element_class   VARCHAR,
   delivery        VARCHAR,
   origin          VARCHAR NOT NULL,
+  delivered_class VARCHAR GENERATED ALWAYS AS (COALESCE(element_class, erased_class, slot_type)) NOT NULL,
   PRIMARY KEY (source_name, class_name, method_name, descriptor),
   FOREIGN KEY (source_name, class_name)
     REFERENCES code_class (source_name, class_name) ON DELETE CASCADE,
@@ -5925,7 +5930,35 @@ COMMENT ON COLUMN code_read_slot.erased_class IS 'the class what the member yiel
 COMMENT ON COLUMN code_read_slot.element_class IS 'the class the member delivers once its containers are peeled off, on code_method.result_element_class'' terms: which class backs the GraphQL type a field reading this member produces';
 COMMENT ON COLUMN code_read_slot.delivery IS 'how the member delivers that class, on code_method.result_delivery'' terms; NULL with the element beside it';
 COMMENT ON COLUMN code_read_slot.slot_name IS 'the name @field(name:) resolves against: a record component''s own name, or the property a getter offers, which is the remainder after get or is with its first letter lowered. Deliberately not unique within a class, two spellings of one property being two rows; a reader wanting one takes the first and a reader offering candidates offers both';
+COMMENT ON COLUMN code_read_slot.delivered_class IS 'the class a chain of members looks its next name up on after calling this one: the element class where the member delivers a container, else the class it erases to, else the type it declares. A function of the row''s own columns, so generated rather than derived by each reader that walks a chain';
 COMMENT ON COLUMN code_read_slot.origin IS 'RECORD_COMPONENT or BEAN_ACCESSOR, which is a fact about the offering class rather than the member: a class takes exactly one arm, chosen by its declared form, so a record answers with its components and anything else with its getters. Carried because two readers turn on it, one choosing where a go-to-definition lands and one choosing the noun a diagnostic uses';
+
+CREATE TABLE code_read_slot_name (
+  source_name VARCHAR NOT NULL,
+  class_name  VARCHAR NOT NULL,
+  slot_name   VARCHAR NOT NULL,
+  reach       INT     NOT NULL,
+  PRIMARY KEY (source_name, class_name, slot_name),
+  -- The class offering the name, so a class the entry no longer has takes its names with it.
+  FOREIGN KEY (source_name, class_name)
+    REFERENCES code_class (source_name, class_name) ON DELETE CASCADE,
+  CHECK (reach >= 1)
+);
+COMMENT ON TABLE code_read_slot_name IS 'One name a class offers its members under, with how many members it reaches there: one row per class and name. For example a FilmDto spelling title as getTitle and isTitle has one row for title with a reach of two, and a Film record''s title() one with a reach of one.';
+COMMENT ON COLUMN code_read_slot_name.source_name IS 'the entry the class was read from, as on code_read_slot; the key''s leading dimension, and the only entry whose rows the derivation reads';
+COMMENT ON COLUMN code_read_slot_name.class_name IS 'the class offering the member, as on code_read_slot';
+COMMENT ON COLUMN code_read_slot_name.slot_name IS 'the name, as code_read_slot.slot_name spells it: what an author writes and a reader joins on; with the class, the key';
+COMMENT ON COLUMN code_read_slot_name.reach IS 'how many members of the class the name reaches: one is a resolution, more is an ambiguity, and a name the class does not offer has no row. A reader resolving a name filters on one and joins code_read_slot on the name for the member; a reader offering candidates joins code_read_slot for every member the name reaches';
+
+CREATE TABLE code_entry_slot_name_reading (
+  source_name  VARCHAR NOT NULL,
+  slot_version BIGINT,
+  PRIMARY KEY (source_name),
+  FOREIGN KEY (source_name) REFERENCES store_source (source_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE code_entry_slot_name_reading IS 'The version of a classpath entry''s read slots its slot names were derived from: one row per entry. For example the sakila service classes'' directory, derived at its code_read_slot version, which the next capture finds unchanged and derives nothing for.';
+COMMENT ON COLUMN code_entry_slot_name_reading.source_name IS 'the entry, a store_source key';
+COMMENT ON COLUMN code_entry_slot_name_reading.slot_version IS 'code_entry_version.version of the entry''s code_read_slot rows as it stood when the names were derived, NULL where it had none; an entry whose version is now another, or that has no row here, is derived again by the next capture claiming it';
 CREATE INDEX code_read_slot_name_ix ON code_read_slot (source_name, slot_name);
 COMMENT ON INDEX code_read_slot_name_ix IS 'The slot name is a join key rather than a filter, graphitron_type_backing''s rule''s hop matching every coordinate in a graph against every slot a source offers without binding a class first, so the answer is a product and the name is the only thing narrowing it. The primary key leads with the class and cannot serve that, and the same access without an index on the name was measured in minutes rather than seconds on the relation this replaces.';
 CREATE INDEX code_read_slot_class_ix ON code_read_slot (class_name, slot_name);
@@ -7597,6 +7630,12 @@ ALTER TABLE graphitron_argmapping_landing_accessor ADD FOREIGN KEY (target_class
   REFERENCES code_class (source_name, class_name) ON DELETE SET NULL;
 ALTER TABLE graphitron_argmapping_landing_accessor_step ADD FOREIGN KEY (slot_source_name, slot_class_name, slot_method_name, slot_descriptor)
   REFERENCES code_read_slot (source_name, class_name, method_name, descriptor) ON DELETE CASCADE;
+-- The landing's last member call, so a landing holds a chain that reaches it and goes with it.
+ALTER TABLE graphitron_argmapping_landing_accessor ADD FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner,
+                                                                    target_kind, target_name, call_coordinate, last_position)
+  REFERENCES graphitron_argmapping_landing_accessor_step (graph_name, coordinate, directive_name, ordinal, owner,
+                                                          target_kind, target_name, call_coordinate, position)
+  ON DELETE CASCADE;
 
 CREATE TABLE graphitron_scalar_class (
   graph_name VARCHAR   NOT NULL,
@@ -7788,6 +7827,22 @@ COMMENT ON COLUMN graphitron_occurrence_input_type.type_kind IS 'SCALAR, ENUM or
 COMMENT ON COLUMN graphitron_occurrence_input_type.is_list IS 'whether the declared element is a list';
 COMMENT ON COLUMN graphitron_occurrence_input_type.java_class IS 'the class one value of the named type arrives as, graphitron_scalar_class''s, NULL for an enum, an input object or a scalar whose class is not known; the list is is_list''s to say';
 COMMENT ON COLUMN graphitron_occurrence_input_type.java_type IS 'the Java type the whole value arrives as, generated from the row''s Java class and whether it is a list: that class wrapped in java.util.List for a list, the class itself otherwise, NULL where no class is known. For example an argument taking [String!] has java.util.List<java.lang.String>; a parameter of that declared type fits it';
+
+CREATE TABLE graphitron_occurrence_construct_bound (
+  graph_name             VARCHAR NOT NULL,
+  coordinate             VARCHAR NOT NULL,
+  construct_coordinate   VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
+  -- The construct field's occurrence the value is bound under, which it goes with.
+  FOREIGN KEY (graph_name, construct_coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_construct_bound IS 'An occurrence whose value a @construct''s mapping binds rather than its own name reads: one row per occurrence directly under an occurrence of a field carrying a @construct. For example LanguageHolder.stub.languageId, under LanguageHolder.stub, which builds a LanguageStub from the holder''s accessors.';
+COMMENT ON COLUMN graphitron_occurrence_construct_bound.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_construct_bound.coordinate IS 'the occurrence bound by the mapping, at its nested coordinate';
+COMMENT ON COLUMN graphitron_occurrence_construct_bound.construct_coordinate IS 'the occurrence of the @construct field it sits directly under, its parent occurrence';
 
 CREATE TABLE graphitron_edge (
   graph_name     VARCHAR   NOT NULL,
@@ -10867,6 +10922,23 @@ COMMENT ON COLUMN graphitron_construct_component.slot IS 'the slot''s spelling, 
 COMMENT ON COLUMN graphitron_construct_component.position IS 'its place among the type''s components, from 0, in the order the type''s fields are declared and each field''s slots are read';
 COMMENT ON COLUMN graphitron_construct_component.java_type IS 'the Java type every fill of the slot gives, after any converter: the binding type of the columns filling it, or java.lang.String for a text a construct writes. A slot whose fills disagree has no component, and NESTING_SLOT_TYPES_DIFFER refuses it';
 
+CREATE TABLE graphitron_construct_parent (
+  graph_name   VARCHAR NOT NULL,
+  coordinate   VARCHAR NOT NULL,
+  parent_kind  VARCHAR NOT NULL,
+  parent_class VARCHAR,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_field (graph_name, coordinate) ON DELETE CASCADE,
+  CHECK (parent_kind IN ('ROW', 'OBJECT', 'CONSTANT')),
+  CHECK ((parent_kind = 'OBJECT') = (parent_class IS NOT NULL))
+);
+COMMENT ON TABLE graphitron_construct_parent IS 'What a field carrying a @construct builds its record from, where its occurrences agree: one row per such field. For example Film.originalLanguage builds from its parent''s row, ROW; LanguageHolder.stub from the LanguageHolder a service hands back, OBJECT; and a construct of texts on an @error type from nothing of its parent, CONSTANT.';
+COMMENT ON COLUMN graphitron_construct_parent.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_construct_parent.coordinate IS 'the field carrying the @construct';
+COMMENT ON COLUMN graphitron_construct_parent.parent_kind IS 'CONSTANT where every pair of the field''s mapping is a text, so it reads nothing of its parent; else OBJECT where every occurrence of the field sits under an object a service hands back, of a class the graph knows, all of one class; else ROW where every occurrence reads a table row. A field with no row is refused, and the absence is the refusal: CONSTRUCT_SOURCE_UNSUPPORTED reads it, except where every occurrence is an object of a known class and the classes differ, which TYPE_BACKING_CONTESTED refuses at the type. Since OBJECT is stated only where every occurrence has the one class, what the field''s fetcher reads off that object, each chain a function of the class and the mapping''s path, is the same at every occurrence, so a reader may read any one occurrence for them all';
+COMMENT ON COLUMN graphitron_construct_parent.parent_class IS 'for OBJECT, the class every occurrence''s object is, the one class the chains filling its slots start on; NULL otherwise';
+
 -- The fields under a nesting field the query can decide absent from the parent's row, and how each
 -- is proved: the supertype of graphitron_occurrence_absence_column, which holds a COLUMNS member's
 -- columns. Keyed at the field's occurrence, since one nesting type's fields read its parent's row
@@ -10877,6 +10949,8 @@ CREATE TABLE graphitron_occurrence_provable_member (
   nesting_coordinate VARCHAR   NOT NULL,
   proof              VARCHAR   NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
+  -- What the absence relations reference, carrying the nesting occurrence as the member does.
+  UNIQUE (graph_name, coordinate, nesting_coordinate),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
   -- The nesting field the occurrence is a field of: a field is absent only where it is nested.
@@ -10898,10 +10972,11 @@ CREATE TABLE graphitron_occurrence_absence_column (
   table_schema       VARCHAR   NOT NULL,
   table_name         VARCHAR   NOT NULL,
   column_name        VARCHAR   NOT NULL,
+  nesting_coordinate VARCHAR   NOT NULL,
   PRIMARY KEY (graph_name, coordinate, table_source_name, table_schema, table_name, column_name),
-  -- The member whose columns these are.
-  FOREIGN KEY (graph_name, coordinate)
-    REFERENCES graphitron_occurrence_provable_member (graph_name, coordinate) ON DELETE CASCADE,
+  -- The member whose columns these are, under the nesting occurrence it is a member of.
+  FOREIGN KEY (graph_name, coordinate, nesting_coordinate)
+    REFERENCES graphitron_occurrence_provable_member (graph_name, coordinate, nesting_coordinate) ON DELETE CASCADE,
   -- A derivation goes with what it was derived from, as the column binding does.
   FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
     REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE
@@ -10909,6 +10984,7 @@ CREATE TABLE graphitron_occurrence_absence_column (
 COMMENT ON TABLE graphitron_occurrence_absence_column IS 'One parent-row column whose null makes a field occurrence under a nesting field absent: one row per occurrence and column. For example Film.facts.length is absent where film.length is null, and ProjectNote.about.project where either of project_note.org_id and project_note.project_id is, the two columns of its first step''s key.';
 COMMENT ON COLUMN graphitron_occurrence_absence_column.graph_name IS 'the owning graph''s partition, carried from the occurrence';
 COMMENT ON COLUMN graphitron_occurrence_absence_column.coordinate IS 'the field occurrence, a COLUMNS member: a column field, a node id read off the parent''s row or a reference whose first step joins on a key; a reference into graphitron_occurrence_provable_member';
+COMMENT ON COLUMN graphitron_occurrence_absence_column.nesting_coordinate IS 'the nesting occurrence the field is a member of, its parent occurrence, carried so the COLUMNS member row is a projection of these rows: with the coordinate, a reference into graphitron_occurrence_provable_member';
 COMMENT ON COLUMN graphitron_occurrence_absence_column.table_source_name IS 'the catalog source of the parent''s table';
 COMMENT ON COLUMN graphitron_occurrence_absence_column.table_schema IS 'the parent''s table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_absence_column.table_name IS 'the parent''s table, whose row the nesting field reads';
@@ -10919,10 +10995,11 @@ CREATE TABLE graphitron_occurrence_absence_value (
   graph_name VARCHAR NOT NULL,
   coordinate VARCHAR NOT NULL,
   position   INT     NOT NULL,
+  nesting_coordinate VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, coordinate, position),
-  -- The member whose values these are.
-  FOREIGN KEY (graph_name, coordinate)
-    REFERENCES graphitron_occurrence_provable_member (graph_name, coordinate) ON DELETE CASCADE,
+  -- The member whose values these are, under the nesting occurrence it is a member of.
+  FOREIGN KEY (graph_name, coordinate, nesting_coordinate)
+    REFERENCES graphitron_occurrence_provable_member (graph_name, coordinate, nesting_coordinate) ON DELETE CASCADE,
   -- The value fill, which it goes with.
   FOREIGN KEY (graph_name, coordinate, position)
     REFERENCES graphitron_occurrence_slot_fill (graph_name, coordinate, position) ON DELETE CASCADE
@@ -10930,6 +11007,7 @@ CREATE TABLE graphitron_occurrence_absence_value (
 COMMENT ON TABLE graphitron_occurrence_absence_value IS 'One value off a service''s object whose null makes a field occurrence under a @construct absent: one row per occurrence and slot position. For example LanguageHolder.owner.owner is absent where the holder''s ref().languageId() is null.';
 COMMENT ON COLUMN graphitron_occurrence_absence_value.graph_name IS 'the owning graph''s partition, carried from the occurrence';
 COMMENT ON COLUMN graphitron_occurrence_absence_value.coordinate IS 'the field occurrence, a VALUES member; a reference into graphitron_occurrence_provable_member';
+COMMENT ON COLUMN graphitron_occurrence_absence_value.nesting_coordinate IS 'the nesting occurrence the field is a member of, its parent occurrence, carried so the VALUES member row is a projection of these rows: with the coordinate, a reference into graphitron_occurrence_provable_member';
 COMMENT ON COLUMN graphitron_occurrence_absence_value.position IS 'the slot position whose value fill it is, completing the key: any of a member''s values null makes it absent';
 
 CREATE TABLE graphitron_occurrence_nesting_absence (
@@ -15127,7 +15205,8 @@ INSERT INTO meta_stage VALUES
 -- dependency, beside the code rows its own reading has just written.
 INSERT INTO meta_stage VALUES
   ('class-exits', 'code', 0, 'no.sikt.graphitron.model.capture.code.ClassExits'),
-  ('graph-classes', 'code', 1, 'no.sikt.graphitron.model.capture.code.GraphClasses');
+  ('graph-classes', 'code', 1, 'no.sikt.graphitron.model.capture.code.GraphClasses'),
+  ('slot-names', 'code', 2, 'no.sikt.graphitron.model.capture.code.SlotNames');
 
 -- The classpath gatherer's anchor phase, in the order ClasspathSourceCapture.STAGES runs it: after the
 -- code gatherer has written the classes and the entries are vouched for, and again in a dev session
@@ -15343,6 +15422,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrences', 'graphitron_occurrence'),
   ('occurrences', 'graphitron_occurrence_chain'),
   ('occurrences', 'graphitron_occurrence_input_type'),
+  ('occurrences', 'graphitron_occurrence_construct_bound'),
   ('argmapping-landings', 'graphitron_argmapping_entry_call'),
   ('argmapping-landings', 'graphitron_argmapping_landing'),
   ('argmapping-landings', 'graphitron_argmapping_landing_occurrence'),
@@ -15611,6 +15691,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-values', 'graphitron_occurrence_binding'),
   ('occurrence-values', 'graphitron_occurrence_binding_value'),
   ('occurrence-values', 'graphitron_construct_component'),
+  ('occurrence-values', 'graphitron_construct_parent'),
   ('occurrence-values', 'graphitron_entry_defect'),
   ('occurrence-values', 'graphitron_defect'),
   ('occurrence-values', 'graphitron_defect_detail'),
@@ -15662,6 +15743,8 @@ INSERT INTO meta_stage_write VALUES
   ('graph-classes', 'code_classpath_reading_entry'),
   ('graph-classes', 'code_graph_classpath'),
   ('class-exits', 'code_entry_exit_reading'),
+  ('slot-names', 'code_read_slot_name'),
+  ('slot-names', 'code_entry_slot_name_reading'),
   ('call-parameter-tables', 'graphitron_call_parameter_table');
 
 -- The earlier stages each stage whose rule is a file of its own reads from. A stage whose rule is still
@@ -15913,6 +15996,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-depths', 'producer-claims'),
   ('occurrence-depths', 'table-types'),
   ('occurrence-depths', 'type-claims'),
+  ('occurrence-depths', 'type-backings'),
   ('occurrence-lists', 'macro-expansion'),
   ('occurrence-lists', 'occurrences'),
   ('occurrence-lookup-keys', 'directive-applications'),
@@ -16024,11 +16108,14 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-tenants', 'routine-results'),
   ('occurrence-tenants', 'table-types'),
   ('occurrence-tenants', 'tenant-columns'),
+  ('occurrence-values', 'argmapping-pairs'),
   ('occurrence-values', 'binding-claims'),
+  ('occurrence-values', 'directive-applications'),
   ('occurrence-values', 'macro-expansion'),
   ('occurrence-values', 'occurrence-bindings'),
   ('occurrence-values', 'occurrence-depths'),
   ('occurrence-values', 'occurrences'),
+  ('occurrences', 'binding-claims'),
   ('occurrences', 'federation-vocabulary'),
   ('occurrences', 'field-targets'),
   ('occurrences', 'macro-expansion'),
@@ -16849,8 +16936,11 @@ INSERT INTO meta_grain VALUES
    'one Java type one field fills one slot of the type it returns with from one kind of source, in one graph',
    'graph_name, coordinate, element_coordinate, position, value_type, kind', 'sdl'),
   ('graph-argmapping-pair-call-position',
-   'one member call at one position of the chain one @construct mapping pair names under one occurrence of its field, in one graph',
+   'one member call at one position of the path one @construct mapping pair names under one occurrence of its field, as far as the path resolves, in one graph',
    'graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate, position', 'sdl'),
+  ('construct-parent',
+   'one field carrying a @construct, in one graph',
+   'graph_name, coordinate', 'sdl'),
   ('construct-component',
    'one value one type a @construct builds holds, by its slot, in one graph',
    'graph_name, type_name, slot', 'sdl'),
@@ -17237,6 +17327,9 @@ INSERT INTO meta_grain VALUES
   ('class-exit',
    'one name outside its entry one class''s chain of supertypes reaches through the entry''s own classes',
    'source_name, class_name, exit_name', 'classpath'),
+  ('class-slot-name',
+   'one name one class offers its members under',
+   'source_name, class_name, slot_name', 'classpath'),
   ('classpath-entry',
    'one classpath entry',
    'source_name', 'classpath'),
@@ -18869,11 +18962,11 @@ INSERT INTO meta_relation VALUES
   ('graphitron_argmapping_landing_accessor', 'graph-argmapping-pair-call', 'graphitron',
    'The chain of members on the parent''s object one @construct mapping entry names under one occurrence of the construct field: one row per entry and construct occurrence whose parent is a service''s object and whose path names one member a name.',
    'For example languageId: ref.languageId on @construct at LanguageHolder.owner calls ref() on the LanguageHolder, then languageId() on what it delivers, declared java.lang.Integer.',
-   'A @construct''s right-hand side under a service''s object, resolved once per pair and construct occurrence by the accessor-chain resolver graphitron_accessor_path shares, and shaped as that path is: the class it starts on, the class it reaches with a reference into code_class, and its member calls in order. The value fill of a slot, the slot''s Java type, the absence of a field it fills and the construct''s fetcher read it, and a pair whose path names no member has no row and a defect, whether or not a field reads its slot. Written by occurrence-bindings with its supertype rows, cascading from them.'),
+   'A @construct''s right-hand side under a service''s object, resolved once per pair and construct occurrence, and shaped as graphitron_accessor_path is: the class it starts on, the class it reaches with a reference into code_class, and its member calls in order, graphitron_argmapping_landing_accessor_step. Each name resolves on code_read_slot_name with a reach of one, as a field''s own accessor path resolves its name, the two reading that fact each with its own rule. The value fill of a slot, the slot''s Java type, the absence of a field it fills and the construct''s fetcher read it, and a pair whose path does not resolve to its last name has no row and a defect, whether or not a field reads its slot. Written by occurrence-bindings once the steps are whole, from the step at the path''s last name, with its supertype rows, cascading from them.'),
   ('graphitron_argmapping_landing_accessor_step', 'graph-argmapping-pair-call-position', 'graphitron',
-   'One member call an accessor landing makes: one row per landing and position.',
+   'One member a @construct mapping entry''s path calls on the parent''s object under one occurrence of the construct field, as far as the path resolves: one row per entry, construct occurrence and position.',
    'For example languageId: ref.languageId on @construct at LanguageHolder.owner calls ref() at 0 and languageId() at 1.',
-   'The construct''s fetcher calls the chain member by member, null-safely, so the members are stated in order, each keyed to the code_read_slot it calls. Written by occurrence-bindings with the accessor landing, cascading from it and from the member.'),
+   'The construct''s fetcher calls the chain member by member, null-safely, so the members are stated in order, each keyed to the code_read_slot it calls. Stepped as graphitron_argmapping_step is, a position at a time, each step resolving the next name on the class the one before delivers, so a path is walked as far as it resolves and its landing is the step at its last name: a path that stops short has steps and no landing. Written by occurrence-bindings ahead of the accessor landing, cascading from the pair, the construct occurrence and the member.'),
   ('graphitron_ast_argmapping_pair_entry', 'sdl-argmapping-pair', 'graphitron',
    'One entry of an argMapping as one document wrote it: at this position in this mapping, this parameter is bound to this.',
    'For example argMapping: "customerId: input.customerId, session: $session" gives two rows, customerId bound to input.customerId at position 0 and session to $session at 1.',
@@ -19471,6 +19564,10 @@ INSERT INTO meta_relation VALUES
    'One way an input type''s value may be handed to a parameter or a member: one row per type, arrival kind and class, the class absent where the type may arrive as any class outside the JDK.',
    'For example Int arrives as java.lang.Integer, as int and untyped as Object, an enum as java.lang.String and as any non-JDK class, an input object as any non-JDK class or the Map.',
    'Whether a value can be handed to a declared type is asked by the rules refusing a parameter or member that cannot take what fills it. Stated once here, they read one row set and cannot disagree. The class graphql-java delivers stays graphitron_scalar_class''s fact; this states what a declared type may take it as. An input object or an enum taken as a class arrives as a class the schema names nowhere, so that row is a kind, ANY_NON_JDK, rather than a class. Object and the delivered Map take any value without telling types apart, so they are UNTYPED rows a by-type fill does not pair on.'),
+  ('graphitron_occurrence_construct_bound', 'graph-occurrence', 'graphitron',
+   'An occurrence whose value a @construct''s mapping binds rather than its own name reads: one row per occurrence directly under an occurrence of a field carrying a @construct.',
+   'For example LanguageHolder.stub.languageId, under LanguageHolder.stub, which builds a LanguageStub from the holder''s accessors.',
+   'Several rules ask whether an occurrence is read by its own name or bound by the mapping of the construct above it: a field''s own accessor path and its step skip a bound occurrence, and the column refusal leaves it to the mapping''s own refusals. Each spelled the test inline, the parent occurrence joined to its field''s CONSTRUCT claim; stated once, each joins it. Written by the occurrences stage after the occurrences, from the binding claims, which run before it.'),
   ('graphitron_occurrence_input_type', 'graph-occurrence', 'graphitron',
    'The type an argument or input field occurrence takes, and the Java class its values arrive as: one row per such occurrence.',
    'For example Query.films(filter:) takes the input object FilmFilter and has no class, and Query.films(filter.releaseYear:) takes Int, arriving as java.lang.Integer.',
@@ -19723,6 +19820,10 @@ INSERT INTO meta_relation VALUES
    'One Java type a field fills one slot of the type it returns with from one kind of source: at this field, the slot this element reads at this position is filled with a value of this Java type, from a column, an accessor chain or a text.',
    'For example Film.originalLanguage, mapping language_id to original_language_id, fills LanguageStub.languageId''s slot at 0 with a java.lang.Integer, a COLUMN row, and a construct writing nb: "Mangelen finnes ikke" fills Feilnavn.nb''s with a java.lang.String, a LITERAL row.',
    'A slot''s Java type was spelled twice, by the component rule and the slot type defect, each walking the nesting occurrences, their child occurrences, the column fills and the columns, and a text fills no column, so it reached neither. A construct field on an @error type has an occurrence but no path, so it is no nesting occurrence, and a per-occurrence fill would restate a definition fact once per occurrence. Stated once here, at the field, with one kind per source, each written by the stage holding its inputs: COLUMN and VALUE by occurrence-bindings after the column and value fills, LITERAL by binding-claims after the construct slots. Each writer prunes only its own kind.'),
+  ('graphitron_construct_parent', 'construct-parent', 'graphitron',
+   'What a field carrying a @construct builds its record from, where its occurrences agree: one row per such field.',
+   'For example Film.originalLanguage builds from its parent''s row, ROW; LanguageHolder.stub from the LanguageHolder a service hands back, OBJECT; and a construct of texts on an @error type from nothing of its parent, CONSTANT.',
+   'Whether a construct is a constant, reads its parent''s row or reads a service''s object decides which emitter builds its record and whether a parent query must select for it, and three generator readers asked it: the projection flip''s check, the object construct emitter and the constant registration. Each worked it out in Java, a constant by counting texts against components and an object construct by keeping the first occurrence it met. Stated once at the field, where the occurrences agree, every reader joins it, and the refusal of a construct graphitron cannot fill, CONSTRUCT_SOURCE_UNSUPPORTED, is the absence of a row rather than a second predicate of its own. Written by occurrence-values after the components, from the construct''s pairs and the occurrences'' sources.'),
   ('graphitron_construct_component', 'construct-component', 'graphitron',
    'One value a type a @construct builds holds, by the slot its fields read it under: one row per type and slot.',
    'For example a LanguageStub whose languageId reads language_id, filled from film.original_language_id under one parent and from language.language_id under another, holds language_id as a java.lang.Integer at 0.',
@@ -19923,6 +20024,14 @@ INSERT INTO meta_relation VALUES
    'One name outside a classpath entry that one class''s chain of supertypes reaches through the entry''s own classes: one row per class and name.',
    'For example a generated FilmRecord leaving its catalog''s entry at org.jooq.impl.UpdatableRecordImpl, beside a jOOQ runtime class reaching org.jooq.Record, the record counted as a name outside every entry.',
    'Whether a class is a jOOQ record is a question about the graph, since the chain runs through whichever copy of each name the graph sees; but where the graph sees an entry''s own copy of every class the entry declares, the part of the chain inside the entry is the entry''s alone, a fact derived only from one shared source and so shared too. Stated once per entry here, the graph-classes stage reads a clean entry''s classes through it in place of their edges, and decides per graph only the names the chains leave at. Names rather than an answer: a name outside the entry may be read from another entry, and which one is the graph''s. Derived by the code gatherer''s class-exits stage for each entry whose reading moved, by rounds over code_class_declared_supertype within the entry.'),
+  ('code_read_slot_name', 'class-slot-name', 'code',
+   'One name a class offers its members under, with how many members it reaches there: one row per class and name.',
+   'For example a FilmDto spelling title as getTitle and isTitle has one row for title with a reach of two, and a Film record''s title() one with a reach of one.',
+   'Which member a name means on a class is a function of the class''s read slots alone, and each reader that resolved a name counted code_read_slot inline for itself, deciding a name two members answer its own way. Stated once here, a resolving reader joins on the name and filters a reach of one, and a reader offering candidates takes every row. Derived rather than transcribed, on sql_column_spelling''s terms: what a classpath entry''s classes offer is the entry''s, a fact derived only from one shared source and so shared too, with no graph partition. Reach is a column rather than a rule inside whoever counts first, so a resolution and an ambiguity come off the same rows; it is a fact of the class and the name, so the row is keyed by them, and the members the name reaches stay code_read_slot''s, joined on the name. Derived by the code gatherer''s slot-names stage for each entry whose read slots moved.'),
+  ('code_entry_slot_name_reading', 'classpath-entry', 'code',
+   'The version of a classpath entry''s read slots its slot names were derived from: one row per entry.',
+   'For example the sakila service classes'' directory, derived at its code_read_slot version, which the next capture finds unchanged and derives nothing for.',
+   'The slot-names stage runs per graph and the names are per entry, so a stage needs to know which of the graph''s entries had their read slots written since their names were derived, which a reading by another graph may have done. This is that record, compared with code_entry_version by a join, so the derivation runs once per write of an entry''s read slots whichever graph''s capture wrote them, and not for an entry opened again with its slots as they were.'),
   ('code_entry_exit_reading', 'classpath-entry', 'code',
    'The versions of a classpath entry''s code rows its class exits were derived from: one row per entry.',
    'For example the jOOQ runtime jar, derived at its classes'' and supertypes'' versions, which the next capture finds unchanged and derives nothing for.',

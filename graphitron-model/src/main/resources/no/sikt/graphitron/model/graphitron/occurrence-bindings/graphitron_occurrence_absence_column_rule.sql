@@ -15,7 +15,8 @@ SELECT m.graph_name,
        oc.table_source_name,
        oc.table_schema,
        oc.table_name,
-       oc.column_name
+       oc.column_name,
+       n.coordinate AS nesting_coordinate
   FROM graphitron_occurrence_nesting n
   JOIN graphitron_occurrence m ON m.graph_name = n.graph_name AND m.parent_coordinate = n.coordinate
   JOIN graphitron_field f ON f.graph_name = m.graph_name AND f.coordinate = m.element_coordinate
@@ -36,7 +37,8 @@ SELECT m.graph_name,
        sc.from_source_name,
        sc.from_schema,
        sc.from_table,
-       sc.from_column
+       sc.from_column,
+       n.coordinate AS nesting_coordinate
   FROM graphitron_occurrence_nesting n
   JOIN graphitron_occurrence m ON m.graph_name = n.graph_name AND m.parent_coordinate = n.coordinate
   JOIN graphitron_field f ON f.graph_name = m.graph_name AND f.coordinate = m.element_coordinate
@@ -65,7 +67,8 @@ SELECT m.graph_name,
        fc.table_source_name,
        fc.table_schema,
        fc.table_name,
-       fc.column_name
+       fc.column_name,
+       n.coordinate AS nesting_coordinate
   FROM graphitron_occurrence_nesting n
   JOIN graphitron_occurrence m ON m.graph_name = n.graph_name AND m.parent_coordinate = n.coordinate
   JOIN graphitron_occurrence_foreign_node_id_column fc
@@ -84,7 +87,8 @@ SELECT m.graph_name,
        ni.table_source_name,
        ni.table_schema,
        ni.table_name,
-       ni.column_name
+       ni.column_name,
+       n.coordinate AS nesting_coordinate
   FROM graphitron_occurrence_nesting n
   JOIN graphitron_occurrence m ON m.graph_name = n.graph_name AND m.parent_coordinate = n.coordinate
   JOIN graphitron_occurrence_node_id ni ON ni.graph_name = m.graph_name AND ni.coordinate = m.coordinate

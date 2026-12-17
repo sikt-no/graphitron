@@ -9,6 +9,14 @@
 # mapping's right-hand sides are looked up on film: language_id names a column, misspelt names none
 # and a path of two names names nothing in a row, each ARGMAPPING_PATH_UNRESOLVED at the mapping.
 # Language.stub's mapping names columns of language alone, the near miss.
+#
+# A construct whose every pair is a text reads nothing of its parent, so whether its parents are rows,
+# objects or both does not matter: graphitron_construct_parent states it CONSTANT, and with that it is
+# no CONSTRUCT_SOURCE_UNSUPPORTED, the refusal being the absence of that fact. Film.texted under a row
+# and FilmBlurb.texted under a row and an object each fill BlurbPair.first with a text and leave second
+# unfilled, which is PARAMETER_UNFILLED at the construct as at any other: a slot no pair names is
+# filled from nothing, not from the parent. FilmBlurb.stub, under both kinds of parent, has no parent
+# stated, which is its refusal; Film.stub reads its row.
 
 type Film @table(name: "film") {
   title: String
@@ -16,6 +24,7 @@ type Film @table(name: "film") {
   stub: LanguageStub @construct(argMapping: "language_id: language_id")
   misspelt: LanguageStub @construct(argMapping: "language_id: langauge_id")
   pathed: LanguageStub @construct(argMapping: "language_id: language.language_id")
+  texted: BlurbPair @construct(argMapping: """first: "x" """)
 }
 
 type Language @table(name: "language") {
@@ -26,6 +35,7 @@ type Language @table(name: "language") {
 type FilmBlurb {
   description: String
   stub: BlurbStub @construct(argMapping: "text: description")
+  texted: BlurbPair @construct(argMapping: """first: "x" """)
 }
 
 type FilmBlurbHolder {
@@ -35,6 +45,12 @@ type FilmBlurbHolder {
 "A type bound to no table, with one slot a row and an object both fill."
 type BlurbStub {
   text: String
+}
+
+"A type bound to no table, with two slots, of which the texted constructs fill one."
+type BlurbPair {
+  first: String
+  second: String
 }
 
 "A type bound to no table, with one slot."
@@ -65,4 +81,21 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: """
   ARGMAPPING_PATH_UNRESOLVED,   langauge_id
   ARGMAPPING_PATH_UNRESOLVED,   language.language_id
   CONSTRUCT_SOURCE_UNSUPPORTED, a table row beside an instance of no.sikt.graphitron.rewrite.test.services.FilmBlurb
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  code = 'PARAMETER_UNFILLED' AND coordinate LIKE '%.texted'
+  """, rows: """
+  coordinate,       code
+  Film.texted,      PARAMETER_UNFILLED
+  FilmBlurb.texted, PARAMETER_UNFILLED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_construct_parent", where: """
+  coordinate IN ('Film.texted', 'FilmBlurb.texted', 'Film.stub', 'FilmBlurb.stub')
+  """, rows: """
+  coordinate,       parent_kind
+  Film.stub,        ROW
+  Film.texted,      CONSTANT
+  FilmBlurb.texted, CONSTANT
   """)

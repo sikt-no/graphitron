@@ -41,7 +41,7 @@ The mapping closes the scope: every slot is filled by the entry naming it, and a
 
 == Where the parent's row comes from
 
-A construct whose every slot a text fills reads nothing from its parent, so it needs no row; see <<a-text-as-a-slots-value>>. Any other construct is built from its parent: from a table row, where its field is on a xref:table.adoc[`@table`] type, or on a nesting type read off one, and the mapping's right-hand sides name columns of that row's table; or from an object a xref:service.adoc[`@service`] returns, where the right-hand sides name chains of the object's accessors. Some parents are not generated yet, and refused at the `@construct` (xref:../defects.adoc#construct-source-unsupported[`CONSTRUCT_SOURCE_UNSUPPORTED`]), the detail what the source is:
+A construct whose every mapping entry is a text reads nothing from its parent, so it needs no row; see <<a-text-as-a-slots-value>>. A slot no entry names is unfilled, which is refused as at any construct, not read from the parent. Any other construct is built from its parent: from a table row, where its field is on a xref:table.adoc[`@table`] type, or on a nesting type read off one, and the mapping's right-hand sides name columns of that row's table; or from an object a xref:service.adoc[`@service`] returns, where the right-hand sides name chains of the object's accessors. Some parents are not generated yet, and refused at the `@construct` (xref:../defects.adoc#construct-source-unsupported[`CONSTRUCT_SOURCE_UNSUPPORTED`]), the detail what the source is:
 
 * no source at all, or an object of a class the graph does not know;
 * a table row under one parent and an object under another.

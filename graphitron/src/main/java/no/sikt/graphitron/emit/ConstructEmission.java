@@ -9,12 +9,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING_ACCESSOR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING_ACCESSOR_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_LITERAL_ENTRY;
 import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_COMPONENT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_PARENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SCALAR_ENUM_LITERAL;
@@ -28,6 +30,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_OBJEC
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_OUTCOME;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.min;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
@@ -162,7 +165,7 @@ public final class ConstructEmission {
     }
 
     private static final ConstructEmission NONE = new ConstructEmission(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-        Map.of(), java.util.Set.of());
+        Map.of(), java.util.Set.of(), java.util.Set.of());
 
     private final Map<String, String> constructs;
     private final Map<String, String> declaringTypes;
@@ -171,11 +174,12 @@ public final class ConstructEmission {
     private final Map<String, List<String>> constants;
     private final Map<String, ObjectConstruct> objectConstructs;
     private final java.util.Set<String> ownedFields;
+    private final java.util.Set<String> rows;
 
     private ConstructEmission(Map<String, String> constructs, Map<String, String> declaringTypes,
                               Map<String, String> fieldNames, Map<String, Type> types,
                               Map<String, List<String>> constants, Map<String, ObjectConstruct> objectConstructs,
-                              java.util.Set<String> ownedFields) {
+                              java.util.Set<String> ownedFields, java.util.Set<String> rows) {
         this.constructs = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(constructs));
         this.declaringTypes = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(declaringTypes));
         this.fieldNames = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(fieldNames));
@@ -183,6 +187,7 @@ public final class ConstructEmission {
         this.constants = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(constants));
         this.objectConstructs = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(objectConstructs));
         this.ownedFields = java.util.Set.copyOf(ownedFields);
+        this.rows = java.util.Set.copyOf(rows);
     }
 
     /** No construct, for a plan that reads no store. */
@@ -212,7 +217,7 @@ public final class ConstructEmission {
 
     /**
      * The texts the construct field {@code coordinate} fills its type's record with, in component order,
-     * where every slot of the type is filled by a text; empty for any other field.
+     * where the store states it a constant, every pair of its mapping a text; empty for any other field.
      */
     public List<String> constantOf(String coordinate) {
         return constants.getOrDefault(coordinate, List.of());
@@ -227,6 +232,14 @@ public final class ConstructEmission {
             }
         });
         return out;
+    }
+
+    /**
+     * Whether the construct field {@code coordinate} builds its record from its parent's row, as
+     * {@code graphitron_construct_parent} states it with kind {@code ROW}.
+     */
+    public boolean readsRow(String coordinate) {
+        return rows.contains(coordinate);
     }
 
     /** The construct fields under a service's object, by coordinate, whose fetchers the store emits whole. */
@@ -321,34 +334,38 @@ public final class ConstructEmission {
                         .anyMatch(c -> literals.contains(sl.scalar() + " " + c.javaType())))));
             types.put(type, new Type(type, components.getOrDefault(type, List.of()), reads));
         }
-        var constants = constants(store, constructs, types);
-        // A constant reads nothing of its parent, so it is no object construct whatever its parent is.
+        var constants = constants(store, constructs);
         var objectConstructs = objectConstructs(store);
-        objectConstructs.keySet().removeAll(constants.keySet());
         // Every field of a built type, by the coordinate the store states it at.
         var ownedFields = new java.util.LinkedHashSet<>(store.dsl()
             .select(f.COORDINATE)
             .from(f)
             .where(f.GRAPH_NAME.eq(store.graphName()), f.TYPE_NAME.in(built))
             .fetch(f.COORDINATE));
+        // Each construct field the store states builds from its parent's row.
+        var cp = GRAPHITRON_CONSTRUCT_PARENT;
+        var rows = store.dsl()
+            .select(cp.COORDINATE)
+            .from(cp)
+            .where(cp.GRAPH_NAME.eq(store.graphName()), cp.PARENT_KIND.eq("ROW"))
+            .fetchSet(cp.COORDINATE);
         return new ConstructEmission(constructs, declaringTypes, fieldNames, types, constants, objectConstructs,
-            ownedFields);
+            ownedFields, rows);
     }
 
     /**
-     * The texts of each construct field whose every record component a text fills, by component
-     * position: each slot pair of the construct whose right-hand side is a text, through the slot's
-     * spelling to the component of the built type it fills. A construct some component of which no
-     * text fills reads that slot from its parent, and is no constant.
+     * The texts of each construct field the store states a constant, {@code graphitron_construct_parent}
+     * of kind {@code CONSTANT}, by component position: each slot pair of the construct whose right-hand
+     * side is a text, through the slot's spelling to the component of the built type it fills.
      */
-    private static Map<String, List<String>> constants(StoreHandle store, Map<String, String> constructs,
-                                                       Map<String, Type> types) {
+    private static Map<String, List<String>> constants(StoreHandle store, Map<String, String> constructs) {
         var cs = GRAPHITRON_CONSTRUCT_SLOT;
         var p = GRAPHITRON_ARGMAPPING_PAIR;
         var le = GRAPHITRON_AST_ARGMAPPING_LITERAL_ENTRY;
         var s = GRAPHITRON_ELEMENT_SLOT;
         var ef = GRAPHITRON_FIELD;
         var cc = GRAPHITRON_CONSTRUCT_COMPONENT;
+        var cp = GRAPHITRON_CONSTRUCT_PARENT;
         var texts = new LinkedHashMap<String, java.util.TreeMap<Integer, String>>();
         store.dsl()
             .select(cs.COORDINATE, cc.POSITION, le.TEXT)
@@ -362,32 +379,31 @@ public final class ConstructEmission {
                 s.POSITION.eq(cs.POSITION))
             .join(ef).on(ef.GRAPH_NAME.eq(cs.GRAPH_NAME), ef.COORDINATE.eq(cs.ELEMENT_COORDINATE))
             .join(cc).on(cc.GRAPH_NAME.eq(ef.GRAPH_NAME), cc.TYPE_NAME.eq(ef.TYPE_NAME), cc.SLOT.eq(s.SPELLING))
+            .join(cp).on(cp.GRAPH_NAME.eq(cs.GRAPH_NAME), cp.COORDINATE.eq(cs.COORDINATE),
+                cp.PARENT_KIND.eq("CONSTANT"))
             .where(cs.GRAPH_NAME.eq(store.graphName()), cs.COORDINATE.in(constructs.keySet()),
                 p.CONTEXT.eq("LITERAL"))
             .orderBy(cs.COORDINATE, cc.POSITION)
             .forEach(r -> texts.computeIfAbsent(r.value1(), k -> new java.util.TreeMap<>())
                 .put(r.value2(), r.value3()));
         var constants = new LinkedHashMap<String, List<String>>();
-        texts.forEach((coordinate, byPosition) -> {
-            var type = types.get(constructs.get(coordinate));
-            if (byPosition.size() == type.components().size()) {
-                constants.put(coordinate, List.copyOf(byPosition.values()));
-            }
-        });
+        texts.forEach((coordinate, byPosition) -> constants.put(coordinate, List.copyOf(byPosition.values())));
         return constants;
     }
 
     /**
-     * Each construct field whose occurrences read a service's object, with what its fetcher reads off
-     * that object. One field's occurrences under objects read the same class through the same mapping,
-     * so the first states them all: a type handed back as objects of several classes is refused at
-     * the type, as {@code TYPE_BACKING_CONTESTED}, so a construct field on it never meets two.
+     * Each construct field the store states builds from a service's object,
+     * {@code graphitron_construct_parent} of kind {@code OBJECT}, with what its fetcher reads off that
+     * object, read at its first occurrence by coordinate: why any one occurrence stands for them all is
+     * stated on {@code graphitron_construct_parent.parent_kind}.
      */
     private static Map<String, ObjectConstruct> objectConstructs(StoreHandle store) {
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
         var bc = GRAPHITRON_BINDING_CLAIM;
         var so = GRAPHITRON_OCCURRENCE_SOURCE_OBJECT;
+        var cp = GRAPHITRON_CONSTRUCT_PARENT;
+        var first = GRAPHITRON_OCCURRENCE.as("first_occurrence");
         var na = GRAPHITRON_OCCURRENCE_NESTING_ABSENCE;
         var po = GRAPHITRON_PRODUCER_OUTCOME;
         var m = GRAPHITRON_OCCURRENCE.as("member_occurrence");
@@ -395,6 +411,7 @@ public final class ConstructEmission {
         var v = GRAPHITRON_OCCURRENCE_SLOT_FILL;
         var es = GRAPHITRON_ELEMENT_SLOT;
         var cs = GRAPHITRON_CONSTRUCT_SLOT.as("value_slot");
+        var la = GRAPHITRON_ARGMAPPING_LANDING_ACCESSOR;
         var st = GRAPHITRON_ARGMAPPING_LANDING_ACCESSOR_STEP;
         var rs = CODE_READ_SLOT;
         var pm = GRAPHITRON_OCCURRENCE_PROVABLE_MEMBER;
@@ -403,14 +420,19 @@ public final class ConstructEmission {
         // The parent is a producer's outcome where the type declaring the construct field is one.
         var parentOutcome = field(exists(selectOne().from(po)
             .where(po.GRAPH_NAME.eq(f.GRAPH_NAME), po.OUTCOME_TYPE_NAME.eq(f.TYPE_NAME))));
+        // The chain the pair's accessor landing under this occurrence holds: its steps up to the last.
         var steps = multiset(select(st.SLOT_METHOD_NAME, rs.SLOT_TYPE)
-                .from(st)
+                .from(la)
+                .join(st).on(st.GRAPH_NAME.eq(la.GRAPH_NAME), st.COORDINATE.eq(la.COORDINATE),
+                    st.DIRECTIVE_NAME.eq(la.DIRECTIVE_NAME), st.ORDINAL.eq(la.ORDINAL), st.OWNER.eq(la.OWNER),
+                    st.TARGET_KIND.eq(la.TARGET_KIND), st.TARGET_NAME.eq(la.TARGET_NAME),
+                    st.CALL_COORDINATE.eq(la.CALL_COORDINATE), st.POSITION.le(la.LAST_POSITION))
                 .join(rs).on(rs.SOURCE_NAME.eq(st.SLOT_SOURCE_NAME), rs.CLASS_NAME.eq(st.SLOT_CLASS_NAME),
                     rs.METHOD_NAME.eq(st.SLOT_METHOD_NAME), rs.DESCRIPTOR.eq(st.SLOT_DESCRIPTOR))
-                .where(st.GRAPH_NAME.eq(cs.GRAPH_NAME), st.COORDINATE.eq(cs.COORDINATE),
-                    st.DIRECTIVE_NAME.eq(cs.DIRECTIVE_NAME), st.ORDINAL.eq(cs.ORDINAL), st.OWNER.eq(cs.OWNER),
-                    st.TARGET_KIND.eq(cs.TARGET_KIND), st.TARGET_NAME.eq(cs.TARGET_NAME),
-                    st.CALL_COORDINATE.eq(o.COORDINATE))
+                .where(la.GRAPH_NAME.eq(cs.GRAPH_NAME), la.COORDINATE.eq(cs.COORDINATE),
+                    la.DIRECTIVE_NAME.eq(cs.DIRECTIVE_NAME), la.ORDINAL.eq(cs.ORDINAL), la.OWNER.eq(cs.OWNER),
+                    la.TARGET_KIND.eq(cs.TARGET_KIND), la.TARGET_NAME.eq(cs.TARGET_NAME),
+                    la.CALL_COORDINATE.eq(o.COORDINATE))
                 .orderBy(st.POSITION))
             .convertFrom(r -> r.map(org.jooq.Records.mapping(Step::new)));
         // Each slot a field under the construct reads, by its spelling, and the chain filling it: the
@@ -444,9 +466,13 @@ public final class ConstructEmission {
             .from(o)
             .join(bc).on(bc.GRAPH_NAME.eq(o.GRAPH_NAME), bc.COORDINATE.eq(o.ELEMENT_COORDINATE), bc.KIND.eq("CONSTRUCT"))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .join(cp).on(cp.GRAPH_NAME.eq(o.GRAPH_NAME), cp.COORDINATE.eq(o.ELEMENT_COORDINATE),
+                cp.PARENT_KIND.eq("OBJECT"))
             .join(so).on(so.GRAPH_NAME.eq(o.GRAPH_NAME), so.COORDINATE.eq(o.COORDINATE))
             .leftJoin(na).on(na.GRAPH_NAME.eq(o.GRAPH_NAME), na.COORDINATE.eq(o.COORDINATE))
-            .where(o.GRAPH_NAME.eq(store.graphName()), so.CLASS_NAME.isNotNull())
+            .where(o.GRAPH_NAME.eq(store.graphName()), o.COORDINATE.eq(field(select(min(first.COORDINATE))
+                .from(first)
+                .where(first.GRAPH_NAME.eq(o.GRAPH_NAME), first.ELEMENT_COORDINATE.eq(o.ELEMENT_COORDINATE)))))
             .orderBy(o.ELEMENT_COORDINATE, o.COORDINATE)
             .forEach(r -> {
                 var bySlot = new LinkedHashMap<String, ValueSlot>();
@@ -454,7 +480,7 @@ public final class ConstructEmission {
                 var byMember = new LinkedHashMap<String, List<String>>();
                 r.value8().forEach(member -> byMember.computeIfAbsent(member.value1(), k -> new ArrayList<>())
                     .add(member.value2()));
-                result.putIfAbsent(r.value1(), new ObjectConstruct(r.value1(), r.value2(), r.value3(), r.value4(),
+                result.put(r.value1(), new ObjectConstruct(r.value1(), r.value2(), r.value3(), r.value4(),
                     Boolean.TRUE.equals(r.value5()), r.value6(), List.copyOf(bySlot.values()),
                     List.copyOf(byMember.values())));
             });

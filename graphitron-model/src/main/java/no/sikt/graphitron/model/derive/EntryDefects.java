@@ -201,9 +201,12 @@ public final class EntryDefects {
     public static final Rule FIELD_READS =
         Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_field_read_entry_defect_rule");
 
-    /** A {@code @construct} its field reaches, which graphitron does not generate yet. */
+    /**
+     * A {@code @construct} whose field {@code graphitron_construct_parent} states no parent for, which
+     * graphitron does not generate yet.
+     */
     public static final Rule CONSTRUCTS =
-        Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_construct_entry_defect_rule");
+        Rule.file("graphitron", "occurrence-values", "graphitron_occurrence_construct_entry_defect_rule");
 
     /**
      * A foreign {@code @nodeId} an occurrence of which reads no table row, and one under a nesting

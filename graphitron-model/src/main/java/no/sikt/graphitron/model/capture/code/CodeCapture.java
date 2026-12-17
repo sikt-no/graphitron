@@ -153,7 +153,8 @@ public final class CodeCapture {
      */
     public static final List<AnchorStage> STAGES = List.of(
         new AnchorStage("class-exits", ClassExits.class, ClassExits::write),
-        new AnchorStage("graph-classes", GraphClasses.class, GraphClasses::write));
+        new AnchorStage("graph-classes", GraphClasses.class, GraphClasses::write),
+        new AnchorStage("slot-names", SlotNames.class, SlotNames::write));
 
     private static void gather(DSLContext dsl, ClasspathSourceCapture.Reading reading, ClassLoader loader) {
         var census = reading.census();
